@@ -135,6 +135,18 @@ fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); /*@if
 
 // @smelt:item-end
 
+// @smelt:item smelt_converted when unknown & live_arrays
+/// What `convert` makes of an untyped value, or the error it throws: a value the type
+/// excludes (`undefined` at a record).
+//~ Any other panic goes on.
+fn smelt_converted<T>(convert: impl FnOnce() -> T) -> Result<T, SmeltPanic> {
+    smelt_panic_catch_enter();
+    let converted = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(convert));
+    smelt_panic_catch_leave();
+    converted.map_err(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => *error, Err(other) => ::std::panic::resume_unwind(other) } })
+}
+// @smelt:item-end
+
 // @smelt:item smelt_throw_absent when absent_read
 /// Throw the `TypeError` JavaScript throws where an absent value is used as an
 /// object.

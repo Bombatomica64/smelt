@@ -268,6 +268,7 @@ impl ModuleBuilder<'_> {
         });
         self.exception_args_getters.insert(target.name.to_owned(), getter);
         let mut methods = vec![getter];
+        methods.extend(self.exception_context_member(target, fields));
         let str_ty = self.intern_type(Type::PyStr);
         for (name, repr) in [("__str__", false), ("__repr__", true)] {
             let defined = class
@@ -402,7 +403,9 @@ impl ModuleBuilder<'_> {
             ));
         };
         let builtin_base = self.intern_name(&builtin_name);
-        Ok(Some(ClassProtocol::PyException { builtin_base, args }))
+        let shown = self.intern_synthesized_name(&format!("{}.{class_name}", self.module_name()));
+        let context = self.exception_context_getters.get(&root).copied();
+        Ok(Some(ClassProtocol::PyException { builtin_base, shown, args, context }))
     }
 
     /// `super().__init__(args)` reaching `BaseException.__init__` (see
@@ -794,6 +797,10 @@ impl ModuleBuilder<'_> {
         if value_ty == ty {
             return Some(value);
         }
+        // One of several classes goes out by the one it holds.
+        if self.instances_fit(value_ty, ty) && self.user_exception_class_of(value_ty).is_none() {
+            return Some(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span }));
+        }
         self.user_exception_class_of(value_ty)?;
         Some(body.push_expr(HirExpr { kind: ExprKind::PyExceptionFromInstance { instance: value }, ty, span }))
     }
@@ -836,6 +843,12 @@ impl ModuleBuilder<'_> {
                 })?
             }
         };
+        // An exception raised again gets a new context.
+        let exception = if self.names_exception_context() && raise_stmt.exc.is_some() {
+            self.handling_step(smelt_hir::PyHandlingStep::Raised, exception, body)
+        } else {
+            exception
+        };
         let thrown = match raise_stmt.cause.as_deref() {
             None | Some(Expr::Name(_) | Expr::NoneLiteral(_)) => exception,
             Some(cause) => {
@@ -848,7 +861,7 @@ impl ModuleBuilder<'_> {
                 body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(exception) });
                 let cause_value = self.expression(cause, body)?;
                 let cause_ty = Self::expr_ty(body, cause_value);
-                if cause_ty != ty && self.user_exception_class_of(cause_ty).is_none() {
+                if cause_ty != ty && !self.instances_fit(cause_ty, ty) {
                     return Err(SmeltError::unsupported(
                         self.span(cause.range()),
                         "`raise ... from` needs an exception class, an exception instance or None",
@@ -872,6 +885,9 @@ impl ModuleBuilder<'_> {
         names
             .into_iter()
             .map(|name| {
+                if let Some(chain) = self.asyncio_exception_chain(name) {
+                    return Ok(chain);
+                }
                 let class = match name {
                     Expr::Name(own) => own.id.to_string(),
                     other => self.attribute_class(other).ok_or_else(|| {
@@ -889,6 +905,25 @@ impl ModuleBuilder<'_> {
                 })
             })
             .collect()
+    }
+
+    /// The chain of an exception class of `asyncio` that `name` spells.
+    fn asyncio_exception_chain(&self, name: &Expr) -> Option<Vec<String>> {
+        let Expr::Attribute(attr) = name else {
+            return None;
+        };
+        let Expr::Name(module) = attr.value.as_ref() else {
+            return None;
+        };
+        if !self.name_denotes_module(module.id.as_str(), "asyncio") {
+            return None;
+        }
+        match attr.attr.as_str() {
+            "CancelledError" => Some(vec!["CancelledError".to_owned(), "BaseException".to_owned()]),
+            // The builtin class under another name.
+            "TimeoutError" => builtin_exception_chain("TimeoutError"),
+            _ => None,
+        }
     }
 
     /// Lower a Python `try` statement to [`HirStmt::TryCatch`].
@@ -924,6 +959,14 @@ impl ModuleBuilder<'_> {
         } else {
             Some(self.block_from_stmts(&try_stmt.finalbody, body)?)
         };
+        if let Some(cleanup) = finally_body.filter(|_| self.names_exception_context()) {
+            let guarded = StmtTry { finalbody: ruff_python_ast::Suite::default(), ..try_stmt.clone() };
+            let inner = body.push_block(span);
+            self.try_statement(&guarded, body, inner)?;
+            self.forget_stored(&try_stmt.finalbody);
+            self.finally_while_raising(inner, cleanup, span, body, block);
+            return Ok(());
+        }
         if try_stmt.orelse.is_empty() {
             let (try_block, completed) = self.branch(&[], &try_stmt.body, body)?;
             let Handlers { catch_binding, catch_body, end } = self.except_handlers(&try_stmt.handlers, span, body)?;
@@ -994,6 +1037,7 @@ impl ModuleBuilder<'_> {
         let exception_ty = self.py_exception_type();
         let caught = body.push_local(self.synthetic_local("__smelt_exception", exception_ty, false, span));
         let catch_block = body.push_block(span);
+        self.note_exception(caught, body, catch_block);
         let mut current = catch_block;
         let mut exhaustive = false;
         for ExceptHandler::ExceptHandler(handler) in handlers {
@@ -1005,7 +1049,8 @@ impl ModuleBuilder<'_> {
                 .as_deref()
                 .map(|type_expr| self.except_clause_test(type_expr, caught, handler_span, body))
                 .transpose()?;
-            let handler_block = if test.is_some() { body.push_block(handler_span) } else { current };
+            let clause_block = if test.is_some() { body.push_block(handler_span) } else { current };
+            let handler_block = self.handler_block(caught, body, clause_block);
             // A clause naming only user classes binds the caught instance at
             // their nearest common class; any other binds the exception.
             let bound_class = match handler.type_.as_deref() {
@@ -1055,7 +1100,7 @@ impl ModuleBuilder<'_> {
             let next = body.push_block(handler_span);
             body.push_stmt_to_block(
                 current,
-                HirStmt::If { cond, then_block: handler_block, else_block: Some(next) },
+                HirStmt::If { cond, then_block: clause_block, else_block: Some(next) },
             );
             current = next;
         }
@@ -1136,10 +1181,13 @@ impl ModuleBuilder<'_> {
             let ty = self.intern_type(Type::Class { name, args: vec![] });
             return Ok(body.push_expr(HirExpr { kind: ExprKind::PyExceptionValue { exception }, ty, span }));
         }
+        if let Some(answer) = self.exception_own_attribute(exception, attr, body) {
+            return Ok(answer);
+        }
         if attr.attr.as_str() != "args" {
             return Err(SmeltError::unsupported(
                 span,
-                format!("exception attribute `{}` is not supported; only `args` and `value` are", attr.attr),
+                format!("exception attribute `{}` is not supported; only `args`, `value`, `__class__` and `__context__` are", attr.attr),
             ));
         }
         let name = self.intern_synthesized_name(smelt_stdlib::PY_EXCEPTION_ARGS_CLASS_NAME);

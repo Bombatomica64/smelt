@@ -1,0 +1,12 @@
+[ 1 ] {"a":1} [ 'a' ] true true [ 'a', 'b' ]
+[ 2, 1, true, true, 9007199254740991, true, 'A' ]
+4 5
+1
+1 2
+2
+255 12 31 [ 2, 3 ] 1.5 a😀 String
+true object 2
+2 2.718281828459045 true
+no channel
+7 1
+255 7

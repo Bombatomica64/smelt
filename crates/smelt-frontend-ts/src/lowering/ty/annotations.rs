@@ -443,6 +443,15 @@ impl ModuleBuilder<'_> {
         {
             return namespace_ty;
         }
+        // `typeof import("./m")` of a module code asks for. This module may ask
+        // for no `./m` itself, so the checker says which one it is.
+        if let TSTypeQueryExprName::TSImportType(_) = &query.expr_name
+            && let Some(facts) = self.ts_facts
+            && let Some(ty) = facts.type_node_at(&self.path, query.span.start, query.span.end)
+            && let Some(module) = (self.ctx.loaded_modules).namespace_typed(&ty.kind).cloned()
+        {
+            return self.loaded_namespace_type(&module);
+        }
         if let TSTypeQueryExprName::IdentifierReference(ident) = &query.expr_name
             && let Some(item) = self.items.get(ident.name.as_str()).copied()
             && let Item::Function(function) = self.item_ref(item).clone()

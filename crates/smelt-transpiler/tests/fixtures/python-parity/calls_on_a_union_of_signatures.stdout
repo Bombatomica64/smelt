@@ -1,0 +1,19 @@
+3 2
+arg one
+arg a
+arg b
+1 10 5 3 4 5
+arg one
+D 1 20 {}
+arg a
+arg b
+D 3 4 {}
+None None
+arg one
+arg a
+arg b
+1 2
+1 10 3 4 2 5 1
+D 1 20 {'z': 3}
+D 4 2 {}
+None None 2

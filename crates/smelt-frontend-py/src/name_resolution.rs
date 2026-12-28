@@ -636,6 +636,24 @@ impl ScopeWalker<'_> {
                 flow.join(&orelse);
             }
             Stmt::Try(stmt_try) => self.try_stmt(stmt_try, flow),
+            Stmt::With(stmt_with) => {
+                // A manager may end an exception raised anywhere in the body,
+                // or by a manager after it.
+                let mut raised: Option<Flow> = None;
+                for item in &stmt_with.items {
+                    ExprWalker::new(flow).visit_with_item(item);
+                    raised.get_or_insert_with(|| flow.clone()).join(flow);
+                }
+                for inner in &stmt_with.body {
+                    self.stmt(inner, flow);
+                    if let Some(paths) = &mut raised {
+                        paths.join(flow);
+                    }
+                }
+                if let Some(paths) = &raised {
+                    flow.join(paths);
+                }
+            }
             Stmt::Match(stmt_match) => {
                 ExprWalker::new(flow).visit_expr(&stmt_match.subject);
                 // `cur` is the path on which every case so far failed; a failed
@@ -661,18 +679,8 @@ impl ScopeWalker<'_> {
                 *flow = out;
             }
             _ => {
-                // Simple statements and `with`: every expression (and nested
-                // block) runs in order on the current path.
-                let mut exprs = ExprWalker::new(flow);
-                match stmt {
-                    Stmt::With(stmt_with) => {
-                        for item in &stmt_with.items {
-                            exprs.visit_with_item(item);
-                        }
-                        self.block(&stmt_with.body, flow);
-                    }
-                    _ => exprs.visit_stmt(stmt),
-                }
+                // Every expression runs in order on the current path.
+                ExprWalker::new(flow).visit_stmt(stmt);
             }
         }
     }

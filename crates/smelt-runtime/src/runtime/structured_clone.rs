@@ -192,6 +192,9 @@ impl<K: SmeltStructuredClone + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {
         let key = ::std::rc::Rc::as_ptr(&self.store).cast::<()>() as usize;
         if let Some(copy) = memo.get::<Self>(key) { return Ok(copy); }
+// @smelt:if mixed_entries
+        if let Some(copy) = self.smelt_clone_viewed(memo)? { memo.insert(key, &copy); return Ok(copy); }
+// @smelt:end
 // @smelt:if strays
         if let Some(copy) = self.smelt_stray_clone_view() { memo.insert(key, &copy); return Ok(copy); }
 // @smelt:end

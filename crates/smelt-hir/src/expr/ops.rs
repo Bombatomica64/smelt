@@ -479,6 +479,21 @@ pub enum PyValueOp {
     Gte,
 }
 
+/// A step in handling a Python exception, by which `e.__context__` knows which
+/// one was being handled when `e` was raised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PyHandlingStep {
+    /// A `raise` raises it. Answers the exception.
+    Raised,
+    /// It was caught, or leaves a handler: the runtime may have raised it.
+    /// Answers the exception.
+    Noted,
+    /// Its handler starts. Answers nothing.
+    Starts,
+    /// Its handler, the innermost one, ends. Answers nothing.
+    Ends,
+}
+
 /// What a Python builtin asks of one value whose type argument or run-time
 /// type answers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

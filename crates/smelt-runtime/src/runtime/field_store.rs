@@ -655,7 +655,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
 // @smelt:if record_views
         if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return seen.seen_refresh_at(name, &self.cell/*@if py_wide*/.store/*@end*/); }
 // @smelt:end
-// @smelt:if accessor_dicts
+// @smelt:if viewed_objects
         if self.runs_getters() { return self.sync_at(key); }
 // @smelt:end
         self.sync();
@@ -695,11 +695,15 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     fn record_get<Q>(&self, key: &Q) -> SmeltLiveRead<V> where K: ::std::borrow::Borrow<Q> + Eq + ::std::hash::Hash + SmeltPropertyKey, Q: Eq + SmeltPropertyKey + ?Sized, V: Clone {
         let Some((object, name)) = self.live_target(key) else { return SmeltLiveRead::Store };
         let Some(fresh) = smelt_live_get(&object, name) else { return SmeltLiveRead::Record(None) };
-        let Some((wrap, same, keeps, own)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.wrap), link.same, link.keeps, link.key)) else { return SmeltLiveRead::Store };
+        let Some((wrap, /*@if mixed_entries*/unwrap, /*@end*/same, keeps, own)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.wrap), /*@if mixed_entries*/::std::rc::Rc::clone(&link.unwrap), /*@end*/link.same, link.keeps, link.key)) else { return SmeltLiveRead::Store };
 // @smelt:if strays
         self.check_kept_at(name, &fresh);
 // @smelt:end
-        let fresh = wrap(fresh);
+// @smelt:if mixed_entries
+        let Some(fresh) = smelt_entry_seen(&object, &*wrap, &*unwrap, fresh) else { return SmeltLiveRead::Record(None) };
+// @smelt:else
+//=         let fresh = wrap(fresh);
+// @smelt:end
         if let Ok(store) = self.cell.try_borrow() && store.len() != 0 && let Some(cached) = store.get(key) && same(cached, &fresh) { return SmeltLiveRead::Record(Some(cached.clone())); }
         if keeps(&fresh) && let Ok(mut store) = self.cell.try_borrow_mut() { drop(store.insert(own(name.to_js_string()), fresh.clone())); }
         SmeltLiveRead::Record(Some(fresh))
@@ -708,22 +712,24 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ as for `live_get`.
     fn record_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
         let (object, name) = self.live_target(key)?;
-// @smelt:if accessor_dicts
+// @smelt:if viewed_objects
         if let Some(held) = object.smelt_accessors() { return Some(held.owns(name)); }
 // @smelt:end
         Some(smelt_live_get(&object, name).is_some())
     }
-// @smelt:if accessor_dicts
-    //~ The erased object behind this store, when it is a view of one whose
-    //~ reads can run code (`SmeltAccessorObject`).
-    fn viewed_object(&self) -> Option<SmeltUnknown> { self.live.borrow().as_ref().and_then(|link| link.object.smelt_accessors().map(|held| SmeltUnknown::Object(held.0.clone()))) }
-    //~ Whether a read of this store can run a getter (`SmeltAccessorObject`).
-    fn runs_getters(&self) -> bool { self.live.borrow().as_ref().is_some_and(|link| link.object.smelt_accessors().is_some()) }
+// @smelt:if viewed_objects
+    //~ Whether a read of this store can run a getter (`SmeltAccessorObject`), or throw for
+    //~ a value of another type: an operation on one property then reads no other.
+    fn runs_getters(&self) -> bool { self.live.borrow().as_ref().is_some_and(|link| link.object.smelt_accessors().is_some()/*@if mixed_entries*/ || link.object.smelt_field_names().is_empty()/*@end*/) }
     //~ `sync_entry` of a view whose reads can run a getter. Where a read can run a getter, no other property may be read for it.
     fn sync_at(&self, key: &K) where K: Clone {
         let Some((object, name)) = self.live_target(key) else { return };
-        let Some(wrap) = self.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.wrap)) else { return };
-        let found = smelt_live_get(&object, name).map(|value| wrap(value));
+        let Some((wrap/*@if mixed_entries*/, unwrap/*@end*/)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.wrap)/*@if mixed_entries*/, ::std::rc::Rc::clone(&link.unwrap)/*@end*/)) else { return };
+// @smelt:if mixed_entries
+        let found = smelt_live_get(&object, name).and_then(|value| smelt_entry_seen(&object, &*wrap, &*unwrap, value));
+// @smelt:else
+//=         let found = smelt_live_get(&object, name).map(|value| wrap(value));
+// @smelt:end
         let mut store = self.cell.borrow_mut();
         drop(match found { Some(value) => store.insert(key.clone(), value), None => store.remove(key) });
     }

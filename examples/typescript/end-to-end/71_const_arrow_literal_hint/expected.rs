@@ -883,15 +883,13 @@ fn main() {
     loop {
     _smelt_tmp_4 = closure_arg_0.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-    if _smelt_tmp_5 {
+    if !(_smelt_tmp_5) { break; }
     item = closure_arg_0.element_ref(_smelt_tmp_3, || Default::default());
     _smelt_tmp_6 = ((*item).status).clone().unwrap_or(0.0);
     sum = sum + _smelt_tmp_6;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
-    } else {
-    return sum;
     }
-    }
+    sum
     });
     total = _smelt_tmp_19.clone();
     _smelt_tmp_20 = Opts { status: Some(1.0), label: None::<JsString> };

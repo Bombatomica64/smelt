@@ -4,3 +4,6 @@
 [submodule "third_party/nest/third_party/remeda"]
 	path = third_party/nest/third_party/remeda
 	url = https://github.com/remeda/remeda.git
+[submodule "third_party/es-toolkit"]
+	path = third_party/es-toolkit
+	url = https://github.com/toss/es-toolkit.git

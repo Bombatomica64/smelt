@@ -89,6 +89,15 @@ The daily Library Probes workflow writes
 date-fns; valibot, neverthrow, immer and rxjs still stop on lowering or stdlib
 blockers.
 
+### Application regressions
+
+[Application checks](.github/compat/applications/README.md) track strict type
+checking and lowering separately for Smelt's CI scripts, Actions Labeler,
+Changesets, RSSHub and a private Python dashboard. Full CI runs the four
+public targets. It also checks the Changesets package-selection helper against
+five expected answers in Node and generated Rust and requires zero erased
+values, reads and calls. The complete applications still have known blockers.
+
 ### Type preservation
 
 `smelt typedness-report` counts, on optimized MIR and through the Rust
@@ -135,8 +144,8 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160393 | 7726 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3208 | 28301 | 11207 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 2697 | 46597 | 11651 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3230 | 28332 | 11208 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 2719 | 46597 | 11652 | blocking, may only fall |
 | hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 55 | 2730 | 33084 | 7356 | blocking, may only fall |
 <!-- results:unknown:end -->
 
@@ -325,6 +334,8 @@ Repository layout outside `crates/`:
 - [`specs/check-pipeline.md`](specs/check-pipeline.md), [`specs/python-type-checking-with-ty.md`](specs/python-type-checking-with-ty.md): what runs before lowering.
 - [`specs/testing-strategy.md`](specs/testing-strategy.md): how generated Rust is checked against source behavior.
 - [`docs/zero-avoidable-erasure.md`](docs/zero-avoidable-erasure.md): the long-term goal of zero avoidable `SmeltUnknown`, with its milestones.
+- [`docs/modules.md`](docs/modules.md): when a module is evaluated, `import("./m")` and `require` included.
+- [`docs/prototype-members.md`](docs/prototype-members.md): what `Array.prototype.last = ..` becomes.
 - [`docs/null-and-undefined.md`](docs/null-and-undefined.md): how `null`, `undefined` and missing record keys are represented in Rust.
 - [`docs/erasure-reasons.md`](docs/erasure-reasons.md), [`blocker-logs/typedness-report.md`](blocker-logs/typedness-report.md), [`blocker-logs/smelt-unknown-report.md`](blocker-logs/smelt-unknown-report.md): how type preservation is measured.
 - [`docs/metaprogramming.md`](docs/metaprogramming.md), [`docs/host-runtime-specialization.md`](docs/host-runtime-specialization.md): build-time specialization.
@@ -372,28 +383,32 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 84.85% |
-| Lines | 87.74% |
-| Regions | 81.92% |
-| Branches | 78.33% |
+| Functions | 84.95% |
+| Lines | 87.82% |
+| Regions | 81.99% |
+| Branches | 78.41% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.26% | 91.30% | 82.28% |
+| `smelt-codegen-rust` | 94.34% | 91.40% | 82.48% |
 | `smelt-frontend-py` | 93.82% | 89.36% | 79.63% |
-| `smelt-frontend-ts` | 94.53% | 89.99% | 79.51% |
-| `smelt-hir` | 90.80% | 85.21% | 77.39% |
-| `smelt-mir` | 95.94% | 95.03% | 85.07% |
+| `smelt-frontend-ts` | 94.59% | 90.11% | 79.72% |
+| `smelt-hir` | 90.83% | 85.26% | 77.39% |
+| `smelt-mir` | 96.04% | 95.14% | 85.22% |
 | `smelt-py-types` | 85.19% | 94.59% | 84.09% |
-| `smelt-runtime` | 34.53% | 40.82% | 43.63% |
+| `smelt-runtime` | 35.12% | 41.04% | 43.51% |
 | `smelt-specialize` | 71.88% | 79.64% | 62.12% |
-| `smelt-stdlib` | 89.20% | 86.18% | 94.38% |
+| `smelt-stdlib` | 89.29% | 86.87% | 94.57% |
 | `smelt-transpiler` | 84.28% | 81.89% | 71.98% |
 | `smelt-ts-model` | 96.61% | 96.27% | 84.62% |
 | `smelt-ts-types` | 95.29% | 96.11% | 91.04% |
 <!-- COVERAGE:END -->
+
+
+
+
 
 
 

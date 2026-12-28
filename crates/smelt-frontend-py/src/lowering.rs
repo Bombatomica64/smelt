@@ -291,6 +291,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The synthesized `args` getter of each exception root (a user exception
     /// class whose base is a builtin exception class), by the root's name.
     exception_args_getters: HashMap<String, ItemId>,
+    /// The getter of what holds the `__context__` of each exception root, in a
+    /// program that names one.
+    exception_context_getters: HashMap<String, ItemId>,
     /// The caught-exception local of each enclosing `except` clause, innermost
     /// last, which a bare `raise` re-raises.
     handled_exceptions: Vec<smelt_hir::LocalId>,
@@ -690,6 +693,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             named_tuple_fields: HashMap::new(),
             exception_constructors: HashMap::new(),
             exception_args_getters: HashMap::new(),
+            exception_context_getters: HashMap::new(),
             handled_exceptions: Vec::new(),
             module_awaits: false,
             defer_bodies: BodyLowering::Eager,
@@ -1085,6 +1089,12 @@ include!("lowering/runtime_protocols.rs");
 include!("lowering/truthiness.rs");
 // Exception classes, `raise` and `try`/`except`.
 include!("lowering/exceptions.rs");
+// A class of exceptions as a value, and `isinstance` of an exception.
+include!("lowering/exception_values.rs");
+// The `__context__` of an exception.
+include!("lowering/exception_context.rs");
+// `with` and `async with`.
+include!("lowering/context_managers.rs");
 // Match statement and block lowering helpers.
 include!("lowering/match.rs");
 // Generator functions: `yield` and the generator a call answers.

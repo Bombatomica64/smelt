@@ -42,6 +42,16 @@ pub enum StdlibClass {
     /// `StopIteration.value` is `Any`, so like an element of `args` the value
     /// offers only its `str` and `repr`.
     PyExceptionValue,
+    /// A Python exception class as a value (`type[BaseException]`), backed by
+    /// the generated concrete `SmeltPyExceptionClass` runtime type.
+    PyExceptionClass,
+    /// Where a Python exception keeps its `__context__`, backed by the generated
+    /// concrete `SmeltPyExceptionContext` runtime type.
+    PyExceptionContext,
+    /// The traceback of a raised Python exception (`TracebackType`), backed by
+    /// the generated concrete `SmeltPyTraceback` runtime type: the program can
+    /// hold it and pass it on, and it has no attribute.
+    PyTraceback,
     /// Python's `collections.deque[T]`, backed by the generated concrete
     /// `SmeltPyDeque<T>` runtime type (a shared `VecDeque` with an optional
     /// bound). The class's one type argument is the element type.
@@ -383,6 +393,9 @@ impl StdlibClass {
                     | Self::PyException
                     | Self::PyExceptionArgs
                     | Self::PyExceptionValue
+                    | Self::PyExceptionClass
+                    | Self::PyExceptionContext
+                    | Self::PyTraceback
                     | Self::PyDeque
                     | Self::PyCounter
                     | Self::PyDefaultDict
@@ -417,6 +430,8 @@ impl StdlibClass {
             Self::PyException | Self::PyExceptionArgs | Self::PyExceptionValue => {
                 ClassRuntime::PyException
             }
+            Self::PyExceptionContext => ClassRuntime::PyExceptionContext,
+            Self::PyExceptionClass | Self::PyTraceback => ClassRuntime::PyExceptionClass,
             Self::PyDeque | Self::PyCounter | Self::PyDefaultDict | Self::PyOrderedDict => {
                 ClassRuntime::PyCollections
             }
@@ -504,6 +519,18 @@ pub const PY_EXCEPTION_ARGS_CLASS_NAME: &str = "__SmeltPyExceptionArgs";
 /// [`StdlibClass::PyExceptionValue`]).
 pub const PY_EXCEPTION_VALUE_CLASS_NAME: &str = "__SmeltPyExceptionValue";
 
+/// Reserved synthetic class name of a Python exception class held as a value
+/// (see [`StdlibClass::PyExceptionClass`]).
+pub const PY_EXCEPTION_TYPE_CLASS_NAME: &str = "__SmeltPyExceptionClass";
+
+/// Reserved synthetic class name of what holds the `__context__` of a Python
+/// exception (see [`StdlibClass::PyExceptionContext`]).
+pub const PY_EXCEPTION_CONTEXT_CLASS_NAME: &str = "__SmeltPyExceptionContext";
+
+/// Reserved synthetic class name of the traceback of a Python exception (see
+/// [`StdlibClass::PyTraceback`]).
+pub const PY_TRACEBACK_CLASS_NAME: &str = "__SmeltPyTraceback";
+
 /// Reserved synthetic class name of a Python `collections.deque` (see
 /// [`StdlibClass::PyDeque`]).
 pub const PY_DEQUE_CLASS_NAME: &str = "__SmeltPyDeque";
@@ -590,6 +617,9 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         PY_EXCEPTION_CLASS_NAME => Some(StdlibClass::PyException),
         PY_EXCEPTION_ARGS_CLASS_NAME => Some(StdlibClass::PyExceptionArgs),
         PY_EXCEPTION_VALUE_CLASS_NAME => Some(StdlibClass::PyExceptionValue),
+        PY_EXCEPTION_TYPE_CLASS_NAME => Some(StdlibClass::PyExceptionClass),
+        PY_EXCEPTION_CONTEXT_CLASS_NAME => Some(StdlibClass::PyExceptionContext),
+        PY_TRACEBACK_CLASS_NAME => Some(StdlibClass::PyTraceback),
         PY_DEQUE_CLASS_NAME => Some(StdlibClass::PyDeque),
         PY_COUNTER_CLASS_NAME => Some(StdlibClass::PyCounter),
         PY_DEFAULT_DICT_CLASS_NAME => Some(StdlibClass::PyDefaultDict),
@@ -726,12 +756,35 @@ const PAIR_ITERABLE_MEMBERS: &[&str] = &["entries", "forEach", "keys", "values"]
 /// members Smelt's runtime implements, so `'headers' in request` is `true`
 /// and `'raw' in request` is `false` for every `Request`.
 ///
+/// `name` is the class as the program spells it: a `Buffer` is a typed array with
+/// members of its own.
+///
 /// `None` for a class whose surface is not listed here: the caller must not
 /// guess, and keeps its existing (runtime or conservative) answer.
 #[must_use]
-pub fn stdlib_class_instance_has_property(class: StdlibClass, member: &str) -> Option<bool> {
+pub fn stdlib_class_instance_has_property(
+    class: StdlibClass,
+    name: &str,
+    member: &str,
+) -> Option<bool> {
     let own = stdlib_class_instance_members(class)?;
-    Some(own.iter().any(|members| members.contains(&member)) || is_object_prototype_member(member))
+    Some(
+        own.iter().any(|members| members.contains(&member))
+            || (name == "Buffer" && BUFFER_MEMBERS.contains(&member))
+            || is_object_prototype_member(member),
+    )
+}
+
+/// Whether each instance of the host class spelled `name` has `member`. `false` for a
+/// class whose members are not listed.
+#[must_use]
+pub fn host_class_has_member(name: &str, member: &str) -> bool {
+    let class = if name == "Buffer" {
+        Some(StdlibClass::TypedArray)
+    } else {
+        typescript_stdlib_class(name)
+    };
+    class.and_then(|host| stdlib_class_instance_has_property(host, name, member)) == Some(true)
 }
 
 /// The runtime block a [`StdlibClass`] needs in the generated crate
@@ -750,6 +803,11 @@ pub enum ClassRuntime {
     Headers,
     /// The Python exception hierarchy.
     PyException,
+    /// The exception a Python exception was raised while handling.
+    PyExceptionContext,
+    /// The values `__exit__` gets with a Python exception: its class and its
+    /// traceback.
+    PyExceptionClass,
     /// Python's `collections` containers (`deque`, `Counter`, `defaultdict`,
     /// `OrderedDict`).
     PyCollections,
@@ -846,6 +904,7 @@ pub fn host_data_property(class: StdlibClass, member: &str) -> Option<HostDataPr
         (StdlibClass::Request, "url") => (String, "url"),
         (StdlibClass::Request, "method") => (String, "method"),
         (StdlibClass::ReadableStream, "locked") => (Bool, "locked"),
+        (StdlibClass::HostConstructor, "name") => (String, "name"),
         _ => return None,
     };
     Some(HostDataProperty { ty, accessor })
@@ -893,6 +952,137 @@ const BLOB_MEMBERS: &[&str] = &[
     "slice",
     "stream",
     "text",
+];
+
+/// What a typed array inherits from its prototypes.
+const TYPED_ARRAY_MEMBERS: &[&str] = &[
+    "BYTES_PER_ELEMENT",
+    "at",
+    "buffer",
+    "byteLength",
+    "byteOffset",
+    "copyWithin",
+    "entries",
+    "every",
+    "fill",
+    "filter",
+    "find",
+    "findIndex",
+    "findLast",
+    "findLastIndex",
+    "forEach",
+    "includes",
+    "indexOf",
+    "join",
+    "keys",
+    "lastIndexOf",
+    "length",
+    "map",
+    "reduce",
+    "reduceRight",
+    "reverse",
+    "set",
+    "slice",
+    "some",
+    "sort",
+    "subarray",
+    "toLocaleString",
+    "toReversed",
+    "toSorted",
+    "toString",
+    "values",
+    "with",
+];
+
+/// What a `Buffer` has beside the members of a typed array.
+const BUFFER_MEMBERS: &[&str] = &[
+    "asciiSlice",
+    "asciiWrite",
+    "base64Slice",
+    "base64Write",
+    "base64urlSlice",
+    "base64urlWrite",
+    "compare",
+    "copy",
+    "equals",
+    "hexSlice",
+    "hexWrite",
+    "inspect",
+    "latin1Slice",
+    "latin1Write",
+    "offset",
+    "parent",
+    "readBigInt64BE",
+    "readBigInt64LE",
+    "readBigUInt64BE",
+    "readBigUInt64LE",
+    "readBigUint64BE",
+    "readBigUint64LE",
+    "readDoubleBE",
+    "readDoubleLE",
+    "readFloatBE",
+    "readFloatLE",
+    "readInt16BE",
+    "readInt16LE",
+    "readInt32BE",
+    "readInt32LE",
+    "readInt8",
+    "readIntBE",
+    "readIntLE",
+    "readUInt16BE",
+    "readUInt16LE",
+    "readUInt32BE",
+    "readUInt32LE",
+    "readUInt8",
+    "readUIntBE",
+    "readUIntLE",
+    "readUint16BE",
+    "readUint16LE",
+    "readUint32BE",
+    "readUint32LE",
+    "readUint8",
+    "readUintBE",
+    "readUintLE",
+    "swap16",
+    "swap32",
+    "swap64",
+    "toJSON",
+    "ucs2Slice",
+    "ucs2Write",
+    "utf8Slice",
+    "utf8Write",
+    "write",
+    "writeBigInt64BE",
+    "writeBigInt64LE",
+    "writeBigUInt64BE",
+    "writeBigUInt64LE",
+    "writeBigUint64BE",
+    "writeBigUint64LE",
+    "writeDoubleBE",
+    "writeDoubleLE",
+    "writeFloatBE",
+    "writeFloatLE",
+    "writeInt16BE",
+    "writeInt16LE",
+    "writeInt32BE",
+    "writeInt32LE",
+    "writeInt8",
+    "writeIntBE",
+    "writeIntLE",
+    "writeUInt16BE",
+    "writeUInt16LE",
+    "writeUInt32BE",
+    "writeUInt32LE",
+    "writeUInt8",
+    "writeUIntBE",
+    "writeUIntLE",
+    "writeUint16BE",
+    "writeUint16LE",
+    "writeUint32BE",
+    "writeUint32LE",
+    "writeUint8",
+    "writeUintBE",
+    "writeUintLE",
 ];
 
 /// A class surface: several member lists, read as their union.
@@ -945,6 +1135,7 @@ const fn stdlib_class_instance_members(class: StdlibClass) -> Option<MemberLists
         StdlibClass::TextEncoder => &[&["encoding", "encode", "encodeInto"]],
         StdlibClass::TextDecoder => &[&["encoding", "fatal", "ignoreBOM", "decode"]],
         StdlibClass::NodeHash => &[&["update", "digest", "copy"]],
+        StdlibClass::TypedArray => &[TYPED_ARRAY_MEMBERS],
         _ => return None,
     })
 }
@@ -958,31 +1149,31 @@ mod tests {
     #[test]
     fn host_instance_in_answers_the_spec_surface() {
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Request, "headers"),
+            stdlib_class_instance_has_property(StdlibClass::Request, "Request", "headers"),
             Some(true)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Request, "json"),
+            stdlib_class_instance_has_property(StdlibClass::Request, "Request", "json"),
             Some(true)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Request, "toString"),
+            stdlib_class_instance_has_property(StdlibClass::Request, "Request", "toString"),
             Some(true)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Request, "raw"),
+            stdlib_class_instance_has_property(StdlibClass::Request, "Request", "raw"),
             Some(false)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Response, "status"),
+            stdlib_class_instance_has_property(StdlibClass::Response, "Response", "status"),
             Some(true)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Headers, "status"),
+            stdlib_class_instance_has_property(StdlibClass::Headers, "Headers", "status"),
             Some(false)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Date, "getTime"),
+            stdlib_class_instance_has_property(StdlibClass::Date, "Date", "getTime"),
             None
         );
     }

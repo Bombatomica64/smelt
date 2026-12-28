@@ -3,8 +3,10 @@
 
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{
-    ImportDeclarationSpecifier, ImportOrExportKind, Program, Statement, StringLiteral,
+    Expression, ImportDeclarationSpecifier, ImportExpression, ImportOrExportKind, Program,
+    Statement, StringLiteral,
 };
+use oxc::ast_visit::Visit;
 use oxc::parser::Parser;
 use oxc::span::SourceType;
 
@@ -18,9 +20,14 @@ pub struct ModuleRequest {
     /// The names an import lists in braces, by the name the module exports each
     /// under; `None` when it lists none so.
     pub names: Option<Vec<String>>,
-    /// Whether the whole statement is `import type` or `export type`, which
-    /// leaves nothing in the program: the module is not evaluated for it.
+    /// Whether the whole statement is `import type` or `export type`, or it is
+    /// a type `import("./m").T`, which leaves nothing in the program: the
+    /// module is not evaluated for it.
     pub type_only: bool,
+    /// Whether the module is evaluated when code asks for it, and not before
+    /// this one: `import("./m")`, and an `import x = require("./m")` that
+    /// stands after code that runs.
+    pub on_demand: bool,
 }
 
 /// One name a module exports from another.
@@ -38,7 +45,8 @@ pub struct ReExport {
 #[must_use]
 pub fn scan_module_requests(source: &str, declaration: bool) -> Vec<ModuleRequest> {
     with_program(source, declaration, |program| {
-        program
+        let mut leading = true;
+        let mut requests: Vec<ModuleRequest> = program
             .body
             .iter()
             .filter_map(|statement| match statement {
@@ -58,29 +66,65 @@ pub fn scan_module_requests(source: &str, declaration: bool) -> Vec<ModuleReques
                         specifier: specifier(&import.source),
                         names: (!names.is_empty()).then_some(names),
                         type_only: import.import_kind == ImportOrExportKind::Type,
+                        on_demand: false,
                     })
                 }
                 Statement::ExportFromDeclaration(export) => Some(ModuleRequest {
                     specifier: specifier(&export.source),
                     names: None,
                     type_only: export.export_kind == ImportOrExportKind::Type,
+                    on_demand: false,
                 }),
                 Statement::ExportAllDeclaration(export) => Some(ModuleRequest {
                     specifier: specifier(&export.source),
                     names: None,
                     type_only: export.export_kind == ImportOrExportKind::Type,
+                    on_demand: false,
                 }),
                 other => {
-                    let (import, required) = crate::commonjs_modules::required(other)?;
+                    let Some((import, required)) = crate::commonjs_modules::required(other) else {
+                        leading = leading && crate::commonjs_modules::runs_nothing(other);
+                        return None;
+                    };
+                    let type_only = import.import_kind == ImportOrExportKind::Type;
                     Some(ModuleRequest {
                         specifier: specifier(required),
                         names: None,
-                        type_only: import.import_kind == ImportOrExportKind::Type,
+                        type_only,
+                        on_demand: !type_only && !leading,
                     })
                 }
             })
-            .collect()
+            .collect();
+        let mut loaded = LoadedSpecifiers(Vec::new());
+        loaded.visit_program(program);
+        requests.extend(loaded.0.into_iter().map(|specifier| ModuleRequest {
+            specifier,
+            names: None,
+            type_only: false,
+            on_demand: true,
+        }));
+        let types = crate::type_imports::specifiers(program).into_iter();
+        requests.extend(types.map(|specifier| ModuleRequest {
+            specifier,
+            names: None,
+            type_only: true,
+            on_demand: false,
+        }));
+        requests
     })
+}
+
+/// The literal specifiers of the `import(..)` expressions of a module.
+struct LoadedSpecifiers(Vec<String>);
+
+impl<'a> Visit<'a> for LoadedSpecifiers {
+    fn visit_import_expression(&mut self, import: &ImportExpression<'a>) {
+        if let Expression::StringLiteral(source) = &import.source {
+            self.0.push(specifier(source));
+        }
+        oxc::ast_visit::walk::walk_import_expression(self, import);
+    }
 }
 
 /// The names `source` exports from other modules, in source order.
@@ -161,6 +205,28 @@ mod tests {
                 ("./u", None, true),
                 ("./v", Some(vec!["V"]), false),
             ]
+        );
+    }
+
+    #[test]
+    fn a_module_asked_for_by_running_code_is_on_demand() {
+        let source = "import './first'; import early = require('./early'); function f() {\n\
+            return import('./lazy'); }\nf(); import late = require('./late');\n\
+            import type types = require('./types'); f(name => import(name));\n";
+        let on_demand: Vec<_> = scan_module_requests(source, false)
+            .into_iter()
+            .map(|request| (request.specifier, request.on_demand))
+            .collect();
+        let expected = [
+            ("./first", false),
+            ("./early", false),
+            ("./late", true),
+            ("./types", false),
+            ("./lazy", true),
+        ];
+        assert_eq!(
+            on_demand,
+            expected.map(|(name, late)| (name.to_owned(), late))
         );
     }
 

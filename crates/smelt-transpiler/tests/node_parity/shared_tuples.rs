@@ -124,3 +124,11 @@ fn entries_taken_apart_stay_values() -> TestResult {
         "the loop runs over plain pairs",
     )
 }
+
+/// Behaviour, against Node: a tuple one position of which takes any value is
+/// the array it is once the program counts, changes or compares it.
+/// `f(undefined)` has one argument, and `args.pop()` takes the last one.
+#[test]
+fn tuples_with_a_position_of_any_type() -> TestResult {
+    verify_node_parity("tuples_with_a_position_of_any_type")
+}

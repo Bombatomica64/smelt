@@ -1918,10 +1918,10 @@ fn entry_modules_run_in_order() -> TestResult {
     Ok(())
 }
 
-/// A module other than the single entry that awaits at top level cannot run
-/// from `main`: the build says so instead of emitting a `main` that skips it.
+/// A module that awaits at top level cannot run when several entries do: the
+/// build says so instead of emitting a `main` that skips it.
 #[test]
-fn awaiting_imported_module_is_a_build_error() -> TestResult {
+fn awaiting_module_of_several_entries_is_a_build_error() -> TestResult {
     let project = TempProject::new()?;
     let root = project.path();
     fs::create_dir_all(root.join("src"))?;
@@ -1933,9 +1933,10 @@ fn awaiting_imported_module_is_a_build_error() -> TestResult {
         root.join("src/app.ts"),
         "import { ready } from \"./slow\";\nconsole.log(\"app body\", ready);\n",
     )?;
+    fs::write(root.join("src/other.ts"), "console.log(\"other body\");\n")?;
     fs::write(
         root.join("Smelt.toml"),
-        "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/app.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
+        "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/app.ts\", \"src/other.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
     let Err(error) = smelt_in(root, &["build"]) else {
         return Err("a build whose imported module awaits at top level succeeded".into());
@@ -1943,7 +1944,7 @@ fn awaiting_imported_module_is_a_build_error() -> TestResult {
     ensure(
         error
             .to_string()
-            .contains("awaits at top level but is not the program's single entry"),
+            .contains("awaits at top level, and the program runs several entries"),
         format!("the build failed for another reason: {error}"),
     )
 }
@@ -6374,6 +6375,135 @@ fn frozen_captured_objects() -> TestResult {
 #[test]
 fn fields_on_a_frozen_instance() -> TestResult {
     verified_program("fields_on_a_frozen_instance", &[]).map(drop)
+}
+
+/// A class held by a value without a type reaches an interface as the class itself.
+#[test]
+fn classes_through_untyped_values() -> TestResult {
+    verified_program("classes_through_untyped_values", &[]).map(drop)
+}
+
+/// A record or an instance reaches a second interface through a value without a type.
+#[test]
+fn second_views_through_untyped_values() -> TestResult {
+    verified_program("second_views_through_untyped_values", &[]).map(drop)
+}
+
+/// `const { parse } = JSON` reads the members of the global.
+#[test]
+fn destructured_globals() -> TestResult {
+    verified_program("destructured_globals", &[]).map(drop)
+}
+
+/// A `sort` comparator that takes one item, or none.
+#[test]
+fn short_comparators() -> TestResult {
+    verified_program("short_comparators", &[]).map(drop)
+}
+
+/// `Object.hasOwn`, `hasOwnProperty` and `in` of the elements of a typed array.
+#[test]
+fn typed_array_own_elements() -> TestResult {
+    verified_program("typed_array_own_elements", &[]).map(drop)
+}
+
+/// `process.env` held, passed on, taken apart and written.
+#[test]
+fn process_env_values() -> TestResult {
+    verified_program("process_env_values", &[]).map(drop)
+}
+
+/// `Math.pow`, `atan2`, `imul`, `hypot` and `clz32` as values.
+#[test]
+fn math_function_values() -> TestResult {
+    verified_program("math_function_values", &[]).map(drop)
+}
+
+/// `Object.assign`, `create`, `getPrototypeOf` and `setPrototypeOf` as values.
+#[test]
+fn object_function_values() -> TestResult {
+    verified_program("object_function_values", &[]).map(drop)
+}
+
+/// An untyped object read as a typed dictionary is that object.
+#[test]
+fn untyped_objects_as_dictionaries() -> TestResult {
+    verified_program("untyped_objects_as_dictionaries", &[]).map(drop)
+}
+
+/// Objects with a getter, proxies, frozen objects, and dictionaries of lists and
+/// maps; a conversion that throws half way changes nothing.
+#[test]
+fn untyped_objects_of_each_kind_as_dictionaries() -> TestResult {
+    verified_program("untyped_objects_of_each_kind_as_dictionaries", &[]).map(drop)
+}
+
+/// A value of another type written into a typed dictionary through an untyped name: both
+/// names have it.
+#[test]
+fn dictionary_write_of_another_type() -> TestResult {
+    verified_program("dictionary_write_of_another_type", &[]).map(drop)
+}
+
+/// A value of another type converts at a typed read where that prints what Node prints.
+#[test]
+fn dictionary_reads_that_print_the_same() -> TestResult {
+    verified_program("dictionary_reads_that_print_the_same", &[]).map(drop)
+}
+
+/// `undefined` under a key reads at the dictionary's type as a missing key does.
+#[test]
+fn undefined_under_a_dictionary_key() -> TestResult {
+    verified_program("undefined_under_a_dictionary_key", &[]).map(drop)
+}
+
+/// A spread, an `Object.assign`, a rest and a `structuredClone` copy such a value too.
+#[test]
+fn copies_of_a_dictionary_with_another_type() -> TestResult {
+    verified_program("copies_of_a_dictionary_with_another_type", &[]).map(drop)
+}
+
+/// Such a value read at the dictionary's type throws a `TypeError` that `catch` gets.
+#[test]
+fn typed_read_of_another_type_in_a_dictionary() -> TestResult {
+    verify_decided_difference("typed_read_of_another_type_in_a_dictionary")
+}
+
+/// A class has no JSON text, nested or behind an interface, and is printed as a class.
+#[test]
+fn class_values_in_json_and_console() -> TestResult {
+    verified_program("class_values_in_json_and_console", &[]).map(drop)
+}
+
+/// A class behind an interface, printed in a program that has no untyped value.
+#[test]
+fn typed_class_seen_as_an_object_printed() -> TestResult {
+    verified_program("typed_class_seen_as_an_object_printed", &[]).map(drop)
+}
+
+/// A value a typed list cannot hold, written through an untyped name: the untyped
+/// name keeps it, whatever the write.
+#[test]
+fn list_writes_of_another_type() -> TestResult {
+    verified_program("list_writes_of_another_type", &[]).map(drop)
+}
+
+/// The same writes where the records are live.
+#[test]
+fn list_writes_of_another_type_with_live_records() -> TestResult {
+    verified_program("list_writes_of_another_type_with_live_records", &[]).map(drop)
+}
+
+/// Which text names an element, and what `for...in` over a typed array visits.
+#[test]
+fn canonical_element_keys() -> TestResult {
+    verified_program("canonical_element_keys", &[]).map(drop)
+}
+
+/// A class named as a value inside its own bodies.
+#[test]
+fn own_class_name_as_value() -> TestResult {
+    verified_program("own_class_name_as_value", &[]).map(drop)
 }
 
 /// The refusal comes after the value of the write is evaluated.

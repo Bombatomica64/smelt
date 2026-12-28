@@ -12,6 +12,33 @@ use smelt_mir::Operand;
 
 use super::{EmitError, FunctionEmitter, Need};
 
+/// The name `repr` shows a user exception class under, with its module's.
+pub(in crate::emitter) fn shown_exception_class(class: &smelt_mir::MirClass) -> Option<Symbol> {
+    class.protocols.iter().find_map(|protocol| {
+        if let smelt_mir::MirClassProtocol::PyException { shown, .. } = protocol {
+            Some(*shown)
+        } else {
+            None
+        }
+    })
+}
+
+/// The runtime's value for the exception class with the `chain` literal, shown
+/// as `shown` when it is not a builtin one.
+pub(in crate::emitter) fn exception_class_literal(chain: &str, shown: Option<&str>) -> String {
+    let name = shown.unwrap_or_default();
+    format!("SmeltPyExceptionClass {{ classes: {chain}, shown: {name:?} }}")
+}
+
+/// The exception that `instance`, of a user exception class, is. It shares the
+/// instance.
+pub(super) fn exception_of_instance(instance: &RustExpr) -> RustExpr {
+    RustExpr::atom(format!(
+        "SmeltPyException::from_instance(::std::rc::Rc::new({}))",
+        instance.cloned_value().delimited()
+    ))
+}
+
 impl FunctionEmitter<'_> {
     /// `SmeltPyRepr::py_str(&value)` or `py_repr`: Python's `str` or `repr`
     /// of a value whose type the runtime's `SmeltPyRepr` writes. The type
@@ -166,12 +193,16 @@ impl FunctionEmitter<'_> {
     /// Whether `ty` is a Python exception's `args` (`SmeltPyExceptionArgs`) or
     /// a `StopIteration`'s `value` (`SmeltPyExceptionArg`): a value with no
     /// static type that offers its `str` (its `Display`) and `repr` only.
+    ///
+    /// So are its class and its traceback, as values.
     pub(super) fn is_py_exception_args_type(&self, ty: TypeId) -> bool {
         matches!(
             self.py_stdlib_class_of(ty),
             Some(
                 smelt_stdlib::StdlibClass::PyExceptionArgs
                     | smelt_stdlib::StdlibClass::PyExceptionValue
+                    | smelt_stdlib::StdlibClass::PyExceptionClass
+                    | smelt_stdlib::StdlibClass::PyTraceback
             )
         )
     }
@@ -192,6 +223,21 @@ impl FunctionEmitter<'_> {
             .map(|class| crate::class_identity::identity_literal(self.mir, *class))
             .collect::<Vec<_>>();
         format!("&[{}]", tags.join(", "))
+    }
+
+    /// The exception class whose chain is `classes`, as a value.
+    pub(super) fn py_exception_class_expr(
+        &self,
+        classes: &[Symbol],
+    ) -> Result<RustExpr, EmitError> {
+        let shown = classes
+            .first()
+            .and_then(|class| self.mir.class_named(*class))
+            .and_then(shown_exception_class)
+            .map(|name| self.symbol_name(name))
+            .transpose()?;
+        let chain = self.py_class_tags_literal(classes);
+        Ok(RustExpr::atom(exception_class_literal(&chain, shown)))
     }
 
     /// `SmeltPyException::new(chain, args)`: an instance of the class whose
@@ -247,10 +293,17 @@ impl FunctionEmitter<'_> {
         instance: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let instance_text = self.operand_borrow_expr(instance)?;
-        Ok(RustExpr::atom(format!(
-            "SmeltPyException::from_instance(::std::rc::Rc::new({}))",
-            instance_text.cloned_value().delimited()
-        )))
+        Ok(exception_of_instance(&instance_text))
+    }
+
+    /// Whether `ty` is an exception class the program declares.
+    pub(super) fn is_user_exception(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::Class { name, .. })
+        if self.mir.class_named(*name).is_some_and(|class| {
+            class.protocols.iter().any(|protocol| {
+                matches!(protocol, smelt_mir::MirClassProtocol::PyException { .. })
+            })
+        }))
     }
 
     /// The instance of exception class `class` that the caught `exception`

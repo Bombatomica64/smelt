@@ -136,6 +136,10 @@ declare_needs! {
     /// A `String`, `Number` or `Boolean` object, which converts to the
     /// primitive it holds: the program constructs one, or boxes a value.
     BoxedPrimitives,
+    /// A member the program gives to the prototype object of a built-in.
+    PrototypeMembers,
+    /// One that `JSON.stringify` asks, so no value writes itself.
+    PrototypeToJson,
     /// `Number.prototype.toLocaleString`.
     NumberLocale,
     /// `Promise.any` and its `AggregateError`.
@@ -232,6 +236,8 @@ declare_needs! {
     UrlThrowing,
     /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
     GuardedWrite,
+    /// A class value that is converted to an interface which views the class.
+    ClassSides,
     /// A property the value of a class keeps for a view of the class
     /// (`crate::stray_storage`).
     SideProperties,
@@ -284,6 +290,8 @@ declare_needs! {
     StreamWrite,
     /// `process.stdout` and `process.stderr` as values.
     ProcessStream,
+    /// `process.env` as a value.
+    ProcessEnv,
     /// The global `console` as a value.
     ConsoleObject,
     /// `node:events`.
@@ -311,6 +319,12 @@ declare_needs! {
     SlotWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
+    /// The `__context__` of Python exceptions.
+    PyExceptionContext,
+    /// The class and the traceback of a Python exception as values.
+    PyExceptionClass,
+    /// Python's coroutines, tasks and event loop.
+    PyTask,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
     PyInt,
     /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
@@ -352,6 +366,9 @@ declare_needs! {
     PyCollections,
     /// Python's `range` as a loop walks it (`py_range.rs`).
     PyRange,
+    /// The evaluation of a module code asks for while it runs (`SmeltModule`),
+    /// or one start-up waits for (`Mir::has_module_states`).
+    ModuleState,
     /// Python's order of two lists.
     ListOrder,
     /// A Python tuple of any length (`py_tuple.rs`).
@@ -480,6 +497,13 @@ declare_needs! {
     /// Such a record, or a `Proxy`, read as a typed dictionary, which is a live
     /// view of it (`SmeltAccessorObject`).
     AccessorDicts,
+    /// An untyped object read as a typed dictionary, in a program that can write such
+    /// an object: the two are one (`smelt_as_dictionary`).
+    SharedDictionaries,
+    /// An untyped name a typed dictionary may be written through
+    /// (`emitter::live_view::program_mixes_entries`): given a value its type does not
+    /// have, the dictionary becomes a view of an untyped object.
+    MixedEntries,
     /// A typed list converted to an erased-element slot (`unknown[]`, or the
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
@@ -690,6 +714,9 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::DepRegress, Need::HeldRegexp],
     ),
     (Need::PyException, &[Need::PyRepr]),
+    (Need::PyExceptionClass, &[Need::PyException]),
+    (Need::PyExceptionContext, &[Need::PyException]),
+    (Need::PyTask, &[Need::PyException, Need::Timers]),
     (Need::Record, &[Need::ObjectIds, Need::Slots]),
     (Need::PythonDivision, &[Need::PyException]),
     // An `int` raises Python's arithmetic errors and prints through `repr`.
@@ -836,6 +863,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
+    // The error of a module is a thrown value, caught across an unwind too.
+    (Need::ModuleState, &[Need::Timers, Need::PanicRaise]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
     (Need::RecordViews, &[Need::UnionArmExcluded]),
     (Need::ListLength, &[Need::PanicRaise]),
@@ -846,6 +875,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ListLinks,
         &[Need::LiveArrays, Need::Unknown, Need::LinkedLists],
     ),
+    // Its lists, `Map`s and `Set`s are shared with it.
+    (Need::SharedDictionaries, &[Need::MixedEntries]),
+    // A container among its entries is one object at both types.
+    (Need::MixedEntries, &[Need::ArgumentAliases]),
     // An untyped container becomes a live view of the typed one.
     (
         Need::ArgumentAliases,
@@ -887,6 +920,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
     (Need::ClassValue, &[Need::Unknown]),
+    (Need::ClassSides, &[Need::ClassValue]),
     (Need::SideProperties, &[Need::ClassValue]),
     (Need::VitestMock, &[Need::Unknown]),
     (Need::FastCheck, &[Need::Unknown, Need::VitestMock]),
@@ -921,6 +955,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::BigInt, &[Need::Unknown]),
     (Need::BoxedPrimitives, &[Need::Unknown]),
+    (Need::PrototypeMembers, &[Need::Unknown, Need::ThisChannel]),
+    (Need::PrototypeToJson, &[Need::PrototypeMembers]),
     // A symbol erases to the carrier's `Symbol` tag and its key form is the
     // reserved spelling the carrier's objects store it under.
     (Need::Symbol, &[Need::Unknown]),
@@ -1003,6 +1039,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
     ),
+    (Need::ProcessEnv, &[Need::JsString, Need::Record]),
     (
         Need::ConsoleObject,
         &[Need::Unknown, Need::ConsoleLine, Need::ConsoleFormatObject],
@@ -1244,6 +1281,8 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::SharedContainers,
     Need::PyListSort,
     Need::PyException,
+    Need::PyExceptionClass,
+    Need::PyExceptionContext,
     Need::PyRepr,
     Need::PythonNumberFormat,
     Need::ShortestDigits,
@@ -1337,6 +1376,9 @@ impl RuntimeDemand {
         if unnamed || views.stores_through_the_erased(mir) {
             demand.add(Need::Unknown);
         }
+        if !views.untyped_sides().is_empty() {
+            demand.add(Need::ClassSides);
+        }
         let strays = crate::stray_storage::StrayPlan::of(mir, &views);
         if !strays.is_empty() {
             demand.add(Need::Strays);
@@ -1361,6 +1403,10 @@ impl RuntimeDemand {
         if crate::list_links::program_links_lists(mir) {
             demand.add(Need::ListLinks);
         }
+        // The state of a module holds what its evaluation threw.
+        if mir.has_module_states {
+            demand.add(Need::ModuleState);
+        }
         if smelt_mir::wide_stores::stores_through_a_wider_name(mir) {
             demand.add(Need::PyWide);
         }
@@ -1382,6 +1428,12 @@ impl RuntimeDemand {
             && crate::emitter::live_view::program_reads_stored_getters_typed(mir)
         {
             demand.add(Need::AccessorDicts);
+        }
+        if crate::emitter::live_view::program_shares_dictionaries(mir) {
+            demand.add(Need::SharedDictionaries);
+        }
+        if crate::emitter::live_view::program_mixes_entries(mir) {
+            demand.add(Need::MixedEntries);
         }
         if crate::emitter::live_view::program_lends_sets(mir) {
             demand.add(Need::NestedContainers);
@@ -1422,6 +1474,9 @@ impl RuntimeDemand {
                 demand.add(Need::Unknown);
             }
             if function.language == smelt_hir::Language::Python {
+                if function.is_async {
+                    demand.add(Need::PyTask);
+                }
                 demand.add(Need::PyDictOrder);
                 // A Python string is a Rust `String`, numeric text converts
                 // through the `&str` rule directly.
@@ -1869,8 +1924,11 @@ impl RuntimeDemand {
                 }
             }
             // A typed structured clone of a record that keeps undeclared JSON
-            // properties copies those erased values with the erased helper.
-            if (self.has(Need::JsonExtras) || self.has(Need::Strays))
+            // properties copies those erased values with the erased helper. So does one of a
+            // dictionary that has a value of another type.
+            if (self.has(Need::JsonExtras)
+                || self.has(Need::Strays)
+                || self.has(Need::MixedEntries))
                 && self.has(Need::StructuredCloneTyped)
             {
                 self.add(Need::StructuredClone);
@@ -2148,6 +2206,8 @@ impl RuntimeDemand {
         match class.runtime() {
             ClassRuntime::Headers => self.add(Need::Headers),
             ClassRuntime::PyException => self.add(Need::PyException),
+            ClassRuntime::PyExceptionContext => self.add(Need::PyExceptionContext),
+            ClassRuntime::PyExceptionClass => self.add(Need::PyExceptionClass),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
             ClassRuntime::PyRange => self.add(Need::PyRange),
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
@@ -2526,6 +2586,25 @@ impl RuntimeDemand {
             Callee::Builtin(smelt_mir::BuiltinFn::ErasedListWriteBack)
         ) {
             self.add(Need::ErasedListWriteBack);
+        }
+        if matches!(
+            callee,
+            Callee::Builtin(
+                smelt_mir::BuiltinFn::AddPrototypeMember
+                    | smelt_mir::BuiltinFn::RemovePrototypeMember
+                    | smelt_mir::BuiltinFn::ListedPrototypeMembers
+            )
+        ) {
+            self.add(Need::PrototypeMembers);
+        }
+        if matches!(
+            callee,
+            Callee::Builtin(smelt_mir::BuiltinFn::AddPrototypeMember)
+        ) && matches!(
+            args.get(1),
+            Some(Operand::Const(Constant::String(member))) if member == "toJSON"
+        ) {
+            self.add(Need::PrototypeToJson);
         }
         if matches!(callee, Callee::Builtin(smelt_mir::BuiltinFn::PanicThrow)) {
             self.add(Need::PanicRoute);

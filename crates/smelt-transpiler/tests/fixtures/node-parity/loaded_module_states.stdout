@@ -1,0 +1,29 @@
+both
+main 1
+sync
+d2
+d1
+d3
+root 1
+floating of root
+d4
+four 4
+same true1
+reject
+kept true
+timer of root
+total 14
+bad runs
+first true bad module
+second true bad module
+true true
+two promises false
+tla start
+tla end
+14 14 true
+b runs
+true Cannot access 'a' before initialization
+a runs B
+AB b sees AB
+m starts ReferenceError: Cannot access 'fixed' before initialization
+hfixed assigned assigned

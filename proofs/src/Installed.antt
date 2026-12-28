@@ -1,0 +1,231 @@
+-- When a call of a member that the program gives to a built-in's prototype needs no check that the
+-- assignment ran. `early_reads` in module_graph.rs follows what the statements before the assignment name,
+-- through the functions those name in turn; a run that never makes the assignment has all its statements
+-- before it, which `uninstalled_reads` asks run by run. A call in a function that is not reached so is
+-- emitted without a check.
+--
+-- Trusted: that `module_references.rs` lists every function a statement or a body names, that a function is
+-- only called by code that was given it, and that nothing deletes a member that has one assignment.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Captures use all_in, both, implied, member
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- some of the functions of a program
+abbrev pub Functions : Type 0
+Functions = ℕ → Bool
+
+pub data Step : Type 0 where
+  evaluates : Functions → Step  -- a top-level statement, and what it names
+  installs : Step               -- the assignment, or what fills the member where it is missing
+  calls : ℕ → Step              -- some code calls a function
+
+unfoldable pub with : Functions → Functions → Functions
+with a b k = a k || b k
+
+-- a run of a program whose functions name what `body` says, from the functions some code has and whether
+-- the member is there; a function is called by code that has it, and gives what it names
+pub data Run (body : ℕ → Functions) : List Step → Functions → Bool → Functions → Bool → Type 0 where
+  stop : {h : Functions} {i : Bool} → Run body [] h i h i
+  evaluated : {rest : List Step} {h g : Functions} {i j : Bool} {names : Functions}
+      → Run body rest (with h names) i g j → Run body (evaluates names ∷ rest) h i g j
+  installed : {rest : List Step} {h g : Functions} {i j : Bool}
+      → Run body rest h true g j → Run body (installs ∷ rest) h i g j
+  called : {rest : List Step} {h g : Functions} {i j : Bool} {f : ℕ}
+      → h f ≡ true → Run body rest (with h (body f)) i g j → Run body (calls f ∷ rest) h i g j
+
+-- `early` has every function a statement before the assignment names
+pub data Covers (early : Functions) : List Step → Type 0 where
+  nothing : Covers early []
+  statement : {rest : List Step} {names : Functions}
+      → ((k : ℕ) → names k ≡ true → early k ≡ true) → Covers early rest
+      → Covers early (evaluates names ∷ rest)
+  call : {rest : List Step} {f : ℕ} → Covers early rest → Covers early (calls f ∷ rest)
+  assignment : {rest : List Step} → Covers early (installs ∷ rest)
+
+-- and every function one of those names
+abbrev pub Closed : (ℕ → Functions) → Functions → Type 0
+Closed body early = (f k : ℕ) → early f ≡ true → body f k ≡ true → early k ≡ true
+
+clash : (P : Type 0) (b : Bool) → b ≡ true → b ≡ false → P
+clash P true e f = absurd (grind_qf f)
+clash P false e f = absurd (grind_qf e)
+
+-- a member that is there stays
+stays : (body : ℕ → Functions) (steps : List Step) (h g : Functions) (j : Bool)
+    → Run body steps h true g j → j ≡ true
+stays body [] h g j stop = refl
+stays body (evaluates names ∷ rest) h g j (evaluated r) = stays body rest (with h names) g j r
+stays body (installs ∷ rest) h g j (installed r) = stays body rest h g j r
+stays body (calls f ∷ rest) h g j (called q r) = stays body rest (with h (body f)) g j r
+
+either : (P : Type 0) (x y : Bool) → (x ≡ true → P) → (y ≡ true → P) → (x || y) ≡ true → P
+either P true y f g e = f refl
+either P false y f g e = g e
+
+joined : (early a b : Functions)
+    → ((k : ℕ) → a k ≡ true → early k ≡ true) → ((k : ℕ) → b k ≡ true → early k ≡ true)
+    → (k : ℕ) → with a b k ≡ true → early k ≡ true
+unfolding with
+joined early a b f g k e = either (early k ≡ true) (a k) (b k) (f k) (g k) e
+
+-- while the member is missing, code has only functions of `early`
+missing : (body : ℕ → Functions) (early : Functions) → Closed body early
+    → (steps : List Step) (h g : Functions) (i j : Bool)
+    → Covers early steps → ((k : ℕ) → h k ≡ true → early k ≡ true)
+    → Run body steps h i g j → j ≡ false → (k : ℕ) → g k ≡ true → early k ≡ true
+missing body early cl [] h g i j c f stop e = f
+missing body early cl (evaluates names ∷ rest) h g i j (statement s c) f (evaluated r) e =
+    missing body early cl rest (with h names) g i j c (joined early h names f s) r e
+missing body early cl (installs ∷ rest) h g i j c f (installed r) e =
+    λ k. λ x. clash (early k ≡ true) j (stays body rest h g j r) e
+missing body early cl (calls n ∷ rest) h g i j (call c) f (called q r) e =
+    missing body early cl rest (with h (body n)) g i j c
+      (joined early h (body n) f (λ k. cl n k (f n q))) r e
+
+decided : (early : Functions) (g : Functions) (f : ℕ) (j : Bool)
+    → (j ≡ false → (k : ℕ) → g k ≡ true → early k ≡ true)
+    → early f ≡ false → g f ≡ true → j ≡ true
+decided early g f true m e q = refl
+decided early g f false m e q = clash (false ≡ true) (early f) (m refl f q) e
+
+-- at every point of every run, code that can call a function outside `early` finds the member
+pub installed_sound : (body : ℕ → Functions) (early : Functions) → Closed body early
+    → (steps : List Step) (g : Functions) (j : Bool) → Covers early steps
+    → Run body steps (λ k. false) false g j
+    → (f : ℕ) → early f ≡ false → g f ≡ true → j ≡ true
+installed_sound body early cl steps g j c r f e q =
+    decided early g f j
+      (missing body early cl steps (λ k. false) g false j c (λ k. λ x. absurd (grind_qf x)) r) e q
+
+-- a top-level statement: one that names a function, or the assignment
+pub data Statement : Type 0 where
+  refers : ℕ → Statement
+  fills : Statement
+
+-- what the function numbered k names, in a program that lists what each names
+unfoldable pub body_of : List (List ℕ) → ℕ → Functions
+body_of [] f k = false
+body_of (b ∷ bs) zero k = member k b
+body_of (b ∷ bs) (suc f) k = body_of bs f k
+
+-- what is named before the assignment, and what that names, by rounds
+unfoldable pub before : List Statement → Functions
+before [] k = false
+before (refers f ∷ rest) k = eqb k f || before rest k
+before (fills ∷ rest) k = false
+
+unfoldable pub onward : Functions → ℕ → List (List ℕ) → Functions
+onward s n [] k = false
+onward s n (b ∷ bs) k = (s n && member k b) || onward s (suc n) bs k
+
+unfoldable pub reached : ℕ → List (List ℕ) → List Statement → Functions
+reached zero p run k = before run k
+reached (suc n) p run k = reached n p run k || onward (reached n p run) 0 p k
+
+-- however the functions were found, these say that none is missing
+unfoldable pub covered : Functions → List Statement → Bool
+covered s [] = true
+covered s (refers f ∷ rest) = s f && covered s rest
+covered s (fills ∷ rest) = true
+
+unfoldable pub closed : Functions → Functions → List (List ℕ) → Bool
+closed s own [] = true
+closed s own (b ∷ bs) = (not (own zero) || all_in s b) && closed s (λ n. own (suc n)) bs
+
+unfoldable pub assigned : List Statement → Bool
+assigned [] = false
+assigned (refers f ∷ rest) = assigned rest
+assigned (fills ∷ rest) = true
+
+pub data Call : Type 0 where
+  direct : Call   -- the call is emitted as it is
+  checked : Call  -- it first asks whether the member is there
+
+unfoldable pub holds : Functions → List (List ℕ) → List Statement → ℕ → Bool
+holds s p run f = (covered s run && closed s s p) && (assigned run && not (s f))
+
+unfoldable pub decide : ℕ → List (List ℕ) → List Statement → ℕ → Call
+decide n p run f = cond (holds (reached n p run) p run f) direct checked
+
+-- a statement that names a function before the assignment is enough for a call to find nothing
+pub named_early : (body : ℕ → Functions) (f : ℕ)
+    → Run body (evaluates (λ k. eqb k f) ∷ []) (λ k. false) false (with (λ k. false) (λ k. eqb k f)) false
+named_early body f = evaluated stop
+
+-- `if (!installed) install` leaves the member there, whether it was or not
+pub filled : (i : Bool) → (i || true) ≡ true
+filled true = refl
+filled false = refl
+
+-- what a run has done so far of a program's statements, with the calls that code makes between them
+pub data Of : List Statement → List Step → Type 0 where
+  stopped : {run : List Statement} → Of run []
+  named : {run : List Statement} {rest : List Step} {f : ℕ} {names : Functions}
+      → ((k : ℕ) → names k ≡ true → k ≡ f) → Of run rest → Of (refers f ∷ run) (evaluates names ∷ rest)
+  assigning : {run : List Statement} {rest : List Step} → Of run rest → Of (fills ∷ run) (installs ∷ rest)
+  calling : {run : List Statement} {rest : List Step} {f : ℕ} → Of run rest → Of run (calls f ∷ rest)
+
+in_all : (s : Functions) (b : List ℕ) (k : ℕ) → all_in s b ≡ true → member k b ≡ true → s k ≡ true
+unfolding all_in member
+in_all s [] k a m = absurd (grind_qf m)
+in_all s (x ∷ xs) k a m =
+    let q = both (s x) (all_in s xs) a in
+    either (s k ≡ true) (eqb x k) (member k xs)
+      (λ e. subst (λ y. s y ≡ true) ((eqb-eq-true_iff x k).0 e) q.0)
+      (λ e. in_all s xs k q.1 e) m
+
+closed_sound : (s own : Functions) (bs : List (List ℕ)) → closed s own bs ≡ true
+    → (f k : ℕ) → own f ≡ true → body_of bs f k ≡ true → s k ≡ true
+unfolding closed body_of
+closed_sound s own [] c f k o b = absurd (grind_qf b)
+closed_sound s own (x ∷ xs) c zero k o b =
+    in_all s x k (implied (own zero) (all_in s x)
+      (both (not (own zero) || all_in s x) (closed s (λ n. own (suc n)) xs) c).0 o) b
+closed_sound s own (x ∷ xs) c (suc f) k o b =
+    closed_sound s (λ n. own (suc n)) xs
+      (both (not (own zero) || all_in s x) (closed s (λ n. own (suc n)) xs) c).1 f k o b
+
+covered_sound : (s : Functions) (run : List Statement) (steps : List Step)
+    → covered s run ≡ true → Of run steps → Covers s steps
+unfolding covered
+covered_sound s run [] c o = nothing
+covered_sound s (refers f ∷ run) (evaluates n ∷ rest) c (named only o) =
+    let q = both (s f) (covered s run) c in
+    statement (λ k. λ e. subst (λ y. s y ≡ true) (sym (only k e)) q.0)
+      (covered_sound s run rest q.1 o)
+covered_sound s (fills ∷ run) (installs ∷ rest) c (assigning o) = assignment
+covered_sound s [] (evaluates n ∷ rest) c o = elim o [ ]
+covered_sound s [] (installs ∷ rest) c o = elim o [ ]
+covered_sound s (refers f ∷ run) (installs ∷ rest) c o = elim o [ ]
+covered_sound s (fills ∷ run) (evaluates n ∷ rest) c o = elim o [ ]
+covered_sound s run (calls f ∷ rest) c (calling o) = call (covered_sound s run rest c o)
+
+negated : (b : Bool) → not b ≡ true → b ≡ false
+negated true e = absurd (grind_qf e)
+negated false e = refl
+
+-- a call that `decide` leaves as it is finds the member whenever some code can make it
+pub direct_sound : (n : ℕ) (p : List (List ℕ)) (run : List Statement) (f : ℕ)
+    → decide n p run f ≡ direct
+    → (steps : List Step) (g : Functions) (j : Bool)
+    → Of run steps → Run (body_of p) steps (λ k. false) false g j → g f ≡ true → j ≡ true
+unfolding decide holds
+direct_sound n p run f e steps g j o r h = go (holds (reached n p run) p run f) refl e
+  where
+    go : (b : Bool) → holds (reached n p run) p run f ≡ b → cond b direct checked ≡ direct → j ≡ true
+    go false q k = absurd (grind_qf k)
+    go true q k =
+        let s = reached n p run in
+        let a = both (covered s run && closed s s p) (assigned run && not (s f)) q in
+        let l = both (covered s run) (closed s s p) a.0 in
+        installed_sound (body_of p) s (closed_sound s s p l.1) steps g j
+          (covered_sound s run steps l.0 o) r f
+          (negated (s f) (both (assigned run) (not (s f)) a.1).1) h
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding body_of before onward reached covered closed assigned holds decide
+runs = tt

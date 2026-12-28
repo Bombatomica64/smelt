@@ -299,7 +299,7 @@ impl FunctionEmitter<'_> {
         out: &mut String,
     ) -> Result<(), EmitError> {
         for statement in &block.statements {
-            self.emit_statement(statement, out)?;
+            self.emit_statement_for_block(block, statement, out)?;
         }
         match &block.terminator {
             Some(Terminator::Goto(_)) => Ok(()),

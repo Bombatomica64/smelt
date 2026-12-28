@@ -95,6 +95,12 @@ pub struct TsTypeFacts {
     /// The members a value can lack although its type requires them (see
     /// [`Self::member_may_be_missing`]).
     missing_members: HashSet<(String, u32)>,
+    /// Whose prototype members read by name are on, by file and by where the
+    /// name starts (see [`Self::prototype_owner`]).
+    prototype_owners: PrototypeOwners,
+    /// What the library declares of the members the program replaces (see
+    /// [`Self::built_in_signature`]).
+    built_in_signatures: BuiltInSignatures,
     /// The written tuple types with a shared value, by path and start (see
     /// [`Self::tuple_is_shared`]).
     shared_tuples: HashSet<(String, u32)>,
@@ -166,6 +172,27 @@ impl Absences {
     }
 }
 
+/// The built-in each member read by name is on the prototype of, by file and by
+/// where the name starts.
+pub type PrototypeOwners = HashMap<String, HashMap<u32, String>>;
+
+/// By a built-in and a member of its prototype, the text of an interface that
+/// declares that member alone.
+pub type BuiltInSignatures = HashMap<(String, String), String>;
+
+/// The built-in whose prototype has what the global interface `name` declares:
+/// several interfaces describe the instances of one class.
+#[must_use]
+pub fn prototype_host(name: &str) -> &str {
+    match name {
+        "ReadonlyArray" => "Array",
+        "ReadonlyMap" => "Map",
+        "ReadonlySet" => "Set",
+        "CallableFunction" | "NewableFunction" => "Function",
+        other => other,
+    }
+}
+
 /// The declared property each bracket access of a file names, by the access's
 /// span.
 pub type FileKeys = HashMap<SpanKey, String>;
@@ -233,6 +260,8 @@ impl TsTypeFacts {
             declared_keys: HashMap::new(),
             unchecked_parameters: HashMap::new(),
             missing_members: HashSet::new(),
+            prototype_owners: PrototypeOwners::new(),
+            built_in_signatures: BuiltInSignatures::new(),
             shared_tuples: HashSet::new(),
             tuple_reads: HashMap::new(),
         }
@@ -305,6 +334,45 @@ impl TsTypeFacts {
     #[must_use]
     pub fn member_may_be_missing(&self, path: &str, start: u32) -> bool {
         !self.missing_members.is_empty() && self.missing_members.contains(&(path.to_owned(), start))
+    }
+
+    /// Adds whose prototype members read by name are on (see
+    /// [`Self::prototype_owner`]).
+    #[must_use]
+    pub fn with_prototype_owners(mut self, owners: PrototypeOwners) -> Self {
+        self.prototype_owners = owners;
+        self
+    }
+
+    /// Adds what the library declares of the members the program replaces (see
+    /// [`Self::built_in_signature`]).
+    #[must_use]
+    pub fn with_built_in_signatures(mut self, signatures: BuiltInSignatures) -> Self {
+        self.built_in_signatures = signatures;
+        self
+    }
+
+    /// The text of the interface that declares `member`, one the program gives
+    /// to the prototype of `host`: `interface Map<K, V> { get(key: K): V |
+    /// undefined; }` for `Map.prototype.get = ..`. `None` where the member has
+    /// several signatures, which say no type of a function that states none.
+    #[must_use]
+    pub fn built_in_signature(&self, host: &str, member: &str) -> Option<&str> {
+        self.built_in_signatures
+            .get(&(host.to_owned(), member.to_owned()))
+            .map(String::as_str)
+    }
+
+    /// The built-in whose prototype has the member that the name at `start` in
+    /// `path` reads: `Array` for `last` in `xs.last()`. Known for the names the
+    /// program gives to some prototype, and `None` when the object has a member
+    /// of its own by the name.
+    #[must_use]
+    pub fn prototype_owner(&self, path: &str, start: u32) -> Option<&str> {
+        self.prototype_owners
+            .get(path)?
+            .get(&start)
+            .map(String::as_str)
     }
 
     /// Adds the written tuple types with a shared value (see

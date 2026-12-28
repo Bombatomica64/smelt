@@ -31,6 +31,13 @@ fn smelt_stray_get(address: usize, key: &str) -> Option<Option<SmeltUnknown>> {
 }
 // @smelt:item-end
 
+// @smelt:item smelt_class_with_side when class_sides
+/// The class value `class`, which a conversion to an interface recognises as `side`.
+fn smelt_class_with_side<T: 'static>(class: SmeltUnknown, side: T) -> SmeltUnknown {
+    match class { SmeltUnknown::Object(held) => SmeltUnknown::Object(held.smelt_with_origin(side)), other => other }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_side_get when side_properties
 /// The property `key` of the class value `class`, which is no static field of the class.
 #[allow(clippy::option_option)]
@@ -313,7 +320,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ Throw when a view's object keeps a value `V` does not have for `key`,
     //~ which is about to be read.
     fn check_kept_key(&self, key: &K) {
-// @smelt:if accessor_dicts
+// @smelt:if viewed_objects
         if self.runs_getters() { return; }
 // @smelt:end
         if let Some((object, name)) = self.live_target(key) && let Some(value) = smelt_live_get(&object, name) { self.check_kept_at(name, &value); }

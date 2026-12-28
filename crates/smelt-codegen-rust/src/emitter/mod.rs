@@ -267,6 +267,7 @@ mod code_unit_locals;
 mod typeof_str_locals;
 mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
+pub(crate) mod host_members;
 mod types;
 pub(crate) mod union;
 mod union_projection;
@@ -394,7 +395,7 @@ pub(crate) struct EmitContext {
     /// (`this_frame`).
     this_channel: smelt_mir::this_channel::ThisChannelPlan,
     /// The module bodies `main` runs at start, in order (`crate::startup`).
-    startup: Vec<crate::startup::StartupBody>,
+    startup: crate::startup::Startup,
     /// The generated traits of class- and interface-bounded type parameters
     /// (see [`crate::bound_traits`]).
     pub(crate) bound_traits: crate::bound_traits::BoundTraitPlan,
@@ -504,6 +505,8 @@ pub(crate) struct EmitContext {
     /// What reading a value back from its untyped form has to know of the
     /// program (see [`untyped_reads`]).
     untyped_reads: untyped_reads::UntypedReads,
+    /// The host classes the program can hold an instance of.
+    host_classes: host_members::HostClasses,
     /// Whether the crate carries a JavaScript `bigint` (see
     /// `Need::BigInt`). The `SmeltUnknown::BigInt` tag only
     /// exists in such a crate, so an exhaustive match over the erased carrier
@@ -827,12 +830,13 @@ impl EmitContext {
             erased_view_write_through: view_write_through::program_writes_erased_fields(mir),
             program_reads_this: demand.has(Need::ThisRead),
             untyped_reads: untyped_reads::UntypedReads::of(mir),
+            host_classes: host_members::HostClasses::of(mir),
             needs_bigint: demand.has(Need::BigInt),
             python_crossing: std::cell::Cell::default(),
             demand,
             this_channel: smelt_mir::this_channel::ThisChannelPlan::new(mir),
             minted: render_state::MintedItems::default(),
-            startup: Vec::new(),
+            startup: crate::startup::Startup::default(),
         };
         if live_view::holds_live_dicts(mir, &context) {
             context.demand = context.demand.with_need(Need::LiveDicts);
@@ -841,12 +845,12 @@ impl EmitContext {
     }
 
     /// The module bodies `main` runs at start, in order (`crate::startup`).
-    pub(crate) fn startup(&self) -> &[crate::startup::StartupBody] {
+    pub(crate) const fn startup(&self) -> &crate::startup::Startup {
         &self.startup
     }
 
     /// Set the module bodies `main` runs at start.
-    pub(crate) fn set_startup(&mut self, startup: Vec<crate::startup::StartupBody>) {
+    pub(crate) fn set_startup(&mut self, startup: crate::startup::Startup) {
         self.startup = startup;
     }
 
@@ -2276,11 +2280,6 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// Closure-body locals bound to a captured callback parameter that the
     /// emitted Rust keeps as a borrowed `Fn` value.
     borrowed_callback_locals: HashSet<LocalId>,
-    /// The `loop`s the closure-body emitter has open on the current path, by
-    /// header block, each with whether a labelled `continue` or `break` named
-    /// it, its exit join (`closure_loop_exit_join`), and whether an exit broke
-    /// to that join. See [`FunctionEmitter::emit_closure_block_inner`].
-    closure_loops: RefCell<Vec<(smelt_mir::BlockId, bool, Option<smelt_mir::BlockId>, bool)>>,
     /// Parameter locals whose emitted Rust binding is already a shared
     /// reference (`name: &T`) rather than an owned `T`.
     ///
@@ -2297,6 +2296,11 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// emitted as an `async` block. A function whose declared result is a
     /// promise inside a promise (Python's coroutines) hands it out instead.
     settles_returns: bool,
+    /// Whether the body written is a closure's, whose `return` names the type it
+    /// answers ([`Self::emit_closure_return_statement`]).
+    in_closure: bool,
+    /// The last `return` of the closure body being written.
+    last_closure_return: RefCell<Option<closures::ClosureReturn>>,
     /// The type ID of the None type.
     none_ty: TypeId,
     /// Synthetic unknown local used when malformed MIR references a missing local.

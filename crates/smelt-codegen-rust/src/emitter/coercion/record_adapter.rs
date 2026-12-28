@@ -615,6 +615,11 @@ impl FunctionEmitter<'_> {
         let mut subclass_origins = Vec::new();
         let polymorphic = self.context.is_polymorphic_class(*name);
         let widened = self.context.is_widened_class(*name);
+        // A view target takes back every object it can view.
+        if !polymorphic && self.context.structural_views().is_target(*name) {
+            subclass_origins =
+                crate::structural_views::implementor_origins(self.mir, self.context, *name)?;
+        }
         if (polymorphic || widened)
             && let Some(class) = crate::classes::find_class(self.mir, *name)
         {

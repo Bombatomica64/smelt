@@ -144,12 +144,15 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<UnionStep>, EmitError> {
-        if let Some(step) = self.step_into_union(source, target, scope)? {
-            return Ok(Some(UnionStep::Into(step)));
+        let into = self.step_into_union(source, target, scope)?;
+        // A value of another union with an arm for a string is in that arm when
+        // it holds one, not in the one erased for the rest.
+        if into.is_none_or(|step| matches!(step, IntoUnion::ErasedArm(_)))
+            && let Some(out) = self.out_of_union(source, target, scope)?
+        {
+            return Ok(Some(UnionStep::OutOf(out)));
         }
-        Ok(self
-            .out_of_union(source, target, scope)?
-            .map(UnionStep::OutOf))
+        Ok(into.map(UnionStep::Into))
     }
 
     /// How a value of `source` goes into the union `target`; `None` when it has
@@ -210,7 +213,12 @@ impl FunctionEmitter<'_> {
             .iter()
             .position(|member| {
                 source != target
-                    && matches!(self.mir.types.get(*member), Some(Type::TypeParam { name }) if !scope.spells(*name))
+                    && match self.mir.types.get(*member) {
+                        Some(Type::TypeParam { name }) => !scope.spells(*name),
+                        // The parameter where it stands for a function
+                        // (`crate::function_arguments`).
+                        kind => kind == Some(&Type::Unknown),
+                    }
             })
             .map(IntoUnion::ErasedArm))
     }
@@ -450,6 +458,14 @@ impl FunctionEmitter<'_> {
                 fitted.push(self.converts_by_itself(&entered));
                 continue;
             }
+            // Nor is it one of any other arm: it is a value of the parameter
+            // that is erased there.
+            if let Some(step @ IntoUnion::ErasedArm(_)) =
+                self.step_into_union(held, target, scope)?
+            {
+                one(None, ArmConversion::Injected(step));
+                continue;
+            }
             let mut excluded = true;
             for (into, arm) in wanted.iter().copied().enumerate() {
                 let Some((test, how)) = self.as_another_array(held, arm) else {
@@ -504,13 +520,26 @@ impl FunctionEmitter<'_> {
                 return Ok(Some((above, ArmConversion::Converted)));
             }
         }
+        // A builtin class is above all of the program's.
+        if self.is_user_exception(held)
+            && let Some(builtin) = wanted
+                .iter()
+                .position(|arm| self.is_py_exception_type(*arm))
+        {
+            return Ok(Some((Some(builtin), ArmConversion::Converted)));
+        }
         Ok(self
             .class_below_in(held, target)
             .map(|_| (None, ArmConversion::Downcast)))
     }
 
-    /// Whether `held` is a class of the program below the class `above`.
+    /// Whether `held` is a class of the program below the class `above`, one of
+    /// the program too or the builtin exception that every exception class of
+    /// it goes out as.
     fn is_class_below(&self, held: TypeId, above: TypeId) -> bool {
+        if self.is_user_exception(held) && self.is_py_exception_type(above) {
+            return true;
+        }
         let types = &self.mir.types;
         matches!(
             (types.get(held), types.get(above)),

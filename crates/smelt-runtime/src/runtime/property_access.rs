@@ -31,7 +31,7 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
         //~ array's side table (`SmeltArray::props`).
         SmeltUnknown::Array(array) => {
             let key_text = key.to_string_lossy();
-            if let Ok(index) = key_text.parse::<usize>() { array.set_index(index, value); }
+            if let Some(index) = smelt_canonical_array_index(&key_text) { array.set_index(index as usize, value); }
             else { array.set_named_property(key_text, value); }
         }
         other => smelt_set_non_object_property(other, key, value),
@@ -75,7 +75,7 @@ fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<S
             return Some(format!("Cannot set properties of {absent} (setting '{name}')"));
         }
         SmeltUnknown::String(text) => {
-            if name == "length" || name.parse::<usize>().is_ok_and(|index| index < text.len()) {
+            if name == "length" || smelt_canonical_array_index(&name).is_some_and(|index| (index as usize) < text.len()) {
                 return Some(format!("Cannot assign to read only property '{name}' of string '{text}'"));
             }
             ("string", text.to_string())
@@ -440,7 +440,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ synthesized on read, exactly like the erased `Map`'s `.size` below. An
     //~ own field still wins, and the payload's *methods* stay on the
     //~ prototype rather than becoming own members.
-    if let Some(SmeltUnknown::String(text)) = map.get("__smelt_string").and_then(|_| map.get("value")).filter(|_| !map.contains_key(field)) { if field == "length" { return SmeltUnknown::Number(smelt_units_to_number(text.len())); } if let Ok(index) = field.parse::<usize>() { return text.char_at(index).map_or(SmeltUnknown::Undefined, SmeltUnknown::String); } }
+    if let Some(SmeltUnknown::String(text)) = map.get("__smelt_string").and_then(|_| map.get("value")).filter(|_| !map.contains_key(field)) { if field == "length" { return SmeltUnknown::Number(smelt_units_to_number(text.len())); } if let Some(index) = smelt_canonical_array_index(field) { return text.char_at(index as usize).map_or(SmeltUnknown::Undefined, SmeltUnknown::String); } }
     //~ A builtin read as a value is a marker record (`smelt_builtin_namespace`),
     //~ and JavaScript answers property reads on it: `Array.prototype` is the
     //~ builtin's prototype object and `Array.isArray` is a function value. Both
@@ -449,7 +449,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ unmodeled member stays `undefined` rather than becoming a callable that
     //~ cannot run.
     if !map.contains_key(field) { if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_namespace").and_then(|_| map.get("name")) { if field == "prototype" { return smelt_builtin_prototype_object(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), "static", field) { return member; } } }
-    if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_prototype") { if field == "constructor" && !map.contains_key("constructor") { return smelt_builtin_namespace(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), "prototype", field) { return member; } }
+    if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_prototype") { if field == "constructor" && !map.contains_key("constructor") { return smelt_builtin_namespace(&class.to_string_lossy()); }/*@if prototype_members*/ if map.contains_key(field) { return map.get(field).unwrap_or(SmeltUnknown::Undefined); }/*@end*/ if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), "prototype", field) { return member; }/*@if prototype_members*/ if let Some(method) = smelt_built_in_method(&class.to_string_lossy(), field) { return method; }/*@end*/ }
     //~ A live view (`smelt_live_container`) answers from the typed container
     //~ it was erased from; its marker array is refreshed before any other
     //~ read below walks it.
@@ -642,6 +642,9 @@ fn smelt_object_prototype_apply(key: &str, args: Vec<SmeltUnknown>) -> SmeltUnkn
 //~ member passes it on as the leading argument `smelt_object_prototype_apply`
 //~ reads. A program with no channel never reaches a member that way.
 fn smelt_object_prototype_member(field: &str) -> Option<SmeltUnknown> {
+// @smelt:if prototype_members
+    if let Some(member) = smelt_prototype_own_member("Object", field) { return Some(member); }
+// @smelt:end
     let key: &'static str = match field {
         "toString" => "Object.prototype.toString",
         "toLocaleString" => "Object.prototype.toLocaleString",
@@ -714,6 +717,9 @@ fn smelt_throw_absent_member(value: &SmeltUnknown, field: &str) -> ! {
 /// Read a property off any erased value (JS `value.field`); an absent value throws.
 fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
     /*@if construct*/if let Some(answer) = smelt_proxy_get(value, field) { return answer; }/*@end*/
+// @smelt:if prototype_members
+    if let Some(member) = smelt_added_member(value, field) { return member; }
+// @smelt:end
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         //~ A marker-bearing host record resolves its MODELED MEMBERS first.
@@ -820,7 +826,7 @@ fn smelt_index_key(value: &SmeltUnknown, key: SmeltUnknown) -> SmeltUnknown {
 //~ would double them in a clone), so they belong here and not on the
 //~ prototype half.
 /// Whether a boxed-`String` wrapper answers `key` as one of its OWN properties.
-fn smelt_boxed_string_own_property(map: &SmeltObject, key: &str) -> bool { let Some(SmeltUnknown::String(text)) = map.get("__smelt_string").and_then(|_| map.get("value")) else { return false; }; key == "length" || key.parse::<usize>().is_ok_and(|index| index < text.len()) }
+fn smelt_boxed_string_own_property(map: &SmeltObject, key: &str) -> bool { let Some(SmeltUnknown::String(text)) = map.get("__smelt_string").and_then(|_| map.get("value")) else { return false; }; key == "length" || smelt_canonical_array_index(key).is_some_and(|index| (index as usize) < text.len()) }
 /// Whether `value` has `key` as an own property (JS `Object.hasOwn`).
 fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized)) -> bool { let key = key.host_text(); let key: &str = &key;
     match value {
@@ -828,8 +834,8 @@ fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Siz
         //~ A class value owns its `prototype`, which a read answers from the
         //~ interned class prototype rather than a stored entry.
         SmeltUnknown::Object(map) => map.contains_key(key) || smelt_boxed_string_own_property(map, key) || /*@if class_value*/smelt_class_value_property(map, key) == Some(true) || /*@end*/(key == "prototype" && map.contains_key("__smelt_class_value")),
-        SmeltUnknown::Array(values) => key == "length" || values.named_keys().contains(&key.to_owned()) || key.parse::<usize>().is_ok_and(|index| index < values.len() && !values.is_hole(index)),
-        SmeltUnknown::String(text) => key == "length" || key.parse::<usize>().is_ok_and(|index| index < text.len()),
+        SmeltUnknown::Array(values) => key == "length" || values.named_keys().contains(&key.to_owned()) || smelt_canonical_array_index(key).is_some_and(|index| (index as usize) < values.len() && !values.is_hole(index as usize)),
+        SmeltUnknown::String(text) => key == "length" || smelt_canonical_array_index(key).is_some_and(|index| (index as usize) < text.len()),
         //~ Every function owns `name` and `length`; a constructor (a `function`
         //~ declaration or expression, a class) owns its `prototype`, an arrow
         //~ or a method does not; an expando property is its own too.
@@ -847,6 +853,9 @@ fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Siz
 fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized)) -> bool { let key = key.host_text(); let key: &str = &key;
     /*@if construct*/if let Some(answer) = smelt_proxy_has(value, key) { return answer; }/*@end*/
     if smelt_has_own_property(value, key) { return true; }
+// @smelt:if prototype_members
+    if smelt_added_member(value, key).is_some() { return true; }
+// @smelt:end
     // A buffer view holds its `length`/`byteLength` accessors on this object;
     // in JavaScript they are prototype accessors, so `in` finds them and
     // `Object.hasOwn` does not.

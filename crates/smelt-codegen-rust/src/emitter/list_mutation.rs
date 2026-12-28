@@ -922,32 +922,32 @@ impl FunctionEmitter<'_> {
                 return Err(EmitError::new("array sort comparator must return a number"));
             }
         };
-        let left_param_ty = function_ty.params.first().copied().unwrap_or(element_ty);
-        let right_param_ty = function_ty.params.get(1).copied().unwrap_or(left_param_ty);
-        let left_arg = self.callback_call_arg_expr(
-            function_ty,
-            0,
-            left_param_ty,
-            self.rendered_at_type(
-                &RustExpr::path("smelt_left").cloned_value(),
+        // A comparator may leave out the second item, or both.
+        let mut args = Vec::new();
+        for ((index, &param_ty), item) in function_ty
+            .params
+            .iter()
+            .enumerate()
+            .zip(["smelt_left", "smelt_right"])
+        {
+            let given = self.rendered_at_type(
+                &RustExpr::path(item).cloned_value(),
                 element_ty,
-                left_param_ty,
+                param_ty,
                 &self.render_scope(),
-            )?
-            .into_string(),
-        );
-        let right_arg = self.callback_call_arg_expr(
-            function_ty,
-            1,
-            right_param_ty,
-            self.rendered_at_type(
-                &RustExpr::path("smelt_right").cloned_value(),
-                element_ty,
-                right_param_ty,
-                &self.render_scope(),
-            )?
-            .into_string(),
-        );
+            )?;
+            args.push(
+                self.callback_call_arg_expr(function_ty, index, param_ty, given.into_string())
+                    .into_string(),
+            );
+        }
+        let undefined_last = self.undefined_last_test(element_ty)?;
+        let items = match args.len() {
+            _ if !undefined_last.is_empty() => "smelt_left, smelt_right",
+            0 => "_, _",
+            1 => "smelt_left, _",
+            _ => "smelt_left, smelt_right",
+        };
         let ordering_coercion = if coerce_result {
             ".smelt_into_f64()"
         } else {
@@ -960,7 +960,33 @@ impl FunctionEmitter<'_> {
             ""
         };
         Ok(list_text.postfix(format!(
-            ".sort_by(|smelt_left, smelt_right| {{ let smelt_ordering = ({comparator_ident})({left_arg}, {right_arg}){thrown}{ordering_coercion}; if smelt_ordering < 0.0 {{ std::cmp::Ordering::Less }} else if smelt_ordering > 0.0 {{ std::cmp::Ordering::Greater }} else {{ std::cmp::Ordering::Equal }} }})", left_arg = left_arg.delimited(), right_arg = right_arg.delimited()
+            ".sort_by(|{items}| {{ {undefined_last}let smelt_ordering = ({comparator_ident})({args}){thrown}{ordering_coercion}; if smelt_ordering < 0.0 {{ std::cmp::Ordering::Less }} else if smelt_ordering > 0.0 {{ std::cmp::Ordering::Greater }} else {{ std::cmp::Ordering::Equal }} }})",
+            args = args.join(", ")
         )))
+    }
+
+    /// What a comparison of the elements `smelt_left` and `smelt_right` does
+    /// before it asks the comparator: JavaScript puts each `undefined` last and
+    /// calls no comparator for it. Empty where no element is `undefined`.
+    fn undefined_last_test(&self, element_ty: TypeId) -> Result<String, EmitError> {
+        let test = |side: &str| -> Result<String, EmitError> {
+            Ok(if self.is_undefined_optional(element_ty) {
+                format!("{side}.is_none()")
+            } else if self.renders_erased(element_ty)? {
+                self.carrier_format(
+                    self.carrier()?,
+                    format_args!("matches!({side}, SmeltUnknown::Undefined)"),
+                )
+            } else {
+                String::new()
+            })
+        };
+        let (left, right) = (test("smelt_left")?, test("smelt_right")?);
+        if left.is_empty() {
+            return Ok(String::new());
+        }
+        Ok(format!(
+            "if {left} || {right} {{ return {left}.cmp(&{right}); }} "
+        ))
     }
 }

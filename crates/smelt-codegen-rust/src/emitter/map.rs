@@ -180,11 +180,22 @@ impl FunctionEmitter<'_> {
                     PropertyLookup::Own => "smelt_has_own_property",
                     PropertyLookup::PrototypeChain => "smelt_has_property",
                 };
-                return Ok(RustExpr::chain(format!(
+                let present = RustExpr::chain(format!(
                     "{helper}(&({dict_text}), &({key_value}))",
                     dict_text = dict_text.delimited(),
                     key_value = key_value.delimited()
-                )));
+                ));
+                let markers = match (lookup, self.operand_string_literal(key)) {
+                    (PropertyLookup::PrototypeChain, Some(member)) => {
+                        self.context.host_classes.markers_with(&member)
+                    }
+                    _ => Vec::new(),
+                };
+                return if markers.is_empty() {
+                    Ok(present)
+                } else {
+                    self.host_member_expr(&present, &dict_text, &markers)
+                };
             }
             return Ok(RustExpr::path("false"));
         };
@@ -1210,6 +1221,23 @@ impl FunctionEmitter<'_> {
             && self.dict_holds_erased_values(target_ty);
         for (position, source) in sources.iter().enumerate() {
             let source_ty = self.operand_ty(source)?;
+            if source_ty == target_ty && self.may_mix_entries(target_ty) {
+                let refusal = if *merge == RecordMerge::Assign {
+                    self.refused_copy_text(&accumulator, target_ty)?
+                } else {
+                    None
+                };
+                let admit = refusal.map_or_else(
+                    || "|_| ()".to_owned(),
+                    |check| format!("|smelt_key| {{ {check} }}"),
+                );
+                let source_text = self.operand_expr(source)?;
+                steps.push(format!(
+                    "{accumulator}.smelt_assign(&{source}, {admit});",
+                    source = source_text.tight()
+                ));
+                continue;
+            }
             let own_properties =
                 matches!(merge, RecordMerge::Literal { own } if own.contains(&position));
             // The pairs to copy, as an iterator.
@@ -1553,6 +1581,9 @@ impl FunctionEmitter<'_> {
         // object rest `const { [k]: v, ...rest } = record` that cloned the
         // handle then deleted `k` from the source it was destructured from.
         if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(dict_ty) {
+            if self.may_mix_entries(dict_ty) {
+                return Ok(self.operand_borrow_expr(dict)?.postfix(".smelt_copy()"));
+            }
             if self.dict_uses_smelt_record(*key_ty) {
                 let receiver = self.operand_borrow_expr(dict)?;
                 // `...rest` reads the properties it copies.
@@ -2005,11 +2036,24 @@ impl FunctionEmitter<'_> {
                     // The `SmeltRecord` / `SmeltJsMap` / plain-dict split the
                     // sibling `Keys` arm needs therefore does not apply here, so
                     // this is one branch rather than three identical ones.
+                    // A typed array's keys are its element indices, as for `Keys`.
                     if self.records_may_hold_markers(*key_ty) {
-                        Ok(RustExpr::chain(format!(
+                        let keys = format!(
                             "smelt_for_in_record_keys(&{dict_text})",
                             dict_text = dict_text.tight()
-                        )))
+                        );
+                        Ok(RustExpr::chain(
+                            if self.dict_holds_erased_values(self.operand_ty(dict)?) {
+                                format!(
+                                    "{helper}(&{dict_text}).unwrap_or_else(|| {keys})",
+                                    helper =
+                                        smelt_stdlib::runtime_symbols::byte_buffer::RECORD_INDEX_KEYS,
+                                    dict_text = dict_text.tight()
+                                )
+                            } else {
+                                keys
+                            },
+                        ))
                     } else {
                         Ok(RustExpr::atom_on(
                             &dict_text,

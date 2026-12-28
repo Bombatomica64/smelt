@@ -29,7 +29,7 @@ pub fn emit_crate(
     let root = emit_root(
         &settled.prepare()?,
         allocator,
-        Vec::new(),
+        crate::startup::Startup::default(),
         |_function, _context| FreeFunctionHome::Root,
     )?;
     let source = root.source();

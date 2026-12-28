@@ -417,6 +417,57 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// The value of a `Math` function of more than one operand, or `None` for another.
+    fn math_operands_closure(
+        &mut self,
+        name: &str,
+        span: Span,
+        outer_body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let ty = self.ctx.krate.types.intern(Type::Float);
+        if name == "hypot" {
+            let list_ty = self.ctx.krate.types.intern(Type::List(ty));
+            return Some(self.builtin_value_closure(
+                [("values", list_ty)],
+                (Some(0), 0),
+                ty,
+                span,
+                outer_body,
+                |_, body, [values]| {
+                    body.push_expr(Expr {
+                        kind: ExprKind::NumericHypot { args: vec![values] },
+                        ty,
+                        span,
+                    })
+                },
+            ));
+        }
+        let operation: fn(smelt_hir::ExprId, smelt_hir::ExprId) -> ExprKind = match name {
+            "pow" => |base, exponent| ExprKind::NumericPow { base, exponent },
+            "atan2" => |y, x| ExprKind::NumericAtan2 { y, x },
+            "imul" => |lhs, rhs| ExprKind::BinOp {
+                op: BinOp::IMul,
+                lhs,
+                rhs,
+            },
+            _ => return None,
+        };
+        Some(self.builtin_value_closure(
+            [("x", ty), ("y", ty)],
+            (None, 2),
+            ty,
+            span,
+            outer_body,
+            |_, body, [first, second]| {
+                body.push_expr(Expr {
+                    kind: operation(first, second),
+                    ty,
+                    span,
+                })
+            },
+        ))
+    }
+
     /// Lower a supported `Math.<fn>` member reference to a first-class closure.
     ///
     /// Utility libraries such as Remeda pass `Math.ceil` or `Math.floor` as
@@ -448,6 +499,11 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
+        if let Some(closure) =
+            self.math_operands_closure(member.property.name.as_str(), span, outer_body)
+        {
+            return Some(closure);
+        }
         let value_name = self.intern_source_name("value");
         let mut closure_body = Body::new(None, span);
         let value_local = closure_body.push_local(LocalDecl {
@@ -467,7 +523,6 @@ impl ModuleBuilder<'_> {
             MathFunction::Abs => ExprKind::NumericAbs {
                 operand: value_expr,
             },
-            MathFunction::Clz32 => return None,
             _ => {
                 if let Some(op) = stdlib_dispatch::math_round_op(function) {
                     ExprKind::NumericRound {

@@ -1,0 +1,7 @@
+ValueError('alone')
+ValueError('awaited') <- RuntimeError('H')
+ValueError('failed') <- KeyError('failed') <- RuntimeError('H')
+ValueError('nested') <- ValueError('failed') <- KeyError('failed') <- RuntimeError('H')
+exit ValueError('exit') <- LookupError('body') <- RuntimeError('H')
+ValueError('after') <- RuntimeError('H')
+ValueError('alone again')

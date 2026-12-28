@@ -185,6 +185,9 @@ fn builtin_methods(callee: &Expr) -> &'static [&'static str] {
     }
 }
 
+/// Why `isinstance` cannot ask a union with a `None` member.
+const UNION_WITH_NONE: &str = "isinstance() on a union with a `None` member is not supported (such a union is erased)";
+
 impl ModuleBuilder<'_> {
     /// The names `func`'s body binds exactly once, counting its parameters as
     /// bindings: the locals an `isinstance` narrowing may name. Every store
@@ -780,7 +783,7 @@ impl ModuleBuilder<'_> {
         if none_member {
             return Err(SmeltError::unsupported(
                 span,
-                "isinstance() on a union with a `None` member is not supported (such a union is erased)",
+                UNION_WITH_NONE,
             ));
         }
         Ok(InstanceTest::Dynamic(body.push_expr(HirExpr {
@@ -866,7 +869,7 @@ impl ModuleBuilder<'_> {
             let test = body.push_expr(HirExpr { kind: ExprKind::InstanceOf { value: read, class, rebound: false }, ty: bool_ty, span });
             answer = Some(answer.map_or(test, |previous| self.short_circuit(BinOp::Or, previous, test, span, body)));
         }
-        let told = answer.ok_or_else(|| SmeltError::unsupported(span, "internal: a class test with no class"))?;
+        let told = answer.ok_or_else(|| SmeltError::unsupported(span, UNION_WITH_NONE))?;
         Self::block_result(Some(block), told, body)
     }
 
@@ -1789,7 +1792,7 @@ impl ModuleBuilder<'_> {
     /// Notes what the calls in `stmts` may store, where a loop runs them before
     /// its start is reached again and a handler after some of them.
     fn doubt_after_calls(&mut self, stmts: &[Stmt]) {
-        let tests_or_walks = || self.is_written(TRUTH_METHODS) || self.is_written(&["__iter__", "__next__", "__enter__", "__exit__"]);
+        let tests_or_walks = || self.is_written(TRUTH_METHODS) || self.is_written(&["__iter__", "__next__", "__enter__", "__exit__", "__aenter__", "__aexit__"]);
         if ruff_python_ast::helpers::any_over_body(stmts, |expr| self.is_program_step(expr)) || tests_or_walks() {
             self.scope.narrowed.doubt();
         }

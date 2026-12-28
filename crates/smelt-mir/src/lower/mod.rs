@@ -342,6 +342,10 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
     mir.container_classes.clone_from(&krate.container_classes);
+    mir.has_module_states = krate
+        .modules
+        .iter()
+        .any(|module| module.on_demand.is_some());
     mir.stored_getters = crate::GetterNames::stored(krate);
     mir.declared_getters = crate::GetterNames::declared(krate);
     mir.accessor_names = crate::GetterNames::accessors(krate);
@@ -853,13 +857,19 @@ fn lower_class_table_entry(
                 smelt_hir::ClassProtocol::PyEnum { also } => {
                     Some(crate::MirClassProtocol::PyEnum { also: *also })
                 }
-                smelt_hir::ClassProtocol::PyException { builtin_base, args } => item_functions
-                    .get(args)
-                    .copied()
-                    .map(|getter| crate::MirClassProtocol::PyException {
+                smelt_hir::ClassProtocol::PyException {
+                    builtin_base,
+                    shown,
+                    args,
+                    context,
+                } => item_functions.get(args).copied().map(|getter| {
+                    crate::MirClassProtocol::PyException {
                         builtin_base: *builtin_base,
+                        shown: *shown,
                         args: getter,
-                    }),
+                        context: context.and_then(|item| item_functions.get(&item).copied()),
+                    }
+                }),
             })
             .collect(),
         statics_of: class.statics_of,

@@ -78,6 +78,7 @@ pub(in crate::lower) fn guard_erased_reads(
     let freezes = super::frozen_writes::sets_integrity_levels(mir);
     let records_compute = makes_erased_getters(mir);
     let property_types = property_types(mir);
+    let mixes_entries = mixes_entries(mir);
     let Mir {
         functions,
         closures,
@@ -118,6 +119,7 @@ pub(in crate::lower) fn guard_erased_reads(
             getters: &getters,
             accessors: &*accessor_names,
             records_compute,
+            mixes_entries,
             property_types: &property_types,
             names: Names { names, symbols },
             types,
@@ -131,6 +133,18 @@ pub(in crate::lower) fn guard_erased_reads(
         })?;
     }
     Ok(())
+}
+
+/// Whether the program writes an untyped object, which a dictionary of typed values may
+/// be another name of: a read of one then throws where the value is of another type.
+fn mixes_entries(mir: &Mir) -> bool {
+    crate::stray_properties::property_writes(mir)
+        .into_iter()
+        .any(|(written, _)| match mir.types.get(written) {
+            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Dict(_, value)) => mir.types.get(*value) == Some(&Type::Unknown),
+            _ => false,
+        })
 }
 
 /// The properties `operation` reads as an operation and not as a place, each
@@ -157,6 +171,7 @@ fn operation_reads(operation: Option<&Rvalue>) -> Vec<(&Operand, PropertyKey<'_>
                 dict,
             }
             | Rvalue::DictCopy { dict }
+            | Rvalue::StructuredClone { operand: dict, .. }
             | Rvalue::DictUpdate { other: dict, .. },
         ) => vec![(dict, PropertyKey::Computed)],
         Some(Rvalue::DictAssign { sources, .. }) => sources
@@ -238,6 +253,8 @@ struct GuardedBody<'a> {
     accessors: &'a GetterNames,
     /// Whether a record of untyped values may hold a getter, a class's included.
     records_compute: bool,
+    /// Whether a dictionary of typed values may be given one of another type.
+    mixes_entries: bool,
     /// The declared type of each property, by its owner.
     property_types: &'a PropertyTypes,
     /// The source names of its members.
@@ -406,7 +423,8 @@ impl GuardedBody<'_> {
 
     /// The type of the values of the record `local` holds, when there may be a getter
     /// among them, whatever its key. A record of typed values is no instance of a
-    /// class, so only a stored getter can be in it.
+    /// class, so only a stored getter can be in it. A value of another type throws as
+    /// one that throws does.
     fn computed_values(&self, local: LocalId) -> Option<TypeId> {
         let decl = self.locals.get(local.index())?;
         let record = smelt_hir::type_normalize::peel_optional(self.types, decl.ty).0;
@@ -416,7 +434,8 @@ impl GuardedBody<'_> {
         let may_compute = if is_untyped_record(self.types, record) {
             self.records_compute
         } else {
-            self.types.get(*named_by).is_some_and(Type::is_text) && self.getters.are_stored()
+            self.types.get(*named_by).is_some_and(Type::is_text)
+                && (self.getters.are_stored() || self.mixes_entries)
         };
         may_compute.then_some(*value)
     }

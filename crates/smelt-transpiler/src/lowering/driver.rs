@@ -42,9 +42,9 @@ pub(super) struct ManifestSeed {
     /// Whether any source sets an object integrity level; see
     /// `HirCtx::sets_integrity_levels`.
     sets_integrity_levels: bool,
-    /// Whether any source names a stream of `process`; see
-    /// `HirCtx::names_process_streams`.
-    names_process_streams: bool,
+    /// The members of `process` the sources name; see
+    /// `HirCtx::named_process_members`.
+    named_process_members: HashSet<&'static str>,
     /// Project source files the dependency closure did not reach; see
     /// `HirCtx::project_sources_outside_crate`.
     project_sources_outside_crate: HashSet<String>,
@@ -73,12 +73,14 @@ impl ManifestSeed {
         Self {
             written_host_globals: scan_written_host_globals(sources),
             sets_integrity_levels: scan_sets_integrity_levels(sources),
-            names_process_streams: sources.iter().any(|source| {
-                source.lang.is_typescript()
-                    && ["stdout", "stderr"]
+            named_process_members: ["stdout", "stderr", "env", "argv"]
+                .into_iter()
+                .filter(|name| {
+                    sources
                         .iter()
-                        .any(|name| source.source.contains(name))
-            }),
+                        .any(|source| source.lang.is_typescript() && source.source.contains(name))
+                })
+                .collect(),
             project_sources_outside_crate: outside_crate,
             type_renames: manifest_type_renames(sources, &declared),
             top_level_type_names: declared
@@ -116,7 +118,7 @@ impl SeededLowering {
         let mut ts = smelt_frontend_ts::HirCtx::new();
         ts.written_host_globals = seed.written_host_globals;
         ts.sets_integrity_levels = seed.sets_integrity_levels;
-        ts.names_process_streams = seed.names_process_streams;
+        ts.named_process_members = seed.named_process_members;
         ts.project_sources_outside_crate = seed.project_sources_outside_crate;
         ts.type_renames = seed.type_renames;
         ts.top_level_type_names = seed.top_level_type_names;
@@ -176,6 +178,8 @@ impl SeededLowering {
                         (import.specifier.as_str(), target)
                     })
                     .collect::<Vec<_>>();
+                let absent = source.absent_modules.iter().cloned();
+                self.ts.module_graph.record_absent(&importer, absent);
                 self.ts.module_graph.resolve_imports(importer, targets);
                 smelt_frontend_ts::record_module_declarations(
                     &source.source,
@@ -185,6 +189,48 @@ impl SeededLowering {
                 );
             }
         }
+        let paths: Vec<String> = sources
+            .iter()
+            .map(|source| source.path.display().to_string())
+            .collect();
+        let named = |positions: &[usize]| -> Vec<&str> {
+            positions
+                .iter()
+                .filter_map(|position| paths.get(*position).map(String::as_str))
+                .collect()
+        };
+        let typescript_sources: Vec<(&str, &str, FileId)> = sources
+            .iter()
+            .zip(file_ids)
+            .zip(&paths)
+            .filter(|((source, _), _)| source.lang.is_typescript())
+            .map(|((source, file_id), path)| (path.as_str(), source.source.as_str(), *file_id))
+            .collect();
+        smelt_frontend_ts::record_prototype_members(&typescript_sources, ts_facts, &mut self.ts);
+        let loaded: Vec<_> = super::ImportGraph::of(sources)
+            .loaded()
+            .iter()
+            .map(|loaded| smelt_frontend_ts::LoadedModule {
+                order: named(&loaded.order),
+                running: named(&loaded.running),
+                cyclic: loaded.cyclic,
+            })
+            .collect();
+        let asked_for: Vec<&str> = loaded
+            .iter()
+            .filter_map(|module| module.order.last().copied())
+            .chain(
+                sources
+                    .iter()
+                    .flat_map(|source| source.loaded_host_modules.iter().map(String::as_str)),
+            )
+            .collect();
+        smelt_frontend_ts::record_loaded_modules(
+            &typescript_sources,
+            &asked_for,
+            ts_facts,
+            &mut self.ts,
+        );
         let mut early = HashMap::<_, Vec<_>>::new();
         for (importer, module) in self
             .ts
@@ -201,6 +247,19 @@ impl SeededLowering {
                     .push(((*source).clone(), *file_id));
             }
         }
+        let runs: Vec<_> = super::program_runs(sources)
+            .iter()
+            .map(|(roots, order)| smelt_frontend_ts::ProgramRun {
+                roots: named(roots),
+                public: roots.iter().any(|root| {
+                    sources
+                        .get(*root)
+                        .is_some_and(|source| source.is_entry || !source.is_test)
+                }),
+                order: named(order),
+            })
+            .collect();
+        self.ts.record_runs(&runs);
         // A read can run before what it reads is initialized through an import
         // cycle, and also within one module: a call its evaluation makes before
         // a declaration the called function reads.
@@ -215,42 +274,15 @@ impl SeededLowering {
                 );
             }
         }
-        self.ts
-            .find_early_reads(typescript_paths.iter().map(|(path, _)| path.as_str()));
+        self.ts.find_early_reads(
+            typescript_paths.iter().map(|(path, _)| path.as_str()),
+            &loaded,
+        );
         self.ts.find_changing_bindings();
         // Which reads of a module `var` or uninitialized `let` find it
         // assigned: one walk of the program per entry and test file, in the
         // order its modules evaluate.
-        let paths: Vec<String> = sources
-            .iter()
-            .map(|source| source.path.display().to_string())
-            .collect();
-        let named = |positions: &[usize]| -> Vec<&str> {
-            positions
-                .iter()
-                .filter_map(|position| paths.get(*position).map(String::as_str))
-                .collect()
-        };
-        let runs: Vec<_> = super::program_runs(sources)
-            .iter()
-            .map(|(roots, order)| smelt_frontend_ts::ProgramRun {
-                roots: named(roots),
-                public: roots.iter().any(|root| {
-                    sources
-                        .get(*root)
-                        .is_some_and(|source| source.is_entry || !source.is_test)
-                }),
-                order: named(order),
-            })
-            .collect();
-        let typescript_sources: Vec<(&str, &str, FileId)> = sources
-            .iter()
-            .zip(file_ids)
-            .zip(&paths)
-            .filter(|((source, _), _)| source.lang.is_typescript())
-            .map(|((source, file_id), path)| (path.as_str(), source.source.as_str(), *file_id))
-            .collect();
-        smelt_frontend_ts::analyze_program(&typescript_sources, &runs, &mut self.ts);
+        smelt_frontend_ts::analyze_program(&typescript_sources, &runs, &loaded, &mut self.ts);
         smelt_frontend_ts::predeclare_program_types(&typescript_sources, &mut self.ts, ts_facts)
             .map_err(|(path, errors)| {
                 io::Error::new(io::ErrorKind::InvalidData, format!("{path}:\n{errors:#?}"))

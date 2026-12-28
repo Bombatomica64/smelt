@@ -43,6 +43,12 @@ impl ModuleBuilder<'_> {
             let ty = self.intern_type(Type::PyStr);
             return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(name)), ty, span: self.span(attr.range) })));
         }
+        if let Expr::Name(named) = attr.value.as_ref()
+            && self.exception_class_chain(named.id.as_str()).is_some()
+        {
+            let ty = self.intern_type(Type::PyStr);
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(named.id.to_string())), ty, span: self.span(attr.range) })));
+        }
         let subject = match attr.value.as_ref() {
             Expr::Call(call)
                 if matches!(call.func.as_ref(), Expr::Name(name) if name.id.as_str() == "type")
@@ -162,6 +168,10 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let operand = self.function_named(subject, body)?;
+        if Self::expr_ty(body, operand) == self.py_exception_class_type() {
+            let ty = self.intern_type(Type::PyStr);
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::PyExceptionClassName { class: operand }, ty, span: self.span(attr.range) })));
+        }
         if !matches!(self.ctx.krate.types.get(Self::expr_ty(body, operand)), Some(Type::Function(_))) {
             return Ok(None);
         }

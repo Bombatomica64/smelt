@@ -29,7 +29,7 @@ pub use ops::{
     HostModuleOp, HttpServerOp, IncomingMessageOp, IntegrityOp, ListCallbackOp, ListProjectionOp,
     ListSearchOp, ListWalk, NumericExtremaOp, NumericFormatMethod, NumericPredicateOp,
     NumericRoundOp, NumericUnaryFuncOp, PathOp, PrimitiveCastOp, PropertyChange, PyArithmeticOp,
-    PyInstanceTarget, PyMemoCache, PyNumericOp, PyStrOp, PyValueMeasure, PyValueOp,
+    PyHandlingStep, PyInstanceTarget, PyMemoCache, PyNumericOp, PyStrOp, PyValueMeasure, PyValueOp,
     PythonDivisionOp, RecordMerge, RegexMatchOp, RegexReplaceArg, RequestInitMember, RequestOp,
     ResponseOp, ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp,
     SqliteOp, StringAffixOp, StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp,

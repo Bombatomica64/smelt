@@ -1,0 +1,9 @@
+{ a: 'text', b: 2, n: null, u: undefined, l: [ 1, 'x' ] } { a: 'own', b: 7, n: null, u: undefined, l: [ 1, 'x' ], c: 3 } { z: 0, a: 'text', b: 9, n: null, u: undefined, l: [ 1, 'x' ] } { a: 'text', b: 2, n: null, u: undefined, l: [ 1, 'x' ] } 10 a,b,n,u,l,c
+{ a: 'text', b: 2, n: null, u: undefined, l: [ 1, 'x' ], k: 1 } { a: 'text', b: 2, n: null, u: undefined, l: [ 1, 'x' ], k: 2 } { q: 1, a: 'text', b: 5, n: null, u: undefined, l: [ 1, 'x' ] } { a: 'text', b: 2, n: null, u: undefined, l: [ 1, 'x' ] } 9
+{ a: 'text', b: 8, n: null, u: undefined, l: [ 1, 'x', 2 ] } { a: 'text', b: 2, n: null, u: undefined, l: [ 1, 'x' ] } 8 {"a":"text","b":8,"n":null,"l":[1,"x",2]}
+copied 2
+{ a: 'text', b: 2, n: null, u: undefined, l: [ 1, 'x' ] } { a: 'text', b: 2, n: null, u: undefined, l: [ 1, 'x' ] }
+abnulc [ 'a', 'b', 'n', 'u', 'l', 'k' ] true
+2 { a: 'text', n: null, u: undefined, l: [ 1, 'x' ] } 4
+{ p: 1, q: 'q' } { p: 2, q: 'q' } 2
+{"a":"text","b":3} 3 2 {"a":"text"} 2 3

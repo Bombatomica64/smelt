@@ -66,8 +66,10 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
+| `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
+| `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
 those programs, and the shared cases run them.
@@ -136,6 +138,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   Trusted are which statement stores through which type, and which two types may be one object;
 - **which records are untyped** (`untyped_records.rs`), and that the planned conversions are all by which
   an object keeps its identity;
+- for `Installed`: that `module_references.rs` lists every function a statement or a body names, that a function is
+  called only by code that was given it, and that a member with one assignment is never deleted (`prototype_members.rs`
+  leaves the others to the prototype object). A mistake there calls a member that Node says is not there;
 - for `Captures`: which statement assigns a variable or starts it anew, that the closure itself does not write it
   (that is another reason to share the cell);
 - for `Copies`: that a `number` local which no closure captures changes only where a statement or a call defines it,
@@ -433,6 +438,20 @@ covers both operands: the model takes it, and the Rust has to find it.
 
 `a_function_is_generic_as_its_proof_says` in `generic_decision_tests.rs` writes each case as a TypeScript program.
 
+### `installed.json`
+
+```json
+{"name": "named_by_one_named_before", "functions": {"f": [], "g": ["f"]}, "run": ["g", "assign", "f"],
+ "ask": "f", "answer": "checked"}
+```
+
+- `functions` gives the functions each function names, and `run` the program's top-level statements: one that names a
+  function, or `"assign"`, which gives the prototype its member.
+- `answer`: `"direct"` if the call of the member in `ask` needs no check, else `"checked"`. `"direct"` where the file
+  says `"checked"` calls a member that is not there, where Node throws.
+
+`a_member_is_checked_as_its_proof_says` in `node_parity/prototype_members.rs` writes each case as a TypeScript program.
+
 ### `called.json`
 
 ```json
@@ -634,6 +653,9 @@ In `Generics` (2026-12-26). Each was refused by the theorem named.
 | a set counts as linked where it is stored | `kept_sound` | 5 |
 | a function that stores a linked list is erased | `linked_needs` | 1 |
 | a call that counts only while its callee is generic | `kept_sound` | 0: the first round judges it all the same |
+
+In `Promised` (2026-12-27): an answer that is yes though something imports the namespace is refused at
+`promised_sound`. In the Rust, `a_namespace_an_import_hands_out_early_proves_nothing` sees it.
 
 In `Called` (2026-12-27). Each was refused by the theorem named.
 

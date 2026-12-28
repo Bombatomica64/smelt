@@ -347,6 +347,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyRepr { .. }
             | Rvalue::PyExceptionNew { .. }
             | Rvalue::PyExceptionArgsNew { .. }
+            | Rvalue::PyExceptionClassNew { .. }
             | Rvalue::PyValueInstance { .. }
             | Rvalue::PyValueTypeName { .. }
             | Rvalue::PyValueRead { .. }
@@ -589,6 +590,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::OptionalMethod { .. }
             | Rvalue::ParseIntRadix { .. }
             | Rvalue::ProcessArgv
+            | Rvalue::ProcessEnv
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessStream { .. }
             | Rvalue::PropertyReadCheck { .. }
@@ -596,9 +598,15 @@ impl FunctionEmitter<'_> {
             | Rvalue::PrototypeSentinel { .. }
             | Rvalue::PyExceptionArgs { .. }
             | Rvalue::PyExceptionCaughtBy { .. }
+            | Rvalue::PyExceptionClassBelow { .. }
+            | Rvalue::PyExceptionClassName { .. }
+            | Rvalue::PyExceptionClassOf { .. }
+            | Rvalue::PyExceptionContext { .. }
             | Rvalue::PyExceptionDefaultText { .. }
             | Rvalue::PyExceptionFromInstance { .. }
+            | Rvalue::PyExceptionHandling { .. }
             | Rvalue::PyExceptionInstance { .. }
+            | Rvalue::PyExceptionTraceback { .. }
             | Rvalue::PyExceptionTypeName { .. }
             | Rvalue::PyExceptionValue { .. }
             | Rvalue::PyFormat { .. }
@@ -945,6 +953,7 @@ impl FunctionEmitter<'_> {
             | Conversion::Member
             | Conversion::Number(_)
             | Conversion::Text(_)
+            | Conversion::Exception
             | Conversion::Python(PythonStep::Read | PythonStep::Store)
             | Conversion::Callable(CallableStep::Handle)
             | Conversion::Container(ContainerStep::List(

@@ -165,44 +165,9 @@ impl ModuleBuilder<'_> {
 
         let span = self.span(call.range());
         match classify_asyncio_attr(attr.attr.as_str()) {
-            AsyncioApi::Gather => {
-                let args = call
-                    .arguments
-                    .args
-                    .iter()
-                    .map(|arg| self.expression(arg, body))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let outputs = args
-                    .iter()
-                    .map(|arg| {
-                        self.future_inner_type(Self::expr_ty(body, *arg))
-                            .ok_or_else(|| {
-                                SmeltError::unsupported(
-                                    span,
-                                    "asyncio.gather arguments must be awaitable",
-                                )
-                            })
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                let output_ty = self.intern_type(Type::Tuple(outputs));
-                let ty = self.intern_type(Type::Future(output_ty));
-                Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::AsyncOp {
-                        op: AsyncOp::All,
-                        args,
-                    },
-                    ty,
-                    span,
-                })))
-            }
+            AsyncioApi::Gather => self.asyncio_gather_expression(call, span, body).map(Some),
             AsyncioApi::Sleep => {
-                if call.arguments.args.len() != 1 {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "asyncio.sleep requires exactly one duration argument",
-                    ));
-                }
-                let [duration_expr] = call.arguments.args.as_ref() else {
+                let ([duration_expr], []) = (call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) else {
                     return Err(SmeltError::unsupported(
                         span,
                         "asyncio.sleep requires exactly one duration argument",
@@ -214,80 +179,22 @@ impl ModuleBuilder<'_> {
                 let duration = self.promote_int_to_float(given, body);
                 let none_ty = self.intern_type(Type::UNDEFINED);
                 let ty = self.intern_type(Type::Future(none_ty));
-                Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::AsyncOp {
-                        op: AsyncOp::Sleep,
-                        args: vec![duration],
-                    },
-                    ty,
-                    span,
-                })))
+                Ok(Some(body.push_expr(HirExpr { kind: ExprKind::AsyncOp { op: AsyncOp::PySleep, args: vec![duration] }, ty, span })))
             }
             AsyncioApi::CreateTask => {
-                if call.arguments.args.len() != 1 {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "asyncio.create_task requires exactly one awaitable argument",
-                    ));
-                }
-                let [future_expr] = call.arguments.args.as_ref() else {
+                let ([future_expr], []) = (call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) else {
                     return Err(SmeltError::unsupported(
                         span,
                         "asyncio.create_task requires exactly one awaitable argument",
                     ));
                 };
                 let future = self.expression(future_expr, body)?;
-                let inner = self
-                    .future_inner_type(Self::expr_ty(body, future))
-                    .ok_or_else(|| {
-                        SmeltError::unsupported(
-                            span,
-                            "asyncio.create_task argument must be awaitable",
-                        )
-                    })?;
-                let ty = self.intern_type(Type::Future(inner));
-                Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::AsyncOp {
-                        op: AsyncOp::CreateTask,
-                        args: vec![future],
-                    },
-                    ty,
-                    span,
-                })))
+                let ty = Self::expr_ty(body, future);
+                self.future_inner_type(ty)
+                    .ok_or_else(|| SmeltError::unsupported(span, "asyncio.create_task argument must be awaitable"))?;
+                Ok(Some(body.push_expr(HirExpr { kind: ExprKind::AsyncOp { op: AsyncOp::CreateTask, args: vec![future] }, ty, span })))
             }
-            AsyncioApi::WaitFor => {
-                if call.arguments.args.len() < 2 {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "asyncio.wait_for requires an awaitable and timeout",
-                    ));
-                }
-                let [future_expr, timeout_expr, ..] = call.arguments.args.as_ref() else {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "asyncio.wait_for requires an awaitable and timeout",
-                    ));
-                };
-                let future = self.expression(future_expr, body)?;
-                let timeout = self.expression(timeout_expr, body)?;
-                let inner = self
-                    .future_inner_type(Self::expr_ty(body, future))
-                    .ok_or_else(|| {
-                        SmeltError::unsupported(
-                            span,
-                            "asyncio.wait_for first argument must be awaitable",
-                        )
-                    })?;
-                let ty = self.intern_type(Type::Future(inner));
-                Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::AsyncOp {
-                        op: AsyncOp::WaitFor,
-                        args: vec![future, timeout],
-                    },
-                    ty,
-                    span,
-                })))
-            }
+            AsyncioApi::WaitFor => self.asyncio_wait_for_expression(call, span, body).map(Some),
             AsyncioApi::Run => self.asyncio_run_expression(call, span, body).map(Some),
             AsyncioApi::Queue | AsyncioApi::Lock => {
                 Err(SmeltError::unsupported(
@@ -343,6 +250,10 @@ impl ModuleBuilder<'_> {
                 }),
             };
             return Ok(if self.operand_names.contains(&range) { self.tested_read(read, body) } else { read });
+        }
+
+        if let Some(class) = self.exception_class_value(name, span, body) {
+            return Ok(class);
         }
 
         if let Some(&item_id) = self.items.get(name) {
@@ -401,37 +312,71 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// `await asyncio.gather(..)` answers a `list` of the results; when every
-    /// result has one type that is a typed list (`TupleToList` of the tuple
-    /// the gather completes with). Results of different types stay the tuple,
-    /// since no list type holds them.
-    fn gather_result_as_list(
-        &mut self,
-        awaited: smelt_hir::ExprId,
-        result: smelt_hir::ExprId,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        let is_gather = body
-            .exprs
-            .get(usize::try_from(awaited.0).unwrap_or(usize::MAX))
-            .is_some_and(|expr| matches!(expr.kind, ExprKind::AsyncOp { op: AsyncOp::All, .. }));
-        let Some(Type::Tuple(items)) = self.ctx.krate.types.get(Self::expr_ty(body, result)).cloned() else {
-            return result;
+    /// Lower `asyncio.gather(*futures)`. Its answer is a list; futures that
+    /// answer different types give a tuple, since no list type holds them. With
+    /// `return_exceptions=True` each answer may be an exception.
+    fn asyncio_gather_expression(&mut self, call: &ruff_python_ast::ExprCall, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let op = match call.arguments.keywords.as_ref() {
+            [] => AsyncOp::PyGather,
+            [ruff_python_ast::Keyword { arg: Some(name), value: Expr::BooleanLiteral(given), .. }] if name.as_str() == "return_exceptions" => {
+                if given.value { AsyncOp::PyGatherSettled } else { AsyncOp::PyGather }
+            }
+            _ => return Err(SmeltError::unsupported(span, "asyncio.gather takes no keyword argument but return_exceptions=True or False")),
         };
-        let Some(first) = items.first().copied() else {
-            return result;
+        let awaitable = || SmeltError::unsupported(span, "asyncio.gather arguments must be awaitable");
+        let answer = |this: &mut Self, future: TypeId| {
+            let inner = this.future_inner_type(future).ok_or_else(awaitable)?;
+            if op == AsyncOp::PyGatherSettled {
+                let exception = this.py_exception_type();
+                return this.union_from_types(vec![inner, exception], span);
+            }
+            Ok(inner)
         };
-        if !is_gather || items.iter().any(|item| *item != first) {
-            return result;
-        }
-        let ty = self.intern_type(Type::List(first));
-        let span = Self::expr_span(body, result);
-        body.push_expr(HirExpr { kind: ExprKind::TupleToList { tuple: result }, ty, span })
+        let (args, output) = if let [Expr::Starred(packed)] = call.arguments.args.as_ref() {
+            let futures = self.expression(&packed.value, body)?;
+            let Some(&Type::List(future)) = self.ctx.krate.types.get(Self::expr_ty(body, futures)) else {
+                return Err(SmeltError::unsupported(span, "asyncio.gather(*futures) needs a list of awaitables"));
+            };
+            let item = answer(self, future)?;
+            (vec![futures], Type::List(item))
+        } else {
+            let args = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
+            let items = args.iter().map(|arg| answer(self, Self::expr_ty(body, *arg))).collect::<Result<Vec<_>, _>>()?;
+            let output = match items.as_slice() {
+                [first, rest @ ..] if rest.iter().all(|item| item == first) => Type::List(*first),
+                _ => Type::Tuple(items),
+            };
+            (args, output)
+        };
+        let output_ty = self.intern_type(output);
+        let ty = self.intern_type(Type::Future(output_ty));
+        Ok(body.push_expr(HirExpr { kind: ExprKind::AsyncOp { op, args }, ty, span }))
     }
 
-    /// Lower `asyncio.run(coroutine)` at module level: the module body awaits
-    /// the coroutine, which makes it the program's async entry point and runs
-    /// the event loop until the coroutine finishes, as `asyncio.run` does.
+    /// Lower `asyncio.wait_for(future, timeout)`, `timeout` a number of seconds
+    /// or `None`.
+    fn asyncio_wait_for_expression(&mut self, call: &ruff_python_ast::ExprCall, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (future_expr, timeout_expr) = match (call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) {
+            ([future, timeout], []) => (future, timeout),
+            ([future], [ruff_python_ast::Keyword { arg: Some(name), value, .. }]) if name.as_str() == "timeout" => (future, value),
+            _ => return Err(SmeltError::unsupported(span, "asyncio.wait_for requires an awaitable and timeout")),
+        };
+        let future = self.expression(future_expr, body)?;
+        let ty = Self::expr_ty(body, future);
+        self.future_inner_type(ty)
+            .ok_or_else(|| SmeltError::unsupported(span, "asyncio.wait_for first argument must be awaitable"))?;
+        let float_ty = self.intern_type(Type::Float);
+        let slot = self.intern_type(Type::Optional(float_ty, smelt_hir::Absence::Undefined));
+        let given = self.expression_with_hint(timeout_expr, body, Some(slot))?;
+        if !self.is_value_of(Self::expr_ty(body, given), slot) {
+            return Err(SmeltError::unsupported(self.span(timeout_expr.range()), "the timeout of asyncio.wait_for must be a number of seconds or None"));
+        }
+        let timeout = self.float_at_slot(given, slot, body)?;
+        Ok(body.push_expr(HirExpr { kind: ExprKind::AsyncOp { op: AsyncOp::WaitFor, args: vec![future, timeout] }, ty, span }))
+    }
+
+    /// Lower `asyncio.run(coroutine)` at module level, which makes the module
+    /// body the program's async entry point.
     ///
     /// Inside a function the call would start a second event loop, which a
     /// program run from `asyncio.run` cannot do either, so it is rejected
@@ -462,7 +407,9 @@ impl ModuleBuilder<'_> {
             .future_inner_type(Self::expr_ty(body, coroutine))
             .ok_or_else(|| SmeltError::unsupported(span, "asyncio.run requires a coroutine argument"))?;
         self.module_awaits = true;
-        Ok(body.push_expr(HirExpr { kind: ExprKind::Await(coroutine), ty, span }))
+        let ended = self.intern_type(Type::Future(ty));
+        let run = body.push_expr(HirExpr { kind: ExprKind::AsyncOp { op: AsyncOp::PyRun, args: vec![coroutine] }, ty: ended, span });
+        Ok(body.push_expr(HirExpr { kind: ExprKind::Await(run), ty, span }))
     }
 
     // Member lowering continues in `member.rs`.

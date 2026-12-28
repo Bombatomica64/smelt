@@ -22,8 +22,11 @@ impl FunctionEmitter<'_> {
         // containment against a `Set<T>`: unwrap the optional and guard on
         // `Some`, since a `None`/`undefined` needle is never an element of a set
         // of non-optional `T`. The narrowed `smelt_needle` already has the
-        // element type, so it feeds the same per-element comparison directly.
+        // element type, so it feeds the same per-element comparison directly. A
+        // set of erased values may hold an `undefined`, so the needle is looked
+        // for as it is.
         if needle_ty != item_ty
+            && !self.renders_erased(item_ty)?
             && let Some(Type::Optional(opt_inner, _)) = self.mir.types.get(needle_ty)
         {
             let inner = *opt_inner;
@@ -47,6 +50,20 @@ impl FunctionEmitter<'_> {
                 let erased =
                     self.erase_rendered(&RustExpr::path("smelt_value").cloned_value(), item_ty)?;
                 self.carrier_format(self.carrier()?, format_args!("{set_text}.iter().any(|smelt_value| ({erased}).same_js_key(&smelt_needle))", set_text = set_text.tight(), erased = erased.delimited()))
+            } else if self.union_has_member(item_ty, inner)
+                || self.keeps_identity_at(inner, item_ty)
+            {
+                let seen = self.rendered_at_type(
+                    &RustExpr::path("smelt_needle"),
+                    inner,
+                    item_ty,
+                    &self.render_scope(),
+                )?;
+                format!(
+                    "{set_text}.contains(&{seen})",
+                    set_text = set_text.tight(),
+                    seen = seen.tight()
+                )
             } else {
                 return Ok(RustExpr::path("false"));
             };

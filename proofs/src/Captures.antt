@@ -80,11 +80,11 @@ unfoldable pub capture : ℕ → List Block → List Step → List ℕ → Captu
 capture n p rest next =
     cond (quiet (visited n p rest next) rest next && settled (visited n p rest next) 0 p) copied shared
 
-both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+pub both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
 both true b e = (refl, e)
 both false b e = absurd (grind_qf e)
 
-implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+pub implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
 implied true b e h = e
 implied false b e h = absurd (grind_qf h)
 

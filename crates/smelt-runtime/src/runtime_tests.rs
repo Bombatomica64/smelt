@@ -2072,6 +2072,25 @@ mod live_view_family {
         assert!(numbers(true).store.live_kept().is_none());
     }
 
+    /// A dictionary given a value its type does not have is the same object at both
+    /// names, and only a read of that value at the dictionary's type throws.
+    #[test]
+    fn a_typed_dictionary_given_another_types_value_views_an_untyped_object() {
+        let dictionary = SmeltRecord::from([(JsString::from("a"), 1.0), (JsString::from("b"), 2.0)]);
+        let erased = dictionary.clone().smelt_live_object(|value| SmeltUnknown::Number(*value));
+        erased.insert("a", text("s"));
+        assert_eq!(erased.get("a"), Some(text("s")));
+        assert_eq!(dictionary.keys().map(|key| key.to_string()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(dictionary.get(&JsString::from("b")), Some(2.0));
+        assert!(smelt_converted(|| dictionary.get(&JsString::from("a"))).is_err(), "a string is no number");
+        dictionary.insert(JsString::from("c"), 3.0);
+        assert_eq!(erased.get("c"), Some(SmeltUnknown::Number(3.0)));
+        erased.insert("a", SmeltUnknown::Number(4.0));
+        assert_eq!(dictionary.get(&JsString::from("a")), Some(4.0));
+        erased.remove("b");
+        assert_eq!(dictionary.len(), 2);
+    }
+
     /// Property names that share storage (one literal is a slice of another)
     /// are still distinct keys: the interned key is the name's own text.
     #[test]
@@ -2773,6 +2792,50 @@ mod erased_method_family {
         assert!(caller.live_view().is_none(), "the caller's array stays its own");
         let kept = caller.into_vec();
         assert!(matches!(kept.get(1), Some(SmeltUnknown::String(text)) if *text == "x"), "the text is still there");
+    }
+
+    /// An untyped object of these properties.
+    fn object(entries: Vec<(&str, SmeltUnknown)>) -> SmeltObject {
+        SmeltObject::new(entries.into_iter().map(|(key, value)| (JsString::from(key), value)).collect::<Vec<_>>())
+    }
+
+    /// An object whose values the dictionary's type has becomes a view of it.
+    #[test]
+    fn an_object_is_the_dictionary_read_from_it() {
+        let held = object(vec![("a", SmeltUnknown::Number(1.0))]);
+        let dictionary = held.clone().smelt_as_dictionary(f64::smelt_from_unknown);
+        held.insert("b", SmeltUnknown::Number(2.0));
+        assert_eq!(dictionary.get(&JsString::from("b")), Some(2.0), "the write is the dictionary's");
+        assert!(held.store.is_live(), "the dictionary is the store");
+    }
+
+    /// An object with a value of another type stays the store.
+    #[test]
+    fn an_object_with_a_value_of_another_type_keeps_it() {
+        let held = object(vec![("a", SmeltUnknown::Number(1.0)), ("t", SmeltUnknown::String("x".into()))]);
+        let dictionary = held.clone().smelt_as_dictionary(f64::smelt_from_unknown);
+        assert!(!held.store.is_live(), "the object is its own store");
+        let _ = dictionary.insert(JsString::from("b"), 2.0);
+        assert!(matches!(held.get("b"), Some(SmeltUnknown::Number(value)) if value.to_bits() == 2.0_f64.to_bits()), "the write is the object's");
+        assert!(matches!(held.get("t"), Some(SmeltUnknown::String(_))), "the text is still there");
+    }
+
+    /// What a conversion that throws half way had converted takes any value still.
+    #[test]
+    fn an_object_takes_any_value_after_a_conversion_that_throws() {
+        let (inner, list) = (object(vec![("a", SmeltUnknown::Number(1.0))]), SmeltArray::new(vec![SmeltUnknown::Number(3.0)]));
+        let held = object(vec![("x", SmeltUnknown::Object(inner.clone())), ("y", SmeltUnknown::Null)]);
+        let threw = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+            held.clone().smelt_as_dictionary(|value| {
+                assert!(!matches!(value, SmeltUnknown::Null), "the second entry throws");
+                drop(SmeltList::<f64>::smelt_from_unknown(SmeltUnknown::Array(list.clone())));
+                SmeltRecord::<JsString, f64>::smelt_from_unknown(value)
+            })
+        }));
+        assert!(threw.is_err(), "the conversion throws");
+        let _ = inner.insert("a", SmeltUnknown::String("x".into()));
+        assert!(matches!(inner.get("a"), Some(SmeltUnknown::String(_))), "the text is there");
+        assert_eq!(list.len(), 1, "the list has its item");
     }
 }
 
