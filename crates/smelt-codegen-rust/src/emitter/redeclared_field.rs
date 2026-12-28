@@ -15,7 +15,7 @@ use super::FunctionEmitter;
 use crate::EmitError;
 use crate::rust::RustExpr;
 use smelt_hir::{Symbol, TypeId};
-use smelt_mir::MirField;
+use smelt_mir::{LocalId, MirField};
 
 impl FunctionEmitter<'_> {
     /// The type the nested layout stores `field` of the record `record_ty`
@@ -66,6 +66,24 @@ impl FunctionEmitter<'_> {
             place.owned()
         } else {
             place.cloned_value()
+        }
+    }
+
+    /// [`Self::stored_field_value`] of the local `base`, read at `place`. An
+    /// accessor of a view answers a guard, and the value is copied out of it.
+    pub(super) fn local_field_value(
+        &self,
+        place: RustExpr,
+        base: LocalId,
+        owner: TypeId,
+        field: Symbol,
+    ) -> RustExpr {
+        let is_guard = !self.reads_through_place(owner, field)
+            && self.field_goes_through_accessors(base, owner);
+        if is_guard {
+            place.cloned_value()
+        } else {
+            self.stored_field_value(place, owner, field)
         }
     }
 

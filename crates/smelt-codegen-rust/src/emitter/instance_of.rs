@@ -120,7 +120,7 @@ impl FunctionEmitter<'_> {
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(value_ty)
             && matches!(self.mir.types.get(*inner), Some(Type::Class { name, .. }) if *name == class)
         {
-            return Ok(value.postfix(".is_some()"));
+            return Ok(value.read_in_place().postfix(".is_some()"));
         }
         if let Some(check) = self.present_instance_of_expr(value, value_ty, class)? {
             return Ok(check);
@@ -286,9 +286,9 @@ impl FunctionEmitter<'_> {
             let held = RustExpr::path("smelt_value");
             let check = self.single_absence_instance_of_expr(&held, payload, class)?;
             return Ok(Some(match check.as_str() {
-                "true" => value.postfix(".is_some()"),
+                "true" => value.read_in_place().postfix(".is_some()"),
                 "false" => check,
-                _ => value.postfix(format!(
+                _ => value.read_in_place().postfix(format!(
                     ".as_ref().is_some_and(|smelt_value| {})",
                     check.delimited()
                 )),
@@ -359,7 +359,7 @@ impl FunctionEmitter<'_> {
         let held = RustExpr::path("smelt_value");
         let check = self.single_absence_instance_of_expr(&held, payload, class)?;
         Ok(Some(match check.as_str() {
-            "true" => value.postfix(".is_some()"),
+            "true" => value.read_in_place().postfix(".is_some()"),
             "false" => check,
             _ => value.postfix(format!(
                 ".as_ref().is_some_and(|smelt_value| {})",

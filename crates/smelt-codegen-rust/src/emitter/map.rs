@@ -749,7 +749,7 @@ impl FunctionEmitter<'_> {
         let Some(field) = self.deletable_field(*name, &key_text)? else {
             return Ok(None);
         };
-        let record_text = self.operand_expr(record)?.delimited().to_owned();
+        let record_text = self.operand_expr(record)?.read_in_place().into_string();
         let local = match record {
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => Some(*local),
             Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,

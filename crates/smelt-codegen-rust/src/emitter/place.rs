@@ -1907,7 +1907,7 @@ impl FunctionEmitter<'_> {
             let stored_read = if self.reads_accessor(*inner, field) {
                 crate::accessor_prelude::read_shared_expr(&RustExpr::path(place))
             } else {
-                self.stored_field_value(RustExpr::chain(place), *inner, field)
+                self.local_field_value(RustExpr::chain(place), base, *inner, field)
             };
             // Stored at the type of the base that declares it, as in `place_expr`.
             let read = match self.redeclared_field_storage(*inner, field) {
@@ -2115,7 +2115,7 @@ impl FunctionEmitter<'_> {
             if self.reads_accessor(base_ty, field) {
                 return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
-            return Ok(self.stored_field_value(read, base_ty, field));
+            return Ok(self.local_field_value(read, base, base_ty, field));
         }
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             let receiver = self.local_value(base)?;
