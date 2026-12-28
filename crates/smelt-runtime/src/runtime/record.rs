@@ -28,6 +28,9 @@ impl<K, V> Clone for SmeltRecord<K, V> {
 impl<K, V> serde::Serialize for SmeltRecord<K, V> where K: Eq + ::std::hash::Hash + Clone + serde::Serialize, V: serde::Serialize {
     //~ Serialize record entries in JavaScript insertion order.
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+// @smelt:if mixed_entries
+        if let Some(object) = self.smelt_viewed() { return serde::Serialize::serialize(&object, serializer); }
+// @smelt:end
 // @smelt:if strays
         if let Some(entries) = self.store.live_carried() {
             let mut map = serde::Serializer::serialize_map(serializer, Some(entries.len()))?;
@@ -220,7 +223,7 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     //~ one). A reference value is still stored: it replaces the handle the
     //~ view hands out for that key.
     fn insert(&self, key: K, value: V) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return { wide.insert(key, value); None }; } /*@end*//*@if linked_stores*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
-    fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.remove(key); } /*@end*//*@if accessor_dicts*/if self.store.runs_getters() { self.store.live_remove(key); return self.store.borrow_mut().remove(key); } /*@end*//*@if record_views*/if self.store.seen.get().is_some() && self.store.live_remove(key) { return self.store.borrow_mut().remove(key); } /*@end*//*@if linked_stores*/self.store.sync(); /*@end*//*@if linked_stores*/self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key) }
+    fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.remove(key); } /*@end*//*@if viewed_objects*/if self.store.runs_getters() { self.store.live_remove(key); return self.store.borrow_mut().remove(key); } /*@end*//*@if record_views*/if self.store.seen.get().is_some() && self.store.live_remove(key) { return self.store.borrow_mut().remove(key); } /*@end*//*@if linked_stores*/self.store.sync(); /*@end*//*@if linked_stores*/self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key) }
     fn get<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized, V: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.get(key); } /*@end*//*@if linked_stores*/self.store.live_get(key).or_store(|| /*@end*/self.store.borrow().get(key).cloned()/*@if linked_stores*/)/*@end*/ }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if linked_stores*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.keys().map(|key| wide.key.read(&key)).collect::<Vec<_>>().into_iter(); } /*@end*//*@if linked_stores*/if let Some(keys) = self.store.live_keys() { return keys.into_iter(); } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()).into_iter() }

@@ -870,7 +870,10 @@ impl FunctionEmitter<'_> {
                     .replace("{item_text}", item_text);
                 // While the argument of an erased call is converted, the object
                 // becomes a view of the dictionary built from it.
+                let same_object = self.shared_dictionary_text("smelt_values", item_text, *item);
+                let is_view = same_object.is_some();
                 let copied = match self.container_adoption(*item) {
+                    _ if let Some(dictionary) = same_object => dictionary,
                     ContainerAdoption::None => entries,
                     ContainerAdoption::View => format!("{{ let smelt_source = smelt_values.clone(); smelt_source.smelt_adopt_dictionary({entries}) }}"),
                     ContainerAdoption::Refused => format!("{{ let smelt_copied = {entries}; smelt_refuse_copied_argument(); smelt_copied }}"),
@@ -881,12 +884,18 @@ impl FunctionEmitter<'_> {
                 let object_view = if crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
                     && let Ok(erased_item) = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), *item)
                 {
-                    let own_view = format!(
+                    let admitting =
+                        crate::stray_storage::admitting_text(self.mir, self.context, *item);
+                    // `smelt_as_dictionary` looks for the view itself.
+                    let own_view = if is_view && admitting.is_empty() {
+                        copied
+                    } else {
+                        format!(
                         "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view{admitting}, None => {copied} }}",
-                        erased_item = erased_item.delimited(),
-                        admitting = crate::stray_storage::admitting_text(self.mir, self.context, *item)
-                    );
+                        erased_item = erased_item.delimited()
+                    )};
                     let typed_view = match self.accessor_view_text("smelt_values", item_text, *item)? {
+                        _ if is_view => own_view,
                         Some(view) => format!(
                             "match {view} {{ Some(smelt_view) => smelt_view, None => {own_view} }}"
                         ),
@@ -931,6 +940,12 @@ impl FunctionEmitter<'_> {
                     ))));
                 }
                 let item_text = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;
+                if let Some(dictionary) = self.shared_dictionary_text("smelt_values", item_text.as_str(), *item) {
+                    return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                        "match {smelt_owned_text} {{ SmeltUnknown::Object(smelt_values) => SmeltPropKeyRecord::smelt_of_view({dictionary}), smelt_source => SmeltPropKeyRecord::from_unknown_with(smelt_source, |smelt_value| {item_text}) }}",
+                        smelt_owned_text = smelt_owned_text.delimited(), item_text = item_text.delimited()
+                    ))));
+                }
                 if let Some(view) = self.accessor_view_text("smelt_values", item_text.as_str(), *item)? {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                         "{{ let smelt_source = {smelt_owned_text}; let smelt_view = if let SmeltUnknown::Object(smelt_values) = &smelt_source {{ {view} }} else {{ None }}; match smelt_view {{ Some(smelt_view) => SmeltPropKeyRecord::smelt_of_view(smelt_view), None => SmeltPropKeyRecord::from_unknown_with(smelt_source, |smelt_value| {item_text}) }} }}",
