@@ -132,6 +132,7 @@ impl FunctionEmitter<'_> {
         Ok(format!(
             "({}).to_string()",
             self.property_key_to_string_expr(&index_text, index_ty)?
+                .read_in_place()
                 .delimited()
         ))
     }

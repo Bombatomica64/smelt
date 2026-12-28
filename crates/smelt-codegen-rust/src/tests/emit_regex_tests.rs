@@ -386,12 +386,12 @@ _smelt_tmp_11 = matches.len();
 _smelt_tmp_12 = _smelt_tmp_10 < _smelt_tmp_11;
 if !(_smelt_tmp_12) { break; }
 found = matches.borrow()[_smelt_tmp_10].clone();
-whole = found.clone().group_owned(0.0 as usize);
+whole = found.group_owned(0.0 as usize);
 _smelt_tmp_14 = found.clone();
 letter = _smelt_tmp_14.named_group_owned("letter").clone();
-digit = found.clone().group_owned(2.0 as usize);
-full = found.clone().group_owned(0.0 as usize);
-first = found.clone().group_owned(1.0 as usize);
+digit = found.group_owned(2.0 as usize);
+full = found.group_owned(0.0 as usize);
+first = found.group_owned(1.0 as usize);
 let _ = { smelt_console_log(format_args!("{}", match &whole { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
 let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
 let _ = { smelt_console_log(format_args!("{}", match &digit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };

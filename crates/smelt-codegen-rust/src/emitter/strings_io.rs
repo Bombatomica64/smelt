@@ -250,7 +250,7 @@ impl FunctionEmitter<'_> {
         timestamp_ms: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let ty = self.operand_ty(timestamp_ms)?;
-        let value_text = self.operand_expr(timestamp_ms)?;
+        let value_text = self.operand_expr(timestamp_ms)?.read_in_place();
         if let Some(handle) = self.date_handle_expr(&value_text, ty) {
             return Ok(handle.postfix(".to_iso_string()"));
         }
@@ -396,7 +396,7 @@ impl FunctionEmitter<'_> {
         value_text: &RustExpr,
         ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        if let Some(handle) = self.date_handle_expr(value_text, ty) {
+        if let Some(handle) = self.date_handle_expr(&value_text.read_in_place(), ty) {
             return Ok(handle.postfix(".get_time()"));
         }
         // A concrete union (`Date | number | string` once `Date` is concrete)

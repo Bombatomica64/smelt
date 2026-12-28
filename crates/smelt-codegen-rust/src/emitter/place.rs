@@ -739,18 +739,19 @@ impl<'mir> FunctionEmitter<'mir> {
         }
     }
 
-    /// A typed dictionary read `base[index]`, with `base_text` the receiver.
+    /// A typed dictionary read `base[index]`.
     ///
     /// Shared by a dictionary-typed place and a dictionary arm of a concrete
     /// union (`concrete_union_index_reads`), so both answer a missing key the
     /// same way.
     pub(super) fn dict_index_read_expr(
         &self,
-        base_text: &RustExpr,
+        base: &RustExpr,
         key_ty: TypeId,
         value_ty: TypeId,
         index: &Operand,
     ) -> Result<RustExpr, EmitError> {
+        let base_text = &base.read_in_place();
         let key_text = if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
             let source_key = self.operand_ty(index)?;
             let index_text = self.operand_expr(index)?;

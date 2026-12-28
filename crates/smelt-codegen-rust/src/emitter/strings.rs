@@ -487,7 +487,9 @@ impl FunctionEmitter<'_> {
             )
         };
         let receiver = self.operand_expr(operand)?;
-        Ok(receiver.postfix(format!(".repeat({count_text})")))
+        Ok(receiver
+            .read_in_place()
+            .postfix(format!(".repeat({count_text})")))
     }
 
     /// Renders a string repeated a count of times JavaScript may reject: the
@@ -498,8 +500,8 @@ impl FunctionEmitter<'_> {
         count: &Operand,
     ) -> Result<RustExpr, EmitError> {
         Ok(RustExpr::chain(format!(
-            "smelt_string_repeat(&{}, {})",
-            self.operand_expr(operand)?.tight(),
+            "smelt_string_repeat({}, {})",
+            self.operand_expr(operand)?.looked_at().delimited(),
             self.float_operand_expr(count)?.delimited()
         )))
     }
@@ -976,7 +978,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let regex_text = self.regexp_operand_expr(regex)?;
         let haystack_text = self.string_like_operand_expr(haystack, "regex test")?;
-        Ok(regex_text.postfix(format!(
+        Ok(regex_text.read_in_place().postfix(format!(
             ".test({haystack_text})",
             haystack_text = haystack_text.looked_at().delimited()
         )))
