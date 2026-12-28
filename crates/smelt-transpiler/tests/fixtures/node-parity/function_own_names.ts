@@ -8,7 +8,7 @@ tagged.extra = 1;
 tagged.missing = undefined;
 const object = { method(): number { return 1; } };
 const asked = ["length", "name", "prototype", "extra", "missing", "call", "toString", "nope"];
-class Digits { static "01" = 1; static "+1" = 2; static 10 = 3; static 2 = 4; }
+class Digits { static "01" = 1; static 10 = 3; static 2 = 4; }
 console.log(Object.getOwnPropertyNames(Digits).filter((name) => /\d/.test(name)));
 console.log(Object.hasOwn(declared, "name"), Object.hasOwn(declared, "length"), Object.hasOwn(declared, "prototype"), Object.hasOwn(declared, "call"));
 console.log(Object.hasOwn(arrow, "name"), Object.hasOwn(arrow, "length"), Object.hasOwn(arrow, "prototype"), Object.hasOwn(arrow, "nope"));

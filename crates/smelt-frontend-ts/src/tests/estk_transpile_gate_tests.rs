@@ -90,9 +90,8 @@ export function make() {
 // `function fn() {}; for (const key in fn)` is the lodash-compat idiom
 // es-toolkit's `defaultsDeep` spec pairs with `Object.hasOwn`. Smelt models a
 // function as a property-less closure, so `for...in` iterates the empty list and
-// `Object.hasOwn(fn, key)` folds to `false` — the sound projection for Smelt's
-// function representation, and it compiles without casting the closure to a
-// record (a closure has no `SmeltUnknown` view).
+// `Object.hasOwn(fn, key)` asks the runtime, which knows the `name`, the `length`
+// and what the program gave the function.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -122,10 +121,12 @@ export function run(): Record<string, number> {
             ..
         }
     )));
-    // `Object.hasOwn(fn, key)` folds to a constant `false`.
     ensure!(crate_has_expr(&ctx, |kind| matches!(
         kind,
-        ExprKind::Literal(Literal::Bool(false))
+        ExprKind::DictContainsKey {
+            lookup: smelt_hir::PropertyLookup::Own,
+            ..
+        }
     )));
     Ok(())
 }
