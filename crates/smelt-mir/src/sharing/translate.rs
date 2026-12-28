@@ -482,15 +482,16 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     }
 
     /// A write through `base`. A holder of the same handle sees it; any other
-    /// value changes where the name holds it.
+    /// value changes where the name holds it. So does a value of no known type: a
+    /// write of a property to one that holds none puts another value there.
     fn write_through(&mut self, base: LocalId, looks: &mut Vec<Name>) {
         let Some(name) = self.named(base) else {
             return;
         };
-        let is_shared = self
-            .body
-            .local_decl(base)
-            .is_some_and(|decl| is_handle(self.source.mir, self.source.shared, decl.ty));
+        let is_shared = self.body.local_decl(base).is_some_and(|decl| {
+            let is_erased = self.source.mir.types.get(decl.ty) == Some(&Type::Unknown);
+            !is_erased && is_handle(self.source.mir, self.source.shared, decl.ty)
+        });
         if is_shared {
             looks.push(name);
         } else {

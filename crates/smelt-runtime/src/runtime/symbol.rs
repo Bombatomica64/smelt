@@ -184,10 +184,10 @@ mod smelt_prop_key {
     //~ spelling is.
     fn smelt_prop_key_is_own(key: &JsString) -> bool { !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol") }
 
-    //~ The writers take `&mut self` and an owned key because they are the
-    //~ `SmeltJsMap` surface the emitter spells (`map.insert(key, value)` on a
-    //~ `let mut`), which this record answers in its place.
-    #[allow(clippy::needless_pass_by_ref_mut, clippy::needless_pass_by_value, reason = "the SmeltJsMap writer surface the emitter spells")]
+    //~ The writers take an owned key because they are the `SmeltJsMap` surface
+    //~ the emitter spells (`map.insert(key, value)`), which this record answers
+    //~ in its place.
+    #[allow(clippy::needless_pass_by_value, reason = "the SmeltJsMap writer surface the emitter spells")]
     impl<V> SmeltPropKeyRecord<V> {
         //~ An empty record with a fresh object id.
         pub fn new() -> Self { Self::of(SmeltRecord::new()) }
@@ -196,13 +196,13 @@ mod smelt_prop_key {
         //~ Whether `key` is an own key of the record.
         pub fn contains_key(&self, key: &SmeltPropKey) -> bool { self.record.contains_key(&key.storage_key()) }
         //~ Store `value` under `key`, answering the value it replaced.
-        pub fn insert(&mut self, key: SmeltPropKey, value: V) -> Option<V> { self.record.insert(key.storage_key(), value) }
+        pub fn insert(&self, key: SmeltPropKey, value: V) -> Option<V> { self.record.insert(key.storage_key(), value) }
         //~ Delete `key`, answering the value it held.
-        pub fn remove(&mut self, key: &SmeltPropKey) -> Option<V> { self.record.remove(&key.storage_key()) }
+        pub fn remove(&self, key: &SmeltPropKey) -> Option<V> { self.record.remove(&key.storage_key()) }
         //~ Delete every own key, keeping the object's identity.
-        pub fn clear(&mut self) { let keys: Vec<JsString> = self.record.keys().collect(); for key in keys { self.record.remove(&key); } }
+        pub fn clear(&self) { let keys: Vec<JsString> = self.record.keys().collect(); for key in keys { self.record.remove(&key); } }
         //~ Insert each entry in turn.
-        pub fn extend<I: IntoIterator<Item = (SmeltPropKey, V)>>(&mut self, entries: I) { for (key, value) in entries { self.insert(key, value); } }
+        pub fn extend<I: IntoIterator<Item = (SmeltPropKey, V)>>(&self, entries: I) { for (key, value) in entries { self.insert(key, value); } }
         //~ A record from an erased object's own entries (or an array's
         //~ elements by index), each value recovered by `item`: a copy, since
         //~ the values change representation.
@@ -210,9 +210,9 @@ mod smelt_prop_key {
         //~ The value at `key`, inserting `default()` first when it is absent.
 // @smelt:if linked_stores
         //~ With live views the record lends out its write-back guard (`SmeltEntryMut`).
-        pub fn entry_or_insert(&mut self, key: SmeltPropKey, default: impl FnOnce() -> V) -> impl ::std::ops::DerefMut<Target = V> + '_ { self.record.entry_or_insert(key.storage_key(), default) }
+        pub fn entry_or_insert(&self, key: SmeltPropKey, default: impl FnOnce() -> V) -> impl ::std::ops::DerefMut<Target = V> + '_ { self.record.entry_or_insert(key.storage_key(), default) }
 // @smelt:else
-//=         pub fn entry_or_insert(&mut self, key: SmeltPropKey, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> { self.record.entry_or_insert(key.storage_key(), default) }
+//=         pub fn entry_or_insert(&self, key: SmeltPropKey, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> { self.record.entry_or_insert(key.storage_key(), default) }
 // @smelt:end
     }
 

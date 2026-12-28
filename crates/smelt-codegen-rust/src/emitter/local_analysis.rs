@@ -82,12 +82,15 @@ impl FunctionEmitter<'_> {
                             base: candidate, ..
                         } = place
                         {
-                            index.mutated.insert(*candidate);
+                            let reaches_inside = !matches!(place, Place::Local(_))
+                                && self.is_written_through(*candidate);
+                            if !reaches_inside {
+                                index.mutated.insert(*candidate);
+                            }
                         }
                     }
-                    // The container is borrowed mutably through its entry
-                    // accessor (`SmeltJsMap::entry_or_insert` takes `&mut
-                    // self`), exactly like an `Index` assignment target. The
+                    // An `IndexMap` is borrowed mutably through its entry
+                    // accessor, exactly like an `Index` assignment target. The
                     // bound `current` follows the same predeclared-in-a-loop
                     // rule as a single `Assign` destination.
                     Statement::DictEntryUpdate { base, current, .. } => {
@@ -133,18 +136,15 @@ impl FunctionEmitter<'_> {
             }
             // An operation that can raise (Python's `d.pop(k)`) borrows its
             // receiver mutably only where the container's own methods take
-            // `&mut self`: every set, and every dict but a `SmeltRecord`.
+            // `&mut self`: a dict that is an `IndexMap`.
             if let Some(Terminator::Call {
                 callee: Callee::Op(op, None),
                 ..
             }) = &block.terminator
                 && let Some(root) = mutated_binding_root(op)
                 && let Ok(decl) = self.local_decl(root)
-                && match self.mir.types.get(decl.ty) {
-                    Some(Type::Dict(key_ty, _)) => !self.dict_uses_smelt_record(*key_ty),
-                    Some(Type::Set(_)) => true,
-                    _ => false,
-                }
+                && matches!(self.mir.types.get(decl.ty), Some(Type::Dict(..)))
+                && !self.is_written_through(root)
             {
                 index.mutated.insert(root);
             }
@@ -213,7 +213,9 @@ impl FunctionEmitter<'_> {
     )]
     fn rvalue_mutable_locals(&self, value: &Rvalue) -> Vec<LocalId> {
         let mut locals = Vec::new();
-        if let Some(root) = mutated_binding_root(value) {
+        if let Some(root) = mutated_binding_root(value)
+            && !self.is_written_through(root)
+        {
             locals.push(root);
         }
         match value {
@@ -247,6 +249,19 @@ impl FunctionEmitter<'_> {
             _ => {}
         }
         locals
+    }
+
+    /// Whether `local` holds a container whose own methods write through a cell
+    /// it shares: writing into it takes a shared reference, and no `mut`.
+    pub(super) fn is_written_through(&self, local: LocalId) -> bool {
+        self.local_decl(local)
+            .is_ok_and(|decl| match self.mir.types.get(decl.ty) {
+                Some(Type::Set(_) | Type::JsMap(..)) => true,
+                Some(Type::Dict(key_ty, _)) => {
+                    self.dict_uses_smelt_record(*key_ty) || self.dict_uses_js_key_map(*key_ty)
+                }
+                _ => false,
+            })
     }
 
     /// The local whose binding a `&mut` borrow of the argument `arg` borrows
@@ -713,11 +728,8 @@ impl FunctionEmitter<'_> {
                 let Some(Type::Dict(key_ty, _)) = self.mir.types.get(target_ty) else {
                     return false;
                 };
-                // String-keyed object records use interior mutability, while
-                // `SmeltJsMap` and plain `HashMap` expose `extend` through a
-                // mutable receiver. Object-spread targets using either latter
-                // representation therefore need a mutable Rust binding.
-                !self.dict_uses_smelt_record(*key_ty)
+                // Only an `IndexMap` extends through a mutable receiver.
+                !self.dict_uses_smelt_record(*key_ty) && !self.dict_uses_js_key_map(*key_ty)
             }
             Rvalue::ListCallback { list, .. } if list.local() == Some(local) => {
                 let Ok(list_ty) = self.operand_ty(list) else {

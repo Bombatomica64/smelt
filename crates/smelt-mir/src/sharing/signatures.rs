@@ -18,6 +18,7 @@
 
 use std::collections::HashSet;
 
+use crate::shared_storage::dict_renders_as_index_map;
 use smelt_hir::{StaticMember, Symbol, Type, TypeId};
 
 use crate::{
@@ -102,7 +103,6 @@ pub(super) fn is_handle(mir: &Mir, shared: &HashSet<Symbol>, ty: TypeId) -> bool
         Some(
             Type::List(_)
             | Type::Set(_)
-            | Type::Dict(..)
             | Type::JsMap(..)
             | Type::Function(_)
             | Type::Unknown
@@ -110,6 +110,7 @@ pub(super) fn is_handle(mir: &Mir, shared: &HashSet<Symbol>, ty: TypeId) -> bool
             | Type::Future(_)
             | Type::Generator { .. },
         ) => true,
+        Some(Type::Dict(key, _)) => !dict_renders_as_index_map(&mir.types, *key),
         Some(Type::Class { name, .. }) => shared.contains(name),
         Some(
             Type::Bool
@@ -189,6 +190,7 @@ fn agreed_methods(mir: &Mir) -> HashSet<FuncId> {
         let methods = class.methods.iter().chain(&class.static_methods);
         if is_shared || named.contains(&class.name) {
             agreed.extend(class.constructor);
+            agreed.extend(&class.static_methods);
         }
         agreed.extend(methods.copied().filter(|id| {
             is_shared
@@ -231,7 +233,7 @@ fn protocol_methods(protocol: &MirClassProtocol) -> Vec<FuncId> {
     }
 }
 
-/// The members called by their name, and the classes made through a value.
+/// The members called by their name, and the classes reached through a value.
 fn names_called(mir: &Mir) -> HashSet<Symbol> {
     let mut names = HashSet::new();
     let mut note = |value: &Rvalue| {
@@ -240,6 +242,9 @@ fn names_called(mir: &Mir) -> HashSet<Symbol> {
         | Rvalue::OptionalMethod { method, .. } = value
         {
             names.insert(*method);
+        }
+        if let Rvalue::ClassValue { class, .. } = value {
+            names.insert(*class);
         }
         if let Rvalue::StaticDispatch { class, member, .. } = value {
             names.insert(match member {

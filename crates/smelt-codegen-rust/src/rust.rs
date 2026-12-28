@@ -681,6 +681,11 @@ impl RustExpr {
             return Self::loose(format!("&({})", self.text));
         }
         let place = match self.ownership {
+            // The binding is the borrow.
+            Ownership::Copied {
+                of: Copied::Referent,
+                ..
+            } => return self.read_in_place(),
             Ownership::Copied { base, .. } => &self.text[..base],
             Ownership::Held | Ownership::Answered | Ownership::GivenUp => self.text.as_str(),
         };

@@ -49,21 +49,10 @@ pub(super) struct EntryBase {
 }
 
 impl FunctionEmitter<'_> {
-    /// Whether the container of a fused entry update needs a mutable binding.
-    ///
-    /// `SmeltRecord` is a reference value with interior mutability, so its
-    /// `entry_or_insert` takes `&self` and a `mut` binding would raise
-    /// `unused_mut`. `SmeltJsMap::entry_or_insert` and `HashMap::entry` both
-    /// take `&mut self`. Same split as [`Self::rvalue_borrows_local_mutably`]
-    /// applies to `DictAssign`.
+    /// Whether the container of a fused entry update needs a mutable binding:
+    /// only an `IndexMap` lends an entry through `&mut self`.
     pub(super) fn dict_entry_update_needs_mut_base(&self, base: LocalId) -> bool {
-        let Ok(decl) = self.local_decl(base) else {
-            return true;
-        };
-        let Some(Type::Dict(key_ty, _)) = self.mir.types.get(decl.ty) else {
-            return true;
-        };
-        !self.dict_uses_smelt_record(*key_ty)
+        !self.is_written_through(base)
     }
 
     /// The dictionary `base` as the receiver of an entry accessor whose slot is

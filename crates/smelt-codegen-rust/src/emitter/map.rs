@@ -2200,6 +2200,7 @@ impl FunctionEmitter<'_> {
                     // key rendered as `SmeltUnknown` can spell, so the entries
                     // are read directly.
                     if matches!(dict, Operand::Move(Place::Local(_)))
+                        && !self.operand_renders_as_shared_reference(dict)
                         && matches!(
                             self.mir.types.get(self.operand_ty(dict)?),
                             Some(Type::JsMap(..))
