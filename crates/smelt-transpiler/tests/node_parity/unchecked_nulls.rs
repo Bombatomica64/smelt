@@ -25,3 +25,11 @@ fn unchecked_null_in_try() -> TestResult {
 fn unchecked_null_differences() -> TestResult {
     verify_decided_difference("unchecked_null_differences")
 }
+
+/// Behaviour, against Node: an `unknown` member that holds `undefined`, or is
+/// missing, reads `undefined` once the object is seen as a record or a class,
+/// so a later conversion does not take it for a `null`.
+#[test]
+fn undefined_record_members() -> TestResult {
+    verified_program("undefined_record_members", &[]).map(drop)
+}

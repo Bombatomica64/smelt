@@ -50,3 +50,10 @@ attempt("written null read", () => {
   const value: string = null!;
   return value.length;
 });
+const none = null as unknown as string[];
+function count(items: string[], pick: (item: string) => boolean): number {
+  return items ? items.length : 0;
+}
+attempt("written null list", () => count(none, () => true));
+attempt("written null function", () => count(["a"], null as unknown as (item: string) => boolean));
+attempt("written null twice", () => ignored(null as unknown as any as string));

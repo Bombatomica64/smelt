@@ -141,10 +141,10 @@ impl FunctionEmitter<'_> {
         if let Some(upcast) = self.base_initializer_receiver_upcast_expr(operand, target, scope)? {
             return Ok(upcast);
         }
-        if self.is_written_null(operand) && self.empty_for_written_null(target) {
-            return self.absent_value_at(target, smelt_hir::Absence::Null);
-        }
         let source_ty = self.operand_ty(operand)?;
+        if let Some(empty) = self.written_null_at(operand, target, scope)? {
+            return Ok(empty);
+        }
         // A function at an object type: its `name` and `length` read off the
         // operand itself, where the static name is known.
         if let Some(record) = self.function_record_expr(
@@ -565,6 +565,9 @@ impl FunctionEmitter<'_> {
         // first, so they still accept a non-erased source.) `value_at_type`
         // handles a non-erased `Option` source directly without delegating back
         // to `extract`, so this cannot recurse.
+        if let Some(empty) = self.written_null_at(value, target, scope)? {
+            return Ok(empty);
+        }
         let source_ty = self.operand_ty(value)?;
         let target_is_primitive = matches!(
             self.mir.types.get(target),
@@ -674,8 +677,31 @@ impl FunctionEmitter<'_> {
         self.extract_present(text, target, scope)
     }
 
+    /// The value of `target` for the operand `operand`, a `null` the source writes
+    /// itself ([`Self::is_written_null`]); `None` for any other operand, and
+    /// where `target` has no empty value.
+    fn written_null_at(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.is_written_null(operand) || !self.empty_for_written_null(target) {
+            return Ok(None);
+        }
+        let source_ty = self.operand_ty(operand)?;
+        let erased = matches!(self.mir.types.get(source_ty), Some(Type::Unknown));
+        if erased && self.refuses_null(target) {
+            self.extract_present(&self.operand_expr(operand)?, target, scope)
+        } else {
+            self.absent_value_at(target, smelt_hir::Absence::Null)
+        }
+        .map(Some)
+    }
+
     /// Whether `operand` is a `null` the source writes at an erased type where it
-    /// is used (`null as any`), as against one a binding holds.
+    /// is used (`null as any`, `null as unknown as T`), as against one a binding
+    /// holds.
     fn is_written_null(&self, operand: &Operand) -> bool {
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
         else {
@@ -685,16 +711,12 @@ impl FunctionEmitter<'_> {
             && self
                 .local_decl(*local)
                 .is_ok_and(|decl| decl.kind == LocalKind::Temp)
-            && matches!(
-                self.single_assigned_value(*local),
-                Some(
-                    Rvalue::Use(Operand::Const(Constant::None))
-                        | Rvalue::UnknownCast {
-                            value: Operand::Const(Constant::None),
-                            ..
-                        }
-                )
-            )
+            && match self.single_assigned_value(*local) {
+                Some(Rvalue::Use(value) | Rvalue::UnknownCast { value, .. }) => {
+                    matches!(value, Operand::Const(Constant::None)) || self.is_written_null(value)
+                }
+                _ => false,
+            }
     }
 
     /// Whether `target` has no `null` and an empty value stands for one the

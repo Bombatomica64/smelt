@@ -408,17 +408,29 @@ impl FunctionEmitter<'_> {
     }
 
     /// The value of the member `name`, of type `ty`, on an object that never
-    /// wrote it: the member it inherits, else the default of the type.
+    /// wrote it: the member it inherits, else `undefined` where the type can say
+    /// so, else the default of the type.
     pub(super) fn absent_member_value(
         &self,
         name: Symbol,
         ty: TypeId,
         substitution: &TypeSubstitution<'_>,
     ) -> Result<RustExpr, EmitError> {
-        match self.inherited_member_value(name, ty, substitution)? {
-            Some(inherited) => Ok(inherited),
-            None => self.default_value_with_scoped_type_params(ty, substitution),
+        if let Some(inherited) = self.inherited_member_value(name, ty, substitution)? {
+            return Ok(inherited);
         }
+        let erased = match self.mir.types.get(ty) {
+            Some(Type::Unknown | Type::IndexedAccess { .. }) => true,
+            Some(Type::TypeParam { name }) => {
+                !substitution.spells(*name) && !self.current_function_has_type_param(*name)
+            }
+            Some(Type::Union(_)) => self.concrete_union_members(ty).is_none(),
+            _ => false,
+        };
+        if erased && self.function.language != smelt_hir::Language::Python {
+            return self.absent_value();
+        }
+        self.default_value_with_scoped_type_params(ty, substitution)
     }
 
     /// The member `name` every object inherits, at the type `ty` its declaration

@@ -6,3 +6,6 @@ result in a try throws Cannot read properties of null (reading 'length')
 boolean null
 written null 1
 written null read throws Cannot read properties of null (reading 'length')
+written null list 0
+written null function 1
+written null twice 1

@@ -6,3 +6,6 @@ result in a try 13
 boolean false
 written null 1
 written null read 0
+written null list 0
+written null function 1
+written null twice 1

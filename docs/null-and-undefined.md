@@ -101,9 +101,9 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   - **`boolean` is the exception**: it reads the `null` as `false` and never throws. Most places that ask for a boolean
     only test it (`rows.filter((row): boolean => row.on)`), which JavaScript does with any value. What stays different
     is that such a value prints `false` and `=== null` is false for it.
-  - A `null` the source writes itself at a type without one (`f(null as any)`, `null!`) is not such a conversion. It is
-    the type's empty value (`""`, `0`, `[]`), because a function that ignores the argument must still run; a record
-    throws.
+  - A `null` the source writes itself at a type without one (`f(null as any)`, `null as unknown as T`, `null!`) is not
+    such a conversion. It is the type's empty value (`""`, `0`, `[]`), because a function that ignores the argument must
+    still run; a record throws.
 
 ## Reading an absent value at a type without `undefined`
 
