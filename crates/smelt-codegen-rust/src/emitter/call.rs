@@ -587,7 +587,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let source_ty = self.call_emitted_source_ty(callee, args, dest_ty)?;
         let answered = if matches!(callee, Callee::Static(..) | Callee::Indirect(_)) {
-            call_text.clone().answered()
+            call_text.clone().owned()
         } else {
             call_text.clone()
         };

@@ -103,13 +103,25 @@ enum ExprFact {
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
-    /// A block that ends in a copy of its own, or a call; see
-    /// [`RustExpr::owned_block`] and [`RustExpr::answered`].
-    OwnedBlock,
     /// A value whose Rust type is `SmeltList<_>`, see
     /// [`RustExpr::smelt_list`].
     SmeltList,
-    /// An owned binding read for the last time, see [`RustExpr::given_up`].
+}
+
+/// Who holds the value an expression evaluates to. The producer of the text
+/// states it, and [`RustExpr::cloned_value`] and [`RustExpr::borrowed_value`]
+/// read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ownership {
+    /// A place that keeps the value, or a value nothing is stated of.
+    Held,
+    /// A copy that [`RustExpr::cloned_value`] took: the text before this offset
+    /// is the place it copies.
+    Copied(usize),
+    /// The answer of a call or a block: nothing else holds it. See
+    /// [`RustExpr::owned`].
+    Answered,
+    /// A binding read for the last time, see [`RustExpr::given_up`].
     GivenUp,
 }
 
@@ -124,10 +136,8 @@ pub struct RustExpr {
     text: String,
     /// How tightly the rendered text binds.
     precedence: Precedence,
-    /// When the text ends in a `.clone()` call that [`Self::cloned_value`]
-    /// appended, the length of the text before it: the place that call copies.
-    /// Only the constructor that appends the suffix records it.
-    clone_base: Option<usize>,
+    /// Who holds the value.
+    ownership: Ownership,
     /// What the producer knows this expression to be, beyond how it binds.
     fact: ExprFact,
     /// Whether this default value resolves through a type's `Default` impl, at
@@ -141,7 +151,7 @@ impl RustExpr {
         Self {
             text: text.into(),
             precedence,
-            clone_base: None,
+            ownership: Ownership::Held,
             fact: ExprFact::Plain,
             delegates_default: false,
         }
@@ -177,23 +187,13 @@ impl RustExpr {
         Self::with_precedence(text, Precedence::Loose)
     }
 
-    /// A block that ends in a value it copied, which [`Self::cloned_value`]
-    /// does not copy again.
+    /// This expression, recorded as evaluating to a value nothing else holds: a
+    /// call of a function that answers an owned value, or a block that ends in
+    /// one. [`Self::cloned_value`] does not copy it. A postfix builds a new
+    /// expression without the record, since a field of it is a place again.
     #[must_use]
-    pub fn owned_block(text: impl Into<String>) -> Self {
-        Self {
-            fact: ExprFact::OwnedBlock,
-            ..Self::loose(text)
-        }
-    }
-
-    /// This call of a function, whose answer nothing else holds:
-    /// [`Self::cloned_value`] does not copy it.
-    #[must_use]
-    pub fn answered(mut self) -> Self {
-        if self.fact == ExprFact::Plain {
-            self.fact = ExprFact::OwnedBlock;
-        }
+    pub fn owned(mut self) -> Self {
+        self.ownership = Ownership::Answered;
         self
     }
 
@@ -398,7 +398,7 @@ impl RustExpr {
     #[must_use]
     pub fn given_up(mut self) -> Self {
         if self.fact == ExprFact::Plain && self.precedence == Precedence::Path {
-            self.fact = ExprFact::GivenUp;
+            self.ownership = Ownership::GivenUp;
         }
         self
     }
@@ -474,16 +474,14 @@ impl RustExpr {
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
             | ExprFact::PlainVec
-            | ExprFact::OwnedBlock
-            | ExprFact::SmeltList
-            | ExprFact::GivenUp => None,
+            | ExprFact::SmeltList => None,
         }
     }
 
     /// Whether this expression already ends in a `.clone()` call.
     #[must_use]
     pub fn has_clone_tail(&self) -> bool {
-        self.clone_base.is_some()
+        matches!(self.ownership, Ownership::Copied(_))
     }
 
     /// Whether duplicating this expression re-reads a binding without
@@ -510,22 +508,20 @@ impl RustExpr {
     /// other form is parenthesised so the result splices into a larger expression.
     #[must_use]
     pub fn cloned_value(&self) -> Self {
-        if matches!(self.fact, ExprFact::OwnedBlock | ExprFact::GivenUp) {
+        if self.ownership != Ownership::Held {
             return self.clone();
         }
-        let owned = self.has_clone_tail();
-        match (self.precedence.is_chain(), owned) {
-            (true, true) => self.clone(),
-            (true, false) => Self::chain(self.text.clone()).with_clone_suffix(),
-            (false, true) => Self::atom(format!("({})", self.text)),
-            (false, false) => Self::atom(format!("({})", self.text)).with_clone_suffix(),
+        if self.precedence.is_chain() {
+            Self::chain(self.text.clone()).with_clone_suffix()
+        } else {
+            Self::atom(format!("({})", self.text)).with_clone_suffix()
         }
     }
 
     /// This expression followed by `.clone()`, recording where the copied
-    /// place ends. The only producer of [`Self::clone_base`].
+    /// place ends. The only producer of [`Ownership::Copied`].
     fn with_clone_suffix(mut self) -> Self {
-        self.clone_base = Some(self.text.len());
+        self.ownership = Ownership::Copied(self.text.len());
         self.text.push_str(CLONE_SUFFIX);
         self
     }
@@ -537,8 +533,10 @@ impl RustExpr {
     /// reads the place itself. Anything else is returned unchanged.
     #[must_use]
     pub fn inspected(&self) -> Self {
-        match self.clone_base {
-            Some(base) if self.precedence.is_chain() => Self::chain(self.text[..base].to_owned()),
+        match self.ownership {
+            Ownership::Copied(base) if self.precedence.is_chain() => {
+                Self::chain(self.text[..base].to_owned())
+            }
             _ => self.clone(),
         }
     }
@@ -554,9 +552,9 @@ impl RustExpr {
         if !self.precedence.is_chain() {
             return Self::loose(format!("&({})", self.text));
         }
-        let place = match self.clone_base {
-            Some(base) => &self.text[..base],
-            None => self.text.as_str(),
+        let place = match self.ownership {
+            Ownership::Copied(base) => &self.text[..base],
+            Ownership::Held | Ownership::Answered | Ownership::GivenUp => self.text.as_str(),
         };
         Self::loose(format!("&{place}"))
     }
@@ -870,7 +868,7 @@ mod tests {
             "(a + b).clone()"
         );
         let owned_atom = RustExpr::atom("Foo::new()").cloned_value();
-        assert_eq!(owned_atom.cloned_value().as_str(), "((Foo::new()).clone())");
+        assert_eq!(owned_atom.cloned_value().as_str(), "(Foo::new()).clone()");
         assert_eq!(RustExpr::opaque("a").cloned_value().as_str(), "(a).clone()");
         // Text that merely ends in `.clone()` states no clone: only the
         // constructor that appends the suffix records it.
