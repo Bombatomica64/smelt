@@ -120,6 +120,52 @@ pub whole_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ}
 unfolding takes_whole
 whole_sound fits opened wide r = let p = place_sound fits opened wide r in grind_qf p
 
+-- The object is asked first (`Rvalue::PropertyKept`, `smelt_property_kept` in stray.rs): where it keeps nothing for
+-- the property, the use takes the field's value and the object is not looked through.
+unfoldable pub keeps : Place → Bool
+keeps (field v) = false
+keeps (kept v) = true
+keeps gone = true
+
+-- what the field itself has; `left` is what stays in it while the object's own value is elsewhere
+unfoldable pub in_field : ℕ → Place → ℕ
+in_field left (field v) = v
+in_field left (kept v) = left
+in_field left gone = left
+
+unfoldable pub takes_either : ℕ → Place → Found
+takes_either left p = cond (keeps p) (takes_whole p) (found (some (in_field left p)))
+
+either_whole : (left : ℕ) (p : Place) → takes_either left p ≡ takes_whole p
+unfolding takes_either takes_whole keeps in_field holds
+either_whole left (field v) = refl
+either_whole left (kept v) = refl
+either_whole left gone = refl
+
+-- Whichever way the use goes, it gets what the object holds, never what was left in the field.
+pub either_sound : (fits : ℕ → Bool) (opened wide : Bool) (left : ℕ) {held : Option ℕ} {at : Place}
+    → Run fits opened wide held at → takes_either left at ≡ found held
+either_sound fits opened wide left {held} {at} r =
+  let e = either_whole left at in
+  let w = whole_sound fits opened wide r in
+  grind_qf (e, w)
+
+put_plain : (fits : ℕ → Bool) (v : ℕ) (b : Bool) → fits v ≡ b → keeps (cond b (field v) (kept v)) ≡ false
+    → (cond b (field v) (kept v) ≡ field v) × (fits v ≡ true)
+unfolding keeps
+put_plain fits v true f e = (refl, f)
+put_plain fits v false f e = absurd (grind_qf e)
+
+-- The value taken from the field is of the declared type, so a use of it needs no erased value.
+pub plain_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ} {at : Place}
+    → Run fits opened wide held at → keeps at ≡ false
+    → (v : ℕ) × (at ≡ field v) × (held ≡ some v) × (fits v ≡ true)
+unfolding keeps put
+plain_sound fits opened wide (built v f) e = (v, refl, refl, f)
+plain_sound fits opened wide (typed v r f) e = (v, refl, refl, f)
+plain_sound fits opened wide (keyed v r o) e = let p = put_plain fits v (fits v) refl e in (v, p.0, refl, p.1)
+plain_sound fits opened wide (deleted r o) e = absurd (grind_qf e)
+
 taken : (b : Bool) (h g : Option ℕ) → cond b (found h) refused ≡ found g → (h ≡ g) × (b ≡ true)
 taken true h g e = grind_qf e
 taken false h g e = absurd (grind_qf e)

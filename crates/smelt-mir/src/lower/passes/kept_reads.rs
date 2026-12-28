@@ -14,17 +14,22 @@
 //! which answers what is held. A slot that is only wider (`wide`) takes that
 //! value at its own type, and throws where it has no place for it either.
 //!
+//! The erased view is only for an object that keeps something. The code asks that
+//! first ([`Rvalue::PropertyKept`]), and an object that does not is read by its
+//! field: `m.count === 3` is then a comparison of two numbers.
+//!
 //! What a use takes is the question [`super::wide_reads`] answers for narrowed
 //! reads. A temporary that only hands such a value on (`c ? m.count : 1`) is
 //! typed by what its own uses take.
 
 use std::collections::{BTreeMap, HashSet};
 
-use smelt_hir::{Absence, PrimitiveCastOp, Symbol, Type, TypeId};
+use smelt_hir::type_normalize::peel_optional;
+use smelt_hir::{Absence, BinOp, PrimitiveCastOp, Span, Symbol, Type, TypeId};
 
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, ClosureId, LocalDecl, LocalId, Mir, MirBody, Operand,
-    Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, ClosureId, ExceptionHandler, LocalDecl, LocalId, Mir,
+    MirBody, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 use super::checked_reads::push_temp;
@@ -72,25 +77,73 @@ pub fn read_kept_values(
             .bodies()
             .filter_map(|body| {
                 let reads = kept_reads(&uses_of(program, &records, body, kept)?, body.blocks);
-                (!reads.is_empty()).then_some((body.owner, reads))
+                (!reads.is_empty()).then(|| (body.owner, reads, Known::of(program, body.locals)))
             })
             .collect::<Vec<_>>()
     };
     let changed = !found.is_empty();
-    for (owner, reads) in found {
+    let truth = mir.types.intern(Type::Bool);
+    for (owner, reads, known) in found {
         if let Some((locals, blocks)) = body_mut(mir, owner) {
             let mut moved = MovedReads {
                 locals,
                 blocks,
                 erased,
+                truth,
+                known: &known,
             };
-            // The last first: a statement put before another moves those after it.
-            for ((block, at), places) in reads.into_iter().rev() {
+            // The last first: what is put before a statement moves those after it,
+            // and the terminator, which a block's own key has first.
+            let (ends, statements): (Vec<_>, Vec<_>) =
+                reads.into_iter().partition(|((_, at), _)| at.is_none());
+            for ((block, at), places) in ends.into_iter().chain(statements.into_iter().rev()) {
                 moved.move_reads(block, at, &places)?;
             }
         }
     }
     Ok(changed)
+}
+
+/// What the locals of a body are, as far as the way a property is read depends on it.
+struct Known {
+    /// Those that hold an object of one type, or an absence: it can be asked
+    /// whether it keeps something.
+    objects: HashSet<LocalId>,
+    /// Those of a scalar type, or an absence: such a value has nothing of the
+    /// property it was computed from.
+    scalars: HashSet<LocalId>,
+}
+
+impl Known {
+    /// What `locals` are.
+    fn of(mir: &Mir, locals: &[LocalDecl]) -> Self {
+        let mut known = Self {
+            objects: HashSet::new(),
+            scalars: HashSet::new(),
+        };
+        for (index, decl) in locals.iter().enumerate() {
+            let Ok(local) = u32::try_from(index).map(LocalId) else {
+                continue;
+            };
+            let present = peel_optional(&mir.types, decl.ty).0;
+            if matches!(mir.types.get(present), Some(Type::Class { .. })) {
+                known.objects.insert(local);
+            } else if matches!(
+                mir.types.get(present),
+                Some(
+                    Type::Bool
+                        | Type::String
+                        | Type::Float
+                        | Type::Int
+                        | Type::FixedInt(_)
+                        | Type::BigInt
+                )
+            ) {
+                known.scalars.insert(local);
+            }
+        }
+        known
+    }
 }
 
 /// What the uses in `body` are judged by.
@@ -354,60 +407,24 @@ fn read_optional_chains(
             .filter_map(|body| {
                 let uses = uses_of(program, &records, body, kept)?;
                 let chains = optional_chains(&uses, body.blocks);
-                (!chains.is_empty()).then_some((body.owner, chains))
+                (!chains.is_empty()).then(|| (body.owner, chains, Known::of(program, body.locals)))
             })
             .collect::<Vec<_>>()
     };
-    for (owner, chains) in found {
+    let truth = mir.types.intern(Type::Bool);
+    for (owner, chains, known) in found {
         let Some((locals, blocks)) = body_mut(mir, owner) else {
             continue;
         };
-        for ((block, at), field, taken) in chains.into_iter().rev() {
-            let span = blocks
-                .get(block)
-                .ok_or_else(|| format!("block {block} is out of range"))?
-                .span;
-            if let Taken::At(target) = taken {
-                let answer = push_temp(locals, erased, span)?;
-                let converted = Rvalue::PropertyReadAt {
-                    read: Operand::Copy(Place::Local(answer)),
-                    field,
-                    target,
-                };
-                answer_through(blocks, (block, at), (answer, erased), (converted, target))?;
-            }
-            let view = push_temp(locals, erased, span)?;
-            let Some(own) = blocks.get_mut(block) else {
-                continue;
-            };
-            let read = match at {
-                Some(index) => own.statements.get_mut(index).and_then(|statement| {
-                    if let Statement::Assign { value, .. } = statement {
-                        Some(value)
-                    } else {
-                        None
-                    }
-                }),
-                None => match &mut own.terminator {
-                    Some(Terminator::Call {
-                        callee: Callee::Op(value, _),
-                        ..
-                    }) => Some(value.as_mut()),
-                    _ => None,
-                },
-            };
-            let Some(Rvalue::OptionalField { receiver, .. }) = read else {
-                continue;
-            };
-            let object = std::mem::replace(receiver, Operand::Copy(Place::Local(view)));
-            let position = at.unwrap_or(own.statements.len());
-            own.statements.insert(
-                position,
-                Statement::Assign {
-                    dest: view,
-                    value: Rvalue::Use(object),
-                },
-            );
+        let mut moved = MovedReads {
+            locals,
+            blocks,
+            erased,
+            truth,
+            known: &known,
+        };
+        for (at, taken) in chains.into_iter().rev() {
+            moved.move_chain(at, taken)?;
         }
     }
     Ok(())
@@ -416,7 +433,7 @@ fn read_optional_chains(
 /// Where a body reads a property through an optional chain, and how the local it
 /// goes to takes what is held: the block, and the statement (the terminator, for
 /// none).
-type OptionalChain = ((usize, Option<usize>), Symbol, Taken);
+type OptionalChain = ((usize, Option<usize>), Taken);
 
 /// The optional chains of `blocks` that [`read_optional_chains`] changes, in
 /// program order.
@@ -430,11 +447,10 @@ fn optional_chains(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<OptionalChain>
         }
         let ty = uses.locals.get(dest.index())?.ty;
         match uses.slot(ty, None) {
-            Slot::Any => Some((*field, Taken::Whole)),
+            Slot::Any => Some(Taken::Whole),
             Slot::Arms(arms) => {
                 let declared = uses.property_type(receiver, *field)?;
-                uses.is_wider(&arms, declared)
-                    .then_some((*field, Taken::At(ty)))
+                uses.is_wider(&arms, declared).then_some(Taken::At(ty))
             }
         }
     };
@@ -442,9 +458,9 @@ fn optional_chains(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<OptionalChain>
     for (block, own) in blocks.iter().enumerate() {
         for (at, statement) in own.statements.iter().enumerate() {
             if let Statement::Assign { dest, value } = statement
-                && let Some((field, how)) = taken(*dest, value)
+                && let Some(how) = taken(*dest, value)
             {
-                found.push(((block, Some(at)), field, how));
+                found.push(((block, Some(at)), how));
             }
         }
         if let Some(Terminator::Call {
@@ -452,9 +468,9 @@ fn optional_chains(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<OptionalChain>
             dest,
             ..
         }) = &own.terminator
-            && let Some((field, how)) = taken(*dest, value)
+            && let Some(how) = taken(*dest, value)
         {
-            found.push(((block, None), field, how));
+            found.push(((block, None), how));
         }
     }
     found
@@ -783,11 +799,43 @@ struct MovedReads<'own> {
     blocks: &'own mut Vec<BasicBlock>,
     /// The type of a value of no static type.
     erased: TypeId,
+    /// The type of a truth value.
+    truth: TypeId,
+    /// What the locals are.
+    known: &'own Known,
+}
+
+/// A read of a property that may be kept.
+struct HeldRead<'own> {
+    /// The property read.
+    place: &'own Place,
+    /// The local with the object.
+    base: LocalId,
+    /// The property's name.
+    field: Symbol,
+    /// How the use takes it.
+    taken: Taken,
+    /// Where a conversion of it throws to.
+    edge: Option<ExceptionHandler>,
+}
+
+/// The blocks a position is split into.
+#[derive(Clone, Copy)]
+struct Branches {
+    /// Where the object keeps something.
+    kept: usize,
+    /// Where it does not.
+    plain: usize,
+    /// What comes after both, the position itself first.
+    join: usize,
 }
 
 impl MovedReads<'_> {
     /// Moves the reads of `places` in the statement `at` of `block` (the
-    /// terminator, for none) to views of their objects.
+    /// terminator, for none) to views of their objects, where those keep something.
+    ///
+    /// A statement that answers a scalar is written twice, once for each way to
+    /// read. Any other takes the value from a temporary, which either way fills.
     ///
     /// Inside a `try` a check comes before a statement that reads such a property
     /// ([`Rvalue::PropertyReadCheck`]), or the statement is itself a call with the
@@ -799,53 +847,358 @@ impl MovedReads<'_> {
         at: Option<usize>,
         places: &[(Place, Taken)],
     ) -> Result<(), String> {
-        let mut before = Vec::new();
+        let own_edge = match self
+            .blocks
+            .get(block)
+            .and_then(|own| own.terminator.as_ref())
+        {
+            Some(Terminator::Call { unwind, .. }) if at.is_none() => *unwind,
+            _ => None,
+        };
+        let mut checks = Vec::new();
+        let mut reads = Vec::new();
         for (place, taken) in places {
             let Place::Field { base, field } = place else {
                 continue;
             };
-            let span = self
-                .locals
-                .get(base.index())
-                .ok_or_else(|| format!("local {} is out of range", base.0))?
-                .span;
-            let view = push_temp(self.locals, self.erased, span)?;
-            let object = Statement::Assign {
-                dest: view,
-                value: Rvalue::Use(Operand::Copy(Place::Local(*base))),
-            };
-            let held = Operand::Copy(Place::Field {
-                base: view,
-                field: *field,
-            });
             let check = self.check_of(block, at, place);
-            let read = match *taken {
-                Taken::Whole => {
-                    before.push(object);
-                    if let Some(own) = check {
-                        self.drop_check(own);
-                    }
-                    held
-                }
-                Taken::At(ty) => {
-                    let cast = Rvalue::PropertyReadAt {
-                        read: held,
-                        field: *field,
-                        target: ty,
-                    };
-                    let dest = push_temp(self.locals, ty, span)?;
-                    if let Some(own) = check {
-                        self.convert_in_check(own, object, cast, dest);
-                    } else {
-                        before.push(object);
-                        before.push(Statement::Assign { dest, value: cast });
-                    }
-                    Operand::Copy(Place::Local(dest))
-                }
-            };
-            self.replace(block, at, place, &read);
+            reads.push(HeldRead {
+                place,
+                base: *base,
+                field: *field,
+                taken: *taken,
+                edge: check.map_or(own_edge, |found| self.edge_of(found)),
+            });
+            checks.extend(check);
         }
-        self.insert(block, at, before)
+        for check in checks {
+            self.drop_check(check);
+        }
+        if let Some(position) = at
+            && self.is_told_twice(block, position, &reads)
+        {
+            return self.tell_twice(block, position, &reads);
+        }
+        let mut position = (block, at);
+        for read in &reads {
+            position = self.read_ahead(position, read)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the statement answers a scalar, from properties it takes as they are
+    /// held of objects that can be asked whether they keep something.
+    fn is_told_twice(&self, block: usize, position: usize, reads: &[HeldRead<'_>]) -> bool {
+        let statement = self
+            .blocks
+            .get(block)
+            .and_then(|own| own.statements.get(position));
+        matches!(statement, Some(Statement::Assign { dest, .. }) if self.known.scalars.contains(dest))
+            && reads
+                .iter()
+                .all(|read| read.taken == Taken::Whole && self.known.objects.contains(&read.base))
+    }
+
+    /// Writes the statement as it is for objects that keep nothing, and with the
+    /// `reads` through views for the others.
+    fn tell_twice(
+        &mut self,
+        block: usize,
+        position: usize,
+        reads: &[HeldRead<'_>],
+    ) -> Result<(), String> {
+        let own = self.block(block)?;
+        let span = own.span;
+        let typed = own.statements.remove(position);
+        let mut asked = Vec::new();
+        let mut answer = None;
+        for read in reads {
+            let one = push_temp(self.locals, self.truth, span)?;
+            asked.push(asks(read, one));
+            answer = Some(match answer {
+                None => one,
+                Some(before) => {
+                    let both = push_temp(self.locals, self.truth, span)?;
+                    asked.push(Statement::Assign {
+                        dest: both,
+                        value: Rvalue::Binary {
+                            op: BinOp::Or,
+                            lhs: Operand::Copy(Place::Local(before)),
+                            rhs: Operand::Copy(Place::Local(one)),
+                        },
+                    });
+                    both
+                }
+            });
+        }
+        let Some(cond) = answer else {
+            return Ok(());
+        };
+        let branches = self.split((block, Some(position)), asked, cond)?;
+        let mut held = typed.clone();
+        self.block(branches.plain)?.statements.push(typed);
+        for read in reads {
+            let (object, value) = self.view_of(read)?;
+            self.block(branches.kept)?.statements.push(object);
+            read_as(&mut held, read.place, &value);
+        }
+        self.block(branches.kept)?.statements.push(held);
+        Ok(())
+    }
+
+    /// Reads the property ahead of the statement or terminator at the position,
+    /// which then takes the value. Answers where that is now.
+    fn read_ahead(
+        &mut self,
+        (block, at): (usize, Option<usize>),
+        read: &HeldRead<'_>,
+    ) -> Result<(usize, Option<usize>), String> {
+        let span = self.block(block)?.span;
+        let ty = match read.taken {
+            Taken::Whole => self.erased,
+            Taken::At(ty) => ty,
+        };
+        let dest = push_temp(self.locals, ty, span)?;
+        let branches = if self.known.objects.contains(&read.base) {
+            let cond = push_temp(self.locals, self.truth, span)?;
+            let branches = self.split((block, at), vec![asks(read, cond)], cond)?;
+            let field = Operand::Copy(read.place.clone());
+            self.block(branches.plain)?
+                .statements
+                .push(Statement::Assign {
+                    dest,
+                    value: Rvalue::Use(field),
+                });
+            branches
+        } else {
+            self.part((block, at))?
+        };
+        let (object, held) = self.view_of(read)?;
+        let value = match read.taken {
+            Taken::Whole => Rvalue::Use(held),
+            Taken::At(target) => Rvalue::PropertyReadAt {
+                read: held,
+                field: read.field,
+                target,
+            },
+        };
+        self.block(branches.kept)?.statements.push(object);
+        let edge = read.edge.filter(|_| matches!(read.taken, Taken::At(_)));
+        self.answer_kept(branches, (dest, ty), value, edge)?;
+        let next = (branches.join, at.map(|_| 0));
+        self.replace(
+            next.0,
+            next.1,
+            read.place,
+            &Operand::Copy(Place::Local(dest)),
+        );
+        Ok(next)
+    }
+
+    /// Moves the optional chain at the position to a view of its receiver, where that
+    /// keeps something.
+    fn move_chain(&mut self, at: (usize, Option<usize>), taken: Taken) -> Result<(), String> {
+        let own = self.block(at.0)?;
+        let span = own.span;
+        let chain = match at.1 {
+            Some(position) => match own.statements.get(position) {
+                Some(Statement::Assign { dest, value }) => Some((*dest, value.clone(), None)),
+                _ => None,
+            },
+            None => match &own.terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Op(value, _),
+                    dest,
+                    unwind,
+                    ..
+                }) => Some((*dest, value.as_ref().clone(), *unwind)),
+                _ => None,
+            },
+        };
+        let Some((dest, typed, edge)) = chain else {
+            return Ok(());
+        };
+        let Rvalue::OptionalField { receiver, field } = typed.clone() else {
+            return Ok(());
+        };
+        let asked = receiver
+            .local()
+            .filter(|local| self.known.objects.contains(local));
+        let branches = if let Some(object) = asked {
+            let cond = push_temp(self.locals, self.truth, span)?;
+            let question = Statement::Assign {
+                dest: cond,
+                value: Rvalue::PropertyKept {
+                    object: Operand::Copy(Place::Local(object)),
+                    field,
+                },
+            };
+            let branches = self.split(at, vec![question], cond)?;
+            self.block(branches.plain)?
+                .statements
+                .push(Statement::Assign { dest, value: typed });
+            branches
+        } else {
+            self.part(at)?
+        };
+        // Both branches answer: nothing is left to do after them.
+        let join = self.block(branches.join)?;
+        if at.1.is_some() {
+            join.statements.remove(0);
+        } else if let Some(Terminator::Call { target, .. }) = &join.terminator {
+            join.terminator = Some(Terminator::Goto(*target));
+        }
+        let view = push_temp(self.locals, self.erased, span)?;
+        self.block(branches.kept)?
+            .statements
+            .push(Statement::Assign {
+                dest: view,
+                value: Rvalue::Use(receiver),
+            });
+        let read = Rvalue::OptionalField {
+            receiver: Operand::Copy(Place::Local(view)),
+            field,
+        };
+        match taken {
+            Taken::Whole => {
+                let ty = self
+                    .locals
+                    .get(dest.index())
+                    .map_or(self.erased, |own| own.ty);
+                self.answer_kept(branches, (dest, ty), read, edge)
+            }
+            Taken::At(target) => {
+                let answer = push_temp(self.locals, self.erased, span)?;
+                let kept = self.answer_kept(branches, (answer, self.erased), read, edge)?;
+                let converted = Rvalue::PropertyReadAt {
+                    read: Operand::Copy(Place::Local(answer)),
+                    field,
+                    target,
+                };
+                self.answer_kept(kept, (dest, target), converted, edge)
+            }
+        }
+        .map(|_| ())
+    }
+
+    /// Has the branch for a kept value compute `value`, which throws to `edge`, into
+    /// `dest`, of the type given. Answers the branches with the block that comes next
+    /// there.
+    fn answer_kept(
+        &mut self,
+        branches: Branches,
+        (dest, ty): (LocalId, TypeId),
+        value: Rvalue,
+        edge: Option<ExceptionHandler>,
+    ) -> Result<Branches, String> {
+        let own = self.block(branches.kept)?;
+        if edge.is_none() {
+            own.statements.push(Statement::Assign { dest, value });
+            return Ok(branches);
+        }
+        let span = own.span;
+        let ending = own.terminator.take();
+        // A local a call answers into is written by nothing else.
+        let made = push_temp(self.locals, ty, span)?;
+        let handed_on = Statement::Assign {
+            dest,
+            value: Rvalue::Use(Operand::Move(Place::Local(made))),
+        };
+        let kept = self.add_block(vec![handed_on], ending, span)?;
+        self.block(branches.kept)?.terminator = Some(Terminator::Call {
+            callee: Callee::Op(Box::new(value), Some(ty)),
+            args: Vec::new(),
+            dest: made,
+            target: block_id(kept)?,
+            unwind: edge,
+        });
+        Ok(Branches { kept, ..branches })
+    }
+
+    /// The statement that makes an erased view of the object `read` is of, and the
+    /// property read from it.
+    fn view_of(&mut self, read: &HeldRead<'_>) -> Result<(Statement, Operand), String> {
+        let span = self
+            .locals
+            .get(read.base.index())
+            .ok_or_else(|| format!("local {} is out of range", read.base.0))?
+            .span;
+        let view = push_temp(self.locals, self.erased, span)?;
+        let object = Statement::Assign {
+            dest: view,
+            value: Rvalue::Use(Operand::Copy(Place::Local(read.base))),
+        };
+        let held = Operand::Copy(Place::Field {
+            base: view,
+            field: read.field,
+        });
+        Ok((object, held))
+    }
+
+    /// The block at `index`.
+    fn block(&mut self, index: usize) -> Result<&mut BasicBlock, String> {
+        self.blocks
+            .get_mut(index)
+            .ok_or_else(|| format!("block {index} is out of range"))
+    }
+
+    /// Adds a block that ends in `terminator`.
+    fn add_block(
+        &mut self,
+        statements: Vec<Statement>,
+        terminator: Option<Terminator>,
+        span: Span,
+    ) -> Result<usize, String> {
+        let index = self.blocks.len();
+        self.blocks.push(BasicBlock {
+            id: block_id(index)?,
+            statements,
+            terminator,
+            method_walk: false,
+            span,
+        });
+        Ok(index)
+    }
+
+    /// Cuts `block` before the statement `at` (the terminator, for none), which
+    /// starts a block of its own. Both branches are what comes before it.
+    fn part(&mut self, (block, at): (usize, Option<usize>)) -> Result<Branches, String> {
+        let own = self.block(block)?;
+        let span = own.span;
+        let position = at.unwrap_or(own.statements.len());
+        let rest = own.statements.split_off(position.min(own.statements.len()));
+        let ending = own.terminator.take();
+        let join = self.add_block(rest, ending, span)?;
+        self.block(block)?.terminator = Some(Terminator::Goto(block_id(join)?));
+        Ok(Branches {
+            kept: block,
+            plain: block,
+            join,
+        })
+    }
+
+    /// Cuts `block` as [`Self::part`] does and puts a branch between: `asked`
+    /// computes `cond`, whether the object keeps something.
+    fn split(
+        &mut self,
+        at: (usize, Option<usize>),
+        asked: Vec<Statement>,
+        cond: LocalId,
+    ) -> Result<Branches, String> {
+        let join = self.part(at)?.join;
+        let own = self.block(at.0)?;
+        let span = own.span;
+        let after = Terminator::Goto(block_id(join)?);
+        let kept = self.add_block(Vec::new(), Some(after.clone()), span)?;
+        let plain = self.add_block(Vec::new(), Some(after), span)?;
+        let head = self.block(at.0)?;
+        head.statements.extend(asked);
+        head.terminator = Some(Terminator::Switch {
+            cond: Operand::Copy(Place::Local(cond)),
+            then_block: block_id(kept)?,
+            else_block: block_id(plain)?,
+        });
+        Ok(Branches { kept, plain, join })
     }
 
     /// The block whose call checks the read of `place` for the statement `at` of
@@ -885,6 +1238,14 @@ impl MovedReads<'_> {
         None
     }
 
+    /// Where the check at the end of `block` throws to.
+    fn edge_of(&self, block: usize) -> Option<ExceptionHandler> {
+        match self.blocks.get(block)?.terminator.as_ref()? {
+            Terminator::Call { unwind, .. } => *unwind,
+            _ => None,
+        }
+    }
+
     /// Makes the check at the end of `block` go on without checking.
     fn drop_check(&mut self, block: usize) {
         if let Some(own) = self.blocks.get_mut(block)
@@ -894,119 +1255,50 @@ impl MovedReads<'_> {
         }
     }
 
-    /// Makes the check at the end of `block` compute `cast` into `converted`,
-    /// from the view `object` takes.
-    fn convert_in_check(
-        &mut self,
-        block: usize,
-        object: Statement,
-        cast: Rvalue,
-        converted: LocalId,
-    ) {
-        if let Some(own) = self.blocks.get_mut(block)
-            && let Some(Terminator::Call { callee, dest, .. }) = &mut own.terminator
-        {
-            *callee = conversion(cast);
-            *dest = converted;
-            own.statements.push(object);
-        }
-    }
-
     /// Reads `read` for each read of `place` in the statement `at` of `block`.
     fn replace(&mut self, block: usize, at: Option<usize>, place: &Place, read: &Operand) {
         let Some(own) = self.blocks.get_mut(block) else {
             return;
         };
-        let moved = |operand: &mut Operand| {
-            if operand.place() == Some(place) {
-                operand.clone_from(read);
-            }
-        };
         if let Some(position) = at {
             if let Some(statement) = own.statements.get_mut(position) {
-                statement.reads_mut(|one| {
-                    if let crate::ReadMut::Operand(operand) = one {
-                        moved(operand);
-                    }
-                });
+                read_as(statement, place, read);
             }
         } else if let Some(terminator) = &mut own.terminator {
-            terminator.reads_mut(moved);
-        }
-    }
-
-    /// Puts `before` right before the statement `at` of `block`. Where that is a
-    /// call with a handler's edge, a conversion among them takes the edge too.
-    fn insert(
-        &mut self,
-        block: usize,
-        at: Option<usize>,
-        before: Vec<Statement>,
-    ) -> Result<(), String> {
-        let mut free = self.blocks.len();
-        let own = self
-            .blocks
-            .get_mut(block)
-            .ok_or_else(|| format!("block {block} is out of range"))?;
-        if let Some(position) = at {
-            let position = position.min(own.statements.len());
-            own.statements.splice(position..position, before);
-            return Ok(());
-        }
-        let edge = match &own.terminator {
-            Some(Terminator::Call { unwind, .. }) => *unwind,
-            _ => None,
-        };
-        if edge.is_none() {
-            own.statements.extend(before);
-            return Ok(());
-        }
-        let span = own.span;
-        let last = own.terminator.take();
-        let mut current = own;
-        let mut added = Vec::new();
-        for statement in before {
-            let Statement::Assign {
-                dest,
-                value: value @ Rvalue::PropertyReadAt { .. },
-            } = statement
-            else {
-                current.statements.push(statement);
-                continue;
-            };
-            let next =
-                BlockId(u32::try_from(free).map_err(|error| format!("too many blocks: {error}"))?);
-            free = free.saturating_add(1);
-            current.terminator = Some(Terminator::Call {
-                callee: conversion(value),
-                args: Vec::new(),
-                dest,
-                target: next,
-                unwind: edge,
+            terminator.reads_mut(|operand| {
+                if operand.place() == Some(place) {
+                    operand.clone_from(read);
+                }
             });
-            added.push(BasicBlock {
-                id: next,
-                statements: Vec::new(),
-                terminator: None,
-                method_walk: false,
-                span,
-            });
-            current = added
-                .last_mut()
-                .ok_or_else(|| "no block was added".to_owned())?;
         }
-        current.terminator = last;
-        self.blocks.extend(added);
-        Ok(())
     }
 }
 
-/// The call of `cast`, a conversion that can throw, which answers its type.
-fn conversion(cast: Rvalue) -> Callee {
-    let converted = if let Rvalue::PropertyReadAt { target, .. } = cast {
-        Some(target)
-    } else {
-        None
-    };
-    Callee::Op(Box::new(cast), converted)
+/// Reads `read` for each read of `place` in `statement`.
+fn read_as(statement: &mut Statement, place: &Place, read: &Operand) {
+    statement.reads_mut(|one| {
+        if let crate::ReadMut::Operand(operand) = one
+            && operand.place() == Some(place)
+        {
+            operand.clone_from(read);
+        }
+    });
+}
+
+/// The statement that asks whether the object of `read` keeps the property.
+fn asks(read: &HeldRead<'_>, dest: LocalId) -> Statement {
+    Statement::Assign {
+        dest,
+        value: Rvalue::PropertyKept {
+            object: Operand::Copy(Place::Local(read.base)),
+            field: read.field,
+        },
+    }
+}
+
+/// The id of the block at `index`.
+fn block_id(index: usize) -> Result<BlockId, String> {
+    u32::try_from(index)
+        .map(BlockId)
+        .map_err(|error| format!("too many blocks: {error}"))
 }

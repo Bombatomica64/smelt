@@ -28,6 +28,17 @@ fn a_use_of_any_value_may_be_anywhere() -> TestResult {
     verify_node_parity("kept_property_in_blocks")
 }
 
+/// Rule (#714): code that reads a property of an object that keeps nothing uses the
+/// property's own field, and what the object keeps otherwise.
+///
+/// Behaviour, against Node, for objects of both kinds read by the same code: kept,
+/// put back, deleted, changed in a loop or between two reads, in a `try`, through an
+/// optional chain, in a class and its subclass, and two properties of which one is kept.
+#[test]
+fn objects_that_keep_a_value_and_others_are_read_by_the_same_code() -> TestResult {
+    verify_node_parity("kept_property_beside")
+}
+
 /// On purpose not what Node prints. Arithmetic, and a local, an argument, a list
 /// or a member read of the declared type, throw a catchable `TypeError` where the
 /// property holds another value, as does a wider type that has no such value either.

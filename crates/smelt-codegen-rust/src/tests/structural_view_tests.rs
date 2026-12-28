@@ -804,7 +804,8 @@ fn a_stray_absence_is_read_by_a_test_and_refused_by_the_field() {
 /// only for a property that may hold what its type cannot.
 ///
 /// Expectation corrected 2026-12 (#714): `===` takes any value, so it reads what is
-/// held instead of throwing. What `??` answers needs the declared type.
+/// held instead of throwing. What `??` answers needs the declared type. An object
+/// that keeps nothing is not read at all for `===`: its type answers.
 #[test]
 fn an_equality_and_a_fallback_read_a_stray_absence() {
     let program = |setup: &str| {
@@ -824,6 +825,7 @@ fn an_equality_and_a_fallback_read_a_stray_absence() {
     assert_eq!(reads(&stray), [false, true, true, true], "{stray}");
     let strict = rust_fn(&stray, "strict");
     assert!(strict.contains("smelt_get_unknown_field("), "{strict}");
+    assert!(strict.contains("smelt_property_kept("), "{strict}");
     let typed = program("function open(n: number): Done { return { n, w: null }; }");
     assert_eq!(reads(&typed), [false; 4], "{typed}");
     assert!(
@@ -1045,6 +1047,49 @@ fn a_record_no_wider_view_writes_is_read_by_its_type() {
         assert!(!narrow.contains("smelt_get_unknown_field("), "{narrow}");
     }
     let written = reader(&writes("{ count: number | string }", "\"two\""));
-    assert!(!written.contains("\"number\""), "{written}");
+    // The type answers `typeof` only for an object that keeps nothing.
+    assert!(written.contains("smelt_typeof("), "{written}");
+    assert!(written.contains("smelt_property_kept("), "{written}");
     assert!(written.contains("smelt_get_unknown_field("), "{written}");
+}
+
+/// Rule (#714): a use of a scalar property of an object that keeps nothing is what it
+/// is for a record no wider view writes. The erased view is made only where the object
+/// was found to keep a value.
+#[test]
+fn an_object_that_keeps_nothing_is_not_erased() {
+    let source = source_for(
+        "interface Own { count: number; tag: string }\n\
+         interface Seen { count: number | string; tag: string }\n\
+         export function write(s: Seen): void { s.count = \"two\"; }\n\
+         export function pass(o: Own): void { write(o); }\n\
+         export function equal(o: Own): boolean { return o.count === 3; }\n\
+         export function text(o: Own): string { return String(o.count); }\n\
+         export function truth(o: Own): number { return o.count ? 1 : 2; }\n\
+         export function kind(o: Own): string { return typeof o.count; }\n\
+         export function chained(o: Own | undefined): boolean { return o?.count === 3; }\n",
+    );
+    for name in ["equal", "text", "truth", "kind", "chained"] {
+        let body = rust_fn(&source, name);
+        let (before, branches) = body
+            .split_once("\n} else {\n")
+            .unwrap_or((&body, "no branch"));
+        let plain = branches.split("\n}").next().unwrap_or_default();
+        assert!(before.contains("smelt_property_kept("), "{name}: {body}");
+        assert!(
+            before.contains("smelt_get_unknown_field("),
+            "{name}: {body}"
+        );
+        assert!(!plain.contains("into_smelt_unknown("), "{name}: {body}");
+        assert!(
+            !plain.contains("smelt_get_unknown_field("),
+            "{name}: {body}"
+        );
+        // The chain's value has to be `undefined` too.
+        assert_eq!(
+            plain.contains("SmeltUnknown"),
+            name == "chained",
+            "{name}: {body}"
+        );
+    }
 }

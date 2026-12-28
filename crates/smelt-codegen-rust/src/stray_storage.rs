@@ -563,7 +563,7 @@ fn hierarchy(mir: &Mir, record: Symbol) -> Vec<Symbol> {
 }
 
 /// The source spelling of the property `field`, as Rust text.
-fn key_text(mir: &Mir, field: Symbol) -> String {
+pub(crate) fn key_text(mir: &Mir, field: Symbol) -> String {
     let key = mir.names.get(field).or_else(|| mir.symbols.get(field));
     format!("{:?}", key.unwrap_or("field"))
 }

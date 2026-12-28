@@ -156,6 +156,57 @@ impl FunctionEmitter<'_> {
             .unwrap_or_else(|| crate::stray_storage::typed_cell(self.mir, &cell, &own, write)))
     }
 
+    /// Whether `object`, which may be absent, holds its property `field` otherwise
+    /// than in the field of the record its handle is of
+    /// ([`smelt_mir::Rvalue::PropertyKept`]). `true` where nothing tells.
+    pub(super) fn property_kept(
+        &self,
+        object: &Operand,
+        field: Symbol,
+    ) -> Result<RustExpr, EmitError> {
+        let unknown = || RustExpr::atom("true".to_owned());
+        let object_ty = self.operand_ty(object)?;
+        let (record, optional) = match self.mir.types.get(object_ty) {
+            Some(Type::Optional(held, _)) => (*held, true),
+            _ => (object_ty, false),
+        };
+        let Some(Type::Class { name, .. }) = self.mir.types.get(record).filter(|_| {
+            self.is_reference_class_type(record) && !self.reads_accessor(record, field)
+        }) else {
+            return Ok(unknown());
+        };
+        let value = self.operand_borrow_expr(object)?;
+        let handle = if optional {
+            "smelt_own".to_owned()
+        } else {
+            value.tight().to_string()
+        };
+        let mut kept = format!(
+            "smelt_property_kept({}, {})",
+            cases::address_text(self.context, *name, &handle),
+            crate::stray_storage::key_text(self.mir, field)
+        );
+        if self.is_view_target_type(record) || self.context.is_polymorphic_class(*name) {
+            let own = self.type_rust_name(*name)?;
+            kept = if self.context.structural_views().is_closed(*name) {
+                format!(
+                    "({kept} || !matches!({handle}.0, {}))",
+                    cases::case_text(&own, &own, "_")
+                )
+            } else {
+                format!(
+                    "({kept} || !{handle}.0.clone().smelt_any().is::<::std::cell::RefCell<{own}Inner{}>>())",
+                    self.rendered_type(record)?.argument_list()
+                )
+            };
+        }
+        Ok(RustExpr::atom(if optional {
+            format!("{}.as_ref().is_some_and(|smelt_own| {kept})", value.tight())
+        } else {
+            kept
+        }))
+    }
+
     /// The cell to borrow to read the property `own`, one that holds a record, of the
     /// record of type `base_ty` whose cell is `cell`
     /// (`crate::stray_storage::records`).

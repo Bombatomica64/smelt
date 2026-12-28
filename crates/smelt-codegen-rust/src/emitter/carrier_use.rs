@@ -585,6 +585,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ProcessArgv
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessStream { .. }
+            | Rvalue::PropertyKept { .. }
             | Rvalue::PropertyReadAt { .. }
             | Rvalue::PropertyReadCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }

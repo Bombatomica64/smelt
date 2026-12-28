@@ -3219,6 +3219,20 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@property_read_check".to_owned())
                 => (format!("property_read_check {read}"));
+            /// Whether an object holds a property otherwise than in the field its type
+            /// declares: a view left another value there or deleted it, or the
+            /// object may be of another type than its handle. Where the answer is
+            /// `false`, the field's value is what the object holds.
+            ///
+            /// MIR passes write it (`lower::passes::kept_reads`) before a use that
+            /// takes any value.
+            PropertyKept {
+                /// The object, which may be absent: an absent one keeps nothing.
+                object: one @READ,
+                /// The property.
+                field: (sym "field"),
+            }
+                => (format!("property_kept {object}, {field}"));
             /// The value an object holds under a property, at a type wider than the
             /// property's own. A value that type does not have either throws a
             /// `TypeError`.

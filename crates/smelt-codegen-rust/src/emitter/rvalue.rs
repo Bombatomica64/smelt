@@ -632,6 +632,7 @@ impl FunctionEmitter<'_> {
                     Ok(call)
                 }
             }
+            Rvalue::PropertyKept { object, field } => self.property_kept(object, *field),
             Rvalue::PropertyReadAt {
                 read,
                 field,
