@@ -831,8 +831,8 @@ impl ModuleBuilder<'_> {
                 let mut attribute_subject = narrowed.clone();
                 let present = self.push_attribute_step(&mut attribute_subject, (protocol_ty, field), field_ty)?;
                 for way in &mut ways {
-                way.tests.extend(present.clone());
-            }
+                    way.tests.extend(present.clone());
+                }
                 let inner = self.compile_pattern(&keyword.pattern, &attribute_subject, body)?;
                 ways = CompiledPattern::all_then(&ways, &inner);
             }
