@@ -4318,6 +4318,13 @@ fn walked_list_changes() -> TestResult {
     verified_program("walked_list_changes", &[]).map(drop)
 }
 
+/// A getter, a conversion or a callback writes the place the value it runs for
+/// was read from: no borrow of that place may still be held.
+#[test]
+fn looked_at_while_written() -> TestResult {
+    verified_program("looked_at_while_written", &[]).map(drop)
+}
+
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
 /// keys compare which array, so an alias, a value read back from a container
 /// and one round-tripped through `unknown`/`any`/a generic is the same array,
