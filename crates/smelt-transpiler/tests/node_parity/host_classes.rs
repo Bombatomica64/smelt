@@ -28,3 +28,18 @@ fn built_in_constructor_names() -> TestResult {
         format!("the name of a constructor is not read off its type:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: a class or an enum declared in a function or a block
+/// has a built-in's name there and only there. Outside it the name is the
+/// built-in, in the same module and next to an import of a class of that name.
+///
+/// Type preservation, on the same source: what is built outside is the runtime's.
+#[test]
+fn local_built_in_names() -> TestResult {
+    let program = verified_program("local_built_in_names", &["shapes.ts"])?;
+    ensure(
+        program.contains("let url: SmeltUrl;")
+            && program.contains("let mut counts: SmeltJsMap<JsString, f64>;"),
+        format!("a built-in is not itself beside a local class of its name:\n{program}"),
+    )
+}
