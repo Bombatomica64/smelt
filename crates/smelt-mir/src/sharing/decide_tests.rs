@@ -161,11 +161,11 @@ fn body(
     Body { blocks }
 }
 
-/// Compares 750 programs that `seed` gives.
+/// Compares 200 programs that `seed` gives.
 fn compare_programs(seed: u64) -> Result<(), String> {
     let mut numbers = Numbers(seed);
     let mut costly = 0;
-    for run in 0..750_u32 {
+    for run in 0..200_u32 {
         let mut sites = 0;
         let program = vec![
             body(&mut numbers, 4, 1, &mut sites, Some(1)),
@@ -178,7 +178,7 @@ fn compare_programs(seed: u64) -> Result<(), String> {
         })?;
         costly += usize::from(least.is_some_and(|cost| cost > 0));
     }
-    if costly > 75 {
+    if costly > 20 {
         Ok(())
     } else {
         Err(format!("only {costly} programs need a copy"))

@@ -1,0 +1,98 @@
+# Which values are handed on without a copy
+
+`y = x` in the source shares a value. Rust copies it, moves it or borrows it. `smelt-mir/src/sharing`
+decides which, for the whole program at once, so that as few places as possible copy. This page says how
+a program is read into the model that the proofs are about ([`antt-proofs.md`](antt-proofs.md), modules
+`Sharing`, `Settled` and `Fewest`), and what the model leaves out.
+
+`smelt sharing-report Smelt.toml` prints the numbers for a project (`--library` when other crates call it).
+The generated code does not follow the answer yet.
+
+## The model
+
+A function has **names** and **sites**. A name is a local, a parameter, or a place that keeps a value. A
+site hands the value of one name to another. Two things are decided: whether each name **owns** its value or
+is a reference, and whether each site **copies**. A site that does not copy moves into an owner and borrows
+into a reference. An argument of a call and the parameter it fills are decided together: a signature
+says it for both.
+
+## What each MIR operation becomes
+
+| MIR | Steps |
+| --- | --- |
+| `y = x`, same type | a site from `x` to `y` |
+| any other `y = op(..)` | what the operands say, then a new value for `y` |
+| an operand the operation holds on to | a site into a name of its own that owns |
+| any other operand | a look at the name |
+| `return x`, `throw x`, `await x` | a site into a name that owns |
+| a condition, a `switch` | a look |
+| a call of a known function | one site for each argument, the writes, the looks, then the call |
+| any other call | a site into a name that owns for each argument, a look at the callee |
+| the result of a call, a caught exception | a new value, on that edge only |
+| `x.f = v`, `x[i] = v`, `xs.push(v)` | `v` as an operand, then the write (below) |
+
+Which operands an operation holds on to is the table in `sharing/uses.rs`. It names every operation and has
+no default row, so a new operation does not compile until it has an answer. A wrong row costs a
+copy and changes no result.
+
+**A write through a name** depends on the type:
+
+- **a handle** (a list, a set, a dictionary, a map, a function, an untyped value, a promise, a generator, an
+  instance of a class that is emitted as one): every holder sees the write, whether it has its own handle or a
+  reference to one. The write is a *look*. Only `x = other` changes such a variable;
+- **any other value** is held in the variable itself (a plain record, a tuple). Its holder alone may see
+  the write, so it is a *change*: no reference to it may be used afterwards, and no reference may write.
+
+This row must be right: a change that is taken for a look gives a **wrong value**. So a type is a
+handle only if `is_handle` in `sharing/signatures.rs` lists it, and that match names every type too.
+
+## What is settled beforehand
+
+The answer is the cheapest **given these signatures**:
+
+| Parameter | Taken |
+| --- | --- |
+| of a function that another crate may call: an export of a library | owned |
+| of a method that overrides or is overridden, or of a class with an interface | owned |
+| of a method named by a protocol, a property or a decorator, or called by its name alone | owned |
+| of a constructor that a derived class or a class value runs | owned |
+| of an `async` function or a generator, whose body outlives the call | owned |
+| a rest parameter | owned |
+| of a closure, which is called through a value | owned |
+| the receiver of a method | by reference |
+| a value that is no handle and that the function writes into | by a reference that writes |
+
+A function used as a value is not in the list: its value is a closure that calls it. In an
+application nothing is called from outside, so its exports are decided like any other function. Every
+name of a generator owns.
+
+## What is outside the model
+
+Each of these is a copy whatever the answer says, or keeps the treatment it has:
+
+- a value read out of a **field or an element**, or out of a **module variable**, which go on holding it;
+- a variable that a **closure** holds too: the closure may write it whenever it runs;
+- a parameter taken by **a reference that writes** (`&mut`): the caller's variable counts as changed by
+  the call, and the callee hands on copies of it;
+- a variable that **may have no value yet**;
+- a result that borrows from an argument: every function gives a value of its own.
+
+The report counts the first four by reason.
+
+## How the cheapest answer is found
+
+1. Start with no copy, every open parameter lent and every local owned.
+2. Look for clashes. Each needs some choices to be as they are, and so gives a clause: one of them has to be
+   different. The path of a clash does not depend on the answer, so a clause holds for every answer.
+3. Find the cheapest choices that satisfy the clauses, for each group of choices that have clauses in common.
+4. Look at the functions that changed again, until no clash is left.
+
+The clauses are only part of what a right answer must satisfy, so no right answer costs less than the last
+one found. **Nothing relies on this search for soundness**: `settled` checks the final answer, and
+`Settled.settled_valid` is about that check. That the answer is the *cheapest* rests on the search,
+except in groups with as many conflicts that have no site in common as the answer has copies:
+`Fewest.at_least` proves those.
+
+A copy costs 1, or the number of times it is estimated to run: 10 for each loop around it, times the calls of
+the function. Functions that call each other in a circle count as one more loop. The estimate only decides
+which answer is called the cheapest.
