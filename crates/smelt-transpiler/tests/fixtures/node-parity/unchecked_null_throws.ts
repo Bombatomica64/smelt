@@ -19,6 +19,9 @@ function attempt(name: string, run: () => unknown): void {
 function size(text: string): number {
   return text.length;
 }
+function memberCount<T>(value: T): number {
+  return Object.keys(value as Record<string, unknown>).length;
+}
 function text(): string {
   return nul();
 }
@@ -93,6 +96,9 @@ attempt("union", () => {
 });
 
 attempt("argument", () => size(nul()));
+attempt("generic argument", () => memberCount(nul()));
+attempt("generic record", () => memberCount({ a: 1, b: null }));
+attempt("generic list", () => memberCount(["a"]));
 attempt("result", () => text().length);
 attempt("member", () => {
   const value = member() as { a: string };

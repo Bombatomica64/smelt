@@ -386,7 +386,8 @@ impl SmeltFromUnknown for SmeltUnknown {
 /// one that no check stopped on its way here throws.
 //~ `JSON.parse(text)` or an `as any` may hold `null` at any type
 //~ (`docs/null-and-undefined.md`). Python's `None` keeps the conversion it has.
-fn smelt_not_null(value: SmeltUnknown, expected: &str) -> SmeltUnknown {
+fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown {
+    let value = value.into_smelt_unknown();
     // @smelt:if !python
     smelt_refuse_null(&value, expected);
     // @smelt:end

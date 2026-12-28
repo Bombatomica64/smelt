@@ -448,14 +448,28 @@ impl Uses<'_> {
     }
 
     /// Whether one of `slots` takes an erased value at a type without `null`.
+    ///
+    /// A union with a generic arm (`R | Error`) holds any value, and a `boolean`
+    /// reads a `null` as `false`.
     fn refuses_null(&self, slots: &[(&Operand, Slot)]) -> bool {
-        slots.iter().any(|(operand, slot)| {
-            matches!(slot, Slot::Arms(arms) if !arms.null && arms.present.iter().any(|arm| {
-                !matches!(
-                    self.mir.types.get(*arm),
-                    None | Some(Type::TypeParam { .. } | Type::None(_) | Type::Never)
+        let any_value = |arm: &TypeId| {
+            matches!(
+                self.mir.types.get(*arm),
+                None | Some(
+                    Type::TypeParam { .. }
+                        | Type::Unknown
+                        | Type::IndexedAccess { .. }
+                        | Type::None(_)
+                        | Type::Never
                 )
-            })) && self.is_erased(operand)
+            )
+        };
+        slots.iter().any(|(operand, slot)| {
+            matches!(slot, Slot::Arms(arms) if !arms.null
+                && !arms.present.is_empty()
+                && !arms.present.iter().any(any_value)
+                && !matches!(*arms.present, [arm] if self.mir.types.get(arm) == Some(&Type::Bool)))
+                && self.is_erased(operand)
         })
     }
 

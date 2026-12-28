@@ -16,6 +16,9 @@ headers throws true
 bytes throws true
 union throws true
 argument throws true
+generic argument throws true
+generic record 2
+generic list 1
 result throws true
 member throws true
 assertion throws true
