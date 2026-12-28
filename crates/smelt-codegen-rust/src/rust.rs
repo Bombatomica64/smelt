@@ -137,7 +137,7 @@ enum Ownership {
 
 /// How a method takes its `self`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lending {
+pub(crate) enum Lending {
     /// `&self`.
     Shared,
     /// `&mut self`.
@@ -398,7 +398,7 @@ impl RustExpr {
 
     /// The `self` of a method that takes it as `lent`: a reference already.
     #[must_use]
-    pub fn receiver(lent: Lending) -> Self {
+    pub(crate) fn receiver(lent: Lending) -> Self {
         Self {
             fact: ExprFact::Receiver(lent),
             ..Self::path("self")
