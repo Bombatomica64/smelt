@@ -29,8 +29,9 @@ import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import Any
 
-from ci_corpus import LIBRARIES, REPOS, SMELT
+from corpus_config import LIBRARIES, REPOS, SMELT
 
 #: Where the manifest of each library is kept.
 MANIFESTS = Path(__file__).resolve().parent.parent / ".github" / "compat"
@@ -48,22 +49,22 @@ DETAILED = 10
 PLACES = 3
 
 
-def starts(*prefixes: str) -> Callable[[dict], bool]:
+def starts(*prefixes: str) -> Callable[[dict[str, Any]], bool]:
     """An origin whose rule starts with one of `prefixes`."""
     return lambda origin: origin["rule"].startswith(prefixes)
 
 
-def holds(*parts: str) -> Callable[[dict], bool]:
+def holds(*parts: str) -> Callable[[dict[str, Any]], bool]:
     """An origin whose rule contains one of `parts`."""
     return lambda origin: any(part in origin["rule"] for part in parts)
 
 
-def reason(*names: str) -> Callable[[dict], bool]:
+def reason(*names: str) -> Callable[[dict[str, Any]], bool]:
     """An origin of one of the reasons `names`."""
     return lambda origin: origin["reason"] in names
 
 
-def both(*tests: Callable[[dict], bool]) -> Callable[[dict], bool]:
+def both(*tests: Callable[[dict[str, Any]], bool]) -> Callable[[dict[str, Any]], bool]:
     """An origin every one of `tests` holds for."""
     return lambda origin: all(test(origin) for test in tests)
 
@@ -73,7 +74,7 @@ TYPE_LEVEL = "Type-level results not computed (conditional, mapped, indexed, uti
 OVERLOADED = "Overloaded members and callable objects read at one erased signature"
 
 #: (test, cause, owner); the first that holds names the cause.
-CAUSES: list[tuple[Callable[[dict], bool], str, str]] = [
+CAUSES: list[tuple[Callable[[dict[str, Any]], bool], str, str]] = [
     (both(reason("unresolved-class"), lambda o: o["subject"].split("<")[0] == "Function"),
      "The `Function` type", "#712"),
     (both(reason("unresolved-class"), starts("a type a source declares")),
@@ -126,7 +127,7 @@ UTILITIES = frozenset(
 )
 
 
-def cause_of(origin: dict) -> tuple[str, str]:
+def cause_of(origin: dict[str, Any]) -> tuple[str, str]:
     """The cause an origin is one of, and the sub-issue that owns it."""
     if origin["reason"] == "unresolved-class" and origin["subject"].split("<")[0] in UTILITIES:
         return TYPE_LEVEL, "#717"
@@ -136,7 +137,7 @@ def cause_of(origin: dict) -> tuple[str, str]:
     return f"{origin['reason']}: {origin['rule']}", "-"
 
 
-def counted(origin: dict, section: str | None = None) -> int:
+def counted(origin: dict[str, Any], section: str | None = None) -> int:
     """The counted uses behind an origin, in one section or in all."""
     return sum(
         number
@@ -147,7 +148,7 @@ def counted(origin: dict, section: str | None = None) -> int:
     )
 
 
-def group_of(origin: dict) -> str:
+def group_of(origin: dict[str, Any]) -> str:
     """`boundary`, `any` or `avoidable`."""
     if origin.get("class") == "legitimate":
         return "boundary"
@@ -157,19 +158,20 @@ def group_of(origin: dict) -> str:
 class Ranking:
     """The causes of one run over a set of libraries."""
 
-    def __init__(self, traces: dict[str, dict]) -> None:
+    def __init__(self, traces: dict[str, dict[str, Any]]) -> None:
         self.libraries = list(traces)
-        self.totals: dict[str, Counter] = {}
-        self.uses: dict[str, Counter] = defaultdict(Counter)
-        self.library_code: Counter = Counter()
+        self.totals: dict[str, Counter[str]] = {}
+        self.uses: defaultdict[str, Counter[str]] = defaultdict(Counter)
+        self.library_code: Counter[str] = Counter()
         self.owner: dict[str, str] = {}
-        self.places: dict[str, list[dict]] = defaultdict(list)
-        self.stopped: dict[str, dict] = {}
+        self.places: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
+        self.stopped: dict[str, dict[str, Any]] = {}
         for library, trace in traces.items():
             self._add(library, trace)
 
-    def _add(self, library: str, trace: dict) -> None:
-        self.totals[library] = totals = Counter()
+    def _add(self, library: str, trace: dict[str, Any]) -> None:
+        totals: Counter[str] = Counter()
+        self.totals[library] = totals
         for summary in trace["inputs"].values():
             if stop := summary["intake"].get("stopped"):
                 self.stopped[library] = stop
@@ -206,10 +208,10 @@ class Ranking:
         return sorted(self.uses, key=lambda cause: (-self.library_code[cause], cause))
 
 
-def second_losses(trace: dict) -> dict[int, tuple[int, int]]:
+def second_losses(trace: dict[str, Any]) -> dict[int, tuple[int, int]]:
     """Per origin, how many of its counted uses another loss reaches too: in
     all code and in library code."""
-    found: dict[int, tuple[int, int]] = defaultdict(lambda: (0, 0))
+    found: defaultdict[int, tuple[int, int]] = defaultdict(lambda: (0, 0))
     for use in trace["uses"]:
         if use["kind"] in COUNTED and "also" in use:
             every, own = found[use["origin"]]
@@ -229,7 +231,7 @@ def share(part: int, whole: int) -> str:
     return f"{100 * part / whole:.1f}%" if whole else "-"
 
 
-def place(entry: dict) -> str:
+def place(entry: dict[str, Any]) -> str:
     """Where an origin is, and what it is about."""
     origin = entry["origin"]
     line = f":{origin['line']}" if origin.get("line") else ""
@@ -340,7 +342,7 @@ def trace(smelt: Path, repos: Path, library: str, out: Path) -> None:
         manifest.unlink()
 
 
-def load(directory: Path, libraries: Iterable[str]) -> dict[str, dict]:
+def load(directory: Path, libraries: Iterable[str]) -> dict[str, dict[str, Any]]:
     """The traces `directory` holds."""
     return {
         library: json.loads(path.read_text())

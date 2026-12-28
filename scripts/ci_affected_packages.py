@@ -40,6 +40,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 #: Paths no `cargo test` of the workspace reads. Changing only these runs no
 #: tests in the PR `test` job (the jobs that do read them, such as the library
@@ -114,14 +115,14 @@ def uncovered_reads(root: Path) -> list[str]:
     ]
 
 
-def workspace_graph(metadata: dict) -> tuple[dict[str, Path], dict[str, set[str]]]:
+def workspace_graph(metadata: dict[str, Any]) -> tuple[dict[str, Path], dict[str, set[str]]]:
     """Return each member's directory (relative to the workspace root) and the
     members that depend on it (its direct reverse dependencies)."""
     root = Path(metadata["workspace_root"])
     member_ids = set(metadata["workspace_members"])
     members = [package for package in metadata["packages"] if package["id"] in member_ids]
-    names = {package["name"] for package in members}
-    directories = {
+    names: set[str] = {package["name"] for package in members}
+    directories: dict[str, Path] = {
         package["name"]: Path(package["manifest_path"]).parent.relative_to(root)
         for package in members
     }
