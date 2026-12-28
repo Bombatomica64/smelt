@@ -243,7 +243,7 @@ impl ModuleBuilder<'_> {
             // tests its presence; see `absence_equality_expr` in codegen.
             // A type parameter can be `null` itself, so the test asks the value
             // and an `undefined` one fails it.
-            Some(smelt_hir::Absence::Null) => {
+            Some(smelt_hir::Absence::Null | smelt_hir::Absence::Declined) => {
                 (undefined && (null || self.holds_type_param(base)), false)
             }
         };

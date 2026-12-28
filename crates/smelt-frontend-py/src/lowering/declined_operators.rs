@@ -9,8 +9,8 @@
 // ```
 //
 // No checker has it in the type of the method. Here it is: the method answers an
-// `Option<Money>`, and `NotImplemented` is its `None`. That is the absent value
-// Python has no other use for (`Absence::Null`), so a method that answers
+// `Option<Money>`, and `NotImplemented` is its `None`. The type says so with an
+// absent value of its own (`Absence::Declined`), so a method that answers
 // `Money | None` keeps its `None` apart. What asks the method, an operator or a
 // call, reads from the type that it may decline.
 //
@@ -265,7 +265,6 @@ impl ModuleBuilder<'_> {
             program.declining_methods()
         });
         let methods = alone.unwrap_or_else(|| self.program_classes.declining.clone());
-        self.declining_names = methods.iter().map(|(_, method)| method.clone()).collect();
         if methods.is_empty() {
             return None;
         }
@@ -286,7 +285,7 @@ impl ModuleBuilder<'_> {
     /// `value`, what the call `call` of the source answers. Where nothing asks
     /// whether that is `NotImplemented`, it is used as an answer, so it raises then.
     fn called_answer(&mut self, call: &ruff_python_ast::ExprCall, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        if self.asks_of_declining(call.range()) || !self.may_call_declining(&call.func) {
+        if self.asks_of_declining(call.range()) {
             return Ok(value);
         }
         let method = match call.func.as_ref() {
@@ -301,33 +300,22 @@ impl ModuleBuilder<'_> {
         self.reads_declined.iter().any(|place| place.contains_range(range))
     }
 
-    /// Whether calling `callee` may run a method that answers `NotImplemented`. The
-    /// type of the answer does not say it: a function written in TypeScript that
-    /// answers `null` has the same one.
-    fn may_call_declining(&self, callee: &Expr) -> bool {
-        match callee {
-            Expr::Attribute(method) => self.declining_names.contains(method.attr.as_str()),
-            Expr::Name(name) if self.items.get(name.id.as_str()).is_some_and(|item| matches!(self.item_ref(*item), Item::Function(_))) => false,
-            _ => !self.declining_names.is_empty(),
-        }
-    }
-
     /// `NotImplemented`.
     fn not_implemented(&mut self, span: Span, body: &mut Body) -> smelt_hir::ExprId {
-        let ty = self.intern_type(Type::NULL);
+        let ty = self.intern_type(Type::DECLINED);
         body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty, span })
     }
 
     /// The type of an answer of type `ty` that may be `NotImplemented` instead.
     fn declining_type(&mut self, ty: TypeId) -> TypeId {
-        smelt_hir::type_normalize::optional_with(&mut self.ctx.krate.types, ty, smelt_hir::Absence::Null)
+        smelt_hir::type_normalize::optional_with(&mut self.ctx.krate.types, ty, smelt_hir::Absence::Declined)
     }
 
     /// The type of an answer of type `ty` that is not `NotImplemented`, and
     /// whether it may be.
     fn declined_payload(&self, ty: TypeId) -> (TypeId, bool) {
         match self.ctx.krate.types.get(ty) {
-            Some(&Type::Optional(inner, smelt_hir::Absence::Null)) => (inner, true),
+            Some(&Type::Optional(inner, smelt_hir::Absence::Declined)) => (inner, true),
             _ => (ty, false),
         }
     }

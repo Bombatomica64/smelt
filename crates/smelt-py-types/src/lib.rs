@@ -105,6 +105,10 @@ pub struct ResolvedModuleTypes {
     /// Start offset of the arguments of a call that passes some by name → the
     /// resolved type spelling of the object called, or whose member is.
     keyword_receivers: HashMap<u32, String>,
+    /// Start offset of a value put in a container, or of an item, a key or a value of a list, set, dict or tuple
+    /// display that is neither a literal nor another display → its resolved
+    /// type spelling.
+    display_items: HashMap<u32, String>,
 }
 
 impl ResolvedModuleTypes {
@@ -158,6 +162,16 @@ impl ResolvedModuleTypes {
     #[must_use]
     pub fn keyword_receiver_type_at(&self, offset: u32) -> Option<&str> {
         self.keyword_receivers.get(&offset).map(String::as_str)
+    }
+
+    /// Return the resolved type spelling of the item of a display that starts
+    /// at byte `offset` (`Task(1)` in `[Task(1), 2]`), if it is neither a
+    /// literal nor another display and `ty` resolved one.
+    ///
+    /// `offset` is a plain `u32` byte offset; see [`Self::return_type_at`].
+    #[must_use]
+    pub fn display_item_type_at(&self, offset: u32) -> Option<&str> {
+        self.display_items.get(&offset).map(String::as_str)
     }
 }
 
@@ -272,7 +286,7 @@ struct TypeCollector<'a, 'db> {
 }
 
 impl TypeCollector<'_, '_> {
-    /// Record the value type of every single-name assignment of the module's
+    /// Record the value type of every assignment to a name of the module's
     /// own code, in a loop or a branch too, so
     /// the frontend can type a module global whose value is not a literal; and
     /// what each decorated function is after its decorators.
@@ -293,7 +307,7 @@ impl TypeCollector<'_, '_> {
                 self.collect_module_bindings(child_stmts(stmt));
                 continue;
             };
-            if !matches!(assign.targets.as_slice(), [Expr::Name(_)]) {
+            if !assign.targets.iter().any(Expr::is_name_expr) {
                 continue;
             }
             if let Some(ty) = assign.value.inferred_type(self.model)
@@ -302,6 +316,73 @@ impl TypeCollector<'_, '_> {
                 self.resolved
                     .module_bindings
                     .insert(stmt.start().to_u32(), spelling);
+            }
+        }
+    }
+
+    /// Record the type of each item of the display `expr`, for a name or an
+    /// attribute whose type is that of the display it is given. A literal says
+    /// its own type, and a display inside is visited in its turn.
+    fn record_display_items(&mut self, expr: &Expr) {
+        let items: Vec<&Expr> = match expr {
+            Expr::List(list) if list.ctx == ExprContext::Load => list.elts.iter().collect(),
+            Expr::Tuple(tuple) if tuple.ctx == ExprContext::Load => tuple.elts.iter().collect(),
+            Expr::Set(set) => set.elts.iter().collect(),
+            Expr::Dict(dict) => dict
+                .items
+                .iter()
+                .flat_map(|item| item.key.iter().chain([&item.value]))
+                .collect(),
+            _ => return,
+        };
+        for item in items {
+            self.record_item(item);
+        }
+    }
+
+    /// Record the type of `item`, a value held in a container.
+    fn record_item(&mut self, item: &Expr) {
+        // `*rest` is any number of items, not one.
+        let says_its_type = item.is_literal_expr()
+            || matches!(
+                item,
+                Expr::List(_) | Expr::Tuple(_) | Expr::Set(_) | Expr::Dict(_)
+            );
+        if !says_its_type
+            && !item.is_starred_expr()
+            && let Some(ty) = item.inferred_type(self.model)
+            && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+        {
+            self.resolved
+                .display_items
+                .insert(item.start().to_u32(), spelling);
+        }
+    }
+
+    /// Record the types of what `expr` puts in a container it calls a method of
+    /// (`names.append(line)`). What a generator gives is what each of its items is.
+    fn record_put_items(&mut self, expr: &Expr) {
+        let Expr::Call(call) = expr else { return };
+        let Expr::Attribute(method) = call.func.as_ref() else {
+            return;
+        };
+        if !matches!(
+            method.attr.as_str(),
+            "append"
+                | "appendleft"
+                | "add"
+                | "insert"
+                | "extend"
+                | "extendleft"
+                | "update"
+                | "setdefault"
+        ) {
+            return;
+        }
+        for given in &call.arguments.args {
+            match given {
+                Expr::Generator(generator) => self.record_item(&generator.elt),
+                _ => self.record_item(given),
             }
         }
     }
@@ -372,12 +453,29 @@ impl TypeCollector<'_, '_> {
     }
 }
 
-/// Records what every attribute target of the module is given, and what each
-/// call that passes arguments by name is made of. An augmented
+/// Records what every attribute target of the module is given, what each
+/// call that passes arguments by name is made of, and what the items of each
+/// display are. An augmented
 /// assignment's target is read first, so its type is not that of a new value.
 impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if !matches!(stmt, Stmt::AugAssign(_)) {
+        // `sizes[name] = size` puts both in `sizes`.
+        let (targets, value) = match stmt {
+            Stmt::Assign(assign) => (assign.targets.as_slice(), Some(&assign.value)),
+            Stmt::AugAssign(aug) => (std::slice::from_ref(aug.target.as_ref()), Some(&aug.value)),
+            _ => (&[][..], None),
+        };
+        for target in targets {
+            if let Expr::Subscript(place) = target {
+                self.record_item(&place.slice);
+            }
+        }
+        if let Some(stored) = value {
+            self.record_item(stored);
+        }
+        if let Stmt::AugAssign(aug) = stmt {
+            self.visit_expr(&aug.value);
+        } else {
             walk_stmt(self, stmt);
         }
     }
@@ -410,6 +508,8 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
                     .insert(call.arguments.start().to_u32(), spelling);
             }
         }
+        self.record_display_items(expr);
+        self.record_put_items(expr);
         walk_expr(self, expr);
     }
 }
@@ -554,7 +654,16 @@ fn displayable_type<'db>(
     if matches!(ty, Type::Dynamic(_) | Type::Never | Type::Divergent(_)) {
         return None;
     }
-    normalize_spelling(&spelling_with_class_paths(db, environment, ty))
+    let spelling = spelling_with_class_paths(db, environment, ty);
+    normalize_spelling(&without_truthiness(&spelling))
+}
+
+/// `spelling` without what a test of truth proved (`list[str] & ~AlwaysFalsy` after
+/// `if names:`), which says which values are left and not of what type they are.
+fn without_truthiness(spelling: &str) -> String {
+    spelling
+        .replace(" & ~AlwaysFalsy", "")
+        .replace(" & ~AlwaysTruthy", "")
 }
 
 /// `ty`'s display of a type, with each class defined in the body of another
@@ -773,6 +882,34 @@ mod tests {
             resolved.module_binding_type_at(body[1].start().to_u32()),
             Some("str")
         );
+        Ok(())
+    }
+
+    /// What a test of truth proves is no part of the type of a returned value.
+    #[test]
+    fn a_tested_value_returns_its_type() -> Result<()> {
+        let src = "def f(names: list[str]):\n    if names:\n        return 1, names\n    return 2, names\n";
+        let resolved = resolve_module_types(src, "m")?;
+        let spelling = resolved.return_type_at(0).context("the return type")?;
+        assert!(!spelling.contains("Always"), "{spelling}");
+        assert!(spelling.contains("list[str]"), "{spelling}");
+        Ok(())
+    }
+
+    /// An item of a display records its type, unless it says it itself.
+    #[test]
+    fn resolves_display_item_types() -> Result<()> {
+        let src = "table = {\"a\": float(\"1\"), \"b\": [str(2), 3]}\n";
+        let resolved = resolve_module_types(src, "m")?;
+        let at = |text: &str| -> Result<Option<&str>> {
+            let offset = src.find(text).context("find the item")?;
+            Ok(resolved.display_item_type_at(u32::try_from(offset)?))
+        };
+        assert_eq!(at("float(")?, Some("float"));
+        assert_eq!(at("str(")?, Some("str"));
+        assert_eq!(at("\"a\"")?, None);
+        assert_eq!(at("[str")?, None);
+        assert_eq!(at("3]")?, None);
         Ok(())
     }
 }

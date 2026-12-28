@@ -2186,10 +2186,10 @@ impl ModuleBuilder<'_> {
     /// `start`, is given for a callback with an untyped parameter.
     fn function_at(
         &mut self,
-        mut function: smelt_hir::Function,
+        mut function: Function,
         type_args: &smelt_hir::TypeArguments,
         start: u32,
-    ) -> smelt_hir::Function {
+    ) -> Function {
         if self.open_callback_arguments.contains(&start) {
             return function;
         }

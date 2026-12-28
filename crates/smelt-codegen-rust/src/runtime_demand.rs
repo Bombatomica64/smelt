@@ -2192,7 +2192,7 @@ impl RuntimeDemand {
                         self.add(Need::WideTuple);
                     }
                 }
-                Type::None(smelt_hir::Absence::Null) => self.add(Need::JsNull),
+                Type::None(smelt_hir::Absence::Null | smelt_hir::Absence::Declined) => self.add(Need::JsNull),
                 // Nothing beyond the always-emitted core: a scalar, a type
                 // parameter, the unit, a dict that is no record, a tuple
                 // narrower than three.

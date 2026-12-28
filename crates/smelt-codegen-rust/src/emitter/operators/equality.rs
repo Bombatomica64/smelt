@@ -174,7 +174,7 @@ impl NullishTest {
     const fn of(is_strict: bool, absence: Absence) -> Self {
         match (is_strict, absence) {
             (false, _) => Self::Either,
-            (true, Absence::Null) => Self::Null,
+            (true, Absence::Null | Absence::Declined) => Self::Null,
             (true, Absence::Undefined) => Self::Undefined,
         }
     }
@@ -372,7 +372,7 @@ impl FunctionEmitter<'_> {
         }
         let is_asked_for = |operand: &Operand| match constant_absence(operand) {
             Some(Absence::Undefined) => true,
-            Some(Absence::Null) => is_loose,
+            Some(Absence::Null | Absence::Declined) => is_loose,
             None => false,
         };
         let side = if is_asked_for(rhs) {
@@ -531,7 +531,7 @@ impl FunctionEmitter<'_> {
             // `null | undefined`: present is `null`.
             return match (is_strict, absence) {
                 (false, _) => AbsenceTest::Constant(true),
-                (true, Absence::Null) => AbsenceTest::Present,
+                (true, Absence::Null | Absence::Declined) => AbsenceTest::Present,
                 (true, Absence::Undefined) => AbsenceTest::Missing,
             };
         }

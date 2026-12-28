@@ -1505,6 +1505,6 @@ pub(crate) fn record_field_unknown_expr(
 const fn erased_absent(absence: smelt_hir::Absence) -> &'static str {
     match absence {
         smelt_hir::Absence::Undefined => "SmeltUnknown::Undefined",
-        smelt_hir::Absence::Null => "SmeltUnknown::Null",
+        smelt_hir::Absence::Null | smelt_hir::Absence::Declined => "SmeltUnknown::Null",
     }
 }

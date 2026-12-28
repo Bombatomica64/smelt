@@ -632,7 +632,7 @@ impl ModuleBuilder<'_> {
                 .filter_map(|index| own.argument(index, types).zip(taken.argument(index, types)))
                 .collect()
         };
-        parts.retain(|(_, given)| !matches!(types.get(*given), Some(Type::Never)));
+        parts.retain(|(_, passed)| !matches!(types.get(*passed), Some(Type::Never)));
         if let Some(index) = own.rest
             && let Some(&list) = own.types.get(index)
             && matches!(types.get(list), Some(Type::TypeParam { .. }))

@@ -1,0 +1,17 @@
+one a two 2 b 1 then [2, 3] none other two 7 8
+origin axis 3 axis 4 1,2
+go north
+only pick
+pick 2 ['a', 'b']
+bye
+a..c
+only x
+empty
+go..b
+one a [2, 3] none b none d
+ef[5, 6] other
+one 2 3 4 [5] point 7 point 1 text no no
+two 1 2 two 'a' 2 some 1 rest [] rest 'ab' none
+1 [2, 3] 4 1 [] 2 short 1 ['a', 'b'] 2
+13 4 -1
+zero axis 3 axis 4 whole (1, 1) none

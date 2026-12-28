@@ -621,7 +621,7 @@ impl FunctionEmitter<'_> {
             Some(&Type::Mapped(base)) => self.absence_policy(base, defined),
             Some(&Type::Optional(inner, absence)) => {
                 let policy = match absence {
-                    smelt_hir::Absence::Null => "SmeltNullAbsence",
+                    smelt_hir::Absence::Null | smelt_hir::Absence::Declined => "SmeltNullAbsence",
                     smelt_hir::Absence::Undefined => "SmeltUndefinedAbsence",
                 };
                 Ok(format!(

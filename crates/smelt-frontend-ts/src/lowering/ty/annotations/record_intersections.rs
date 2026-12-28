@@ -452,7 +452,7 @@ impl ModuleBuilder<'_> {
         let (base, undefined, null) = peel_optional(&self.ctx.krate.types, ty);
         match self.absence_of(base) {
             Some(Absence::Undefined) => (None, true, null),
-            Some(Absence::Null) => (None, undefined, true),
+            Some(Absence::Null | Absence::Declined) => (None, undefined, true),
             None => (Some(base), undefined, null),
         }
     }

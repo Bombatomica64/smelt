@@ -76,7 +76,9 @@ impl FunctionEmitter<'_> {
             Type::None(smelt_hir::Absence::Undefined) => Ok(RustExpr::unit()),
             // A mapped type is stored and rendered as its base.
             Type::Mapped(base) => self.default_value(*base),
-            Type::None(smelt_hir::Absence::Null) => Ok(RustExpr::js_null()),
+            Type::None(smelt_hir::Absence::Null | smelt_hir::Absence::Declined) => {
+                Ok(RustExpr::js_null())
+            }
             // Annotate the element type: a bare `Vec::new()` is uninferable when
             // the default is used as a `.into_iter()`/`.map()` receiver whose
             // element type is not otherwise constrained (E0282).

@@ -1,6 +1,7 @@
 //! A function wrapped to be called through another function type, and one
 //! erased: the writer of [`super::adapter_plan`], and the erased forms.
 
+use super::super::callback_handle::whole_callback;
 use super::adapter_plan::{
     AdapterPlan, Answer, Argument, ArgumentSource, CallErrors, Held, Passing, Tie, Wanted, Wrapped,
 };
@@ -79,6 +80,15 @@ impl FunctionEmitter<'_> {
             params: &from.params,
             held: self.held(from, value.is_borrowed_callback()),
         };
+        // An erased callable is not an `Rc` of a closure: it has one in it. Two
+        // are of one Rust type, whatever their function types say.
+        if self.held(to, false) == Held::Erased {
+            match wrapped.held {
+                Held::Erased => return Ok(value.cloned_value()),
+                Held::Shared => return self.erased_function(value, from),
+                Held::Borrowed | Held::Written => {}
+            }
+        }
         let wanted = Wanted::stored(to);
         let plan = self.adapter_plan(wrapped, &wanted)?;
         let caller_scope = self.current_function_type_params();
@@ -96,6 +106,39 @@ impl FunctionEmitter<'_> {
                 slot: Some(self.rendered_type(target)?.into_string()),
             },
         )
+    }
+
+    /// The function `value` of type `from`, held in an `Rc`, as the erased
+    /// callable that is the same JavaScript function.
+    fn erased_function(
+        &self,
+        value: &RustExpr,
+        from: &FunctionType,
+    ) -> Result<RustExpr, EmitError> {
+        let wrapped = Wrapped {
+            abi: from,
+            params: &from.params,
+            held: Held::Shared,
+        };
+        let callee = RustExpr::path("smelt_callback");
+        let answer = self.erased_callable_body(wrapped, &callee, false)?;
+        let adapted = RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{{ let smelt_callback = smelt_identity_source.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {}) }}",
+                answer.delimited()
+            ),
+        ));
+        let callback = if self.may_count_calls(from) {
+            whole_callback(&adapted)
+        } else {
+            adapted
+        };
+        Ok(self.erased_from_identity_source(
+            value,
+            &callback,
+            function_name::signature_length(from),
+        ))
     }
 
     /// How a stored function of type `from` is called as one of type `to`.
@@ -197,7 +240,12 @@ impl FunctionEmitter<'_> {
         callee_bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<Option<RustExpr>, EmitError> {
         if let Some(declared) = self.declared_item_value(operand, target)? {
-            return Ok(Some(lent_handle(declared, lent)));
+            return if lent {
+                self.lent_function(&declared, target, &self.render_scope())
+                    .map(Some)
+            } else {
+                Ok(Some(declared))
+            };
         }
         self.with_adapter(operand, target, lent, callee_bindings, |asked| {
             let site = AdapterSite {
@@ -249,13 +297,12 @@ impl FunctionEmitter<'_> {
         }) else {
             return Ok(None);
         };
-        if self.held(wanted, false) == Held::Erased {
-            return self.closure_expr_for_type(value.closure, target).map(Some);
-        }
-        let Some(accessor) = self.function_item_typed_accessor(value.closure, value.ty)? else {
-            return Ok(None);
+        // At its own type, whose parameters it takes as that type says, except
+        // where that is an erased callable, which has an accessor of its own.
+        let function = match self.function_item_typed_accessor(value.closure, value.ty)? {
+            Some(accessor) => RustExpr::from(accessor),
+            None => self.closure_expr_for_type(value.closure, value.ty)?,
         };
-        let function = RustExpr::from(accessor);
         if value.ty == target {
             return Ok(Some(function));
         }
