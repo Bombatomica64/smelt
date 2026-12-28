@@ -439,7 +439,7 @@ module examples/typescript/end-to-end/170_bigint_arbitrary_precision/input.ts (M
     #420: List<BigInt> = %7
     #421: List<BigInt> = %7
     #422: BigInt = 0n
-    #423: fn(BigInt, BigInt, Int, List<BigInt>) -> BigInt = closure BodyId(5) captures 0 -> BigInt
+    #423: fn(BigInt, BigInt, Float, List<BigInt>) -> BigInt = closure BodyId(5) captures 0 -> BigInt
     #424: BigInt = list_reduce #421, #422, #423
     #425: None = @29(console_log)
     #426: None = call #425(#419, #420, #424)
@@ -532,5 +532,4 @@ interned types
   t17 = fn(T, T) -> List<T>
   t18 = Optional<String>
   t19 = fn(BigInt, BigInt) -> Float
-  t20 = Int
-  t21 = fn(BigInt, BigInt, Int, List<BigInt>) -> BigInt
+  t20 = fn(BigInt, BigInt, Float, List<BigInt>) -> BigInt

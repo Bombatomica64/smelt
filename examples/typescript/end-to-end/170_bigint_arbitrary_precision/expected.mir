@@ -221,7 +221,7 @@ fn main (FuncId(4)) -> None throws
     %156 temp: List<BigInt>
     %157 temp: fn(BigInt, BigInt) -> Float
     %158 temp: List<BigInt>
-    %159 temp: fn(BigInt, BigInt, Int, List<BigInt>) -> BigInt
+    %159 temp: fn(BigInt, BigInt, Float, List<BigInt>) -> BigInt
     %160 temp: BigInt
     %161 temp: None
     %162 temp: Bool

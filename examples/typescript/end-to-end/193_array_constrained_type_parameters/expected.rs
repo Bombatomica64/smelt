@@ -5627,7 +5627,7 @@ fn main() {
     let _smelt_tmp_9: f64;
     let _smelt_tmp_11: SmeltList<JsString>;
     let _smelt_tmp_12: ::std::rc::Rc<dyn Fn(JsString, f64) -> bool>;
-    let _smelt_tmp_14: ::std::rc::Rc<dyn Fn(JsString, i64, &SmeltList<JsString>) -> JsString>;
+    let _smelt_tmp_14: ::std::rc::Rc<dyn Fn(JsString, f64, &SmeltList<JsString>) -> JsString>;
     let _smelt_tmp_15: SmeltList<JsString>;
     let _smelt_tmp_16: JsString;
     let _smelt_tmp_18: SmeltList<f64>;
@@ -5658,14 +5658,14 @@ fn main() {
     });
     let _smelt_tmp_13: SmeltList<JsString> = drop_while(_smelt_tmp_11, &mut { let _smelt_adapted_callback = _smelt_tmp_12.clone(); move |smelt_arg0: &JsString, smelt_arg1: f64, smelt_arg2: &SmeltList<JsString>| (_smelt_adapted_callback)(smelt_arg0.clone(), smelt_arg1) });
     words = _smelt_tmp_13;
-    _smelt_tmp_14 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
+    _smelt_tmp_14 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = closure_arg_0.to_upper_case();
     _smelt_tmp_1
     });
-    _smelt_tmp_15 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
+    _smelt_tmp_15 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = closure_arg_0.to_upper_case();
     _smelt_tmp_1
-    }); let smelt_array = words; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = words; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![5.0, 1.0, 7.0]; smelt_list_items });
@@ -5703,39 +5703,39 @@ fn main() {
 use super::*;
 
 pub(crate) fn drop_while<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T, f64, &SmeltList<T>) -> bool + ?Sized>(data: SmeltList<T>, predicate: &F0) -> SmeltList<T> {
-    let mut __smelt_for_item: (i64, T);
-    let mut index: i64;
+    let mut index: usize;
     let mut item: T;
-    let mut _smelt_tmp_7: usize;
-    let mut _smelt_tmp_8: bool;
-    let mut _smelt_tmp_10: T;
+    let mut _smelt_tmp_6: usize;
+    let mut _smelt_tmp_7: bool;
+    let mut _smelt_tmp_9: T;
+    let mut _smelt_tmp_12: bool;
     let mut _smelt_tmp_13: bool;
-    let mut _smelt_tmp_14: bool;
+    let mut _smelt_tmp_14: SmeltList<T>;
     let mut _smelt_tmp_15: SmeltList<T>;
-    let mut _smelt_tmp_16: SmeltList<T>;
-    let mut _smelt_tmp_5: i64 = 0;
-    let mut _smelt_tmp_6: usize = 0;
+    let mut _smelt_tmp_18: f64;
+    let mut _smelt_tmp_19: f64;
+    let mut _smelt_tmp_5: usize = 0;
     loop {
-    _smelt_tmp_7 = data.len();
-    _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
-    if !(_smelt_tmp_8) { break; }
-    _smelt_tmp_10 = data.borrow()[_smelt_tmp_6].clone();
-    __smelt_for_item = (_smelt_tmp_5, _smelt_tmp_10);
-    index = __smelt_for_item.0.clone();
-    item = __smelt_for_item.1.clone();
-    _smelt_tmp_13 = predicate(&item, index as f64, &data);
-    _smelt_tmp_14 = !(_smelt_tmp_13);
-    if _smelt_tmp_14 {
-    _smelt_tmp_15 = Into::<SmeltList<_>>::into({ let smelt_slice_skip = { let smelt_len = data.len() as i64; let smelt_index = index as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_take = data.len().saturating_sub({ let smelt_len = data.len() as i64; let smelt_index = index as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); data.into_owned_range(smelt_slice_skip, smelt_slice_take) });
-    return _smelt_tmp_15;
+    _smelt_tmp_6 = data.len();
+    _smelt_tmp_7 = _smelt_tmp_5 < _smelt_tmp_6;
+    if !(_smelt_tmp_7) { break; }
+    _smelt_tmp_9 = data.borrow()[_smelt_tmp_5].clone();
+    index = _smelt_tmp_5;
+    item = _smelt_tmp_9;
+    _smelt_tmp_18 = index as f64;
+    _smelt_tmp_12 = predicate(&item, _smelt_tmp_18, &data);
+    _smelt_tmp_13 = !(_smelt_tmp_12);
+    if _smelt_tmp_13 {
+    _smelt_tmp_19 = index as f64;
+    _smelt_tmp_14 = Into::<SmeltList<_>>::into({ let smelt_slice_skip = { let smelt_len = data.len() as i64; let smelt_index = _smelt_tmp_19 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_take = data.len().saturating_sub({ let smelt_len = data.len() as i64; let smelt_index = _smelt_tmp_19 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); data.into_owned_range(smelt_slice_skip, smelt_slice_take) });
+    return _smelt_tmp_14;
     } else {
-    _smelt_tmp_6 = _smelt_tmp_6 + 1;
     _smelt_tmp_5 = _smelt_tmp_5 + 1;
     continue;
     }
     }
-    _smelt_tmp_16 = SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items });
-    return _smelt_tmp_16;
+    _smelt_tmp_15 = SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items });
+    return _smelt_tmp_15;
 }
 
 pub(crate) fn first_item<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> Option<T> {

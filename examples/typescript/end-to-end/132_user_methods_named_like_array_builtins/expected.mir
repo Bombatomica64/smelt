@@ -106,7 +106,7 @@ fn filter (FuncId(6)) -> List<Float>
   locals
     %0 param this: Bag
     %1 param n: Float
-    %2 temp: fn(Float, Int, List<Float>) -> Bool
+    %2 temp: fn(Float, Float, List<Float>) -> Bool
     %3 temp: List<Float>
   bb0:
     %2 = closure ClosureId(0) [copy %1]
@@ -152,7 +152,7 @@ fn for_each (FuncId(10)) -> String
   locals
     %0 param this: Bag
     %1 param prefix: String
-    %2 temp: fn(Float, Int, List<Float>) -> String
+    %2 temp: fn(Float, Float, List<Float>) -> String
     %3 temp: List<String>
     %4 temp: String
   bb0:
@@ -400,9 +400,9 @@ fn main (FuncId(28)) -> None
     %66 temp: String
     %67 temp: None
     %68 temp: List<Float>
-    %69 temp: fn(Float, Float, Int, List<Float>) -> Float
+    %69 temp: fn(Float, Float, Float, List<Float>) -> Float
     %70 temp: Float
-    %71 temp: fn(Float, Int, List<Float>) -> Float
+    %71 temp: fn(Float, Float, List<Float>) -> Float
     %72 temp: List<Float>
     %73 temp: String
     %74 temp: None

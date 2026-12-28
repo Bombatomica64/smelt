@@ -6238,7 +6238,7 @@ pub(crate) fn join_values(record: SmeltRecord<JsString, JsString>) -> JsString {
     let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(record.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&record.clone(), smelt_key)).collect::<Vec<_>>());
     let _smelt_tmp_2 = ::std::rc::Rc::new({
     let record = record.clone();
-    move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
+    move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("=");
     let _smelt_tmp_4: Option<JsString> = record.clone().get(&closure_arg_0);
@@ -6248,14 +6248,14 @@ pub(crate) fn join_values(record: SmeltRecord<JsString, JsString>) -> JsString {
 });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let record = record.clone();
-    move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
+    move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("=");
     let _smelt_tmp_4: Option<JsString> = record.clone().get(&closure_arg_0);
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4.unwrap_or_else(|| JsString::from("undefined"));
     _smelt_tmp_5
     }
-}); let smelt_array = _smelt_tmp_1; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = _smelt_tmp_1; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     let _smelt_tmp_4: JsString = JsString::join(_smelt_tmp_3.borrow().iter(), &JsString::from("&"));
     return _smelt_tmp_4;
 }

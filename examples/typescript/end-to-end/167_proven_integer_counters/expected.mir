@@ -266,7 +266,7 @@ fn captured (FuncId(8)) -> Float
     %2 user i: usize
     %3 temp: usize
     %4 temp: Bool
-    %5 temp: fn(Float, Int, List<Float>) -> None
+    %5 temp: fn(Float, Float, List<Float>) -> None
     %6 temp: None
     %7 temp: Float
     %8 temp: Float

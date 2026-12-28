@@ -6464,19 +6464,19 @@ pub(crate) fn bump(value: ::num_bigint::BigInt) -> ::num_bigint::BigInt {
 pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, tag: JsString) -> SmeltList<JsString> {
     let _smelt_tmp_2 = ::std::rc::Rc::new({
     let tag = tag.clone();
-    move |closure_arg_0: &T, closure_arg_1: i64, _arg0: &SmeltList<T>| {
+    move |closure_arg_0: &T, closure_arg_1: f64, _arg0: &SmeltList<T>| {
     let _smelt_tmp_3: JsString = JsString::new() + &tag;
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_1 as f64));
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_1));
     _smelt_tmp_4
     }
 });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let tag = tag.clone();
-    move |closure_arg_0: &T, closure_arg_1: i64, _arg0: &SmeltList<T>| {
+    move |closure_arg_0: &T, closure_arg_1: f64, _arg0: &SmeltList<T>| {
     let _smelt_tmp_3: JsString = JsString::new() + &tag;
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_1 as f64));
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_1));
     _smelt_tmp_4
     }
-}); let smelt_array = items; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = items; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
 }

@@ -107,10 +107,9 @@ interned types
   t11 = Dict<String, fn(String, ...List<Float>) -> String>
   t12 = Unknown
   t13 = Optional<Unknown>
-  t14 = Int
-  t15 = Bool
-  t16 = fn(String | Float, Int, List<String | Float>) -> String
-  t17 = List<String>
-  t18 = fn(String, ...List<String | Float>) -> String
-  t19 = None
-  t20 = Optional<fn(String, ...List<Float>) -> String>
+  t14 = Bool
+  t15 = fn(String | Float, Float, List<String | Float>) -> String
+  t16 = List<String>
+  t17 = fn(String, ...List<String | Float>) -> String
+  t18 = None
+  t19 = Optional<fn(String, ...List<Float>) -> String>

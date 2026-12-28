@@ -50,7 +50,7 @@ module examples/typescript/end-to-end/69_asserted_callback_name/input.ts (Module
     #38: None = @13(console_log)
     #39: None = call #38(#37)
     #40: List<String> = %0
-    #41: fn(String, Int, List<String>) -> Float = closure BodyId(8) captures 0 -> Float
+    #41: fn(String, Float, List<String>) -> Float = closure BodyId(8) captures 0 -> Float
     #42: List<Float> = list_map #40, #41
     #43: List<Float> = %1
     #44: String = ","
@@ -59,7 +59,7 @@ module examples/typescript/end-to-end/69_asserted_callback_name/input.ts (Module
     #47: None = call #46(#45)
     #48: Checker = new Checker()
     #49: List<String> = %0
-    #50: fn(String, Int, List<String>) -> Bool = closure BodyId(9) captures 1 -> Bool
+    #50: fn(String, Float, List<String>) -> Bool = closure BodyId(9) captures 1 -> Bool
     #51: List<String> = list_filter #49, #50
     #52: String = ","
     #53: String = string_join #51, #52
@@ -83,11 +83,10 @@ interned types
   t2 = fn(String) -> Bool
   t3 = fn(String) -> Bool
   t4 = List<String>
-  t5 = Int
+  t5 = Float
   t6 = Unknown
-  t7 = Float
-  t8 = fn(String, Int, List<String>) -> Float
-  t9 = List<Float>
-  t10 = Checker
-  t11 = None
-  t12 = fn(String, Int, List<String>) -> Bool
+  t7 = fn(String, Float, List<String>) -> Float
+  t8 = List<Float>
+  t9 = Checker
+  t10 = None
+  t11 = fn(String, Float, List<String>) -> Bool
