@@ -9,6 +9,9 @@ use std::collections::BTreeSet;
 
 use super::{Answer, Block, Body, Function, Name, Step};
 
+#[cfg(test)]
+mod notes_tests;
+
 /// Where a value is held, of what a function can write itself. A value that a
 /// caller lent is held in none of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

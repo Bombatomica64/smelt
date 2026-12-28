@@ -692,3 +692,21 @@ In `Called` (2026-12-27). Each was refused by the theorem named.
 | only the first called function's answers count | `all_returned_has` | 1 |
 | yes where the set is not known | `only_sound` | 6 |
 | only the first untyped record opens its group; a group that is the record alone | `in_open`, both | 0: the cases are about one slot, `counted_calls_tests.rs` has the groups |
+
+In `Sharing` and `Settled` (2026-12-28). Each was refused by the theorem named; the number is of shared cases that
+fail too.
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| a value may be changed through a reference | `stores_apart`, `changes_own` | 1 |
+| a move does not look for later uses | `stores_apart`, `holds_apart`, `moves_apart` | 5 |
+| a move out of a reference | `stores_apart`, `holds_apart`, `moves_apart` | 2 |
+| an argument given twice is not seen | `given_away` | 2 |
+| a temporary filled again while it is read | `stores_apart`, `holds_apart`, `moves_apart` | 1 |
+| a reference to a reference points to its variable | `covers_turned` | 2 |
+| the notes of the next block need not follow | `arrived` | 0: the notes of the cases are the least ones |
+| `Sharing`: a reference is read at its own variable | `read_noted`, `at_lent`, `covers_turned` | not counted |
+
+And in the Rust of `check.rs`: the first six fail the shared cases, and all but the temporary fail the random programs
+of `decide_tests.rs` too. Notes that do not follow, of the references or of the later uses, are refused by
+`check/notes_tests.rs`, which hands the check notes that say too little.
