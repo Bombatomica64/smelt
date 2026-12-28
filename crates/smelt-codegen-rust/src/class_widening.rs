@@ -687,10 +687,7 @@ pub(crate) fn widened_fields(
     let mut fields = Vec::new();
     for field in crate::classes::effective_class_fields(mir, class) {
         let stored_ty = crate::class_polymorphism::redeclared_field_storage(
-            mir,
-            context.polymorphic_classes(),
-            class.name,
-            field.name,
+            mir, context, class.name, field.name,
         )
         .unwrap_or(field.ty);
         let ty_text = crate::emitter::FunctionEmitter::type_text_for_with_scoped_type_params(

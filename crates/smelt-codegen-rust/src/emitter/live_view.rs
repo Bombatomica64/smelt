@@ -469,12 +469,24 @@ impl FunctionEmitter<'_> {
         ) && crate::classify::is_typed_dictionary(self.mir, target)
     }
 
-    /// The instance `value` of a map-viewed class, as the object a typed
+    /// The instance `value` of the map-viewed record `name`, as the object a typed
     /// dictionary reads and writes ([`Self::is_map_viewed`]).
+    ///
+    /// A record seen as `name` (`crate::structural_views`) is that other record: it
+    /// has properties `name` does not declare.
     pub(in crate::emitter) fn map_view_of_instance(
         &self,
         value: &RustExpr,
+        name: Symbol,
     ) -> Result<RustExpr, EmitError> {
+        if self.context.structural_views().is_target(name)
+            || self.context.is_polymorphic_class(name)
+        {
+            return Ok(RustExpr::chain(format!(
+                "IntoSmeltUnknown::into_smelt_unknown({})",
+                value.cloned_value().delimited()
+            )));
+        }
         Ok(RustExpr::atom(self.carrier_format(
             self.carrier()?,
             format_args!(
@@ -618,7 +630,13 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let Some(&Type::Dict(key_ty, value_ty)) = self.mir.types.get(store.ty) else {
+        // A generic base may store it at another type than the record reads it.
+        let stored = self
+            .redeclared_field_storage(target, store.name)
+            .unwrap_or(store.ty);
+        let (Some(&Type::Dict(_, own_ty)), Some(&Type::Dict(key_ty, value_ty))) =
+            (self.mir.types.get(store.ty), self.mir.types.get(stored))
+        else {
             return Ok(None);
         };
         let unknown = self.type_id(Type::Unknown)?;
@@ -626,7 +644,7 @@ impl FunctionEmitter<'_> {
         let erased =
             self.rendered_at_type(&RustExpr::path("smelt_held"), value_ty, unknown, &scope)?;
         let typed = self.rendered_at_type(&RustExpr::path("value"), unknown, value_ty, &scope)?;
-        let guard = erased_value_is(self.mir, "value", value_ty)
+        let guard = erased_value_is(self.mir, "value", own_ty)
             .map_or_default(|fits| format!("if !{fits} {{ return Err(value); }} "));
         // The dictionary is a handle, so a copy of it is the object's own.
         let held = if self.context.structural_views().is_target(name) {
@@ -644,8 +662,13 @@ impl FunctionEmitter<'_> {
         };
         let open = format!(
             "let mut smelt_open: {} = {held};",
-            self.rendered_type(store.ty)?.as_str()
+            self.rendered_type(stored)?.as_str()
         );
+        let part = if stored == store.ty {
+            RustExpr::opaque(held)
+        } else {
+            self.stored_field_at_own_type(&RustExpr::atom(held), stored, store.ty)?
+        };
         let symbols = self.mir.types.get(key_ty) == Some(&Type::PropKey);
         let (lent, owned, spelled) = if symbols {
             (
@@ -672,7 +695,7 @@ impl FunctionEmitter<'_> {
                 typed.delimited()
             ),
             remove: format!("{open} smelt_open.remove({lent}).is_some()"),
-            part: held,
+            part: part.into_string(),
             entries: format!(
                 "    #[allow(unused_mut)]\n    fn smelt_open_entries(&self) -> Vec<(JsString, SmeltUnknown)> {{ {open} smelt_open.iter().into_iter().map(|(smelt_key, smelt_held)| ({spelled}, {})).collect() }}\n    fn smelt_has_open_part(&self) -> bool {{ true }}\n{owned_symbols}",
                 erased.delimited()

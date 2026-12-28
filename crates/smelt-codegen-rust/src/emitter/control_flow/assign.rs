@@ -392,8 +392,7 @@ impl FunctionEmitter<'_> {
             let place = Place::Field { base, field };
             let narrow = self.place_ty(&place)?;
             let rendered_value = self.rvalue_expr_for_dest(value, narrow)?;
-            let stored_value =
-                self.rendered_at_type(&rendered_value, narrow, stored, &self.render_scope())?;
+            let stored_value = self.own_value_at_stored_type(&rendered_value, narrow, stored)?;
             let target = self.assignment_place_target(&place)?;
             out.push_str(&format!(
                 "    {{ let smelt_next_value = {stored_value}; {assignment} = smelt_next_value; }}\n",

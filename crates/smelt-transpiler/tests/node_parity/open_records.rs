@@ -86,3 +86,24 @@ fn one_entry_needs_no_dictionary() -> TestResult {
     verified_program("open_record_integrity", &[])?;
     Ok(())
 }
+
+/// Rule (#714): an inherited signature is read at the arguments the subtype gives
+/// its generic base, and a key written through the base is written to the object.
+///
+/// Behaviour, against Node: a chain of generic bases, an argument that is itself a
+/// parameter, one at which `T | number` is `number`, and a name that only the
+/// object's own type declares. A dictionary field of a generic base is the one
+/// object at the type of the base and at that of the subclass.
+///
+/// Type preservation: the subclass reads its own union, not the erased one.
+#[test]
+fn a_signature_is_inherited_at_its_arguments() -> TestResult {
+    let generated = verified_program("open_record_generic_bases", &[])?;
+    ensure(
+        generated.contains("SmeltKeyedRecord for Kid {"),
+        format!("the subclass has no typed entries:\n{generated}"),
+    )?;
+    verified_program("open_record_generic_views", &[])?;
+    verified_program("generic_dictionary_fields", &[])?;
+    Ok(())
+}

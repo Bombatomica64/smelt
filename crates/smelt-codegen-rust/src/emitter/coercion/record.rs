@@ -885,12 +885,7 @@ pub(crate) fn function_field_text(
     // A slot a subclass redeclares is stored at the type of the class that has it.
     let stored_ty = class
         .and_then(|own| {
-            crate::class_polymorphism::redeclared_field_storage(
-                mir,
-                context.polymorphic_classes(),
-                own,
-                field.name,
-            )
+            crate::class_polymorphism::redeclared_field_storage(mir, context, own, field.name)
         })
         .unwrap_or(field.ty);
     let inherited = class.and_then(|own| {

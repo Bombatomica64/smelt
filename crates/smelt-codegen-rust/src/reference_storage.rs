@@ -1230,7 +1230,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     // read here, at its declaring level's type.
                     let stored_ty = crate::class_polymorphism::redeclared_field_storage(
                         mir,
-                        context.polymorphic_classes(),
+                        context,
                         class,
                         field.name,
                     )

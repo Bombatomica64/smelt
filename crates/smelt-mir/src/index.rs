@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 use smelt_hir::Symbol;
 
+use crate::type_arguments::substitute_late;
 use crate::{
     BasicBlock, Callee, FuncId, Mir, MirClass, MirClosure, MirFunction, MirInterface, Terminator,
 };
@@ -194,7 +195,8 @@ impl Mir {
     }
 
     /// The dictionary that holds the properties an index signature of the class or
-    /// interface `name`, its own or an inherited one, describes.
+    /// interface `name`, its own or an inherited one, describes, over the type
+    /// parameters of `name`.
     #[must_use]
     pub fn index_dictionary(&self, name: Symbol) -> Option<smelt_hir::TypeId> {
         let of = |fields: &[crate::MirField]| {
@@ -203,14 +205,36 @@ impl Mir {
                 .find(|field| self.is_index_store(field))
                 .map(|field| field.ty)
         };
-        if self.class_named(name).is_some() {
+        if self.class_named(name).is_none() {
             return self
-                .class_mro(name)
-                .into_iter()
-                .find_map(|class| of(&self.class_named(class)?.fields));
+                .interface_named(name)
+                .and_then(|interface| of(&interface.fields));
         }
-        self.interface_named(name)
-            .and_then(|interface| of(&interface.fields))
+        // The type arguments of each level, in the scope of `name`.
+        let mut arguments: HashMap<Symbol, smelt_hir::TypeId> = HashMap::new();
+        let mut derived: Option<&MirClass> = None;
+        for class in self
+            .class_mro(name)
+            .into_iter()
+            .filter_map(|level| self.class_named(level))
+        {
+            if let Some(below) = derived {
+                arguments = class
+                    .type_params
+                    .iter()
+                    .zip(&below.base_args)
+                    .map(|(param, argument)| {
+                        let stated = substitute_late(&self.types, *argument, &arguments);
+                        (param.name, stated)
+                    })
+                    .collect();
+            }
+            if let Some(store) = of(&class.fields) {
+                return Some(substitute_late(&self.types, store, &arguments));
+            }
+            derived = Some(class);
+        }
+        None
     }
 
     /// Whether `field` is the hidden one that holds the properties an index

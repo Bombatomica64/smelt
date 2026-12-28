@@ -21,7 +21,9 @@
 //!
 //! Behavior: an entry the open part has is the property, since the open part
 //! never has a name the type declares (`open_part_text` puts those in their
-//! fields), and a key that is none of those names is nowhere else. A declared
+//! fields), and a key that is none of those names is nowhere else. That is so of a
+//! record of this very type alone: one of another type seen as it may declare the
+//! key itself, so every access to it goes through the view. A declared
 //! name of exactly the signature's type is its field ([`NamedArms`]), as long as
 //! the object keeps nothing beside its fields; any other goes through the view.
 //!
@@ -363,15 +365,26 @@ impl FunctionEmitter<'_> {
         let unknown = self.type_id(Type::Unknown)?;
         let scope = self.render_scope();
         let erased = if self.context.is_map_viewed_class(name) {
-            self.map_view_of_instance(&RustExpr::path("self"))?
+            self.map_view_of_instance(&RustExpr::path("self"), name)?
         } else {
             RustExpr::chain("IntoSmeltUnknown::into_smelt_unknown(self.clone())")
         };
         let view = self.rendered_at_type(&erased, unknown, store, &scope)?;
         let generics =
             crate::structural_views::own_impl_generics_text(self.mir, self.context, name)?;
+        let seen = if self.context.structural_views().is_target(name)
+            || self.context.is_polymorphic_class(name)
+        {
+            format!(
+                "    fn smelt_is_seen(&self) -> bool {{ !{}.smelt_any().is::<::std::cell::RefCell<{rust_name}Inner{}>>() }}\n",
+                crate::structural_views::cases::cloned_handle(self.context, name),
+                crate::structural_views::own_generics_text(self.mir, self.context, name)?
+            )
+        } else {
+            String::new()
+        };
         Ok(format!(
-            "impl{generics} SmeltKeyedRecord for {} {{\n    type Key = {};\n    type Held = {};\n    fn smelt_open_part(&self) -> {store_ty} {{ {open} }}\n    fn smelt_dictionary(&self) -> {store_ty} {{ {} }}\n{}}}\n",
+            "impl{generics} SmeltKeyedRecord for {} {{\n    type Key = {};\n    type Held = {};\n    fn smelt_open_part(&self) -> {store_ty} {{ {open} }}\n    fn smelt_dictionary(&self) -> {store_ty} {{ {} }}\n{seen}{}}}\n",
             self.keyed_record_name(rust_name, name)?,
             self.rendered_type(key_ty)?,
             self.rendered_type(value_ty)?,

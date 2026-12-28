@@ -21,6 +21,10 @@ pub trait SmeltKeyedRecord: SmeltLiveObject {
     fn smelt_open_part(&self) -> SmeltRecord<Self::Key, Self::Held>;
     //~ The whole object as a dictionary: the same object, read and written.
     fn smelt_dictionary(&self) -> SmeltRecord<Self::Key, Self::Held>;
+    //~ Whether this is a record of another type seen as this one, which may declare
+    //~ other names.
+    #[inline]
+    fn smelt_is_seen(&self) -> bool { false }
     //~ What the field of the declared name `key` holds, when it always holds a
     //~ value of the signature's type; `None` for any other key. Asked, like the
     //~ next, only of an object that keeps nothing beside its fields.
@@ -37,9 +41,10 @@ pub trait SmeltKeyedRecord: SmeltLiveObject {
 pub struct SmeltKeyed<R>(R);
 
 impl<R: SmeltKeyedRecord> SmeltKeyed<R> where R::Key: ::std::cmp::Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + 'static, R::Held: Clone + 'static {
-    //~ Whether the object keeps a value beside its properties, or hides one.
+    //~ Whether the object keeps a value beside its properties, hides one, or
+    //~ declares others than the type.
     #[inline]
-    fn keeps(&self) -> bool { SMELT_SHAPES_KEEP.with(::std::cell::Cell::get) && smelt_open_shape_read(self.0.smelt_live_address(), SmeltOpenShape::keeps) == Some(true) }
+    fn keeps(&self) -> bool { self.0.smelt_is_seen() || SMELT_SHAPES_KEEP.with(::std::cell::Cell::get) && smelt_open_shape_read(self.0.smelt_live_address(), SmeltOpenShape::keeps) == Some(true) }
     #[inline]
     fn declares(&self, key: &R::Key) -> bool { key.smelt_live_key().is_none_or(|key| self.0.smelt_field_names().iter().any(|name| key == **name)) }
     #[allow(dead_code)]

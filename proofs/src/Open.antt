@@ -173,6 +173,30 @@ unfolding looks
 named_key_sound named beside fields part k b own =
   grind_qf (none_kept (beside k) (cond (named k) (fields k) (part k)) b, own_field (named k) (fields k) (part k) own)
 
+-- `smelt_is_seen` in the same file: the object may be of another type than the one its handle has (`Kid` seen as the
+-- interface it extends), and that type may declare names the handle's does not.
+pub data Handle : Type 0 where
+  itself : Handle  -- of the handle's type
+  seen : Handle    -- of another one
+
+-- the names the object's type declares; the code knows those of the handle's type
+unfoldable pub names : Handle → (ℕ → Bool) → (ℕ → Bool) → ℕ → Bool
+names itself declared others = declared
+names seen declared others = others
+
+not_itself : seen ≡ itself → false ≡ true
+not_itself e = absurd (grind_qf e)
+
+-- For an object of the handle's own type, a key its type does not name is in the open part or nowhere. The code
+-- looks there alone only then: another object may declare the key.
+pub handle_key_sound : (h : Handle) (declared others : ℕ → Bool) (beside fields part : ℕ → Option ℕ) (k : ℕ)
+    → h ≡ itself → beside k ≡ none → declared k ≡ false
+    → looks (names h declared others) beside fields part k ≡ part k
+unfolding names
+handle_key_sound itself declared others beside fields part k same b new =
+  open_key_sound declared beside fields part k b new
+handle_key_sound seen declared others beside fields part k same b new = absurd (grind_qf (not_itself same))
+
 -- to unfold this is to unfold the functions that a query runs
 unfoldable pub runs : Unit {0}
 unfolding plan

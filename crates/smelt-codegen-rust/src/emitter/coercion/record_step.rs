@@ -258,7 +258,10 @@ impl FunctionEmitter<'_> {
             RecordStep::Reentered { hoisted: false } => self.default_value(target),
             RecordStep::OwnDictionary => Ok(Self::own_dictionary(value)),
             RecordStep::MapView => {
-                let view = self.map_view_of_instance(value)?;
+                let Some(Type::Class { name, .. }) = self.mir.types.get(source) else {
+                    return Err(EmitError::new("internal: a map view of no record"));
+                };
+                let view = self.map_view_of_instance(value, *name)?;
                 let unknown = self.type_id(Type::Unknown)?;
                 self.rendered_at_type(&view, unknown, target, scope)
             }

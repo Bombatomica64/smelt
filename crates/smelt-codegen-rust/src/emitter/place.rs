@@ -83,7 +83,7 @@ impl<'mir> FunctionEmitter<'mir> {
                 {
                     Some(stored) => {
                         let narrow = self.place_ty(place)?;
-                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())?
+                        self.stored_field_at_own_type(&read, stored, narrow)?
                     }
                     None => read,
                 };
@@ -1870,12 +1870,7 @@ impl FunctionEmitter<'_> {
             // Stored at the type of the base that declares it, as in `place_expr`.
             let read = match self.redeclared_field_storage(*inner, field) {
                 Some(stored) => self
-                    .rendered_at_type(
-                        &RustExpr::path(stored_read),
-                        stored,
-                        field_ty,
-                        &self.render_scope(),
-                    )?
+                    .stored_field_at_own_type(&RustExpr::path(stored_read), stored, field_ty)?
                     .into_string(),
                 None => stored_read,
             };

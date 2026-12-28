@@ -675,6 +675,14 @@ fn canonical(mut ty: Type) -> Type {
     ty
 }
 
+/// The one type a union has, when it has no other: `T | number` at `number` is
+/// `number`.
+fn only_member(ty: &Type) -> Option<TypeId> {
+    let Type::Union(items) = ty else { return None };
+    let (first, others) = items.split_first()?;
+    others.iter().all(|item| item == first).then_some(*first)
+}
+
 impl TypeInterner {
     /// Returns the `TypeId` for `ty`, inserting it if needed.
     ///
@@ -686,7 +694,7 @@ impl TypeInterner {
     /// the new type gets the next free id.
     pub fn intern(&mut self, mut ty: Type) -> TypeId {
         self.absorb_late();
-        if let Some(base) = self.resolved_mapped(&ty) {
+        if let Some(base) = self.resolved_mapped(&ty).or_else(|| only_member(&ty)) {
             return base;
         }
         // Union identity must not depend on source spelling order. Besides
@@ -898,7 +906,7 @@ impl TypeInterner {
     /// as [`Self::intern`] does. Falls back to a scan when the index was not
     /// rebuilt since deserialization.
     pub fn lookup(&self, ty: &Type) -> Option<TypeId> {
-        if let Some(base) = self.resolved_mapped(ty) {
+        if let Some(base) = self.resolved_mapped(ty).or_else(|| only_member(ty)) {
             return Some(base);
         }
         let canonical;

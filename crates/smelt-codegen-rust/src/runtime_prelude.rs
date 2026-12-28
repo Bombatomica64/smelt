@@ -235,7 +235,9 @@ impl ProgramFacts {
     pub(crate) fn of(context: &EmitContext) -> Self {
         // An accessor may answer a stand-in, which is not lent either.
         let stand_ins = context.strays().any_stands_in();
-        let converted_views = context.structural_views().has_converted_fields() || stand_ins;
+        let converted_views = context.structural_views().has_converted_fields()
+            || context.structural_views().has_retargets()
+            || stand_ins;
         Self {
             reference_classes: context.has_reference_classes(),
             erased_view_write_through: context.erased_view_write_through(),

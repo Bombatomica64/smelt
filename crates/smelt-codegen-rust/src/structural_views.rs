@@ -379,21 +379,29 @@ fn record_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option<ViewInst
         &record_type_params(mir, source).into_iter().collect(),
         &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
     );
+    let mut said = None;
+    let mut stated = |param: &Symbol| {
+        said.get_or_insert_with(|| stated_arguments(mir, source, target))
+            .get(param)
+            .copied()
+    };
     let args = params
         .iter()
-        .map(|param| match bindings.get(*param)? {
-            // No instance of the program's holds a function
-            // (`crate::function_arguments`).
-            TypeParamBinding::Concrete(bound) if holds_bare_function(mir, bound) => {
-                mir.types.lookup(&Type::Unknown)
-            }
-            TypeParamBinding::Concrete(bound) => Some(bound),
-            // The source stores `unknown` there.
-            TypeParamBinding::Erased => mir.types.lookup(&Type::Unknown),
-            TypeParamBinding::Unbound
-            | TypeParamBinding::Conflict { .. }
-            | TypeParamBinding::Unsupported(_) => None,
-        })
+        .map(
+            |param| match bindings.get(*param).unwrap_or(TypeParamBinding::Unbound) {
+                // No instance of the program's holds a function
+                // (`crate::function_arguments`).
+                TypeParamBinding::Concrete(bound) if holds_bare_function(mir, bound) => {
+                    mir.types.lookup(&Type::Unknown)
+                }
+                TypeParamBinding::Concrete(bound) => Some(bound),
+                // The source stores `unknown` there.
+                TypeParamBinding::Erased => mir.types.lookup(&Type::Unknown),
+                // No property names it.
+                TypeParamBinding::Unbound => stated(param),
+                TypeParamBinding::Conflict { .. } | TypeParamBinding::Unsupported(_) => None,
+            },
+        )
         .collect::<Option<Vec<_>>>()?;
     let mut at_args = crate::generic_bindings::CalleeTypeParamBindings::unbound(params.clone());
     for (param, bound) in params.iter().zip(&args) {
@@ -426,6 +434,86 @@ fn record_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option<ViewInst
         })
         .collect::<Option<Vec<_>>>()?;
     Some(ViewInstance { args, fields })
+}
+
+/// The type arguments at which `source` is a `target` where no property tells:
+/// those its `extends` clause gives (`interface Kid extends Reg<string>`), else
+/// what is left of the values its index signature holds without the ones the
+/// target's own names (`string | number` as `T | number`).
+fn stated_arguments(mir: &Mir, source: Symbol, target: Symbol) -> HashMap<Symbol, TypeId> {
+    inherited_arguments(mir, source, target, &mut HashSet::from([source]))
+        .or_else(|| signature_argument(mir, source, target))
+        .unwrap_or_default()
+}
+
+/// The arguments of the interface `target` that `source` extends, directly or
+/// through others, in the type parameters of `source`.
+fn inherited_arguments(
+    mir: &Mir,
+    source: Symbol,
+    target: Symbol,
+    seen: &mut HashSet<Symbol>,
+) -> Option<HashMap<Symbol, TypeId>> {
+    mir.interface_named(source)?
+        .extends
+        .iter()
+        .find_map(|heritage| {
+            let own: HashMap<Symbol, TypeId> = record_type_params(mir, heritage.parent)
+                .into_iter()
+                .zip(heritage.args.iter().copied())
+                .collect();
+            if heritage.parent == target {
+                return Some(own);
+            }
+            if !seen.insert(heritage.parent) {
+                return None;
+            }
+            let further = inherited_arguments(mir, heritage.parent, target, seen)?;
+            Some(
+                further
+                    .into_iter()
+                    .map(|(param, ty)| {
+                        let at = crate::generic_bindings::substitute_existing_type(mir, ty, &own);
+                        (param, at)
+                    })
+                    .collect(),
+            )
+        })
+}
+
+/// The argument of the one parameter the index signature of `target` names bare,
+/// from the one of `source`.
+fn signature_argument(
+    mir: &Mir,
+    source: Symbol,
+    target: Symbol,
+) -> Option<HashMap<Symbol, TypeId>> {
+    let values = |record| match mir.types.get(mir.index_dictionary(record)?) {
+        Some(Type::Dict(_, value)) => {
+            smelt_mir::record_storage::ValueArms::of(&mir.types, *value).map(|found| found.arms)
+        }
+        _ => None,
+    };
+    let (held, declared) = (values(source)?, values(target)?);
+    let mut params = declared.iter().filter_map(|arm| match mir.types.get(*arm) {
+        Some(Type::TypeParam { name }) => Some(*name),
+        _ => None,
+    });
+    let (param, None) = (params.next()?, params.next()) else {
+        return None;
+    };
+    let left: Vec<TypeId> = held
+        .iter()
+        .copied()
+        .filter(|arm| !declared.contains(arm))
+        .collect();
+    let argument = match left.as_slice() {
+        // The parameter stands for a type the others name too.
+        [] => *held.first().filter(|_| held.len() == 1)?,
+        [one] => *one,
+        _ => mir.types.intern_late(Type::Union(left)),
+    };
+    Some(HashMap::from([(param, argument)]))
 }
 
 /// Whether an object built as a `source`, which stores no property
@@ -1283,6 +1371,12 @@ impl StructuralViews {
     /// arguments ([`crate::view_retarget`]).
     pub(crate) fn retargets(&self, name: Symbol) -> bool {
         self.retargets.contains(&name)
+    }
+
+    /// Whether any handle may ([`Self::retargets`]): the wrapper holds the
+    /// conversions of its arguments, converted properties or none.
+    pub(crate) fn has_retargets(&self) -> bool {
+        !self.retargets.is_empty()
     }
 
     /// Whether the handles of the view target `name` hold an enum of the records behind
