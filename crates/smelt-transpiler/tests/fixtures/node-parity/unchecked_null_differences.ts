@@ -37,6 +37,12 @@ attempt("ignored argument", () => {
   return ignored(held);
 });
 attempt("result in a try", () => early().length);
+attempt("element", () => {
+  const held: any = { xs: [1, null] };
+  const xs: number[] = held.xs;
+  xs.push(5);
+  return held.xs.length;
+});
 
 // A `boolean` reads it as `false`.
 attempt("boolean", () => {

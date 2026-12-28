@@ -3,6 +3,7 @@ computed 1
 union object
 ignored argument 1
 result in a try throws Cannot read properties of null (reading 'length')
+element 3
 boolean null
 written null 1
 written null read throws Cannot read properties of null (reading 'length')

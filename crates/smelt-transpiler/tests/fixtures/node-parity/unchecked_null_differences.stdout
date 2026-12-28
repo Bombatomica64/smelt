@@ -3,6 +3,7 @@ computed throws expected number, got null
 union throws expected string | boolean, got null
 ignored argument throws expected string, got null
 result in a try 13
+element throws expected number, got null
 boolean false
 written null 1
 written null read 0
