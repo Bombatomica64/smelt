@@ -1199,10 +1199,12 @@ impl FunctionEmitter<'_> {
         let target_place = target.local();
         let (accumulator, mut steps, final_value) = if let Some(local) = target_place {
             let target_text = self.local_mut_value(local)?;
-            let final_value = format!(
-                "{target_text}",
-                target_text = target_text.cloned_value().tight()
-            );
+            // The answer is the record itself, which a last use gives up.
+            let answer = match target {
+                Operand::Move(_) => self.operand_expr(target)?,
+                Operand::Copy(_) | Operand::Const(_) => target_text.cloned_value(),
+            };
+            let final_value = answer.tight().into_owned();
             (target_text.into_string(), Vec::new(), final_value)
         } else {
             let target_text = self.operand_expr(target)?;

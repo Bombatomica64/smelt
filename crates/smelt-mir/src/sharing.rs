@@ -31,6 +31,8 @@ pub use table::{Class, Handed, Least, Obstacle, Position, Row, Table, Witness};
 mod decide_tests;
 #[cfg(test)]
 mod shared_cases;
+#[cfg(test)]
+mod translate_tests;
 
 /// A name of one function: a local, a parameter, or the place that a store, a
 /// `return` or an argument fills. Numbered in each function, parameters first.

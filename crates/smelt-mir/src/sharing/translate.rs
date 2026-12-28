@@ -433,10 +433,25 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         }
     }
 
-    /// Reads what an operation works on.
-    fn operands(&mut self, value: &Rvalue, looks: &mut Vec<Name>) {
+    /// Reads what an operation works on. The value it writes into and gives back
+    /// is the answer: it leaves its variable after the write.
+    fn operands(&mut self, value: &Rvalue, looks: &mut Vec<Name>) -> Option<(Name, Spot)> {
         let held = Held::by(value);
-        value.reads(|operand| self.operand(operand, held.holds(operand), looks));
+        let written = Self::written(value).filter(|operand| operand.local().is_some());
+        let mut given_back = None;
+        value.reads(|operand| {
+            let is_written = written.is_some_and(|other| std::ptr::eq(other, operand));
+            if is_written
+                && held.holds(operand)
+                && let Some(name) = operand.local().and_then(|local| self.named(local))
+            {
+                self.reads(operand);
+                given_back = Some((name, self.spot));
+            } else {
+                self.operand(operand, held.holds(operand), looks);
+            }
+        });
+        given_back
     }
 
     /// The local whose variable `value` may write into, through a name.
@@ -470,7 +485,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
 
     /// Does `value`, and gives `into` what it gives.
     fn operation(&mut self, value: &Rvalue, mut looks: Vec<Name>) {
-        self.operands(value, &mut looks);
+        let given_back = self.operands(value, &mut looks);
         if let Some(place) = Self::written(value).and_then(Operand::place)
             && let Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. } =
                 place
@@ -478,6 +493,10 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             self.write_through(*base, &mut looks);
         }
         self.look(looks);
+        if let Some((name, spot)) = given_back {
+            self.spot = spot;
+            self.keep(name);
+        }
     }
 
     /// Looks at every one of `names`.
@@ -573,13 +592,15 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         for key in &keys {
             self.operand(key, true, &mut looks);
         }
-        if let Some(stored) = value {
-            self.operands(stored, &mut looks);
-        }
+        let given_back = value.and_then(|stored| self.operands(stored, &mut looks));
         for base in bases {
             self.write_through(base, &mut looks);
         }
         self.look(looks);
+        if let Some((name, spot)) = given_back {
+            self.spot = spot;
+            self.keep(name);
+        }
         if let Statement::AssignPlace {
             place: Place::Local(dest),
             ..

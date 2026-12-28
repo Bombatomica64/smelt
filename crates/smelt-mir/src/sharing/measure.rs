@@ -145,12 +145,15 @@ fn copies_now(model: &Model, runs: &[u64]) -> (usize, u64) {
     let mut now = (0_usize, 0_u64);
     for (body, kinds) in model.program.iter().zip(&model.kind) {
         for step in body.blocks.iter().flat_map(|block| &block.steps) {
-            let Step::Site { site, to, .. } = step else {
+            let Step::Site { site, to, from } = step else {
                 continue;
             };
             let settled = kinds.get(*to).and_then(|kind| model.settled.get(*kind));
             let is_lent = settled.is_some_and(|settled| *settled == Some(false));
-            if !is_lent && model.sites.get(*site).is_some_and(|spot| spot.copies) {
+            // What a settled signature only lends is copied to be kept, move or not.
+            let from_lent = kinds.get(*from).and_then(|kind| model.settled.get(*kind));
+            let is_forced = !is_lent && from_lent.is_some_and(|it| *it == Some(false));
+            if is_forced || !is_lent && model.sites.get(*site).is_some_and(|spot| spot.copies) {
                 now.0 = now.0.saturating_add(1);
                 now.1 = now.1.saturating_add(runs.get(*site).copied().unwrap_or(1));
             }

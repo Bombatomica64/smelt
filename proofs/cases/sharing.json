@@ -28,6 +28,8 @@
     {"name": "an_argument_given_and_lent", "functions": [{"owns": ["x"], "blocks": [[[["fresh", "x"], ["site", "s", "b", "x"], ["call", 1, ["x", "b"]]], []]]}, {"params": ["p", "q"], "owns": ["p"], "blocks": [[[["look", "p"], ["look", "q"]], []]]}], "copies": [], "answer": "clash"},
     {"name": "an_argument_lent_twice", "functions": [{"owns": ["a"], "blocks": [[[["fresh", "a"], ["call", 1, ["a", "a"]]], []]]}, {"params": ["p", "q"], "owns": [], "blocks": [[[["look", "p"], ["look", "q"]], []]]}], "copies": [], "answer": "valid"},
     {"name": "one_copy_for_two_borrows", "functions": [{"owns": ["x", "k"], "blocks": [[[["fresh", "x"], ["site", "s", "y", "x"], ["site", "t", "z", "x"], ["site", "u", "k", "x"], ["change", "k"], ["look", "y"], ["look", "z"]], []]]}], "copies": ["u"], "answer": "valid", "conflicts": [[["s", "u"], 1]], "fewest": 1},
-    {"name": "the_dearer_copy_is_left_out", "functions": [{"owns": ["x", "k"], "blocks": [[[["fresh", "x"], ["site", "s", "y", "x"], ["site", "t", "k", "x"], ["change", "k"], ["look", "y"]], []]]}], "copies": ["s"], "answer": "valid", "weights": {"t": 10}, "conflicts": [[["s", "t"], 1]], "fewest": 1}
+    {"name": "the_dearer_copy_is_left_out", "functions": [{"owns": ["x", "k"], "blocks": [[[["fresh", "x"], ["site", "s", "y", "x"], ["site", "t", "k", "x"], ["change", "k"], ["look", "y"]], []]]}], "copies": ["s"], "answer": "valid", "weights": {"t": 10}, "conflicts": [[["s", "t"], 1]], "fewest": 1},
+    {"name": "written_and_given_back", "functions": [{"owns": ["t", "a", "k"], "blocks": [[[["fresh", "t"], ["fresh", "a"], ["look", "a"], ["change", "t"], ["site", "s", "k", "t"], ["look", "k"]], []]]}], "copies": [], "answer": "valid", "conflicts": [], "fewest": 0},
+    {"name": "written_given_back_and_used", "functions": [{"owns": ["t", "k"], "blocks": [[[["fresh", "t"], ["change", "t"], ["site", "s", "k", "t"], ["look", "t"], ["look", "k"]], []]]}], "copies": [], "answer": "clash"}
   ]
 }

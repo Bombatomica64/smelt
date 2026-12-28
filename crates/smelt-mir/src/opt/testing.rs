@@ -6,12 +6,12 @@ use smelt_hir::FileId;
 use crate::{Mir, format_compact, lower_hir, opt, validate};
 
 /// Fails the test with `message`.
-pub(super) fn fail(message: String) -> ! {
+pub(crate) fn fail(message: String) -> ! {
     std::panic::resume_unwind(Box::new(message))
 }
 
 /// Lowers and optimizes `source`, and asserts the result validates.
-pub(super) fn optimized(source: &str) -> Mir {
+pub(crate) fn optimized(source: &str) -> Mir {
     let mut ctx = HirCtx::new();
     let lowered = to_hir(source, FileId(0), &mut ctx);
     assert!(lowered.is_ok(), "HIR: {lowered:?}");
@@ -22,7 +22,7 @@ pub(super) fn optimized(source: &str) -> Mir {
 }
 
 /// The dump of the function `f` of `mir`.
-pub(super) fn dump_of_f(mir: &Mir) -> String {
+pub(crate) fn dump_of_f(mir: &Mir) -> String {
     let dump = format_compact(mir);
     let function = dump
         .split("\n\n")
