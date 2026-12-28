@@ -69,6 +69,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
+| `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
 
@@ -169,6 +170,12 @@ The proofs do not show that the Rust is correct. Trusted are:
   that `untyped_records.rs` finds every record a value without a type can hold, and `for_each_value_flow_into_parts`
   every conversion of a record. The set of a member asks for no order and no class, so nothing is trusted about either.
   A store that a runtime function makes on its own counts as one without a type;
+- for `Open`: that every write by a computed key, and every view, goes through the methods `live_view.rs` writes for the
+  record (`smelt_field_set`), which put a declared name in its field and any other key in the open part; and that
+  `keyed_locals` hands the record itself only to operations on one entry; that `Uses::slots` (`wide_reads.rs`) calls a
+  use one of any value only where the operation asks nothing of the type; and that the front end notes every answer it
+  takes from the type of a property (`Body::note_typed_answer`). A mistake there loses a write or reads an old
+  one: a **wrong value**;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -489,6 +496,19 @@ A case may say what the `fewest` copies cost, with `weights` for sites that do n
 `conflicts`, sets of sites of which one has to copy, each with its amount. The Rust test tries every
 answer, and asks both searches.
 
+### `open.json`
+
+```json
+{"name": "a_computed_key_may_be_the_name", "open": true, "wide": false, "answer": "checked"}
+```
+
+- `open`: the type of the object has an index signature beside the named property.
+- `wide`: some other view of the object may write the property at another type, or delete it.
+- `answer`: `"direct"` if a read of the property may take what its field holds, `"checked"` if it asks first whether
+  a value is kept beside the record. `"direct"` where the file says `"checked"` is a **wrong value**.
+
+The Rust test is `a_named_property_of_an_open_record_is_checked` in `stray_properties/tests.rs`.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -710,3 +730,18 @@ fail too.
 And in the Rust of `check.rs`: the first six fail the shared cases, and all but the temporary fail the random programs
 of `decide_tests.rs` too. Notes that do not follow, of the references or of the later uses, are refused by
 `check/notes_tests.rs`, which hands the check notes that say too little.
+
+In `Open` (2026-12-27). Each was refused by the theorem named.
+
+| Planted | Refused at |
+| --- | --- |
+| a plan that forgets the index signature; one that forgets the other views | `direct_sound`, both |
+| a value kept beside the record read as if the field held it | `checked_sound` |
+| a value the field cannot hold that is dropped | `place_sound` |
+| the open part or the fields asked before the values kept beside the record | `entry_sound`, `open_key_sound`, `named_key_sound` |
+| the open part taken for the answer under a declared name too | `open_key_sound` |
+| the field taken for the answer under any key | `named_key_sound` |
+| a declared name written to the open part | `part_stays_open` |
+| a use of any value that asks first | `whole_sound` |
+| a wider slot that takes every value | `wider_sound` |
+| the declared type answering for a value kept beside the record | `answer_sound` |

@@ -205,6 +205,7 @@ impl IntoSmeltUnknown for SmeltCryptoKey {
 /// thread carries its material, so anything else is a broken boundary.
 impl SmeltFromUnknown for SmeltCryptoKey {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "CryptoKey");
         smelt_restore_host_origin::<Self>(&value).unwrap_or_else(|| panic!("erased value is not a CryptoKey"))
     }
 }

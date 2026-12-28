@@ -63,9 +63,9 @@ fn validate_member_ids(mir: &Mir, errors: &mut Vec<ValidationError>) {
         }
         for protocol in &class.protocols {
             match protocol {
-                MirClassProtocol::Add { method }
-                | MirClassProtocol::Str { method }
-                | MirClassProtocol::Repr { method } => check("protocol method", *method),
+                MirClassProtocol::Str { method } | MirClassProtocol::Repr { method } => {
+                    check("protocol method", *method);
+                }
                 MirClassProtocol::Eq { method, written } => {
                     for id in std::iter::once(method).chain(written) {
                         check("protocol method", *id);

@@ -73,6 +73,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::HostGlobalWrite { .. }
             | Rvalue::BoxPrimitive { .. }
             | Rvalue::UnknownCast { .. }
+            | Rvalue::PropertyReadAt { .. }
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedArrayLike { .. }
@@ -164,7 +165,9 @@ impl<'mir> Held<'mir> {
                 Self::These([target].into())
             }
             Rvalue::GeneratorNext { value, .. } => Self::These(value.iter().collect()),
-            Rvalue::ClosureCallSpread { args, .. } => Self::These([args].into()),
+            Rvalue::ClosureCallSpread { args, .. } | Rvalue::ConstructSpread { args, .. } => {
+                Self::These([args].into())
+            }
             Rvalue::ClosureCallRest { items, .. } => Self::These(items.iter().collect()),
             Rvalue::FunctionNamedAs { function, .. } => Self::These([function].into()),
             Rvalue::ListReduce { initial, .. } => Self::These(initial.iter().collect()),
@@ -280,6 +283,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::StringCodePointAt { .. }
             | Rvalue::StringContains { .. }
             | Rvalue::StringSlice { .. }
+            | Rvalue::PropertyKept { .. }
             | Rvalue::ListContains { .. }
             | Rvalue::SetContains { .. }
             | Rvalue::SetDisjoint { .. }

@@ -65,7 +65,7 @@ let _smelt_tmp_2: SmeltRegExp = smelt_regex!("[&<>\"']", "g");
 let _smelt_tmp_4: JsString = _smelt_tmp_2.replace_with(&str, |smelt_match: &SmeltMatch| smelt_erased_to_js_string(&(({
 let table = table.clone();
 move |closure_arg_0: JsString| {
-let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = match (table.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_value) => smelt_value.smelt_shared_record(), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => smelt_function_record(smelt_value), _ => SmeltRecord::new() };
+let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = match (smelt_not_null(table.clone(), "object")).into_smelt_unknown() { SmeltUnknown::Object(smelt_value) => smelt_value.smelt_shared_record(), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => smelt_function_record(smelt_value), _ => SmeltRecord::new() };
 smelt_record_property(&_smelt_tmp_2, &closure_arg_0)
 }
 })(smelt_match.group_owned(0).unwrap_or_default()))));
@@ -388,7 +388,7 @@ if !(_smelt_tmp_12) { break; }
 found = matches.borrow()[_smelt_tmp_10].clone();
 whole = found.group_owned(0.0 as usize);
 _smelt_tmp_14 = found.clone();
-letter = _smelt_tmp_14.named_group_owned("letter").clone();
+letter = _smelt_tmp_14.named_group_owned("letter");
 digit = found.group_owned(2.0 as usize);
 full = found.group_owned(0.0 as usize);
 first = found.group_owned(1.0 as usize);
@@ -439,7 +439,7 @@ let _smelt_tmp_6: bool = !(m.is_none());
 if _smelt_tmp_6 {
 _smelt_tmp_12 = m.expect("optional value was absent after narrowing");
 _smelt_tmp_8 = _smelt_tmp_12.clone();
-letter = _smelt_tmp_8.named_group_owned("letter").clone();
+letter = _smelt_tmp_8.named_group_owned("letter");
 boxed = _smelt_tmp_12.into_smelt_unknown();
 let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
 let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&boxed))); };

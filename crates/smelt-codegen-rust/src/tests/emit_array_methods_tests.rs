@@ -684,7 +684,7 @@ test("map identity", () => {
         rust_items(&source, &["fn smelt_test_body_test_map_identity"]),
         r#"fn smelt_test_body_test_map_identity() -> Result<(), Box<dyn std::error::Error>> {
 let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, JsString::from("a"))]);
-let _smelt_tmp_3: bool = !(map.clone().id == map.clone().id);
+let _smelt_tmp_3: bool = !(map.id == map.id);
 if _smelt_tmp_3 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(alias).toBe(map) (<memory>:7:3)".into())));
 }
@@ -715,7 +715,7 @@ test("set identity", () => {
         rust_items(&source, &["fn smelt_test_body_test_set_identity"]),
         r#"fn smelt_test_body_test_set_identity() -> Result<(), Box<dyn std::error::Error>> {
 let values: SmeltJsSet<f64> = SmeltJsSet::from([1.0]);
-let _smelt_tmp_3: bool = !(values.clone().id == values.clone().id);
+let _smelt_tmp_3: bool = !(values.id == values.id);
 if _smelt_tmp_3 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(alias).toBe(values) (<memory>:7:3)".into())));
 }

@@ -1,0 +1,8 @@
+field true false true false
+list true true false
+map true true false
+parameter true true false
+methods true verb true
+private true 5 5
+statics true 1 true
+generic true 3 true

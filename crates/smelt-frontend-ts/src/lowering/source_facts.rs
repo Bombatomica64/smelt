@@ -8,10 +8,11 @@
 use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
-    BindingPattern, Class, Declaration, Function, IdentifierReference, MethodDefinition,
-    MethodDefinitionKind, ObjectProperty, Program, PropertyDefinition, PropertyKey, PropertyKind,
-    Statement, TSEnumDeclaration, TSInterfaceDeclaration, TSMethodSignature, TSMethodSignatureKind,
-    TSPropertySignature, TSTypeAliasDeclaration, VariableDeclaration, VariableDeclarationKind,
+    BindingPattern, Class, Declaration, Expression, Function, IdentifierReference,
+    MethodDefinition, MethodDefinitionKind, ObjectProperty, Program, PropertyDefinition,
+    PropertyKey, PropertyKind, Statement, TSEnumDeclaration, TSInterfaceDeclaration,
+    TSMethodSignature, TSMethodSignatureKind, TSPropertySignature, TSTypeAliasDeclaration,
+    VariableDeclaration, VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
@@ -60,6 +61,15 @@ pub(super) struct SourceFacts {
     /// The start of each bare name a `for…of` loops over or a spread element
     /// spreads: the reads that iterate it and nothing else.
     iterated: HashSet<u32>,
+    /// The start of each bare name and class expression whose value is used
+    /// (see [`Self::uses_class_value`]).
+    used_values: HashSet<u32>,
+    /// The start of each bare name and class expression that is only gone
+    /// through: the callee of a `new`, the object of a member, a class's base.
+    gone_through: HashSet<u32>,
+    /// Each callback handed to a call the test runner makes once
+    /// ([`crate::test_support::runs_callback_once`]), with the called name.
+    run_once: Vec<(String, Span)>,
     /// Every function and arrow.
     functions: Vec<Span>,
     /// The variables the module's `export` declarations bind.
@@ -245,6 +255,22 @@ impl SourceFacts {
             .any(|part| part.start <= span.start && span.end <= part.end)
     }
 
+    /// Whether the code at `span` runs at most once: it is in no loop, and
+    /// every function around it is a callback the test runner calls once.
+    /// `is_test_builtin` says whether a name is the test framework's.
+    pub(super) fn runs_once(&self, span: Span, is_test_builtin: impl Fn(&str) -> bool) -> bool {
+        !self.repeats(span)
+            && self
+                .functions
+                .iter()
+                .filter(|function| function.start <= span.start && span.end <= function.end)
+                .all(|function| {
+                    self.run_once
+                        .iter()
+                        .any(|(name, callback)| callback == function && is_test_builtin(name))
+                })
+    }
+
     /// Whether a member of the class at `class_span` capturing `name` would
     /// split that binding if the capture moved it into the class's statics
     /// frame (`evaluation_statics`, "Captures"): the binding is declared
@@ -380,10 +406,44 @@ impl SourceFacts {
     }
 
     /// Record that `iterable` is iterated, when it is a bare name.
-    fn record_iterated(&mut self, iterable: &oxc::ast::ast::Expression<'_>) {
-        if let oxc::ast::ast::Expression::Identifier(name) = iterable {
+    fn record_iterated(&mut self, iterable: &Expression<'_>) {
+        if let Expression::Identifier(name) = iterable {
             self.iterated.insert(name.span.start);
         }
+    }
+
+    /// Record that `expression` is gone through and not itself a value the
+    /// program holds.
+    fn record_gone_through(&mut self, expression: &Expression<'_>) {
+        if let value @ (Expression::Identifier(_) | Expression::ClassExpression(_)) =
+            expression.get_inner_expression()
+        {
+            self.gone_through.insert(value.span().start);
+        }
+    }
+
+    /// Whether the program uses `class`, declared where it can be evaluated
+    /// again, as a value: returns, stores or passes it, compares it, or tests
+    /// an instance against it with `instanceof`.
+    ///
+    /// Each evaluation is another class (ECMA-262, `ClassDefinitionEvaluation`),
+    /// and such a use is where two of them are told apart. `new C(..)`, a
+    /// static member and `extends C` go through the class of the evaluation at
+    /// hand, and answer the same for any of them. `binding` is the `const` a
+    /// class expression initializes.
+    pub(super) fn uses_class_value(&self, class: &Class<'_>, binding: Option<&str>) -> bool {
+        let own = class.id.as_ref().map(|id| id.name.as_str());
+        (binding.is_none() && self.used_values.contains(&class.span.start))
+            || own.into_iter().chain(binding).any(|name| {
+                let declared = self.declaring_scope(name, class.span);
+                self.references.get(name).is_some_and(|positions| {
+                    positions.iter().any(|position| {
+                        self.used_values.contains(position)
+                            && self.declaring_scope(name, Span::new(*position, *position))
+                                == declared
+                    })
+                })
+            })
     }
 
     /// Run `walk` with `scope` open.
@@ -479,6 +539,33 @@ impl<'a> Visit<'a> for SourceFacts {
         self.function_depth -= 1;
     }
 
+    fn visit_expression(&mut self, expression: &Expression<'a>) {
+        match expression {
+            Expression::Identifier(_) | Expression::ClassExpression(_)
+                if !self.gone_through.contains(&expression.span().start) =>
+            {
+                self.used_values.insert(expression.span().start);
+            }
+            Expression::NewExpression(construction) => {
+                self.record_gone_through(&construction.callee);
+            }
+            Expression::StaticMemberExpression(member) => self.record_gone_through(&member.object),
+            Expression::CallExpression(call) => {
+                if let Expression::Identifier(callee) = &call.callee
+                    && crate::test_support::runs_callback_once(callee.name.as_str())
+                {
+                    self.run_once.extend(
+                        call.arguments
+                            .iter()
+                            .map(|argument| (callee.name.to_string(), argument.span())),
+                    );
+                }
+            }
+            _ => {}
+        }
+        walk::walk_expression(self, expression);
+    }
+
     fn visit_block_statement(&mut self, block: &oxc::ast::ast::BlockStatement<'a>) {
         self.in_scope(block.span, |facts| walk::walk_block_statement(facts, block));
     }
@@ -516,15 +603,12 @@ impl<'a> Visit<'a> for SourceFacts {
     }
 
     fn visit_variable_declarator(&mut self, declarator: &oxc::ast::ast::VariableDeclarator<'a>) {
-        if let (
-            BindingPattern::BindingIdentifier(binding),
-            Some(oxc::ast::ast::Expression::ClassExpression(_)),
-        ) = (
+        if let (BindingPattern::BindingIdentifier(binding), Some(Expression::ClassExpression(_))) = (
             &declarator.id,
             declarator
                 .init
                 .as_ref()
-                .map(oxc::ast::ast::Expression::without_parentheses),
+                .map(Expression::without_parentheses),
         ) {
             self.class_expression_bindings
                 .insert(binding.name.to_string());
@@ -542,6 +626,9 @@ impl<'a> Visit<'a> for SourceFacts {
         if let Some(id) = &class.id {
             self.classes.insert(id.name.to_string());
             self.types.insert(id.name.to_string());
+        }
+        if let Some(heritage) = &class.heritage {
+            self.record_gone_through(&heritage.expression);
         }
         walk::walk_class(self, class);
     }

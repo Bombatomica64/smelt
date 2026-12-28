@@ -200,7 +200,7 @@ fn program_class_arms(mir: &Mir, context: &EmitContext) -> Result<Vec<String>, E
 #[derive(Debug, Clone, Copy, Default)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "five independent facts about a program, each answered to one runtime flag; no state machine relates them"
+    reason = "independent facts about a program, each answered to one runtime flag; no state machine relates them"
 )]
 pub(crate) struct ProgramFacts {
     /// Some record type is emitted as a reference class.
@@ -213,6 +213,8 @@ pub(crate) struct ProgramFacts {
     pub(crate) callback_containers: bool,
     /// Some record type is a live record (see `emitter::live_view`).
     pub(crate) live_records: bool,
+    /// Some record type has an index signature.
+    pub(crate) keyed_records: bool,
     /// Some generic class is widened (see `crate::class_widening`), or some
     /// structural view converts a property: either answers field guards.
     pub(crate) widened_classes: bool,
@@ -234,6 +236,9 @@ pub(crate) struct ProgramFacts {
     pub(crate) stand_ins: bool,
     /// Two classes have one name (`crate::class_identity::tag_form`).
     pub(crate) shared_class_names: bool,
+    /// Every function is Python's, whose `None` converts to a type without one
+    /// (`docs/null-and-undefined.md`: an unchecked `null` throws).
+    pub(crate) python: bool,
 }
 
 impl ProgramFacts {
@@ -241,13 +246,16 @@ impl ProgramFacts {
     pub(crate) fn of(context: &EmitContext) -> Self {
         // An accessor may answer a stand-in, which is not lent either.
         let stand_ins = context.strays().any_stands_in();
-        let converted_views = context.structural_views().has_converted_fields() || stand_ins;
+        let converted_views = context.structural_views().has_converted_fields()
+            || context.structural_views().has_retargets()
+            || stand_ins;
         Self {
             reference_classes: context.has_reference_classes(),
             erased_view_write_through: context.erased_view_write_through(),
             reads_this: context.program_reads_this(),
             callback_containers: context.untyped_reads().callback_containers,
             live_records: context.has_live_records(),
+            keyed_records: context.has_open_records(),
             widened_classes: !context.widened_classes().is_empty() || converted_views,
             converted_views,
             function_tokens: context.has_function_tokens(),
@@ -256,6 +264,7 @@ impl ProgramFacts {
             self_holding_records: context.has_self_holding_records(),
             stand_ins,
             shared_class_names: context.has_shared_class_names(),
+            python: context.is_python(),
         }
     }
 }
@@ -367,6 +376,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && demand.has(Need::Unknown)
                 && demand.has(Need::JsString),
         ),
+        // A record reached by a key its type does not declare
+        // (`emitter::keyed_record`).
+        "keyed_records" => {
+            Some(facts.keyed_records && flag_for(demand, facts, "live_views") == Some(true))
+        }
         // A record's store may be a view: of a typed object, or of a record of
         // another value type (`smelt-runtime/src/runtime/record_view.rs`).
         "linked_stores" => Some(
@@ -375,6 +389,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // The conversions of erased objects that are still running.
         "open_records" => Some(facts.self_holding_records && demand.has(Need::Unknown)),
         "stand_ins" => Some(facts.stand_ins),
+        "python" => Some(facts.python),
         "shared_class_names" => Some(facts.shared_class_names),
         "reads_this" => Some(facts.reads_this),
         "callback_containers" => Some(facts.callback_containers),
@@ -453,6 +468,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "null_test" => Need::NullTest,
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
+        "int_members" => Need::IntMembers,
         "py_hash" => Need::PyHash,
         "py_hash_value" => Need::PyHashValue,
         "py_object_eq" => Need::PyObjectEq,
@@ -587,6 +603,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "instance_of_value" => Need::InstanceOfValue,
         "instance_of_object" => Need::InstanceOfObject,
         "class_value" => Need::ClassValue,
+        "evaluation_classes" => Need::EvaluationClasses,
         "own_methods" => Need::OwnMethods,
         "host_override" => Need::HostOverride,
         "host_origins" => Need::HostOrigins,

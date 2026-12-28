@@ -149,6 +149,12 @@ fn smelt_py_format_int(value: &SmeltPyInt, spec: &str) -> Result<String, Box<dyn
         return Ok(value.to_string());
     }
     // @smelt:end
+    // @smelt:if int_members
+    //~ The class of a member says whether its number or its name is formatted.
+    if let SmeltPyInt::Member(member) = value {
+        return smelt_py_value_format(&member.object, spec);
+    }
+    // @smelt:end
     let parsed = smelt_py_parse_format_spec(spec, "int")?;
     match parsed.kind {
         Some('e' | 'E' | 'f' | 'F' | 'g' | 'G' | '%') => return smelt_py_format_float_spec(value.to_f64()?, &parsed),

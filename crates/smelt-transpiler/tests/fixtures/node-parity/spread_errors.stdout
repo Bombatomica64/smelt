@@ -1,0 +1,19 @@
+spread code,name {"code":7,"name":"CodeError"} false
+spread after code,name,message {"code":7,"name":"CodeError","message":"own"} true
+spread before message,code,name {"message":"own","code":7,"name":"CodeError"} true
+assign code,name {"code":7,"name":"CodeError"} false
+deep code,name,detail,tags {"code":7,"name":"CodeError","tags":["a"]} false
+plain  {} false
+shared count {"count":1} false
+caused  {} false
+rest code,name {"code":7,"name":"CodeError"} false
+true true {"code":7,"name":"CodeError"} m
+true true {"code":7,"name":"CodeError","tags":["a"]} d
+true false {"count":1} s
+m,d [{"code":7,"name":"CodeError"},{"code":7,"name":"CodeError","tags":["a"]}]
+{"a":{"code":7,"name":"CodeError"}} {"code":7,"name":"CodeError"}
+code,7|name,CodeError 4
+7 CodeError undefined
+generic code,name {"code":7,"name":"CodeError"} false
+erased code,name {"code":7,"name":"CodeError"} false
+true label

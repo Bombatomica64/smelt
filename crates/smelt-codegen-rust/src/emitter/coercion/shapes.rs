@@ -84,7 +84,8 @@ impl FunctionEmitter<'_> {
         let Some(Type::Dict(source_key, _)) = self.mir.types.get(source) else {
             return false;
         };
-        self.mir.types.get(*source_key).is_some_and(Type::is_text)
+        (self.mir.types.get(*source_key).is_some_and(Type::is_text)
+            || self.is_prop_key_record_key(*source_key))
             && self.is_structural_record_adapter_target(target)
             && self
                 .structural_record_fields(target)

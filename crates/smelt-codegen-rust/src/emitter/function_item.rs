@@ -783,51 +783,6 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Emit Rust's typed `Add<Rhs>` adapter for a Python `__add__` protocol.
-    ///
-    /// The source method remains the canonical implementation. Rust operator
-    /// syntax consumes cloned operands at generated call sites, while the
-    /// inherent Python method continues to borrow `self`; the adapter bridges
-    /// those ownership conventions without dynamic dispatch or erasure.
-    pub(crate) fn emit_python_add_impl(
-        &mut self,
-        out: &mut String,
-        class_name: &str,
-        impl_generics: &str,
-        type_args: &str,
-    ) -> Result<(), EmitError> {
-        self.apply_crate_generic_decision();
-        let emitted = self.emit_python_add_impl_body(out, class_name, impl_generics, type_args);
-        emitted.map_err(|error| error.with_site(|| self.current_function_site()))
-    }
-
-    /// Emits the `std::ops::Add` impl body for a Python `__add__` method.
-    fn emit_python_add_impl_body(
-        &mut self,
-        out: &mut String,
-        class_name: &str,
-        impl_generics: &str,
-        type_args: &str,
-    ) -> Result<(), EmitError> {
-        let [_, rhs, ..] = self.function.params.as_slice() else {
-            return Err(EmitError::new(
-                "Python __add__ protocol method is missing its operand parameter",
-            ));
-        };
-        let HirOrigin::ClassMethod { method, .. } = self.function.origin else {
-            return Err(EmitError::new(
-                "Python __add__ protocol target is not an instance method",
-            ));
-        };
-        let rhs_ty = self.parameter_decl_type(*rhs)?;
-        let output_ty = self.return_type(self.function.return_ty)?;
-        let method_name = self.method_rust_name(method)?;
-        out.push_str(&format!(
-            "\nimpl{impl_generics} ::std::ops::Add<{rhs_ty}> for {class_name}{type_args} {{\n    type Output = {output_ty};\n    fn add(self, rhs: {rhs_ty}) -> Self::Output {{ self.{method_name}(rhs) }}\n}}\n"
-        ));
-        Ok(())
-    }
-
     /// Emits the body of an async method under the owned-self transform.
     ///
     /// The signature (`fn m(&self, ..) -> SmeltFuture<T>`) has already been

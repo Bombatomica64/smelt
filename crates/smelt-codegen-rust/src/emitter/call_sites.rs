@@ -178,6 +178,7 @@ fn rvalue_call(rvalue: &Rvalue) -> Option<(Callable<'_>, Vec<&Operand>, Option<T
         Rvalue::Construct { callee, args } => {
             (Callable::Construct(callee), args.iter().collect(), None)
         }
+        Rvalue::ConstructSpread { callee, args } => (Callable::Construct(callee), vec![args], None),
         Rvalue::ConstructLike { value, args } => {
             (Callable::ConstructLike(value), args.iter().collect(), None)
         }

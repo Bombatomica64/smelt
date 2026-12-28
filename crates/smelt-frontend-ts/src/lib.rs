@@ -77,8 +77,9 @@ mod type_declarations;
 mod type_imports;
 mod untyped_imports;
 pub use program_facts::{
-    AbstractMembers, ClassObjects, OwnMethodFields, TypeOnlyBrands, analyze_abstract_members,
-    analyze_class_objects, analyze_own_method_fields, analyze_type_only_brands,
+    AbstractMembers, ClassObjects, OwnMethodFields, PrivateNames, TypeOnlyBrands,
+    analyze_abstract_members, analyze_class_objects, analyze_own_method_fields,
+    analyze_private_names, analyze_type_only_brands,
 };
 pub use untyped_imports::untyped_callback_parameter_spans;
 

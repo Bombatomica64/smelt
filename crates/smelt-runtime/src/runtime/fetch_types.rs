@@ -218,6 +218,7 @@ fn smelt_headers_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUn
 /// Rebuild a header list from an erased value.
 impl SmeltFromUnknown for SmeltHeaders {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "Headers");
         //~ The retained origin first: a record that came from an erasure
         //~ in this thread narrows back to the SAME header list, which is
         //~ what JavaScript does and what makes a `set` through an erased
@@ -381,6 +382,7 @@ fn smelt_url_search_params_host_method(object: &SmeltObject, name: &str) -> Opti
 /// Rebuild a parameter list from an erased value.
 impl SmeltFromUnknown for SmeltUrlSearchParams {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "URLSearchParams");
         if let SmeltUnknown::String(query) = &value { return Self::from_query(&query.to_string_lossy()); }
         //~ The retained origin first: a record that came from an
         //~ erasure in this thread narrows back to the same object, which
@@ -698,6 +700,7 @@ impl IntoSmeltUnknown for SmeltResponse {
 //~ not come from an erasure is rebuilt from its fields.
 impl SmeltFromUnknown for SmeltResponse {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "Response");
         if let Some(origin) = smelt_restore_host_origin::<Self>(&value) { return origin; }
         let SmeltUnknown::Object(map) = value else { return Self::new() };
         let status = match map.get("status") { Some(SmeltUnknown::Number(status)) => status, _ => 200.0 };
@@ -945,6 +948,7 @@ impl IntoSmeltUnknown for SmeltRequest {
 //~ not (one rebuilt from JSON, say) is reconstructed from its fields.
 impl SmeltFromUnknown for SmeltRequest {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "Request");
         if let Some(origin) = smelt_restore_host_origin::<Self>(&value) { return origin; }
         let SmeltUnknown::Object(map) = value else { return Self::from_parts("about:blank", "GET".to_owned(), SmeltHeaders::new(), SmeltBody::empty()) };
         let url = match map.get("url") { Some(SmeltUnknown::String(url)) => url.to_string(), _ => "about:blank".to_owned() };

@@ -569,6 +569,13 @@ fn keyed_view_write_and_shape_overloads() -> TestResult {
     verify_node_parity("keyed_view_write_and_shape_overloads")
 }
 
+/// A closure in a declaration's initializer reads and writes the binding
+/// declared, in a module, a function, a block and each run of a loop.
+#[test]
+fn own_initializer() -> TestResult {
+    verified_program("own_initializer", &[]).map(drop)
+}
+
 /// A Proxy answers through its handler's traps on object, function and callable
 /// object targets, and `f(x)(...args)` spreads into the returned function.
 #[test]

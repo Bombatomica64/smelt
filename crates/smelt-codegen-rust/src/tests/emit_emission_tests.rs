@@ -699,7 +699,7 @@ let mut _smelt_tmp_6: f64;
 let mut _smelt_tmp_8: JsString;
 let _smelt_tmp_2: SmeltGenerator<f64, JsString, SmeltUnknown> = sequence();
 __smelt_delegate = _smelt_tmp_2;
-let _smelt_tmp_3: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
+let _smelt_tmp_3: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_3;
 loop {
 _smelt_tmp_4 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
@@ -730,7 +730,7 @@ let mut _smelt_tmp_7: f64;
 let mut _smelt_tmp_9: JsString;
 let _smelt_tmp_3: SmeltGenerator<f64, JsString, SmeltUnknown> = value.__smelt_symbol_iterator();
 __smelt_delegate = _smelt_tmp_3;
-let _smelt_tmp_4: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
+let _smelt_tmp_4: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_4;
 loop {
 _smelt_tmp_5 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
@@ -2172,9 +2172,10 @@ export function count(a: number, b: number): number {
     );
 }
 
-/// A Python `__add__` method becomes a concrete Rust `Add<Rhs>` implementation.
+/// `a + b` of two instances is the call of the method that answers it, with the
+/// types it declares.
 #[test]
-fn python_add_dunder_emits_a_typed_rust_trait_impl() {
+fn python_operator_of_instances_calls_the_typed_method() {
     let source = source_for_py(
         r#"
 class Vector:
@@ -2188,18 +2189,14 @@ def combine(left: Vector, right: Vector) -> Vector:
 "#,
     );
 
+    let body = emitted_function_body(&source, "fn combine(");
     assert!(
-        source.contains("impl ::std::ops::Add<Vector> for Vector"),
-        "Python __add__ must map to Rust's typed Add trait:\n{source}"
+        source.contains("fn __add__(&self, other: Vector) -> Vector"),
+        "the method keeps its operand and output types:\n{source}"
     );
     assert!(
-        source.contains("type Output = Vector;")
-            && source.contains("fn add(self, rhs: Vector) -> Self::Output { self.__add__(rhs) }"),
-        "the Rust adapter must preserve the concrete operand and output types:\n{source}"
-    );
-    assert!(
-        source.contains("left + right"),
-        "Python + must use the typed Rust operator, moving each parameter at its last read:\n{source}"
+        body.contains(".__add__(") && !body.contains("Smelt"),
+        "Python + must call the typed method:\n{body}"
     );
 }
 
@@ -2479,7 +2476,7 @@ export function reset(key: string): number {
     // What the block hands back is erased, not the bare record.
     assert!(
         tail.trim_start()
-            .starts_with("smelt_global_value.clone().into_smelt_unknown()"),
+            .starts_with("smelt_global_value.into_smelt_unknown()"),
         "a global assignment consumed as `unknown` must erase its result: {tail:.200}"
     );
     assert!(

@@ -322,6 +322,7 @@ impl ModuleBuilder<'_> {
             extends: Vec::new(),
             fields,
             methods: members.methods.clone(),
+            index: members.index,
             decode_facts: members.decode_facts.clone(),
         }
     }

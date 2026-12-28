@@ -1088,8 +1088,8 @@ impl FunctionEmitter<'_> {
                     .map(|arm| self.erased_shape_test(*arm, "smelt_held", 0))
                     .collect::<Vec<_>>();
                 return Ok(format!(
-                    "{{ let smelt_held = &{}; {} }}",
-                    payload.tight(),
+                    "{{ let smelt_held = {}; {} }}",
+                    payload.looked_at().delimited(),
                     tests.join(" || ")
                 ));
             }
@@ -1157,6 +1157,22 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether a value of type `ty` can be `null`: a type parameter's and an
+    /// untyped one can.
+    fn holds_null(&self, ty: TypeId) -> bool {
+        self.renders_erased(ty).unwrap_or(true)
+            || matches!(
+                self.mir.types.get(ty),
+                None | Some(
+                    Type::Optional(_, _)
+                        | Type::None(_)
+                        | Type::TypeParam { .. }
+                        | Type::IndexedAccess { .. }
+                        | Type::Mapped(_)
+                )
+            )
+    }
+
     /// Build the body of a union's `from_smelt_unknown` reconstruction.
     ///
     /// Erased values (object-field reads, erased returns, nullish-coalescing
@@ -1204,6 +1220,16 @@ impl FunctionEmitter<'_> {
         let substitution = &TypeSubstitution::callee_emission(member_scope);
         let order = self.union_recovery_order(members);
         let mut body = String::new();
+        // No arm is `null`, and the last one would take it.
+        if !crate::stdlib::is_python(self.mir)
+            && !members.iter().any(|member| self.holds_null(*member))
+        {
+            let names: Vec<String> = members.iter().map(|arm| self.js_type_name(*arm)).collect();
+            body.push_str(&format!(
+                "        smelt_refuse_null(&value, {:?});\n",
+                names.join(" | ")
+            ));
+        }
         // A modeled host class (a `ReadableStream` body, a `Blob`, a typed
         // array) erases to an object whose ORIGIN slot holds the live value,
         // and all of them share the `Object` tag, so the tag guards below cannot
@@ -1244,7 +1270,7 @@ impl FunctionEmitter<'_> {
             // path does.
             let is_callable = matches!(self.mir.types.get(member), Some(Type::Function(_)));
             let extracted = if is_callable {
-                self.extract_rendered(
+                self.extract_present(
                     &RustExpr::bound("value"),
                     member,
                     &RenderScope::lexical(member_scope.clone()),
@@ -1259,7 +1285,7 @@ impl FunctionEmitter<'_> {
                     format_args!("<{member_text} as SmeltFromUnknown>::smelt_from_unknown(value)"),
                 ))
             } else {
-                self.extract_rendered(&RustExpr::bound("value"), member, &self.render_scope())?
+                self.extract_present(&RustExpr::bound("value"), member, &self.render_scope())?
             };
             if Some(position) == order.len().checked_sub(1) {
                 body.push_str(&format!(
@@ -2017,7 +2043,7 @@ impl FunctionEmitter<'_> {
         let union_enum_name = self.union_name(base_ty);
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
-            if self.class_index_store_types(*member).is_some() {
+            if self.has_open_part(*member) {
                 return Ok(None);
             }
             let keyed = if let Some((key_ty, item_ty)) = self.shared_dictionary_arm(*member) {
@@ -2074,7 +2100,7 @@ impl FunctionEmitter<'_> {
             let Some(Type::Class { name, .. }) = self.mir.types.get(*member) else {
                 return Ok(None);
             };
-            if self.class_index_store_types(*member).is_some() {
+            if self.has_open_part(*member) {
                 return Ok(None);
             }
             arms.push(match self.deletable_field(*name, key)? {
@@ -2181,7 +2207,7 @@ impl FunctionEmitter<'_> {
             }
             .into_string());
         }
-        Ok(place.cloned_value().into_string())
+        Ok(self.stored_field_value(place, member, field).into_string())
     }
 
     /// An erased read of `value.field` on a concrete union whose every arm is
@@ -3258,12 +3284,10 @@ pub(crate) fn emit_union_definitions(
         output.push_str("    }\n}\n");
         output.push_str(&format!("impl{impl_generics} PartialEq for {target} {{\n"));
         output.push_str("    fn eq(&self, other: &Self) -> bool {\n");
-        output.push_str(
-            &crate::int_enums::union_equality_text(mir, context, members).unwrap_or_else(|| {
-                "        self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()\n"
-                    .to_owned()
-            }),
-        );
+        output.push_str(&emitter.python_union_equality(members)?.unwrap_or_else(|| {
+            "        self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()\n"
+                .to_owned()
+        }));
         output.push_str("    }\n}\n");
         if let Some(compared) = crate::int_enums::union_order_text(mir, context, members) {
             output.push_str(&format!(
@@ -3351,8 +3375,14 @@ pub(crate) fn emit_union_definitions(
         ));
         output.push_str(&if context.demand().has(Need::PyDictOrder) {
             // A Python union says which member another is, with no erased view.
+            // A search of a list asks for one that is the same or equal.
+            let or_equal = if crate::stdlib::is_python(mir) {
+                " || self == other"
+            } else {
+                ""
+            };
             format!(
-                "    fn same_js_key(&self, other: &Self) -> bool {{ self.smelt_same_member(other) }}\n    fn js_key_hash(&self) -> Option<u64> {{ self.{}() }}\n",
+                "    fn same_js_key(&self, other: &Self) -> bool {{ self.smelt_same_member(other){or_equal} }}\n    fn js_key_hash(&self) -> Option<u64> {{ self.{}() }}\n",
                 crate::class_keys::key_hash_method(context)
             )
         } else {

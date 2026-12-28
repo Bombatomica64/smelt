@@ -4,7 +4,7 @@
 use super::*;
 use crate::emitter::local_binding::{CellUpgrade, LocalBinding, SharedCell};
 use crate::emitter::local_declaration::predeclared_locals_for_function;
-use crate::emitter::{code_unit_locals, typeof_str_locals, vec_list_locals};
+use crate::emitter::{code_unit_locals, keyed_record, typeof_str_locals, vec_list_locals};
 use crate::rust::RustExpr;
 use crate::rust::RustType;
 use std::borrow::Cow;
@@ -48,6 +48,7 @@ impl<'mir> FunctionEmitter<'mir> {
                     let has_strays = context.demand().has(Need::PyWide);
                     vec_list_locals::vec_list_locals(mir, function, owned, has_strays)
                 }),
+            keyed_locals: keyed_record::keyed_locals(mir, context, function),
             folded_throw_payloads,
             ..Self::bare(mir, context, function, none_ty, unknown_ty)
         };
@@ -88,6 +89,7 @@ impl<'mir> FunctionEmitter<'mir> {
             static_typeof_str_locals: HashSet::new(),
             code_unit_locals: HashMap::new(),
             vec_list_locals: HashSet::new(),
+            keyed_locals: HashMap::new(),
             list_body: (function.id != FuncId::SYNTHETIC)
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
             statement: std::cell::Cell::default(),

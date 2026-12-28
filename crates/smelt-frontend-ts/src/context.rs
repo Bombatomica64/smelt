@@ -534,6 +534,9 @@ pub struct HirCtx {
     /// The abstract members subclasses answer another way than they are
     /// declared, decided with [`Self::own_method_fields`].
     abstract_members: crate::AbstractMembers,
+    /// The private names a class shares with one it extends, decided with
+    /// [`Self::own_method_fields`].
+    private_names: crate::PrivateNames,
     /// Whether a value seen through an interface may be a class
     /// (`crate::program_facts`).
     pub(crate) class_objects: crate::ClassObjects,
@@ -1010,6 +1013,7 @@ impl HirCtx {
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             abstract_members: crate::AbstractMembers::default(),
+            private_names: crate::PrivateNames::default(),
             class_objects: crate::ClassObjects::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
@@ -1138,13 +1142,15 @@ impl HirCtx {
     ) {
         self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
         self.abstract_members = crate::analyze_abstract_members(sources, facts);
+        self.private_names = crate::analyze_private_names(sources, facts);
         self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
         self.class_objects = crate::analyze_class_objects(sources);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as
     /// methods into methods at the same spans, and the abstract members a
-    /// subclass answers another way, before lowering.
+    /// subclass answers another way, and spells apart the private names a class
+    /// shares with its base, before lowering.
     pub(crate) fn rewrite_own_method_fields<'a>(
         &self,
         program: &mut oxc::ast::ast::Program<'a>,
@@ -1153,6 +1159,7 @@ impl HirCtx {
     ) {
         self.own_method_fields.rewrite(program, allocator, path);
         self.abstract_members.rewrite(program, allocator, path);
+        self.private_names.rewrite(program, allocator, path);
     }
 
     /// Whether the member declared at `start` in `path` is an arrow field

@@ -22,12 +22,22 @@ impl<V: 'static> SmeltAddressTable<V> {
 /// What the property `key` of the object at `address` holds in place of its
 /// field's value: `Some(None)` when a view deleted it.
 #[allow(clippy::option_option)]
+#[inline]
 fn smelt_stray_get(address: usize, key: &str) -> Option<Option<SmeltUnknown>> {
+    if !SMELT_SHAPES_KEEP.with(::std::cell::Cell::get) { return None; }
     smelt_open_shape_read(address, |shape| {
         if let Some((_, value)) = shape.extras.iter().find(|(name, _)| name.as_js_str() == key) { return Some(Some(value.clone())); }
         shape.deleted.iter().any(|name| name.as_js_str() == key).then_some(None)
     })
     .flatten()
+}
+/// Whether the object at `address` keeps a value beside its field `key`, or lost
+/// that property.
+#[allow(dead_code)]
+#[inline]
+fn smelt_property_kept(address: usize, key: &str) -> bool {
+    SMELT_SHAPES_KEEP.with(::std::cell::Cell::get)
+        && smelt_open_shape_read(address, |shape| shape.extras.iter().any(|(name, _)| name.as_js_str() == key) || shape.deleted.iter().any(|name| name.as_js_str() == key)) == Some(true)
 }
 // @smelt:item-end
 
@@ -160,6 +170,9 @@ fn smelt_stray_clear(address: usize, key: &str) {
             let name = shape.deleted.remove(position);
             shape.order.retain(|other| *other != name);
             shape.order.push(name);
+        } else if !shape.order.iter().any(|name| name.as_js_str() == key) {
+            //~ One that was absent is new too.
+            shape.order.push(JsString::from(key));
         }
         shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position))
     });
@@ -172,7 +185,7 @@ fn smelt_stray_change<R>(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl 
     let order = if exists { Vec::new() } else { order() };
     SMELT_OPEN_SHAPES.with(|shapes| {
         if shapes.borrow().wants_sweep(cell) { smelt_sweep_address_table(shapes); }
-        change(shapes.borrow_mut().slot(cell, || SmeltOpenShape { order, extras: Vec::new(), deleted: Vec::new() }))
+        shapes.borrow_mut().slot(cell, || SmeltOpenShape { order, extras: Vec::new(), deleted: Vec::new() }).changed(change)
     })
 }
 /// Keep `value`, which the field `key` cannot hold, as that property of the

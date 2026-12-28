@@ -194,9 +194,10 @@ fn agreed_methods(mir: &Mir) -> HashSet<FuncId> {
         }
         agreed.extend(methods.copied().filter(|id| {
             is_shared
-                || mir
-                    .function(*id)
-                    .is_none_or(|function| named.contains(&method_name(function)))
+                || mir.function(*id).is_none_or(|function| {
+                    let name = method_name(function);
+                    named.contains(&name) || is_reserved(mir, name)
+                })
         }));
         agreed.extend(class.protocols.iter().flat_map(protocol_methods));
         for descriptor in &class.descriptors {
@@ -204,6 +205,14 @@ fn agreed_methods(mir: &Mir) -> HashSet<FuncId> {
         }
     }
     agreed
+}
+
+/// Whether Python reserves `name` for what it calls itself (`__add__`): the code
+/// that answers an operator beside a value of no static type calls such a method.
+fn is_reserved(mir: &Mir, name: Symbol) -> bool {
+    mir.symbols
+        .get(name)
+        .is_some_and(|text| text.starts_with("__") && text.ends_with("__"))
 }
 
 /// The source name of a method.
@@ -219,9 +228,7 @@ const fn method_name(function: &MirFunction) -> Symbol {
 /// The methods a protocol of the source language names.
 fn protocol_methods(protocol: &MirClassProtocol) -> Vec<FuncId> {
     match *protocol {
-        MirClassProtocol::Add { method }
-        | MirClassProtocol::Str { method }
-        | MirClassProtocol::Repr { method } => vec![method],
+        MirClassProtocol::Str { method } | MirClassProtocol::Repr { method } => vec![method],
         MirClassProtocol::Eq { method, written } => {
             std::iter::once(method).chain(written).collect()
         }

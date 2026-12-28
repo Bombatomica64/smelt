@@ -1,0 +1,16 @@
+1 number true y a 1
+1 1
+undefined undefined false n undefined undefined
+undefined undefined
+five string false y 7 five
+five five
+undefined undefined false n b undefined
+undefined undefined
+undefined,string 1 true
+undefined undefined b
+x x 3
+3/number
+deep/string deep
+[ 'deep', 'string' ]
+deep
+later deep

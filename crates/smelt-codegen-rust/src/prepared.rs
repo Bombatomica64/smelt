@@ -37,12 +37,15 @@
 
 use std::borrow::Cow;
 
+use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
 use smelt_mir::Mir;
+use smelt_mir::stray_properties::{PropertyKey, StrayProperties, receiver_types};
 
 use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::erasure_view::{self, ErasureView, Lowered};
 use crate::emitter::plan::RepresentationPlan;
 use crate::emitter::typedness::{self, TypednessMeasurement};
+use crate::stray_storage::StrayPlan;
 use crate::{
     CrateKind, EmitError, class_getter_slots, destination_instances, function_arguments,
     implicit_generics, settle_class_getter_slots, settle_destination_instances,
@@ -94,7 +97,7 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let settled = crate::record_storage::settled(Self::with_kept_reads(instances));
+        let settled = crate::record_storage::settled(Self::with_kept_reads(instances)?);
         let keyed = crate::structural_views::presence_of_sources(&settled);
         if keyed.is_empty() {
             return Ok(Self { mir: settled });
@@ -108,19 +111,26 @@ impl<'mir> SettledProgram<'mir> {
         })
     }
 
-    /// `settled` with each property an object may hold undeclared read as it is
-    /// where the use takes any value ([`smelt_mir::read_kept_values`]).
-    fn with_kept_reads(settled: Cow<'mir, Mir>) -> Cow<'mir, Mir> {
-        let views = crate::structural_views::StructuralViews::plan(&settled);
-        let strays = crate::stray_storage::StrayPlan::of(&settled, &views);
-        if !strays.has_undeclared() {
-            return settled;
-        }
+    /// `settled` with each property that may hold a value its type does not have
+    /// read as it is held where the use takes one ([`smelt_mir::read_kept_values`]).
+    fn with_kept_reads(settled: Cow<'mir, Mir>) -> Result<Cow<'mir, Mir>, EmitError> {
+        let Some(strays) = kept_properties(&settled) else {
+            return Ok(settled);
+        };
+        let throws = StrayProperties::of(&settled);
+        let types = settled.types.clone();
         let mut copy = settled.into_owned();
-        smelt_mir::read_kept_values(&mut copy, &|record, field| {
-            strays.may_be_undeclared(record, field)
-        });
-        Cow::Owned(copy)
+        // Planning asked about types the program does not spell.
+        copy.types.forget_late();
+        smelt_mir::read_kept_values(&mut copy, &|object, field| {
+            object_records(&types, object).any(|record| {
+                strays.may_be_undeclared(record, field)
+                    || (strays.keeps(record, field)
+                        && throws.read_can_throw(object, PropertyKey::Field(field)))
+            })
+        })
+        .map_err(EmitError::new)?;
+        Ok(Cow::Owned(copy))
     }
 
     /// The settled program.
@@ -155,6 +165,45 @@ impl<'mir> SettledProgram<'mir> {
             plan: RepresentationPlan::decide(&self.mir, kind)?,
         })
     }
+}
+
+/// `krate` asking the properties of `mir`, the program lowered from it, what they hold.
+///
+/// Each question that the declared type of a property answered is put to the value
+/// instead, where the program may leave one there that the type does not have
+/// ([`smelt_hir::Crate::asking_values`]). `None` where it asks nothing new, which is
+/// every program that writes no property through a wider type.
+#[must_use]
+pub fn asking_kept_properties(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_hir::Crate> {
+    if krate
+        .bodies
+        .iter()
+        .all(|body| body.typed_answers().next().is_none())
+    {
+        return None;
+    }
+    let strays = kept_properties(mir)?;
+    krate.asking_values(&|object, field| {
+        object_records(&krate.types, object)
+            .any(|record| strays.may_be_undeclared(record, field) || strays.keeps(record, field))
+    })
+}
+
+/// The properties of `mir` that may hold a value their type does not have, when
+/// there are any.
+fn kept_properties(mir: &Mir) -> Option<StrayPlan> {
+    let strays = StrayPlan::of(mir, &crate::structural_views::StructuralViews::plan(mir));
+    (!strays.is_empty() || strays.has_undeclared()).then_some(strays)
+}
+
+/// The records and classes an object of type `object` is one of.
+fn object_records(types: &TypeInterner, object: TypeId) -> impl Iterator<Item = Symbol> + '_ {
+    receiver_types(types, object)
+        .into_iter()
+        .filter_map(|ty| match types.get(ty) {
+            Some(Type::Class { name, .. }) => Some(*name),
+            _ => None,
+        })
 }
 
 /// A settled program with the plan every consumer of it reads.

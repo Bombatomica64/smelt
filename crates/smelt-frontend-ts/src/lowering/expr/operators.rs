@@ -82,11 +82,32 @@ impl ModuleBuilder<'_> {
         if let Some(call) = self.bigint_fallible_binary(op, lhs, rhs, span, body) {
             return Ok(call);
         }
-        Ok(body.push_expr(Expr {
+        let answer = body.push_expr(Expr {
             kind: ExprKind::BinOp { op, lhs, rhs },
             ty,
             span,
-        }))
+        });
+        Self::note_equality(answer, binary.operator, (lhs, rhs), body);
+        Ok(answer)
+    }
+
+    /// Notes that `answer`, the comparison `operator` makes of `lhs` and `rhs`, may
+    /// have been chosen by their types ([`Self::loose_equality_op`]).
+    pub(in crate::lowering) fn note_equality(
+        answer: smelt_hir::ExprId,
+        operator: BinaryOperator,
+        (lhs, rhs): (smelt_hir::ExprId, smelt_hir::ExprId),
+        body: &mut Body,
+    ) {
+        let op = match operator {
+            BinaryOperator::StrictEquality => BinOp::JsStrictEq,
+            BinaryOperator::StrictInequality => BinOp::JsStrictNotEq,
+            BinaryOperator::Equality => BinOp::JsLooseEq,
+            BinaryOperator::Inequality => BinOp::JsLooseNotEq,
+            _ => return,
+        };
+        let question = smelt_hir::ValueQuestion::Compares(op, rhs);
+        body.note_typed_answer(answer, smelt_hir::TypedAnswer::new(lhs, question));
     }
 
     /// The type of `op` applied to operands of these types, spelled at `span`:
@@ -705,6 +726,7 @@ impl ModuleBuilder<'_> {
         let receiver = self.inspected_value(body, receiver);
         let mut key = self.expression(key_expr, body)?;
         let receiver = self.present_in_receiver(receiver, span, body);
+        let receiver = self.keyed_receiver(receiver, None, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
         // An iterator result's own properties are fixed by the protocol, so a
         // literal key is answered without erasing the typed result.
@@ -950,9 +972,11 @@ impl ModuleBuilder<'_> {
         {
             return Ok(absent);
         }
+        let mut tested = None;
         let operand = if matches!(op, UnaryOp::Not) {
             let operand = body.unnarrowed(operand);
             let operand = self.inspected_value(body, operand);
+            tested = Some(operand);
             let span = self.span(unary.argument.span().start, unary.argument.span().end);
             self.optional_known_date_presence_condition(operand, span, body)
                 .or_else(|| self.keyed_read_presence_condition(operand, span, body))
@@ -964,11 +988,25 @@ impl ModuleBuilder<'_> {
             UnaryOp::Not => self.ctx.krate.types.intern(Type::Bool),
             UnaryOp::Neg => Self::expr_ty(body, operand),
         };
-        Ok(body.push_expr(Expr {
+        let answer = body.push_expr(Expr {
             kind: ExprKind::UnaryOp { op, operand },
             ty,
             span: self.span(unary.span.start, unary.span.end),
-        }))
+        });
+        if let Some(value) = tested {
+            Self::note_falsehood(answer, value, body);
+        }
+        Ok(answer)
+    }
+
+    /// Notes that `answer` says by the type of `value` whether it is false.
+    pub(in crate::lowering) fn note_falsehood(
+        answer: smelt_hir::ExprId,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) {
+        let truth = smelt_hir::TypedAnswer::new(value, smelt_hir::ValueQuestion::Truth);
+        body.note_typed_answer(answer, truth.negated_if(true));
     }
 
     /// The key of a list slot as a number: a `for..in` key is its text.
@@ -1054,6 +1092,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let dict = self.expression(object, body)?;
+        let dict = self.keyed_receiver(dict, None, body)?;
         let key = match key {
             DeletedKey::Computed(expression) => self.expression(expression, body)?,
             DeletedKey::Named(property) => {
@@ -1277,12 +1316,12 @@ impl ModuleBuilder<'_> {
                 ty,
                 span: self.span(unary.span.start, unary.span.end),
             });
-            return Ok(Self::after_named_operand(
-                operand,
-                &unary.argument,
-                name,
-                body,
-            ));
+            let answer = Self::after_named_operand(operand, &unary.argument, name, body);
+            body.note_typed_answer(
+                answer,
+                smelt_hir::TypedAnswer::new(operand, smelt_hir::ValueQuestion::Typeof),
+            );
+            return Ok(answer);
         }
         Ok(body.push_expr(Expr {
             kind: ExprKind::TypeofValue { value: operand },

@@ -1,0 +1,8 @@
+1 {"count":1} a1
+1|1
+1
+"five" {"count":"five"} a"five"
+"five"|6
+6
+undefined
+false

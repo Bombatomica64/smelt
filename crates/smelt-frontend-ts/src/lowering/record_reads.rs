@@ -190,16 +190,26 @@ impl ModuleBuilder<'_> {
                     && match presence() {
                         KeyPresence::Declared => false,
                         KeyPresence::MayMiss => true,
-                        KeyPresence::Undetermined => key_span.is_some(),
+                        KeyPresence::Undetermined => {
+                            key_span.is_some() || self.sees_an_open_record(body, receiver)
+                        }
                     }
-            }
-            Some(Type::Class { name, .. }) => {
-                key_span.is_some() && self.classes.has_index_value(*name)
             }
             // Only the checker can tell a record from an array here.
             Some(Type::Unknown) => presence() == KeyPresence::MayMiss,
             _ => false,
         }
+    }
+
+    /// Whether `receiver` is a class instance or an interface's object seen as the
+    /// dictionary of what its index signature describes
+    /// ([`Self::keyed_receiver`]): a name read of that is none it declares.
+    fn sees_an_open_record(&self, body: &Body, receiver: &smelt_hir::Expr) -> bool {
+        let ExprKind::TypeAssert { value } = receiver.kind else {
+            return false;
+        };
+        let held = self.optional_receiver_inner_type(Self::expr_ty(body, value));
+        matches!(self.ctx.krate.types.get(held), Some(Type::Class { .. }))
     }
 
     /// What the checker's type of the receiver at `receiver` says about `key`.

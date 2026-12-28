@@ -65,7 +65,7 @@ The answer is the cheapest **given these signatures**:
 | --- | --- |
 | of a function that another crate may call: an export of a library | owned |
 | of a method that overrides or is overridden, or of a class with an interface | owned |
-| of a method named by a protocol, a property or a decorator, or called by its name alone | owned |
+| of a method named by a protocol, a property or a decorator, or as Python names its own (`__add__`), or called by its name alone | owned |
 | of a constructor that a derived class or a class value runs | owned |
 | of an `async` function or a generator, whose body outlives the call | owned |
 | a rest parameter | owned |

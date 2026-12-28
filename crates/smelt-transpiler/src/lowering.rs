@@ -731,9 +731,20 @@ pub(crate) struct EmittableMir {
 /// (`smelt_codegen_rust::settle_implicit_generics`). Every consumer of the
 /// optimized MIR reads it settled, so the generated crate and the typedness
 /// measurement see the same program.
+///
+/// Whether a property can hold a value its type does not have is known of the
+/// lowered program alone. One that can is asked for what its type answered at
+/// first, so the program is lowered again (`smelt_codegen_rust::asking_kept_properties`).
 pub(crate) fn lower_to_emittable_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
+    let lowered = lower_and_settle(krate)?;
+    smelt_codegen_rust::asking_kept_properties(krate, &lowered.mir)
+        .map_or(Ok(lowered), |asking| lower_and_settle(&asking))
+}
+
+/// Lowers `krate`, optimizes it and settles its types.
+fn lower_and_settle(krate: &smelt_hir::Crate) -> Result<EmittableMir, Box<dyn std::error::Error>> {
     let mut mir = smelt_mir::compile_observed(krate, timing::report)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
     let mut settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);

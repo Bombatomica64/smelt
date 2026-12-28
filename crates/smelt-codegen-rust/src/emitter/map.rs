@@ -606,12 +606,15 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("dict set receiver must be a place operand"));
         };
         let dict_text = self.assignment_place_expr(dict_place)?;
-        let early_key = Self::argument_before_guard(
-            dict_place,
-            key,
-            self.dict_key_operand_expr(key, *key_ty)?,
-            "smelt_key",
-        );
+        // A record is keyed by the text of any value, `"null"` included. A `Map`
+        // holds the key itself.
+        let is_map = matches!(self.mir.types.get(dict_ty), Some(Type::JsMap(..)));
+        let key_text = if is_map && self.renders_erased(self.operand_ty(key)?)? {
+            self.value_at_type(key, *key_ty)?
+        } else {
+            self.dict_key_operand_expr(key, *key_ty)?
+        };
+        let early_key = Self::argument_before_guard(dict_place, key, key_text, "smelt_key");
         let early_value = Self::argument_before_guard(
             dict_place,
             value,
@@ -855,7 +858,7 @@ impl FunctionEmitter<'_> {
                     self.property_key_to_string_expr(&rendered_key, self.operand_ty(key)?)?;
                 // The receiver is a handle on the object the property leaves,
                 // whether a variable, a captured one or another object holds it.
-                let receiver = format!("&{}", self.erase(dict)?.tight());
+                let receiver = self.erase(dict)?.looked_at();
                 // The instance an erased view stands for loses the key too
                 // (`emitter::view_write_through`).
                 let through_named = if self.context.erased_view_write_through() {
@@ -868,12 +871,14 @@ impl FunctionEmitter<'_> {
                 if self.context.demand().has(Need::Construct) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                         "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match smelt_delete_from {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }} }}",
+                        receiver = receiver.delimited(),
                         key_text = key_text.tight()
                     ))));
                 }
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_delete_from {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }}",
-                    key_text = key_text.tight()
+                    receiver = receiver.delimited(),
+                        key_text = key_text.tight()
                 ))));
             }
             // `delete tuple[i]` keeps the element: only a tuple held as a list
@@ -1337,7 +1342,7 @@ impl FunctionEmitter<'_> {
             *target_value,
             &self.render_scope(),
         )?;
-        let receiver = self.operand_expr(source)?;
+        let receiver = self.operand_expr(source)?.read_in_place();
         if let Some(kept) = self.kept_entry_at(
             *source_key,
             *source_value,

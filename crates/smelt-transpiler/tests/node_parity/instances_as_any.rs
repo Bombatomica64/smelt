@@ -2,7 +2,7 @@
 //! `any` and `unknown` hold the object itself, never a copy of it.
 
 use crate::common::{TestResult, ensure};
-use crate::verified_program;
+use crate::{verified_program, verify_decided_difference};
 
 /// What a method writes is read through `any`, and what is written through
 /// `any` is read by a method: fields, inherited and private ones, a getter, an
@@ -126,4 +126,33 @@ fn copies_share_parts() -> TestResult {
 #[test]
 fn dictionaries_in_containers_as_any() -> TestResult {
     verified_program("dictionaries_in_containers_as_any", &[]).map(drop)
+}
+
+/// An instance of a class with no fields read back from `any` (a field, a list
+/// element, a `Map` value, an argument) is the one that went in, and two of
+/// them stay two: a bare class, one with only methods, only a private field,
+/// only statics, and a generic one.
+#[test]
+fn empty_instances_through_any() -> TestResult {
+    let program = verified_program("empty_instances_through_any", &[])?;
+    ensure(
+        !program.contains("let back: Token = Default::default();"),
+        "an instance read back is a new one",
+    )
+}
+
+/// An instance of a subclass read back as its base, which has no fields, is
+/// still of the subclass, and its own method runs.
+#[test]
+fn subclass_instances_as_empty_base() -> TestResult {
+    verified_program("subclass_instances_as_empty_base", &[]).map(drop)
+}
+
+/// A decided difference, not Node parity: Node does not check a declared type
+/// and prints `accepted`. Smelt's typed slot holds an instance, so a number, a
+/// boolean or a string there throws a catchable `TypeError`, for a class with
+/// no fields as for one with fields.
+#[test]
+fn a_value_that_is_no_empty_instance_throws() -> TestResult {
+    verify_decided_difference("values_that_are_no_empty_instance")
 }

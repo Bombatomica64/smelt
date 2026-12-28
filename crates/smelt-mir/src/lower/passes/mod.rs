@@ -15,7 +15,9 @@ pub(super) mod erased_reads;
 pub(super) mod frozen_writes;
 pub(super) mod generic_records;
 pub(super) mod inherited_types;
+mod kept_reads;
 pub(super) mod list_checks;
+pub(super) mod null_checks;
 pub(super) mod shown_values;
 pub(super) mod throwing;
 pub(super) mod unbound_bindings;
@@ -23,4 +25,4 @@ pub(super) mod unset_fields;
 pub(super) mod walk_checks;
 pub(super) mod wide_reads;
 
-pub use wide_reads::read_kept_values;
+pub use kept_reads::read_kept_values;

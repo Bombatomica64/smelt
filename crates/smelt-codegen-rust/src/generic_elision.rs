@@ -428,11 +428,13 @@ fn collect_block_types(
 /// Records the type and closure a single rvalue names, if any.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "single-shape recogniser: only `UnknownCast` spells a type of its own and only `Closure` builds a closure"
+    reason = "single-shape recogniser: only the casts spell a type of their own and only `Closure` builds a closure"
 )]
 fn collect_rvalue_types(rvalue: &Rvalue, types: &mut Vec<TypeId>, closures: &mut Vec<ClosureId>) {
     match rvalue {
-        Rvalue::UnknownCast { target, .. } => types.push(*target),
+        Rvalue::UnknownCast { target, .. } | Rvalue::PropertyReadAt { target, .. } => {
+            types.push(*target);
+        }
         Rvalue::Closure { id, .. } => closures.push(*id),
         _ => {}
     }

@@ -281,7 +281,7 @@ impl FunctionEmitter<'_> {
         let result_text = match self.mir.types.get(dest_ty) {
             Some(&Type::None(absence)) => self.absent_value_at(dest_ty, absence)?,
             _ => self.rendered_at_type(
-                &RustExpr::path("smelt_global_value"),
+                &RustExpr::bound("smelt_global_value"),
                 ty,
                 dest_ty,
                 &self.render_scope(),

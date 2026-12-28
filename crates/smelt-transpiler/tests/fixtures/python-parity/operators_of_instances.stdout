@@ -1,0 +1,31 @@
+M(9) M(8) M(8) M(5) M(6) M(3)
+10.5 3.5 3 7%4 M(49)
+[7, 3] x>>7 True (7, 2) [2, 7]
+2 1 128 0.5
+M(9) M(109) M(14)
+unsupported operand type(s) for +: 'M' and 'str'
+can only concatenate str (not "M") to str
+M(9) M(10)
+M(7) M(6)
+[M(6), M(1)]
+{'k': M(3)}
+Vec(x=4, y=6) Vec(x=-1, y=-2) 3 Vec(x=3, y=6) 11 11
+Vec(x=4, y=6) 3 pq
+Vec(x=5, y=8)
+Vec(x=4, y=6)
+2 s
+Vec(x=4, y=6)
+Vec(x=2, y=4)
+10
+RED|BLUE 3 3
+10c 6c 6c 10c 7c 2c 7c 6c
+negative
+13c 13c
+[1, 2, 3]
+4c
+{'a': 10c, 'b': 9c} 9c 19c
+{'a': 10c, 'b': 10c} 10c
+10c 6 [1c, 3c] 7
+10c
+[0c, 2c, 4c] [0c, 2c, 6c]
+9c 9c
