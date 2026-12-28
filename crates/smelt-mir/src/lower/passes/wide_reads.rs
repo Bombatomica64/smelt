@@ -356,6 +356,9 @@ const fn handed_on(statement: &Statement) -> Option<(&Operand, LocalId)> {
     Some((operand, *dest))
 }
 
+/// The absences of a value that may be either, the inner one first.
+pub(super) const ABSENCES: [Absence; 2] = [Absence::Null, Absence::Undefined];
+
 /// What a use takes.
 pub(super) enum Slot {
     /// Any value: the operation asks nothing of the type.
@@ -868,21 +871,31 @@ impl Uses<'_> {
                 op: PrimitiveCastOp::ToString,
                 operand,
             } if self.converts_to_text(operand) => vec![(operand, Slot::Any)],
+            Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToBool,
+                operand,
+            } if self.is_held(operand) || self.read(operand).is_some() => {
+                vec![(operand, Slot::Any)]
+            }
             Rvalue::JsonStringify { value, .. }
             | Rvalue::InstanceOf { value, .. }
             | Rvalue::InstanceOfValue { value, .. }
             | Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToBool | PrimitiveCastOp::ToJsNumber,
+                op: PrimitiveCastOp::ToJsNumber,
                 operand: value,
             } if self.is_held(value) => vec![(value, Slot::Any)],
-            // The value is the answer where the answer may be any.
-            Rvalue::OptionalCoalesce { optional, fallback }
-            | Rvalue::OptionalDefault { optional, fallback } => dest
-                .filter(|ty| self.is_held(optional) && matches!(self.slot(*ty, None), Slot::Any))
-                .map(|_| [(optional, Slot::Any), (fallback, Slot::Any)])
-                .into_iter()
-                .flatten()
-                .collect(),
+            Rvalue::OptionalCoalesce { optional, fallback } => {
+                dest.map_or_default(|ty| self.fallback_slots(optional, fallback, (ty, &ABSENCES)))
+            }
+            Rvalue::OptionalDefault { optional, fallback } => dest.map_or_default(|ty| {
+                self.fallback_slots(optional, fallback, (ty, &[Absence::Undefined]))
+            }),
+            // Whether a value is there is asked of any value.
+            Rvalue::Binary {
+                op: BinOp::Eq | BinOp::NotEq,
+                lhs: value,
+                rhs: Operand::Const(crate::Constant::None | crate::Constant::Undefined),
+            } if self.is_held(value) => vec![(value, Slot::Any)],
             Rvalue::Binary {
                 op:
                     BinOp::JsStrictEq
@@ -918,6 +931,58 @@ impl Uses<'_> {
                 .collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// The slots of `optional ?? fallback`, which answers a `dest`: either is the
+    /// answer, and an `optional` that is one of the `replaced` absences never is.
+    ///
+    /// Where the answer is a `T | string` no slot has a type to read a value at: the
+    /// running program cannot tell whether one is a `T`.
+    fn fallback_slots<'use_>(
+        &self,
+        optional: &'use_ Operand,
+        fallback: &'use_ Operand,
+        (dest, replaced): (TypeId, &[Absence]),
+    ) -> Vec<(&'use_ Operand, Slot)> {
+        let Slot::Arms(mut answer) = self.slot(dest, None) else {
+            return [optional, fallback]
+                .into_iter()
+                .filter(|operand| self.is_held(operand))
+                .map(|operand| (operand, Slot::Any))
+                .collect();
+        };
+        answer.ty = answer
+            .ty
+            .filter(|ty| !crate::stray_properties::mentions_param(&self.mir.types, *ty));
+        let tested = Arms {
+            ty: answer.ty.and_then(|_| {
+                self.tested_absences(dest, replaced)
+                    .try_fold(self.present(dest), |inner, own| {
+                        self.mir.types.lookup(&Type::Optional(inner, own))
+                    })
+            }),
+            present: answer.present.clone(),
+            undefined: true,
+            null: answer.null || replaced.contains(&Absence::Null),
+        };
+        vec![
+            (optional, Slot::Arms(tested)),
+            (fallback, Slot::Arms(answer)),
+        ]
+    }
+
+    /// The absences of the value a `??` or a default tests, the inner one first:
+    /// those it replaces, and those of its answer, a `dest`.
+    pub(super) fn tested_absences(
+        &self,
+        dest: TypeId,
+        replaced: &[Absence],
+    ) -> impl Iterator<Item = Absence> + use<> {
+        let (_, _, null) = peel_optional(&self.mir.types, dest);
+        let has_null = null || replaced.contains(&Absence::Null);
+        ABSENCES
+            .into_iter()
+            .filter(move |own| has_null || *own != Absence::Null)
     }
 
     /// Each of `items` with the element slot of the collection type `collection`.
@@ -1011,6 +1076,13 @@ impl Uses<'_> {
         (self.kept)(self.local_type(*base)?, *field).then(|| (*base, self.operand_type(operand)))
     }
 
+    /// Whether `operand` is a value of a kept property: read from it, or in one of
+    /// the temporaries `held`.
+    pub(super) fn hands_kept(&self, operand: &Operand, held: &[LocalId]) -> bool {
+        self.kept_property(operand).is_some()
+            || operand.local().is_some_and(|local| held.contains(&local))
+    }
+
     /// Whether the property `field` of the object `receiver`, which may be absent,
     /// is a kept one.
     pub(super) fn is_kept_in(&self, receiver: &Operand, field: Symbol) -> bool {
@@ -1025,12 +1097,13 @@ impl Uses<'_> {
     }
 
     /// Whether the slot of `arms` takes every value of the type `declared` and
-    /// some other one.
+    /// some other one. An absence of `declared` that it does not take is one a test
+    /// before the read ruled out.
     pub(super) fn is_wider(&self, arms: &Arms, declared: TypeId) -> bool {
         let Slot::Arms(own) = self.slot(declared, None) else {
             return false;
         };
-        self.admits(arms, declared, None)
+        self.admits(arms, declared, Some(declared))
             && (arms.present.iter().any(|arm| !own.present.contains(arm))
                 || (arms.undefined && !own.undefined)
                 || (arms.null && !own.null))

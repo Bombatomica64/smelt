@@ -178,6 +178,9 @@ impl ModuleBuilder<'_> {
             // string), so it is the union of the three, not the converted key a
             // record stores (`Type::PropKey`). A source declaration of the name
             // never reaches here (`builtin_spelling` is empty for it).
+            // `Object` asks for what every object has from its prototype, and a
+            // primitive is one where a member of it is read.
+            ("Object", []) => Ok(self.erase(ErasureReason::OpenLayout)),
             ("PropertyKey", []) => Ok(self.property_key_value_type()),
             // `BodyInit` is a UNION, not an opaque class. Leaving it opaque made
             // `JSON.stringify(body)` report "value must be JSON-serializable
