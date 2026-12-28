@@ -254,9 +254,9 @@ impl FunctionEmitter<'_> {
             }
         } else {
             format!(
-                "smelt_has_own_property(&{receiver}, &{key_text}) || matches!(&{receiver}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({inherited}))",
+                "smelt_has_own_property(&{receiver}, {key_text}) || matches!(&{receiver}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({inherited}))",
                 receiver = receiver.tight(),
-                key_text = key_text.tight()
+                key_text = key_text.looked_at().delimited()
             )
         };
         Ok(RustExpr::loose(match since {

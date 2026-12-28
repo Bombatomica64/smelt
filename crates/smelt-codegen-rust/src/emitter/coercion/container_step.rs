@@ -637,7 +637,7 @@ impl FunctionEmitter<'_> {
                 view.to_owned()
             }
         };
-        let object = format!("{}.shared_object()", value.tight());
+        let object = format!("{}.shared_object()", value.read_in_place().tight());
         if let Some(shared) = self.shared_dictionary_text(&object, item.as_str(), wanted) {
             return Ok(RustExpr::chain(self.carrier_format(
                 self.carrier()?,

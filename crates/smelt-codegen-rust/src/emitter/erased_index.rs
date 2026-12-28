@@ -60,7 +60,8 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "smelt_index_key({base}, {key})",
                 key = key.looked_at().delimited()
-            )));
+            ))
+            .owned());
         }
         let erased_key = matches!(
             self.mir.types.get(index_ty),
@@ -74,6 +75,7 @@ impl FunctionEmitter<'_> {
         Ok(RustExpr::atom(format!(
             "smelt_index_key({base}, {key})",
             key = key.looked_at().delimited()
-        )))
+        ))
+        .owned())
     }
 }

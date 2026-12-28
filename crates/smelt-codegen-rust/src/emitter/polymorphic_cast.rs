@@ -179,9 +179,9 @@ impl FunctionEmitter<'_> {
         let target_type = self.type_rust_name(to)?;
         let method = crate::class_polymorphism::upcast_method_name(&target_type);
         let direct = if self.context.is_polymorphic_class(from) {
-            format!("{}.0.clone().{method}()", value.tight())
+            format!("{}.0.clone().{method}()", value.read_in_place().tight())
         } else {
-            format!("{}.0.clone()", value.tight())
+            format!("{}.0.clone()", value.read_in_place().tight())
         };
         Ok(
             if crate::class_widening::handle_may_be_view(self.mir, self.context, source) {

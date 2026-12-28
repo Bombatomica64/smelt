@@ -1394,7 +1394,7 @@ impl FunctionEmitter<'_> {
                 if self.stdlib_class_of_symbol(*name)?
                     == Some(smelt_stdlib::StdlibClass::TypedArray) =>
             {
-                value.postfix(".to_js_string()")
+                value.read_in_place().postfix(".to_js_string()")
             }
             // Storage keeps the object tag, and the tag is the VALUE's class
             // name rather than a fixed word: `SharedArrayBuffer` shares this
@@ -1547,7 +1547,7 @@ impl FunctionEmitter<'_> {
             // only routes the explicit `String(..)` spelling here.)
             Some(Type::Symbol) => Ok(RustExpr::atom(format!(
                 "({}).to_js_string().to_string()",
-                self.operand_expr(operand)?.delimited()
+                self.operand_expr(operand)?.read_in_place().delimited()
             ))),
             Some(Type::PropKey) => Ok(RustExpr::atom(format!(
                 "({}).to_string()",

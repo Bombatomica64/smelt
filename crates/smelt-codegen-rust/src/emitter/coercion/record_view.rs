@@ -110,7 +110,12 @@ impl FunctionEmitter<'_> {
         };
         let mut view = handle;
         if held != storage {
-            view = view.postfix(self.view_call("smelt_stored", (held, storage), storage, scope)?);
+            view = view.read_in_place().postfix(self.view_call(
+                "smelt_stored",
+                (held, storage),
+                storage,
+                scope,
+            )?);
         }
         if seen != storage {
             view = view.read_in_place().postfix(self.view_call(
