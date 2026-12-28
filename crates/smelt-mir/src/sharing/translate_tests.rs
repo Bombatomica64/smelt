@@ -46,3 +46,15 @@ fn a_record_that_is_given_back_and_used_is_copied() {
     }";
     assert_eq!(obstacles(used), [Obstacle::UsedAgain]);
 }
+
+/// A question asked of a value of a type parameter converts it: a function that
+/// asks one takes the value, and its caller, which is done with it, hands it over.
+#[test]
+fn a_value_of_a_type_parameter_is_handed_to_who_asks_what_it_is() {
+    let asked = "function missing<T>(value: T): boolean { return value === undefined; }
+    function f(text: string[]): boolean { return missing(text); }";
+    assert_eq!(obstacles(asked), []);
+    let again = "function missing<T>(value: T): boolean { return value === undefined; }
+    function f(text: string[]): string[] { return missing(text) ? [] : text; }";
+    assert_eq!(obstacles(again), [Obstacle::UsedAgain]);
+}

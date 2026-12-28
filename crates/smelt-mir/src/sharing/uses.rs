@@ -9,6 +9,8 @@
 //! taken for looked at that is held on to is cloned by the emitter where it is
 //! used, and one taken for held on to is copied without need.
 
+use smelt_hir::PrimitiveCastOp;
+
 use crate::{Operand, Rvalue};
 
 /// The operands an operation holds on to.
@@ -185,6 +187,12 @@ impl<'mir> Held<'mir> {
             | Rvalue::HostGlobalRead { .. }
             | Rvalue::HostGlobalPresent { .. }
             | Rvalue::PyExceptionClassNew { .. } => Self::None,
+
+            // `String(text)` is that text.
+            Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToString,
+                ..
+            } => Self::All,
 
             // It looks: the result is made by it, or read out of one of them.
             Rvalue::Binary { .. }
@@ -419,4 +427,28 @@ impl<'mir> Held<'mir> {
             | Rvalue::ListShift { .. } => Self::None,
         }
     }
+}
+
+/// Whether `operation` reads a value of a type parameter by converting it.
+///
+/// The one thing a program does with such a value as it is, is to hand it on.
+/// Every other operation asks what it is, of the erased value it converts to,
+/// and the conversion takes the value. A test of membership does not: it asks
+/// the type whether two of its values are the same.
+pub(super) const fn converts_a_parameter(operation: &Rvalue) -> bool {
+    !matches!(
+        operation,
+        Rvalue::ListContains { .. }
+            | Rvalue::ListSearch { .. }
+            | Rvalue::ListCount { .. }
+            | Rvalue::ListRemove { .. }
+            | Rvalue::SetContains { .. }
+            | Rvalue::SetRemove { .. }
+            | Rvalue::DictContainsKey { .. }
+            | Rvalue::DictRemoveKey { .. }
+            | Rvalue::DictGet { .. }
+            | Rvalue::DictPop { .. }
+            | Rvalue::WeakCollection { .. }
+            | Rvalue::TupleContains { .. }
+    )
 }

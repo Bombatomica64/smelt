@@ -14,10 +14,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId};
 
 use super::signatures::{Signatures, Taken, is_handle};
-use super::uses::Held;
+use super::uses::{Held, converts_a_parameter};
 use super::{Block, Body, Name, Site, Step};
 use crate::definite_assignment::yield_edges;
 use crate::flow_graph::liveness::private_locals;
@@ -448,10 +449,24 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 self.reads(operand);
                 given_back = Some((name, self.spot));
             } else {
-                self.operand(operand, held.holds(operand), looks);
+                let takes = held.holds(operand)
+                    || converts_a_parameter(value) && self.is_of_a_parameter(operand);
+                self.operand(operand, takes, looks);
             }
         });
         given_back
+    }
+
+    /// Whether `operand` is a local of a type parameter, or of an optional of one.
+    fn is_of_a_parameter(&self, operand: &Operand) -> bool {
+        let types = &self.source.mir.types;
+        operand
+            .local()
+            .and_then(|local| self.body.local_decl(local))
+            .is_some_and(|decl| {
+                let (held, ..) = peel_optional(types, decl.ty);
+                matches!(types.get(held), Some(Type::TypeParam { .. }))
+            })
     }
 
     /// The local whose variable `value` may write into, through a name.
