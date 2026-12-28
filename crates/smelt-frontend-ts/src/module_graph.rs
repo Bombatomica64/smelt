@@ -42,9 +42,14 @@ use oxc::ast::builder::AstBuilder;
 use oxc::span::{GetSpan, Span};
 use oxc::syntax::operator::AssignmentOperator;
 use oxc::syntax::scope::ScopeFlags;
+use smelt_ts_model::model::{TsLocation, TsTypeKind};
 
 use crate::context::{ModuleKey, QualifiedExport};
-use crate::lowering::{js_str_text, module_export_name};
+use crate::declared_types::{
+    DeclaredTypes, member_path, module_program_relative, program_relative,
+};
+use crate::global_declarations::{GlobalTypes, Home};
+use crate::lowering::{DeclaredTypeName, js_str_text, module_export_name};
 use crate::module_references::ModuleReferences;
 use crate::module_shapes::{ModuleShapes, aliased_name, split_declarations};
 use crate::recursive_aliases::{RecursiveAliases, TypeDeclaration};
@@ -60,6 +65,9 @@ enum ImportedName {
     Named(String),
     /// The whole module, as a namespace object (`* as ns`).
     Namespace,
+    /// What `require` of the module gives: the value of its `export =`, or its
+    /// namespace object.
+    Required,
 }
 
 /// A request for an export of the module `specifier` names.
@@ -137,6 +145,11 @@ pub struct ModuleRecord {
     shapes: ModuleShapes,
     /// The type aliases and interfaces it declares, at any depth.
     type_declarations: Vec<TypeDeclaration>,
+    /// The types it declares, by where they are declared.
+    declared_types: DeclaredTypes,
+    /// The interfaces its `declare module` blocks add to: the specifier of the
+    /// block, and the interface's name.
+    interface_additions: Vec<(String, String)>,
 }
 
 /// The declaration, or module, an import names.
@@ -210,6 +223,28 @@ pub(crate) struct EarlyReads {
     pub(crate) absent_members: HashMap<ModuleKey, BTreeMap<u32, String>>,
 }
 
+impl EarlyReads {
+    /// Add those another order of evaluation makes.
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "each entry is added to the one of its own module"
+    )]
+    pub(crate) fn add(&mut self, other: Self) {
+        for (module, reads) in other.reads {
+            self.reads.entry(module).or_default().extend(reads);
+        }
+        for (module, reads) in other.absent_members {
+            self.absent_members.entry(module).or_default().extend(reads);
+        }
+        for (module, names) in other.bindings {
+            self.bindings.entry(module).or_default().extend(names);
+        }
+        for (module, names) in other.vars {
+            self.vars.entry(module).or_default().extend(names);
+        }
+    }
+}
+
 /// Whether resolving an export goes on from a constant that is a second name
 /// of a class (`export const Alias = Tree`) to the class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +264,15 @@ enum ReadTarget {
     Namespace(ModuleKey),
 }
 
+/// What an `import(..)` of a module that does not exist is rejected with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbsentModule {
+    /// The error's `code`.
+    pub code: &'static str,
+    /// Its message.
+    pub message: String,
+}
+
 /// The module linking facts of a crate; see the module docs.
 #[derive(Debug, Default)]
 pub struct ModuleGraph {
@@ -239,9 +283,19 @@ pub struct ModuleGraph {
     /// handed directly to the frontend, whose relative specifiers name the
     /// files beside it.
     resolutions: Option<HashMap<ModuleKey, HashMap<String, ModuleKey>>>,
+    /// The specifiers a module asks for with `import(..)` that name nothing.
+    absent: HashMap<ModuleKey, HashMap<String, AbsentModule>>,
     /// The recursive type aliases among `modules`, found when first asked for
     /// and again after a module with other aliases is recorded.
     recursive_aliases: OnceCell<RecursiveAliases>,
+    /// `modules` by the file the checker knows each as, found when first asked
+    /// for and again after another module is recorded.
+    files: OnceCell<HashMap<String, ModuleKey>>,
+    /// The global types among those of `modules`, found when first asked for and
+    /// again after a module that declares some is recorded.
+    global_types: OnceCell<GlobalTypes>,
+    /// The names of those that are declared outside the crate too.
+    outside_globals: HashSet<String>,
 }
 
 impl ModuleGraph {
@@ -262,6 +316,52 @@ impl ModuleGraph {
         self.resolutions
             .get_or_insert_default()
             .insert(importer, targets);
+    }
+
+    /// Record the specifiers the code of `importer` asks for that name nothing,
+    /// with what an `import(..)` of each is rejected with.
+    pub fn record_absent(
+        &mut self,
+        importer: &ModuleKey,
+        absent: impl IntoIterator<Item = (String, AbsentModule)>,
+    ) {
+        self.absent
+            .entry(importer.clone())
+            .or_default()
+            .extend(absent);
+    }
+
+    /// What an `import(specifier)` in `importer` is rejected with, when it names
+    /// nothing.
+    pub(crate) fn absent(&self, importer: &ModuleKey, specifier: &str) -> Option<&AbsentModule> {
+        self.absent.get(importer)?.get(specifier)
+    }
+
+    /// Resolve `specifier` in `importer` to `module` too.
+    pub(crate) fn resolve_also(
+        &mut self,
+        importer: ModuleKey,
+        specifier: String,
+        module: ModuleKey,
+    ) {
+        self.resolutions
+            .get_or_insert_default()
+            .entry(importer)
+            .or_default()
+            .insert(specifier, module);
+    }
+
+    /// Whether what `module` exports as `name` may be assigned again after its
+    /// declaration, or is not known.
+    pub(crate) fn may_change(&self, module: &ModuleKey, name: &str) -> bool {
+        match self.exported_binding(module, name) {
+            Some(ExportTarget::Binding(declared)) => self
+                .modules
+                .get(&declared.module)
+                .is_none_or(|record| record.reassignable.contains(&declared.name)),
+            Some(ExportTarget::Namespace(_)) => false,
+            None => true,
+        }
     }
 
     /// Record the imports and exports of the module `key`, and those of each
@@ -293,7 +393,141 @@ impl ModuleGraph {
         }) {
             self.recursive_aliases.take();
         }
+        if !self.modules.contains_key(&key) {
+            self.files.take();
+            self.global_types.take();
+        }
         self.modules.insert(key, record);
+    }
+
+    /// The module the checker knows as `file`.
+    fn module_of_file(&self, file: &str) -> Option<&ModuleKey> {
+        let files = self.files.get_or_init(|| {
+            self.modules
+                .keys()
+                .map(|key| (module_program_relative(key), key.clone()))
+                .collect()
+        });
+        files.get(&program_relative(file))
+    }
+
+    /// The type of the crate declared at `place`; `None` when the crate declares
+    /// none there: a type of the lib or of a package it does not have, or one
+    /// declared in a function.
+    pub(crate) fn declared_type(&self, place: &TsLocation) -> Option<QualifiedExport> {
+        let module = self.module_of_file(&place.file)?;
+        let name = self.modules.get(module)?.declared_types.at(place)?;
+        match self.global_home(module, name) {
+            Some(Home::Declared(home)) => Some(home.clone()),
+            Some(Home::Outside) => None,
+            None => Some(QualifiedExport {
+                module: module.clone(),
+                name: name.to_owned(),
+            }),
+        }
+    }
+
+    /// The global types of the crate.
+    pub(crate) fn global_types(&self) -> &GlobalTypes {
+        self.global_types.get_or_init(|| {
+            let mut modules: Vec<_> = self
+                .modules
+                .iter()
+                .filter(|(_, record)| record.declares_globals())
+                .collect();
+            modules.sort_by_key(|(key, _)| *key);
+            GlobalTypes::new(
+                modules.into_iter().flat_map(|(key, record)| {
+                    record.global_types().map(|(_, public, local)| {
+                        let declared = QualifiedExport {
+                            module: key.clone(),
+                            name: local.to_owned(),
+                        };
+                        (public, declared)
+                    })
+                }),
+                |name| self.outside_globals.contains(name),
+            )
+        })
+    }
+
+    /// The home of the global type `module` declares by the path `path`; `None`
+    /// when that type is no global.
+    pub(crate) fn global_home(&self, module: &ModuleKey, path: &str) -> Option<&Home> {
+        let public = self.modules.get(module)?.global_name(path)?;
+        self.global_types().home(&public)
+    }
+
+    /// Whether `module` declares types for the whole program.
+    pub(crate) fn declares_globals(&self, module: &ModuleKey) -> bool {
+        self.modules
+            .get(module)
+            .is_some_and(ModuleRecord::declares_globals)
+    }
+
+    /// Ask the checker which global types of `modules`, each with the path the
+    /// checker knows it by, are declared outside the crate too: a type is of its
+    /// first declaration, and those of the lib and of packages come first.
+    pub(crate) fn settle_globals<'m>(
+        &mut self,
+        facts: &smelt_ts_model::TsTypeFacts,
+        modules: impl Iterator<Item = (&'m ModuleKey, &'m str)>,
+    ) {
+        let mut outside = HashSet::new();
+        for (key, path) in modules {
+            let Some(record) = self.modules.get(key) else {
+                continue;
+            };
+            for (start, public, _) in record.global_types() {
+                let name = public.rsplit('.').next().unwrap_or_default();
+                let end = u32::try_from(name.len()).map_or(start, |length| start + length);
+                let declared = match facts.type_at(path, start, end).map(|ty| &ty.kind) {
+                    Some(TsTypeKind::Named { symbol, .. }) => symbol.declaration.as_ref(),
+                    // The lib's own `Array`.
+                    Some(TsTypeKind::Array { .. }) => {
+                        outside.insert(public);
+                        continue;
+                    }
+                    _ => continue,
+                };
+                if declared.is_some_and(|place| self.module_of_file(&place.file).is_none()) {
+                    outside.insert(public);
+                }
+            }
+        }
+        self.outside_globals = outside;
+        self.global_types.take();
+    }
+
+    /// The interfaces of other modules the `declare module` blocks and the global
+    /// interfaces of `module` add to, by the module that declares each and where
+    /// its name stands there.
+    pub(crate) fn interfaces_added_to(&self, module: &ModuleKey) -> Vec<(ModuleKey, u32)> {
+        let Some(record) = self.modules.get(module) else {
+            return Vec::new();
+        };
+        let globals = record.global_types().filter_map(|(_, _, local)| {
+            match self.global_home(module, local)? {
+                Home::Declared(home) if home.module != *module => Some(home.clone()),
+                _ => None,
+            }
+        });
+        record
+            .interface_additions
+            .iter()
+            .filter_map(
+                |(specifier, name)| match self.resolve_import(module, specifier, name)? {
+                    ExportResolution::Found(ExportTarget::Binding(declared)) => Some(declared),
+                    _ => None,
+                },
+            )
+            .chain(globals)
+            .filter_map(|declared| {
+                let target = self.modules.get(&declared.module)?;
+                let start = target.declared_types.place_of(&declared.name)?;
+                Some((declared.module, start))
+            })
+            .collect()
     }
 
     /// The recursive type aliases of the crate.
@@ -304,7 +538,13 @@ impl ModuleGraph {
                     .iter()
                     .map(|(key, record)| (key, record.type_declarations.as_slice())),
                 |module, path| {
-                    let declared = self.imported_declaration(module, path)?;
+                    let declared =
+                        self.imported_declaration(module, path).or_else(|| {
+                            match self.global_types().home(path)? {
+                                Home::Declared(home) => Some(home.clone()),
+                                Home::Outside => None,
+                            }
+                        })?;
                     Some((declared.module, declared.name))
                 },
             )
@@ -428,13 +668,25 @@ impl ModuleGraph {
                 (ExportTarget::Namespace(namespace), Some(member)) => {
                     resolution = self.resolve_export(&namespace, member);
                 }
-                // A class or function that a namespace of the same name adds to.
+                // A namespace that holds only types is no value, so the graph
+                // has no module for it: its types go by their path.
                 (ExportTarget::Binding(declared), Some(member)) => {
-                    self.modules
-                        .get(&declared.module)?
-                        .shapes
-                        .namespaces
-                        .get(&declared.name)?;
+                    let record = self.modules.get(&declared.module)?;
+                    if !record.shapes.namespaces.contains_key(&declared.name) {
+                        let name = segments
+                            .fold(member_path(&declared.name, member), |outer, segment| {
+                                member_path(&outer, segment)
+                            });
+                        return record
+                            .declared_types
+                            .declares(&name)
+                            .then(|| QualifiedExport {
+                                module: declared.module.clone(),
+                                name,
+                            });
+                    }
+                    // A class or function that a namespace of the same name
+                    // adds to.
                     resolution =
                         self.resolve_export(&declared.module.namespace(&declared.name), member);
                 }
@@ -627,8 +879,44 @@ impl ModuleGraph {
         };
         match &import.name {
             ImportedName::Named(name) => self.resolve_export_in(&target, name, aliases, asked),
-            ImportedName::Namespace => ExportResolution::Found(ExportTarget::Namespace(target)),
+            ImportedName::Required if self.is_value(&target) => {
+                self.resolve_export_in(&target, DEFAULT_EXPORT, aliases, asked)
+            }
+            ImportedName::Namespace | ImportedName::Required => {
+                ExportResolution::Found(ExportTarget::Namespace(target))
+            }
         }
+    }
+
+    /// Whether what `module` requires by `specifier` is one value, which an
+    /// `import` declaration gives as the default export: the value of an
+    /// `export =`, or a module of Node's.
+    pub(crate) fn requires_value(&self, module: &ModuleKey, specifier: &str) -> bool {
+        self.resolve_specifier(module, specifier)
+            .is_none_or(|target| self.is_value(&target))
+    }
+
+    /// Whether the namespace object that `module` binds to `local` has the
+    /// property `__esModule`, which `require` adds for a module with a default
+    /// export.
+    pub(crate) fn has_es_module_mark(&self, module: &ModuleKey, local: &str) -> bool {
+        self.modules
+            .get(module)
+            .and_then(|record| record.imports.get(local))
+            .filter(|import| import.name == ImportedName::Required)
+            .and_then(|import| self.resolve_specifier(module, &import.specifier))
+            .is_some_and(|target| {
+                self.modules
+                    .get(&target)
+                    .is_some_and(|record| record.exports.contains_key(DEFAULT_EXPORT))
+            })
+    }
+
+    /// Whether `module` is the value of its `export =`.
+    fn is_value(&self, module: &ModuleKey) -> bool {
+        self.modules
+            .get(module)
+            .is_some_and(|record| record.shapes.is_value)
     }
 
     /// Every export of the namespace object of `module`: the name and what it
@@ -818,6 +1106,15 @@ impl ModuleGraph {
                                 && self.modules.get(&reader).is_some_and(|record| {
                                     record.inside_class(&declared.name, read.start)
                                 }));
+                        // Code gets the namespace of a module it asks for once
+                        // the module is evaluated, unless an import hands it
+                        // out before.
+                        if is_later
+                            && crate::loaded_modules::is_loaded_namespace(&read.path)
+                            && !self.takes_namespace(&declared.module)
+                        {
+                            continue;
+                        }
                         if !is_later
                             && declared.module == *module
                             && self.modules.get(module).is_some_and(|record| {
@@ -859,8 +1156,19 @@ impl ModuleGraph {
                             continue;
                         }
                         if is_later
-                            && let Some(early) = self.uninitialized(&declared, &members, &read.path)
+                            && let Some(mut early) =
+                                self.uninitialized(&declared, &members, &read.path)
                         {
+                            // What `require` gives is not there either.
+                            let first = read.path.split('.').next().unwrap_or_default();
+                            if self.modules.get(&reader).is_some_and(|record| {
+                                record
+                                    .imports
+                                    .get(first)
+                                    .is_some_and(|import| import.name == ImportedName::Required)
+                            }) {
+                                first.clone_into(&mut early.spelled);
+                            }
                             found
                                 .bindings
                                 .entry(early.binding.module.clone())
@@ -1014,6 +1322,36 @@ impl ModuleGraph {
             self.read_target(module, path),
             Some(ReadTarget::Namespace(_))
         )
+    }
+
+    /// Whether a module binds the namespace object of `module` by an import, a
+    /// `require` or an `export * as`: it has the object as soon as it is
+    /// linked, whether or not `module` is evaluated.
+    pub(crate) fn takes_namespace(&self, module: &ModuleKey) -> bool {
+        self.modules.iter().any(|(taker, record)| {
+            let imports = record
+                .imports
+                .iter()
+                .filter(|(local, _)| !record.type_only_imports.contains(*local))
+                .map(|(_, request)| request);
+            let exports = record.exports.values().filter_map(|export| match export {
+                ExportEntry::From(request) => Some(request),
+                ExportEntry::Local(_) | ExportEntry::Member(_) => None,
+            });
+            imports.chain(exports).any(|request| {
+                !matches!(request.name, ImportedName::Named(_))
+                    && !crate::loaded_modules::is_loaded_namespace(&request.specifier)
+                    && self.resolve_specifier(taker, &request.specifier).as_ref() == Some(module)
+            })
+        })
+    }
+
+    /// The module whose namespace object the name `local` of `module` is.
+    pub(crate) fn namespace_named(&self, module: &ModuleKey, local: &str) -> Option<ModuleKey> {
+        match self.read_target(module, local)? {
+            ReadTarget::Namespace(namespace) => Some(namespace),
+            ReadTarget::Binding(..) => None,
+        }
     }
 
     /// What the dotted name `path` names in `module`.
@@ -1194,8 +1532,10 @@ impl ModuleRecord {
             record.collect_initialization(statement);
         }
         record.ambient = declaration_file && !module_syntax;
+        declared.retain(|name| !shapes.globals.values().any(|global| global == name));
         record.collect_shapes(shapes, &mut declared);
         record.type_declarations = TypeDeclaration::collect(program);
+        record.declared_types = DeclaredTypes::collect(program);
         // `export default process` names no binding of the module, and
         // `export default count` of a `let` or `var` names one that can change
         // after: each exports the value, as any other expression does.
@@ -1470,7 +1810,65 @@ impl ModuleRecord {
 
     /// Whether the module declares a type named `name` at top level.
     pub(crate) fn declares_type(&self, name: &str) -> bool {
-        self.types.contains(name)
+        self.types.contains(name) || self.declared_types.declares(name)
+    }
+
+    /// Whether the type of the module with the path `path` is a class, wherever it
+    /// is declared.
+    pub(crate) fn names_class(&self, path: &str) -> bool {
+        self.declared_types.declares_class(path)
+    }
+
+    /// Whether `name` is a value, a type or an import of the module.
+    pub(crate) fn binds_name(&self, name: &str) -> bool {
+        self.declares_value(name)
+            || self.imports.contains_key(name)
+            || self.declared_types.paths().iter().any(|path| path == name)
+    }
+
+    /// Whether the module declares types for the whole program.
+    pub(crate) fn declares_globals(&self) -> bool {
+        self.ambient || !self.shapes.globals.is_empty()
+    }
+
+    /// The types it declares for the whole program: where the name in the
+    /// declaration starts, the name the program knows the type by and the path the
+    /// module declares it by.
+    fn global_types(&self) -> impl Iterator<Item = (u32, String, &str)> {
+        self.declared_types
+            .places()
+            .filter_map(|(start, path)| Some((start, self.global_name(path)?, path)))
+    }
+
+    /// The types it declares, each once.
+    pub(crate) fn declared_type_names(&self) -> Vec<DeclaredTypeName> {
+        self.declared_types
+            .paths()
+            .into_iter()
+            .map(|path| DeclaredTypeName {
+                is_global: self.global_name(&path).is_some(),
+                path,
+            })
+            .collect()
+    }
+
+    /// The names the module declares its global types by.
+    pub(crate) fn global_paths(&self) -> Vec<String> {
+        self.global_types()
+            .map(|(_, _, local)| local.to_owned())
+            .collect()
+    }
+
+    /// The name the program knows the type `path` of the module by, when it is one
+    /// of the program's globals.
+    fn global_name(&self, path: &str) -> Option<String> {
+        if self.ambient {
+            return Some(path.to_owned());
+        }
+        self.shapes.globals.iter().find_map(|(public, local)| {
+            let inside = path.strip_prefix(local.as_str())?;
+            (inside.is_empty() || inside.starts_with('.')).then(|| format!("{public}{inside}"))
+        })
     }
 
     /// Whether the module's declarations are globals of the program.
@@ -1480,6 +1878,24 @@ impl ModuleRecord {
 
     /// Record one top-level statement, and the names it declares in `declared`.
     fn collect_statement(&mut self, statement: &Statement<'_>, declared: &mut Vec<String>) {
+        if let Some((import, specifier)) = crate::commonjs_modules::required(statement) {
+            let local = import.id.name.to_string();
+            if import.import_kind == ImportOrExportKind::Type {
+                self.type_only_imports.insert(local.clone());
+            }
+            if matches!(statement, Statement::ExportDeclaration(_)) {
+                self.exports
+                    .insert(local.clone(), ExportEntry::Local(local.clone()));
+            }
+            self.imports.insert(
+                local,
+                ImportRequest {
+                    specifier: js_str_text(specifier.value).into_owned(),
+                    name: ImportedName::Required,
+                },
+            );
+            return;
+        }
         match statement {
             Statement::ImportDeclaration(import) => {
                 let specifier = js_str_text(import.source.value);
@@ -1573,6 +1989,19 @@ impl ModuleRecord {
                 }
             }
             Statement::TSExportAssignment(_) => self.export_assignment = true,
+            Statement::TSExternalModuleDeclaration(block) => {
+                let specifier = js_str_text(block.id.value);
+                for added in block.body.iter().flat_map(|body| &body.body) {
+                    let declaration = match added {
+                        Statement::ExportDeclaration(export) => Some(&export.declaration),
+                        other => other.as_declaration(),
+                    };
+                    if let Some(Declaration::TSInterfaceDeclaration(interface)) = declaration {
+                        self.interface_additions
+                            .push((specifier.to_string(), interface.id.name.to_string()));
+                    }
+                }
+            }
             other => {
                 if let Some(declaration) = other.as_declaration() {
                     self.collect_declaration(declaration, declared);

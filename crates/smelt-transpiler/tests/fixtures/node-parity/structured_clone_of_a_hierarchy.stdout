@@ -1,0 +1,13 @@
+Rex! Rex false 3 name,age,tags
+Rex! Rex false 3 name,age,tags,lives,friend
+own! own false undefined name
+2 1 name,age,tags
+2 1 name,age,tags,lives,friend
+Rex 9 8 true
+true false true
+5 2
+1
+9 1 s,c s false 1:4 id,side,tags
+9 1 s,c s false 1:8 extra,id,side,tags
+3 2 1 0 saw0
+true false 0,0,0

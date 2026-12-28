@@ -8,11 +8,12 @@
 //! record, so a plan never holds another one: converting a property is
 //! [`FunctionEmitter::convert`]'s question.
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Type, TypeId};
 use smelt_mir::MirField;
 
 use super::super::polymorphic_cast::Downcast;
 use super::super::render_scope::RenderScope;
+use super::super::structural_view::ViewedRecords;
 use super::super::{FunctionEmitter, SMELT_CALL};
 use super::conversion::{CallableStep, Conversion};
 use super::record_coercion;
@@ -93,7 +94,7 @@ pub(super) enum KeptInstance {
     /// Those of a class below the source's.
     Below(Downcast),
     /// The records a view stands for.
-    Viewed(Vec<Symbol>),
+    Viewed(ViewedRecords),
 }
 
 /// How a record is built from the entries of a dictionary.
@@ -194,14 +195,61 @@ impl FunctionEmitter<'_> {
         } else {
             // A view cast to another record type is the object it stands for when
             // that is one of the target's records (`crate::structural_views`).
-            let records = self.viewed_records(source, target);
-            if records.is_empty() {
-                KeptInstance::None
-            } else {
-                KeptInstance::Viewed(records)
-            }
+            self.viewed_records(source, target)
+                .map_or(KeptInstance::None, KeptInstance::Viewed)
         };
         Ok(RecordCopy { properties, kept })
+    }
+
+    /// The values a copy of a record of type `source` as one of type `target`
+    /// moves; `None` when a property of it is not known to stay typed.
+    pub(in crate::emitter) fn record_copy_moves(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<Vec<(TypeId, TypeId)>>, EmitError> {
+        let copy = self.record_copy(source, target, scope)?;
+        if matches!(copy.kept, KeptInstance::Viewed(_)) {
+            return Ok(None);
+        }
+        let mut moves = Vec::new();
+        for property in &copy.properties {
+            let field = &property.field;
+            if !self.slot_abi_stays_typed(target, field)? {
+                return Ok(None);
+            }
+            match &property.from {
+                PropertySource::WithPresence(PresenceSource::NoKey | PresenceSource::Key(_))
+                | PropertySource::SameAccessor(_)
+                | PropertySource::Nothing => {}
+                PropertySource::WithPresence(
+                    PresenceSource::KeyConverted(own)
+                    | PresenceSource::OfOption(own)
+                    | PresenceSource::Always(own),
+                ) => moves.push((own.ty, field.ty)),
+                PropertySource::Value {
+                    field: own,
+                    is_call: false,
+                    ..
+                } if self.slot_abi_stays_typed(source, own)? => moves.push((own.ty, field.ty)),
+                PropertySource::Method => match self.method_slot_moves(source, field)? {
+                    Some(crossing) => moves.extend(crossing),
+                    None => return Ok(None),
+                },
+                PropertySource::Getter => match self.getter_slot_moves(source, field) {
+                    Some(crossing) => moves.extend(crossing),
+                    None => return Ok(None),
+                },
+                // A plain `None`, or the empty value of a type of its own.
+                PropertySource::Absent
+                    if self.is_optional_data(field.ty) || !self.is_generic(field.ty) => {}
+                PropertySource::Value { .. }
+                | PropertySource::BoundCallable(_)
+                | PropertySource::Absent => return Ok(None),
+            }
+        }
+        Ok(Some(moves))
     }
 
     /// Where the property `field` of the record `target` comes from in a record of
@@ -370,6 +418,55 @@ impl FunctionEmitter<'_> {
             is_erased,
             object,
         })
+    }
+
+    /// The entries a new record of type `target` takes from a dictionary of type
+    /// `source`; `None` when one of them, or the record itself, needs the erased
+    /// runtime.
+    pub(in crate::emitter) fn record_of_entries_moves(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<Option<Vec<(TypeId, TypeId)>>, EmitError> {
+        let Some(Type::Dict(key, value)) = self.mir.types.get(source) else {
+            return Ok(None);
+        };
+        let record = self.entries_record((*key, *value), target)?;
+        let is_own_object = match record.object {
+            BuiltObject::Struct | BuiltObject::NewCell => true,
+            BuiltObject::Restored | BuiltObject::Adopted => false,
+        };
+        if record.is_erased || !is_own_object {
+            return Ok(None);
+        }
+        let mut moves = Vec::new();
+        for property in &record.properties {
+            let field = &property.field;
+            if !self.slot_abi_stays_typed(target, field)? {
+                return Ok(None);
+            }
+            match (property.value, self.mir.types.get(field.ty)) {
+                (EntryValue::Never, _) => {}
+                (
+                    EntryValue::Payload {
+                        nullish_is_absent: false,
+                    },
+                    Some(Type::Optional(inner, _)),
+                ) => moves.push((*value, *inner)),
+                (EntryValue::Whole, _) => moves.push((*value, field.ty)),
+                (EntryValue::Required { throws: false }, _) if self.default_is_typed(field.ty) => {
+                    moves.push((*value, field.ty));
+                }
+                (
+                    EntryValue::BoundCallable
+                    | EntryValue::Payload { .. }
+                    | EntryValue::Required { .. }
+                    | EntryValue::Unconverted,
+                    _,
+                ) => return Ok(None),
+            }
+        }
+        Ok(Some(moves))
     }
 
     /// How an entry of type `value` becomes the property `field`; `is_member` says

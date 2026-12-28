@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::rust::RustExpr;
+use crate::structural_views::cases::Method;
 
 impl FunctionEmitter<'_> {
     /// Attach a callable object's dropped own properties to its erased slot.
@@ -358,6 +359,32 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The values that cross when the slot `field` of the record `target`
+    /// is a method of an instance of `source`: each argument, and the answer.
+    /// `None` when the slot and the method do not take the same arguments.
+    pub(super) fn method_slot_moves(
+        &self,
+        source: TypeId,
+        field: &MirField,
+    ) -> Result<Option<Vec<(TypeId, TypeId)>>, EmitError> {
+        let (Some(slot), Some(function)) = (
+            self.optional_callable(field.ty).1,
+            self.class_for_type(source)
+                .and_then(|class| self.find_class_method_function(class.name, field.name)),
+        ) else {
+            return Ok(None);
+        };
+        let method = self.method_callable_type(source, function)?;
+        if slot.rest.is_some() || method.rest.is_some() || slot.params.len() != method.params.len()
+        {
+            return Ok(None);
+        }
+        let answered = self.source_method_substituted_ty(source, function, function.return_ty);
+        let mut moves: Vec<_> = slot.params.iter().copied().zip(method.params).collect();
+        moves.push((answered, slot.return_ty));
+        Ok(Some(moves))
+    }
+
     /// The slot closure behind [`Self::virtual_method_storage_field_expr`],
     /// with the receiver it dispatches on chosen by `receiver`.
     fn virtual_method_slot_closure(
@@ -384,7 +411,7 @@ impl FunctionEmitter<'_> {
         (source, target): (TypeId, TypeId),
         method: Symbol,
         (name, receiver): (&str, &str),
-    ) -> Result<Option<String>, EmitError> {
+    ) -> Result<Option<Method>, EmitError> {
         let slot = self.virtual_method_slot(source, target, method, &SlotReceiver::SourceValue)?;
         Ok(match slot {
             Some(VirtualSlot::Bound(bound)) => Some(bound.method(name, receiver)),
@@ -400,7 +427,7 @@ impl FunctionEmitter<'_> {
         slot: &smelt_hir::FunctionType,
         name: &str,
         get: &str,
-    ) -> Result<String, EmitError> {
+    ) -> Result<Method, EmitError> {
         let mut params = vec!["self: ::std::rc::Rc<Self>".to_owned()];
         params.extend(self.callback_arg_decls(
             slot,
@@ -411,10 +438,13 @@ impl FunctionEmitter<'_> {
             .map(|index| format!("smelt_arg{index}"))
             .collect::<Vec<_>>()
             .join(", ");
-        Ok(format!(
-            "fn {name}({}) -> {} {{ let smelt_callable = (*self.{get}()).clone(); smelt_callable({args}) }}",
-            params.join(", "),
-            self.slot_return_text(slot)?
+        Ok(Method::new(
+            format!(
+                "fn {name}({}) -> {}",
+                params.join(", "),
+                self.slot_return_text(slot)?
+            ),
+            format!("let smelt_callable = (*self.{get}()).clone(); smelt_callable({args})"),
         ))
     }
 
@@ -468,6 +498,18 @@ impl FunctionEmitter<'_> {
         let Some(function_ty) = self.method_slot_type(source, target, method) else {
             return Ok(None);
         };
+        self.virtual_method_at((source, target), method, receiver, function_ty)
+    }
+
+    /// What answers the method `method` of `target` for a `source`, as a function
+    /// of the type `function_ty`.
+    fn virtual_method_at(
+        &self,
+        (source, target): (TypeId, TypeId),
+        method: Symbol,
+        receiver: &SlotReceiver,
+        function_ty: &smelt_hir::FunctionType,
+    ) -> Result<Option<VirtualSlot>, EmitError> {
         let direct_source_function = self
             .class_for_type(source)
             .and_then(|class| self.find_direct_class_method_function(class.name, method));
@@ -556,7 +598,9 @@ impl FunctionEmitter<'_> {
                 body.into_string()
             };
             return Ok(Some(VirtualSlot::Bound(BoundMethod {
+                whole: None,
                 receiver: "smelt_struct_value.clone()".to_owned(),
+                erased: None,
                 rebound: "smelt_virtual_receiver.clone()",
                 receiver_mut: "",
                 params,
@@ -839,7 +883,23 @@ impl FunctionEmitter<'_> {
         } else {
             format!("{} ", arg_preludes.join(" "))
         };
+        let erased = if self.is_erased_unknown_rest_function(function_ty) && !function_ty.may_throw
+        {
+            let answer = self.erase_rendered(
+                &RustExpr::atom("(smelt_virtual_method)(SmeltList::from(smelt_args))"),
+                function_ty.return_ty,
+            )?;
+            Some((
+                answer.into_string(),
+                crate::class_proto::method_length(source_function),
+            ))
+        } else {
+            None
+        };
+        let whole = self.whole_method((source, target), source_function, receiver, function_ty)?;
         Ok(Some(VirtualSlot::Bound(BoundMethod {
+            whole,
+            erased,
             receiver: receiver_value,
             rebound: receiver_rebind,
             receiver_mut,
@@ -848,6 +908,42 @@ impl FunctionEmitter<'_> {
             return_ty,
             body: format!("{prelude}{wrapped_body}"),
         })))
+    }
+
+    /// The method `function` of a `source` as an erased function of its own
+    /// parameters, where a call at the slot's type `slot` can omit an argument the
+    /// method counts (`super::counted_calls`).
+    fn whole_method(
+        &self,
+        (source, target): (TypeId, TypeId),
+        function: &MirFunction,
+        receiver: &SlotReceiver,
+        slot: &smelt_hir::FunctionType,
+    ) -> Result<Option<String>, EmitError> {
+        let HirOrigin::ClassMethod { method, .. } = function.origin else {
+            return Ok(None);
+        };
+        if !self.context.demand().has(Need::CountedCalls)
+            || slot.rest.is_some()
+            || !counted_calls::counts_arguments(function)
+            || !self
+                .context
+                .counted_calls()
+                .reach(self.mir, &slot.params, slot.return_ty)
+        {
+            return Ok(None);
+        }
+        let mut own = self.method_callable_type(source, function)?;
+        own.return_ty = slot.return_ty;
+        own.may_throw = slot.may_throw;
+        let Some(VirtualSlot::Bound(bound)) =
+            self.virtual_method_at((source, target), method, receiver, &own)?
+        else {
+            return Ok(None);
+        };
+        let ty = self.mir.types.intern_late(Type::Function(own));
+        let erased = self.erase_rendered(&bound.closure(), ty)?;
+        Ok(Some(erased.into_string()))
     }
 
     /// Return the MIR class described by a class type.
@@ -911,6 +1007,8 @@ enum VirtualSlot {
 
 /// A method of a class at the signature of a slot, in parts of Rust text.
 struct BoundMethod {
+    /// The method with all its parameters, erased, for a call that omits one.
+    whole: Option<String>,
     /// What the closure captures.
     receiver: String,
     /// The receiver of one call, made of the captured one.
@@ -925,6 +1023,9 @@ struct BoundMethod {
     return_ty: String,
     /// The call on `smelt_method_receiver`.
     body: String,
+    /// For a slot held as an erased function (a method that reads its
+    /// `arguments`), its length and the erased answer of a call with `smelt_args`.
+    erased: Option<(String, usize)>,
 }
 
 impl BoundMethod {
@@ -938,14 +1039,25 @@ impl BoundMethod {
             param_types,
             return_ty,
             body,
+            erased,
+            whole,
         } = self;
+        let value = match erased {
+            Some((answer, length)) => format!(
+                "SmeltErasedFunction {{ callback: ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {answer}), length: {length}.0, object: None }}"
+            ),
+            None => "smelt_virtual_method".to_owned(),
+        };
+        let kept = whole.as_ref().map_or_default(|function| {
+            format!("smelt_register_narrowed_callable(&smelt_virtual_method, {function}); ")
+        });
         RustExpr::atom(format!(
-            "{{ let smelt_virtual_receiver = {receiver}; let smelt_virtual_method: ::std::rc::Rc<dyn Fn({param_types}) -> {return_ty}> = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let {receiver_mut}smelt_method_receiver = {rebound}; {body} }}); smelt_virtual_method }}"
+            "{{ let smelt_virtual_receiver = {receiver}; let smelt_virtual_method: ::std::rc::Rc<dyn Fn({param_types}) -> {return_ty}> = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let {receiver_mut}smelt_method_receiver = {rebound}; {body} }}); {kept}{value} }}"
         ))
     }
 
     /// The method `name` that runs it on `receiver`.
-    fn method(&self, name: &str, receiver: &str) -> String {
+    fn method(&self, name: &str, receiver: &str) -> Method {
         let Self {
             receiver_mut,
             params,
@@ -954,8 +1066,9 @@ impl BoundMethod {
             ..
         } = self;
         let separator = if params.is_empty() { "" } else { ", " };
-        format!(
-            "fn {name}(self: ::std::rc::Rc<Self>{separator}{params}) -> {return_ty} {{ let {receiver_mut}smelt_method_receiver = {receiver}; {body} }}"
+        Method::new(
+            format!("fn {name}(self: ::std::rc::Rc<Self>{separator}{params}) -> {return_ty}"),
+            format!("let {receiver_mut}smelt_method_receiver = {receiver}; {body}"),
         )
     }
 }

@@ -3,6 +3,7 @@
 
 use super::classes::ClassFieldInit;
 use crate::SmeltError;
+use crate::lowering::arguments_forwarding::ARGUMENTS_LIST_NAME;
 use crate::lowering::js_text::js_str_literal;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
@@ -219,6 +220,26 @@ impl ModuleBuilder<'_> {
         method: &oxc::ast::ast::MethodDefinition<'_>,
     ) -> Result<MethodSig, SmeltError> {
         let return_ty = self.method_signature_return_type(method)?;
+        // A method that reads `arguments` takes the list it was called with,
+        // as its item does.
+        if let Some(list_ty) = self.arguments_list_type(&method.value) {
+            let name = self.intern_synthesized_name(ARGUMENTS_LIST_NAME);
+            let span = self.span(method.value.params.span.start, method.value.params.span.end);
+            return Ok(MethodSig {
+                name: self.property_key_symbol(&method.key)?,
+                params: vec![ParamSig {
+                    name,
+                    ty: list_ty,
+                    span,
+                }],
+                rest: Some(0),
+                required_params: None,
+                return_ty,
+                visibility: visibility(method.accessibility),
+                is_async: matches!(self.ctx.krate.types.get(return_ty), Some(Type::Future(_))),
+                span: self.span(method.span.start, method.span.end),
+            });
+        }
         let mut params = Vec::new();
         for (index, param) in method.value.params.items.iter().enumerate() {
             let ty = param
@@ -926,7 +947,58 @@ impl ModuleBuilder<'_> {
 
                     let mut bound_params = Vec::new();
                     let mut parameter_property_initializers = Vec::new();
+                    // A method that reads `arguments` takes the list of them
+                    // (`lowering::arguments_forwarding`).
+                    let mut arguments_forwarding = this.arguments_forwarding_params(
+                        &method.value,
+                        &mut body,
+                        &mut |builder, _, param| builder.function_parameter_abi(param),
+                    )?;
+                    let arguments_rest = arguments_forwarding
+                        .as_ref()
+                        .map(|forwarding| forwarding.rest_at(params.len()));
+                    if let Some(forwarding) = &mut arguments_forwarding {
+                        params.push(forwarding.param.clone());
+                        for (name, local) in std::mem::take(&mut forwarding.bound) {
+                            this.scope.bind(name, local);
+                        }
+                        bound_params.append(&mut forwarding.preludes);
+                    }
                     for (index, param) in method.value.params.items.iter().enumerate() {
+                        if is_constructor && (param.accessibility.is_some() || param.readonly) {
+                            let (param_name, span) = match &param.pattern {
+                                BindingPattern::BindingIdentifier(binding) => (
+                                    this.intern_source_name(binding.name.as_str()),
+                                    this.span(binding.span.start, binding.span.end),
+                                ),
+                                _ => (
+                                    this.intern_source_name(&format!("__param{index}")),
+                                    this.span(param.span.start, param.span.end),
+                                ),
+                            };
+                            // The declared (non-`Optional`) type is the field's type: the
+                            // widened ABI slot only exists to carry "argument omitted". The
+                            // initializing local is resolved after the default prelude runs,
+                            // so a defaulted parameter property stores the applied value.
+                            let field_ty = this.parameter_property_type(param)?;
+                            let field = Field {
+                                name: param_name,
+                                ty: field_ty,
+                                visibility: visibility(param.accessibility),
+                                optional: false,
+                                span,
+                            };
+                            this.classes.extend_fields(class_text.to_owned(), [field]);
+                            parameter_property_initializers.push((
+                                param_name,
+                                binding_source_name(&param.pattern).map(str::to_owned),
+                                field_ty,
+                                span,
+                            ));
+                        }
+                        if arguments_rest.is_some() {
+                            continue;
+                        }
                         let declared_ty = this.function_parameter_type(param)?;
                         let (param_name, span, source_name) =
                             if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
@@ -974,31 +1046,11 @@ impl ModuleBuilder<'_> {
                             ty: abi_ty,
                             span,
                         });
-                        if is_constructor && (param.accessibility.is_some() || param.readonly) {
-                            // The declared (non-`Optional`) type is the field's type: the
-                            // widened ABI slot only exists to carry "argument omitted". The
-                            // initializing local is resolved after the default prelude runs,
-                            // so a defaulted parameter property stores the applied value.
-                            let field_ty = this.parameter_property_type(param)?;
-                            let field = Field {
-                                name: param_name,
-                                ty: field_ty,
-                                visibility: visibility(param.accessibility),
-                                optional: false,
-                                span,
-                            };
-                            this.classes.extend_fields(class_text.to_owned(), [field]);
-                            parameter_property_initializers.push((
-                                param_name,
-                                binding_source_name(&param.pattern).map(str::to_owned),
-                                field_ty,
-                                span,
-                            ));
-                        }
                     }
                     // A rest parameter binds the list of the remaining arguments, exactly as
                     // in `function_declaration_named`.
                     let rest = match method.value.params.rest.as_ref() {
+                        _ if arguments_rest.is_some() => arguments_rest,
                         Some(rest) => {
                             let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument
                             else {
@@ -1096,6 +1148,9 @@ impl ModuleBuilder<'_> {
                         )?;
                     }
 
+                    if arguments_rest.is_none() {
+                        this.bind_arguments_to_rest(&method.value.params);
+                    }
                     let mut errors = Vec::new();
                     if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                         errors.push(error);
@@ -1143,6 +1198,15 @@ impl ModuleBuilder<'_> {
                                 errors.push(error);
                             }
                             if defer_own_initializers {
+                                // The fields of the parameter properties come first.
+                                for (field, _, _, span) in &resolved_parameter_properties {
+                                    this.guard_field_definition(
+                                        (this_local, class_ty),
+                                        *field,
+                                        *span,
+                                        &mut body,
+                                    );
+                                }
                                 if let Err(error) = this.emit_class_field_initializers(
                                     this_local,
                                     class_ty,

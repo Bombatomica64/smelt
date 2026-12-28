@@ -121,7 +121,7 @@ impl FunctionEmitter<'_> {
             out.push_str(&crate::startup::startup_calls(
                 self.mir,
                 self.context,
-                Some(self.function.id),
+                Some(self.function),
                 self.function.can_throw,
             )?);
             if split {
@@ -269,7 +269,7 @@ impl FunctionEmitter<'_> {
         out.push_str("    } });\n");
         if self.function.is_async {
             out.push_str("    let smelt_generator = ::std::rc::Rc::new(::std::cell::RefCell::new(smelt_generator));\n");
-            out.push_str(&format!("    SmeltAsyncGenerator::new(move |smelt_value| {{ *smelt_generator_input.borrow_mut() = Some(smelt_value); let smelt_generator = smelt_generator.clone(); SmeltFuture::from_future(Box::pin(async move {{ let smelt_state = {{ let mut smelt_generator = smelt_generator.borrow_mut(); smelt_generator.async_resume().await }}; Ok::<_, {ERROR_BOX}>(match smelt_state {{ genawaiter::GeneratorState::Yielded(smelt_value) => SmeltGeneratorResult::Yielded(smelt_value), genawaiter::GeneratorState::Complete(smelt_value) => SmeltGeneratorResult::Complete(smelt_value?) }}) }})) }})\n"));
+            out.push_str(&format!("    SmeltAsyncGenerator::started(move |smelt_value| {{ *smelt_generator_input.borrow_mut() = Some(smelt_value); let smelt_generator = smelt_generator.clone(); Box::pin(async move {{ let smelt_state = {{ let mut smelt_generator = smelt_generator.borrow_mut(); smelt_generator.async_resume().await }}; Ok::<_, {ERROR_BOX}>(match smelt_state {{ genawaiter::GeneratorState::Yielded(smelt_value) => SmeltGeneratorResult::Yielded(smelt_value), genawaiter::GeneratorState::Complete(smelt_value) => SmeltGeneratorResult::Complete(smelt_value?) }}) }}) }})\n"));
         } else {
             out.push_str("    let mut smelt_generator = smelt_generator;\n");
             let resume = FunctionEmitter::sync_generator_resume_closure(self.function.can_throw);
@@ -546,7 +546,10 @@ impl FunctionEmitter<'_> {
     /// blocker (see [`Self::emit`]).
     pub(crate) fn emit_method(&mut self, out: &mut String) -> Result<(), EmitError> {
         self.apply_crate_generic_decision();
-        let emitted = self.emit_method_definition(out);
+        let emitted = self
+            .emit_method_definition(out)
+            .and_then(|()| self.given_methods_text())
+            .map(|text| out.push_str(&text));
         emitted.map_err(|error| error.with_site(|| self.current_function_site()))
     }
 
@@ -615,6 +618,7 @@ impl FunctionEmitter<'_> {
                     out.push_str(&format!(
                         "    fn {name}{generics}({rendered_params}) -> SmeltFuture<{inner_ret}> {{\n"
                     ));
+                    out.push_str(&self.override_dispatch_prologue()?);
                     return self.emit_async_method_owned_self_body(&inner_ret, out);
                 }
                 let return_text = if self.role.is_inherited_copy()
@@ -849,11 +853,13 @@ impl FunctionEmitter<'_> {
         if self.binding_uses.self_owned_used() {
             out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
         }
-        // A genuine async-method body: prime it so its synchronous prefix runs
-        // at call time (JS eager-async-prefix semantics; see `from_future_primed`).
-        out.push_str(&format!(
-            "    SmeltFuture::<{inner_ret}>::from_future_primed(Box::pin(async move {{\n"
-        ));
+        let constructor = match self.function.language {
+            smelt_hir::Language::TypeScript => {
+                format!("SmeltFuture::<{inner_ret}>::from_future_primed")
+            }
+            smelt_hir::Language::Python => format!("smelt_py_coroutine::<{inner_ret}>"),
+        };
+        out.push_str(&format!("    {constructor}(Box::pin(async move {{\n"));
         out.push_str(&body);
         out.push_str("    }))\n    }\n");
         Ok(())

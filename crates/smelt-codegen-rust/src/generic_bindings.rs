@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
-use smelt_hir::{FunctionType, Symbol, Type, TypeId};
+use smelt_hir::{FunctionType, Symbol, Type, TypeId, TypeInterner};
 use smelt_mir::{Constant, Mir, MirFunction, Operand, Place};
 
 /// Why a declared type shape cannot safely collect call-site evidence.
@@ -590,7 +590,7 @@ pub(crate) fn substituted_type_id_interning(
         };
     }
     let rewritten = flatten_packed_rest(
-        mir,
+        &mir.types,
         kind.try_map_children(|child| substituted_type_id_interning(mir, child, bindings))?,
     );
     if rewritten == *kind {
@@ -787,7 +787,7 @@ fn substitute_type(
         _ => {}
     }
     let rewritten = flatten_packed_rest(
-        mir,
+        &mir.types,
         kind.try_map_children(|child| substitute_type(mir, child, resolve, unrewritable))?,
     );
     if rewritten == *kind {
@@ -803,7 +803,7 @@ fn substitute_type(
 /// A). The callee's own Rust slot keeps the packed `Fn((X, Y))` ABI; the
 /// emitter bridges the two (`record_slot_abi::slot_abi_bridge`). Any other
 /// type is returned unchanged.
-pub(crate) fn flatten_packed_rest(mir: &Mir, kind: Type) -> Type {
+pub(crate) fn flatten_packed_rest(types: &TypeInterner, kind: Type) -> Type {
     let Type::Function(mut function) = kind else {
         return kind;
     };
@@ -813,10 +813,8 @@ pub(crate) fn flatten_packed_rest(mir: &Mir, kind: Type) -> Type {
     else {
         return Type::Function(function);
     };
-    let Some(Type::Tuple(tuple_elements)) = function
-        .params
-        .get(index)
-        .and_then(|rest| mir.types.get(*rest))
+    let Some(Type::Tuple(tuple_elements)) =
+        function.params.get(index).and_then(|rest| types.get(*rest))
     else {
         return Type::Function(function);
     };
@@ -824,7 +822,7 @@ pub(crate) fn flatten_packed_rest(mir: &Mir, kind: Type) -> Type {
     function.params.truncate(index);
     let required = elements
         .iter()
-        .take_while(|element| !matches!(mir.types.get(**element), Some(Type::Optional(..))))
+        .take_while(|element| !matches!(types.get(**element), Some(Type::Optional(..))))
         .count();
     function.params.extend(elements);
     function.required_params = Some(index.saturating_add(required));

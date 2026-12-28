@@ -4,12 +4,18 @@
 use std::collections::HashMap;
 
 use crate::SmeltError;
+use crate::context::QualifiedExport;
+use crate::global_declarations::Home;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::state::interface_registry::LoweredInterface;
 use crate::lowering::support::source_spelling;
-use crate::lowering::{InterfaceHeritageRef, ModuleBuilder};
+use crate::lowering::ty::element_params::RecordMembers;
+use crate::lowering::type_param_owners::TypeParamOwner;
+use crate::lowering::{InterfaceHeritageRef, ModuleBuilder, js_str_text};
+use crate::module_graph::{ExportResolution, ExportTarget};
 use oxc::ast::ast::{
-    BindingPattern, Declaration, Statement, TSNamespaceDeclarationBody, TSSignature,
+    BindingPattern, Declaration, Statement, TSExternalModuleDeclaration,
+    TSNamespaceDeclarationBody, TSSignature,
 };
 use smelt_hir::{
     ErasureReason, Field, FunctionType, Interface, Item, MethodSig, ParamSig, Type, Visibility,
@@ -29,11 +35,8 @@ impl ModuleBuilder<'_> {
     ///
     /// `local_name` is the declaration's own identifier and `qualified_name` is
     /// that identifier after qualification has
-    /// applied the active namespace path. The rename map is keyed by the SOURCE
-    /// spelling of a module-scope declaration, and the scanner that builds it
-    /// only walks top-level statements, so a declaration nested in a namespace
-    /// (where the two names differ) is already disambiguated by its namespace
-    /// prefix and keeps that spelling untouched.
+    /// applied the active namespace path, which is what the rename map is keyed
+    /// by: two modules may each declare a `Shop.Order`.
     pub(in crate::lowering) fn declared_type_name_symbol(
         &mut self,
         local_name: &str,
@@ -47,9 +50,7 @@ impl ModuleBuilder<'_> {
         {
             return symbol;
         }
-        if local_name == qualified_name
-            && let Some(symbol) = self.module_qualified_type_name(local_name)
-        {
+        if let Some(symbol) = self.module_qualified_type_name(qualified_name) {
             return symbol;
         }
         self.intern_type_name(qualified_name)
@@ -76,7 +77,10 @@ impl ModuleBuilder<'_> {
                 oxc::ast::ast::TSType::TSTypeLiteral(_)
             ) || Self::ts_type_is_callable_object_surface(&alias.type_annotation);
         let type_params = if becomes_interface {
-            self.push_type_parameter_scope(alias.type_parameters.as_deref())?
+            self.push_record_type_parameter_scope(
+                alias.type_parameters.as_deref(),
+                RecordMembers::Alias(&alias.type_annotation),
+            )?
         } else {
             self.push_alias_type_parameter_scope(
                 alias.type_parameters.as_deref(),
@@ -264,44 +268,21 @@ impl ModuleBuilder<'_> {
         {
             self.classes.mark_array_like(name);
         }
-        let type_params = self.push_type_parameter_scope(interface.type_parameters.as_deref())?;
+        let type_params = self.push_record_type_parameter_scope(
+            interface.type_parameters.as_deref(),
+            RecordMembers::Interface(interface),
+        )?;
         let mut declared = StructuralMembers::default();
-
         let mut heritage_refs = Vec::new();
-        let mut slots = HashMap::new();
-        let result = (|| {
-            for heritage in &interface.extends {
-                let (parent_name, parent_args) = self.interface_heritage(heritage)?;
-                let (parent_name, parent_args) =
-                    self.record_named_by_alias(parent_name, parent_args, heritage.span)?;
-                if self.ctx.krate.symbols.get(parent_name) == Some("Date") {
-                    continue;
-                }
-                heritage_refs.push(InterfaceHeritageRef {
-                    parent: parent_name,
-                    args: parent_args.clone(),
-                });
-                if self.find_interface(parent_name).is_none() {
-                    // An extended name that is not a lowerable user interface
-                    // resolves instead to a type alias, a `typeof`/namespace or
-                    // value import, a dotted/qualified library type, or a global
-                    // ambient lib type such as `Array`/`ArrayLike`. None of these
-                    // can contribute structural fields here, but TypeScript has
-                    // already validated the heritage, so the child interface
-                    // keeps its own members and the parent is treated as an
-                    // opaque base rather than blocking the whole file.
-                    continue;
-                }
-                // Parents whose members contradict each other are an interface
-                // still: its own declarations settle them.
-                let span = self.span(heritage.span.start, heritage.span.end);
-                self.inherit_members((&mut declared, &mut slots), parent_name, &parent_args, span)?;
-            }
-
-            self.lower_structural_members(&interface.body.body, &mut declared)
-        })();
+        let result = self.interface_members(interface, &mut declared, &mut heritage_refs);
         self.pop_type_parameter_scope();
         result?;
+        if let Some(additions) = self.ctx.interface_additions.get(&name) {
+            for addition in additions.values() {
+                declared.add(&addition.members);
+                heritage_refs.extend(addition.extends.iter().cloned());
+            }
+        }
         Ok(self.push_lowered_interface(
             name,
             name_text,
@@ -310,6 +291,193 @@ impl ModuleBuilder<'_> {
             declared,
             self.span(interface.span.start, interface.span.end),
         ))
+    }
+
+    /// Add what `interface` declares, and what it takes from the interfaces it
+    /// extends, to `members`, and those interfaces to `heritage_refs`.
+    fn interface_members(
+        &mut self,
+        interface: &oxc::ast::ast::TSInterfaceDeclaration<'_>,
+        members: &mut StructuralMembers,
+        heritage_refs: &mut Vec<InterfaceHeritageRef>,
+    ) -> Result<(), SmeltError> {
+        let mut slots = HashMap::new();
+        for heritage in &interface.extends {
+            let (parent_name, parent_args) = self.interface_heritage(heritage)?;
+            let (parent_name, parent_args) =
+                self.record_named_by_alias(parent_name, parent_args, heritage.span)?;
+            if self.ctx.krate.symbols.get(parent_name) == Some("Date") {
+                continue;
+            }
+            heritage_refs.push(InterfaceHeritageRef {
+                parent: parent_name,
+                args: parent_args.clone(),
+            });
+            if self.find_interface(parent_name).is_none() {
+                // An extended name that is not a lowerable user interface
+                // resolves instead to a type alias, a `typeof`/namespace or
+                // value import, a dotted/qualified library type, or a global
+                // ambient lib type such as `Array`/`ArrayLike`. None of these
+                // can contribute structural fields here, but TypeScript has
+                // already validated the heritage, so the child interface
+                // keeps its own members and the parent is treated as an
+                // opaque base rather than blocking the whole file.
+                continue;
+            }
+            // Parents whose members contradict each other are an interface
+            // still: its own declarations settle them.
+            let span = self.span(heritage.span.start, heritage.span.end);
+            self.inherit_members((&mut *members, &mut slots), parent_name, &parent_args, span)?;
+        }
+
+        self.lower_structural_members(&interface.body.body, members)
+    }
+
+    /// Lower what a `declare module "./conf" { interface Conf { .. } }` adds to
+    /// the interfaces of another module, for that module's own lowering of them
+    /// to take in ([`crate::HirCtx::interface_additions`]).
+    ///
+    /// Each member is lowered here, where the names it uses mean something. An
+    /// interface the other module does not export adds to none.
+    pub(in crate::lowering) fn interface_additions(
+        &mut self,
+        block: &TSExternalModuleDeclaration<'_>,
+    ) -> Result<Vec<smelt_hir::ItemId>, SmeltError> {
+        let mut items = Vec::new();
+        let specifier = js_str_text(block.id.value);
+        let statements = block.body.iter().flat_map(|body| &body.body);
+        for statement in statements {
+            let declaration = match statement {
+                Statement::ExportDeclaration(export) => Some(&export.declaration),
+                other => other.as_declaration(),
+            };
+            let Some(Declaration::TSInterfaceDeclaration(interface)) = declaration else {
+                continue;
+            };
+            let Some(ExportResolution::Found(ExportTarget::Binding(declared))) =
+                self.resolve_import(&specifier, interface.id.name.as_str())
+            else {
+                continue;
+            };
+            items.extend(self.add_to_interface(&declared, interface)?);
+        }
+        Ok(items)
+    }
+
+    /// Lower the global interfaces `statements` declare that are declared in
+    /// another module, for that module's own lowering of them to take in; see
+    /// [`crate::global_declarations`].
+    pub(in crate::lowering) fn global_additions(
+        &mut self,
+        statements: &[Statement<'_>],
+    ) -> Result<Vec<smelt_hir::ItemId>, SmeltError> {
+        let mut items = Vec::new();
+        for statement in statements {
+            let declaration = match statement {
+                Statement::ExportDeclaration(export) => Some(&export.declaration),
+                other => other.as_declaration(),
+            };
+            match declaration {
+                Some(Declaration::TSInterfaceDeclaration(interface)) => {
+                    let path = self.types.qualify(interface.id.name.as_str());
+                    let home = self.ctx.module_graph.global_home(&self.module_key, &path);
+                    if let Some(Home::Declared(declared)) = home.cloned() {
+                        items.extend(self.add_to_interface(&declared, interface)?);
+                    }
+                }
+                Some(Declaration::TSNamespaceDeclaration(namespace)) => {
+                    let TSNamespaceDeclarationBody::TSModuleBlock(block) = &namespace.body else {
+                        continue;
+                    };
+                    self.types.push_namespace(namespace.id.name.to_string());
+                    let added = self.global_additions(&block.body);
+                    self.types.pop_namespace();
+                    items.extend(added?);
+                }
+                _ => {}
+            }
+        }
+        Ok(items)
+    }
+
+    /// Lower `interface`, another declaration of `declared`, for the lowering of
+    /// that one to take in. Returns the item it makes when `declared` is a class.
+    fn add_to_interface(
+        &mut self,
+        declared: &QualifiedExport,
+        interface: &oxc::ast::ast::TSInterfaceDeclaration<'_>,
+    ) -> Result<Option<smelt_hir::ItemId>, SmeltError> {
+        let target = self.type_symbol_of(declared);
+        // The declarations of one interface have the same type parameters.
+        for param in interface
+            .type_parameters
+            .iter()
+            .flat_map(|list| &list.params)
+        {
+            let owner = TypeParamOwner {
+                module: Some(declared.module.clone()),
+                item: declared.name.clone(),
+                written: None,
+            };
+            self.type_param_owners.insert(param.span.start, owner);
+        }
+        let type_params = self.push_type_parameter_scope(interface.type_parameters.as_deref())?;
+        let mut members = StructuralMembers::default();
+        let mut extends = Vec::new();
+        let result = self.interface_members(interface, &mut members, &mut extends);
+        self.pop_type_parameter_scope();
+        result?;
+        self.ctx
+            .interface_additions
+            .entry(target)
+            .or_default()
+            .insert(
+                (self.module_key.clone(), interface.span.start),
+                InterfaceAddition { members, extends },
+            );
+        let adds_to_class = self
+            .ctx
+            .module_graph
+            .module(&declared.module)
+            .is_some_and(|record| record.names_class(&declared.name));
+        Ok(adds_to_class
+            .then(|| self.push_class_additions(target, &declared.name, type_params, interface)))
+    }
+
+    /// The interface `declare module` blocks merge into the class `class`, which
+    /// no declaration of the class's own module is: what each adds, in one
+    /// interface of its name. `interface` is the addition being lowered.
+    fn push_class_additions(
+        &mut self,
+        class: smelt_hir::Symbol,
+        class_name: &str,
+        type_params: Vec<smelt_hir::TypeParamDef>,
+        interface: &oxc::ast::ast::TSInterfaceDeclaration<'_>,
+    ) -> smelt_hir::ItemId {
+        let span = self.find_interface(class).map_or_else(
+            || self.span(interface.span.start, interface.span.end),
+            |known| known.span,
+        );
+        let mut declared = StructuralMembers::default();
+        let mut extends = Vec::new();
+        for addition in self
+            .ctx
+            .interface_additions
+            .get(&class)
+            .into_iter()
+            .flat_map(std::collections::BTreeMap::values)
+        {
+            declared.add(&addition.members);
+            extends.extend(addition.extends.iter().cloned());
+        }
+        self.push_lowered_interface(
+            class,
+            class_name.to_owned(),
+            type_params,
+            extends,
+            declared,
+            span,
+        )
     }
 
     /// Push an interface item for lowered members and record its sidecars.
@@ -629,9 +797,8 @@ impl ModuleBuilder<'_> {
     /// Since oxc 0.147 an identifier-named `namespace Foo {}` is a
     /// `TSNamespaceDeclaration` with a plain `BindingIdentifier` id and a
     /// non-optional body. A string-named ambient module (`declare module "x"`)
-    /// is a separate `TSExternalModuleDeclaration` node, which this frontend
-    /// does not lower — matching the previous behaviour, where a string module
-    /// name yielded `None` and the declaration was skipped.
+    /// is a separate `TSExternalModuleDeclaration` node
+    /// ([`Self::interface_additions`]).
     pub(in crate::lowering) fn type_namespace_declaration(
         &mut self,
         module_decl: &oxc::ast::ast::TSNamespaceDeclaration<'_>,
@@ -697,8 +864,12 @@ impl ModuleBuilder<'_> {
 /// filled set (interface heritage first, then the declared members; one
 /// intersection arm after another) without every caller threading five
 /// separate vectors.
-#[derive(Debug, Default)]
-pub(in crate::lowering) struct StructuralMembers {
+#[derive(Debug, Default, Clone)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it, outside this private module"
+)]
+pub(crate) struct StructuralMembers {
     /// Data fields in declaration order.
     pub(in crate::lowering) fields: Vec<Field>,
     /// Non-optional method signatures.
@@ -713,6 +884,47 @@ pub(in crate::lowering) struct StructuralMembers {
     /// `ty::decode_facts`); a later declaration of the same name replaces an
     /// earlier one, as it does in `fields`.
     pub(in crate::lowering) decode_facts: Vec<smelt_hir::FieldDecodeFacts>,
+}
+
+impl StructuralMembers {
+    /// Add those of another declaration of the same interface. Its signatures
+    /// are tried before the ones already there, and a property both declare has
+    /// one type.
+    fn add(&mut self, other: &Self) {
+        for field in &other.fields {
+            if self.fields.iter().all(|known| known.name != field.name) {
+                self.fields.push(field.clone());
+            }
+        }
+        for facts in &other.decode_facts {
+            if self
+                .decode_facts
+                .iter()
+                .all(|known| known.name != facts.name)
+            {
+                self.decode_facts.push(facts.clone());
+            }
+        }
+        self.methods.splice(0..0, other.methods.iter().cloned());
+        self.call_signatures
+            .splice(0..0, other.call_signatures.iter().cloned());
+        self.construct_signatures
+            .splice(0..0, other.construct_signatures.iter().cloned());
+        self.index_value_ty = self.index_value_ty.or(other.index_value_ty);
+    }
+}
+
+/// What a `declare module` block adds to one interface of another module.
+#[derive(Debug, Clone)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it, outside this private module"
+)]
+pub(crate) struct InterfaceAddition {
+    /// The members it declares.
+    members: StructuralMembers,
+    /// The interfaces it extends.
+    extends: Vec<InterfaceHeritageRef>,
 }
 
 impl ModuleBuilder<'_> {

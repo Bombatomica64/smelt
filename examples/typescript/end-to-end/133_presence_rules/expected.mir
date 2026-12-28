@@ -165,8 +165,8 @@ fn new (FuncId(5)) -> Wrapper
     %1 param raw: Request
   bb0:
     %0 = struct0 {}
-    %0.field16 = 0.0
-    %0.field2 = move %1
+    %0.field2 = 0.0
+    %0.field1 = move %1
     return move %0
 
 fn header (FuncId(6)) -> String
@@ -174,8 +174,8 @@ fn header (FuncId(6)) -> String
     %0 param this: Wrapper
     %1 temp: Float
   bb0:
-    %1 = copy %0.field16 + 1.0
-    %0.field16 = move %1
+    %1 = copy %0.field2 + 1.0
+    %0.field2 = move %1
     return "x"
 
 fn main (FuncId(7)) -> None
@@ -240,7 +240,7 @@ fn main (FuncId(7)) -> None
   bb2:
     %9 = call fn5(copy %1) -> bb3
   bb3:
-    %10 = closure_call move %0(copy %9.field2)
+    %10 = closure_call move %0(copy %9.field1)
     %11 = call fn5(copy %1) -> bb4
   bb4:
     %12 = call fn6(move %11) -> bb5
@@ -284,18 +284,18 @@ fn main (FuncId(7)) -> None
   bb19:
     %36 = call @console_log(move %35) -> bb20
   bb20:
-    %37 = external_new9("^[0-9]+$", "")
+    %37 = external_new10("^[0-9]+$", "")
     %38 = call fn4(move %37, "123") -> bb21
   bb21:
-    %39 = external_new9("^[0-9]+$", "")
+    %39 = external_new10("^[0-9]+$", "")
     %40 = call fn4(move %39, "abc") -> bb22
   bb22:
     %41 = call fn4(true, "x") -> bb23
   bb23:
     %42 = call @console_log(move %38, move %40, move %41) -> bb24
   bb24:
-    %43 = external_new9("^a(?=/next)", "")
-    %44 = external_new9("x/y", "")
+    %43 = external_new10("^a(?=/next)", "")
+    %44 = external_new10("x/y", "")
     %45 = primitive_cast_string move %44
     %46 = call @console_log_format(copy %43.field41, move %45) -> bb25
   bb25:

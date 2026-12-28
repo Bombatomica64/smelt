@@ -1,0 +1,18 @@
+item 1
+item 2
+item 3
+12 [1, 2, 3] [4, 5, 8, 10, 12, 15] [11, 12, 13]
+item 1
+item 2
+item 3
+not a number
+[1, 2, 3, 'four']
+walked 1
+walked 3
+walked 6
+not a number
+[1, 2, 3, 'late']
+item 1
+item 2
+item 3
+12 [1, 2, 3, 2, 4, 6, 3, 6, 9]

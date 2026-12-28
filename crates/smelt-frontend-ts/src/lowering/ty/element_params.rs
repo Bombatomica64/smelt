@@ -53,8 +53,9 @@ use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
     Argument, ArrowFunctionBody, ArrowFunctionExpression, BindingPattern, CallExpression,
-    Expression, FormalParameters, Function, FunctionBody, IdentifierReference, TSRestType, TSType,
-    TSTypeAnnotation, TSTypeName, TSTypeParameterDeclaration, TSTypeReference,
+    Expression, FormalParameters, Function, FunctionBody, IdentifierReference,
+    TSInterfaceDeclaration, TSRestType, TSType, TSTypeAnnotation, TSTypeName,
+    TSTypeParameterDeclaration, TSTypeReference,
 };
 use oxc::ast_visit::{Visit, walk};
 
@@ -137,7 +138,12 @@ impl<'s, 'a> FunctionSignature<'s, 'a> {
     /// trailing arguments into the rest list, and packing them into a tuple
     /// instead is a call-lowering rule of its own, so a parameter that also
     /// types the own rest keeps the list reading.
-    fn argument_list_type_names(self) -> HashSet<String> {
+    ///
+    /// A parameter given to a record that keeps it as its own argument list
+    /// (`Handle<A>` with `type Handle<A> = { call: (...args: A) => void }`) is
+    /// one as well: `kept` holds those positions
+    /// ([`ModuleBuilder::kept_list_arguments`]).
+    fn argument_list_type_names(self, kept: &HashSet<ListArgument>) -> HashSet<String> {
         let mut finder = RestParameterTypes::default();
         for item in &self.params.items {
             finder.visit_formal_parameter(item);
@@ -150,6 +156,9 @@ impl<'s, 'a> FunctionSignature<'s, 'a> {
         if let Some(return_type) = self.return_type {
             finder.visit_ts_type_annotation(return_type);
         }
+        finder
+            .names
+            .extend(kept.iter().map(|argument| argument.list.clone()));
         let mut own = RestParameterTypes::default();
         if let Some(rest) = &self.params.rest
             && let Some(annotation) = &rest.type_annotation
@@ -157,7 +166,7 @@ impl<'s, 'a> FunctionSignature<'s, 'a> {
             own.record_bare_reference(&annotation.type_annotation);
         }
         finder.names.retain(|name| !own.names.contains(name));
-        let opaque = self.opaque_argument_lists();
+        let opaque = self.opaque_argument_lists(kept);
         finder.names.retain(|name| {
             !opaque.inspected.contains(name) && !opaque.bare_outside_rest.contains(name)
         });
@@ -179,7 +188,7 @@ impl<'s, 'a> FunctionSignature<'s, 'a> {
         }
         body.visit_with(&mut finder);
         let mut opaque = finder.names;
-        opaque.extend(self.opaque_argument_lists().inspected);
+        opaque.extend(self.opaque_argument_lists(&HashSet::new()).inspected);
         Some(opaque)
     }
 
@@ -197,22 +206,31 @@ impl<'s, 'a> FunctionSignature<'s, 'a> {
     /// signature or the body. A rest binding is the one place an argument
     /// list is a value; anywhere else the callers' instantiation (a tuple)
     /// and an unlifted callee's (the erased list) would disagree.
-    fn opaque_argument_lists(self) -> OpaqueArgumentLists {
+    fn opaque_argument_lists(self, kept: &HashSet<ListArgument>) -> OpaqueArgumentLists {
         let mut finder = InspectedArgumentLists::default();
+        if let Some(body) = self.body {
+            body.visit_with(&mut finder);
+        }
+        let outside_rest = self.list_types_outside_rest();
+        let bare_outside_rest = outside_rest.bare_with(kept);
+        finder.inspected.extend(outside_rest.parameters_of);
+        OpaqueArgumentLists {
+            inspected: finder.inspected,
+            bare_outside_rest,
+        }
+    }
+
+    /// What the signature and its body spell outside a rest annotation.
+    fn list_types_outside_rest(self) -> ListTypesOutsideRest {
         let mut outside_rest = ListTypesOutsideRest::default();
         outside_rest.visit_formal_parameters(self.params);
         if let Some(return_type) = self.return_type {
             outside_rest.visit_ts_type_annotation(return_type);
         }
         if let Some(body) = self.body {
-            body.visit_with(&mut finder);
             body.visit_with(&mut outside_rest);
         }
-        finder.inspected.extend(outside_rest.parameters_of);
-        OpaqueArgumentLists {
-            inspected: finder.inspected,
-            bare_outside_rest: outside_rest.bare,
-        }
+        outside_rest
     }
 }
 
@@ -227,6 +245,40 @@ struct OpaqueArgumentLists {
     bare_outside_rest: HashSet<String>,
 }
 
+/// A bare name given as a type argument: `A` in `Handle<A>`.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct ListArgument {
+    /// The name given.
+    list: String,
+    /// The type it is given to.
+    taker: String,
+    /// Its position among that type's arguments.
+    index: usize,
+}
+
+/// The members of a record declaration, read to find the type parameters that
+/// stand for a whole argument list.
+#[derive(Clone, Copy)]
+pub(in crate::lowering) enum RecordMembers<'s, 'a> {
+    /// An `interface`.
+    Interface(&'s TSInterfaceDeclaration<'a>),
+    /// An alias of an object type.
+    Alias(&'s TSType<'a>),
+}
+
+impl<'a> RecordMembers<'_, 'a> {
+    /// Walk the members with `visitor`.
+    fn visit_with(self, visitor: &mut impl Visit<'a>) {
+        match self {
+            Self::Interface(interface) => {
+                visitor.visit_ts_interface_heritages(&interface.extends);
+                visitor.visit_ts_interface_body(&interface.body);
+            }
+            Self::Alias(body) => visitor.visit_ts_type(body),
+        }
+    }
+}
+
 /// Collects the names an argument-list type spells outside a rest annotation:
 /// `F` for each `Parameters<F>`, and each bare reference, typing anything but a
 /// rest parameter.
@@ -234,8 +286,22 @@ struct OpaqueArgumentLists {
 struct ListTypesOutsideRest {
     /// `F` of each `Parameters<F>` found.
     parameters_of: HashSet<String>,
-    /// Each bare reference found.
+    /// Each bare reference found that is no type argument.
     bare: HashSet<String>,
+    /// Each bare reference found that is a type argument.
+    arguments: HashSet<ListArgument>,
+}
+
+impl ListTypesOutsideRest {
+    /// The names spelled bare, as type arguments too except at the positions
+    /// in `kept`, where the type taking the name keeps it as a list.
+    fn bare_with(&self, kept: &HashSet<ListArgument>) -> HashSet<String> {
+        self.arguments
+            .difference(kept)
+            .map(|argument| argument.list.clone())
+            .chain(self.bare.iter().cloned())
+            .collect()
+    }
 }
 
 impl<'a> Visit<'a> for ListTypesOutsideRest {
@@ -260,10 +326,23 @@ impl<'a> Visit<'a> for ListTypesOutsideRest {
                 None => {
                     self.bare.insert(name.name.to_string());
                 }
-                Some(_) => {
+                Some(arguments) => {
                     if let Some(list) = InspectedArgumentLists::reference_list_name(it) {
                         self.parameters_of.insert(list);
                     }
+                    for (index, argument) in arguments.params.iter().enumerate() {
+                        match RestParameterTypes::bare_reference(argument) {
+                            Some(list) => {
+                                self.arguments.insert(ListArgument {
+                                    list: list.to_owned(),
+                                    taker: name.name.to_string(),
+                                    index,
+                                });
+                            }
+                            None => self.visit_ts_type(argument),
+                        }
+                    }
+                    return;
                 }
             }
         }
@@ -414,11 +493,20 @@ struct RestParameterTypes {
 impl RestParameterTypes {
     /// Record `ty` when it is a bare reference to a name.
     fn record_bare_reference(&mut self, ty: &TSType<'_>) {
-        if let TSType::TSTypeReference(reference) = ty
-            && reference.type_arguments.is_none()
-            && let TSTypeName::IdentifierReference(name) = &reference.type_name
-        {
-            self.names.insert(name.name.to_string());
+        self.names
+            .extend(Self::bare_reference(ty).map(str::to_owned));
+    }
+
+    /// The name `ty` is a bare reference to.
+    fn bare_reference<'t>(ty: &'t TSType<'_>) -> Option<&'t str> {
+        match ty {
+            TSType::TSTypeReference(reference) if reference.type_arguments.is_none() => {
+                match &reference.type_name {
+                    TSTypeName::IdentifierReference(name) => Some(name.name.as_str()),
+                    TSTypeName::QualifiedName(_) | TSTypeName::ThisExpression(_) => None,
+                }
+            }
+            _ => None,
         }
     }
 }
@@ -453,10 +541,11 @@ impl ModuleBuilder<'_> {
         params: Option<&TSTypeParameterDeclaration<'_>>,
         signature: FunctionSignature<'_, '_>,
     ) -> Result<Vec<TypeParamDef>, SmeltError> {
+        let kept = self.kept_list_arguments(params, &signature.list_types_outside_rest());
         self.push_element_carrying_scope(
             params,
             &signature.rest_parameter_type_names(),
-            &signature.argument_list_type_names(),
+            &signature.argument_list_type_names(&kept),
             signature.opaque_callable_names().as_ref(),
         )
     }
@@ -504,6 +593,119 @@ impl ModuleBuilder<'_> {
         self.push_element_carrying_scope(params, &finder.names, &HashSet::new(), None)
     }
 
+    /// Push the type-parameter scope of a record declaration (an interface or
+    /// an alias of an object type) with `members`, reading each erased-element
+    /// array parameter that types the rest parameter of a member as a whole
+    /// argument list (Rule A of `docs/design/variadic-callable-generics.md`):
+    /// `type Handle<A extends any[]> = { call: (...args: A) => void }` is
+    /// `struct Handle<A> { call: Rc<dyn Fn(A)> }`.
+    pub(in crate::lowering) fn push_record_type_parameter_scope(
+        &mut self,
+        params: Option<&TSTypeParameterDeclaration<'_>>,
+        members: RecordMembers<'_, '_>,
+    ) -> Result<Vec<TypeParamDef>, SmeltError> {
+        let records_before = self.ctx.krate.erasures.len();
+        let defs = self.push_type_parameter_scope(params)?;
+        let Some(params) = params else {
+            return Ok(defs);
+        };
+        let mut rests = RestParameterTypes::default();
+        members.visit_with(&mut rests);
+        let mut outside_rest = ListTypesOutsideRest::default();
+        members.visit_with(&mut outside_rest);
+        let kept = self.kept_list_arguments(Some(params), &outside_rest);
+        let bare = outside_rest.bare_with(&kept);
+        rests
+            .names
+            .extend(kept.into_iter().map(|argument| argument.list));
+        rests
+            .names
+            .retain(|name| !bare.contains(name) && !outside_rest.parameters_of.contains(name));
+        let argument_lists = self.whole_argument_lists(params, &defs, &rests.names);
+        if argument_lists.is_empty() {
+            return Ok(defs);
+        }
+        self.pop_type_parameter_scope();
+        self.ctx.krate.erasures.truncate(records_before);
+        self.declare_argument_lists(params, &argument_lists);
+        self.push_type_parameter_scope_carrying(
+            Some(params),
+            &ScopeReadings {
+                argument_lists,
+                ..ScopeReadings::default()
+            },
+        )
+    }
+
+    /// The type arguments of `spelled` that name one of `params` and that the
+    /// type taking them keeps as a whole argument list of its own.
+    fn kept_list_arguments(
+        &mut self,
+        params: Option<&TSTypeParameterDeclaration<'_>>,
+        spelled: &ListTypesOutsideRest,
+    ) -> HashSet<ListArgument> {
+        let Some(params) = params else {
+            return HashSet::new();
+        };
+        spelled
+            .arguments
+            .iter()
+            .filter(|argument| {
+                params
+                    .params
+                    .iter()
+                    .any(|param| param.name.name.as_str() == argument.list)
+            })
+            .filter(|argument| {
+                let taker = self.resolve_type_reference_symbol(&argument.taker);
+                self.ctx
+                    .class_type_params
+                    .get(&taker)
+                    .and_then(|declared| declared.get(argument.index))
+                    .is_some_and(|param| self.ctx.argument_list_type_params.contains(&param.name))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The parameters of `params`, declared as `defs`, among `named` that can
+    /// stand for a whole argument list: bounded by an array of erased
+    /// elements, with no default.
+    fn whole_argument_lists(
+        &self,
+        params: &TSTypeParameterDeclaration<'_>,
+        defs: &[TypeParamDef],
+        named: &HashSet<String>,
+    ) -> HashSet<String> {
+        params
+            .params
+            .iter()
+            .zip(defs)
+            .filter(|(param, def)| {
+                named.contains(param.name.name.as_str())
+                    && def.default.is_none()
+                    && def
+                        .constraint
+                        .is_some_and(|bound| self.is_erased_element_list(bound))
+            })
+            .map(|(param, _)| param.name.name.to_string())
+            .collect()
+    }
+
+    /// Record the parameters of `params` named in `lists` as argument lists.
+    fn declare_argument_lists(
+        &mut self,
+        params: &TSTypeParameterDeclaration<'_>,
+        lists: &HashSet<String>,
+    ) {
+        for param in &params.params {
+            if lists.contains(param.name.name.as_str()) {
+                let name = self.intern_declared_type_param(param);
+                self.ctx.argument_list_type_params.insert(name);
+            }
+        }
+    }
+
     /// Push `params`, carrying every array-constrained parameter not named in
     /// `argument_lists` as its element (see
     /// [`Self::push_function_type_parameter_scope`]), and reading each
@@ -523,11 +725,15 @@ impl ModuleBuilder<'_> {
         let Some(params) = params else {
             return Ok(defs);
         };
+        let whole_lists = self.whole_argument_lists(params, &defs, callable_rests);
         let carried: HashMap<String, Option<TypeId>> = params
             .params
             .iter()
             .zip(&defs)
-            .filter(|(param, _)| !argument_lists.contains(param.name.name.as_str()))
+            .filter(|(param, _)| {
+                let name = param.name.name.as_str();
+                !argument_lists.contains(name) && !whole_lists.contains(name)
+            })
             .filter_map(|(param, def)| {
                 let element = self.list_element_type(def.constraint?)?;
                 Some((
@@ -537,19 +743,6 @@ impl ModuleBuilder<'_> {
             })
             .collect();
         let primitive = self.primitive_bounded_params(params, &defs);
-        let whole_lists: HashSet<String> = params
-            .params
-            .iter()
-            .zip(&defs)
-            .filter(|(param, def)| {
-                callable_rests.contains(param.name.name.as_str())
-                    && def.default.is_none()
-                    && def
-                        .constraint
-                        .is_some_and(|bound| self.is_erased_element_list(bound))
-            })
-            .map(|(param, _)| param.name.name.to_string())
-            .collect();
         let callables: HashSet<String> = opaque_callables.map_or_default(|opaque| {
             params
                 .params
@@ -586,10 +779,8 @@ impl ModuleBuilder<'_> {
             if carried.contains_key(param.name.name.as_str()) {
                 self.ctx.element_carried_type_params.insert(name);
             }
-            if whole_lists.contains(param.name.name.as_str()) {
-                self.ctx.argument_list_type_params.insert(name);
-            }
         }
+        self.declare_argument_lists(params, &whole_lists);
         Ok(carrying_defs)
     }
 

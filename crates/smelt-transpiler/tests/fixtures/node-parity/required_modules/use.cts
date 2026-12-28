@@ -1,0 +1,18 @@
+import v = require("./obj.cts");
+import Box = require("./cl.cts");
+import x = require("./m.ts");
+import make = require("./expr.cts");
+import again = require("./again.cts");
+import log = require("./log.cts");
+import keys = require("./keys.ts");
+import path = require("node:path");
+import type only = require("./never.cts");
+const t: x.T = { n: 1 };
+const o: Box.Opts = { k: "k" };
+const b: Box = new Box(3);
+const n: only.N = { q: 7 };
+const z: again.N = n;
+console.log(log.join(), v.a, v.f(), b.twice(), b instanceof Box, x.a, x.default(), new x.C("c").c, t.n, o.k, make(4).side, again.m.a, z.q);
+console.log(Object.keys(keys).join(), keys.default, path.join("a", "..", "c"));
+v.a = 6;
+export = v;

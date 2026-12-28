@@ -36,6 +36,10 @@ pub(in crate::emitter) enum RecordStep {
     Shared(SharedObject),
     /// A new record of the members an object of the runtime has.
     HostMembers,
+    /// The record behind a view, which a test found to be one of the target. Its
+    /// properties do not pair up with the view's: `Cat` has `lives`, which the view
+    /// `Named` lacks, and no `age`, which the view leaves optional.
+    Behind,
     /// A cast no object passes; see [`FunctionEmitter::share_no_instance`].
     Impossible,
     /// A new record, property by property.
@@ -129,6 +133,9 @@ impl FunctionEmitter<'_> {
             .structural_record_adapter_fields(source, target)
             .is_none()
         {
+            if self.viewed_records(source, target).is_some() {
+                return Ok(Some(RecordStep::Behind));
+            }
             return Ok(self
                 .share_no_instance(source, target)
                 .then_some(RecordStep::Impossible));
@@ -243,6 +250,7 @@ impl FunctionEmitter<'_> {
             RecordStep::Handle => Ok(value.cloned_value()),
             RecordStep::Shared(shared) => self.write_shared_object(shared, value, source, target),
             RecordStep::HostMembers => self.record_of_host_members(value, source, target, scope),
+            RecordStep::Behind => self.record_behind_view(value, source, target),
             RecordStep::Impossible => Ok(RustExpr::atom(
                 "panic!(\"a narrowed value is not an instance of its narrowed class\")".to_owned(),
             )),

@@ -129,11 +129,12 @@ impl FunctionEmitter<'_> {
         if let Type::TypeParam { name } = kind {
             return substitutions.get(name).copied().unwrap_or(ty);
         }
-        let Some(rewritten) = kind
+        let Some(mapped) = kind
             .try_map_children(|child| Some(self.substitute_type_params_late(child, substitutions)))
         else {
             return ty;
         };
+        let rewritten = crate::generic_bindings::flatten_packed_rest(&self.mir.types, mapped);
         if rewritten == *kind {
             return ty;
         }

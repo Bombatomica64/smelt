@@ -141,7 +141,7 @@ export function tagged(): unknown {
     );
     assert!(
         source.contains(
-            "if let Some(SmeltUnknown::String(tag)) = map.get(\"__smelt_symbol_to_string_tag\")"
+            "if let SmeltUnknown::String(tag) = smelt_get_object_field(map, \"__smelt_symbol_to_string_tag\")"
         ),
         "a string `@@toStringTag` must win over the builtin object tag"
     );

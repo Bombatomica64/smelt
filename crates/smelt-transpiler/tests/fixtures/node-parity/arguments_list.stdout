@@ -1,0 +1,36 @@
+0 1 1 2 2
+0 1 2
+0 1 2 2 2
+0 1 0 1 1 2
+0 1 1
+0 1 0 1
+0 2
+10 10
+0 1 2
+1 0 1
+0 1 1
+3
+3
+1 1 1
+0 1 2
+0 1
+2
+undefined0 undefined0 number1 1
+0 undefined dy 1 undefined dy 2 1 dy 2 1 null 3 1 2
+0 undefined dy 1 undefined dy 3 1 2
+1 undefined c 1 1 undefined c 2 1 null c 2 1 2 c 3 1 2 z 4 2 true f
+1 undefined c 1 1 undefined c 2 1 null c 2 1 2 c 3 1 2 z 4 2 true f
+1 undefined c 1 1 undefined c 2 1 null c 2 1 2 c 3 1 2 z 4 2 true f
+1 undefined c 1 1 undefined c 2 1 null c 2 1 2 c 3 1 2 z 4 2 true f
+1 undefined c 1 1 undefined c 2 1 null c 2 1 2 c 3 1 2 z 4 2 true f
+1 null c 2 1 null c 2 1 undefined c 1 1 undefined c 2
+1 undefined c 1 1 undefined c 2 1 null c 3 1 undefined c 1 1 undefined c 2
+false [object Arguments]object [object Arguments]objectfalse
+[object Arguments]object 2 [ 3, 4 ] {"0":5}
+0||5|||0|0|0 1||5|||1|1|0 1|1|5|1||1|1|0 2|1|5|1||2|2|1 3|1|2|1|2|3|3|2
+0||5|||0|0|0 1||5|||1|1|0 3|1|2|1|2|3|3|2
+0||5|||0|0|0 1||5|||1|1|0 2|1|2|1|2|2|2|1
+0 101 6
+none one undefined two undefined
+none one undefined
+0 1

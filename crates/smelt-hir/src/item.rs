@@ -304,9 +304,13 @@ pub enum ClassProtocol {
         /// The builtin exception class the class's topmost program base
         /// derives from (`Exception`, `ValueError`, ...).
         builtin_base: Symbol,
+        /// The class's name after its module's (`app.HttpError`).
+        shown: Symbol,
         /// The synthesized getter of the instance's `args`, defined on the
         /// class's topmost program base.
         args: ItemId,
+        /// That of its `__context__`, in a program that names one.
+        context: Option<ItemId>,
     },
 }
 

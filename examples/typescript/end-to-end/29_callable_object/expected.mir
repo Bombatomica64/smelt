@@ -23,7 +23,7 @@ fn make_counter (FuncId(0)) -> Counter
     %4 = move %8
     %9 = closure ClosureId(3) [copy %0]
     %5 = move %9
-    %10 = callable_object_assign move %2, {Symbol(2): move %3, Symbol(3): move %4, Symbol(4): move %5}
+    %10 = callable_object_assign move %2, {Symbol(0): move %3, Symbol(1): move %4, Symbol(2): move %5}
     return move %10
 
 fn main (FuncId(1)) -> None throws
@@ -45,20 +45,20 @@ fn main (FuncId(1)) -> None throws
     %1 = call fn0() -> bb1
   bb1:
     %0 = move %1
-    %2 = closure_call copy %0.field2()
+    %2 = closure_call copy %0.field0()
     %3 = call @console_log(move %2) -> bb2
   bb2:
-    %4 = closure_call copy %0.field2()
+    %4 = closure_call copy %0.field0()
     %5 = call @console_log(move %4) -> bb3
   bb3:
-    %6 = closure_call copy %0.field3()
+    %6 = closure_call copy %0.field1()
     %7 = call @console_log(move %6) -> bb4
   bb4:
-    %8 = closure_call copy %0.field4()
-    %9 = closure_call copy %0.field3()
+    %8 = closure_call copy %0.field2()
+    %9 = closure_call copy %0.field1()
     %10 = call @console_log(move %9) -> bb5
   bb5:
-    %11 = closure_call copy %0.field2()
+    %11 = closure_call copy %0.field0()
     %12 = call @console_log(move %11) -> bb6
   bb6:
     return undefined

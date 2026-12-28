@@ -867,7 +867,7 @@ mod reflection_family {
     fn structured_clone_is_deep_and_keeps_contents() {
         let inner = object(&[("n", SmeltUnknown::Number(1.0))]);
         let value = SmeltUnknown::Object(object(&[("inner", SmeltUnknown::Object(inner.clone()))]));
-        let clone = smelt_structured_clone(value.clone());
+        let clone = smelt_structured_clone(&value);
         assert!(structurally_equal(&value, &clone), "the clone has the same contents");
         assert!(!value.js_strict_eq(&clone), "the clone is another object");
         inner.insert("n".to_owned(), SmeltUnknown::Number(2.0));
@@ -2387,6 +2387,31 @@ mod py_int_family {
         assert_eq!(SmeltPyInt::from(255_i64).bit_length(), SmeltPyInt::from(8_i64));
         assert_eq!(SmeltPyInt::from(-2_i64).abs(), SmeltPyInt::from(2_i64));
     }
+
+    #[test]
+    fn a_walked_range_has_the_numbers_of_the_listed_one() {
+        let near = |text: &str| (-3_i64..=3).map(|offset| &int(text) + &SmeltPyInt::from(offset)).collect::<Vec<_>>();
+        let steps = ["-4", "-1", "1", "3", "9223372036854775807", "-9223372036854775808", "18446744073709551616"].map(int);
+        for text in ["0", "9223372036854775807", "-9223372036854775808", "36893488147419103232"] {
+            for (start, limit) in near(text).into_iter().flat_map(|start| near(text).into_iter().map(move |limit| (start.clone(), limit))) {
+                for step in &steps {
+                    let mut listed = SmeltPyInt::range_values(&start, &limit, step);
+                    let walk = |range: &SmeltPyRange| std::iter::from_fn(|| range.has_next().then(|| range.next())).collect::<Vec<_>>();
+                    let backwards = SmeltPyRange::new(&start, &limit, step).reversed();
+                    assert_eq!(walk(&SmeltPyRange::new(&start, &limit, step)), listed, "range({start}, {limit}, {step})");
+                    listed.reverse();
+                    assert_eq!(walk(&backwards), listed, "reversed(range({start}, {limit}, {step}))");
+                }
+            }
+        }
+        let full = SmeltPyRange::new(&int("-9223372036854775808"), &int("9223372036854775807"), &int("1"));
+        let backwards = full.reversed();
+        assert_eq!([backwards.next(), backwards.next()], ["9223372036854775806", "9223372036854775805"].map(int));
+        assert_eq!([full.next(), full.next()], ["-9223372036854775808", "-9223372036854775807"].map(int));
+        let endless = SmeltPyRange::new(&int("0"), &int("1208925819614629174706176"), &int("1"));
+        assert_eq!((endless.reversed().next(), endless.next()), (int("1208925819614629174706175"), int("0")));
+        assert!(SmeltPyRange::checked(&int("0"), &int("3"), &int("0")).is_err());
+    }
 }
 
 /// Python `round`, `str` methods and format specs: what `python3` answers.
@@ -2515,6 +2540,47 @@ mod py_collections_family {
         let empty = SmeltPyDeque::new(ints(&[]), None).expect("no bound");
         assert!(empty.pop().is_err() && empty.popleft().is_err());
         assert_eq!(empty.py_repr(), "deque([])");
+    }
+
+    #[test]
+    fn a_tuple_prints_compares_and_orders_by_its_items() {
+        let tuple = |values: &[i64]| SmeltPyTuple::new(ints(values));
+        assert_eq!(tuple(&[]).py_repr(), "()");
+        assert_eq!(tuple(&[1]).py_repr(), "(1,)");
+        assert_eq!(tuple(&[1, 2]).py_repr(), "(1, 2)");
+        assert_eq!(tuple(&[1, 2]), tuple(&[1, 2]));
+        assert!(tuple(&[1]) < tuple(&[1, 0]) && tuple(&[2]) > tuple(&[1, 9]));
+        assert_eq!(tuple(&[1, 2]).get(-1).expect("in range"), SmeltPyInt::from(2_i64));
+        assert!(tuple(&[1, 2]).get(2).is_err() && tuple(&[1, 2]).get(-3).is_err());
+        let keys: SmeltJsSet<SmeltPyTuple<SmeltPyInt>> = [tuple(&[1]), tuple(&[1, 2]), tuple(&[1])].into_iter().collect();
+        assert_eq!(keys.len(), 2, "a set holds equal tuples once");
+        assert!(keys.contains(&tuple(&[1, 2])) && !keys.contains(&tuple(&[2, 1])));
+    }
+
+    /// `def f(a, /, b=.., *, c)`, called as `given` and `names` say.
+    fn bound(given: i64, names: &str) -> String {
+        const SHAPE: SmeltPyCallShape = SmeltPyCallShape { callee: "f", parameters: &[("a", false), ("b", true), ("c", false)], positional_only: 1, positional: 2, takes_items: false, takes_names: false, is_plain_class: false };
+        smelt_py_bind_arguments(&SHAPE, &SmeltPyInt::from(given), &chars(names)).map_or_else(|error| error.to_string(), |()| "bound".to_owned())
+    }
+
+    /// The texts are what `CPython` 3.14 prints for the same calls.
+    #[test]
+    fn a_call_binds_as_cpython_binds_it_or_raises_its_error() {
+        assert_eq!(bound(1, "c"), "bound");
+        assert_eq!(bound(1, "bc"), "bound");
+        for (given, names, error) in [
+            (0, "c", "f() missing 1 required positional argument: 'a'"),
+            (1, "", "f() missing 1 required keyword-only argument: 'c'"),
+            (2, "bc", "f() got multiple values for argument 'b'"),
+            (0, "ac", "f() got some positional-only arguments passed as keyword arguments: 'a'"),
+            (3, "", "f() takes from 1 to 2 positional arguments but 3 were given"),
+        ] {
+            assert!(bound(given, names).contains(error), "f({given}, {names}): {}", bound(given, names));
+        }
+        let passed = chars("b");
+        assert!(smelt_py_add_keywords("f", &passed, &chars("c")).is_ok());
+        let repeated = smelt_py_add_keywords("f", &passed, &chars("b")).expect_err("passed twice");
+        assert!(repeated.to_string().contains("f() got multiple values for keyword argument 'b'"));
     }
 
     #[test]

@@ -23,9 +23,9 @@ async fn main (FuncId(1)) -> None throws
     %3 = call fn0(move %2) -> bb1
   bb1:
     %0 = move %3
-    %4 = closure_call copy %0.field3("  hello  ")
+    %4 = closure_call copy %0.field0("  hello  ")
     %5 = await move %4
-    %6 = call @console_log_format(copy %0.field4, move %5) -> bb2
+    %6 = call @console_log_format(copy %0.field1, move %5) -> bb2
   bb2:
     %7 = async_exit_drain()
     %8 = await move %7

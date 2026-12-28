@@ -113,16 +113,29 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// `s[a:b:c]`; a slice of a tuple of any length is one too.
+    pub(super) fn slice_subscript(&mut self, sub: &ExprSubscript, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if !matches!(sub.slice.as_ref(), Expr::Slice(_)) {
+            return Ok(None);
+        }
+        let receiver = self.expression(&sub.value, body)?;
+        let sliced = self.sequence_slice(sub, receiver, body)?;
+        if self.whole_tuple(receiver, body) == receiver {
+            return Ok(sliced);
+        }
+        Ok(sliced.map(|items| self.tuple_of_items(items, body)))
+    }
+
     /// Lower Python list and string slicing with Python-style clamped bounds.
-    pub(super) fn slice_subscript(
+    fn sequence_slice(
         &mut self,
         sub: &ExprSubscript,
+        receiver: smelt_hir::ExprId,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let Expr::Slice(slice) = sub.slice.as_ref() else {
             return Ok(None);
         };
-        let receiver = self.expression(&sub.value, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
         let lower = slice
             .lower

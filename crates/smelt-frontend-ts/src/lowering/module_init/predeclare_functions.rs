@@ -283,11 +283,18 @@ impl ModuleBuilder<'_> {
     ) -> Result<(smelt_hir::Symbol, smelt_hir::TypeId, Option<RestParam>), SmeltError> {
         let name = self.intern_source_name(name_text);
         let mut params = Vec::new();
-        for (index, param) in function.params.items.iter().enumerate() {
-            let ty = self.function_parameter_type(param)?;
-            params.push(self.overload_omitted_param_type(name_text, index, param, ty));
+        let arguments_list = self.arguments_list_type(function);
+        if arguments_list.is_none() {
+            for (index, param) in function.params.items.iter().enumerate() {
+                let ty = self.function_parameter_type(param)?;
+                params.push(self.overload_omitted_param_type(name_text, index, param, ty));
+            }
         }
-        let rest = if let Some(rest) = &function.params.rest {
+        let rest = if let Some(list_ty) = arguments_list {
+            params.push(list_ty);
+            let (_, item_ty) = self.rest_param_array_type(list_ty)?;
+            Some(RestParam { index: 0, item_ty })
+        } else if let Some(rest) = &function.params.rest {
             let Some(annotation) = &rest.type_annotation else {
                 return Err(SmeltError::unsupported(
                     self.span(rest.span.start, rest.span.end),
@@ -637,8 +644,14 @@ impl ModuleBuilder<'_> {
     ) -> Result<Function, SmeltError> {
         let name = self.intern_source_name(name_text);
         let mut params = Vec::new();
+        let arguments_list = self.arguments_list_type(function);
+        let declared = if arguments_list.is_some() {
+            &[][..]
+        } else {
+            &function.params.items[..]
+        };
         self.with_empty_lexical_scope(|this| {
-            for (index, param) in function.params.items.iter().enumerate() {
+            for (index, param) in declared.iter().enumerate() {
                 let ty = this.function_parameter_type(param)?;
                 let ty = this.overload_omitted_param_type(name_text, index, param, ty);
                 let local = smelt_hir::LocalId(u32::try_from(index).unwrap_or(u32::MAX));
@@ -665,7 +678,25 @@ impl ModuleBuilder<'_> {
             Ok::<_, SmeltError>(())
         })?;
         let mut rest_index = None;
-        if let Some(rest) = &function.params.rest {
+        if let Some(list_ty) = arguments_list {
+            let (_, item_ty) = self.rest_param_array_type(list_ty)?;
+            let rest_param = RestParam { index: 0, item_ty };
+            rest_index = Some(0);
+            self.functions.set_rest(name_text.to_owned(), rest_param);
+            self.publish_export(
+                |ctx| &mut ctx.function_rests,
+                name_text.to_owned(),
+                rest_param,
+            );
+            params.push(Param {
+                name: self.intern_synthesized_name(
+                    crate::lowering::arguments_forwarding::ARGUMENTS_LIST_NAME,
+                ),
+                local: smelt_hir::LocalId(0),
+                ty: list_ty,
+                span: self.span(function.span.start, function.span.end),
+            });
+        } else if let Some(rest) = &function.params.rest {
             let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument else {
                 return Err(SmeltError::unsupported(
                     self.span(rest.span.start, rest.span.end),

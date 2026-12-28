@@ -112,7 +112,7 @@ impl ProgramClasses {
     fn may_swallow(&self, manager: &str) -> bool {
         matches!(manager, "suppress" | "raises")
             || self.context_managers.contains(manager)
-            || matches!(self.hierarchy().written.get(manager), Some(Some(class)) if self.sketches_above(class).any(|sketch| sketch.has_function("__exit__")))
+            || matches!(self.hierarchy().written.get(manager), Some(Some(class)) if self.sketches_above(class).any(|sketch| sketch.has_function("__exit__") || sketch.has_function("__aexit__")))
     }
 
     /// What building an instance of `class` does with attribute `name`.
@@ -349,7 +349,7 @@ impl ModuleBuilder<'_> {
         };
         let error = "AttributeError";
         if self.program_classes.hierarchy().below(&class_name).is_empty() {
-            let shown = bare_class_name(&class_name);
+            let shown = self.program_classes.distinct_classes().shown_name(&class_name).to_owned();
             return self.builtin_exception_with_message(error, &format!("{before}{shown}{after}"), span, body);
         }
         let class = self.runtime_class_name(owner, &class_name, span, body);

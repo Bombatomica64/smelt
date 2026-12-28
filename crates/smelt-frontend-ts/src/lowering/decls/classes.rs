@@ -8,7 +8,7 @@ use crate::lowering::support::visibility;
 use crate::lowering::{ModuleBuilder, specialization};
 use oxc::ast::ast::{
     BindingPattern, ClassElement, Expression, MethodDefinitionKind, MethodDefinitionType,
-    PropertyKey,
+    PropertyDefinitionType, PropertyKey,
 };
 use oxc::span::GetSpan;
 use smelt_hir::{
@@ -259,6 +259,14 @@ impl ModuleBuilder<'_> {
                 ),
             },
         };
+        // A class declared in a function or a test suite has a symbol of its
+        // own, and JavaScript still calls it by its source name.
+        if minted_name.is_none()
+            && self.ctx.krate.names.get(class_name) != Some(class_source_name.as_str())
+        {
+            let shown = self.js_name(&class_source_name);
+            self.ctx.krate.class_js_names.push((class_name, shown));
+        }
         let class_name_owned = registry_text.unwrap_or_else(|| {
             self.ctx
                 .krate
@@ -568,10 +576,20 @@ impl ModuleBuilder<'_> {
                             if property.optional {
                                 ty = this.field_type_with_optional(ty, true);
                             }
-                            if let Some(value) = &property.value {
+                            let initializer = match &property.value {
+                                Some(value) => Some(ClassFieldInit::Expression(value)),
+                                None if property.declare
+                                    || property.r#type
+                                        == PropertyDefinitionType::TSAbstractPropertyDefinition =>
+                                {
+                                    None
+                                }
+                                None => Some(ClassFieldInit::Absent),
+                            };
+                            if let Some(initializer) = initializer {
                                 field_initializers.push((
                                     name,
-                                    ClassFieldInit::Expression(value),
+                                    initializer,
                                     ty,
                                     this.span(property.span.start, property.span.end),
                                 ));
@@ -1608,6 +1626,8 @@ impl ModuleBuilder<'_> {
 pub(in crate::lowering) enum ClassFieldInit<'a> {
     /// A declared field's `= <expr>` initializer.
     Expression(&'a Expression<'a>),
+    /// None: the field is defined holding `undefined`.
+    Absent,
     /// A reassigned method's own body, lowered as a function value.
     Method(&'a oxc::ast::ast::Function<'a>),
 }

@@ -29,3 +29,20 @@ pub(crate) fn assert_runtime_symbols_defined<'a>(
         undefined.join(", ")
     )))
 }
+
+/// Fails the build when a crate without the erased runtime names a part of it.
+///
+/// The plan said nothing in the program needs one
+/// (`crate::emitter`'s `carrier_use`), and most uses cannot be written without
+/// asking for it. A type can: it renders erased where no type parameter of its
+/// is in scope. This reads what was written.
+pub(crate) fn assert_no_carrier<'a>(
+    sources: impl IntoIterator<Item = &'a str>,
+) -> Result<(), EmitError> {
+    if runtime_symbols_check::names_the_carrier(sources) {
+        return Err(EmitError::new(
+            "internal: the emitter named the erased runtime in a program planned without it",
+        ));
+    }
+    Ok(())
+}

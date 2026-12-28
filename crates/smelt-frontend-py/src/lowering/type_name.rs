@@ -37,9 +37,15 @@ impl ModuleBuilder<'_> {
         // The class itself: `Shape.__name__`, and `cls.__name__` in a class
         // method, which is of one class.
         if let Some((class, _)) = self.class_object_receiver(attr, body) {
-            let name = self.ctx.krate.symbols.get(class).map_or_default(bare_class_name).to_owned();
+            let name = self.ctx.krate.symbols.get(class).map_or_default(|name| self.program_classes.distinct_classes().shown_name(name)).to_owned();
             let ty = self.intern_type(Type::PyStr);
             return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(name)), ty, span: self.span(attr.range) })));
+        }
+        if let Expr::Name(named) = attr.value.as_ref()
+            && self.exception_class_chain(named.id.as_str()).is_some()
+        {
+            let ty = self.intern_type(Type::PyStr);
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(named.id.to_string())), ty, span: self.span(attr.range) })));
         }
         let subject = match attr.value.as_ref() {
             Expr::Call(call)
@@ -57,7 +63,8 @@ impl ModuleBuilder<'_> {
         };
         let span = self.span(attr.range);
         let str_ty = self.intern_type(Type::PyStr);
-        let value = self.expression(subject, body)?;
+        let items = self.expression(subject, body)?;
+        let value = self.whole_tuple(items, body);
         let value_ty = Self::expr_ty(body, value);
         // An `int` slot may hold a `bool`. A literal is no slot.
         let is_int_slot = self.ctx.krate.types.get(value_ty) == Some(&Type::PyInt) && !Self::is_literal(value, body);
@@ -79,6 +86,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(_, _)) => Some("dict"),
             Some(Type::Set(_)) => Some("set"),
             Some(Type::Tuple(_)) => Some("tuple"),
+            Some(Type::Class { .. }) if self.any_length_item(value_ty).is_some() => Some("tuple"),
             Some(Type::Class { .. }) => None,
             _ => {
                 return Err(SmeltError::unsupported(
@@ -129,13 +137,14 @@ impl ModuleBuilder<'_> {
             arena.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(name.to_owned())), ty: str_ty, span })
         };
         // Deepest descendants first, each tested before its ancestors.
-        let mut chain = name_text(bare_class_name(class_name), body);
         let program = std::rc::Rc::clone(&self.program_classes);
+        let distinct = program.distinct_classes();
+        let mut chain = name_text(distinct.shown_name(class_name), body);
         for descendant in program.hierarchy().below(class_name) {
             let class = self.intern_name(descendant);
             let value = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: value_ty, span });
             let cond = body.push_expr(HirExpr { kind: ExprKind::InstanceOf { value, class, rebound: false }, ty: bool_ty, span });
-            let named = name_text(bare_class_name(descendant), body);
+            let named = name_text(distinct.shown_name(descendant), body);
             chain = body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr: named, else_expr: chain }, ty: str_ty, span });
         }
         chain
@@ -148,6 +157,10 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let operand = self.function_named(subject, body)?;
+        if Self::expr_ty(body, operand) == self.py_exception_class_type() {
+            let ty = self.intern_type(Type::PyStr);
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::PyExceptionClassName { class: operand }, ty, span: self.span(attr.range) })));
+        }
         if !matches!(self.ctx.krate.types.get(Self::expr_ty(body, operand)), Some(Type::Function(_))) {
             return Ok(None);
         }

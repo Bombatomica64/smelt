@@ -15,7 +15,7 @@
 //! method's overloads and a merged `interface` share their parameters.
 //!
 //! The owner key is a path of item names from the module root (`Parser.set`,
-//! `static Box.of`), qualified by the file. A declaration that is not a named
+//! `static Box.of`), qualified by the module. A declaration that is not a named
 //! item (an arrow, a function or class expression, a function type, a call
 //! signature in a type literal, a namespace block) has no overload set and is
 //! keyed by its own source offset instead, which also keeps it distinct from a
@@ -32,6 +32,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::context::ModuleKey;
 use oxc::ast::ast::{
     ArrowFunctionExpression, Class, Function, FunctionType, MethodDefinition, MethodDefinitionKind,
     Program, TSCallSignatureDeclaration, TSConstructSignatureDeclaration, TSConstructorType,
@@ -42,10 +43,14 @@ use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::ScopeFlags;
 
 /// Which type parameter a declaration makes, and how Rust spells it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(super) struct TypeParamOwner {
-    /// The owner path of the item that declares it.
-    pub(super) path: String,
+    /// The module of the item that declares it, when it is not the one that spells
+    /// the parameter: an interface of a `declare module` block shares its
+    /// parameters with the declaration it adds to.
+    pub(super) module: Option<ModuleKey>,
+    /// The item's path in its module.
+    pub(super) item: String,
     /// The name it is written under, where its own is taken.
     pub(super) written: Option<String>,
 }
@@ -129,9 +134,12 @@ impl<'a> Visit<'a> for OwnerCollector {
                 free.unwrap_or_else(|| name.to_owned())
             });
             taken.extend(written.clone());
-            let path = path.clone();
-            self.owners
-                .insert(param.span.start, TypeParamOwner { path, written });
+            let owner = TypeParamOwner {
+                module: None,
+                item: path.clone(),
+                written,
+            };
+            self.owners.insert(param.span.start, owner);
         }
         walk::walk_ts_type_parameter_declaration(self, it);
     }
@@ -294,7 +302,7 @@ mod tests {
         found.sort_by_key(|(start, _)| *start);
         found
             .into_iter()
-            .map(|(start, TypeParamOwner { path: owner, .. })| {
+            .map(|(start, TypeParamOwner { item: owner, .. })| {
                 let name = usize::try_from(start)
                     .ok()
                     .and_then(|start| source.get(start..))

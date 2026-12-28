@@ -333,6 +333,13 @@ impl FunctionEmitter<'_> {
         if self.inner_holds_erased_nullish(source_inner)
             && !self.optional_inner_preserves_erased_singletons(target_inner)
         {
+            // `T | null | undefined`: the inner layer is the one that holds
+            // `null`, so only `undefined` is the outer absence.
+            if matches!(self.mir.types.get(target_inner), Some(Type::Optional(..))) {
+                return Ok(value_text.postfix(self.carrier_format(self.carrier()?, format_args!(
+                    ".and_then(|smelt_value| match smelt_value {{ SmeltUnknown::Undefined => None, smelt_value => Some({mapped_value}) }})", mapped_value = mapped_value.delimited()
+                ))));
+            }
             return Ok(value_text.postfix(self.carrier_format(self.carrier()?, format_args!(
                 ".and_then(|smelt_value| match smelt_value {{ SmeltUnknown::Null | SmeltUnknown::Undefined => None, smelt_value => Some({mapped_value}) }})", mapped_value = mapped_value.delimited()
             ))));

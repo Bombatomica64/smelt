@@ -218,8 +218,6 @@ impl<'builder> ModuleBuilder<'builder> {
         if let Some(regexp) = self.regexp_call_construction(call, body)? {
             return Ok(regexp);
         }
-        // A frozen array refuses `push`/`pop`/`sort`.. (`object_integrity`).
-        self.guard_list_mutator_call(call, body)?;
         self.refuse_tuple_mutator_call(call, body)?;
         let receiver = match &call.callee {
             Expression::StaticMemberExpression(member) => Some(&member.object),

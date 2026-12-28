@@ -1433,6 +1433,16 @@ impl ModuleBuilder<'_> {
                     self.walk_int32_block(body, block, walk)?;
                 }
             }
+            Stmt::Managed {
+                body: inner,
+                catch_body,
+                leave_body,
+                ..
+            } => {
+                for block in [inner, catch_body, leave_body] {
+                    self.walk_int32_block(body, block, walk)?;
+                }
+            }
             Stmt::Let { value: None, .. }
             | Stmt::Return(None)
             | Stmt::Break
@@ -2379,8 +2389,9 @@ impl ModuleBuilder<'_> {
             })
             .and_then(|()| {
                 returned.map_or(Ok(()), |returned| {
+                    // What it returns goes into the result as it is.
                     walk.records
-                        .agree_with_parts(types, function.return_ty, returned)
+                        .agree_as_part(types, function.return_ty, returned)
                 })
             })
             .map_err(|differs| self.int32_differs(&differs, expr.span))

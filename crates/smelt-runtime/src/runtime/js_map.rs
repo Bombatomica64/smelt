@@ -39,7 +39,11 @@ pub struct SmeltJsMap<K, V> {
     //~ map's API (a `WeakMap` cannot be iterated or sized), so only memory,
     //~ never a value a program reads, differs from a collecting `WeakMap`.
     weak: bool,
-    store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsMapStore<K, V>>>,
+// @smelt:if py_wide
+    store: ::std::rc::Rc<SmeltPyCell<SmeltJsMapStore<K, V>>>,
+// @smelt:else
+//=     store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsMapStore<K, V>>>,
+// @smelt:end
 }
 
 //~ The entries of a `SmeltJsMap` plus the hash index over their keys.
@@ -152,32 +156,36 @@ impl<K, V> SmeltJsMap<K, V> {
     //~ and a position outlives any removal (`SmeltSlots`).
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
+    fn smelt_next_position(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_next_position(from); } /*@end*/self.store.borrow().entries.next_position(from) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_key_at(&self, position: usize) -> Option<K> where K: Clone { self.store.borrow().entries.at(position).map(|(key, _)| key.clone()) }
+    fn smelt_key_at(&self, position: usize) -> Option<K> where K: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_key_at(position).map(|key| wide.key.read(&key)); } /*@end*/self.store.borrow().entries.at(position).map(|(key, _)| key.clone()) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|(_, value)| value.clone()) }
+    fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_value_at(position).map(|value| wide.value.read(&value)); } /*@end*/self.store.borrow().entries.at(position).map(|(_, value)| value.clone()) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.at(position).cloned() }
+    fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_entry_at(position).map(|entry| wide.entry(&entry)); } /*@end*/self.store.borrow().entries.at(position).cloned() }
     // @smelt:if slot_walk
     //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    fn smelt_next_slot(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_next_slot(from); } /*@end*/self.store.borrow().entries.next_slot(from) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_key_in(&self, slot: usize) -> Option<K> where K: Clone { self.store.borrow().entries.get(slot).map(|(key, _)| key.clone()) }
+    fn smelt_key_in(&self, slot: usize) -> Option<K> where K: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_key_in(slot).map(|key| wide.key.read(&key)); } /*@end*/self.store.borrow().entries.get(slot).map(|(key, _)| key.clone()) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(slot).map(|(_, value)| value.clone()) }
+    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_value_in(slot).map(|value| wide.value.read(&value)); } /*@end*/self.store.borrow().entries.get(slot).map(|(_, value)| value.clone()) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.get(slot).cloned() }
+    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where K: Clone, V: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_entry_in(slot).map(|entry| wide.entry(&entry)); } /*@end*/self.store.borrow().entries.get(slot).cloned() }
     // @smelt:end
-    fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
+// @smelt:if py_wide
+    fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(SmeltPyCell::new(SmeltJsMapStore::new())) } }
+// @smelt:else
+//=     fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
+// @smelt:end
     //~ This map as a `WeakMap` (`new WeakMap()`), set once at construction.
     #[allow(dead_code)]
     const fn into_weak(mut self) -> Self { self.weak = true; self }
@@ -187,21 +195,21 @@ impl<K, V> SmeltJsMap<K, V> {
     //~ `clear` removes every entry without comparing keys, so it needs no
     //~ `SmeltJsKeyEq`/`Clone` bounds and lives on the unbounded impl block. It
     //~ empties the shared store, so every alias sees the clear.
-    fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&mut self) { /*@if py_wide*/if let Some(wide) = self.wide_dict() { let mut held = wide.entries; return held.clear(); } /*@end*/let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
-    fn len(&self) -> usize { self.store.borrow().entries.len() }
-    fn contains_key(&self, key: &K) -> bool { let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
-    fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
-    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn len(&self) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.len(); } /*@end*/self.store.borrow().entries.len() }
+    fn contains_key(&self, key: &K) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.contains_key(&(wide.key.widen)(key)); } /*@end*/let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
+    fn get(&self, key: &K) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.get_held(&(wide.key.widen)(key)); } /*@end*/let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
+    fn insert(&mut self, key: K, value: V) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return { wide.insert(key, value); None }; } /*@end*/let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
+    fn remove(&mut self, key: &K) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.remove_held(&(wide.key.widen)(key)); } /*@end*/let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
     // @smelt:if py_tuple_keys
     #[allow(dead_code)]
     fn pop_last(&mut self) -> Option<(K, V)> { let key = self.store.borrow().entries.last_value()?.0.clone(); let value = self.remove(&key)?; Some((key, value)) }
     // @smelt:end
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
-    fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
+    fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.keys().map(|key| wide.key.read(&key)).collect::<Vec<_>>().into_iter(); } /*@end*/self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
     //~ Move values out of the last handle in insertion order. An alias still
     //~ observes the original map, so snapshot only the values in that case.
@@ -229,7 +237,16 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     //~ the same `position`/`remember` pair `insert` uses, so a fused mutation
     //~ is indistinguishable from the copy-out/copy-back form it replaces —
     //~ and, the store being shared, it is visible through every alias.
-    fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+// @smelt:if py_wide
+    fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> SmeltPyEntry<'_, V> {
+        if let Some(wide) = self.wide_dict() { return wide.update(&key, default); }
+        SmeltPyEntry::Own(self.own_entry(key, default))
+    }
+    //~ The entry in this map's own store.
+    fn own_entry(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+// @smelt:else
+//=     fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+// @smelt:end
         let hash = key.js_key_hash();
         let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
@@ -244,21 +261,33 @@ impl<K, V> Default for SmeltJsMap<K, V> {
 //~ index up front. Every key type a Map can be built with already satisfies it
 //~ (the map's own accessors demand it), so this widens no call site.
 impl<K: SmeltJsKeyEq, V, const N: usize> From<[(K, V); N]> for SmeltJsMap<K, V> {
-    fn from(entries: [(K, V); N]) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::from_entries(Vec::from(entries)))) } }
+// @smelt:if py_wide
+    fn from(entries: [(K, V); N]) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(SmeltPyCell::new(SmeltJsMapStore::from_entries(Vec::from(entries)))) } }
+// @smelt:else
+//=     fn from(entries: [(K, V); N]) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::from_entries(Vec::from(entries)))) } }
+// @smelt:end
 }
 
 impl<K: SmeltJsKeyEq, V> ::std::iter::FromIterator<(K, V)> for SmeltJsMap<K, V> {
-    fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::from_entries(iter.into_iter().collect()))) } }
+// @smelt:if py_wide
+    fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(SmeltPyCell::new(SmeltJsMapStore::from_entries(iter.into_iter().collect()))) } }
+// @smelt:else
+//=     fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::from_entries(iter.into_iter().collect()))) } }
+// @smelt:end
 }
 
 impl<K: Clone, V: Clone> IntoIterator for SmeltJsMap<K, V> {
     type Item = (K, V);
     type IntoIter = ::std::vec::IntoIter<(K, V)>;
-    fn into_iter(self) -> Self::IntoIter { ::std::rc::Rc::try_unwrap(self.store).map(::std::cell::RefCell::into_inner).map_or_else(|shared| shared.borrow().entries.to_vec(), |store| store.entries.into_vec()).into_iter() }
+// @smelt:if py_wide
+    fn into_iter(self) -> Self::IntoIter { ::std::rc::Rc::try_unwrap(self.store).map(SmeltPyCell::into_inner).map_or_else(|shared| shared.borrow().entries.to_vec(), |store| store.entries.into_vec()).into_iter() }
+// @smelt:else
+//=     fn into_iter(self) -> Self::IntoIter { ::std::rc::Rc::try_unwrap(self.store).map(::std::cell::RefCell::into_inner).map_or_else(|shared| shared.borrow().entries.to_vec(), |store| store.entries.into_vec()).into_iter() }
+// @smelt:end
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: PartialEq + Clone> PartialEq for SmeltJsMap<K, V> {
-    fn eq(&self, other: &Self) -> bool { let store = self.store.borrow(); store.entries.len() == other.store.borrow().entries.len() && store.entries.iter().all(|(key, value)| other.get(key).is_some_and(|other_value| other_value == *value)) }
+    fn eq(&self, other: &Self) -> bool { /*@if py_wide*/if let Some(crossing) = smelt_py_dict_crossing(self.wide_dict(), other.wide_dict()) { return self.wide_entries(crossing) == other.wide_entries(crossing); } /*@end*/let store = self.store.borrow(); store.entries.len() == other.store.borrow().entries.len() && store.entries.iter().all(|(key, value)| other.get(key).is_some_and(|other_value| other_value == *value)) }
 }
 impl<K: SmeltJsKeyEq + Clone, V: Eq + Clone> Eq for SmeltJsMap<K, V> {}
 // @smelt:if unknown

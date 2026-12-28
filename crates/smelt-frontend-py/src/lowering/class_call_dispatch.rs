@@ -228,12 +228,12 @@ impl ModuleBuilder<'_> {
         });
         let params = written.collect::<Vec<_>>();
         let writes_constructor = |above: &&String| self.program_classes.sketches.get(*above).is_some_and(|sketch| sketch.is_dataclass || sketch.has_function("__init__"));
-        let shown = bare_class_name(class_name);
+        let shown = self.program_classes.distinct_classes().shown_name(class_name);
         let given = arguments.args.len();
         let Some(writer) = self.program_classes.hierarchy().mro(class_name).iter().find(writes_constructor) else {
             return (given > 0 || !arguments.keywords.is_empty()).then(|| format!("{shown}() takes no arguments"));
         };
-        let init = format!("{}.__init__()", bare_class_name(writer));
+        let init = format!("{}.__init__()", self.program_classes.distinct_classes().shown_name(writer));
         if given > params.len() {
             let required = params.iter().filter(|(_, is_defaulted)| !is_defaulted).count().saturating_add(1);
             let most = params.len().saturating_add(1);
@@ -345,6 +345,7 @@ impl ModuleBuilder<'_> {
             let root = body.root;
             body.push_stmt_to_block(root, HirStmt::Return(Some(answer)));
             let body_id = self.ctx.krate.push_body(body);
+            self.inherit_call_shape(item, called, 0);
             if let Some(Item::Function(method)) = usize::try_from(item.0).ok().and_then(|index| self.ctx.krate.items.get_mut(index)) {
                 method.params = params;
                 method.required_params = function.required_params;

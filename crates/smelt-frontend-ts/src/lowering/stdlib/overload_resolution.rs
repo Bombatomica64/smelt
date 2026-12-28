@@ -113,6 +113,7 @@ impl ModuleBuilder<'_> {
             }
             spelled.push(ty);
         }
+        self.bind_counted_lists(&overload.type_params, instance, &mut bindings);
         // No slot binds what only an open result names: the record a call returns
         // is another struct than the declared `{ kept: S[]; left: Exclude<T, S>[] }`.
         if overload.keeps_arity || overload.closer_results != CloserResults::None {
@@ -120,7 +121,7 @@ impl ModuleBuilder<'_> {
         }
         for name in overload.type_params.iter().map(|param| param.name) {
             if let Some(bound) = bindings.get(&name).copied() {
-                // The arguments a callback takes stay the tuple of them.
+                // A whole argument list is its positions, however many.
                 let bound = if self.ctx.argument_list_type_params.contains(&name) {
                     bound
                 } else {
@@ -179,6 +180,14 @@ impl ModuleBuilder<'_> {
                 given,
                 ..overload.clone()
             });
+        }
+        // An argument written for an optional parameter is there, and can still
+        // be `undefined` (`sum(values, undefined)`).
+        let required = overload.required_params.unwrap_or(types.len());
+        for (ty, &argument) in types.iter_mut().zip(arguments).skip(required) {
+            if self.checker_type_admits_undefined(argument) {
+                *ty = smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, *ty);
+            }
         }
         Some(OverloadSignature {
             type_params: Vec::new(),
@@ -300,6 +309,37 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Bind each type parameter that stands for the arguments of a function, and
+    /// whose elements the program counts, to the list the checker's tuple is
+    /// (`TsTypeFacts::tuple_is_shared`): the parameters of `(a: number, b?:
+    /// string) => void` do not say how many arguments came.
+    fn bind_counted_lists(
+        &mut self,
+        type_params: &[smelt_hir::TypeParamDef],
+        instance: Option<&Instantiation>,
+        bindings: &mut HashMap<smelt_hir::Symbol, TypeId>,
+    ) {
+        let Some(instance) = instance else {
+            return;
+        };
+        for param in type_params {
+            // One that stands for the elements of its list has no list to bind.
+            if self.ctx.element_carried_type_params.contains(&param.name) {
+                continue;
+            }
+            let inferred = self.ctx.krate.symbols.get(param.name).and_then(|source| {
+                let named = |(name, _): &&(String, TsTypeId)| name.as_str() == source;
+                instance.arguments.iter().find(named)
+            });
+            let Some(list) = inferred.and_then(|(_, ty)| self.checker_type_spelled(*ty)) else {
+                continue;
+            };
+            if !self.ctx.krate.types.tuple_list_positions(list).is_empty() {
+                bindings.insert(param.name, list);
+            }
+        }
+    }
+
     /// Bind each type parameter that extends one bound to a dictionary to that
     /// dictionary, where it was inferred as a record of the dictionary's
     /// values, and answer the records replaced.
@@ -390,6 +430,23 @@ impl ModuleBuilder<'_> {
                     TsTypeKind::Null | TsTypeKind::Undefined | TsTypeKind::Void
                 )
             })
+    }
+
+    /// Whether a value of the checker type `id` can be `undefined`.
+    fn checker_type_admits_undefined(&self, id: TsTypeId) -> bool {
+        match self
+            .ts_facts
+            .and_then(|facts| facts.types.get(id))
+            .map(|ty| &ty.kind)
+        {
+            Some(
+                TsTypeKind::Undefined | TsTypeKind::Void | TsTypeKind::Unknown | TsTypeKind::Any,
+            ) => true,
+            Some(TsTypeKind::Union { members, .. }) => members
+                .iter()
+                .any(|member| self.checker_type_admits_undefined(*member)),
+            _ => false,
+        }
     }
 
     /// Whether the checker type `id` is an open bound: `unknown`, `{}`, or an

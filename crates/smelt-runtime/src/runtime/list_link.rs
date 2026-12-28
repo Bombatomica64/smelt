@@ -79,6 +79,10 @@ struct SmeltListLinkEnd {
     mirror: ::std::rc::Rc<dyn Fn(usize) -> SmeltListStep>,
     //~ Refresh this side's buffer from the other's.
     pull: ::std::rc::Rc<dyn Fn() -> SmeltListStep>,
+    // @smelt:if py_wide
+    //~ How one element crosses to the wide view of a Python list (`py_wide.rs`).
+    carry: ::std::cell::OnceCell<SmeltPyCarry>,
+    // @smelt:end
 }
 impl SmeltListLinkEnd {
     //~ Whether one side has no buffer left, so nothing needs keeping in step.
@@ -157,7 +161,11 @@ fn smelt_list_refresh(address: usize, from: Option<usize>) -> Result<(), SmeltPa
             match (end.pull)() {
                 SmeltListStep::Done => smelt_list_pulled(address, &end),
                 SmeltListStep::Gone => { smelt_list_unlink(address, end.other); continue; }
-                SmeltListStep::Foreign(error) => return Err(error),
+                // @smelt:if py_wide
+                SmeltListStep::Foreign(error) => { smelt_py_refuse(address, end.other); return Err(error); }
+                // @smelt:else
+//=                 SmeltListStep::Foreign(error) => return Err(error),
+                // @smelt:end
                 SmeltListStep::Busy => {}
             }
         }
@@ -262,7 +270,7 @@ fn smelt_list_release_orphans() {
 /// Throw the `TypeError` of a list that was written a value of another kind.
 #[cold]
 #[inline(never)]
-fn smelt_list_throw(error: SmeltPanic) -> ! { smelt_panic_raise(error) }
+fn smelt_list_throw(error: SmeltPanic) -> ! { /*@if py_wide*/if error.class == SMELT_PY_STRAY { smelt_panic_throw(smelt_py_type_error(&error.message)) } /*@end*/smelt_panic_raise(error) }
 
 /// Bring `target` to `source`'s length and copy `source[index]` across, each
 /// element converted by `convert`.
@@ -341,7 +349,7 @@ impl<S: Clone + 'static> SmeltList<S> {
         if let SmeltListStep::Foreign(error) = view_pull() { return Err(error); }
         let (own_any, view_any): (::std::rc::Rc<dyn ::std::any::Any>, ::std::rc::Rc<dyn ::std::any::Any>) = (::std::rc::Rc::clone(&own) as _, ::std::rc::Rc::clone(&view) as _);
         let state = ::std::rc::Rc::new(::std::cell::Cell::new(0));
-        let end = |side, other, own: &::std::rc::Rc<dyn ::std::any::Any>, across: &::std::rc::Rc<dyn ::std::any::Any>, mirror, pull| ::std::rc::Rc::new(SmeltListLinkEnd { state: ::std::rc::Rc::clone(&state), side, other, own: ::std::rc::Rc::downgrade(own), across: ::std::rc::Rc::downgrade(across), held: ::std::cell::RefCell::new(None), refused: ::std::cell::Cell::new(false), mirror, pull });
+        let end = |side, other, own: &::std::rc::Rc<dyn ::std::any::Any>, across: &::std::rc::Rc<dyn ::std::any::Any>, mirror, pull| ::std::rc::Rc::new(SmeltListLinkEnd { state: ::std::rc::Rc::clone(&state), side, other, own: ::std::rc::Rc::downgrade(own), across: ::std::rc::Rc::downgrade(across), held: ::std::cell::RefCell::new(None), refused: ::std::cell::Cell::new(false), mirror, pull/*@if py_wide*/, carry: ::std::cell::OnceCell::new()/*@end*/ });
         smelt_list_sweep_links();
         SMELT_LIST_LINKS.with(|links| {
             let mut links = links.borrow_mut();
@@ -413,12 +421,7 @@ fn smelt_list_foreign(expected: &str, actual: &str) -> SmeltPanic { SmeltPanic {
 /// whose own conversion throws (`undefined` at a record) is one the element
 /// cannot hold like any other, so the throw is answered: the code that runs a
 /// step may be the erased side writing, or a use of an unrelated list.
-fn smelt_list_typed_step(step: impl FnOnce() -> SmeltListStep) -> SmeltListStep {
-    smelt_panic_catch_enter();
-    let stepped = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(step));
-    smelt_panic_catch_leave();
-    stepped.unwrap_or_else(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => SmeltListStep::Foreign(*error), Err(other) => ::std::panic::resume_unwind(other) } })
-}
+fn smelt_list_typed_step(step: impl FnOnce() -> SmeltListStep) -> SmeltListStep { smelt_converted(step).unwrap_or_else(SmeltListStep::Foreign) }
 
 impl SmeltUnknown {
     /// The JavaScript kind of this value, as a `TypeError` names it.

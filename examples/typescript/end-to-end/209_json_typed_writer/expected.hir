@@ -29,22 +29,22 @@ module examples/typescript/end-to-end/209_json_typed_writer/input.ts (ModuleId(0
     %16 const missing: Nullable<Todo>
     %17 const rows: List<Row>
   exprs
-    #0: None = global_get @0(plain)
-    #1: Todo = global_get @0(plain)
+    #0: None = global_get @3(plain)
+    #1: Todo = global_get @3(plain)
     #2: String = json_stringify #1
     #3: None = @9(console_log)
     #4: None = call #3(#2)
-    #5: None = global_get @1(noted)
-    #6: Todo = global_get @1(noted)
+    #5: None = global_get @4(noted)
+    #6: Todo = global_get @4(noted)
     #7: String = json_stringify #6
     #8: None = @11(console_log)
     #9: None = call #8(#7)
-    #10: None = global_get @2(cleared)
-    #11: Todo = global_get @2(cleared)
+    #10: None = global_get @5(cleared)
+    #11: Todo = global_get @5(cleared)
     #12: String = json_stringify #11
     #13: None = @13(console_log)
     #14: None = call #13(#12)
-    #15: Todo = global_get @0(plain)
+    #15: Todo = global_get @3(plain)
     #16: Todo = %0
     #17: Todo = %0
     #18: Float = #17.id
@@ -173,9 +173,9 @@ module examples/typescript/end-to-end/209_json_typed_writer/input.ts (ModuleId(0
     #140: String = json_stringify #139
     #141: None = @20(console_log)
     #142: None = call #141(#140)
-    #143: Todo = global_get @0(plain)
-    #144: Todo = global_get @1(noted)
-    #145: Todo = global_get @2(cleared)
+    #143: Todo = global_get @3(plain)
+    #144: Todo = global_get @4(noted)
+    #145: Todo = global_get @5(cleared)
     #146: List<Todo> = [#143, #144, #145]
     #147: List<Todo> = %12
     #148: String = json_stringify #147
@@ -205,20 +205,20 @@ module examples/typescript/end-to-end/209_json_typed_writer/input.ts (ModuleId(0
     #172: String = "first"
     #173: None = none
     #174: None = undefined
-    #175: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @3(to_row)
+    #175: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @6(to_row)
     #176: Row = call #175(#171, #172, #173, #174)
     #177: Float = 2.0
     #178: String = "second 😀 \uD800"
     #179: String = "me"
     #180: Float = 7.0
-    #181: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @3(to_row)
+    #181: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @6(to_row)
     #182: Row = call #181(#177, #178, #179, #180)
     #183: Float = 3.0
     #184: String = ""
     #185: String = ""
     #186: Float = 0.0
     #187: Float = Neg #186
-    #188: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @3(to_row)
+    #188: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @6(to_row)
     #189: Row = call #188(#183, #184, #185, #187)
     #190: List<Row> = [#176, #182, #189]
     #191: List<Row> = %17
@@ -232,28 +232,28 @@ module examples/typescript/end-to-end/209_json_typed_writer/input.ts (ModuleId(0
     #199: None = @27(console_log)
     #200: None = call #199(#198)
     #201: List<Row> = %17
-    #202: fn(T) -> Optional<String> = @4(encode)<#43 = type 22>
+    #202: fn(T) -> Optional<String> = @7(encode)<#43 = type 25>
     #203: Optional<String> = call #202(#201)
     #204: None = @28(console_log)
     #205: None = call #204(#203)
-    #206: Todo = global_get @0(plain)
-    #207: fn(T) -> Optional<String> = @4(encode)<#43 = type 0>
+    #206: Todo = global_get @3(plain)
+    #207: fn(T) -> Optional<String> = @7(encode)<#43 = type 10>
     #208: Optional<String> = call #207(#206)
     #209: None = @29(console_log)
     #210: None = call #209(#208)
     #211: List<Todo> = %12
-    #212: fn(T) -> Optional<String> = @4(encode)<#43 = type 19>
+    #212: fn(T) -> Optional<String> = @7(encode)<#43 = type 22>
     #213: Optional<String> = call #212(#211)
     #214: None = @30(console_log)
     #215: None = call #214(#213)
     #216: Float = 0.0
     #217: Float = Neg #216
-    #218: fn(T) -> Optional<String> = @4(encode)<#43 = type 1>
+    #218: fn(T) -> Optional<String> = @7(encode)<#43 = type 1>
     #219: Optional<String> = call #218(#217)
     #220: None = @31(console_log)
     #221: None = call #220(#219)
     #222: String = "\uD83D"
-    #223: fn(T) -> Optional<String> = @4(encode)<#43 = type 2>
+    #223: fn(T) -> Optional<String> = @7(encode)<#43 = type 0>
     #224: Optional<String> = call #223(#222)
     #225: None = @32(console_log)
     #226: None = call #225(#224)
@@ -304,34 +304,34 @@ module examples/typescript/end-to-end/209_json_typed_writer/input.ts (ModuleId(0
     s43: #226
 
 interned types
-  t0 = Todo
+  t0 = String
   t1 = Float
-  t2 = String
-  t3 = Bool
-  t4 = None
-  t5 = Unknown
-  t6 = Dict<String, Unknown>
-  t7 = List<Dict<String, Unknown>>
-  t8 = List<Unknown>
-  t9 = Optional<Unknown>
-  t10 = List<Float>
-  t11 = Tag
-  t12 = List<Tag>
-  t13 = List<List<Float>>
-  t14 = Optional<String>
-  t15 = List<Optional<String>>
-  t16 = None
-  t17 = Nullable<Float>
-  t18 = List<Nullable<Float>>
-  t19 = List<Todo>
-  t20 = Nullable<Todo>
-  t21 = Row
-  t22 = List<Row>
-  t23 = Nullable<String>
-  t24 = Optional<Float>
-  t25 = fn(Float, String, Nullable<String>, Optional<Float>) -> Row
-  t26 = T
-  t27 = fn(T) -> Optional<String>
-  t28 = (String, Float)
+  t2 = Bool
+  t3 = None
+  t4 = Nullable<String>
+  t5 = Tag
+  t6 = List<Tag>
+  t7 = (String, Float)
+  t8 = Optional<String>
+  t9 = Optional<Float>
+  t10 = Todo
+  t11 = None
+  t12 = Unknown
+  t13 = Dict<String, Unknown>
+  t14 = List<Dict<String, Unknown>>
+  t15 = List<Unknown>
+  t16 = Optional<Unknown>
+  t17 = List<Float>
+  t18 = List<List<Float>>
+  t19 = List<Optional<String>>
+  t20 = Nullable<Float>
+  t21 = List<Nullable<Float>>
+  t22 = List<Todo>
+  t23 = Nullable<Todo>
+  t24 = Row
+  t25 = List<Row>
+  t26 = fn(Float, String, Nullable<String>, Optional<Float>) -> Row
+  t27 = T
+  t28 = fn(T) -> Optional<String>
   t29 = fn(Float, String, Nullable<String>, Optional<Float>) -> Row
   t30 = fn(T) -> Optional<String>

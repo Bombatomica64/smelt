@@ -122,6 +122,7 @@ mod callable_object;
 mod callback_handle;
 mod callback_signature;
 mod capture_analysis;
+mod carrier_use;
 mod catch_region;
 mod cfg_queries;
 mod class_getter_slot;
@@ -130,6 +131,7 @@ mod class_keyed_write;
 mod closure_call;
 mod closures;
 mod coercion;
+pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
 mod proto_argument;
@@ -140,9 +142,11 @@ mod structured_clone;
 pub(crate) mod typedness;
 pub(crate) use coercion::record as record_coercion;
 mod blob;
+mod callable_moves;
 mod console_format;
 mod console_inspect;
 mod construct;
+mod container_moves;
 mod container_view;
 mod control_flow;
 mod control_flow_match;
@@ -165,6 +169,7 @@ mod flow_state;
 mod function_identity_eq;
 mod function_item;
 mod function_name;
+mod held_borrow;
 mod helper_reservation;
 mod local_binding;
 mod method_value;
@@ -179,6 +184,7 @@ mod generator;
 mod generic_decision;
 mod generic_scrutinee;
 mod generic_union_argument;
+mod given_arguments;
 mod host_interop;
 mod host_member_read;
 mod host_module;
@@ -214,6 +220,7 @@ mod polymorphic_cast;
 mod post_dominance;
 mod present_value;
 mod primitive_cast;
+mod py_call_binding;
 mod py_collections;
 mod py_exception;
 mod py_int;
@@ -221,6 +228,7 @@ mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
 mod python_equality;
+mod python_methods;
 pub(crate) mod python_operators;
 mod python_ordering;
 pub(crate) mod python_value;
@@ -259,6 +267,7 @@ mod code_unit_locals;
 mod typeof_str_locals;
 mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
+pub(crate) mod host_members;
 mod types;
 pub(crate) mod union;
 mod union_projection;
@@ -269,6 +278,7 @@ pub(crate) mod view_write_through;
 mod virtual_slots;
 mod vitest_mock;
 pub(crate) mod weak_receiver;
+mod wide_operation;
 mod widened_view;
 
 pub(crate) use callback_handle::is_erased_unknown_rest_function_in;
@@ -371,6 +381,10 @@ pub(crate) struct EmitContext {
     /// The closure each function-typed slot provably holds, computed on first
     /// ask ([`slot_function_names`]).
     slot_functions: std::cell::OnceCell<slot_function_names::SlotFunctions>,
+    /// The locals of each body a closure can change.
+    shared_locals: std::cell::OnceCell<smelt_mir::opt::shared_locals::SharedLocals>,
+    /// See [`Self::counted_calls`].
+    counted_calls: counted_calls::CountedCalls,
     /// See [`crate::generic_lifting::LiftingFacts`].
     lifting_facts: crate::generic_lifting::LiftingFacts,
     /// What this program demands of the runtime, computed once.
@@ -381,7 +395,7 @@ pub(crate) struct EmitContext {
     /// (`this_frame`).
     this_channel: smelt_mir::this_channel::ThisChannelPlan,
     /// The module bodies `main` runs at start, in order (`crate::startup`).
-    startup: Vec<crate::startup::StartupBody>,
+    startup: crate::startup::Startup,
     /// The generated traits of class- and interface-bounded type parameters
     /// (see [`crate::bound_traits`]).
     pub(crate) bound_traits: crate::bound_traits::BoundTraitPlan,
@@ -429,6 +443,9 @@ pub(crate) struct EmitContext {
     self_holding_records: HashSet<Symbol>,
     /// The records with a generated `impl SmeltDeepEq` (`crate::deep_equality`).
     deep_equality: crate::deep_equality::DeepEquality,
+    /// What the tags of the program's classes are
+    /// ([`crate::class_identity::tag_form`]).
+    class_tag_form: crate::class_identity::TagForm,
     /// Classes whose instances carry the hidden runtime class tag, computed
     /// once by [`crate::class_identity::identity_classes`].
     identity_classes: HashSet<Symbol>,
@@ -488,6 +505,8 @@ pub(crate) struct EmitContext {
     /// What reading a value back from its untyped form has to know of the
     /// program (see [`untyped_reads`]).
     untyped_reads: untyped_reads::UntypedReads,
+    /// The host classes the program can hold an instance of.
+    host_classes: host_members::HostClasses,
     /// Whether the crate carries a JavaScript `bigint` (see
     /// `Need::BigInt`). The `SmeltUnknown::BigInt` tag only
     /// exists in such a crate, so an exhaustive match over the erased carrier
@@ -649,21 +668,12 @@ impl EmitContext {
 
     /// Builds crate-level name and signature indexes for Rust emission.
     pub(crate) fn new(mir: &Mir) -> Result<Self, EmitError> {
-        Self::new_with(
-            mir,
-            crate::runtime_demand::GenericsCarrier::Always,
-            RuntimeDemand::default(),
-        )
+        Self::new_with(mir, RuntimeDemand::default())
     }
 
-    /// [`Self::new`], with the runtime demand's generics policy `generics`
-    /// (see `runtime_demand::GenericsCarrier`), and what a plan already `known`
-    /// needs: what a value is held as follows from the whole demand.
-    pub(crate) fn new_with(
-        mir: &Mir,
-        generics: crate::runtime_demand::GenericsCarrier,
-        known: RuntimeDemand,
-    ) -> Result<Self, EmitError> {
+    /// [`Self::new`], with what a plan already `known` needs of the runtime:
+    /// what a value is held as follows from the whole demand.
+    pub(crate) fn new_with(mir: &Mir, known: RuntimeDemand) -> Result<Self, EmitError> {
         let none_ty = mir
             .types
             .lookup(&Type::UNDEFINED)
@@ -714,7 +724,7 @@ impl EmitContext {
                 function_param_type_priorities.insert(signature_key, priority);
             }
         }
-        let demand = RuntimeDemand::of_with(mir, &reference_classes, generics, known);
+        let demand = RuntimeDemand::of_with(mir, &reference_classes, known);
         let owned_callback_params = compute_owned_callback_params(mir, &demand, &widened_classes)?;
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
         let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
@@ -772,6 +782,8 @@ impl EmitContext {
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
+            shared_locals: ::std::cell::OnceCell::new(),
+            counted_calls: counted_calls::CountedCalls::of(mir),
             lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
             generics: RefCell::default(),
             generic_candidates: std::rc::Rc::default(),
@@ -781,6 +793,7 @@ impl EmitContext {
             absences: std::rc::Rc::default(),
             weak_receivers,
             function_token_records: crate::function_identity::token_records(mir),
+            class_tag_form: crate::class_identity::tag_form(mir),
             identity_classes: crate::class_identity::identity_classes(mir)
                 .into_iter()
                 .filter(|class| !polymorphic_classes.contains(class))
@@ -817,12 +830,13 @@ impl EmitContext {
             erased_view_write_through: view_write_through::program_writes_erased_fields(mir),
             program_reads_this: demand.has(Need::ThisRead),
             untyped_reads: untyped_reads::UntypedReads::of(mir),
+            host_classes: host_members::HostClasses::of(mir),
             needs_bigint: demand.has(Need::BigInt),
             python_crossing: std::cell::Cell::default(),
             demand,
             this_channel: smelt_mir::this_channel::ThisChannelPlan::new(mir),
             minted: render_state::MintedItems::default(),
-            startup: Vec::new(),
+            startup: crate::startup::Startup::default(),
         };
         if live_view::holds_live_dicts(mir, &context) {
             context.demand = context.demand.with_need(Need::LiveDicts);
@@ -831,12 +845,12 @@ impl EmitContext {
     }
 
     /// The module bodies `main` runs at start, in order (`crate::startup`).
-    pub(crate) fn startup(&self) -> &[crate::startup::StartupBody] {
+    pub(crate) const fn startup(&self) -> &crate::startup::Startup {
         &self.startup
     }
 
     /// Set the module bodies `main` runs at start.
-    pub(crate) fn set_startup(&mut self, startup: Vec<crate::startup::StartupBody>) {
+    pub(crate) fn set_startup(&mut self, startup: crate::startup::Startup) {
         self.startup = startup;
     }
 
@@ -848,6 +862,12 @@ impl EmitContext {
     /// What this program demands of the runtime.
     pub(crate) const fn demand(&self) -> &RuntimeDemand {
         &self.demand
+    }
+
+    /// The functions of the program that count their arguments, and where a call
+    /// that omits some can reach one.
+    pub(crate) const fn counted_calls(&self) -> &counted_calls::CountedCalls {
+        &self.counted_calls
     }
 
     /// The function types the program converts both ways because a linked list
@@ -1095,6 +1115,12 @@ impl EmitContext {
         self.function_token_records.contains(&symbol) && !self.structural_views().is_target(symbol)
     }
 
+    /// Whether a class tag is not always the class's name
+    /// ([`crate::class_identity::tag_form`]).
+    pub(crate) fn has_shared_class_names(&self) -> bool {
+        self.class_tag_form == crate::class_identity::TagForm::Declaration
+    }
+
     /// Whether some record carries a function-identity token, so the program
     /// needs the `SmeltFunctionToken` runtime type.
     pub(crate) fn has_function_tokens(&self) -> bool {
@@ -1125,6 +1151,12 @@ impl EmitContext {
     /// statement (see [`smelt_mir::list_borrow`]), analysed once per crate.
     pub(crate) fn list_borrow_facts(&self, mir: &Mir) -> &smelt_mir::list_borrow::ListBorrowFacts {
         self.body_analyses.list_borrow_facts(mir)
+    }
+
+    /// Which temporaries only name a field for the operation after them (see
+    /// [`smelt_mir::borrow_region`]), analysed once per crate.
+    pub(crate) fn field_names(&self, mir: &Mir) -> &smelt_mir::borrow_region::FieldNames {
+        self.body_analyses.field_names(mir)
     }
 
     /// Whether some read of the optional `local` of `owner` at its payload type
@@ -1207,6 +1239,7 @@ fn compute_owned_callback_params(
                     .any(|holder| {
                         callback_is_compared_by_identity(holder)
                             || callback_reads_own_property(holder)
+                            || callback_binds_its_arguments(holder)
                     })
                 || bound_targets.contains(param)
                 || identified.contains(param)
@@ -1417,10 +1450,46 @@ fn callback_reads_own_property(holder: &CallbackHolder<'_>) -> bool {
         })
 }
 
+/// Whether the callback `holder` holds, or a variable it is assigned to, is
+/// called with arguments whose number only the run tells (`f(*xs)`).
+///
+/// How such a call binds them is noted on the function's identity, which a
+/// borrowed parameter does not carry.
+fn callback_binds_its_arguments(holder: &CallbackHolder<'_>) -> bool {
+    let assigned = || holder.blocks.iter().flat_map(|block| &block.statements);
+    let mut names = HashSet::from([holder.local]);
+    let next_name = |known: &HashSet<LocalId>| {
+        assigned().find_map(|statement| {
+            if let Statement::Assign {
+                dest,
+                value: Rvalue::Use(operand),
+            } = statement
+                && operand.local().is_some_and(|read| known.contains(&read))
+                && !known.contains(dest)
+            {
+                Some(*dest)
+            } else {
+                None
+            }
+        })
+    };
+    while let Some(name) = next_name(&names) {
+        names.insert(name);
+    }
+    holder
+        .blocks
+        .iter()
+        .flat_map(crate::function_identity::block_operations)
+        .any(|value| {
+            matches!(value, Rvalue::PyCallBinding { step: smelt_hir::PyCallStep::Held, args }
+                if args.first().and_then(Operand::local).is_some_and(|function| names.contains(&function)))
+        })
+}
+
 /// The locals captured by the closures of a `function` that needs its closures'
 /// identity: it reads the length or name of a function value it holds
-/// (`f = wide ? broad : narrow; f.name`), or stores one under another signature,
-/// whose adapter links the two.
+/// (`f = wide ? broad : narrow; f.name`), notes how one binds its arguments, or
+/// stores one under another signature, whose adapter links the two.
 ///
 /// An identity is kept for a `'static` allocation only, so such a closure owns
 /// the callbacks it captures.
@@ -1444,6 +1513,8 @@ fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet
             } = value
             {
                 function_type(operand).is_some()
+            } else if let Rvalue::PyCallBinding { step, .. } = value {
+                matches!(step, smelt_hir::PyCallStep::Describe { .. })
             } else if let Rvalue::Use(operand) = value {
                 function_type(operand).is_some_and(|held| {
                     crate::place_types::operand_ty(
@@ -2196,6 +2267,9 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// Whether the conversion being rendered makes one of them, whose elements
     /// are copied rather than linked; see [`Self::converts_for`].
     copies_elements: std::cell::Cell<bool>,
+    /// The temporaries written as the field they are read from
+    /// (`emitter::held_borrow`), computed on first request.
+    named_fields: ::std::cell::OnceCell<HashMap<LocalId, held_borrow::NamedField>>,
     /// Single-use primitive fields read from narrowed concrete unions.
     union_projections: ::std::cell::OnceCell<HashMap<LocalId, union_projection::Projection>>,
     /// Counted traversal whose body can borrow the whole list.
@@ -2206,11 +2280,6 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// Closure-body locals bound to a captured callback parameter that the
     /// emitted Rust keeps as a borrowed `Fn` value.
     borrowed_callback_locals: HashSet<LocalId>,
-    /// The `loop`s the closure-body emitter has open on the current path, by
-    /// header block, each with whether a labelled `continue` or `break` named
-    /// it, its exit join (`closure_loop_exit_join`), and whether an exit broke
-    /// to that join. See [`FunctionEmitter::emit_closure_block_inner`].
-    closure_loops: RefCell<Vec<(smelt_mir::BlockId, bool, Option<smelt_mir::BlockId>, bool)>>,
     /// Parameter locals whose emitted Rust binding is already a shared
     /// reference (`name: &T`) rather than an owned `T`.
     ///
@@ -2227,6 +2296,11 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// emitted as an `async` block. A function whose declared result is a
     /// promise inside a promise (Python's coroutines) hands it out instead.
     settles_returns: bool,
+    /// Whether the body written is a closure's, whose `return` names the type it
+    /// answers ([`Self::emit_closure_return_statement`]).
+    in_closure: bool,
+    /// The last `return` of the closure body being written.
+    last_closure_return: RefCell<Option<closures::ClosureReturn>>,
     /// The type ID of the None type.
     none_ty: TypeId,
     /// Synthetic unknown local used when malformed MIR references a missing local.

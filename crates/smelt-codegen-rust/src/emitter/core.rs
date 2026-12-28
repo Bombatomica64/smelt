@@ -44,7 +44,10 @@ impl<'mir> FunctionEmitter<'mir> {
             code_unit_locals: code_unit_locals::code_unit_locals(mir, function),
             vec_list_locals: context
                 .frame_owned_lists(mir, function.id)
-                .map_or_default(|owned| vec_list_locals::vec_list_locals(mir, function, owned)),
+                .map_or_default(|owned| {
+                    let has_strays = context.demand().has(Need::PyWide);
+                    vec_list_locals::vec_list_locals(mir, function, owned, has_strays)
+                }),
             folded_throw_payloads,
             ..Self::bare(mir, context, function, none_ty, unknown_ty)
         })
@@ -84,12 +87,14 @@ impl<'mir> FunctionEmitter<'mir> {
             element_views: ::std::cell::OnceCell::new(),
             compared_lists: ::std::cell::OnceCell::new(),
             copies_elements: std::cell::Cell::new(false),
+            named_fields: ::std::cell::OnceCell::new(),
             union_projections: ::std::cell::OnceCell::new(),
             enumeration: ::std::cell::OnceCell::new(),
             folded_throw_payloads: HashSet::new(),
             borrowed_callback_locals: HashSet::new(),
-            closure_loops: RefCell::new(Vec::new()),
             by_reference_param_locals: HashSet::new(),
+            in_closure: false,
+            last_closure_return: RefCell::new(None),
             settles_returns: function.is_async
                 && !function.is_generator
                 && !matches!(function.origin, HirOrigin::ClassConstructor { .. })
@@ -343,6 +348,9 @@ impl<'mir> FunctionEmitter<'mir> {
     /// that evaluates a call. See the regression test
     /// `shared_capture_borrow_never_spans_a_sibling_closure_call`.
     pub(super) fn local_value(&self, local: LocalId) -> Result<RustExpr, EmitError> {
+        if let Some(field) = self.named_field_expr(local)? {
+            return Ok(field);
+        }
         if self.local_is_maybe_unbound(local)? {
             return self.binding_value(local, false);
         }
@@ -394,6 +402,9 @@ impl<'mir> FunctionEmitter<'mir> {
     /// call. Callers must not construct a single statement that both takes this
     /// mutable borrow and evaluates a call.
     pub(super) fn local_mut_value(&self, local: LocalId) -> Result<RustExpr, EmitError> {
+        if let Some(field) = self.named_field_expr(local)? {
+            return Ok(field);
+        }
         if self.local_is_maybe_unbound(local)? {
             return self.binding_value(local, true);
         }

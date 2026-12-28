@@ -379,6 +379,19 @@ macro_rules! op_group_transcribed {
             }
                 side_effect(true)
                 => (format!("accessor_set {receiver}.{field} = {value}"));
+            /// Run the accessor of a property about to be written by its key, of an
+            /// erased value or a record, whose type does not say that it has one.
+            /// Otherwise as [`Rvalue::AccessorSet`].
+            KeyedAccessorSet {
+                /// The object written to.
+                receiver: one,
+                /// The key of the property.
+                key: one,
+                /// The value written.
+                value: one,
+            }
+                side_effect(true)
+                => (format!("accessor_set {receiver}[{key}] = {value}"));
             /// Check the current receiver before a Promise static creates a
             /// capability. Primitive receivers, non-constructors and constructors
             /// that fail to provide the resolving functions throw a `TypeError`.
@@ -548,7 +561,7 @@ macro_rules! op_group_transcribed {
                 );
             /// Compute the Euclidean norm of floating-point operands.
             NumericHypot {
-                /// Numeric operands to combine.
+                /// Numeric operands to combine. A list is all its elements.
                 args: many,
             }
                 => (format!("numeric_hypot {}", args.join(", ")));
@@ -1406,6 +1419,11 @@ macro_rules! op_group_transcribed {
                 name: [String],
             }
                 => (format!("process_env_read {name:?}"));
+            /// `process.env` read as a value: one dictionary for the whole run, which
+            /// `ProcessEnvRead` reads too in a program that has it. Typed
+            /// `Dict<String, Optional<String>>`.
+            ProcessEnv
+                => ("process_env".to_owned());
             /// `process.argv`: the executable path twice (it is both the
             /// runtime Node would name first and the script it would name
             /// second), then the arguments the program was started with, so
@@ -2156,6 +2174,27 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("dict_{op} {dict}"));
+            /// How many properties have been taken from an object so far, for
+            /// `EnumeratedKeyKept`.
+            RemovalCount {
+                /// The object.
+                object: one,
+            }
+                => (format!("removal_count {object}"));
+            /// Whether a key `for...in` listed when it began is still one of
+            /// the object's: JavaScript does not visit a property deleted before
+            /// its turn. Nothing was, and the key need not be looked up, while
+            /// the object's `RemovalCount` is what it was.
+            EnumeratedKeyKept {
+                /// The object, as it is now.
+                object: one,
+                /// The key.
+                key: one,
+                /// The object's `RemovalCount` when the loop began, where the
+                /// object counts them.
+                since: opt,
+            }
+                => (format!("enumerated_key_kept {object}[{key}]{}", if let Some(count) = since { format!(" since={count}") } else { String::new() }));
             /// Whether a walk over a `Map`, `Set` or `dict` is at an entry:
             /// `CollectionNext` answered a position, not that nothing is left.
             /// It reads only the position, never the collection.
@@ -2568,24 +2607,20 @@ macro_rules! op_group_transcribed {
                 op: [$crate::IntegrityOp],
             }
                 => (format!("object_integrity_test_{op:?} {object}"));
-            /// Check that an object admits a property change (`op`: write, add or
-            /// delete) before it is made; throws the strict-mode `TypeError` when
-            /// the object's integrity level refuses it. Emitted only in a crate
-            /// that sets integrity levels.
+            /// Check that an object admits a change of its properties before it is
+            /// made; throws the strict-mode `TypeError` when the object's integrity
+            /// level refuses it. Only in a crate that sets integrity levels.
             ObjectIntegrityGuard {
                 /// The object about to change.
                 object: one,
                 /// The change.
-                op: [$crate::IntegrityOp],
-                /// The changed property key, for the error message.
-                key: [String],
-                /// For a write at an index (`xs[i] = v`), the index: at or past
-                /// the length it adds an element instead.
-                index: many,
+                change: [$crate::PropertyChange],
+                /// The operands of the change.
+                args: many,
             }
                 fallible(true)
                 call("@object_integrity_guard".to_owned())
-                => (format!("object_integrity_guard_{op:?} {object} {key:?} [{}]", index.join(", ")));
+                => (format!("object_integrity_guard_{change:?} {object} [{}]", args.join(", ")));
             /// A freshly constructed `Map`/`Set` (a `JsMap`/`Set` value) made a
             /// `WeakMap`/`WeakSet`: the same keyed store, but an instance of the weak
             /// class only, erased under its own marker.
@@ -3300,6 +3335,51 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call(format!("@py_value {}", measure.name()))
                 => (format!("py_value_{} {value}", measure.name()));
+            /// Python's `receiver.method(args)` on a dynamic value, or the
+            /// operation a special method stands for: `a[k]` is
+            /// `__getitem__`. What the value holds answers it, or raises.
+            PyValueMethod {
+                /// The dynamic value.
+                receiver: one @READ,
+                /// The method's name.
+                method: [String],
+                /// The names of the last arguments, given by keyword.
+                names: [Vec<String>],
+                /// The arguments, each a dynamic value.
+                args: many,
+            }
+                fallible(true)
+                call(format!("@py_value {method}"))
+                => (format!("py_value_method {receiver}.{method}({}) {}", args.join(", "), names.join(" ")));
+            /// Python's `item in value` of a dynamic value.
+            PyValueContains {
+                /// The dynamic value.
+                value: one @READ,
+                /// The item, a dynamic value too.
+                item: one @READ,
+            }
+                fallible(true)
+                call("@py_value in".to_owned())
+                => (format!("py_value_contains {item} in {value}"));
+            /// The `count` items of a dynamic value, as a tuple: Python's
+            /// `a, b = value`.
+            PyValueUnpack {
+                /// The dynamic value.
+                value: one @READ,
+                /// How many items there must be.
+                count: [usize],
+            }
+                fallible(true)
+                call("@py_value unpack".to_owned())
+                => (format!("py_value_unpack {value} into {count}"));
+            /// The iterator of a loop over a dynamic value.
+            PyValueIterate {
+                /// The dynamic value.
+                value: one @READ,
+            }
+                fallible(true)
+                call("@py_value iter".to_owned())
+                => (format!("py_value_iterate {value}"));
             /// Python's `type(value).__name__` of a dynamic value: the class of
             /// what it holds.
             PyValueTypeName {
@@ -3327,6 +3407,20 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@python_list_read".to_owned())
                 => (format!("python_list_read {list}, {index}"));
+            /// The `count` items of a list or a generator, as a tuple: Python's
+            /// `a, b = items`. Raises `ValueError` for any other number of
+            /// items.
+            PythonUnpack {
+                /// What holds the items.
+                items: one,
+                /// How many there must be.
+                count: [usize],
+                /// Whether the error for too many says how many there are.
+                counted: [bool],
+            }
+                fallible(true)
+                call("@python_unpack".to_owned())
+                => (format!("python_unpack {items} into {count}{}", if *counted { " counted" } else { "" }));
             /// A Python exception instance: an instance of the class whose own
             /// name and bases up to `BaseException` are `classes`, built from
             /// the constructor arguments `BaseException.__init__` keeps.
@@ -3388,6 +3482,57 @@ macro_rules! op_group_transcribed {
                 exception: one,
             }
                 => (format!("py_exception_type_name {exception}"));
+            /// `type(e)` of an exception: the class that was raised, as the
+            /// runtime's `SmeltPyExceptionClass`.
+            PyExceptionClassOf {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_class_of {exception}"));
+            /// An exception class named as a value: `classes` is its own name
+            /// and then each class above it.
+            PyExceptionClassNew {
+                /// The class and those above it.
+                classes: [Vec<$crate::Symbol>],
+            }
+                => (format!("py_exception_class_new {classes:?}"));
+            /// `issubclass(class, C)` of an exception class, `C` one of
+            /// `classes`.
+            PyExceptionClassBelow {
+                /// The tested class.
+                class: one,
+                /// The classes it may be, or be below.
+                classes: [Vec<$crate::Symbol>],
+            }
+                => (format!("py_exception_class_below {class}, {classes:?}"));
+            /// `class.__name__` of an exception class.
+            PyExceptionClassName {
+                /// The class.
+                class: one,
+            }
+                => (format!("py_exception_class_name {class}"));
+            /// `e.__context__`: the exception that was being handled when `e`
+            /// was raised, or `None`.
+            PyExceptionContext {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_context {exception}"));
+            /// A step in handling `exception`, for `__context__` (see
+            /// [`crate::PyHandlingStep`]).
+            PyExceptionHandling {
+                /// What is done.
+                step: [$crate::PyHandlingStep],
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_handling {step:?} {exception}"));
+            /// `e.__traceback__` of an exception that was raised.
+            PyExceptionTraceback {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_traceback {exception}"));
             /// Python's `print(...)` with `sep=`, `end=`, `file=` or `flush=`: write
             /// `text`, already joined and ended, to standard output (or
             /// standard error) as it is, adding no newline.
@@ -3455,6 +3600,19 @@ macro_rules! op_group_transcribed {
                 fallible(method.fallible())
                 call(format!("@py_collection_{method}"))
                 => (format!("py_collection_{method} {receiver}{}", tail(", ", ", ", &args)));
+            /// One step of a Python call whose argument count only the run
+            /// tells (`f(*xs, **extra)`): a check, which answers nothing or
+            /// raises `CPython`'s `TypeError`, or the call of a function value.
+            PyCallBinding {
+                /// The check.
+                step: [$crate::PyCallStep],
+                /// The operands [`crate::PyCallStep`] documents.
+                args: many @READ,
+            }
+                side_effect(true)
+                fallible(step.is_fallible())
+                call(format!("@py_call_{}", step.text()))
+                => (format!("py_call_binding {} [{}]", step.text(), args.join(", ")));
             /// The exception a `raise` of an instance of a user exception class
             /// raises: the runtime's `SmeltPyException` carrying the instance.
             PyExceptionFromInstance {

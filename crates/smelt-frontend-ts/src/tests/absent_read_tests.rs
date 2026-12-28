@@ -19,7 +19,7 @@ fn lower_module(source: &str, ctx: &mut HirCtx) -> Result<ModuleId, Vec<SmeltErr
         })?;
     record_module_declarations(source, FileId(0), path, ctx);
     record_module_references(source, FileId(0), path, ctx);
-    ctx.find_early_reads([path]);
+    ctx.find_early_reads([path], &[]);
     let options = FrontendOptions {
         ts_facts: Some(&facts),
         ..FrontendOptions::default()

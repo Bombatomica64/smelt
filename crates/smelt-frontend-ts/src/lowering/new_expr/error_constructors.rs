@@ -68,6 +68,30 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
+        self.error_record(message, class_name, &[], span, body)
+    }
+
+    /// An `Error` with `message` and the own properties `added`.
+    pub(in crate::lowering) fn error_object_with(
+        &mut self,
+        message: smelt_hir::ExprId,
+        added: &[(&str, smelt_hir::ExprId)],
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        self.error_record(Some(message), "Error", added, span, body)
+    }
+
+    /// The erased record of an error of the class `class_name`, with the own
+    /// properties `added`.
+    fn error_record(
+        &mut self,
+        message: Option<smelt_hir::ExprId>,
+        class_name: &str,
+        added: &[(&str, smelt_hir::ExprId)],
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let unknown_ty = self.erase_with(ErasureReason::UntypedBuiltin, "Error record");
         let dict_ty = self
@@ -107,6 +131,9 @@ impl ModuleBuilder<'_> {
         let mut entries = vec![(marker_key, marker_value), (message_key, message)];
         self.push_error_layout_entry(&mut entries, "stack", None, span, body);
         self.push_error_layout_entry(&mut entries, "cause", None, span, body);
+        for (name, value) in added {
+            self.push_error_layout_entry(&mut entries, name, Some(*value), span, body);
+        }
         let object = body.push_expr(Expr {
             kind: ExprKind::DictLit(entries),
             ty: dict_ty,

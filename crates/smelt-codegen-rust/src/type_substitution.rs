@@ -193,13 +193,9 @@ impl<'a> TypeSubstitution<'a> {
 
     /// Return the call-site bindings attached here, if any.
     ///
-    /// Debug-only, and deliberately so: lowering resolves through
-    /// [`Self::resolve`] and never needs to look at the map itself. The seam
-    /// assertions in `crate::emitter::seam_assertions` use it to re-derive, from
-    /// a rendering environment, the `TypeId` that environment would produce for
-    /// a callee's declared type — which is how a declaration's environment is
-    /// compared against a body's substitution without rendering either twice.
-    #[cfg(debug_assertions)]
+    /// For a type that has to be named again at what the bindings say
+    /// ([`crate::generic_bindings::substituted_type_id_interning`]). Writing a
+    /// type goes through [`Self::resolve`] instead.
     pub(crate) const fn bindings(&self) -> Option<&'a CalleeTypeParamBindings> {
         self.bindings
     }

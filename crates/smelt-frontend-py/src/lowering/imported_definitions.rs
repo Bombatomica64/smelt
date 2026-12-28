@@ -148,6 +148,7 @@ impl ModuleBuilder<'_> {
             self.exception_classes.extend(known.classes.iter().filter(|(name, _)| is_free(name)).map(|(name, chain)| (name.clone(), chain.clone())));
             self.exception_constructors.extend(known.constructors.iter().filter(|(name, _)| is_free(name)).map(|(name, made)| (name.clone(), *made)));
             self.exception_args_getters.extend(known.args_getters.iter().filter(|(name, _)| is_free(name)).map(|(name, getter)| (name.clone(), *getter)));
+            self.exception_context_getters.extend(known.context_getters.iter().filter(|(name, _)| is_free(name)).map(|(name, getter)| (name.clone(), *getter)));
             self.tuple_classes.extend(written.names.tuple_classes.iter().filter(|(name, _)| is_free(name)).map(|(name, class)| (name.clone(), class.clone())));
             self.spec_classes.extend(written.names.spec_classes.iter().filter(|(name, _)| is_free(name)).map(|(name, spec)| (name.clone(), spec.clone())));
             self.named_tuple_fields.extend(written.names.named_tuple_fields.iter().filter(|(name, _)| is_free(name)).map(|(name, fields)| (name.clone(), fields.clone())));
@@ -385,18 +386,16 @@ impl ModuleBuilder<'_> {
             *class = format!("{class}{IN_MODULE}{here}");
         }
         let missing = SmeltError::unsupported(self.span(TextRange::default()), format!("internal: no function '{name}' to call"));
-        let (instance, item, variadics) = self.in_module(slot, |this| {
+        let (instance, item) = self.in_module(slot, |this| {
             for (class, given) in classes {
                 this.items.insert(format!("{class}{IN_MODULE}{here}"), given);
             }
             let function = this.definition(name).ok_or(missing)?;
             let instance = this.function_instance(&function, &known)?;
             let item = this.items.get(&instance).copied();
-            let variadics = this.function_variadics.get(&instance).copied();
-            Ok::<_, SmeltError>((instance, item, variadics))
+            Ok::<_, SmeltError>((instance, item))
         })?;
         self.items.extend(item.map(|made| (instance.clone(), made)));
-        self.function_variadics.extend(variadics.map(|packs| (instance.clone(), packs)));
         Ok(instance)
     }
 
@@ -477,11 +476,6 @@ impl ProgramClasses {
         self.modules.borrow().iter().position(|written| written.is_left && written.classes.iter().any(|own| own == class))
     }
 
-    /// Whether a module lowered so far writes a method `name`.
-    fn writes_method(&self, name: &str) -> bool {
-        self.modules.borrow().iter().any(|written| written.methods.contains(name))
-    }
-
     /// Whether a module lowered so far has overloads.
     fn has_overloads(&self) -> bool {
         self.modules.borrow().iter().any(|written| !written.names.overloads.is_empty())
@@ -489,7 +483,7 @@ impl ProgramClasses {
 
     /// The error of each function and method of the program that does not lower
     /// on its own and that nothing calls, or that something calls without
-    /// saying the types.
+    /// saying the types, and of each that waited for another module.
     #[must_use]
     pub fn uncalled_definitions(&self) -> Vec<SmeltError> {
         let modules = self.modules.borrow();
@@ -500,6 +494,11 @@ impl ProgramClasses {
             let is_called = move |name: &str| has_copy(name) && !names.uncopied_calls.iter().any(|(_, callee)| callee == name);
             names.lowered_per_call.iter().filter(move |(name, _)| !is_called(name)).map(|(_, error)| error.clone())
         });
-        unused.collect()
+        unused.chain(self.waiting_errors.borrow().iter().cloned()).collect()
+    }
+
+    /// Whether `module` is one of the program that is not lowered yet.
+    fn is_unlowered(&self, module: &str) -> bool {
+        self.module_names.values().any(|name| name == module) && self.slot_of_module(module).is_none()
     }
 }

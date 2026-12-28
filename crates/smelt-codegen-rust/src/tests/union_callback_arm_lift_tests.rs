@@ -16,6 +16,7 @@
 //!   that `T` arm.
 
 use super::*;
+use crate::startup::Startup;
 
 const FIXTURE: &str = r"
 export function firstMatch<T>(items: readonly T[], test: ((item: T, index: number) => boolean) | [number]): T | undefined {
@@ -148,7 +149,7 @@ export function useStamp(value: Date | number | string): number {
     let Ok(root) = crate_builder::emit_root(
         &program,
         GeneratedAllocator::System,
-        Vec::new(),
+        Startup::default(),
         |_function, _context| crate_builder::FreeFunctionHome::Root,
     ) else {
         panic!("emission failed");

@@ -1002,10 +1002,22 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let union_enum_name = self.union_name(union_ty);
+        // The object behind a view answers for it: a class is a function.
+        let held = RustExpr::path("smelt_arm");
+        let mut dynamic = Vec::new();
+        let mut viewed = Vec::new();
+        for (index, member) in members.iter().enumerate() {
+            if let Some(check) = self.viewed_tag_check(&held, *member, kind)? {
+                dynamic.push(format!("{union_enum_name}::M{index}(smelt_arm) => {check}"));
+                viewed.push(index);
+            }
+        }
         let patterns = members
             .iter()
             .enumerate()
-            .filter(|(_, member)| self.union_member_matches_kind(**member, kind))
+            .filter(|(index, member)| {
+                !viewed.contains(index) && self.union_member_matches_kind(**member, kind)
+            })
             .map(|(index, _)| format!("{union_enum_name}::M{index}(_)"))
             .collect::<Vec<_>>();
         // A type-parameter arm (`T` of `T | [string, unknown]`) may hold a
@@ -1013,7 +1025,6 @@ impl FunctionEmitter<'_> {
         // for a `T` that is an array, as in JavaScript, not only for the
         // tuple arm.
         let erased_arm = RustExpr::atom("smelt_arm.clone().into_smelt_unknown()");
-        let mut dynamic = Vec::new();
         for (index, member) in members.iter().enumerate() {
             if matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. })) {
                 let check = self.tag_check_raw(&erased_arm, kind)?;
@@ -2904,8 +2915,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(_, _)) => true,
             Some(Type::Class { name, .. }) => {
                 if let Ok(Some(host)) = self.stdlib_class_of_symbol(*name)
+                    && let Ok(spelled) = self.symbol_name(*name)
                     && let Some(answer) =
-                        smelt_stdlib::stdlib_class_instance_has_property(host, field)
+                        smelt_stdlib::stdlib_class_instance_has_property(host, spelled, field)
                 {
                     return answer;
                 }
@@ -3227,6 +3239,7 @@ pub(crate) fn emit_union_definitions(
             output.push_str(&python_value::python_union_member_text(mir, members));
         }
         output.push_str(&emitter.union_absence_tests(members)?);
+        output.push_str(&emitter.union_integrity_id_method(members)?);
         output.push_str("}\n");
         output.push_str(&format!("impl{impl_generics} {target} {{\n"));
         // Genuine dynamic boundary: recovering a union from an erased value is

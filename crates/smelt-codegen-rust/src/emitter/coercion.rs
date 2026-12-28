@@ -18,7 +18,7 @@
 
 mod adapter_plan;
 mod at_type;
-mod container_step;
+pub(super) mod container_step;
 mod conversion;
 mod erase;
 mod extract;
@@ -38,12 +38,17 @@ use crate::rust::RustExpr;
 
 use crate::erased_list_alias;
 use crate::rust::RustShape;
-pub(in crate::emitter) use adapter_plan::{Held, Wanted, Wrapped};
-use conversion::Conversion;
+pub(in crate::emitter) use adapter_plan::{
+    AdapterPlan, Answer, Argument, ArgumentSource, Held, Wanted, Wrapped,
+};
+pub(in crate::emitter) use container_step::{ContainerStep, ListStep};
+pub(in crate::emitter) use conversion::{CallableStep, Conversion};
 pub(in crate::emitter) use extract::{
     ContainerAdoption, ErasedArrayLink, erased_to_bounded_list_expr,
 };
 use extract::{SHARED_ITEM, SharedItemConversion, erased_to_list_expr};
+pub(in crate::emitter) use optional_step::OptionalStep;
+pub(in crate::emitter) use record_step::{RecordStep, SharedObject};
 use smelt_hir::FunctionType;
 
 impl FunctionEmitter<'_> {
@@ -439,6 +444,7 @@ impl FunctionEmitter<'_> {
             | Conversion::Optional(_)
             | Conversion::Union(_)
             | Conversion::HeldContainer
+            | Conversion::Exception
             | Conversion::Callable(_)
             | Conversion::Record(_) => self.open_python_crossing(source, target, scope),
         };

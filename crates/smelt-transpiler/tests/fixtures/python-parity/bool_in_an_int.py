@@ -108,6 +108,13 @@ def main() -> None:
     print(pair)
     maybe: int | None = True
     print(maybe)
+    for i in range(y, 3):
+        print(i, end=" ")
+    for i in range(y, 9, xs[0]):
+        print(i, end=" ")
+    for i in reversed(range(y, 3)):
+        print(i, end=" ")
+    print([i for i in range(3, y, -y)])
 
 
 main()

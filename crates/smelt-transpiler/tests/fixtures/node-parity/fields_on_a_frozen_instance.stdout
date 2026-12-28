@@ -1,0 +1,10 @@
+0 ok {"a":1,"name":"n"} | ok {"a":2} | ok {"a":1} | ok 5 | ok {"a":1,"z":3} | ok {"a":1,"w":1} | ok {"a":1,"x":1,"y":2} xy | ok {"a":1,"name":"n","more":1}
+1 TypeError: Cannot define property name, object is not extensible | ok {"a":2} | TypeError: Cannot define property late, object is not extensible | ok 5 | TypeError: Cannot define property z, object is not extensible | TypeError: Cannot define property w, object is not extensible | TypeError: Cannot define property x, object is not extensible xyx | TypeError: Cannot define property name, object is not extensible
+2 TypeError: Cannot define property name, object is not extensible | TypeError: Cannot redefine property: a | TypeError: Cannot define property late, object is not extensible | ok 5 | TypeError: Cannot define property z, object is not extensible | TypeError: Cannot define property w, object is not extensible | TypeError: Cannot define property x, object is not extensible xyxx | TypeError: Cannot define property name, object is not extensible
+3 TypeError: Cannot define property name, object is not extensible | TypeError: Cannot redefine property: a | TypeError: Cannot define property late, object is not extensible | ok 5 | TypeError: Cannot define property z, object is not extensible | TypeError: Cannot define property w, object is not extensible | TypeError: Cannot define property x, object is not extensible xyxxx | TypeError: Cannot define property name, object is not extensible
+0 ok {"a":1,"z":3,"y":2} y | ok {"a":9} | ok 1
+1 TypeError: Cannot define property z, object is not extensible y | ok {"a":9} | ok 1
+2 TypeError: Cannot define property z, object is not extensible y | TypeError: Cannot redefine property: a | ok 1
+3 TypeError: Cannot define property z, object is not extensible y | TypeError: Cannot redefine property: a | ok 1
+TypeError: Cannot define property a, object is not extensible | TypeError: Cannot define property a, object is not extensible | TypeError: Cannot define property code, object is not extensible | TypeError: Cannot define property name, object is not extensible
+4 1 [ 1 ] {"list":[1],"count":4,"label":"1","open":[1]}

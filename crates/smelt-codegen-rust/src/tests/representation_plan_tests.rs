@@ -3,12 +3,12 @@
 
 use super::*;
 use crate::crate_builder::{FreeFunctionHome, emit_root};
-use crate::emitter::plan::RepresentationPlan;
-use crate::runtime_demand::{GenericsCarrier, RuntimeDemand};
+use crate::emitter::plan::{PlannedContext, RepresentationPlan};
+use crate::startup::Startup;
 use crate::{SettledProgram, emit_source, measure_typedness};
 
-/// See [`an_emission_retried_with_the_carrier_keeps_the_plan`].
-const RETRIED: &str = r"
+/// See [`a_program_that_needs_the_carrier_is_emitted_once`].
+const NEEDS_THE_CARRIER: &str = r"
 class Bag<T> {
   items: T[] = [];
   add(label: string, item: T): void {
@@ -43,13 +43,23 @@ fn plan_of(mir: &Mir) -> RepresentationPlan {
     plan
 }
 
-/// A program planned without the erased runtime and then emitted with it: the
-/// calls of `moved` convert nothing, but the `Bag<unknown>` its module builds
-/// does. The retry
-/// decides again with the runtime it carries, and `moved` stays generic.
+/// Whether `mir` is planned to carry the erased runtime.
+fn carries_the_runtime(mir: &Mir) -> bool {
+    let Ok(settled) = SettledProgram::of(mir) else {
+        panic!("settling failed");
+    };
+    let Ok(program) = settled.prepare() else {
+        panic!("planning failed");
+    };
+    PlannedContext::for_reading(&program).is_ok_and(|context| context.demand().has(Need::Unknown))
+}
+
+/// The plan knows the runtime before anything is written, so every function is
+/// written once, also in a program whose only use of it is in a body: here the
+/// `Bag<unknown>` its module builds. `moved` converts nothing and stays generic.
 #[test]
-fn an_emission_retried_with_the_carrier_keeps_the_plan() {
-    let Some(mir) = lowered(RETRIED) else {
+fn a_program_that_needs_the_carrier_is_emitted_once() {
+    let Some(mir) = lowered(NEEDS_THE_CARRIER) else {
         panic!("the program lowers");
     };
     let Ok(settled) = SettledProgram::of(&mir) else {
@@ -58,31 +68,29 @@ fn an_emission_retried_with_the_carrier_keeps_the_plan() {
     let Ok(program) = settled.prepare() else {
         panic!("planning failed");
     };
-    assert_eq!(program.plan().carrier(), GenericsCarrier::Speculative);
-    let demands_carrier = EmitContext::new_with(
-        settled.mir(),
-        GenericsCarrier::Speculative,
-        RuntimeDemand::default(),
-    )
-    .is_ok_and(|context| context.demand().has(Need::Unknown));
-    assert!(!demands_carrier, "only the retry carries the runtime");
+    assert!(carries_the_runtime(&mir), "planned with the runtime");
+    let mut written = std::collections::BTreeMap::<u32, usize>::new();
     let Ok(root) = emit_root(
         &program,
         GeneratedAllocator::System,
-        Vec::new(),
-        |_function, _context| FreeFunctionHome::Root,
+        Startup::default(),
+        |function, _context| {
+            *written.entry(function.id.0).or_default() += 1;
+            FreeFunctionHome::Root
+        },
     ) else {
         panic!("emission failed");
     };
-    assert!(root.carries_carrier, "the first emission was retried");
+    assert!(!written.is_empty(), "the program has free functions");
+    assert!(written.values().all(|times| *times == 1), "{written:?}");
     assert!(root.source().contains("fn moved<T: "), "{}", root.source());
 }
 
-/// A program no call needs the carrier for is planned without it, also one
-/// that asks an erased copy of its `T` a question: only its text holds the
-/// carrier, which the emission finds out. One with an erased parameter is not.
+/// A program is planned with the erased runtime when a body asks an erased copy
+/// of its `T` a question, or a parameter is erased, and without it otherwise.
+/// That answer comes after the generics are decided, and changes none of them.
 #[test]
-fn the_plan_records_the_runtime_it_was_decided_against() {
+fn the_plan_knows_the_runtime_before_the_emission() {
     let moves = lowered("export function id<T>(value: T): T {\n  return value;\n}\n");
     let erases = lowered(
         "export function text<T>(items: T[]): string {\n  return items.join();\n}\n\
@@ -92,15 +100,18 @@ fn the_plan_records_the_runtime_it_was_decided_against() {
         "export function show<T>(value: T): string {\n  return typeof value;\n}\n\
          export function used(): string {\n  return show(1);\n}\n",
     );
-    let (Some(clean), Some(demoted), Some(asked)) = (moves, erases, asks) else {
+    let (Some(mut clean), Some(demoted), Some(asked)) = (moves, erases, asks) else {
         panic!("the programs lower");
     };
-    let plan = plan_of(&clean);
-    assert_eq!(plan.carrier(), GenericsCarrier::Speculative);
-    assert_eq!(plan.generics().lifted().len(), 1);
-    assert_eq!(plan_of(&asked).carrier(), GenericsCarrier::Speculative);
+    assert!(!carries_the_runtime(&clean));
+    assert_eq!(plan_of(&clean).generics().lifted().len(), 1);
+    // The state of a module that start-up waits for holds what it threw.
+    clean.has_module_states = true;
+    assert!(carries_the_runtime(&clean));
+    assert_eq!(plan_of(&clean).generics().lifted().len(), 1);
+    assert!(carries_the_runtime(&asked));
     assert_eq!(plan_of(&asked).generics().lifted().len(), 1);
-    assert_eq!(plan_of(&demoted).carrier(), GenericsCarrier::Always);
+    assert!(carries_the_runtime(&demoted));
 }
 
 /// The names of the functions of `source` whose type parameters are told which
@@ -178,4 +189,45 @@ fn unsettled_and_settled_mir_get_the_same_plan() {
     assert!(measure_typedness(&unsettled).is_ok_and(|counts| {
         measure_typedness(&settled_mir).is_ok_and(|again| counts == again)
     }));
+}
+
+/// The reports read the plan and leave it as it is: a program measured and
+/// attributed first is emitted as one that is only emitted, and twice the same.
+#[test]
+fn the_reports_change_nothing_that_is_emitted() {
+    for source in [
+        NEEDS_THE_CARRIER,
+        "export function id<T>(value: T): T {\n  return value;\n}\nconsole.log(id(1));\n",
+    ] {
+        let Some(mir) = lowered(source) else {
+            panic!("the program lowers");
+        };
+        let Ok(settled) = SettledProgram::of(&mir) else {
+            panic!("settling failed");
+        };
+        let Ok(program) = settled.prepare() else {
+            panic!("planning failed");
+        };
+        let emitted = |prepared: &crate::PreparedProgram<'_>| {
+            let Ok(root) = emit_root(
+                prepared,
+                GeneratedAllocator::System,
+                Startup::default(),
+                |_, _| FreeFunctionHome::Root,
+            ) else {
+                panic!("emission failed");
+            };
+            root.source()
+        };
+        let first = emitted(&program);
+        let measured = program.measure_typedness();
+        assert!(measured.is_ok(), "{source}");
+        assert!(program.attribute_calls(&[]).is_ok(), "{source}");
+        assert_eq!(emitted(&program), first);
+        assert!(
+            program
+                .measure_typedness()
+                .is_ok_and(|again| { measured.is_ok_and(|counts| counts == again) })
+        );
+    }
 }

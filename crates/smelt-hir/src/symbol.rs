@@ -155,13 +155,19 @@ impl SymbolInterner {
     }
 
     /// The source symbol already interned as `key` rendered `rendered`, if any.
-    pub fn lookup_rendered(&mut self, key: &str, rendered: &str) -> Option<Symbol> {
-        if self.index.len() != self.symbols.len() {
-            self.rebuild_index();
+    #[must_use]
+    pub fn lookup_rendered(&self, key: &str, rendered: &str) -> Option<Symbol> {
+        if self.index.len() == self.symbols.len() {
+            return self
+                .index
+                .get(&(SymbolOrigin::Source, key.to_owned(), rendered.to_owned()))
+                .copied();
         }
-        self.index
-            .get(&(SymbolOrigin::Source, key.to_owned(), rendered.to_owned()))
-            .copied()
+        // The index is not serialized, and is rebuilt at the next new symbol.
+        (0..self.symbols.len())
+            .filter(|&idx| self.slot_matches(idx, key, rendered))
+            .filter_map(|idx| u32::try_from(idx).ok().map(Symbol))
+            .find(|&symbol| self.origin(symbol) == SymbolOrigin::Source)
     }
 
     /// Returns the `Symbol` of the compiler-minted `name`, rendered verbatim.

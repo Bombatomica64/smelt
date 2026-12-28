@@ -21,6 +21,15 @@ impl FunctionEmitter<'_> {
         declared_dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let dest_ty = self.mir.types.stored(declared_dest_ty);
+        if let Some(read) = self.dynamic_read_expr(value, dest_ty)? {
+            return Ok(read);
+        }
+        let typed = self.typed_rvalue_expr(value, dest_ty)?;
+        self.answer_strayed(value, typed, dest_ty)
+    }
+
+    /// [`Self::rvalue_expr_for_dest`] for lists that hold their own type.
+    fn typed_rvalue_expr(&self, value: &Rvalue, dest_ty: TypeId) -> Result<RustExpr, EmitError> {
         let mut text = self.rvalue_expr_for_dest_inner(value, dest_ty)?;
         if rvalue_answers_host_text(value) {
             text = self.host_text_at_type(text, dest_ty);
@@ -211,6 +220,11 @@ impl FunctionEmitter<'_> {
                 field,
                 value: written,
             } => self.accessor_set_expr(receiver, *field, written),
+            Rvalue::KeyedAccessorSet {
+                receiver,
+                key,
+                value: written,
+            } => self.keyed_accessor_set_expr(receiver, key, written),
             Rvalue::RequirePromiseReceiver { builtin } => Ok(RustExpr::chain(format!(
                 "smelt_require_promise_receiver(&{this}, {builtin:?})",
                 this = self.this_read_text()
@@ -337,6 +351,12 @@ impl FunctionEmitter<'_> {
                 value: tested,
                 targets,
             } => self.python_value_instance(tested, targets),
+            // `repr(n)` of an `int` is `str(n)`, its decimal digits.
+            Rvalue::PyRepr { value: number }
+                if self.mir.types.get(self.operand_ty(number)?) == Some(&Type::PyInt) =>
+            {
+                self.primitive_cast_expr(smelt_hir::PrimitiveCastOp::ToString, number, dest_ty)
+            }
             Rvalue::PyRepr { value: text_of } => self.py_text_expr(text_of, true),
             Rvalue::PyJsonDumps {
                 value: json_value,
@@ -369,6 +389,36 @@ impl FunctionEmitter<'_> {
                 let exception_text = self.operand_expr(exception)?;
                 Ok(exception_text.postfix(".value()"))
             }
+            Rvalue::PyExceptionClassOf { exception } => {
+                Ok(self.operand_borrow_expr(exception)?.postfix(".class()"))
+            }
+            Rvalue::PyExceptionClassNew { classes } => self.py_exception_class_expr(classes),
+            Rvalue::PyExceptionClassBelow { class, classes } => {
+                let names = self.py_class_tags_literal(classes);
+                Ok(self
+                    .operand_borrow_expr(class)?
+                    .postfix(format!(".is_below({names})")))
+            }
+            Rvalue::PyExceptionClassName { class } => Ok(self
+                .operand_borrow_expr(class)?
+                .postfix(".name().to_owned()")),
+            Rvalue::PyExceptionContext { exception } => {
+                Ok(self.operand_borrow_expr(exception)?.postfix(".context()"))
+            }
+            Rvalue::PyExceptionHandling { step, exception } => {
+                let (receiver, method) = match step {
+                    smelt_hir::PyHandlingStep::Raised => (self.operand_expr(exception)?, "raised"),
+                    smelt_hir::PyHandlingStep::Noted => (self.operand_expr(exception)?, "noted"),
+                    smelt_hir::PyHandlingStep::Starts => {
+                        (self.operand_borrow_expr(exception)?, "handling")
+                    }
+                    smelt_hir::PyHandlingStep::Ends => {
+                        (self.operand_borrow_expr(exception)?, "handled")
+                    }
+                };
+                Ok(receiver.postfix(format!(".{method}()")))
+            }
+            Rvalue::PyExceptionTraceback { .. } => Ok(RustExpr::path("SmeltPyTraceback")),
             Rvalue::PyExceptionCaughtBy {
                 exception,
                 classes,
@@ -407,6 +457,10 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueRead { .. }
             | Rvalue::PyValueCall { .. }
             | Rvalue::PyValueMeasured { .. }
+            | Rvalue::PyValueMethod { .. }
+            | Rvalue::PyValueContains { .. }
+            | Rvalue::PyValueIterate { .. }
+            | Rvalue::PyValueUnpack { .. }
             | Rvalue::PySorted { .. }
             | Rvalue::PyExtremum { .. }
             | Rvalue::BindingCheck { .. }
@@ -430,6 +484,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ListRemove { .. }
             | Rvalue::PythonListRead { .. }
+            | Rvalue::PythonUnpack { .. }
             | Rvalue::RegExpCompile { .. }
             | Rvalue::DataViewAccess { .. }
             | Rvalue::BigIntCall { .. }
@@ -458,9 +513,16 @@ impl FunctionEmitter<'_> {
             } => self.typed_array_new_expr(class_name, args),
             // A real read: a server must see its environment (`PORT`). The
             // profile's one fixed variable, `TZ`, never reaches here.
+            // A program that holds `process.env` as a value can write to it.
+            Rvalue::ProcessEnvRead { name } if self.context.demand().has(Need::ProcessEnv) => {
+                Ok(RustExpr::chain(format!(
+                    "smelt_process_env().get(&JsString::from({name:?})).flatten()"
+                )))
+            }
             Rvalue::ProcessEnvRead { name } => {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
+            Rvalue::ProcessEnv => Ok(RustExpr::atom("smelt_process_env()")),
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
             Rvalue::ConsoleValue => {
                 self.context.mark_console_inspect_used();
@@ -539,6 +601,7 @@ impl FunctionEmitter<'_> {
                 self.json_body_decode_expr(response, args, target)
             }
             Rvalue::ResponseOp { op, response, args } => self.response_op_expr(*op, response, args),
+            Rvalue::PyCallBinding { step, args } => self.py_call_binding_expr(step, args),
             Rvalue::PyCollectionNew { ctor, args } => {
                 let (text, source_ty) = self.py_collection_new_expr(*ctor, args, Some(dest_ty))?;
                 self.rendered_at_type(&text, source_ty, dest_ty, &self.render_scope())
@@ -1111,6 +1174,12 @@ impl FunctionEmitter<'_> {
             | Rvalue::GeneratorCollect { builtin: true, .. }
             | Rvalue::GeneratorTake { builtin: true, .. } => {
                 self.builtin_iterator_step_expr(value, dest_ty)
+            }
+            Rvalue::RemovalCount { object } => Ok(self
+                .operand_borrow_expr(object)?
+                .postfix(".removal_count()")),
+            Rvalue::EnumeratedKeyKept { object, key, since } => {
+                self.enumerated_key_kept_expr(object, key, since.as_ref())
             }
             Rvalue::WalkGoesOn { position } => Ok(RustExpr::loose(format!(
                 "{} != usize::MAX",

@@ -231,9 +231,15 @@ impl ModuleBuilder<'_> {
             }
             AsyncOp::Sleep
             | AsyncOp::ExitDrain
+            | AsyncOp::ImportModule(_)
+            | AsyncOp::EvaluateModule(_)
             | AsyncOp::Resolve
             | AsyncOp::Reject
             | AsyncOp::CreateTask
+            | AsyncOp::PyGather
+            | AsyncOp::PyGatherSettled
+            | AsyncOp::PySleep
+            | AsyncOp::PyRun
             | AsyncOp::WaitFor
             | AsyncOp::HttpGetText
             | AsyncOp::HttpFetch

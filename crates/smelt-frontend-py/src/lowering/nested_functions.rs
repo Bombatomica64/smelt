@@ -96,6 +96,7 @@ impl ModuleBuilder<'_> {
             let ty = Self::expr_ty(body, lowered.expr);
             let named = self.named_function_value(lowered.expr, func, body)?;
             self.bind_callable_local(func.name.as_str(), named, ty, signature.callback, (span, body, block));
+            self.describe_nested(func.name.as_str(), body, block);
             return Ok(());
         }
         let result = self.nested_result(func)?;
@@ -108,6 +109,7 @@ impl ModuleBuilder<'_> {
         let value = self.named_function_value(closure, func, body)?;
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
+        self.describe_nested(name, body, block);
         Ok(())
     }
 
@@ -264,7 +266,7 @@ impl ModuleBuilder<'_> {
 
     /// The parameters of a nested `def`, without the values of its defaults.
     fn nested_signature<'f>(&mut self, func: &'f StmtFunctionDef) -> Result<NestedSignature<'f>, SmeltError> {
-        let mut signature = NestedSignature { params: Vec::new(), names: Vec::new(), callback: LocalCallback { names: Vec::new(), defaults: Vec::new(), vararg: None, kwarg: None } };
+        let mut signature = NestedSignature { params: Vec::new(), names: Vec::new(), callback: LocalCallback { names: Vec::new(), defaults: Vec::new(), vararg: None, kwarg: None, shape: None } };
         for param in func.parameters.iter_non_variadic_params() {
             let ty = self.nested_param_ty(&param.parameter)?;
             signature.params.push(ty);
@@ -273,7 +275,7 @@ impl ModuleBuilder<'_> {
         if let Some(vararg) = &func.parameters.vararg {
             let item_ty = self.nested_param_ty(vararg)?;
             signature.callback.vararg = Some(VarArgParam { index: signature.params.len(), after: positional_parameters(&func.parameters), item_ty });
-            signature.params.push(self.intern_type(Type::List(item_ty)));
+            signature.params.push(self.any_length_tuple(item_ty));
             signature.names.push(Some(vararg.name.as_str()));
         }
         if let Some(kwarg) = &func.parameters.kwarg {
@@ -283,6 +285,7 @@ impl ModuleBuilder<'_> {
             signature.params.push(self.intern_type(Type::Dict(key_ty, value_ty)));
             signature.names.push(Some(kwarg.name.as_str()));
         }
+        signature.callback.shape = Some(call_shape((self.module_name(), self.qualified_here(func.name.as_str())), &func.parameters));
         signature.callback.defaults.resize(signature.params.len(), None);
         signature.callback.names = signature.names.iter().map(|name| name.unwrap_or_default().to_owned()).collect();
         Ok(signature)
@@ -344,7 +347,9 @@ impl ModuleBuilder<'_> {
         // Neither a loop nor a handler around the `def` is around its body.
         let loops = std::mem::take(&mut self.enclosing_loops);
         let handled = std::mem::take(&mut self.handled_exceptions);
+        let qualname = self.qualified_here(func.name.as_str());
         let lowered = self.with_fn_scope(FnKind::of(func.is_async), |this| {
+            this.scope.qualname = Some(qualname);
             this.scope.locals = locals;
             this.scope.narrowed = narrowed;
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
@@ -352,9 +357,6 @@ impl ModuleBuilder<'_> {
             this.scope.local_callbacks = callbacks;
             this.scope.returned = Some(result.returned);
             this.scope.generator = result.generator;
-            for param in func.parameters.iter_non_variadic_params() {
-                this.bind_described_callback(param.name().as_str(), param.annotation(), &mut closure_body);
-            }
             this.lower_function_statements(func, &mut closure_body)
         });
         self.enclosing_loops = loops;

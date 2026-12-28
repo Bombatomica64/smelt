@@ -184,6 +184,10 @@ fn verify_against(
     Ok(())
 }
 
+/// The name of the generated file that has no source of its own: the types and
+/// the start of the program.
+const CRATE_ROOT: &str = "the crate root";
+
 /// The generated Rust files, each under the source its header names.
 struct GeneratedSources(BTreeMap<String, String>);
 
@@ -193,10 +197,11 @@ impl GeneratedSources {
         let mut sources = BTreeMap::new();
         for file in rust_files(&root.join("dist/src"))? {
             let text = fs::read_to_string(&file)?;
-            if let Some(source) = text
+            let header = text
                 .lines()
                 .find_map(|line| line.strip_prefix("// source: "))
-            {
+                .or_else(|| file.ends_with("main.rs").then_some(CRATE_ROOT));
+            if let Some(source) = header {
                 sources.insert(source.to_owned(), text);
             }
         }
@@ -320,6 +325,85 @@ fn defaults_and_renames() -> TestResult {
         )?;
         calls("a", &[plain, renamed, renamed, renamed, renamed])?;
         calls("b", &[plain, renamed, renamed])
+    })
+}
+
+/// A package's generic function, called with types of the program: an interface
+/// under another name, an alias, a class. The package knows none of them.
+///
+/// Each type has one body of it, at the declared type, however often it is asked
+/// for.
+#[test]
+fn package_functions_at_the_types_of_the_program() -> TestResult {
+    verify("declared-types", &["build"], |rust| {
+        let partition = rust.text("liba/src/partition.ts")?;
+        for (instance, element) in ["Order", "Line", "Item"].iter().enumerate() {
+            let list = format!("SmeltList<{element}>");
+            let signature = format!("fn partition_at_{instance}(data: {list}, ");
+            let declaration = partition
+                .lines()
+                .find(|line| line.contains(&signature))
+                .ok_or_else(|| format!("no `{signature}` in:\n{partition}"))?;
+            ensure(
+                declaration.ends_with(&format!("-> ({list}, {list}) {{"))
+                    && !declaration.contains("SmeltUnknown"),
+                format!("not at `{element}`: {declaration}"),
+            )?;
+        }
+        let bodies = partition.matches("fn partition_at_").count();
+        ensure(bodies == 3, format!("{bodies} instances:\n{partition}"))
+    })
+}
+
+/// Members that `declare module` adds to an interface, a generic interface, a
+/// class and a generic class of another module, and to an interface of a package,
+/// from several modules, with a parent and a type of the adding module.
+///
+/// Each is a member of the declared type, at its own type: a type parameter is
+/// the one of the declaration added to.
+#[test]
+fn members_added_by_other_modules() -> TestResult {
+    verify("added-members", &["build"], |rust| {
+        let types = rust.text(CRATE_ROOT)?;
+        for (name, members) in [
+            (
+                "Box_Inner<T>",
+                &[
+                    "size: f64,",
+                    "value: T,",
+                    "tag: JsString,",
+                    "show: ::std::rc::Rc<dyn Fn(&T) -> JsString>,",
+                ][..],
+            ),
+            (
+                "TreeInner<T>",
+                &["items: SmeltList<T>,", "last: Option<T>,"],
+            ),
+            (
+                "PointInner",
+                &[
+                    "x: f64,",
+                    "label: Option<JsString>,",
+                    "weight: Option<f64>,",
+                ],
+            ),
+            (
+                "OptionsInner",
+                &["a: f64,", "extra: SmeltPresence<JsString>,"],
+            ),
+        ] {
+            let declared = types
+                .split_once(&format!("struct {name} {{\n"))
+                .and_then(|(_, rest)| rest.split("\n}").next())
+                .ok_or_else(|| format!("no struct `{name}`"))?;
+            for member in members {
+                ensure(
+                    declared.lines().any(|line| line.trim() == *member),
+                    format!("`{name}` has no `{member}`:\n{declared}"),
+                )?;
+            }
+        }
+        Ok(())
     })
 }
 
@@ -1435,11 +1519,6 @@ fn namespace_shapes_without_a_lowering_are_refused() -> TestResult {
             "export namespace Outer { export namespace In { export const v = 5; } }\n",
             "unresolved identifier `L.D`",
         ),
-        (
-            "const Box = class Inner { static self(): typeof Inner { return Inner; } };\nconsole.log(Box.self() === Box);\n",
-            "",
-            "unresolved identifier `Inner`",
-        ),
     ];
     for (main, imported, message) in cases {
         let project = project("namespace-early", ImportOrder::Written)?;
@@ -1499,6 +1578,51 @@ fn exported_binding_read_from_a_body_above_it() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// What a module assigns while it is evaluated counts for a read through the
+/// namespace the promise of `import("./state")` gives, wherever the namespace
+/// goes. It does not count once an import hands the namespace out: `early.ts`,
+/// which `state.ts` imports, has it while `state.ts` still runs, and Node prints
+/// `undefined`.
+#[test]
+fn a_namespace_an_import_hands_out_early_proves_nothing() -> TestResult {
+    let main = "import { level } from \"./read.ts\";\n\
+         import(\"./state.ts\").then((state) => console.log(level(state)));\n";
+    let read = "export function level(state: typeof import(\"./state.ts\")): number { return state.level; }\n";
+    let state = "export let level: number;\nlevel = 3;\n";
+    let early = "import * as state from \"./state.ts\";\nimport { level } from \"./read.ts\";\n\
+         console.log(level(state));\n";
+    let build = |state_text: &str| -> TestResult<Result<String, String>> {
+        let project = TempProject::new()?;
+        let root = project.path();
+        fs::create_dir_all(root.join("src"))?;
+        for (name, text) in [
+            ("main", main),
+            ("read", read),
+            ("state", state_text),
+            ("early", early),
+        ] {
+            fs::write(root.join(format!("src/{name}.ts")), text)?;
+        }
+        fs::write(
+            root.join("Smelt.toml"),
+            "[project]\nname = \"early-namespace\"\nversion = \"0.1.0\"\n\n[sources]\n\
+             entries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\n\
+             crate-name = \"early_namespace\"\nbuild = false\n",
+        )?;
+        Ok(smelt_in(root, &["build"]).map_err(|error| error.to_string()))
+    };
+    if let Err(message) = build(state)? {
+        return Err(format!("the promised namespace is refused: {message}").into());
+    }
+    let refusal = build(&format!("import \"./early.ts\";\n{state}"))?.err();
+    ensure(
+        refusal.as_ref().is_some_and(|message| {
+            message.contains("smelt::absent-read") && message.contains("cannot prove `level`")
+        }),
+        format!("expected a refusal of the read in `read.ts`, got: {refusal:?}"),
+    )
 }
 
 /// A read of a module `let` in another module is refused where the program

@@ -384,13 +384,13 @@ fn smelt_instance_of_object(value: &SmeltUnknown) -> bool {
 
 // @smelt:item smelt_class_value when class_value & unknown
 //~ A class as a runtime value: callable through `__smelt_call` when its
-//~ constructor is known, named, carrying the classes `instanceof` accepts
+//~ constructor is known, named after its tag, carrying the classes `instanceof` accepts
 //~ (itself and its subclasses, comma separated), and holding its static
 //~ methods as own properties, keyed as `smelt_property_key` keys them.
 //~ Interned per class (`smelt_intern_class_value`), so every read of a class
 //~ is one value, except a class with per-evaluation statics, which is a new
 //~ class at every evaluation of its declaration.
-fn smelt_class_value(name: &str, covered: &str, constructor: SmeltUnknown, statics: Vec<(String, SmeltUnknown)>) -> SmeltUnknown { let mut entries = Vec::from([("name".to_owned(), SmeltUnknown::String(name.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(covered.into())), ("__smelt_call".to_owned(), constructor)]); let per_evaluation = statics.iter().any(|(key, _)| key == "__smelt_method:__smelt_class_frame"); entries.extend(statics); let value = SmeltUnknown::Object(SmeltObject::new(entries)); if per_evaluation || smelt_program_class(name).is_none() { value } else { smelt_intern_class_value(name, value) } }
+fn smelt_class_value(tag: &str, covered: &str, constructor: SmeltUnknown, statics: Vec<(String, SmeltUnknown)>) -> SmeltUnknown { let mut entries = Vec::from([("name".to_owned(), SmeltUnknown::String(/*@if shared_class_names*/smelt_class_display_name(/*@end*/tag/*@if shared_class_names*/)/*@end*/.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(covered.into())), ("__smelt_call".to_owned(), constructor)]); let per_evaluation = statics.iter().any(|(key, _)| key == "__smelt_method:__smelt_class_frame"); entries.extend(statics); let value = SmeltUnknown::Object(SmeltObject::new(entries)); if per_evaluation || smelt_program_class(tag).is_none() { value } else { smelt_intern_class_value(tag, value) } }
 
 //~ A class's MUTABLE static fields are live storage the program reads and
 //~ writes directly (`Box.PI`), so a class value cannot hold copies of them:
@@ -439,6 +439,15 @@ fn smelt_class_value_view(map: &SmeltObject) -> Option<SmeltRecord<JsString, Sme
         view.insert(JsString::from(format!("__smelt_proto:{}", key.to_string_lossy())), value);
     }
     Some(view)
+}
+/// Whether a class value has `key` where its store does not show it: `Some(true)` for a
+/// static field of its own or its `length`, `Some(false)` for one it inherits.
+fn smelt_class_value_property(map: &SmeltObject, key: &str) -> Option<bool> {
+    if !map.contains_key("__smelt_class_value") { return None; }
+    if key == "length" { return Some(true); }
+    let view = smelt_class_value_view(map);
+    if view.as_ref().is_some_and(|fields| fields.contains_key(&JsString::from(key))) { return Some(true); }
+    view.is_some_and(|fields| fields.contains_key(&JsString::from(format!("__smelt_proto:{key}")))).then_some(false)
 }
 
 //~ An erased object read as a string-keyed dictionary (`Object.keys`,

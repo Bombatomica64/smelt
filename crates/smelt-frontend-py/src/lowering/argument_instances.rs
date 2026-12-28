@@ -169,6 +169,14 @@ impl ModuleBuilder<'_> {
         self.expression_with_hint(written, body, hint)
     }
 
+    /// Whether a method takes `arg` for `slot`, an abstract collection that
+    /// stands for a list, though `arg` may be another container: the method has
+    /// no copy for it, and the code generator makes the list.
+    fn takes_other_containers(&self, arg: &Expr, slot: TypeId) -> bool {
+        let is_list = matches!(arg, Expr::List(_) | Expr::ListComp(_));
+        !is_list && self.abstract_containers.contains(&slot) && matches!(self.ctx.krate.types.get(slot), Some(Type::List(_)))
+    }
+
     /// Refuse a value of the container type `given` where an abstract
     /// collection stands for another container, as `slot` does: it would be
     /// copied into that one, and print as it.
@@ -364,6 +372,7 @@ impl ModuleBuilder<'_> {
             Type::Dict(..) => &["dict"],
             Type::Set(_) => &["set"],
             Type::Tuple(_) => &["tuple"],
+            Type::Class { .. } if self.any_length_item(ty).is_some() => &["tuple"],
             Type::Function(_) => &[],
             _ => return None,
         };
@@ -819,7 +828,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether `expr` names a generator.
-    fn is_generator_value(&mut self, expr: &Expr, body: &Body) -> bool {
+    fn is_generator_value(&mut self, expr: &Expr, body: &mut Body) -> bool {
+        // A loop over a value of no static type is one over its iterator.
+        if self.is_dynamic(expr, body) {
+            return true;
+        }
         self.static_receiver_type(expr, body).is_some_and(|ty| matches!(self.ctx.krate.types.get(ty), Some(Type::Generator { is_async: false, .. })))
     }
 

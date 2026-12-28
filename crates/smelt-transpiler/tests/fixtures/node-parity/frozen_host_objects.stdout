@@ -1,0 +1,24 @@
+Uint8Array freeze TypeError: Cannot freeze array buffer views with elements false true false ok 3 TypeError: Cannot add property q, object is not extensible
+Uint8Array seal TypeError: Cannot seal array buffer views with elements false true false ok 3 TypeError: Cannot add property q, object is not extensible
+Uint8Array preventExtensions ok 1 false true false ok 3 TypeError: Cannot add property q, object is not extensible
+Uint8Array freeze ok 1 true true false ok undefined TypeError: Cannot add property q, object is not extensible
+Uint8Array seal ok 1 true true false ok undefined TypeError: Cannot add property q, object is not extensible
+Uint8Array preventExtensions ok 1 true true false ok undefined TypeError: Cannot add property q, object is not extensible
+DataView freeze ok 1 true true false TypeError: Cannot add property 0, object is not extensible TypeError: Cannot add property q, object is not extensible
+DataView seal ok 1 true true false TypeError: Cannot add property 0, object is not extensible TypeError: Cannot add property q, object is not extensible
+DataView preventExtensions ok 1 true true false TypeError: Cannot add property 0, object is not extensible TypeError: Cannot add property q, object is not extensible
+ArrayBuffer freeze ok 1 true true false TypeError: Cannot add property 0, object is not extensible TypeError: Cannot add property q, object is not extensible
+ArrayBuffer seal ok 1 true true false TypeError: Cannot add property 0, object is not extensible TypeError: Cannot add property q, object is not extensible
+ArrayBuffer preventExtensions ok 1 true true false TypeError: Cannot add property 0, object is not extensible TypeError: Cannot add property q, object is not extensible
+Buffer freeze TypeError: Cannot freeze array buffer views with elements false true false ok 3 TypeError: Cannot add property q, object is not extensible
+Buffer seal TypeError: Cannot seal array buffer views with elements false true false ok 3 TypeError: Cannot add property q, object is not extensible
+Buffer preventExtensions ok 1 false true false ok 3 TypeError: Cannot add property q, object is not extensible
+TypeError: Cannot define property q, object is not extensible | TypeError: Cannot redefine property: a | ok {"a":1} | TypeError: Cannot redefine property: a | TypeError: #<Object> is not extensible
+TypeError: Cannot define property q, object is not extensible | ok {"a":2} | ok {"a":1} | TypeError: Cannot redefine property: a | TypeError: #<Object> is not extensible
+TypeError: Cannot define property q, object is not extensible | ok {"a":2} | ok {"a":1} | ok {"a":4} | TypeError: #<Object> is not extensible
+TypeError: Cannot redefine property: 0 TypeError: Cannot define property 5, object is not extensible TypeError: Cannot define property z, object is not extensible TypeError: #<Object> is not extensible
+true true true true true
+2 2 5
+true false true
+true false
+true false true

@@ -479,6 +479,8 @@ pub struct StrayProperties {
     stored: WiderTypes<Symbol>,
     /// By class, the names its instances answer by a getter or a method.
     computed: HashMap<Symbol, HashSet<Symbol>>,
+    /// The type of each static of the program's classes.
+    statics: Vec<(Symbol, TypeId)>,
     /// The dictionaries whose object may hold a value theirs do not have.
     shared: HashSet<TypeId>,
 }
@@ -493,6 +495,12 @@ impl StrayProperties {
             seen: HashMap::new(),
             stored: HashMap::new(),
             computed: HashMap::new(),
+            statics: mir
+                .classes
+                .iter()
+                .flat_map(|class| &class.static_fields)
+                .map(|field| (field.name, field.ty))
+                .collect(),
             shared: shared_dictionaries(&mir.types),
         };
         let records = records(mir, &mut found.types);
@@ -665,16 +673,24 @@ impl StrayProperties {
     /// Stores `written` by record. The classes of one hierarchy are types of one
     /// object, so what holds of one holds of all.
     fn store(&mut self, written: &WiderTypes<TypeId>, records: &HashMap<Symbol, Record>) {
+        // By class, those that extend it, at any depth, and itself.
+        let mut descendants = HashMap::<Symbol, Vec<Symbol>>::new();
+        for (name, record) in records {
+            for ancestor in &record.ancestry {
+                descendants.entry(*ancestor).or_default().push(*name);
+            }
+        }
         for ((source, property), wide) in written {
             let Some(Seen::Record(name, _)) = self.seen.get(source) else {
                 continue;
             };
-            let relatives = records.get(name).into_iter().flat_map(|own| {
-                records
-                    .iter()
-                    .filter(|(_, other)| !own.ancestry.is_disjoint(&other.ancestry))
-                    .map(|(relative, _)| *relative)
-            });
+            let relatives = records
+                .get(name)
+                .into_iter()
+                .flat_map(|own| &own.ancestry)
+                .filter_map(|ancestor| descendants.get(ancestor))
+                .flatten()
+                .copied();
             for owner in relatives.chain([*name]) {
                 self.stored
                     .entry((owner, *property))
@@ -713,6 +729,27 @@ impl StrayProperties {
                         .get(ty)
                         .is_some_and(|view| self.view_read_can_throw(view, key)))
         })
+    }
+
+    /// Whether writing or deleting the property `key` of a value of type `receiver`
+    /// can throw. The value may be a class seen as an object, and a static holds
+    /// only values of its own type, so it refuses one that only `receiver` admits.
+    #[must_use]
+    pub fn write_can_throw(&self, receiver: TypeId, key: PropertyKey<'_>) -> bool {
+        !self.statics.is_empty()
+            && receiver_types(&self.types, receiver)
+                .into_iter()
+                .filter_map(|ty| self.seen.get(&ty))
+                .any(|view| {
+                    let Seen::Record(_, declared) = view else {
+                        return false;
+                    };
+                    declared.iter().filter(|own| own.is(key)).any(|own| {
+                        self.statics
+                            .iter()
+                            .any(|(name, held)| *name == own.symbol && !self.admits(*held, own.ty))
+                    })
+                })
     }
 
     /// [`Self::read_can_throw`] for one type the receiver may have.

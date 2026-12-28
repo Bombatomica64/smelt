@@ -660,6 +660,12 @@ impl Reached {
                         blocks.extend(*catch_body);
                         blocks.extend(*finally_body);
                     }
+                    Stmt::Managed {
+                        body,
+                        catch_body,
+                        leave_body,
+                        ..
+                    } => blocks.extend([*body, *catch_body, *leave_body]),
                     Stmt::Break
                     | Stmt::Continue
                     | Stmt::LabelStart { .. }

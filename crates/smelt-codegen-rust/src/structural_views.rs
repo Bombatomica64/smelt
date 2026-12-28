@@ -19,36 +19,40 @@
 //!
 //! # The representation
 //!
-//! What a hand-porting team writes for "any object that has these properties"
-//! is a trait with one accessor pair per property, implemented by every record
-//! that is used as one, and a handle holding a trait object. That is what a
-//! *view target* becomes:
+//! What a hand-porting team writes for "one of these records" is an enum of
+//! them, with one accessor pair per property. That is what a *view target*
+//! becomes ([`cases`]):
 //!
 //! ```text
-//! struct Named(Rc<dyn NamedSmeltView>);          // any object used as a Named
+//! struct Named(NamedSmeltView);                  // any object used as a Named
 //! struct NamedInner { label: JsString }          // a Named built as one
-//! trait NamedSmeltView {
+//! enum NamedSmeltView { Named(Rc<RefCell<NamedInner>>), Point(Rc<RefCell<PointInner>>) }
+//! impl NamedSmeltView {
 //!     fn label(&self) -> Ref<'_, JsString>;       // one pair per declared property,
 //!     fn label_mut(&self) -> RefMut<'_, JsString>; // at the property's own type
-//!     fn smelt_any(self: Rc<Self>) -> Rc<dyn Any>;       // checked casts back
+//!     fn smelt_any(self) -> Rc<dyn Any>;                 // checked casts back
 //!     fn smelt_debug(&self, ..) -> fmt::Result;
-//!     fn into_smelt_unknown_as_concrete(self: Rc<Self>) -> SmeltUnknown; // erasure (when the crate erases)
-//!     fn smelt_as_Other(self: Rc<Self>) -> Rc<dyn OtherSmeltView>; // one per view target this one converts to
+//!     fn into_smelt_unknown_as_concrete(self) -> SmeltUnknown; // erasure (when the crate erases)
+//!     fn smelt_as_Other(self) -> OtherSmeltView; // one per view target this one converts to
 //! }
-//! impl NamedSmeltView for RefCell<NamedInner> { .. }
-//! impl NamedSmeltView for RefCell<PointInner> { .. }   // projects `&inner.label`
 //! ```
 //!
-//! - **A conversion is an unsizing coercion** of the very same `Rc`
-//!   (`Named(point.0.clone())`): one allocation, so identity (the cell
-//!   address), every write in either direction and the object's open shape
-//!   (`smelt-runtime/src/runtime/live_view.rs`, keyed by that address) hold
-//!   through either handle. A view converted on to a further view goes
-//!   through its trait's `smelt_as_<Target>` method.
+//! A record with type parameters has one cell type for each list of arguments, so
+//! the records behind a view it takes part in are not a list the program can write.
+//! Such a view is a trait with the same methods, implemented by the cell of every
+//! record used as one, and its handle holds a trait object (`Slot<T>(Rc<dyn
+//! SlotSmeltView<T>>)`; [`StructuralViews::is_closed`] tells the two apart).
+//!
+//! - **A conversion keeps the very same `Rc`**
+//!   (`Named(NamedSmeltView::Point(point.0.clone()))`): one allocation, so
+//!   identity (the cell address), every write in either direction and the
+//!   object's open shape (`smelt-runtime/src/runtime/live_view.rs`, keyed by
+//!   that address) hold through either handle. A view converted on to a further
+//!   view goes through its `smelt_as_<Target>` method.
 //! - **The source keeps its concrete type** and its direct field access
 //!   (`point.0.borrow().x`). Only a type that some OTHER record is converted
-//!   to pays for dynamic dispatch on its property accesses, exactly as only a
-//!   class with subclasses does (`crate::class_polymorphism`).
+//!   to pays for asking which record it has, exactly as only a class with
+//!   subclasses does (`crate::class_polymorphism`).
 //! - **An accessor lends the property in place** (`Ref::map` over the
 //!   source's cell) when the two records declare it at the same type. When
 //!   the target declares it wider ([`property_widens`]: `unknown`, an optional of
@@ -75,7 +79,7 @@
 //! and `S` [`shares`] with `T`: both are plain object shapes
 //! ([`is_viewable_shape`]) and every property `T` declares is declared by `S`
 //! at the same type. `T` is then a view target, every shape that reaches it
-//! through such conversions implements its trait, and both are reference
+//! through such conversions is one of its cases, and both are reference
 //! records (`classify::reference_classes`).
 //!
 //! # Requirements
@@ -135,7 +139,7 @@
 //! # Class instances as sources
 //!
 //! A class instance is a source like any shape ([`is_viewable_class`],
-//! [`view_source_fields`]): its cell implements the target's trait from its
+//! [`view_source_fields`]): its cell answers the target's methods from its
 //! own stored data fields, so `rename(new Pt(..))` through a `Labeled`
 //! parameter writes the `Pt`. A class with subclasses is converted through
 //! its polymorphic cell trait's `smelt_as_<Target>` method, which every
@@ -152,9 +156,9 @@
 //! (`crate::globals`), so what implements the target's trait is a unit struct
 //! per class, `ConfigSmeltStaticSide`, whose accessors read and store that
 //! storage through the converting guards. The frontend lowers the class name
-//! at the slot's type; [`static_side_shares`] says when every property of the
-//! target is such a static. A target naming a static method, a `readonly`
-//! static or a getter keeps the field-wise conversion.
+//! at the slot's type. A property that is no such static ([`SideHolds`]) is one of the
+//! class value, the object code without types has: a static method, an accessor, the
+//! class's `name`, and an optional one the class lacks until it is assigned.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "view planning is shared by classification, the storage emitters and the function emitter"
@@ -172,9 +176,12 @@ use crate::generic_lifting::holds_bare_function;
 use crate::stray_storage::Crossing;
 use crate::union_arm_fit::RecordFacts;
 
+pub(crate) mod cases;
 mod code;
+pub(crate) mod instance_of;
 mod nested;
 
+use cases::{Case, Declared, Form, Method};
 pub(crate) use code::Code;
 pub(crate) use nested::params_of;
 
@@ -439,12 +446,28 @@ fn answers_by_code(mir: &Mir, name: Symbol, property: Symbol) -> bool {
 /// The optional properties that must be stored with their presence because
 /// their record is seen as one whose property is (`crate::presence_storage`):
 /// `"v" in slot` asks the object, which was built as another record type.
+///
+/// So must one a class keeps for a shape it is seen as: `delete shape.v` and
+/// `shape.v = undefined` leave different keys, and whoever has the class may ask.
 pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
-    if mir.presence_fields.is_empty() {
+    if mir.presence_fields.is_empty() && !reads_a_class(mir) {
         return Vec::new();
     }
     let views = StructuralViews::plan(mir);
     let mut found = BTreeSet::new();
+    for (class, shapes) in views.static_sides() {
+        for shape in shapes {
+            let properties = static_side_properties(mir, class, *shape);
+            found.extend(
+                properties
+                    .into_iter()
+                    .flatten()
+                    .filter(|(field, held)| field.optional && matches!(held, SideHolds::Nowhere))
+                    .map(|(field, _)| (shape.0, field.name.0)),
+            );
+        }
+    }
+    let kept = found.clone();
     for (target, sources) in &views.implementors {
         for source in sources {
             let Some(shape) = is_viewable_shape(mir, *source) else {
@@ -457,7 +480,8 @@ pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
                         Some(Type::Optional(_, smelt_hir::Absence::Undefined))
                     );
                 if optional
-                    && crate::presence_storage::is_presence_field(mir, *target, field.name)
+                    && (crate::presence_storage::is_presence_field(mir, *target, field.name)
+                        || kept.contains(&(target.0, field.name.0)))
                     && !crate::presence_storage::is_presence_field(mir, *source, field.name)
                 {
                     found.insert((source.0, field.name.0));
@@ -469,6 +493,22 @@ pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
         .into_iter()
         .filter(|(record, field)| !crate::presence_storage::is_presence_field(mir, *record, *field))
         .collect()
+}
+
+/// Whether some operation of `mir` reads a class as a value.
+fn reads_a_class(mir: &Mir) -> bool {
+    mir.bodies()
+        .flat_map(|body| body.blocks)
+        .flat_map(|block| &block.statements)
+        .any(|statement| {
+            matches!(
+                statement,
+                smelt_mir::Statement::Assign {
+                    value: smelt_mir::Rvalue::ClassValue { .. },
+                    ..
+                }
+            )
+        })
 }
 
 /// The properties a value of the record type `name` lends a view of it, when
@@ -756,25 +796,303 @@ fn static_side_fields(mir: &Mir, class: Symbol) -> HashMap<Symbol, TypeId> {
         .collect()
 }
 
+/// Where the class `class`, as an object, has a property of a shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SideHolds {
+    /// In a static field that a view reaches ([`static_side_fields`]), of this type.
+    Static(TypeId),
+    /// In the class value: a static method, a `readonly` static, and the `name`,
+    /// `length` and `prototype` of every class.
+    ClassValue,
+    /// In the class value, as an accessor.
+    Accessor,
+    /// Nowhere, until one is assigned.
+    Nowhere,
+    /// Where no view reaches it: at a type the shape does not have, or in the prototype
+    /// of every function, whose members the class value lacks.
+    OutOfReach,
+}
+
 /// Whether the class `class`, as an object, can be viewed as the shape
-/// `target`: every property `target` declares is a static field of the class
-/// that a view reaches ([`static_side_fields`]), at the same type or a
-/// narrower one ([`seen_in_place`]).
+/// `target`: the static fields are seen in place ([`seen_in_place`]), and each other
+/// property is one the class value answers, or an optional one it may be given.
 pub(crate) fn static_side_shares(mir: &Mir, class: Symbol, target: Symbol) -> bool {
-    let Some(shape) = is_viewable_shape(mir, target) else {
+    let Some(properties) = static_side_properties(mir, class, target) else {
         return false;
     };
-    let held = static_side_fields(mir, class);
-    let wanted = crate::classes::effective_interface_fields(mir, shape);
-    let properties = wanted
+    let closed = record_type_params(mir, target).is_empty();
+    !properties.is_empty()
+        && properties.iter().all(|(field, held)| match held {
+            SideHolds::Static(stored) => seen_in_place(&mir.types, [(Some(*stored), field.ty)]),
+            SideHolds::ClassValue | SideHolds::Accessor => closed,
+            SideHolds::Nowhere => {
+                closed
+                    && matches!(
+                        mir.types.get(field.ty),
+                        Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+                    )
+            }
+            SideHolds::OutOfReach => false,
+        })
+}
+
+/// The properties of the shape `target`, each with where the class `class`, as an
+/// object, has it.
+pub(crate) fn static_side_properties(
+    mir: &Mir,
+    class: Symbol,
+    target: Symbol,
+) -> Option<Vec<(MirField, SideHolds)>> {
+    let statics = static_side_fields(mir, class);
+    let wanted = crate::classes::effective_interface_fields(mir, is_viewable_shape(mir, target)?);
+    Some(
+        wanted
+            .into_iter()
+            .map(|field| {
+                let held = statics.get(&field.name).map_or_else(
+                    || other_side_property(mir, class, &field),
+                    |held| SideHolds::Static(*held),
+                );
+                (field, held)
+            })
+            .collect(),
+    )
+}
+
+/// What the class value answers a property with.
+#[derive(Clone, Copy)]
+enum ClassMember {
+    /// A value of this type.
+    Of(TypeId),
+    /// What an accessor of this type answers.
+    Accessor(TypeId),
+    /// The class's name.
+    Name,
+    /// The number of its constructor's parameters.
+    Length,
+    /// A static method.
+    Method,
+    /// Its prototype.
+    Prototype,
+}
+
+impl ClassMember {
+    /// That of the class `class` under the name `field`, which is no static field that
+    /// a view reaches.
+    fn of(mir: &Mir, class: Symbol, field: Symbol) -> Option<Self> {
+        let text = mir.symbols.source(field).unwrap_or_default();
+        let declared = |own: Symbol| {
+            crate::classes::find_class(mir, own)
+                .into_iter()
+                .flat_map(|found| &found.static_fields)
+                .find(|held| held.name == field && held.visibility.is_own_property())
+                .map(|held| Self::Of(held.ty))
+                .or_else(|| Self::declared_method(mir, own, text))
+        };
+        std::iter::once(class)
+            .chain(mir.class_mro(class))
+            .find_map(declared)
+            .or(match text {
+                "name" => Some(Self::Name),
+                "length" => Some(Self::Length),
+                "prototype" => Some(Self::Prototype),
+                _ => None,
+            })
+    }
+
+    /// The static method or accessor `text` the class `own` declares.
+    fn declared_method(mir: &Mir, own: Symbol, text: &str) -> Option<Self> {
+        mir.functions.iter().find_map(|function| {
+            let smelt_mir::HirOrigin::ClassStaticMethod { class, method, .. } = function.origin
+            else {
+                return None;
+            };
+            let name = mir.symbols.source(method).filter(|_| class == own)?;
+            if name == text {
+                return Some(Self::Method);
+            }
+            (crate::class_proto::accessor_property(name)? == text).then(|| {
+                // A setter takes what the property holds.
+                let taken = function.params.first().and_then(|param| {
+                    let index = usize::try_from(param.0).ok()?;
+                    Some(function.locals.get(index)?.ty)
+                });
+                Self::Accessor(taken.unwrap_or(function.return_ty))
+            })
+        })
+    }
+
+    /// Whether a property of type `wanted` can hold it.
+    fn fits(self, mir: &Mir, slot: TypeId) -> bool {
+        let wanted = smelt_hir::type_normalize::peel_optional(&mir.types, slot).0;
+        match mir.types.get(wanted) {
+            Some(Type::Unknown) => return true,
+            Some(Type::Union(arms)) => return arms.iter().any(|arm| self.fits(mir, *arm)),
+            _ => {}
+        }
+        match self {
+            Self::Of(held) | Self::Accessor(held) => field_access(mir, held, wanted).is_some(),
+            Self::Name => mir.types.get(wanted).is_some_and(Type::is_text),
+            Self::Length => matches!(mir.types.get(wanted), Some(Type::Float | Type::Int)),
+            Self::Method => matches!(mir.types.get(wanted), Some(Type::Function(_))),
+            Self::Prototype => true,
+        }
+    }
+}
+
+/// Where the class `class` has the property `field` of a shape, which is no static
+/// field that a view reaches.
+fn other_side_property(mir: &Mir, class: Symbol, field: &MirField) -> SideHolds {
+    let text = mir.symbols.source(field.name).unwrap_or_default();
+    let of_functions = smelt_stdlib::is_object_prototype_member(text)
+        || matches!(text, "apply" | "arguments" | "bind" | "call" | "caller");
+    match ClassMember::of(mir, class, field.name) {
+        Some(member) if member.fits(mir, field.ty) => match member {
+            ClassMember::Accessor(_) => SideHolds::Accessor,
+            ClassMember::Of(_)
+            | ClassMember::Name
+            | ClassMember::Length
+            | ClassMember::Method
+            | ClassMember::Prototype => SideHolds::ClassValue,
+        },
+        None if !of_functions => SideHolds::Nowhere,
+        _ => SideHolds::OutOfReach,
+    }
+}
+
+/// The shapes each class is read as an object of. One with a property the class lacks
+/// is left out, and gets a copy, where another shape the class is seen as has that
+/// property at a type that does not fit ([`absent_edges_refused`] asks the same of a
+/// record: a class is one more object, built with its statics).
+fn static_side_views(
+    mir: &Mir,
+    edges: &BTreeSet<(usize, usize)>,
+    order: &[Symbol],
+    position: &HashMap<Symbol, usize>,
+) -> Vec<(Symbol, Symbol)> {
+    let mut found: Vec<(Symbol, Symbol)> = Vec::new();
+    for_each_static_side_view(mir, |class, shape| {
+        if !found.contains(&(class, shape)) {
+            found.push((class, shape));
+        }
+    });
+    let mut targets: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (from, to) in edges {
+        targets.entry(*from).or_default().push(*to);
+    }
+    let stands = |(class, shape): &(Symbol, Symbol)| {
+        let absent: Vec<(Symbol, TypeId)> = static_side_properties(mir, *class, *shape)
+            .into_iter()
+            .flatten()
+            .filter(|(_, held)| *held == SideHolds::Nowhere)
+            .map(|(field, _)| (field.name, field.ty))
+            .collect();
+        if absent.is_empty() {
+            return true;
+        }
+        let first = found
+            .iter()
+            .filter(|(own, _)| own == class)
+            .filter_map(|(_, seen)| position.get(seen).copied());
+        reachable(first, &targets)
+            .into_iter()
+            .filter_map(|index| order.get(index))
+            .all(|seen| fits_absent(mir, &absent, *seen))
+    };
+    found.iter().filter(|view| stands(view)).copied().collect()
+}
+
+/// The classes a value without a type may hold, each with the shapes such a value is
+/// converted to that can view it, and every shape those lead to.
+///
+/// ```text
+/// const held: any = Pet;  const pet: Named = held;  // `pet` is the class
+/// ```
+///
+/// Which value reaches which conversion is not known, so each class that some value
+/// without a type may hold pairs with each record made from one
+/// (`crate::untyped_records`). A shape that leads to one the class has no view as is
+/// left out: the conversion copies there.
+fn untyped_side_views(
+    mir: &Mir,
+    edges: &BTreeSet<(usize, usize)>,
+    order: &[Symbol],
+    position: &HashMap<Symbol, usize>,
+) -> Vec<(Symbol, Symbol)> {
+    let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
+    let mut classes: HashSet<Symbol> =
+        crate::class_observation::ObservedClasses::constructed_with_statics(mir)
+            .into_iter()
+            .map(|class| class.name)
+            .collect();
+    for_each_class_value(mir, |class, slot| {
+        if !classes.contains(&class)
+            && slot.is_none_or(|shape| {
+                !static_side_shares(mir, class, shape) || untyped.contains(&shape)
+            })
+        {
+            classes.insert(class);
+        }
+    });
+    if classes.is_empty() {
+        return Vec::new();
+    }
+    let mut targets: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (from, to) in edges {
+        targets.entry(*from).or_default().push(*to);
+    }
+    let shapes: Vec<Vec<Symbol>> = order
         .iter()
-        .map(|field| (held.get(&field.name).copied(), field.ty));
-    seen_in_place(&mir.types, properties)
+        .filter(|shape| untyped.contains(shape))
+        .filter_map(|shape| position.get(shape))
+        .map(|shape| {
+            reachable([*shape], &targets)
+                .into_iter()
+                .filter_map(|index| order.get(index).copied())
+                .collect()
+        })
+        .collect();
+    let mut found = Vec::new();
+    for class in mir.classes.iter().map(|class| class.name) {
+        if classes.contains(&class) {
+            for led_to in &shapes {
+                if led_to
+                    .iter()
+                    .all(|shape| static_side_shares(mir, class, *shape))
+                {
+                    found.extend(led_to.iter().map(|shape| (class, *shape)));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Whether the record `other` declares none of the properties `absent`, or each at a
+/// type that widens to the one given or is widened by it.
+fn fits_absent(mir: &Mir, absent: &[(Symbol, TypeId)], other: Symbol) -> bool {
+    absent.iter().all(|(name, wanted)| {
+        crate::classify::record_field_type(mir, other, *name).is_none_or(|ty| {
+            field_access(mir, ty, *wanted).is_some() || field_access(mir, *wanted, ty).is_some()
+        })
+    })
 }
 
 /// Call `found(class, target)` for every place a class is read as an object of
 /// the shape `target`.
 fn for_each_static_side_view(mir: &Mir, mut found: impl FnMut(Symbol, Symbol)) {
+    for_each_class_value(mir, |class, slot| {
+        if let Some(shape) = slot
+            && static_side_shares(mir, class, shape)
+        {
+            found(class, shape);
+        }
+    });
+}
+
+/// Call `found(class, slot)` for every place a class is read as a value, `slot` being
+/// the record type it is read at, if it is one.
+fn for_each_class_value(mir: &Mir, mut found: impl FnMut(Symbol, Option<Symbol>)) {
     let functions = mir
         .functions
         .iter()
@@ -794,10 +1112,14 @@ fn for_each_static_side_view(mir: &Mir, mut found: impl FnMut(Symbol, Symbol)) {
                 value: smelt_mir::Rvalue::ClassValue { class, .. },
                 ..
             } = statement
-                && let Some(Type::Class { name, .. }) = type_of(*dest)
-                && static_side_shares(mir, *class, *name)
             {
-                found(*class, *name);
+                found(
+                    *class,
+                    match type_of(*dest) {
+                        Some(Type::Class { name, .. }) => Some(*name),
+                        _ => None,
+                    },
+                );
             }
         }
     }
@@ -809,6 +1131,8 @@ pub(crate) struct StructuralViews {
     /// Each class read as an object, with the view targets it is read as and
     /// those they convert on to.
     static_sides: HashMap<Symbol, Vec<Symbol>>,
+    /// Those of them that a value without a type may hold on its way to such a view.
+    untyped_sides: HashSet<Symbol>,
     /// Each view target with the shapes some value flow converts straight
     /// to it.
     direct_sources: HashMap<Symbol, Vec<Symbol>>,
@@ -831,6 +1155,11 @@ pub(crate) struct StructuralViews {
     /// The generic targets that can be seen at other type arguments than their
     /// object has ([`crate::view_retarget`]).
     retargets: HashSet<Symbol>,
+    /// The targets behind which every record is known ([`cases`]).
+    closed: HashSet<Symbol>,
+    /// The targets with a trait object some `instanceof` asks for the class behind it
+    /// ([`instance_of`]).
+    names_class: HashSet<Symbol>,
 }
 
 /// Whether the record `name` declares type parameters.
@@ -891,8 +1220,9 @@ fn settle_open_edges(
 ///
 /// - each record they are built as fits the target: it declares no `b`, or one
 ///   that the target's widens;
-/// - no class is seen as one of those records and lacks a static `b`: the view of a
-///   static side has no object to keep the property beside;
+/// - each class seen as one of those records fits the target in the same way: a
+///   class is an object built with its statics, and is seen as every record it is
+///   read as and those they lead to;
 /// - each record they are seen as, where `b` may be written, declares no `b`, or
 ///   one that widens to the target's or is widened by it.
 ///
@@ -908,6 +1238,7 @@ fn absent_edges_refused(
     mir: &Mir,
     edges: &BTreeSet<(usize, usize)>,
     name_at: &impl Fn(usize) -> Option<Symbol>,
+    position: &HashMap<Symbol, usize>,
 ) -> BTreeSet<(usize, usize)> {
     let mut sources: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut targets: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -925,33 +1256,36 @@ fn absent_edges_refused(
         let (Some(from), Some(to)) = (name_at(edge.0), name_at(edge.1)) else {
             continue;
         };
-        let absent: Vec<ViewedField> = view_instance(mir, from, to)
+        let absent: Vec<(Symbol, TypeId)> = view_instance(mir, from, to)
             .into_iter()
             .flat_map(|instance| instance.fields)
             .filter(|field| field.held.is_none() && field.code.is_none())
+            .map(|field| (field.name, field.wanted))
             .collect();
         if absent.is_empty() {
             continue;
         }
         let (built, seen) = known.entry(edge.0).or_insert_with(|| {
             let built = reachable([edge.0], &sources);
-            let seen = reachable(built.iter().copied(), &targets);
+            // A class seen as one of them is seen as whatever else it is read as.
+            let sides: HashSet<Symbol> = statics
+                .iter()
+                .filter(|(_, shape)| position.get(shape).is_some_and(|at| built.contains(at)))
+                .map(|(class, _)| *class)
+                .collect();
+            let of_sides = statics
+                .iter()
+                .filter(|(class, _)| sides.contains(class))
+                .filter_map(|(_, shape)| position.get(shape).copied());
+            let seen = reachable(built.iter().copied().chain(of_sides), &targets);
             (records(built), records(seen))
         });
-        let fits = |other: Symbol| {
-            absent.iter().all(|field| {
-                crate::classify::record_field_type(mir, other, field.name).is_none_or(|ty| {
-                    field_access(mir, ty, field.wanted).is_some()
-                        || field_access(mir, field.wanted, ty).is_some()
-                })
-            })
-        };
         let class_lacks = statics
             .iter()
             .any(|(class, shape)| built.contains(shape) && !static_side_shares(mir, *class, to));
         if class_lacks
             || built.iter().any(|own| *own != to && !shares(mir, *own, to))
-            || seen.iter().any(|other| !fits(*other))
+            || seen.iter().any(|other| !fits_absent(mir, &absent, *other))
         {
             refused.insert(*edge);
         }
@@ -1095,9 +1429,12 @@ impl StructuralViews {
                 .filter_map(|record| position.get(&record).map(|index| (*index, *index))),
         );
         let name_at = |index: usize| order.get(index).copied();
-        for refused in
-            absent_edges_refused(mir, &edges.union(&open_edges).copied().collect(), &name_at)
-        {
+        for refused in absent_edges_refused(
+            mir,
+            &edges.union(&open_edges).copied().collect(),
+            &name_at,
+            &position,
+        ) {
             trace_refused(mir, name_at(refused.0), name_at(refused.1));
             edges.remove(&refused);
             open_edges.remove(&refused);
@@ -1110,7 +1447,7 @@ impl StructuralViews {
             subclasses: &subclasses,
         };
         if records.add_edges(&mut edges) {
-            for refused in absent_edges_refused(mir, &edges, &name_at) {
+            for refused in absent_edges_refused(mir, &edges, &name_at, &position) {
                 trace_refused(mir, name_at(refused.0), name_at(refused.1));
                 edges.remove(&refused);
             }
@@ -1140,10 +1477,13 @@ impl StructuralViews {
         }
         // A class read as an object makes its slot's shape a target too.
         let mut static_sides: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
-        for_each_static_side_view(mir, |class, target| {
+        let recovered = untyped_side_views(mir, &edges, &order, &position);
+        let untyped_sides = recovered.iter().map(|(class, _)| *class).collect();
+        let read = static_side_views(mir, &edges, &order, &position);
+        for (class, target) in read.into_iter().chain(recovered) {
             direct_sources.entry(target).or_default();
             static_sides.entry(class).or_default().push(target);
-        });
+        }
         // Every shape that reaches a target through conversions implements
         // the target's trait: a `Point` viewed as a `Named` and converted on
         // to a `Labelled` is still that `Point`'s cell.
@@ -1193,7 +1533,17 @@ impl StructuralViews {
                     .map(|field| (*target, field.name)),
             );
         }
-        let mut computed_fields = HashMap::new();
+        let mut computed_fields: HashMap<(Symbol, Symbol), bool> = static_sides
+            .iter()
+            .flat_map(|(class, seen)| seen.iter().map(move |target| (*class, *target)))
+            .flat_map(|(class, target)| {
+                static_side_properties(mir, class, target)
+                    .into_iter()
+                    .flatten()
+                    .filter(|(_, held)| *held == SideHolds::Accessor)
+                    .map(move |(field, _)| ((target, field.name), true))
+            })
+            .collect();
         for (target, sources) in &implementors {
             for source in sources {
                 let instance = view_instance(mir, *source, *target);
@@ -1230,6 +1580,15 @@ impl StructuralViews {
                 }
             }
         }
+        let closed: HashSet<Symbol> = implementors
+            .iter()
+            .filter(|(target, sources)| {
+                std::iter::once(*target)
+                    .chain(sources.iter())
+                    .all(|record| !is_generic(mir, *record))
+            })
+            .map(|(target, _)| *target)
+            .collect();
         let mut retargets: HashSet<Symbol> = direct_sources
             .keys()
             .copied()
@@ -1237,6 +1596,7 @@ impl StructuralViews {
             .collect();
         let mut views = Self {
             static_sides,
+            untyped_sides,
             direct_sources,
             implementors,
             targets,
@@ -1244,6 +1604,11 @@ impl StructuralViews {
             computed_fields,
             copies,
             retargets: HashSet::new(),
+            names_class: instance_of::tested_types(mir)
+                .into_iter()
+                .filter(|record| !closed.contains(record))
+                .collect(),
+            closed,
         };
         crate::view_retarget::settle(mir, &views, &mut retargets);
         for target in &retargets {
@@ -1259,6 +1624,17 @@ impl StructuralViews {
     /// arguments ([`crate::view_retarget`]).
     pub(crate) fn retargets(&self, name: Symbol) -> bool {
         self.retargets.contains(&name)
+    }
+
+    /// Whether the handles of the view target `name` hold an enum of the records behind
+    /// it ([`cases`]), and not a trait object.
+    pub(crate) fn is_closed(&self, name: Symbol) -> bool {
+        self.closed.contains(&name)
+    }
+
+    /// Whether the trait of the view target `name` has [`instance_of::CLASS_METHOD`].
+    pub(crate) fn names_class(&self, name: Symbol) -> bool {
+        self.names_class.contains(&name)
     }
 
     /// Whether a value of `source` handed to a slot of `target` is copied into
@@ -1301,6 +1677,25 @@ impl StructuralViews {
         !self.converted_fields.is_empty()
     }
 
+    /// Whether a view stores what it is assigned through the erased value
+    /// ([`narrowed_value_text`]): a value of the property's wider type that is
+    /// none of the field's is converted by the erased runtime.
+    pub(crate) fn stores_through_the_erased(&self, mir: &Mir) -> bool {
+        !self.static_sides.is_empty()
+            || self.implementors.iter().any(|(target, sources)| {
+                sources.iter().any(|source| {
+                    view_instance(mir, *source, *target).is_some_and(|instance| {
+                        instance.fields.iter().any(|field| {
+                            field.code.is_none()
+                                && field
+                                    .held
+                                    .is_some_and(|held| narrows_erased(mir, held, field.wanted))
+                        })
+                    })
+                })
+            })
+    }
+
     /// Whether `name` is a view target: its handle holds a trait object.
     pub(crate) fn is_target(&self, name: Symbol) -> bool {
         self.direct_sources.contains_key(&name)
@@ -1325,6 +1720,19 @@ impl StructuralViews {
         self.static_sides
             .get(&class)
             .is_some_and(|found| found.contains(&target))
+    }
+
+    /// The classes read as an object that a value without a type may hold on its way
+    /// there: the class value says which class it is.
+    pub(crate) const fn untyped_sides(&self) -> &HashSet<Symbol> {
+        &self.untyped_sides
+    }
+
+    /// Every class read as an object, by name, with the shapes it is viewed as.
+    pub(crate) fn static_sides(&self) -> impl Iterator<Item = (Symbol, &[Symbol])> {
+        self.static_sides
+            .iter()
+            .map(|(class, shapes)| (*class, shapes.as_slice()))
     }
 
     /// The classes viewed as `target`, by name, each with whether `target` is
@@ -1380,18 +1788,18 @@ pub(crate) struct AccessorNames {
     /// `fn <call>(self: Rc<Self>, ..)`, of a method some class answers
     /// ([`StructuralViews::calls_field`]).
     pub(crate) call: Option<String>,
-    /// Whether the two accessors take the shared handle
-    /// ([`StructuralViews::computes_field`]).
+    /// Whether the accessors take the shared handle: those of a trait object do for a
+    /// property some class computes ([`StructuralViews::computes_field`]).
     pub(crate) computed: bool,
     /// Whether the trait has the assignment ([`StructuralViews::assigns_field`]).
     pub(crate) assigned: bool,
 }
 
 impl AccessorNames {
-    /// The trait object of the handle `base` as the accessors take it.
+    /// The view of the handle `base` as the accessors take it.
     fn receiver(&self, base: &str) -> String {
         if self.computed {
-            format!("::std::rc::Rc::clone(&{base}.0)")
+            format!("{base}.0.clone()")
         } else {
             format!("{base}.0")
         }
@@ -1412,9 +1820,8 @@ impl AccessorNames {
     /// assign the variable that held it.
     pub(crate) fn method_call(&self, base: &str, args: &str) -> Option<String> {
         let call = self.call.as_ref()?;
-        let handle = self.receiver(base);
         Some(format!(
-            "{{ let smelt_viewed = {handle}; smelt_viewed.{call}({args}) }}"
+            "{{ let smelt_viewed = {base}.0.clone(); smelt_viewed.{call}({args}) }}"
         ))
     }
 
@@ -1423,7 +1830,7 @@ impl AccessorNames {
     /// its field cannot hold (`crate::stray_storage`).
     pub(crate) fn write_call(&self, base: &str, leave: bool) -> String {
         let cell = if leave {
-            format!("::std::rc::Rc::clone(&{base}.0).smelt_any()")
+            format!("{base}.0.clone().smelt_any()")
         } else {
             String::new()
         };
@@ -1434,9 +1841,12 @@ impl AccessorNames {
 /// The trait methods every view trait declares besides its accessors.
 const RESERVED_METHODS: &[&str] = &[
     "smelt_any",
+    "smelt_address",
     "smelt_debug",
+    "smelt_handles",
     "smelt_identity",
     "smelt_root",
+    instance_of::CLASS_METHOD_NAME,
     "into_smelt_unknown_as_concrete",
 ];
 
@@ -1472,7 +1882,8 @@ pub(crate) fn accessor_names(
                     AccessorNames {
                         get_mut: format!("{prefix}{bare}_mut"),
                         set: format!("{prefix}{bare}_set"),
-                        computed: views.computes_field(target, field.name),
+                        computed: views.computes_field(target, field.name)
+                            && !views.is_closed(target),
                         assigned: views.assigns_field(target, field.name),
                         call: (views.calls_field(target, field.name)
                             && called_function(mir, field.ty).is_some())
@@ -1601,80 +2012,255 @@ pub(crate) fn scoped_type_text(
     )
 }
 
-/// The declaration of `target`'s view trait (see the module docs).
+/// The declaration of `target`'s view (see the module docs): an enum of the records
+/// behind it ([`cases`]), or the trait each of them implements.
 ///
 /// `field_types` gives each of `target`'s properties its rendered Rust type,
 /// in declaration order. `erases` is whether the crate carries the erased
-/// runtime, so the trait declares the erasure method.
-pub(crate) fn view_trait_declaration(
+/// runtime, so the view has the erasure method.
+pub(crate) fn view_text(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     target: Symbol,
-    fields: &[MirField],
-    field_types: &[String],
+    (fields, field_types): (&[MirField], &[String]),
     erases: bool,
 ) -> Result<String, crate::EmitError> {
-    let type_name = context.names().type_name(target)?.as_str().to_owned();
+    if context.structural_views().is_closed(target) {
+        cases_text(mir, context, target, (fields, field_types), erases)
+    } else {
+        view_trait_text(mir, context, target, (fields, field_types), erases)
+    }
+}
+
+/// The trait of the view `target` and its impl for the cell of every record behind it.
+fn view_trait_text(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    target: Symbol,
+    (fields, field_types): (&[MirField], &[String]),
+    erases: bool,
+) -> Result<String, crate::EmitError> {
+    let view = view_trait_name(context.names().type_name(target)?.as_str());
+    let views = context.structural_views();
     let generics = own_generics_text(mir, context, target)?;
+    let declared = declared_methods(mir, context, target, (fields, field_types), erases)?;
+    let items: Vec<String> = declared.iter().map(Declared::item).collect();
+    let mut text = format!(
+        "#[allow(dead_code, non_snake_case)]\ntrait {view}{generics} {{ {} }}",
+        items.join(" ")
+    );
+    for concrete in std::iter::once(&target).chain(views.implementors(target)) {
+        let methods = record_methods(
+            mir,
+            context,
+            (target, *concrete),
+            (fields, field_types),
+            (Form::Trait(&view), erases),
+        )?;
+        let name = context.names().type_name(*concrete)?;
+        text.push_str(&trait_impl_text(
+            &format!(
+                "{} {view}{}",
+                own_impl_generics_text(mir, context, *concrete)?,
+                instance_args_text(mir, context, *concrete, target)?
+            ),
+            &format!(
+                "::std::cell::RefCell<{}Inner{}>",
+                name.as_str(),
+                own_generics_text(mir, context, *concrete)?
+            ),
+            &methods,
+        ));
+    }
+    for side in views.static_sides_of(mir, target) {
+        let name = static_side_name(context.names().type_name(side.0)?.as_str());
+        let methods = static_side_methods(
+            mir,
+            context,
+            (side.0, target),
+            (fields, field_types),
+            (Form::Trait(&view), erases),
+        )?;
+        if side.1 {
+            text.push('\n');
+            text.push_str(&static_side_declaration(mir, context, side.0, &name)?);
+        }
+        text.push_str(&trait_impl_text(&format!(" {view}"), &name, &methods));
+    }
+    Ok(text)
+}
+
+/// The enum of the view `target` with a case for every record behind it.
+fn cases_text(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    target: Symbol,
+    (fields, field_types): (&[MirField], &[String]),
+    erases: bool,
+) -> Result<String, crate::EmitError> {
+    let view = view_trait_name(context.names().type_name(target)?.as_str());
+    let views = context.structural_views();
+    let counts = crate::emitter::weak_receiver::holds_others_closures(mir, context, target);
+    let mut declared = declared_methods(mir, context, target, (fields, field_types), erases)?;
+    declared.extend(cases::shared_methods(counts));
+    let mut found = Vec::new();
+    let mut sides_text = String::new();
+    for concrete in std::iter::once(&target).chain(views.implementors(target)) {
+        let name = context.names().type_name(*concrete)?.as_str().to_owned();
+        let methods = record_methods(
+            mir,
+            context,
+            (target, *concrete),
+            (fields, field_types),
+            (Form::Case(&name), erases),
+        )?;
+        found.push(Case {
+            cell: format!("::std::cell::RefCell<{name}Inner>"),
+            name,
+            methods,
+        });
+    }
+    for side in views.static_sides_of(mir, target) {
+        let name = static_side_name(context.names().type_name(side.0)?.as_str());
+        let methods = static_side_methods(
+            mir,
+            context,
+            (side.0, target),
+            (fields, field_types),
+            (Form::Case(&name), erases),
+        )?;
+        if side.1 {
+            sides_text.push_str(&static_side_declaration(mir, context, side.0, &name)?);
+            sides_text.push('\n');
+        }
+        found.push(Case {
+            cell: name.clone(),
+            name,
+            methods,
+        });
+    }
+    for case in &mut found {
+        case.methods.extend(cases::shared_method_bodies(counts));
+    }
+    Ok(format!(
+        "{sides_text}{}",
+        cases::enum_text(&view, &declared, &found)?
+    ))
+}
+
+/// `impl{head} for {cell}` with `methods`, on lines of its own.
+fn trait_impl_text(head: &str, cell: &str, methods: &[Method]) -> String {
+    let items: Vec<String> = methods.iter().map(Method::item).collect();
+    format!(
+        "\n#[allow(non_snake_case)]\nimpl{head} for {cell} {{ {} }}",
+        items.join(" ")
+    )
+}
+
+/// The type a handle of the view target `target` holds, at the type arguments `args`:
+/// `Rc<dyn NamedSmeltView>`, or `NamedSmeltView` where that is an enum.
+pub(crate) fn held_type_text(
+    context: &crate::emitter::EmitContext,
+    target: Symbol,
+    args: &str,
+) -> Result<String, crate::EmitError> {
+    let view = view_trait_name(context.names().type_name(target)?.as_str());
+    Ok(if context.structural_views().is_closed(target) {
+        view
+    } else {
+        format!("::std::rc::Rc<dyn {view}{args}>")
+    })
+}
+
+/// The methods of `target`'s view.
+fn declared_methods(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    target: Symbol,
+    (fields, field_types): (&[MirField], &[String]),
+    erases: bool,
+) -> Result<Vec<Declared>, crate::EmitError> {
     let names = accessor_names(mir, context, target, fields);
     let mut methods = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
         let Some(accessors) = names.get(&field.name) else {
             continue;
         };
-        let leaves = context.strays().leaves(target, field.name);
         let (read, write) =
             accessor_signatures(context, (target, field.name), accessors, field_type);
-        methods.extend([format!("{read};"), format!("{write};")]);
-        methods.extend(assignment_text(mir, context, (target, field), accessors)?);
+        methods.extend([Declared::required(read), Declared::required(write)]);
+        methods.extend(
+            assignment_text(mir, context, (target, field), accessors)?.map(Declared::with_default),
+        );
         if let (Some(call), Some(function)) = (&accessors.call, called_function(mir, field.ty)) {
-            methods.push(code::generated_item(mir, context)?.viewed_method_text(
-                function,
-                call,
-                &accessors.get,
-            )?);
+            methods.push(Declared::with_default(
+                code::generated_item(mir, context)?.viewed_method_text(
+                    function,
+                    call,
+                    &accessors.get,
+                )?,
+            ));
         }
-        if leaves {
-            let store = crate::stray_storage::store_signature(&accessors.get_mut);
-            methods.push(format!("{store};"));
+        if context.strays().leaves(target, field.name) {
+            methods.push(Declared::required(crate::stray_storage::store_signature(
+                &accessors.get_mut,
+            )));
         }
     }
-    methods.push(
-        "fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>;".to_owned(),
+    methods.extend([
+        Declared::required(ANY_METHOD),
+        Declared::required(DEBUG_METHOD),
+    ]);
+    methods.extend(
+        crate::emitter::weak_receiver::closure_check_declaration(mir, context, target)
+            .map(Declared::with_default),
     );
-    methods.push(
-        "fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result;"
-            .to_owned(),
-    );
-    methods.extend(crate::emitter::weak_receiver::closure_check_declaration(
-        mir, context, target,
-    ));
     if erases {
-        methods.push(
-            "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown;"
-                .to_owned(),
-        );
+        methods.push(Declared::required(ERASE_METHOD));
+    }
+    if context.structural_views().names_class(target) {
+        methods.push(Declared::required(instance_of::CLASS_METHOD));
     }
     if wrapped(context, target, erases) {
         methods.extend(
             crate::view_retarget::TRAIT_METHODS
                 .iter()
-                .map(|text| (*text).to_owned()),
+                .map(|signature| Declared::required(*signature)),
         );
     }
     for further in context.structural_views().targets(target) {
-        let further_type = context.names().type_name(*further)?.as_str().to_owned();
-        methods.push(format!(
-            "fn {}(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn {}{}>;",
-            upcast_method_name(&further_type),
-            view_trait_name(&further_type),
-            instance_args_text(mir, context, target, *further)?
-        ));
+        methods.push(Declared::required(upcast_signature(
+            mir, context, target, *further,
+        )?));
     }
+    Ok(methods)
+}
+
+/// The method that answers the cell itself.
+const ANY_METHOD: &str =
+    "fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>";
+
+/// The method that prints the record the object was built as.
+const DEBUG_METHOD: &str =
+    "fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result";
+
+/// The method that erases the object as the record it was built as.
+const ERASE_METHOD: &str =
+    "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown";
+
+/// The method that answers an object of the record `source` as what a handle of the
+/// view target `target` holds.
+fn upcast_signature(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    source: Symbol,
+    target: Symbol,
+) -> Result<String, crate::EmitError> {
+    let args = instance_args_text(mir, context, source, target)?;
     Ok(format!(
-        "#[allow(dead_code, non_snake_case)]\ntrait {}{generics} {{ {} }}",
-        view_trait_name(&type_name),
-        methods.join(" ")
+        "fn {}(self: ::std::rc::Rc<Self>) -> {}",
+        upcast_method_name(context.names().type_name(target)?.as_str()),
+        held_type_text(context, target, &args)?
     ))
 }
 
@@ -1712,7 +2298,7 @@ fn assignment_text(
     context: &crate::emitter::EmitContext,
     (target, field): (Symbol, &MirField),
     accessors: &AccessorNames,
-) -> Result<Option<String>, crate::EmitError> {
+) -> Result<Option<Method>, crate::EmitError> {
     if !accessors.assigned {
         return Ok(None);
     }
@@ -1725,16 +2311,25 @@ fn assignment_text(
         "smelt_value".to_owned()
     };
     let cell = if context.strays().leaves(target, field.name) {
-        "::std::rc::Rc::clone(&self).smelt_any()"
+        "self.clone().smelt_any()"
     } else {
         ""
     };
-    Ok(Some(format!(
-        "fn {}(self: ::std::rc::Rc<Self>, smelt_value: {}) {{ *self.{}({cell}) = {given}; }}",
-        accessors.set,
-        scoped_type_text(mir, context, field.ty, &HashSet::new())?,
-        accessors.get_mut
+    let value = scoped_type_text(mir, context, field.ty, &HashSet::new())?;
+    Ok(Some(Method::new(
+        assignment_signature(accessors, &value),
+        format!("*self.{}({cell}) = {given};", accessors.get_mut),
     )))
+}
+
+/// The signature of [`assignment_text`] for a value of the Rust type `value`.
+fn assignment_signature(accessors: &AccessorNames, value: &str) -> String {
+    let receiver = if accessors.computed {
+        "self: ::std::rc::Rc<Self>"
+    } else {
+        "&self"
+    };
+    format!("fn {}({receiver}, smelt_value: {value})", accessors.set)
 }
 
 /// The guard of a write of a property that is `current` and is stored by `on_write`.
@@ -1772,25 +2367,20 @@ pub(crate) fn cell_param(leaves: bool) -> String {
     }
 }
 
-/// `impl <Target>SmeltView for RefCell<<Concrete>Inner>`: the cell of the
-/// shape `concrete` (the target itself, or a shape that converts to it)
-/// answering `target`'s properties from its own fields.
-pub(crate) fn view_impl_text(
+/// How the cell of the shape `concrete` (the target itself, or a shape that converts to
+/// it) answers `target`'s properties from its own fields, in the view's `form`.
+fn record_methods(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
-    target: Symbol,
-    concrete: Symbol,
-    fields: &[MirField],
-    field_types: &[String],
-    erases: bool,
-) -> Result<String, crate::EmitError> {
-    let target_type = context.names().type_name(target)?.as_str().to_owned();
+    (target, concrete): (Symbol, Symbol),
+    (fields, field_types): (&[MirField], &[String]),
+    (form, erases): (Form<'_>, bool),
+) -> Result<Vec<Method>, crate::EmitError> {
     let concrete_type = context.names().type_name(concrete)?.as_str().to_owned();
     let concrete_generics = own_generics_text(mir, context, concrete)?;
     let scope: HashSet<Symbol> = record_type_params(mir, concrete).into_iter().collect();
     let instance = view_instance(mir, concrete, target);
     let names = accessor_names(mir, context, target, fields);
-    let view_trait = view_trait_name(&target_type);
     let crossing = Crossing {
         mir,
         context,
@@ -1816,18 +2406,18 @@ pub(crate) fn view_impl_text(
                 code,
                 accessors,
                 answered: field_type,
+                form,
             };
             methods.extend(property.methods(mir, context, leaves)?);
             continue;
         }
-        // What the accessors borrow: `self` is the handle in those of a property
-        // another object computes.
-        let cell = if accessors.computed { "&*self" } else { "self" };
+        // The accessors of a property another object computes have the handle.
+        let (cell, kept_cell) = (form.cell(accessors.computed), form.cell(false));
         // One symbol is one planned field name, so the concrete record
         // stores this property under the same Rust field.
         let stored = context.names().field_text(mir, field.name);
         let slot = ViewedSlot {
-            cell,
+            cell: &cell,
             stored: &stored,
             source_keyed: crate::presence_storage::is_presence_field(mir, concrete, field.name),
             target_keyed: crate::presence_storage::is_presence_field(mir, target, field.name),
@@ -1858,18 +2448,17 @@ pub(crate) fn view_impl_text(
             accessor_type_text(mir, context, (target, field.name), wanted, &scope)?
         };
         let strays = context.strays().stores(concrete, field.name);
-        let order = own_keys_text(context, concrete, &concrete_type, &concrete_generics);
+        let order = own_keys_text(context, concrete, &concrete_type, &concrete_generics)?;
         let (on_read, on_write) =
             accessor_signatures(context, (target, field.name), accessors, &answered);
         let Some(held) = stored_ty else {
             let wanted_text = scoped_type_text(mir, context, wanted, &scope)?;
             let absent = crate::stray_storage::AbsentField {
                 crossing: &crossing,
-                cell,
+                keeper: crate::stray_storage::Keeper::Cell(&cell),
                 name: field.name,
                 wanted: (wanted, &wanted_text),
                 keyed: slot.target_keyed,
-                view_trait: &view_trait,
             };
             let current = absent.current(strays, false)?;
             let guard = converted_write(
@@ -1877,10 +2466,13 @@ pub(crate) fn view_impl_text(
                 &absent.current(strays, true)?,
                 &absent.written(&accessors.get_mut, leaves)?,
             );
-            methods.push(format!("{on_read} {{ SmeltFieldRead::Owned({current}) }}"));
-            methods.push(format!("{on_write} {{ {guard} }}"));
+            methods.push(Method::new(
+                on_read,
+                format!("SmeltFieldRead::Owned({current})"),
+            ));
+            methods.push(Method::new(on_write, guard));
             if leaves {
-                methods.push(absent.store_text(&accessors.get_mut, &order));
+                methods.push(absent.store_method(&accessors.get_mut, &order));
             }
             continue;
         };
@@ -1897,7 +2489,7 @@ pub(crate) fn view_impl_text(
         let wanted_text = scoped_type_text(mir, context, wanted, &scope)?;
         let stray = crate::stray_storage::StrayField {
             crossing: &crossing,
-            cell,
+            cell: &cell,
             name: field.name,
             held: (held, &held_text),
             wanted: (wanted, &wanted_text),
@@ -1905,7 +2497,6 @@ pub(crate) fn view_impl_text(
             source_keyed: slot.source_keyed,
             always_owned: crate::classes::find_class(mir, concrete).is_some(),
             target_keyed: slot.target_keyed,
-            view_trait: &view_trait,
         };
         let (read_place, write_place) = match access {
             Some(FieldAccess::Lent) if read == LENT_READ => (lend_read, lend_write),
@@ -1955,61 +2546,56 @@ pub(crate) fn view_impl_text(
         } else {
             (read_place, write_place)
         };
-        methods.push(format!("{on_read} {{ {read_body} }}"));
-        methods.push(format!("{on_write} {{ {write_body} }}"));
+        methods.push(Method::new(on_read, read_body));
+        methods.push(Method::new(on_write, write_body));
         if leaves {
-            methods.push(stray.store_text(&accessors.get_mut, &order)?);
+            methods.push(stray.store_method(&accessors.get_mut, &order, &kept_cell)?);
         }
     }
-    methods.push(
-        "fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self }"
-            .to_owned(),
-    );
-    methods.push(
-        "fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { ::std::fmt::Debug::fmt(&*::std::cell::RefCell::borrow(self), formatter) }"
-            .to_owned(),
-    );
+    let (cell, taken) = (form.cell(false), form.handle());
+    methods.push(Method::new(ANY_METHOD.to_owned(), taken.to_owned()));
+    methods.push(Method::new(
+        DEBUG_METHOD.to_owned(),
+        format!("::std::fmt::Debug::fmt(&{}, formatter)", cell.borrows.0),
+    ));
     methods.extend(crate::emitter::weak_receiver::closure_check_impl(
         mir,
         context,
         (target, concrete),
+        cell.try_borrow,
     ));
     if erases {
         // The object erases as the record it was built as: that record's own
         // erased view, with all of its properties. A view target's own cell
         // erases through its inherent method, never back through the trait.
         let erase = if context.structural_views().is_target(concrete) {
-            format!("{concrete_type}(self).{OWN_ERASURE_METHOD}()")
+            format!(
+                "{concrete_type}({}).{OWN_ERASURE_METHOD}()",
+                cases::held_text(context, concrete, concrete, taken)?
+            )
         } else {
-            format!("IntoSmeltUnknown::into_smelt_unknown({concrete_type}(self))")
+            format!("IntoSmeltUnknown::into_smelt_unknown({concrete_type}({taken}))")
         };
-        methods.push(format!(
-            "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ {erase} }}"
-        ));
+        methods.push(Method::new(ERASE_METHOD.to_owned(), erase));
+    }
+    if context.structural_views().names_class(target) {
+        methods.push(instance_of::record_method(mir, concrete));
     }
     if wrapped(context, target, erases) {
         methods.extend(
-            crate::view_retarget::CELL_METHODS
+            crate::view_retarget::TRAIT_METHODS
                 .iter()
-                .map(|text| (*text).to_owned()),
+                .zip(crate::view_retarget::CELL_BODIES)
+                .map(|(signature, body)| Method::new((*signature).to_owned(), body.to_owned())),
         );
     }
     for further in context.structural_views().targets(target) {
-        let further_type = context.names().type_name(*further)?.as_str().to_owned();
-        methods.push(format!(
-            "fn {}(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn {}{}> {{ self }}",
-            upcast_method_name(&further_type),
-            view_trait_name(&further_type),
-            instance_args_text(mir, context, concrete, *further)?
+        methods.push(Method::new(
+            upcast_signature(mir, context, concrete, *further)?,
+            cases::held_text(context, concrete, *further, taken)?,
         ));
     }
-    Ok(format!(
-        "#[allow(non_snake_case)]\nimpl{} {}{} for ::std::cell::RefCell<{concrete_type}Inner{concrete_generics}> {{ {} }}",
-        own_impl_generics_text(mir, context, concrete)?,
-        view_trait_name(&target_type),
-        instance_args_text(mir, context, concrete, target)?,
-        methods.join(" ")
-    ))
+    Ok(methods)
 }
 
 /// The unit struct standing for the static side of the class whose Rust name is
@@ -2030,20 +2616,16 @@ pub(crate) struct StaticSideField {
     pub(crate) store: String,
 }
 
-/// The static side of `class` as an object of the shape `target`: the unit
-/// struct (with the first of the class's targets) and its implementation of
-/// the target's trait. `erased` is the class value it erases to.
-pub(crate) fn static_side_text(
+/// How the static side of `class` answers the properties of the shape `target`, in the
+/// view's `form`.
+fn static_side_methods(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
-    (class, declares): (Symbol, bool),
-    target: Symbol,
+    (class, target): (Symbol, Symbol),
     (fields, field_types): (&[MirField], &[String]),
-    statics: &[StaticSideField],
-    erased: Option<&str>,
-) -> Result<String, crate::EmitError> {
-    let target_type = context.names().type_name(target)?.as_str().to_owned();
-    let side = static_side_name(context.names().type_name(class)?.as_str());
+    (form, erases): (Form<'_>, bool),
+) -> Result<Vec<Method>, crate::EmitError> {
+    let (statics, class_value) = crate::emitter::FunctionEmitter::static_side(mir, context, class)?;
     let names = accessor_names(mir, context, target, fields);
     // A static property has no type parameter in scope.
     let scope = HashSet::new();
@@ -2052,61 +2634,228 @@ pub(crate) fn static_side_text(
         context,
         scope: &scope,
     };
+    let side = static_side_name(context.names().type_name(class)?.as_str());
     let mut methods = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
-        let (Some(accessors), Some(held)) = (
-            names.get(&field.name),
-            statics
-                .iter()
-                .find(|candidate| candidate.name == field.name),
-        ) else {
+        let Some(accessors) = names.get(&field.name) else {
             return Err(crate::EmitError::new(
-                "a class viewed as an object lacks a property of the view",
+                "a property of a class viewed as an object has no accessor",
             ));
         };
-        let current = widened_value_text(&crossing, &held.read, held.ty, field.ty)?;
-        let stored = narrowed_value_text(&crossing, "smelt_value", field.ty, held.ty)?;
+        let property = SideProperty {
+            crossing: &crossing,
+            side: &side,
+            class,
+            target,
+            field,
+            keyed: crate::presence_storage::is_presence_field(mir, target, field.name),
+        };
+        let same_name = statics
+            .iter()
+            .find(|candidate| candidate.name == field.name);
         let (read, write) =
             accessor_signatures(context, (target, field.name), accessors, field_type);
-        methods.push(format!("{read} {{ SmeltFieldRead::Owned({current}) }}"));
-        methods.push(format!(
-            "{write} {{ SmeltFieldWrite::converted({current}, |smelt_value| {{ let smelt_stored = {stored}; {}; }}) }}",
-            held.store
+        let (current, guard, store) = match same_name {
+            Some(held) => property.of_static(held, accessors)?,
+            None => property.assigned(accessors)?,
+        };
+        methods.push(Method::new(
+            read,
+            format!("SmeltFieldRead::Owned({current})"),
         ));
+        methods.push(Method::new(write, guard));
+        if accessors.assigned && same_name.is_none() {
+            methods.push(property.assignment(accessors)?);
+        }
+        if context.strays().leaves(target, field.name) {
+            methods.push(store);
+        }
     }
-    methods.push(
-        "fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self }"
-            .to_owned(),
-    );
-    methods.push(
-        "fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { ::std::fmt::Debug::fmt(self, formatter) }"
-            .to_owned(),
-    );
-    if let Some(class_value) = erased {
-        methods.push(format!(
-            "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ {class_value} }}"
-        ));
+    let taken = form.handle();
+    methods.push(Method::new(ANY_METHOD.to_owned(), taken.to_owned()));
+    methods.push(Method::new(
+        DEBUG_METHOD.to_owned(),
+        format!(
+            "::std::fmt::Debug::fmt({}, formatter)",
+            match form {
+                Form::Trait(_) => "self",
+                Form::Case(_) => "smelt_viewed",
+            }
+        ),
+    ));
+    if erases {
+        methods.push(Method::new(ERASE_METHOD.to_owned(), class_value));
+    }
+    if context.structural_views().names_class(target) {
+        methods.push(instance_of::static_side_method());
     }
     for further in context.structural_views().targets(target) {
         let further_type = context.names().type_name(*further)?.as_str().to_owned();
-        methods.push(format!(
-            "fn {}(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn {}> {{ self }}",
-            upcast_method_name(&further_type),
-            view_trait_name(&further_type)
+        let held = if context.structural_views().is_closed(*further) {
+            cases::case_text(&further_type, &side, taken)
+        } else {
+            taken.to_owned()
+        };
+        methods.push(Method::new(
+            upcast_signature(mir, context, target, *further)?,
+            held,
         ));
     }
+    Ok(methods)
+}
+
+/// A property of the shape `target` as the class `class` answers it.
+struct SideProperty<'text> {
+    /// How its values cross.
+    crossing: &'text Crossing<'text>,
+    /// The struct standing for the class.
+    side: &'text str,
+    /// The class.
+    class: Symbol,
+    /// The shape it is seen as.
+    target: Symbol,
+    /// The property.
+    field: &'text MirField,
+    /// Whether the shape answers its presence.
+    keyed: bool,
+}
+
+impl SideProperty<'_> {
+    /// Its value, the guard that assigns it and the store of an erased value, where
+    /// the static `held` stores it.
+    ///
+    /// The static is a variable of its type. A value it cannot be is refused where it
+    /// is written, for a read of the variable asks nobody.
+    fn of_static(
+        &self,
+        held: &StaticSideField,
+        accessors: &AccessorNames,
+    ) -> Result<(String, String, Method), crate::EmitError> {
+        let Crossing {
+            mir,
+            context,
+            scope,
+        } = *self.crossing;
+        let wanted = self.field.ty;
+        let current = widened_value_text(self.crossing, &held.read, held.ty, wanted)?;
+        let held_text = scoped_type_text(mir, context, held.ty, scope)?;
+        let refused = crate::stray_storage::RefusedStore {
+            crossing: self.crossing,
+            name: self.field.name,
+            held: (held.ty, &held_text),
+            store: &held.store,
+        };
+        let stored = if context.strays().side_refuses(self.class, self.field.name) {
+            refused.written(&fitting_value_text(
+                self.crossing,
+                "smelt_value",
+                wanted,
+                held.ty,
+            )?)?
+        } else {
+            let stored = narrowed_value_text(self.crossing, "smelt_value", wanted, held.ty)?;
+            format!("let smelt_stored = {stored}; {};", held.store)
+        };
+        let (read, write) = if self.keyed {
+            let presence = crate::presence_storage::PRESENCE_TYPE;
+            (
+                format!("{presence}::Present({current})"),
+                format!(
+                    "match smelt_value {{ {} => {}, {presence}::Present(smelt_value) => {{ {stored} }} }}",
+                    crate::presence_storage::ABSENT,
+                    refused.deleted()
+                ),
+            )
+        } else {
+            (current, stored)
+        };
+        Ok((
+            read.clone(),
+            format!("SmeltFieldWrite::converted({read}, |smelt_value| {{ {write} }})"),
+            refused.store_method(&accessors.get_mut)?,
+        ))
+    }
+
+    /// The same where the class has no such static field: the property is one of the
+    /// class value, which code without types sees too.
+    fn assigned(
+        &self,
+        accessors: &AccessorNames,
+    ) -> Result<(String, String, Method), crate::EmitError> {
+        let Crossing {
+            mir,
+            context,
+            scope,
+        } = *self.crossing;
+        let wanted_text = scoped_type_text(mir, context, self.field.ty, scope)?;
+        let absent = self.in_class_value(&wanted_text);
+        let kept = context.strays().side_keeps(self.class, self.field.name);
+        let guard = converted_write(
+            accessors,
+            &absent.current(kept, true)?,
+            &absent.written(&accessors.get_mut, kept)?,
+        );
+        debug_assert!(
+            static_side_shares(mir, self.class, self.target),
+            "a class is seen as a shape it is not"
+        );
+        Ok((
+            absent.current(kept, false)?,
+            guard,
+            absent.store_method(&accessors.get_mut, ""),
+        ))
+    }
+}
+
+impl<'text> SideProperty<'text> {
+    /// The property as one of the class value, `wanted_text` being its type as Rust.
+    const fn in_class_value(
+        &self,
+        wanted_text: &'text str,
+    ) -> crate::stray_storage::AbsentField<'text> {
+        crate::stray_storage::AbsentField {
+            crossing: self.crossing,
+            keeper: crate::stray_storage::Keeper::Class(self.side),
+            name: self.field.name,
+            wanted: (self.field.ty, wanted_text),
+            keyed: self.keyed,
+        }
+    }
+
+    /// The method that assigns it in the class value, whose accessor it may be.
+    fn assignment(&self, accessors: &AccessorNames) -> Result<Method, crate::EmitError> {
+        let Crossing {
+            mir,
+            context,
+            scope,
+        } = *self.crossing;
+        let wanted_text = scoped_type_text(mir, context, self.field.ty, scope)?;
+        Ok(Method::new(
+            assignment_signature(accessors, &wanted_text),
+            self.in_class_value(&wanted_text).assigned()?,
+        ))
+    }
+}
+
+/// The unit struct `side` that stands for the static side of `class`. It answers the
+/// class value where that keeps a property (`crate::stray_storage`).
+fn static_side_declaration(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    class: Symbol,
+    side: &str,
+) -> Result<String, crate::EmitError> {
     let class_name = mir.symbols.source(class).unwrap_or_default();
-    let declaration = if declares {
+    let value = if context.strays().side_keeps_any(class) {
+        let (_, class_value) = crate::emitter::FunctionEmitter::static_side(mir, context, class)?;
         format!(
-            "/// The class `{class_name}` itself, as an object whose properties are its statics.\n#[derive(Debug)]\nstruct {side};\nimpl {side} {{ fn of_class() -> ::std::rc::Rc<Self> {{ ::std::thread_local! {{ static SMELT_SIDE: ::std::rc::Rc<{side}> = ::std::rc::Rc::new({side}); }} SMELT_SIDE.with(::std::rc::Rc::clone) }} }}\n"
+            " fn class_value() -> SmeltUnknown {{ ::std::thread_local! {{ static SMELT_VALUE: SmeltUnknown = {class_value}; }} SMELT_VALUE.with(Clone::clone) }}"
         )
     } else {
         String::new()
     };
     Ok(format!(
-        "{declaration}#[allow(non_snake_case)]\nimpl {} for {side} {{ {} }}",
-        view_trait_name(&target_type),
-        methods.join(" ")
+        "/// The class `{class_name}` itself, as an object whose properties are its statics.\n#[derive(Debug)]\nstruct {side};\nimpl {side} {{ fn of_class() -> ::std::rc::Rc<Self> {{ ::std::thread_local! {{ static SMELT_SIDE: ::std::rc::Rc<{side}> = ::std::rc::Rc::new({side}); }} SMELT_SIDE.with(::std::rc::Rc::clone) }}{value} }}"
     ))
 }
 
@@ -2120,8 +2869,8 @@ pub(crate) fn wrapped(context: &crate::emitter::EmitContext, target: Symbol, era
 /// Where a property is stored in a source's record, and whether it and the
 /// target keep its presence (`crate::presence_storage`).
 struct ViewedSlot<'text> {
-    /// The cell, borrowed.
-    cell: &'text str,
+    /// The cell.
+    cell: &'text cases::ViewedCell,
     /// The Rust field.
     stored: &'text str,
     /// Whether the source stores its presence.
@@ -2151,20 +2900,19 @@ impl ViewedSlot<'_> {
         };
         (
             format!(
-                "::std::cell::Ref::map(::std::cell::RefCell::borrow({cell}), |smelt_inner| {shared})"
+                "::std::cell::Ref::map({}, |smelt_inner| {shared})",
+                cell.borrows.0
             ),
             format!(
-                "::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut({cell}), |smelt_inner| {mutable})"
+                "::std::cell::RefMut::map({}, |smelt_inner| {mutable})",
+                cell.borrows.1
             ),
         )
     }
 
     /// The property as the target sees it, its value converted by `widen`.
     fn seen(&self, widen: &Convert<'_>) -> Result<String, crate::EmitError> {
-        let held = format!(
-            "::std::cell::RefCell::borrow({}).{}",
-            self.cell, self.stored
-        );
+        let held = format!("{}.{}", self.cell.borrows.0, self.stored);
         Ok(match (self.source_keyed, self.target_keyed) {
             (true, true) => crate::presence_storage::mapped_text(
                 &format!("{held}.clone()"),
@@ -2191,10 +2939,7 @@ impl ViewedSlot<'_> {
             (false, true) => narrow("smelt_value.into_value()")?,
             (true | false, false) => narrow("smelt_value")?,
         };
-        let stored = format!(
-            "::std::cell::RefCell::borrow_mut({}).{}",
-            self.cell, self.stored
-        );
+        let stored = format!("{}.{}", self.cell.borrows.1, self.stored);
         let place = if self.source_keyed && !self.target_keyed {
             format!("*{stored}.value_mut()")
         } else {
@@ -2367,6 +3112,19 @@ fn narrowed_value_text(
     })
 }
 
+/// Whether [`narrowed_value_text`] of a `wanted` stored at `held` names the
+/// erased value. A record seen as another is the same object.
+fn narrows_erased(mir: &Mir, held: TypeId, wanted: TypeId) -> bool {
+    match (mir.types.get(held), mir.types.get(wanted)) {
+        _ if held == wanted => false,
+        (Some(Type::Optional(stored, _)), Some(Type::Optional(inner, _))) => {
+            narrows_erased(mir, *stored, *inner)
+        }
+        (_, Some(Type::Class { .. })) => false,
+        _ => true,
+    }
+}
+
 /// `value`, an owned value of the wider type `wanted`, as a `Result`: the value
 /// of the stored type `held` it is, or the erased one it otherwise is.
 ///
@@ -2424,17 +3182,20 @@ fn own_keys_text(
     concrete: Symbol,
     type_name: &str,
     generics: &str,
-) -> String {
-    if context.is_live_record(concrete)
-        || context.is_live_class(concrete)
-        || context.is_map_viewed_class(concrete)
-    {
-        format!(
-            "::std::rc::Rc::clone(&smelt_cell).downcast::<::std::cell::RefCell<{type_name}Inner{generics}>>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}(smelt_own)))"
-        )
-    } else {
-        "Vec::new()".to_owned()
-    }
+) -> Result<String, crate::EmitError> {
+    Ok(
+        if context.is_live_record(concrete)
+            || context.is_live_class(concrete)
+            || context.is_map_viewed_class(concrete)
+        {
+            format!(
+                "::std::rc::Rc::clone(&smelt_cell).downcast::<::std::cell::RefCell<{type_name}Inner{generics}>>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}({})))",
+                cases::held_text(context, concrete, concrete, "smelt_own")?
+            )
+        } else {
+            "Vec::new()".to_owned()
+        },
+    )
 }
 
 /// Whether the generated crate stores `ty` as the erased carrier.
@@ -2471,23 +3232,21 @@ pub(crate) fn upcast_handle_expr(
     } else {
         format!("{target_type}::{args}")
     };
-    Ok(
-        if context.structural_views().is_target(source)
-            || context.polymorphic_classes().contains(&source)
-        {
-            format!(
-                "{constructor}({value}.0.clone().{}())",
-                upcast_method_name(&target_type)
-            )
-        } else {
-            format!("{constructor}({value}.0.clone())")
-        },
-    )
+    let cell = format!("{value}.0.clone()");
+    let held = if context.structural_views().is_target(source)
+        || context.polymorphic_classes().contains(&source)
+    {
+        format!("{cell}.{}()", upcast_method_name(&target_type))
+    } else {
+        cases::held_text(context, source, target, &cell)?
+    };
+    Ok(format!("{constructor}({held})"))
 }
 
 /// The shapes whose erased origin `target`'s `SmeltFromUnknown` takes back as
 /// the same object: each implementor's handle type with the conversion of the
-/// recovered `smelt_subclass_origin` (`reference_origin`).
+/// recovered `smelt_subclass_origin` (`reference_origin`), and the static side of each
+/// class a value without a type may be.
 ///
 /// A generic target takes back the implementors that are its instance at the
 /// arguments it is recovered at, which only the running program knows: the
@@ -2515,8 +3274,25 @@ pub(crate) fn implementor_origins(
         origins.push(crate::class_polymorphism::SubclassOrigin {
             handle,
             upcast,
-            is_checked: false,
+            is_checked: is_generic(mir, target),
         });
+    }
+    let target_type = context.names().type_name(target)?.as_str().to_owned();
+    for (class, _) in views.static_sides_of(mir, target) {
+        if views.untyped_sides().contains(&class) {
+            let side = static_side_name(context.names().type_name(class)?.as_str());
+            let binder = crate::class_polymorphism::SUBCLASS_ORIGIN_BINDER;
+            let held = if views.is_closed(target) {
+                cases::case_text(&target_type, &side, binder)
+            } else {
+                binder.to_owned()
+            };
+            origins.push(crate::class_polymorphism::SubclassOrigin {
+                handle: format!("::std::rc::Rc<{side}>"),
+                upcast: format!("{target_type}({held})"),
+                is_checked: is_generic(mir, target),
+            });
+        }
     }
     Ok(origins)
 }

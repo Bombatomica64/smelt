@@ -228,6 +228,11 @@ impl AbsencePolicies {
         self.carried.is_empty() && self.records.is_empty()
     }
 
+    /// Whether `other` finds the same type parameters absent themselves.
+    pub(super) fn agree_on_the_absent(&self, other: &Self) -> bool {
+        self.absent == other.absent
+    }
+
     /// The type parameters of `function` whose value can be absent itself.
     fn absent_in(&self, function: FuncId) -> impl Iterator<Item = Symbol> {
         self.absent
@@ -794,6 +799,12 @@ impl FunctionEmitter<'_> {
             for (param, given_ty) in call.function.type_params.iter().zip(given) {
                 let name = &param.name;
                 if !lifted.contains(name) {
+                    // The callee holds the value erased, and a generic class it
+                    // stores it in holds it so too.
+                    if given_ty.is_none_or(|ty| self.can_be_absent(ty) || !mentions(ty).is_empty())
+                    {
+                        given_absent.insert((Owner::Function(call.function.id), *name));
+                    }
                     continue;
                 }
                 if let Some(ty) = given_ty {

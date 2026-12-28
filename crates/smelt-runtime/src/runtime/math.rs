@@ -52,10 +52,41 @@ fn smelt_py_checked_division<T: PartialEq + Default>(lhs: T, rhs: T, divide: fn(
 
 // @smelt:item-end
 
+// @smelt:item smelt_py_unpack when python_unpack
+/// The items of Python's `a, b = items`: exactly `N`, or a `ValueError`, which
+/// says how many there are when `counted`.
+fn smelt_py_unpack<T: Clone, const N: usize>(items: &[T], counted: bool) -> Result<[T; N], Box<dyn ::std::error::Error>> {
+    <[T; N]>::try_from(items.iter().take(N + 1).cloned().collect::<Vec<_>>()).map_err(|taken| smelt_py_value_error(&match (taken.len() < N, counted) {
+        (true, _) => format!("not enough values to unpack (expected {N}, got {})", items.len()),
+        (false, true) => format!("too many values to unpack (expected {N}, got {})", items.len()),
+        (false, false) => format!("too many values to unpack (expected {N})"),
+    }))
+}
+// @smelt:if iterator_result
+/// The same of a generator, which goes on no further than one item too many.
+#[allow(dead_code)]
+fn smelt_py_unpack_steps<T: Clone, R: Clone + Default, S, const N: usize>(items: &SmeltGenerator<T, R, S>) -> Result<[T; N], Box<dyn ::std::error::Error>> {
+    let mut taken = Vec::with_capacity(N + 1);
+    while taken.len() <= N && let SmeltGeneratorResult::Yielded(item) = items.try_resume(SmeltGeneratorCommand::Next(None))? { taken.push(item); }
+    smelt_py_unpack(&taken, false)
+}
+// @smelt:end
+
+// @smelt:item-end
+
 // @smelt:item smelt_py_list_read when python_list_read
 /// Python's `xs[i]`: a negative `i` counts from the end, and an `i` out of range
 /// raises `IndexError`.
-fn smelt_py_list_read<T: Clone>(list: &SmeltList<T>, index: i64) -> Result<T, Box<dyn ::std::error::Error>> { let items = list.borrow(); let at = if index < 0 { index.saturating_add(i64::try_from(items.len()).unwrap_or(i64::MAX)) } else { index }; usize::try_from(at).ok().and_then(|at| items.get(at).cloned()).ok_or_else(|| smelt_py_index_error("list index out of range")) }
+fn smelt_py_list_read<T: Clone>(list: &SmeltList<T>, index: i64) -> Result<T, Box<dyn ::std::error::Error>> { /*@if py_wide*/if list.is_linked() { let item = smelt_py_linked_read(list, index)?; return Ok(item); } /*@end*/let items = list.borrow(); let at = if index < 0 { index.saturating_add(i64::try_from(items.len()).unwrap_or(i64::MAX)) } else { index }; usize::try_from(at).ok().and_then(|at| items.get(at).cloned()).ok_or_else(|| smelt_py_index_error("list index out of range")) }
+// @smelt:if py_wide
+/// [`smelt_py_list_read`] of a list that may hold an item of another type, which
+/// raises only when it is the one read.
+#[cold]
+fn smelt_py_linked_read<T: Clone>(list: &SmeltList<T>, index: i64) -> Result<T, Box<dyn ::std::error::Error>> {
+    let at = if index < 0 { index.saturating_add(i64::try_from(list.len()).unwrap_or(i64::MAX)) } else { index };
+    usize::try_from(at).ok().and_then(|at| list.get_index(at)).ok_or_else(|| smelt_py_index_error("list index out of range"))
+}
+// @smelt:end
 
 // @smelt:item-end
 

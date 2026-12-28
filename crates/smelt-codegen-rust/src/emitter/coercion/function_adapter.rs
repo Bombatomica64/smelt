@@ -29,9 +29,32 @@ struct AdapterSite<'a> {
     slot: Option<String>,
 }
 
+/// The adapter one argument asks for ([`FunctionEmitter::with_adapter`]).
+pub(in crate::emitter) struct AskedAdapter<'a> {
+    /// How it calls the function it wraps.
+    pub(in crate::emitter) plan: &'a AdapterPlan,
+    /// The function it wraps.
+    wrapped: Wrapped<'a>,
+    /// The type it has.
+    pub(in crate::emitter) wanted: &'a Wanted<'a>,
+    /// What spells the types of its parameters.
+    pub(in crate::emitter) substitution: &'a TypeSubstitution<'a>,
+    /// The text of the function it wraps.
+    function: RustExpr,
+}
+
 /// The adapter's binding that keeps the list converted for parameter `index`.
 fn view_name(index: usize) -> String {
     format!("smelt_kept_list{index}")
+}
+
+/// `adapter`, lent to a call when it is a stored one ([`FunctionEmitter::may_count`]).
+fn lent_handle(adapter: RustExpr, is_stored: bool) -> RustExpr {
+    if is_stored {
+        RustExpr::loose(format!("&*({})", adapter.delimited()))
+    } else {
+        adapter
+    }
 }
 
 impl FunctionEmitter<'_> {
@@ -40,7 +63,7 @@ impl FunctionEmitter<'_> {
     ///
     /// # Errors
     /// When an argument or the result cannot be written.
-    pub(super) fn adapted_function(
+    pub(in crate::emitter) fn adapted_function(
         &self,
         value: &RustExpr,
         (source, target): (TypeId, TypeId),
@@ -56,14 +79,7 @@ impl FunctionEmitter<'_> {
             params: &from.params,
             held: self.held(from, value.is_borrowed_callback()),
         };
-        let wanted = Wanted {
-            abi: to,
-            params: to.params.clone(),
-            result: to.return_ty,
-            answered_union: None,
-            lasts_one_call: false,
-            takes_vector: false,
-        };
+        let wanted = Wanted::stored(to);
         let plan = self.adapter_plan(wrapped, &wanted)?;
         let caller_scope = self.current_function_type_params();
         self.write_adapter(
@@ -80,6 +96,23 @@ impl FunctionEmitter<'_> {
                 slot: Some(self.rendered_type(target)?.into_string()),
             },
         )
+    }
+
+    /// How a stored function of type `from` is called as one of type `to`.
+    ///
+    /// # Errors
+    /// A type the program does not have.
+    pub(in crate::emitter) fn plan_between(
+        &self,
+        from: &FunctionType,
+        to: &FunctionType,
+    ) -> Result<AdapterPlan, EmitError> {
+        let wrapped = Wrapped {
+            abi: from,
+            params: &from.params,
+            held: self.held(from, false),
+        };
+        self.adapter_plan(wrapped, &Wanted::stored(to))
     }
 
     /// The function `value` of type `ty`, lent to a parameter that borrows one.
@@ -107,7 +140,7 @@ impl FunctionEmitter<'_> {
             params: &function.params,
             held,
         };
-        let wanted = Wanted {
+        let mut wanted = Wanted {
             abi: function,
             params: function.params.clone(),
             result: function.return_ty,
@@ -115,6 +148,8 @@ impl FunctionEmitter<'_> {
             lasts_one_call: true,
             takes_vector: false,
         };
+        wanted.lasts_one_call = !self.may_count(wrapped, &wanted);
+        let is_stored = !wanted.lasts_one_call;
         let plan = self.adapter_plan(wrapped, &wanted)?;
         let caller_scope = self.current_function_type_params();
         self.write_adapter(
@@ -131,6 +166,7 @@ impl FunctionEmitter<'_> {
                 slot: None,
             },
         )
+        .map(|adapter| lent_handle(adapter, is_stored))
     }
 
     /// How a function of type `function` is held; `is_borrowed` when a
@@ -160,6 +196,35 @@ impl FunctionEmitter<'_> {
         lent: bool,
         callee_bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<Option<RustExpr>, EmitError> {
+        self.with_adapter(operand, target, lent, callee_bindings, |asked| {
+            let site = AdapterSite {
+                function: &asked.function,
+                source: self.operand_ty(operand)?,
+                length: self.operand_function_length(operand)?,
+                substitution: asked.substitution,
+                scope: &self.render_scope(),
+                result: self.callback_return_annotation(asked.wanted.abi, callee_bindings)?,
+                slot: None,
+            };
+            let is_stored = lent && !asked.wanted.lasts_one_call;
+            let adapter = self.write_adapter(asked.plan, asked.wrapped, asked.wanted, &site)?;
+            Ok(lent_handle(adapter, is_stored))
+        })
+    }
+
+    /// What `then` answers about the adapter
+    /// [`Self::function_shape_adapter`] writes; `None` where it writes none.
+    ///
+    /// # Errors
+    /// When the function cannot be named, or `then` fails.
+    pub(in crate::emitter) fn with_adapter<Answered>(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+        lent: bool,
+        callee_bindings: Option<&CalleeTypeParamBindings>,
+        then: impl FnOnce(&AskedAdapter<'_>) -> Result<Answered, EmitError>,
+    ) -> Result<Option<Answered>, EmitError> {
         let source = self.operand_ty(operand)?;
         let (Some(Type::Function(at_site)), Some(Type::Function(to)), Some(place)) = (
             self.mir.types.get(source),
@@ -183,7 +248,7 @@ impl FunctionEmitter<'_> {
         };
         let answered_union =
             self.callback_union_bindings(from.return_ty, to.return_ty, callee_bindings);
-        let wanted = Wanted {
+        let mut wanted = Wanted {
             abi: to,
             params: to
                 .params
@@ -200,6 +265,8 @@ impl FunctionEmitter<'_> {
             lasts_one_call: lent,
             takes_vector: false,
         };
+        let is_stored = lent && self.may_count(wrapped, &wanted);
+        wanted.lasts_one_call = lent && !is_stored;
         // The adapter's declarations spell the callee's types at what this call
         // fills them with, else at the caller's own parameters, which is how
         // the arguments beside it are converted.
@@ -227,16 +294,14 @@ impl FunctionEmitter<'_> {
         } else {
             place_text
         };
-        let site = AdapterSite {
-            function: &function,
-            source,
-            length: self.operand_function_length(operand)?,
+        then(&AskedAdapter {
+            plan: &plan,
+            wrapped,
+            wanted: &wanted,
             substitution: &substitution,
-            scope: &self.render_scope(),
-            result: self.callback_return_annotation(to, callee_bindings)?,
-            slot: None,
-        };
-        self.write_adapter(&plan, wrapped, &wanted, &site).map(Some)
+            function,
+        })
+        .map(Some)
     }
 
     /// The function type a nested base level declares for the slot `operand`
@@ -477,8 +542,25 @@ impl FunctionEmitter<'_> {
             // the slot's types are. `smelt-unknown-report` recognises the line
             // by `boundary::ERASED_CALLABLE_NARROWING`. Its length is a field
             // of the handle, which the adapter's own handle has not.
-            Tie::Erased => format!(
-                "{{ {before}let smelt_source_length = {HELD_FUNCTION}.length; let {TIED_FUNCTION} = {HELD_FUNCTION}{marker}{typed}; smelt_link_function_identity(&smelt_narrowed_callable, &{TIED_FUNCTION}); {register}(&smelt_narrowed_callable, smelt_source_length); smelt_narrowed_callable }}",
+            Tie::Erased | Tie::Counting => format!(
+                "{{ {before}{whole}let smelt_source_length = {HELD_FUNCTION}.length; let {TIED_FUNCTION} = {HELD_FUNCTION}{marker}{typed}; {narrowed}smelt_link_function_identity(&smelt_narrowed_callable, &{TIED_FUNCTION}); {register}(&smelt_narrowed_callable, smelt_source_length); smelt_narrowed_callable }}",
+                whole = if tie == Tie::Counting {
+                    format!(
+                        "let smelt_whole = {}; ",
+                        self.erase_rendered(
+                            &RustExpr::path(HELD_FUNCTION).cloned_value(),
+                            site.source
+                        )?
+                        .delimited()
+                    )
+                } else {
+                    String::new()
+                },
+                narrowed = if tie == Tie::Counting {
+                    "smelt_register_narrowed_callable(&smelt_narrowed_callable, smelt_whole); "
+                } else {
+                    ""
+                },
                 marker = smelt_stdlib::runtime_symbols::boundary::ERASED_CALLABLE_NARROWING,
                 register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
             ),
@@ -585,6 +667,26 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The adapter's rest parameter `list` as a list, which it is given erased
+    /// where it stands for a whole argument list of no known type.
+    fn received_rest(
+        &self,
+        wanted: &Wanted<'_>,
+        list: usize,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let is_erased = wanted
+            .params
+            .get(list)
+            .is_some_and(|rest| self.is_erased_here(*rest));
+        if !is_erased {
+            return Ok(RustExpr::path(format!("smelt_arg{list}")));
+        }
+        let unknown = self.type_id(Type::Unknown)?;
+        let items = self.mir.types.intern_late(Type::List(unknown));
+        self.rendered_at_type(&self.received_argument(wanted, list), unknown, items, scope)
+    }
+
     /// The text of `argument`, as the wrapped function takes it.
     ///
     /// # Errors
@@ -627,7 +729,8 @@ impl FunctionEmitter<'_> {
                 let read = if wanted.takes_vector {
                     format!("smelt_args.get({offset}).cloned()")
                 } else {
-                    format!("smelt_arg{list}.get_index({offset})")
+                    let rest = self.received_rest(wanted, list, scope)?;
+                    format!("{}.get_index({offset})", rest.tight())
                 };
                 self.element_argument(argument, &RustExpr::chain(read), item, scope)?
             }
@@ -640,16 +743,21 @@ impl FunctionEmitter<'_> {
                 let taken = if wanted.takes_vector {
                     format!("smelt_args.iter().skip({offset}).cloned()")
                 } else {
-                    format!("smelt_arg{list}.to_vec().into_iter().skip({offset})")
+                    let rest = self.received_rest(wanted, list, scope)?;
+                    format!("{}.to_vec().into_iter().skip({offset})", rest.tight())
                 };
                 let spread =
                     self.spread_at(&taken, (item, element), argument.is_inferred, scope)?;
-                RustExpr::chain(format!("{spread}.collect::<{list_type}<_>>()"))
+                let tail = RustExpr::chain(format!("{spread}.collect::<{list_type}<_>>()"));
+                self.list_at_param(argument, tail, element, scope)?
             }
             ArgumentSource::Collected {
                 from,
                 wanted: element,
-            } => self.collected_arguments(argument, wanted, (from, element), scope)?,
+            } => {
+                let list = self.collected_arguments(argument, wanted, (from, element), scope)?;
+                self.list_at_param(argument, list, element, scope)?
+            }
             ArgumentSource::Missing => self.default_value(param)?,
         };
         // A borrowed temporary lives to the end of the call it is an argument of.
@@ -658,6 +766,25 @@ impl FunctionEmitter<'_> {
             Passing::Shared => format!("&({})", value.delimited()),
             Passing::Mutable => format!("&mut ({})", value.delimited()),
         })
+    }
+
+    /// `list`, of items of type `item`, as the parameter `argument` is for takes
+    /// it: a type parameter that stands for the argument list is their tuple.
+    fn list_at_param(
+        &self,
+        argument: &Argument,
+        list: RustExpr,
+        item: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        if !matches!(
+            self.mir.types.get(argument.param),
+            Some(Type::TypeParam { .. })
+        ) {
+            return Ok(list);
+        }
+        let erased = self.erase_rendered(&list, self.mir.types.intern_late(Type::List(item)))?;
+        self.argument_converted(argument, &erased, self.type_id(Type::Unknown)?, scope)
     }
 
     /// `value`, of type `given`, at the parameter `argument` is for.
@@ -681,7 +808,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a value of type `ty` is the erased one here: `unknown`, or a type
     /// parameter that has no name here.
-    fn is_erased_here(&self, ty: TypeId) -> bool {
+    pub(super) fn is_erased_here(&self, ty: TypeId) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::Unknown | Type::Never)) || self.is_unspelled(ty)
     }
 
@@ -1149,7 +1276,7 @@ impl FunctionEmitter<'_> {
     /// Erasing `class X extends Host {}` to a callable value drops the one thing
     /// `instanceof` needs: which class the callable constructs. The instances
     /// record their own class (`__smelt_class`), so the callable records the
-    /// class names whose instances belong to it — the class itself plus every
+    /// tags of the classes whose instances belong to it — the class itself plus every
     /// subclass declared in this crate, resolved here where the hierarchy is
     /// known rather than by a runtime class-graph walk.
     ///
@@ -1164,16 +1291,11 @@ impl FunctionEmitter<'_> {
         if crate::stdlib::host_override_slot_names(self.mir).is_empty() {
             return RustExpr::opaque("");
         }
-        let Ok(class_name) = self.symbol_source_name(*name) else {
-            return RustExpr::opaque("");
-        };
-        let mut classes = vec![format!("{class_name:?}")];
+        let tag = |class| crate::class_identity::identity_literal(self.mir, class);
+        let mut classes = vec![tag(*name)];
         for class in &self.mir.classes {
-            if class.name != *name
-                && self.class_extends_or_equals(class.name, *name)
-                && let Ok(subclass_name) = self.symbol_source_name(class.name)
-            {
-                classes.push(format!("{subclass_name:?}"));
+            if class.name != *name && self.class_extends_or_equals(class.name, *name) {
+                classes.push(tag(class.name));
             }
         }
         RustExpr::loose(format!(

@@ -84,6 +84,12 @@ impl Stmt {
                     .chain(*finally_body)
                     .collect(),
             ),
+            Self::Managed {
+                body,
+                catch_body,
+                leave_body,
+                ..
+            } => (Vec::new(), vec![*body, *catch_body, *leave_body]),
             Self::Break
             | Self::Continue
             | Self::LabelStart { .. }

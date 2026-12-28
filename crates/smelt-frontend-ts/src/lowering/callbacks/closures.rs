@@ -526,6 +526,9 @@ impl ModuleBuilder<'_> {
             // out, exactly as for an unannotated arrow
             // (`checker_function_return_type`).
             checker_return
+        } else if function.generator {
+            // Its body says what it yields (`inferred_generator_type`, below).
+            self.unknown_type(NotNewErasure::Comparison)
         } else if self.checker_function_returns_any(function.span.start, function.span.end) {
             // The checker inferred `any` from a body returning an `any`
             // value: the return is the author's `any`, not a missing
@@ -586,19 +589,44 @@ impl ModuleBuilder<'_> {
             // cannot carry (see `lowering::arguments_forwarding`). Replace the parameter
             // list with one rest list and re-bind each declared name from it.
             // es-toolkit's `partial`/`partialRight`/`flow` spec helpers are this shape.
-            let arguments_forwarding = match this.arguments_forwarding_params(function, &mut body) {
+            let mut arguments_forwarding = match this.arguments_forwarding_params(
+                function,
+                &mut body,
+                &mut |builder, index, param| {
+                    let contextual = hint_function
+                        .as_ref()
+                        .and_then(|(_, function_ty)| function_ty.params.get(index).copied());
+                    let declared = builder.function_expression_param_abi(param, contextual)?;
+                    Ok(declared.unwrap_or_else(|| {
+                        let erased = builder.erase_with(
+                            ErasureReason::MissingAnnotation,
+                            "function expression param",
+                        );
+                        (erased, None)
+                    }))
+                },
+            ) {
                 Ok(forwarding) => forwarding,
                 Err(error) => {
                     errors.push(error);
                     None
                 }
             };
-            if let Some(forwarding) = &arguments_forwarding {
-                params.extend(forwarding.params.iter().cloned());
-                for (name, local) in forwarding.binding_pairs() {
+            if let Some(forwarding) = &mut arguments_forwarding {
+                params.push(forwarding.param.clone());
+                let mut names = Vec::new();
+                for param in &function.params.items {
+                    Self::binding_pattern_names(&param.pattern, &mut names);
+                }
+                if let Some(rest) = &function.params.rest {
+                    Self::binding_pattern_names(&rest.rest.argument, &mut names);
+                }
+                param_names.extend(names);
+                for (name, local) in std::mem::take(&mut forwarding.bound) {
                     param_names.insert(name.clone());
                     this.scope.bind(name, local);
                 }
+                bound_params.append(&mut forwarding.preludes);
             }
             for (index, param) in function
                 .params
@@ -665,10 +693,9 @@ impl ModuleBuilder<'_> {
             // collects the trailing source arguments into one list. Function
             // expressions appear as object property values, returned values, and call
             // arguments, so this keeps rest semantics for all of them.
-            let mut rest = arguments_forwarding.as_ref().map(|forwarding| RestParam {
-                index: forwarding.rest_index,
-                item_ty: forwarding.item_ty,
-            });
+            let mut rest = arguments_forwarding
+                .as_ref()
+                .map(|forwarding| forwarding.rest_at(0));
             let mut fixed_by_tuple = None;
             if rest.is_none()
                 && let Some(rest_param) = &function.params.rest
@@ -684,7 +711,8 @@ impl ModuleBuilder<'_> {
                         .type_annotation
                         .as_ref()
                         .map(|annotation| this.ts_type_to_hir(&annotation.type_annotation))
-                        .transpose()?;
+                        .transpose()?
+                        .or_else(|| this.counted_rest_type(rest_param));
                     let rest_index = params.len();
                     let hint_rest_ty = hint_function.as_ref().and_then(|(_, function_ty)| {
                         function_ty
@@ -693,27 +721,36 @@ impl ModuleBuilder<'_> {
                             .and_then(|index| function_ty.params.get(index).copied())
                     });
                     let annotated_ty = this.contextual_argument_list_rest(annotated_ty, hint_rest_ty);
-                    // A fixed-width tuple is that many parameters, as in an
-                    // arrow (`lowering::tuple_rest`).
-                    if let Some(tuple_ty) = annotated_ty
+                    // A fixed-width tuple is fixed parameters plus a tuple
+                    // binding of them (`lowering::tuple_rest`), as in an arrow.
+                    let tuple = annotated_ty.or_else(|| {
+                        let hinted = hint_function.as_ref().map(|(_, hinted)| hinted);
+                        this.contextual_tuple_rest(hinted, rest_index)
+                    });
+                    if let Some(tuple_ty) = tuple
                         && let Some(elements) = this.fixed_tuple_rest_elements(tuple_ty)
                     {
+                        let bound_at = this.span(binding.span.start, binding.span.end);
                         let required = crate::lowering::tuple_rest::tuple_rest_required(
                             rest_param.type_annotation.as_deref(),
                         );
                         fixed_by_tuple = Some(params.len() + required.unwrap_or(elements.len()));
-                        let name = binding.name.as_str();
-                        let written_at = this.span(binding.span.start, binding.span.end);
-                        let bound = this.bind_tuple_rest_params(
-                            name, tuple_ty, &elements, required, written_at, &mut body,
-                        );
-                        params.extend(bound.into_iter().map(|param| Param {
-                            name: param.name,
-                            local: param.local,
-                            ty: param.ty,
-                            span: written_at,
-                        }));
-                        param_names.insert(name.to_owned());
+                        for param in this.bind_tuple_rest_params(
+                            binding.name.as_str(),
+                            tuple_ty,
+                            &elements,
+                            required,
+                            bound_at,
+                            &mut body,
+                        ) {
+                            params.push(Param {
+                                name: param.name,
+                                local: param.local,
+                                ty: param.ty,
+                                span: bound_at,
+                            });
+                        }
+                        param_names.insert(binding.name.to_string());
                         return Ok(());
                     }
                     let source_ty = annotated_ty
@@ -845,19 +882,9 @@ impl ModuleBuilder<'_> {
                 .generator
                 .then(|| this.initialize_generator_yield_accumulator(function, &mut body));
             this.fn_ctx.generator = generator_yields;
-            // A non-arrow `function` expression introduces its own `arguments`
-            // binding, so make the array-like `arguments` object available while
-            // lowering the body — mirroring the function-declaration and closure
-            // lowering paths that also push the argument arity stack.
-            // With the variadic rewrite the whole argument list is the single rest
-            // parameter, so the FIXED arity is zero — that is what tells
-            // `arguments_object_expression` to read the list rather than the declared
-            // parameters.
-            this.fn_ctx.arguments_arity = Some(if arguments_forwarding.is_some() {
-                    0
-                } else {
-                    function.params.items.len()
-                });
+            if arguments_forwarding.is_none() {
+                this.bind_arguments_to_rest(&function.params);
+            }
             if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                 errors.push(error);
             }
@@ -882,6 +909,13 @@ impl ModuleBuilder<'_> {
             return Err(error);
         }
 
+        let return_ty = if function.generator
+            && matches!(self.ctx.krate.types.get(return_ty), Some(Type::Unknown))
+        {
+            self.inferred_generator_type(&body, function.r#async, function)
+        } else {
+            return_ty
+        };
         let body_id = self.ctx.krate.push_body(body);
         let rest_index = rest.as_ref().map(|rest| rest.index);
         // A contextual type describes the signature the SOURCE wrote. The

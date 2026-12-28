@@ -1169,16 +1169,17 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
-    /// `String(value)` for a concrete union, optional or not, whose every arm has
-    /// a typed string conversion, as one `match` over the absences and the arms;
-    /// `None` for any other operand.
+    /// `String(value)` for a concrete union, optional or not, or for a value with
+    /// two absences, as one `match` over the absences and the arms; `None` for
+    /// any other operand, and for one with an arm that has no typed string
+    /// conversion.
     ///
     /// A hand port matches the enum. Erasing it to `SmeltUnknown` first, which
     /// the general path does for every union, gives the same text but routes
     /// typed data through the dynamic carrier for no reason. An arm whose
     /// conversion is not modeled here (a record, a user class) keeps the
     /// general path for the whole union.
-    fn concrete_union_string_expr(&self, operand: &Operand) -> Result<Option<RustExpr>, EmitError> {
+    fn matched_text(&self, operand: &Operand) -> Result<Option<RustExpr>, EmitError> {
         let mut layer = self.operand_ty(operand)?;
         let mut arms = Vec::new();
         let (mut open, mut close) = (String::new(), String::new());
@@ -1191,17 +1192,35 @@ impl FunctionEmitter<'_> {
             close.push(')');
             layer = *inner;
         }
-        let Some(members) = self.concrete_union_members(layer) else {
+        if let Some(members) = self.concrete_union_members(layer) {
+            let enum_name = self.union_name(layer);
+            for (index, member) in members.iter().enumerate() {
+                let Some(conversion) = self.union_arm_text(*member)? else {
+                    return Ok(None);
+                };
+                arms.push(format!(
+                    "{open}{enum_name}::M{index}(smelt_union_arm){close} => {conversion}"
+                ));
+            }
+        } else if arms.len() < 2 {
             return Ok(None);
-        };
-        let enum_name = self.union_name(layer);
-        for (index, member) in members.iter().enumerate() {
-            let Some(conversion) = self.union_arm_text(*member)? else {
+        } else {
+            let conversion = match self.union_arm_text(layer)? {
+                Some(conversion) => Some(conversion),
+                None => self
+                    .object_string_text(&RustExpr::path("smelt_union_arm"), layer)?
+                    .map(|text| {
+                        if self.indexes_utf16() {
+                            self.text_from_string(&text.into_string())
+                        } else {
+                            text.into_string()
+                        }
+                    }),
+            };
+            let Some(text) = conversion else {
                 return Ok(None);
             };
-            arms.push(format!(
-                "{open}{enum_name}::M{index}(smelt_union_arm){close} => {conversion}"
-            ));
+            arms.push(format!("{open}smelt_union_arm{close} => {text}"));
         }
         Ok(Some(RustExpr::atom(format!(
             "match &{} {{ {} }}",
@@ -1270,7 +1289,7 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         _context: &str,
     ) -> Result<RustExpr, EmitError> {
-        if let Some(text) = self.concrete_union_string_expr(operand)? {
+        if let Some(text) = self.matched_text(operand)? {
             return Ok(text);
         }
         let operand_ty = self.operand_ty(operand)?;
@@ -1302,6 +1321,41 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::chain(self.text_from_string(&text.into_string())));
         }
         Ok(text)
+    }
+
+    /// What `Object.prototype.toString` answers for `value`, a record of type `ty`: the
+    /// tag its class gives it, or that of what it is. A Rust `String`.
+    fn object_text(&self, value: &RustExpr, ty: TypeId) -> Result<RustExpr, EmitError> {
+        if let Some(tag) = self.class_tag_expr(value, ty)? {
+            return Ok(RustExpr::atom(format!(
+                "format!(\"[object {{}}]\", {})",
+                tag.delimited()
+            )));
+        }
+        Ok(match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => RustExpr::string_literal(&self.class_tag_text(*name)),
+            _ => RustExpr::chain("\"[object Object]\".to_owned()"),
+        })
+    }
+
+    /// What `Object.prototype.toString` answers for an instance of `class`, which
+    /// declares no tag of its own: that of the host class it is or extends, if any.
+    fn class_tag_text(&self, class: Symbol) -> String {
+        let mut link = class;
+        while let Some(declared) = crate::classes::find_class(self.mir, link)
+            && let Some(base) = declared.base
+        {
+            link = base;
+        }
+        let host = self
+            .symbol_name(link)
+            .ok()
+            .filter(|_| crate::classes::find_class(self.mir, link).is_none())
+            .and_then(smelt_stdlib::host_object_by_class);
+        format!(
+            "[object {}]",
+            host.map_or("Object", |entry| entry.to_string_tag)
+        )
     }
 
     /// The string form of the object `value` of type `ty`, as JavaScript's
@@ -1396,12 +1450,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(_, _)) if self.dict_may_convert_itself(ty) => {
                 self.dict_string_text(value, ty)?
             }
-            Some(Type::Dict(_, _) | Type::Class { .. }) => match self.class_tag_expr(value, ty)? {
-                Some(tag) => {
-                    RustExpr::atom(format!("format!(\"[object {{}}]\", {})", tag.delimited()))
-                }
-                None => RustExpr::chain("\"[object Object]\".to_owned()"),
-            },
+            Some(Type::Dict(_, _) | Type::Class { .. }) => self.object_text(value, ty)?,
             Some(Type::JsMap(_, _)) => RustExpr::chain("\"[object Map]\".to_owned()"),
             Some(Type::Future(_)) => RustExpr::chain("\"[object Promise]\".to_owned()"),
             Some(Type::Generator { is_async, .. }) => RustExpr::string_literal(if *is_async {
@@ -2327,9 +2376,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(_, _)) if self.dict_may_convert_itself(item_ty) => self
                 .dict_string_text(&RustExpr::path("smelt_item"), item_ty)?
                 .into_string(),
-            Some(Type::Dict(_, _) | Type::Class { .. }) => {
-                "\"[object Object]\".to_owned()".to_owned()
-            }
+            Some(Type::Dict(_, _) | Type::Class { .. }) => self
+                .object_text(&RustExpr::path("smelt_item"), item_ty)?
+                .into_string(),
             _ => {
                 return Err(EmitError::new(
                     "array join over an element type with no modelled string form",
@@ -2352,7 +2401,7 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("array join operand must be a list"));
         };
         let separator_text = self.string_like_operand_expr(separator, "string join")?;
-        let items_text = list_read_expr(&self.operand_expr(items)?);
+        let items_text = list_read_expr(&self.operand_borrow_expr(items)?);
         if self.mir.types.get(*item_ty).is_some_and(Type::is_text) {
             if self.indexes_utf16() {
                 return Ok(RustExpr::chain(format!(

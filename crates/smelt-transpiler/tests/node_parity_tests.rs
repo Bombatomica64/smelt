@@ -116,20 +116,29 @@ fn build_fixture(name: &str, modules: &[&str]) -> TestResult<(FixtureFiles, Temp
     for (file, text) in &files {
         fs::write(root.join("src").join(file), text)?;
     }
+    // No import names a file of ambient declarations.
+    let ambient = modules
+        .iter()
+        .filter(|module| module.ends_with(".d.ts"))
+        .map(|module| format!(", \"src/{module}\""))
+        .collect::<Vec<_>>()
+        .concat();
     fs::write(
         root.join("Smelt.toml"),
-        r#"[project]
+        format!(
+            r#"[project]
 name = "node-parity"
 version = "0.1.0"
 
 [sources]
-entries = ["src/main.ts"]
+entries = ["src/main.ts"{ambient}]
 
 [output]
 target = "./dist"
 crate-name = "node_parity"
 build = false
-"#,
+"#
+        ),
     )?;
     smelt_in(root, &["build"])?;
     Ok((files, project))
@@ -1909,10 +1918,10 @@ fn entry_modules_run_in_order() -> TestResult {
     Ok(())
 }
 
-/// A module other than the single entry that awaits at top level cannot run
-/// from `main`: the build says so instead of emitting a `main` that skips it.
+/// A module that awaits at top level cannot run when several entries do: the
+/// build says so instead of emitting a `main` that skips it.
 #[test]
-fn awaiting_imported_module_is_a_build_error() -> TestResult {
+fn awaiting_module_of_several_entries_is_a_build_error() -> TestResult {
     let project = TempProject::new()?;
     let root = project.path();
     fs::create_dir_all(root.join("src"))?;
@@ -1924,9 +1933,10 @@ fn awaiting_imported_module_is_a_build_error() -> TestResult {
         root.join("src/app.ts"),
         "import { ready } from \"./slow\";\nconsole.log(\"app body\", ready);\n",
     )?;
+    fs::write(root.join("src/other.ts"), "console.log(\"other body\");\n")?;
     fs::write(
         root.join("Smelt.toml"),
-        "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/app.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
+        "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/app.ts\", \"src/other.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
     let Err(error) = smelt_in(root, &["build"]) else {
         return Err("a build whose imported module awaits at top level succeeded".into());
@@ -1934,7 +1944,7 @@ fn awaiting_imported_module_is_a_build_error() -> TestResult {
     ensure(
         error
             .to_string()
-            .contains("awaits at top level but is not the program's single entry"),
+            .contains("awaits at top level, and the program runs several entries"),
         format!("the build failed for another reason: {error}"),
     )
 }
@@ -3017,6 +3027,14 @@ fn never_exhaustiveness() -> TestResult {
 #[test]
 fn optional_tuple_elements() -> TestResult {
     verify_node_parity("optional_tuple_elements")
+}
+
+/// A position of a tuple that takes any value (`[key?: unknown | string]`) may
+/// be missing: `args[0]` of a call without arguments is `undefined`. Where the
+/// tuple is a list because its length is read, the read threw a `TypeError`.
+#[test]
+fn missing_erased_tuple_elements() -> TestResult {
+    verify_node_parity("missing_erased_tuple_elements")
 }
 
 /// `Promise.any` fulfils with the first entry that fulfils and rejects with
@@ -5787,6 +5805,12 @@ fn class_value_as_object_type() -> TestResult {
     )
 }
 
+/// A class seen through an interface keeps a record, or stores one in a static.
+#[test]
+fn records_a_class_holds() -> TestResult {
+    verified_program("records_a_class_holds", &[]).map(drop)
+}
+
 /// A class evaluated once per loop iteration whose members read and write a
 /// binding declared outside the loop and reassigned there (a `let`, a `var`,
 /// a destructured `let`, a parameter, at module level and in functions) shares
@@ -6165,7 +6189,7 @@ fn class_value_shares_statics() -> TestResult {
         "the fields of `s`",
     )?;
     ensure(
-        program.contains("impl SmeltRecord") && program.contains(" for ConfigSmeltStaticSide {"),
+        program.contains("ConfigSmeltStaticSide(::std::rc::Rc<ConfigSmeltStaticSide>)"),
         "`o` views the statics of `Config`",
     )
 }
@@ -6245,4 +6269,244 @@ fn trial_type_param_free_carrier() -> TestResult {
         format!("`push_marker` lifted its `T`:\n{program}"),
     )?;
     Ok(())
+}
+
+/// `value instanceof C` on a view asks the object behind it: a subclass, a literal, a
+/// class read as an object, an absent value and a generic record's view. The branch
+/// then holds the instance itself, so a write through it reaches the object. The class
+/// is a case of the view's enum, or a name its trait answers, never an erased value.
+#[test]
+fn instance_of_a_view() -> TestResult {
+    let program = verified_program("instance_of_a_view", &[])?;
+    ensure(
+        program.contains("NamedSmeltView::Cat(_)"),
+        format!("the test of a closed view names its cases:\n{program}"),
+    )?;
+    ensure(
+        program.contains(".smelt_viewed_class(), \"Sub\")"),
+        format!("the test of an open view asks for the class:\n{program}"),
+    )
+}
+
+/// `structuredClone` of an instance seen as its base class or as an interface copies
+/// the fields of the class it was built as; one object seen twice is copied once.
+///
+/// In Node the copy has no class, so no output can show its methods. A typed copy
+/// keeps the class here, and then its method slots have to be its own.
+#[test]
+fn structured_clone_of_a_hierarchy() -> TestResult {
+    let program = verified_program("structured_clone_of_a_hierarchy", &[])?;
+    ensure(
+        program.contains("downgrade(&smelt_copy.0)"),
+        format!("the copy binds its own method slots:\n{program}"),
+    )
+}
+
+/// A function above the class it tests for, in the same module or in one of an import
+/// cycle, narrows to it as a function below the class does.
+#[test]
+fn instance_of_a_later_class() -> TestResult {
+    verified_program("instance_of_a_later_class", &["cat.ts"])?;
+    Ok(())
+}
+
+/// `structuredClone` of an untyped value answers plain objects: no class, method or
+/// symbol key stays, a getter's answer is stored, an error keeps its standard name, a
+/// shared object and a cycle stay one, a function or a symbol throws.
+#[test]
+fn structured_clone_of_untyped_values() -> TestResult {
+    verified_program("structured_clone_of_untyped_values", &[]).map(drop)
+}
+
+/// `String(value)` answers the tag of a host object and of an own
+/// `Symbol.toStringTag`; `Object.assign` onto an untyped value stores what the
+/// source's getters answer and runs the target's setters.
+#[test]
+fn tags_and_copies_of_untyped_values() -> TestResult {
+    verified_program("tags_and_copies_of_untyped_values", &[]).map(drop)
+}
+
+/// A setter that throws behind a record or an untyped value reaches the `catch`, as
+/// the refusal of a property with only a getter does.
+#[test]
+fn accessor_writes_in_a_try() -> TestResult {
+    verified_program("accessor_writes_in_a_try", &[]).map(drop)
+}
+
+/// The same through a prototype, a class's own statics and a set-only property.
+#[test]
+fn inherited_accessor_writes_in_a_try() -> TestResult {
+    verified_program("inherited_accessor_writes_in_a_try", &[]).map(drop)
+}
+
+/// A refused change of a frozen, sealed or non-extensible object names the key and the
+/// object as Node does, and refuses no setter and no private field.
+#[test]
+fn frozen_writes_name_the_object() -> TestResult {
+    verified_program("frozen_writes_name_the_object", &[]).map(drop)
+}
+
+/// A class seen as `any` reads and writes its static accessors, which are no keys of
+/// it, and an inherited one runs with the class as `this`.
+#[test]
+fn static_accessors_through_any() -> TestResult {
+    verified_program("static_accessors_through_any", &[]).map(drop)
+}
+
+/// A type parameter answers `typeof` as its constraint does, and `null` stays where
+/// `"undefined"` is excluded.
+#[test]
+fn typeof_of_a_bounded_type_parameter() -> TestResult {
+    verified_program("typeof_of_a_bounded_type_parameter", &[]).map(drop)
+}
+
+/// `in` and `Object.hasOwn` of a class value see its static fields.
+#[test]
+fn class_statics_answer_in() -> TestResult {
+    verified_program("class_statics_answer_in", &[]).map(drop)
+}
+
+/// `typeof` of a class seen through an interface is `"function"`, also inside an
+/// optional and a union, and neither branch of the test loses the interface.
+#[test]
+fn typeof_of_a_class_seen_through_an_interface() -> TestResult {
+    let program = verified_program("typeof_of_a_class_seen_through_an_interface", &[])?;
+    ensure(
+        program.contains("LabeledSmeltView::HolderSmeltStaticSide(_)"),
+        format!("`typeof` asks which case the view holds:\n{program}"),
+    )
+}
+
+/// A refused list method names the element Node's algorithm stops at, for every method,
+/// level and length.
+#[test]
+fn refused_list_changes() -> TestResult {
+    verified_program("refused_list_changes", &[]).map(drop)
+}
+
+/// A frozen object refuses a write through a union, a type parameter, a computed key, a
+/// setter's field, a destructuring, `Object.assign` and an alias in another object.
+#[test]
+fn frozen_writes_everywhere() -> TestResult {
+    verified_program("frozen_writes_everywhere", &[]).map(drop)
+}
+
+/// A refused write, new property or `delete` of a record, an instance, a list, a
+/// dictionary, a map, a function, a date and an untyped value.
+#[test]
+fn frozen_objects_of_every_kind() -> TestResult {
+    verified_program("frozen_objects_of_every_kind", &[]).map(drop)
+}
+
+/// The level of maps, sets, dates, functions and buffers, and of an object whose
+/// properties or prototype `Object` redefines.
+#[test]
+fn frozen_host_objects() -> TestResult {
+    verified_program("frozen_host_objects", &[]).map(drop)
+}
+
+/// `Object.freeze` and the like passed on as functions; `defineProperty` of a property
+/// that is there, and of one a number names.
+#[test]
+fn integrity_functions_as_values() -> TestResult {
+    verified_program("integrity_functions_as_values", &[]).map(drop)
+}
+
+/// Guards of an object the module holds, of an operation inside a `try`, and none of a
+/// typed array.
+#[test]
+fn frozen_writes_out_of_the_way() -> TestResult {
+    verified_program("frozen_writes_out_of_the_way", &[]).map(drop)
+}
+
+/// Changes of a frozen dictionary, object, list, instance and union that a closure
+/// captured.
+#[test]
+fn frozen_captured_objects() -> TestResult {
+    verified_program("frozen_captured_objects", &[]).map(drop)
+}
+
+/// A field a class defines on an instance its base froze: defined, not written.
+#[test]
+fn fields_on_a_frozen_instance() -> TestResult {
+    verified_program("fields_on_a_frozen_instance", &[]).map(drop)
+}
+
+/// A class held by a value without a type reaches an interface as the class itself.
+#[test]
+fn classes_through_untyped_values() -> TestResult {
+    verified_program("classes_through_untyped_values", &[]).map(drop)
+}
+
+/// A record or an instance reaches a second interface through a value without a type.
+#[test]
+fn second_views_through_untyped_values() -> TestResult {
+    verified_program("second_views_through_untyped_values", &[]).map(drop)
+}
+
+/// `const { parse } = JSON` reads the members of the global.
+#[test]
+fn destructured_globals() -> TestResult {
+    verified_program("destructured_globals", &[]).map(drop)
+}
+
+/// A `sort` comparator that takes one item, or none.
+#[test]
+fn short_comparators() -> TestResult {
+    verified_program("short_comparators", &[]).map(drop)
+}
+
+/// `Object.hasOwn`, `hasOwnProperty` and `in` of the elements of a typed array.
+#[test]
+fn typed_array_own_elements() -> TestResult {
+    verified_program("typed_array_own_elements", &[]).map(drop)
+}
+
+/// `process.env` held, passed on, taken apart and written.
+#[test]
+fn process_env_values() -> TestResult {
+    verified_program("process_env_values", &[]).map(drop)
+}
+
+/// `Math.pow`, `atan2`, `imul`, `hypot` and `clz32` as values.
+#[test]
+fn math_function_values() -> TestResult {
+    verified_program("math_function_values", &[]).map(drop)
+}
+
+/// `Object.assign`, `create`, `getPrototypeOf` and `setPrototypeOf` as values.
+#[test]
+fn object_function_values() -> TestResult {
+    verified_program("object_function_values", &[]).map(drop)
+}
+
+/// A value a typed list cannot hold, written through an untyped name: the untyped
+/// name keeps it, whatever the write.
+#[test]
+fn list_writes_of_another_type() -> TestResult {
+    verified_program("list_writes_of_another_type", &[]).map(drop)
+}
+
+/// The same writes where the records are live.
+#[test]
+fn list_writes_of_another_type_with_live_records() -> TestResult {
+    verified_program("list_writes_of_another_type_with_live_records", &[]).map(drop)
+}
+
+/// Which text names an element, and what `for...in` over a typed array visits.
+#[test]
+fn canonical_element_keys() -> TestResult {
+    verified_program("canonical_element_keys", &[]).map(drop)
+}
+
+/// A class named as a value inside its own bodies.
+#[test]
+fn own_class_name_as_value() -> TestResult {
+    verified_program("own_class_name_as_value", &[]).map(drop)
+}
+
+/// The refusal comes after the value of the write is evaluated.
+#[test]
+fn frozen_write_order() -> TestResult {
+    verified_program("frozen_write_order", &[]).map(drop)
 }

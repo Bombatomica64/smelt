@@ -1,0 +1,13 @@
+import log = require("./log.cts");
+log("use starts");
+const before = 3;
+import obj = require("./obj.cts");
+log("obj " + obj.n + obj.name);
+import ns = require("./ns.ts");
+ns.up();
+log("ns " + ns.k + " " + new ns.C(before).twice());
+import again = require("./obj.cts");
+log("same " + (again === obj));
+import part = require("./part.cts");
+log("part " + part.first() + part.second());
+export = { sum: before + obj.n };

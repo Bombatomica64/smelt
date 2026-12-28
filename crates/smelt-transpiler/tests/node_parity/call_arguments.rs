@@ -31,3 +31,15 @@ fn surplus_arguments_evaluated() -> TestResult {
 fn spread_beside_arguments() -> TestResult {
     verified_program("spread_beside_arguments", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a call that answers `undefined` or `null` runs, and
+/// is waited for, where an optional is wanted: through an interface, as an
+/// argument, returned from an `async` function.
+#[test]
+fn calls_that_answer_nothing_run() -> TestResult {
+    let program = verified_program("calls_that_answer_nothing", &[])?;
+    ensure(
+        program.contains("async fn through() -> Result<Option<f64>,"),
+        "the answer should keep its type",
+    )
+}

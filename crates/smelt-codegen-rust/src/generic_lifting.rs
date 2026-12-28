@@ -630,9 +630,24 @@ fn callback_only_params_are_pinned_at_every_call_site(
             // Unlike an ordinary parameter, it has no sound erased reading, so
             // the list stays the erased rest list instead
             // (`argument_lists::settle_argument_lists`).
+            //
+            // A list of the caller's own is a tuple wherever the caller is
+            // instantiated. A caller that does not keep it passes the erased
+            // list, which the next round of the settling finds.
+            if argument_lists.is_empty() {
+                continue;
+            }
+            let given = generic_bindings::collect_bindings_in_scope(
+                mir,
+                function,
+                caller,
+                args,
+                &own_argument_lists(mir, caller).into_iter().collect(),
+                &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
+            );
             for &name in &argument_lists {
                 if !matches!(
-                    bindings.get(name),
+                    given.get(name),
                     Some(generic_bindings::TypeParamBinding::Concrete(_))
                 ) {
                     return false;
@@ -644,10 +659,17 @@ fn callback_only_params_are_pinned_at_every_call_site(
 }
 
 /// The type parameters of `function` that are argument lists: each types the
-/// rest slot of a function type in a parameter or the return of `function`.
+/// rest slot of a function type in a parameter or the return of `function`, or
+/// is given to a record that keeps it as its own.
 fn own_argument_lists(mir: &Mir, function: &MirFunction) -> Vec<Symbol> {
+    if function.type_params.is_empty() {
+        return Vec::new();
+    }
+    let record_lists = crate::argument_lists::record_lists(mir);
     let mut lists = HashSet::new();
-    let mut visit = |ty: TypeId| collect_rest_slot_params(mir, ty, &mut lists);
+    let mut visit = |ty: TypeId| {
+        crate::argument_lists::collect_argument_lists(mir, &record_lists, ty, &mut lists);
+    };
     for param in &function.params {
         if let Some(local) = id_index(param.0, "local index does not fit usize")
             .ok()
@@ -663,22 +685,6 @@ fn own_argument_lists(mir: &Mir, function: &MirFunction) -> Vec<Symbol> {
         .map(|param| param.name)
         .filter(|name| lists.contains(name))
         .collect()
-}
-
-/// Collect every type parameter typing the rest slot of a function type
-/// anywhere inside `ty`.
-fn collect_rest_slot_params(mir: &Mir, ty: TypeId, lists: &mut HashSet<Symbol>) {
-    let Some(kind) = mir.types.get(ty) else {
-        return;
-    };
-    if let Type::Function(function) = kind
-        && let Some((_, name)) = generic_bindings::argument_list_slot(mir, function)
-    {
-        lists.insert(name);
-    }
-    for child in kind.children() {
-        collect_rest_slot_params(mir, child, lists);
-    }
 }
 
 /// Whether `type_param`'s constraint leaves it free to lift: one naming no

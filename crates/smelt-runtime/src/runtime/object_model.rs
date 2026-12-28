@@ -1,4 +1,4 @@
-// `structuredClone`, `typeof`, recorded prototypes and property descriptors.
+// `typeof`, recorded prototypes and property descriptors.
 
 // Rebuild a marker object/array with a FRESH identity while keeping its
 // fields (shallow, matching `new Ctor(obj)` which copies the top level and
@@ -7,15 +7,6 @@
 // allocate a new id over a copied entry map/vec.
 // @smelt:item smelt_fresh_identity when unknown
 fn smelt_fresh_identity(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), map.iter().collect())), SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec())), other => other } }
-// @smelt:item-end
-
-// `structuredClone(value)` deep-copies an object graph with fresh
-// identities, preserving host markers (Date/Map/Set/RegExp/Error/...). Used
-// by es-toolkit `cloneDeep` (Error) and remeda `clone` (host objects it
-// delegates to the platform). Primitives/functions/promises pass through.
-// @smelt:item smelt_structured_clone when structured_clone
-//~ The copy is a new object: the write-through hook naming the source instance stays behind.
-fn smelt_structured_clone(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => { let cloned: Vec<(JsString, SmeltUnknown)> = map.iter().filter(|(key, _)| key.to_string_lossy() != "__smelt_method:__smelt_set_field").map(|(key, field)| { /*@if stored_getters*/let field = if key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") { field } else { smelt_resolve_accessor(field, || SmeltUnknown::Object(map.clone())) }; /*@end*/(key, smelt_structured_clone(field)) }).collect(); SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), cloned)) }, SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec().into_iter().map(smelt_structured_clone).collect())), other => other } }
 // @smelt:item-end
 
 // `Object.create(proto)` must mint a FRESH object. Two failure modes make
@@ -179,6 +170,14 @@ fn smelt_object_from_prototype(prototype: SmeltUnknown) -> SmeltUnknown { let mu
 // in spread, in `JSON.stringify` and in structural equality, all of
 // which JavaScript hides it from. Leaving it out keeps every one of
 // those answers right and only loses a direct `o.k` read.
+// @smelt:item smelt_class_display_name when shared_class_names
+/// The name of the class tagged `tag`, as JavaScript and Python print it.
+//~ A class that shares its name with another is tagged with the name, a NUL
+//~ and the name the crate declares it by (`class_identity::class_tag` in the
+//~ emitter). The tag is the class; only what prints a name cuts it.
+fn smelt_class_display_name(tag: &str) -> &str { tag.split_once('\0').map_or(tag, |(name, _)| name) }
+// @smelt:item-end
+
 // @smelt:item smelt_class_prototype when unknown
 //~ A class's prototype is ONE erased object per class, interned by the class's
 //~ tag (the name its instances carry in `__smelt_class`), so
@@ -215,16 +214,15 @@ fn smelt_class_builder(tag: &str) -> Option<SmeltUnknown> { SMELT_CLASS_BUILDERS
 const SMELT_CLASS_PROTO_KEY: &str = "__smelt_method:__smelt_class_proto";
 
 /// The program class tagged `tag`, as its base's tag (`""` for a root
-/// class); `None` when no class, or more than one, carries the tag.
-//~ Two classes of one source name in different modules share a tag, so a
-//~ table keyed by it cannot tell them apart: such a tag is neither interned
-//~ nor linked to a base.
+/// class); `None` when no class carries the tag.
+//~ Two classes of one source name have two tags (`class_identity::class_tag`
+//~ in the emitter), so a table keyed by the tag tells them apart.
 fn smelt_program_class(tag: &str) -> Option<&'static str> { SMELT_PROGRAM_CLASSES.iter().find(|(name, _, _)| *name == tag).map(|(_, base, _)| *base) }
 
 /// The methods the prototype of the program class tagged `tag` carries.
 type SmeltPrototypeMethods = fn() -> Vec<(String, SmeltUnknown)>;
 
-/// Every uniquely tagged program class: its tag, its base's tag (`""` for a
+/// Every program class: its tag, its base's tag (`""` for a
 /// root) and the generated builder of its prototype's methods, if it has any.
 //~ The methods are `this`-taking erased functions under `__smelt_method:`
 //~ keys, linked to the same identities as an instance's own adapters, so
@@ -322,12 +320,12 @@ const SMELT_CLASS_VALUE_BUILDERS: &[(&str, fn() -> SmeltUnknown)] = &[
 //~ which builds through the class's erased constructor once an instance
 //~ recorded it). Its statics come from the class's builder
 //~ (`SMELT_CLASS_VALUE_BUILDERS`), and the program's first read fills in the
-//~ constructor (`smelt_intern_class_value`). A tag no unique program class
+//~ constructor (`smelt_intern_class_value`). A tag no program class
 //~ claims keeps the per-tag constructor function itself.
 fn smelt_class_value_of(tag: &str) -> SmeltUnknown {
     if let Some(found) = SMELT_CLASS_VALUES.with(|values| values.borrow().get(tag).cloned()) { return found; }
     if smelt_program_class(tag).is_none() { return smelt_class_constructor(tag.to_owned()); }
-    let value = SmeltUnknown::Object(SmeltObject::new(Vec::from([("name".to_owned(), SmeltUnknown::String(tag.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(smelt_program_class_coverage(tag).as_str().into())), ("__smelt_call".to_owned(), smelt_class_constructor(tag.to_owned())), (SMELT_CLASS_PENDING_KEY.to_owned(), SmeltUnknown::Bool(true))])));
+    let value = SmeltUnknown::Object(SmeltObject::new(Vec::from([("name".to_owned(), SmeltUnknown::String(/*@if shared_class_names*/smelt_class_display_name(/*@end*/tag/*@if shared_class_names*/)/*@end*/.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(smelt_program_class_coverage(tag).as_str().into())), ("__smelt_call".to_owned(), smelt_class_constructor(tag.to_owned())), (SMELT_CLASS_PENDING_KEY.to_owned(), SmeltUnknown::Bool(true))])));
     SMELT_CLASS_VALUES.with(|values| { values.borrow_mut().insert(tag.to_owned(), value.clone()); });
     /*@if class_value*/if let Some((_, build)) = SMELT_CLASS_VALUE_BUILDERS.iter().find(|(name, _)| *name == tag) && let SmeltUnknown::Object(class) = &value { build(); class.insert(SMELT_CLASS_PENDING_KEY, SmeltUnknown::Bool(true)); }/*@end*/
     value
@@ -338,11 +336,14 @@ fn smelt_class_value_of(tag: &str) -> SmeltUnknown {
 /// `Object.setPrototypeOf(target, prototype)` on an erased object.
 //~ The link goes into `SMELT_OBJECT_PROTOTYPES`, which every prototype read and
 //~ chain walk consults first. A class prototype also stamps its class tag, so
-//~ name-based `instanceof` and `.constructor` agree with the chain; any other
+//~ tag-based `instanceof` and `.constructor` agree with the chain; any other
 //~ prototype takes a class tag away. Not an object: no link to record, as
 //~ JavaScript ignores the call for a primitive target.
 fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> SmeltUnknown {
     if let SmeltUnknown::Object(map) = &target {
+        // @smelt:if object_integrity
+        if smelt_integrity_level(Some(map.id)) > 0 && !smelt_js_same_value(&smelt_prototype_sentinel(&target), &prototype) { smelt_throw_builtin_error("TypeError", format!("{} is not extensible", smelt_object_holder(map))); }
+        // @smelt:end
         match &prototype {
             SmeltUnknown::Object(proto) if let Some(tag) = smelt_class_prototype_tag(proto) => { map.insert("__smelt_class", SmeltUnknown::String(tag)); }
             SmeltUnknown::Object(_) | SmeltUnknown::Null => { map.remove("__smelt_class"); }
@@ -356,7 +357,25 @@ fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> Smel
 
 // @smelt:item smelt_define_properties when define_properties
 /// Install a property-descriptor table on an erased object (`Object.defineProperties`).
-fn smelt_define_properties(target: SmeltUnknown, descriptors: SmeltUnknown) -> SmeltUnknown { if let (SmeltUnknown::Object(map), SmeltUnknown::Object(table)) = (&target, &descriptors) { for (key, descriptor) in table.iter() { let SmeltUnknown::Object(entry) = descriptor else { continue }; let enumerable = match entry.get("enumerable") { None | Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(value)) => value, Some(SmeltUnknown::Number(value)) => value != 0.0 && !value.is_nan(), Some(SmeltUnknown::String(value)) => !value.is_empty(), Some(_) => true }; if !enumerable { continue; } let value = if let Some(value) = entry.get("value") { value } else if let Some(getter) = entry.get("get") { match getter { SmeltUnknown::Function(getter) => (getter)(Vec::new()).unwrap_or(SmeltUnknown::Undefined), other => other } } else { SmeltUnknown::Undefined }; map.insert(key, value); } } target }
+fn smelt_define_properties(target: SmeltUnknown, descriptors: SmeltUnknown) -> SmeltUnknown {
+    if let SmeltUnknown::Object(table) = &descriptors {
+        for (key, descriptor) in table.iter() {
+            let SmeltUnknown::Object(entry) = descriptor else { continue };
+// @smelt:if object_integrity
+            smelt_guard_define(&target, &key.to_string_lossy(), &entry);
+// @smelt:end
+            let SmeltUnknown::Object(map) = &target else { continue };
+            let enumerable = match entry.get("enumerable") { None | Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(value)) => value, Some(SmeltUnknown::Number(value)) => value != 0.0 && !value.is_nan(), Some(SmeltUnknown::String(value)) => !value.is_empty(), Some(_) => true };
+            //~ A property that is there already keeps what the descriptor leaves
+            //~ out: `{ value: 7 }` changes its value and it stays enumerable.
+            let known = map.contains_key(&key);
+            if !enumerable && !known { continue; }
+            let value = if let Some(value) = entry.get("value") { value } else if let Some(getter) = entry.get("get") { match getter { SmeltUnknown::Function(getter) => (getter)(Vec::new()).unwrap_or(SmeltUnknown::Undefined), other => other } } else if known { continue } else { SmeltUnknown::Undefined };
+            map.insert(key, value);
+        }
+    }
+    target
+}
 
 // @smelt:item-end
 

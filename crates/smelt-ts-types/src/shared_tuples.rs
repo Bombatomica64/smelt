@@ -10,7 +10,8 @@
 //! - **marks**: a tuple type or a place whose value is written through
 //!   (`p[0] = x`, `p.push(x)`, `Object.assign(p, ..)`), compared by identity
 //!   (`p === q`, `switch (p)`, a `Map` key, `includes(p)`), or indexed by a
-//!   computed number;
+//!   computed number. A tuple type with optional elements is marked too where
+//!   something can tell how many there are ([`counts`]);
 //! - **flows**: a value used where another type is expected. A mark goes back
 //!   along them to every tuple type whose values arrive there, so
 //!   `const xs: number[] = pair; xs[0] = 9` marks the type of `pair`. Two tuple
@@ -30,9 +31,10 @@
 //! - A value made on the spot (`entries().sort()`): nothing else holds it.
 //! - An erased use of a value no name holds, for the same reason.
 //! - A tuple type with a rest element: it is a list already.
-//! - A tuple of different element types one of which is erased or mentions a type
-//!   parameter, with every tuple type that has to agree with it: it stays a value
-//!   ([`has_one_element_type`]).
+//! - A tuple of different element types one of which mentions a type parameter or
+//!   has an erased part, with every tuple type that has to agree with it: it stays
+//!   a value ([`has_one_element_type`]). One with an element of any type is a list
+//!   of any type.
 //! - A tuple type a module exports to Python, with the same ones: a Python tuple
 //!   never changes and equals by value ([`SharedTuples::keep_exported`]).
 
@@ -40,6 +42,8 @@
     clippy::redundant_pub_crate,
     reason = "pub(crate) makes the crate-internal visibility explicit; plain pub would trip rustc's unreachable_pub instead"
 )]
+
+mod counts;
 
 use std::collections::{HashMap, HashSet};
 
@@ -301,11 +305,20 @@ pub(crate) struct SharedTuples {
     agreeing: HashMap<P<Type>, Types>,
     /// The tuple types that stay values whatever is done to them.
     kept: HashSet<P<Type>>,
+    /// The type parameters whose values something counts the elements of.
+    counted: Types,
+    /// For each type parameter, the types its calls take it at.
+    taken_at: HashMap<P<Type>, Types>,
+    /// The types something counts the elements in, with what is inside them.
+    counted_within: Types,
     /// The pairs already related, with whether a name holds the value.
     compared: HashSet<Related>,
     /// Whether two types were too deep to compare whole ([`MAX_NESTING`]), so
     /// that some flow is not known.
     gave_up: bool,
+    /// Whether a counted type was too deep to read whole, so that some tuple
+    /// type with optional elements in it is not known.
+    lost_count: bool,
 }
 
 impl SharedTuples {
@@ -313,6 +326,10 @@ impl SharedTuples {
     pub(crate) fn collect(&mut self, converter: &mut Converter<'_>, file: P<SourceFile>) {
         for_each_node(file.as_node(), &mut |node| {
             self.collect_use(converter, node);
+            self.collect_count(converter, node);
+            if matches!(node.kind(), Kind::CallExpression | Kind::NewExpression) {
+                self.collect_instance(converter, node);
+            }
             self.collect_flow(converter, node);
         });
     }
@@ -359,6 +376,29 @@ impl SharedTuples {
         }
     }
 
+    /// Marks every tuple type of the program that a type too deep to follow may
+    /// hold.
+    fn mark_what_was_not_followed(
+        &mut self,
+        converter: &mut Converter<'_>,
+        files: &[P<SourceFile>],
+    ) {
+        if !self.gave_up && !self.lost_count {
+            return;
+        }
+        let written = files
+            .iter()
+            .flat_map(|file| written_tuples(converter, *file));
+        let all: Vec<P<Type>> = written.map(|(_, ty)| ty).collect();
+        let made = converter.converted_types().filter(|ty| is_fixed_tuple(*ty));
+        self.marked.extend(
+            all.into_iter()
+                .chain(made)
+                .filter(|ty| self.gave_up || has_optional_elements(*ty))
+                .map(Holder::Tuple),
+        );
+    }
+
     /// The tuple types with a shared value that can be lists
     /// ([`has_one_element_type`]).
     pub(crate) fn reached(
@@ -366,15 +406,8 @@ impl SharedTuples {
         converter: &mut Converter<'_>,
         files: &[P<SourceFile>],
     ) -> HashSet<P<Type>> {
-        if self.gave_up {
-            let written = files
-                .iter()
-                .flat_map(|file| written_tuples(converter, *file));
-            let all: Vec<P<Type>> = written.map(|(_, ty)| ty).collect();
-            let made = converter.converted_types().filter(|ty| is_fixed_tuple(*ty));
-            self.marked
-                .extend(all.into_iter().chain(made).map(Holder::Tuple));
-        }
+        self.mark_counted_instances(converter);
+        self.mark_what_was_not_followed(converter, files);
         let mut reached = HashSet::new();
         let mut work: Vec<Holder> = self.marked.into_iter().collect();
         while let Some(holder) = work.pop() {
@@ -768,6 +801,7 @@ impl SharedTuples {
             self.gave_up = true;
             return;
         }
+        self.count_flow(converter, own.ty, expected.ty);
         for from in arms(own.ty) {
             for to in arms(expected.ty) {
                 let arm = Held { ty: from, ..own };
@@ -974,23 +1008,59 @@ impl SharedTuples {
                 .map(Place::of),
         });
         self.relate(converter, answered, wanted, walk.deeper());
-        for (&given, &taken) in to.parameters().iter().zip(from.parameters()) {
+        for (at, (&given, &taken)) in to.parameters().iter().zip(from.parameters()).enumerate() {
             let (argument, used) = (member(converter, given), member(converter, taken));
-            self.relate(converter, argument, used, walk.deeper());
+            match (is_rest_parameter(given), is_rest_parameter(taken)) {
+                // One side lists what the other takes one by one.
+                (true, false) => {
+                    let single = from.parameters().iter().skip(at);
+                    for (element, &parameter) in listed(converter, argument.ty).zip(single) {
+                        let takes = member(converter, parameter);
+                        self.relate(converter, Held::of(element), takes, walk.deeper());
+                    }
+                    return;
+                }
+                (false, true) => {
+                    let single = to.parameters().iter().skip(at);
+                    for (element, &parameter) in listed(converter, used.ty).zip(single) {
+                        let gives = member(converter, parameter);
+                        self.relate(converter, gives, Held::of(element), walk.deeper());
+                    }
+                    return;
+                }
+                _ => self.relate(converter, argument, used, walk.deeper()),
+            }
         }
     }
 }
 
-/// Whether a list can hold the elements of the tuple type `ty` as what they are:
-/// they are of one type, or of types a union tells apart. No union of a type
-/// parameter or an erased type does, so there the list would erase the others.
+/// The types of the elements of the list or tuple type `ty`, in order; those of
+/// a list never end. A type parameter lists none.
+fn listed(converter: &mut Converter<'_>, ty: P<Type>) -> impl Iterator<Item = P<Type>> + use<> {
+    let elements = type_arguments(converter, ty);
+    let is_endless = !elements.is_empty() && !tsrs_checker::is_tuple_type_exported(ty);
+    let rounds = if is_endless { usize::MAX } else { 1 };
+    std::iter::repeat_n(elements, rounds).flatten()
+}
+
+/// Whether a list can hold the elements of the tuple type `ty`: they are of one
+/// type, of types a union tells apart, or one of them is of any type, so the
+/// list is of any type too. No union tells a type parameter, or a type with an
+/// erased part, from the others.
 fn has_one_element_type(converter: &mut Converter<'_>, ty: P<Type>) -> bool {
     let elements = type_arguments(converter, ty);
     let [first, rest @ ..] = elements.as_slice() else {
         return true;
     };
+    let is_any = |element: &P<Type>| {
+        element
+            .flags()
+            .intersects(TypeFlags::Any | TypeFlags::Unknown)
+    };
     rest.iter().all(|element| element == first)
-        || !elements.iter().any(|element| is_open(converter, *element))
+        || !elements
+            .iter()
+            .any(|element| !is_any(element) && is_open(converter, *element))
 }
 
 /// Whether `ty` is erased or mentions a type parameter.
@@ -1253,6 +1323,14 @@ fn is_rest(parameter: P<Node>) -> bool {
         .as_parameter_declaration()
         .dot_dot_dot_token()
         .is_some()
+}
+
+/// Whether `parameter`, one of a signature, is declared `...name`.
+fn is_rest_parameter(parameter: P<Symbol>) -> bool {
+    parameter
+        .declarations()
+        .iter()
+        .any(|declaration| declaration.kind() == Kind::Parameter && is_rest(*declaration))
 }
 
 /// The place the name `binding` of a pattern is read from.
@@ -1554,6 +1632,38 @@ fn is_fixed_tuple(ty: P<Type>) -> bool {
                     .iter()
                     .all(|element| !element.intersects(ElementFlags::Variable))
         })
+}
+
+/// Whether `ty` is a tuple type some elements of which may be missing.
+fn has_optional_elements(ty: P<Type>) -> bool {
+    is_fixed_tuple(ty)
+        && ty.target().is_some_and(|target| {
+            target
+                .as_tuple_type()
+                .element_flags()
+                .iter()
+                .any(|element| element.intersects(ElementFlags::Optional))
+        })
+}
+
+/// Whether the function `declaration` reads its own `arguments`.
+fn reads_arguments(declaration: P<Node>) -> bool {
+    let mut found = false;
+    for_each_node(declaration, &mut |node| {
+        found |= node.kind() == Kind::Identifier
+            && node.text() == "arguments"
+            && tsrs_ast::get_containing_function(node).is_some_and(|function| {
+                let mut owner = function;
+                while owner.kind() == Kind::ArrowFunction {
+                    match tsrs_ast::get_containing_function(owner) {
+                        Some(outer) => owner = outer,
+                        None => return false,
+                    }
+                }
+                owner == declaration
+            });
+    });
+    found
 }
 
 /// Whether `ty` is an array or a tuple type.

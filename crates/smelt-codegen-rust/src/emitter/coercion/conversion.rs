@@ -70,6 +70,8 @@ pub(in crate::emitter) enum Conversion {
     /// An instance of a class that extends a built-in container, as the
     /// container it holds.
     HeldContainer,
+    /// An instance of a user's exception class as the exception that is it.
+    Exception,
     /// Between a function and a function, a record that can be called, or the
     /// record of its properties.
     Callable(CallableStep),
@@ -200,6 +202,9 @@ impl FunctionEmitter<'_> {
         }
         if self.enters_as_container(source, target) {
             return Ok(Conversion::HeldContainer);
+        }
+        if self.is_user_exception(source) && self.is_py_exception_type(target) {
+            return Ok(Conversion::Exception);
         }
         if let Some(step) = self.union_step(source, target, scope)? {
             return Ok(Conversion::Union(step));
@@ -497,6 +502,20 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The conversion decided for the two types `decided`, written for the two
+    /// types `ends`, for the unit tests: only a contradiction makes them differ.
+    #[cfg(test)]
+    pub(crate) fn decision_written_for(
+        &self,
+        decided: (TypeId, TypeId),
+        ends: (TypeId, TypeId),
+    ) -> Result<String, EmitError> {
+        let scope = self.render_scope();
+        let conversion = self.convert(decided.0, decided.1, &scope)?;
+        self.write_conversion(conversion, &RustExpr::path("smelt_given"), ends, &scope)
+            .map(RustExpr::into_string)
+    }
+
     /// The conversion between a Python `int` and a machine number.
     fn py_int_step(&self, source: TypeId, target: TypeId) -> Option<PyIntStep> {
         let types = &self.mir.types;
@@ -622,7 +641,21 @@ impl FunctionEmitter<'_> {
             }
             Conversion::Erase => self.erase_rendered(value, source),
             Conversion::Recover => self.extract_rendered(value, target, scope),
-            Conversion::Absent(absence) => self.absent_value_at(target, absence),
+            Conversion::Absent(absence) => {
+                let absent = self.absent_value_at(target, absence)?;
+                // A call that answers nothing still runs.
+                let only_reads =
+                    value.is_unit() || value.is_trivial_place() || value.has_clone_tail();
+                Ok(if only_reads {
+                    absent
+                } else {
+                    RustExpr::atom(format!(
+                        "{{ let _ = {}; {} }}",
+                        value.delimited(),
+                        absent.delimited()
+                    ))
+                })
+            }
             Conversion::Host(step) => self.write_host_step(step, value, ends, scope),
             Conversion::Container(step) => self.write_container_step(step, value, ends, scope),
             Conversion::Optional(step) => self.write_optional_step(step, value, ends, scope),
@@ -630,6 +663,7 @@ impl FunctionEmitter<'_> {
             Conversion::HeldContainer => self
                 .container_from_instance(value, ends, scope)?
                 .ok_or_else(|| EmitError::new("internal: the instance holds no container")),
+            Conversion::Exception => Ok(super::super::py_exception::exception_of_instance(value)),
             Conversion::Callable(step) => self.write_callable_step(step, value, ends, scope),
             Conversion::Record(step) => self.write_record_step(step, value, ends, scope),
         }

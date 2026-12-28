@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests")
+              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -74,6 +74,11 @@ TESTED_TYPES = {
 # How many types each way of making one takes, for requests.json; `None` is any number.
 REQUESTED = {"number": 0, "text": 0, "list": 1, "set": 1, "tuple": None}
 GENERIC_ANSWERS = ("generic", "erased")
+CALLED_ANSWERS = {"typed": "true", "whole": "false"}
+# The facts of called.json, by what the names after each are.
+CALLED_FACTS = {"store": ("slot", "function"), "keep": ("slot", "slot"), "other": ("slot",), "untyped": ("slot",),
+                "method": ("slot", "function"), "getter": ("slot", "function"), "returns": ("function", "function"),
+                "unsaid": ("function",)}
 GENERIC_STEPS = ("read", "push", "inspect", "keep")
 CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
@@ -768,11 +773,42 @@ def render_keys(case):
     return f"{answers} ≡ {wanted}"
 
 
+def render_called(case):
+    """The AnTT type of one case of called.json: do all the functions the value can be take what a call gives?"""
+    only_keys(case, ("name", "facts", "counting", "ask", "answer"))
+    numbers = {"slot": {}, "function": {}}
+
+    def number(kind, name):
+        return str(numbers[kind].setdefault(name, len(numbers[kind])))
+
+    facts = []
+    for kind, *names in case["facts"]:
+        if len(names) != len(CALLED_FACTS[kind]):
+            raise CaseError(f"`{kind}` is about {' and '.join(CALLED_FACTS[kind])}")
+        facts.append(" ".join([f"Called.{kind}", *map(number, CALLED_FACTS[kind], names)]))
+
+    def source(asked):
+        [(kind, inner)] = asked.items()
+        if kind == "answer":
+            return f"(Called.answer {source(inner)})"
+        table = {"slot": "slot", "body": "function"}[kind]
+        if inner not in numbers[table]:
+            raise CaseError(f"no fact is about `{inner}`")
+        return f"(Called.{kind} {number(table, inner)})"
+
+    asked = source(case["ask"])
+    counting = ", ".join(number("function", name) for name in case["counting"])
+    return (f"only [ {', '.join(facts)} ] {asked} (outside {f'[ {counting} ]' if counting else '[]'})"
+            f" ≡ {CALLED_ANSWERS[case['answer']]}")
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
 from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
+from smelt.Called use only, outside
+use smelt.Called
 from smelt.Calls use call, keeps, may_write, write, writes
 use smelt.Calls
 from smelt.Captures use capture, copied, other, shared, start
@@ -812,12 +848,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs HeldValues.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Requests.runs Seen.runs Tuples.runs TypeTests.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs HeldValues.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Requests.runs Seen.runs Tuples.runs TypeTests.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests):
+           type_tests, requests, called):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -827,7 +863,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
              ("generic", generics, render_generic), ("type_test", type_tests, render_type_test),
-             ("request", requests, render_request))
+             ("request", requests, render_request), ("called", called, render_called))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -871,6 +907,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = {None, False, True} - {case["answer"] for case in type_tests}
     if missing:
         raise CaseError(f"no type test case expects {missing}")
+    missing = set(CALLED_ANSWERS) - {case["answer"] for case in called}
+    if missing:
+        raise CaseError(f"no called case expects {sorted(missing)}")
     return "\n".join(text)
 
 

@@ -63,3 +63,14 @@ fn generic_subclasses_in_a_base_slot() -> TestResult {
     verified_program("generic_subclasses_in_a_base_slot")?;
     Ok(())
 }
+
+/// Behaviour, against `CPython`: what `super().method(..)` and `super().name`
+/// return in a subclass that fixes the base's parameter is used at that type
+/// (`super().top() * 10` in `Ints(Stack[int])` was refused).
+///
+/// Rule: a method reached through `super()` has the type it is written with at
+/// the arguments the subclass gives its base.
+#[test]
+fn super_at_the_arguments_of_the_base() -> TestResult {
+    verified_program("super_at_base_arguments").map(drop)
+}

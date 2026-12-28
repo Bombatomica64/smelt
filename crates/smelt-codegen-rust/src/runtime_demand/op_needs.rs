@@ -77,12 +77,13 @@ impl RuntimeDemand {
             Rvalue::StructuredClone {
                 typed, can_throw, ..
             } => {
-                if !*typed {
-                    self.add(Need::StructuredClone);
-                } else if *can_throw {
-                    self.add(Need::StructuredCloneThrows);
+                self.add(if *typed {
+                    Need::StructuredCloneTyped
                 } else {
-                    self.add(Need::StructuredCloneTyped);
+                    Need::StructuredClone
+                });
+                if *can_throw {
+                    self.add(Need::StructuredCloneThrows);
                 }
             }
             Rvalue::StringLocaleCompare { .. } => {
@@ -470,6 +471,12 @@ impl RuntimeDemand {
             }
             Rvalue::AsyncOp { op, .. } => {
                 self.add(Need::DepTokio);
+                if matches!(
+                    op,
+                    smelt_hir::AsyncOp::ImportModule(_) | smelt_hir::AsyncOp::EvaluateModule(_)
+                ) {
+                    self.add(Need::ModuleState);
+                }
                 if matches!(op, smelt_hir::AsyncOp::AllSettled) {
                     self.add(Need::AllSettled);
                 }
@@ -484,6 +491,9 @@ impl RuntimeDemand {
                     // An idle event loop waits for the response (`SmeltIoGuard`).
                     self.add(Need::Timers);
                 }
+                if op.is_python() {
+                    self.add(Need::PyTask);
+                }
                 if op.arms_a_timer() {
                     self.add(Need::Timers);
                 }
@@ -494,6 +504,7 @@ impl RuntimeDemand {
             }
             Rvalue::ConsoleValue => self.add(Need::ConsoleObject),
             Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
+            Rvalue::ProcessEnv => self.add(Need::ProcessEnv),
             Rvalue::StreamWrite { .. } => self.add(Need::StreamWrite),
             Rvalue::PyWrite { .. } => self.add(Need::PyPrint),
             Rvalue::HostModuleCall { op, .. } => {
@@ -526,6 +537,13 @@ impl RuntimeDemand {
             Rvalue::PyValueCall { .. } | Rvalue::PyValueMeasured { .. } => {
                 self.add(Need::PyValueOps);
             }
+            Rvalue::PyValueMethod { .. } | Rvalue::PyValueContains { .. } => {
+                self.add(Need::PyValueMethods);
+            }
+            Rvalue::PyValueIterate { .. } => {
+                self.add(Need::PyValueMethods);
+                self.add(Need::IteratorResult);
+            }
             Rvalue::PySorted { .. } => {
                 self.add(Need::PyValueOps);
                 self.add(Need::PySort);
@@ -554,14 +572,27 @@ impl RuntimeDemand {
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);
             }
+            Rvalue::PythonUnpack { .. } => self.add(Need::PythonUnpack),
+            Rvalue::PyValueUnpack { .. } => {
+                self.add(Need::PyValueMethods);
+                self.add(Need::PythonUnpack);
+                self.add(Need::IteratorResult);
+            }
             Rvalue::PyExceptionNew { .. } => {
                 self.add(Need::PyException);
             }
+            Rvalue::PyCallBinding { step, .. } => {
+                self.add(match step {
+                    smelt_hir::PyCallStep::Keywords { .. }
+                    | smelt_hir::PyCallStep::Arguments(_) => Need::PyCallBinding,
+                    smelt_hir::PyCallStep::Describe { .. } | smelt_hir::PyCallStep::Held => {
+                        Need::PyHeldCall
+                    }
+                });
+            }
             // The container's own type pulls its block in (`add_stdlib_class`);
             // an op on one is listed so the dispatch stays exhaustive.
-            Rvalue::PyCollectionNew { .. } | Rvalue::PyCollectionOp { .. } => {
-                self.add(Need::PyCollections);
-            }
+            Rvalue::PyCollectionNew { .. } | Rvalue::PyCollectionOp { .. } => {}
             Rvalue::PyStr { .. } => {
                 self.add(Need::PyRepr);
             }
@@ -582,6 +613,16 @@ impl RuntimeDemand {
             | Rvalue::PyExceptionTypeName { .. }
             | Rvalue::PyExceptionValue { .. } => {
                 self.add(Need::PyException);
+            }
+            Rvalue::PyExceptionContext { .. } | Rvalue::PyExceptionHandling { .. } => {
+                self.add(Need::PyExceptionContext);
+            }
+            Rvalue::PyExceptionClassOf { .. }
+            | Rvalue::PyExceptionClassNew { .. }
+            | Rvalue::PyExceptionClassBelow { .. }
+            | Rvalue::PyExceptionClassName { .. }
+            | Rvalue::PyExceptionTraceback { .. } => {
+                self.add(Need::PyExceptionClass);
             }
             Rvalue::PyExceptionCaughtBy { .. }
             | Rvalue::PyExceptionArgsNew { .. }
@@ -604,6 +645,9 @@ impl RuntimeDemand {
             | Rvalue::ListIndex { .. }
             | Rvalue::ListRemove { .. } => {
                 self.add(Need::PyException);
+            }
+            Rvalue::RemovalCount { .. } => {
+                self.add(Need::Removals);
             }
             Rvalue::Base64Transcode { .. } => {
                 self.add(Need::Base64);
@@ -753,6 +797,7 @@ impl RuntimeDemand {
             | Rvalue::ListRange { .. }
             | Rvalue::TupleContains { .. }
             | Rvalue::DictContainsKey { .. }
+            | Rvalue::EnumeratedKeyKept { .. }
             | Rvalue::DictSet { .. }
             | Rvalue::DictRemoveKey { .. }
             | Rvalue::DictGet { .. }
@@ -822,6 +867,7 @@ impl RuntimeDemand {
             | Rvalue::ConsoleText { .. }
             | Rvalue::AccessorFunction { .. }
             | Rvalue::AccessorSet { .. } => {}
+            Rvalue::KeyedAccessorSet { .. } => self.add(Need::GuardedWrite),
         }
     }
 }

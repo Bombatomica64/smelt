@@ -3,6 +3,7 @@
 //! checks for names a source module declares or shadows.
 
 use crate::SmeltError;
+use crate::context::QualifiedExport;
 use crate::lowering::resolve::TypeBinding;
 use crate::lowering::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
 use oxc::ast::ast::TSTypeName;
@@ -1046,18 +1047,37 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
-        let rendered = self
-            .ctx
+        Some(self.type_symbol_of(&declared))
+    }
+
+    /// The symbol of the type `declared`.
+    pub(in crate::lowering) fn type_symbol_of(
+        &mut self,
+        declared: &QualifiedExport,
+    ) -> smelt_hir::Symbol {
+        let rendered = self.rendered_type_name(declared);
+        let symbol = self.ctx.krate.symbols.intern(&rendered);
+        self.ctx.krate.names.record(symbol, &declared.name);
+        symbol
+    }
+
+    /// The Rust name of the type `declared`.
+    fn rendered_type_name(&self, declared: &QualifiedExport) -> String {
+        self.ctx
             .type_renames
             .get(&declared.module)
             .and_then(|renames| renames.get(&declared.name))
-            .cloned();
-        let Some(rendered) = rendered else {
-            return Some(self.intern_type_name(&declared.name));
-        };
-        let symbol = self.ctx.krate.symbols.intern(&rendered);
-        self.ctx.krate.names.record(symbol, &declared.name);
-        Some(symbol)
+            .unwrap_or(&declared.name)
+            .clone()
+    }
+
+    /// The symbol of the type `declared`, once some module names it.
+    pub(in crate::lowering) fn declared_type_symbol(
+        &self,
+        declared: &QualifiedExport,
+    ) -> Option<smelt_hir::Symbol> {
+        let rendered = self.rendered_type_name(declared);
+        self.ctx.krate.symbols.lookup_rendered(&rendered, &rendered)
     }
 
     /// Whether the module declares a type of this name.

@@ -1,7 +1,6 @@
 //! Closure rendering engine: emits Rust closure literals and their block/match bodies for MIR closures, including extra-parameter adapters, await detection, and closure operand text.
 
 use super::bound_functions::BoundTarget;
-use super::catch_region::RegionStart;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -331,6 +330,7 @@ impl FunctionEmitter<'_> {
                         "{{ let smelt_callback = ::std::rc::Rc::new({adjusted_closure}); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {return_text}) }}"
                     )
                 };
+                let callback = self.named_callback(source_closure, callback)?;
                 // A length read off a bound function's target is read before the
                 // callback takes the target.
                 let erased_function = RustExpr::loose(if source_closure_is_bound {
@@ -877,10 +877,10 @@ impl FunctionEmitter<'_> {
                 && emitter.closure_yields_future_value()?;
             let is_async_block = (returns_future || awaits_inside_body) && !forwards_future;
             emitter.settles_returns = is_async_block && !returns_generator;
-            let (body_outcome, body_returns_early) =
-                emitter.binding_uses.tracking_early_return(|| {
-                    emitter.emit_closure_block(emitter.entry_block()?, &mut body_text)
-                });
+            emitter.in_closure = true;
+            let (body_outcome, body_returns_early) = emitter
+                .binding_uses
+                .tracking_early_return(|| emitter.emit_closure_body(&mut body_text));
             body_outcome?;
             if returns_generator {
                 // A generator function expression is still an ordinary `Fn`
@@ -933,7 +933,7 @@ impl FunctionEmitter<'_> {
                 };
                 if function.is_async {
                     format!(
-                        "|{params_text}| {{ {owned_param_prelude}{capture_lines} let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None)); let smelt_generator_producer_input = smelt_generator_input.clone(); let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| {{ let smelt_generator_input = smelt_generator_producer_input; async move {{\n{body_text}    }} }}); let smelt_generator = ::std::rc::Rc::new(::std::cell::RefCell::new(smelt_generator)); SmeltAsyncGenerator{generator_turbofish}::new(move |smelt_value| {{ *smelt_generator_input.borrow_mut() = Some(smelt_value); let smelt_generator = smelt_generator.clone(); SmeltFuture::from_future(Box::pin(async move {{ let smelt_state = {{ let mut smelt_generator = smelt_generator.borrow_mut(); smelt_generator.async_resume().await }}; Ok::<_, {ERROR_BOX}>(match smelt_state {{ genawaiter::GeneratorState::Yielded(smelt_value) => SmeltGeneratorResult::Yielded(smelt_value), genawaiter::GeneratorState::Complete(smelt_value) => SmeltGeneratorResult::Complete(smelt_value?) }}) }})) }}){erase_suffix} }}"
+                        "|{params_text}| {{ {owned_param_prelude}{capture_lines} let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None)); let smelt_generator_producer_input = smelt_generator_input.clone(); let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| {{ let smelt_generator_input = smelt_generator_producer_input; async move {{\n{body_text}    }} }}); let smelt_generator = ::std::rc::Rc::new(::std::cell::RefCell::new(smelt_generator)); SmeltAsyncGenerator{generator_turbofish}::started(move |smelt_value| {{ *smelt_generator_input.borrow_mut() = Some(smelt_value); let smelt_generator = smelt_generator.clone(); Box::pin(async move {{ let smelt_state = {{ let mut smelt_generator = smelt_generator.borrow_mut(); smelt_generator.async_resume().await }}; Ok::<_, {ERROR_BOX}>(match smelt_state {{ genawaiter::GeneratorState::Yielded(smelt_value) => SmeltGeneratorResult::Yielded(smelt_value), genawaiter::GeneratorState::Complete(smelt_value) => SmeltGeneratorResult::Complete(smelt_value?) }}) }}) }}){erase_suffix} }}"
                     )
                 } else {
                     let resume = FunctionEmitter::sync_generator_resume_closure(closure.can_throw);
@@ -1070,11 +1070,9 @@ impl FunctionEmitter<'_> {
                 } else {
                     format!("{} ", async_capture_lines.join(" "))
                 };
-                // This is a genuine async-closure body, so prime it: calling the
-                // closure runs its synchronous prefix at call time (JS
-                // eager-async-prefix semantics; see `from_future_primed`).
+                let constructor = Self::called_body_constructor(function.language);
                 format!(
-                    "|{params_text}| {{ {owned_param_prelude}{async_capture_prelude}SmeltFuture::from_future_primed(Box::pin(async move {{{keep_alive_uses}\n        let smelt_async_value{async_value_annotation_text} = {{\n{body_text}        }};\n        {return_value}\n    }}) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = {return_ty}>>>) }}"
+                    "|{params_text}| {{ {owned_param_prelude}{async_capture_prelude}{constructor}(Box::pin(async move {{{keep_alive_uses}\n        let smelt_async_value{async_value_annotation_text} = {{\n{body_text}        }};\n        {return_value}\n    }}) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = {return_ty}>>>) }}"
                 )
             } else if function.can_throw {
                 // A fallible closure returns `Result<T, Box<dyn Error>>`. When its
@@ -1320,15 +1318,6 @@ impl FunctionEmitter<'_> {
             && self.mir.types.get(ty) == Some(&Type::Unknown)
     }
 
-    /// Emits a closure block with return terminators scoped to the closure body.
-    pub(super) fn emit_closure_block(
-        &self,
-        block: &BasicBlock,
-        out: &mut String,
-    ) -> Result<(), EmitError> {
-        self.emit_closure_block_inner(block, out, &mut Vec::new(), None, false)
-    }
-
     /// The value a closure body leaves with at `return operand`, and its type.
     ///
     /// In an `async` block that is the settled value: a returned promise is
@@ -1371,19 +1360,33 @@ impl FunctionEmitter<'_> {
         Ok((self.value_at_type(operand, return_ty)?, return_ty))
     }
 
-    /// Emits a closure body MIR `Return` as an explicit `return` statement.
+    /// Writes the body of a closure: its blocks, with the `return` it ends in as
+    /// the value of the body.
+    fn emit_closure_body(&self, out: &mut String) -> Result<(), EmitError> {
+        self.emit_block(self.entry_block()?, out)?;
+        let Some(last) = self.last_closure_return.take() else {
+            return Ok(());
+        };
+        if out.ends_with(&last.statement) {
+            out.truncate(out.len().saturating_sub(last.statement.len()));
+            out.push_str(&last.tail);
+        } else {
+            self.binding_uses.record_early_return();
+        }
+        Ok(())
+    }
+
+    /// Writes a `return` of a closure body, which names the type it answers: the
+    /// closure's signature may not.
     ///
-    /// Used both for the direct loop-exit return and for any `Return` reached
-    /// while emitting a branch nested inside a loop-shaped closure body. Inside a
-    /// `loop { ... }` a value can only leave the closure through an explicit
-    /// `return`; a bare tail expression would instead type the loop-body block as
-    /// its value type and mismatch the required `()`.
-    fn emit_closure_return_statement(
+    /// [`Self::emit_closure_body`] makes the last one written the body's value
+    /// when nothing follows it.
+    pub(super) fn emit_closure_return_statement(
         &self,
         operand: &Operand,
         out: &mut String,
     ) -> Result<(), EmitError> {
-        if self.function.return_ty == self.none_ty {
+        let (value, answered) = if self.function.return_ty == self.none_ty {
             if !matches!(
                 operand,
                 Operand::Const(Constant::None | Constant::Undefined)
@@ -1394,608 +1397,32 @@ impl FunctionEmitter<'_> {
                     self.operand_expr(operand)?.delimited()
                 ));
             }
-            if self.function.can_throw || self.function.is_async {
-                self.binding_uses.record_early_return();
-                out.push_str(&format!("    return Ok::<(), {ERROR_BOX}>(());\n"));
-            } else {
-                out.push_str("    return ();\n");
-            }
-            return Ok(());
-        }
-        let (value, return_ty) = self.closure_returned_value(operand)?;
-        if self.function.can_throw || self.function.is_async {
-            let return_ty_text = self.rendered_type(return_ty)?;
-            self.binding_uses.record_early_return();
-            out.push_str(&format!(
-                "    return Ok::<{return_ty_text}, {ERROR_BOX}>({value});\n",
-                value = value.delimited()
-            ));
+            ("()".to_owned(), "()".to_owned())
         } else {
-            out.push_str(&format!("    return {value};\n", value = value.delimited()));
-        }
-        Ok(())
-    }
-
-    /// Returns whether the closure-body block `block_id` heads a loop: one of
-    /// its successors reaches it again.
-    ///
-    /// The closure emitter renders control flow as a tree: each branch is
-    /// emitted recursively, so a block that is a join point gets duplicated once
-    /// per incoming path, and a block becomes a Rust `loop { ... }` when a path
-    /// from it comes back to it.
-    ///
-    /// Plain reachability cannot answer that question once emission is already
-    /// inside a loop. Every block in a loop body reaches every other block in
-    /// that body by going around the enclosing back edge, so a nested `if` or a
-    /// short-circuit (`&&` / `||`) join block inside a `for` body would look
-    /// self-reaching and be wrapped in a spurious `loop`. The test therefore
-    /// ignores paths that leave through an enclosing region: a successor must
-    /// reach `block_id` *without* crossing any block already on the emission
-    /// stack (`active`, minus `block_id` itself, which is pushed before this
-    /// check runs). That is the standard back-edge test restricted to the
-    /// region currently being emitted, and it is what the function-level
-    /// emitter's `while_header` family already does through
-    /// `block_reaches_target_avoiding`.
-    ///
-    /// Every successor is asked, not only a `Switch`'s then-arm: a loop whose
-    /// back edge is the else-arm, a `Goto`, a call's continuation or a `match`
-    /// arm is a loop all the same.
-    fn closure_block_is_loop_header(
-        &self,
-        block_id: smelt_mir::BlockId,
-        terminator: &Terminator,
-        active: &[smelt_mir::BlockId],
-    ) -> bool {
-        let enclosing = active
-            .iter()
-            .copied()
-            .filter(|candidate| *candidate != block_id)
-            .collect::<Vec<_>>();
-        terminator.successors().into_iter().any(|successor| {
-            self.block_reaches_target_avoiding(
-                successor,
-                block_id,
-                &enclosing,
-                &mut BlockIdSet::default(),
+            let (value, ty) = self.closure_returned_value(operand)?;
+            (
+                value.delimited().to_owned(),
+                self.rendered_type(ty)?.to_string(),
             )
-        })
-    }
-
-    /// Emits a closure block, structuring its loops.
-    ///
-    /// `active` is the emission path: the blocks being emitted around this one.
-    /// [`ActivePath`] pushes `block` on entry and pops it on every exit, the
-    /// early returns of the throwing `Call`/`Await` arms and `?` included, so
-    /// a sibling branch never sees a block of a branch already finished.
-    ///
-    /// A block that heads a loop ([`Self::closure_block_is_loop_header`]) is
-    /// emitted as `loop { ... }` with itself as `stop`: a path that comes back
-    /// to it emits nothing and the loop continues. A path that reaches the
-    /// header of an *enclosing* open loop leaves through a labelled
-    /// `continue 'smelt_loop_N;`, the label written only when used. A path
-    /// that reaches a block on the emission path that heads no open loop is a
-    /// cycle this structuring cannot express, and is an [`EmitError`] rather
-    /// than code that aborts at run time.
-    ///
-    /// `in_loop` is set while emitting inside such a `loop`. In that context a
-    /// MIR `Return` must be lowered to an explicit `return` statement rather
-    /// than a bare Rust tail expression, because a value produced as the tail
-    /// of a `loop { ... }` body block would mistype the block as its value type
-    /// instead of the required `()`.
-    pub(super) fn emit_closure_block_inner(
-        &self,
-        block: &BasicBlock,
-        out: &mut String,
-        active: &mut Vec<smelt_mir::BlockId>,
-        stop: Option<smelt_mir::BlockId>,
-        in_loop: bool,
-    ) -> Result<(), EmitError> {
-        if Some(block.id) == stop {
-            return Ok(());
-        }
-        if active.contains(&block.id) {
-            return self.emit_closure_back_edge(block.id, out);
-        }
-        if self.emit_closure_exit_join_break(block.id, out)
-            || self.emit_open_catch_jump(block.id, out)
-        {
-            return Ok(());
-        }
-        if self.emit_catch_region(
-            block,
-            RegionStart::Block,
-            &control_flow::Continuation::Closure {
-                active,
-                stop,
-                in_loop,
-            },
-            out,
-        )? {
-            return Ok(());
-        }
-        let Some(terminator) = &block.terminator else {
-            return Err(EmitError::new("closure basic block has no terminator"));
         };
-        let mut path = ActivePath::enter(active, block.id);
-        if self.closure_block_is_loop_header(block.id, terminator, &path) {
-            return self.emit_closure_loop(block, terminator, out, &mut path, stop, in_loop);
-        }
-        for statement in &block.statements {
-            self.emit_statement(statement, out)?;
-        }
-        self.emit_closure_terminator(block, terminator, out, &mut path, stop, in_loop)
-    }
-
-    /// Emits the loop headed by `block`: `loop { <block> }`, every path that
-    /// returns to `block` continuing it and every other path leaving through a
-    /// `return`, a throw or a labelled `continue` of an enclosing loop.
-    ///
-    /// When the loop's exits rejoin (`closure_loop_exit_join`), each exit
-    /// instead ends at the join with `break 'smelt_loop_N;`, and the join is
-    /// emitted once after the loop in the enclosing region (`stop`,
-    /// `in_loop`). Without it every exit carried its own copy of the rest of
-    /// the closure, so `n` sequential `for..of` loops over generators (whose
-    /// `next()` call's handler is a second exit) rendered `3^n` copies.
-    fn emit_closure_loop(
-        &self,
-        block: &BasicBlock,
-        terminator: &Terminator,
-        out: &mut String,
-        active: &mut Vec<smelt_mir::BlockId>,
-        stop: Option<smelt_mir::BlockId>,
-        in_loop: bool,
-    ) -> Result<(), EmitError> {
-        let mut body = String::new();
-        let enclosing = active
-            .iter()
-            .copied()
-            .filter(|candidate| *candidate != block.id)
-            .collect::<Vec<_>>();
-        let exit_join = self.closure_loop_exit_join(block.id, &enclosing, stop);
-        self.closure_loops
-            .borrow_mut()
-            .push((block.id, false, exit_join, false));
-        let emitted = (|| {
-            for statement in &block.statements {
-                self.emit_statement(statement, &mut body)?;
-            }
-            // Both arms of a header `Switch`, and the successor of any other
-            // header, run inside the generated `loop`, so a MIR `Return` they
-            // reach must become an explicit `return` (see `in_loop`).
-            self.emit_closure_terminator(block, terminator, &mut body, active, Some(block.id), true)
-        })();
-        let (labelled, exit_join_used) = self
-            .closure_loops
-            .borrow_mut()
-            .pop()
-            .map_or((false, false), |(_, labelled, _, exit_used)| {
-                (labelled || exit_used, exit_used)
-            });
-        emitted?;
-        if labelled {
-            out.push_str(&format!("    '{}: loop {{\n", closure_loop_label(block.id)));
+        let settled = format!("Ok::<{answered}, {ERROR_BOX}>({value})");
+        // An `async` block that cannot throw wraps the value of its body itself;
+        // a `return` leaves the block, so it wraps its own.
+        let (returned, tail) = if self.function.can_throw {
+            (&settled, &settled)
+        } else if self.function.is_async || self.settles_returns {
+            (&settled, &value)
         } else {
-            out.push_str("    loop {\n");
-        }
-        out.push_str(&body);
-        out.push_str("    }\n");
-        if let Some(join) = exit_join.filter(|_| exit_join_used) {
-            self.emit_closure_block_inner(self.block(join)?, out, active, stop, in_loop)?;
-        }
-        Ok(())
-    }
-
-    /// Writes `break 'smelt_loop_N;` when `target` is the exit join of an open
-    /// closure loop (the innermost one naming it), and answers whether it did.
-    fn emit_closure_exit_join_break(&self, target: smelt_mir::BlockId, out: &mut String) -> bool {
-        let mut loops = self.closure_loops.borrow_mut();
-        let Some(open) = loops
-            .iter_mut()
-            .rev()
-            .find(|(_, _, exit_join, _)| *exit_join == Some(target))
-        else {
-            return false;
+            (&value, &value)
         };
-        open.3 = true;
-        out.push_str(&format!("    break '{};\n", closure_loop_label(open.0)));
-        true
-    }
-
-    /// Emits the edge to `target`, a block already on the emission path: a
-    /// labelled `continue` when `target` heads an open loop, else an error.
-    fn emit_closure_back_edge(
-        &self,
-        target: smelt_mir::BlockId,
-        out: &mut String,
-    ) -> Result<(), EmitError> {
-        let mut loops = self.closure_loops.borrow_mut();
-        let Some(open) = loops
-            .iter_mut()
-            .rev()
-            .find(|(header, _, _, _)| *header == target)
-        else {
-            return Err(EmitError::new(format!(
-                "closure body has an unstructured cycle through block {}: it re-enters a block on the emission path that heads no loop",
-                target.0
-            )));
+        let statement = format!("    return {returned};\n");
+        out.push_str(&statement);
+        let written = ClosureReturn {
+            tail: format!("    {tail}\n"),
+            statement,
         };
-        open.1 = true;
-        out.push_str(&format!("    continue '{};\n", closure_loop_label(target)));
-        Ok(())
-    }
-
-    /// Emits `block`'s terminator, its statements already written.
-    pub(super) fn emit_closure_terminator(
-        &self,
-        block: &BasicBlock,
-        terminator: &Terminator,
-        out: &mut String,
-        active: &mut Vec<smelt_mir::BlockId>,
-        stop: Option<smelt_mir::BlockId>,
-        in_loop: bool,
-    ) -> Result<(), EmitError> {
-        let continuation = control_flow::Continuation::Closure {
-            active: &active[..],
-            stop,
-            in_loop,
-        };
-        if self.emit_catch_region(block, RegionStart::Terminator, &continuation, out)?
-            || self.emit_raising_switch(block, &continuation, out)?
-        {
-            return Ok(());
-        }
-        let switch_join = if let Terminator::Switch {
-            then_block,
-            else_block,
-            ..
-        } = terminator
-        {
-            self.closure_branch_join(block.id, &[*then_block, *else_block], active, stop)
-        } else {
-            None
-        };
-        match terminator {
-            Terminator::Return(operand) if in_loop => {
-                // A `Return` reached inside a loop-shaped closure body can only
-                // leave the closure through an explicit `return`; the enclosing
-                // `loop { ... }` body must stay typed `()`.
-                self.emit_closure_return_statement(operand, out)?;
-                Ok(())
-            }
-            Terminator::Return(operand) => {
-                if self.function.return_ty == self.none_ty {
-                    if !matches!(
-                        operand,
-                        Operand::Const(Constant::None | Constant::Undefined)
-                    ) && !self.is_bare_absent(self.operand_ty(operand)?)
-                    {
-                        out.push_str(&format!(
-                            "    {};\n",
-                            self.operand_expr(operand)?.delimited()
-                        ));
-                    }
-                    if self.function.can_throw {
-                        out.push_str(&format!("    Ok::<(), {ERROR_BOX}>(())\n"));
-                    } else {
-                        out.push_str("    ()\n");
-                    }
-                } else {
-                    let (value, return_ty) = self.closure_returned_value(operand)?;
-                    if self.function.can_throw {
-                        let return_ty_text = self.rendered_type(return_ty)?;
-                        out.push_str(&format!(
-                            "    Ok::<{return_ty_text}, {ERROR_BOX}>({value})\n",
-                            value = value.delimited()
-                        ));
-                    } else {
-                        out.push_str(&format!("    {value}\n", value = value.delimited()));
-                    }
-                }
-                Ok(())
-            }
-            Terminator::Goto(target) => {
-                if Some(*target) == stop {
-                    Ok(())
-                } else {
-                    self.emit_closure_block_inner(self.block(*target)?, out, active, stop, in_loop)
-                }
-            }
-            Terminator::Call {
-                callee,
-                args,
-                dest,
-                target,
-                unwind,
-            } => {
-                // A `try`/`catch` around the call is a real fork of the closure
-                // body and must be rendered. Ignoring `unwind` sent the call
-                // through `closure_call_expr_for_dest`, whose only difference from
-                // the function-level path is that it rewrites a trailing `?` into
-                // `unwrap_or_else(|error| panic!(..))` — which is precisely the
-                // handler being discarded. A nested `function` whose body wrapped
-                // a throwing call in `try`/`catch` therefore aborted the process
-                // on the first throw instead of running its `catch`.
-                //
-                // The shared throwing emitter is reused rather than copied so the
-                // closure and function paths cannot drift; `Continuation::Closure`
-                // is what routes its two continuations back into this emitter.
-                if let Some(handler) = unwind {
-                    return self.emit_throwing_call_terminator(
-                        callee,
-                        args,
-                        *dest,
-                        *target,
-                        *handler,
-                        &control_flow::Continuation::Closure {
-                            active: &active[..],
-                            stop,
-                            in_loop,
-                        },
-                        out,
-                    );
-                }
-                // The same pairing as `emit_call_terminator_statement`: a
-                // typed-callback result whose sole consumer erases it is
-                // re-rendered at that erase (`erased_call_assignment_expr`), so
-                // binding it here too evaluated the call TWICE (es-toolkit's
-                // `cond`: `iteratee(predicate)` ran twice per pair, and with the
-                // argument moved at its last read the second run was E0382).
-                if self.function_call_result_dead_when_erased(*dest)? {
-                    self.mark_local_declared(*dest);
-                } else {
-                    let local = self.local_decl(*dest)?;
-                    let call_text = self.closure_call_expr_for_dest(callee, args, local.ty)?;
-                    self.emit_closure_binding(*dest, local.ty, &call_text, out)?;
-                }
-                self.emit_closure_block_inner(self.block(*target)?, out, active, stop, in_loop)
-            }
-            Terminator::Await {
-                future,
-                dest,
-                target,
-                unwind,
-            } => {
-                // Same fork as the `Call` arm above: awaiting a rejecting future
-                // inside a `try` must run the `catch`, not propagate with `?`.
-                if let Some(handler) = unwind {
-                    return self.emit_throwing_await_terminator(
-                        future,
-                        *dest,
-                        *target,
-                        *handler,
-                        &control_flow::Continuation::Closure {
-                            active: &active[..],
-                            stop,
-                            in_loop,
-                        },
-                        out,
-                    );
-                }
-                let local = self.local_decl(*dest)?;
-                // `SmeltFuture<T>` and generated async function calls both
-                // resolve to `Result<T, Box<dyn Error>>`. Closure CFGs already
-                // return `Result`, so propagate the await error exactly as the
-                // ordinary control-flow emitter does instead of assigning the
-                // whole `Result` into the destination's `T` local.
-                let value = self.await_operand_expr(future)?.postfix(".await?");
-                self.emit_closure_binding(*dest, local.ty, &value, out)?;
-                self.emit_closure_block_inner(self.block(*target)?, out, active, stop, in_loop)
-            }
-            Terminator::Switch {
-                cond,
-                then_block,
-                else_block,
-            } if switch_join.is_some() => {
-                let Some(join) = switch_join else {
-                    return Err(EmitError::new("closure branch join vanished"));
-                };
-                // The arms rejoin at `join`: emit each up to it, then `join`
-                // once. Following each arm to the end instead re-emits the
-                // whole continuation per path (exponential in sequential
-                // branches). Statements follow the `if`, so an arm that returns
-                // must say `return` (the loop-body rule, `in_loop`).
-                self.emit_closure_if(
-                    cond,
-                    *then_block,
-                    *else_block,
-                    out,
-                    active,
-                    Some(join),
-                    true,
-                )?;
-                self.emit_closure_block_inner(self.block(join)?, out, active, stop, in_loop)
-            }
-            Terminator::Switch {
-                cond,
-                then_block,
-                else_block,
-            } => self.emit_closure_if(cond, *then_block, *else_block, out, active, stop, in_loop),
-            Terminator::Match {
-                scrutinee,
-                arms,
-                default,
-            } => self.emit_closure_match(
-                block.id, scrutinee, arms, *default, out, active, stop, in_loop,
-            ),
-            Terminator::Throw(operand) => {
-                // Same helper as the function-level throw terminator.
-                out.push_str(&self.throw_terminator_text(operand)?);
-                Ok(())
-            }
-        }
-    }
-
-    /// Emits `if cond { then } else { else }` in a closure body, each arm up to `stop`.
-    fn emit_closure_if(
-        &self,
-        cond: &Operand,
-        then_block: smelt_mir::BlockId,
-        else_block: smelt_mir::BlockId,
-        out: &mut String,
-        active: &mut Vec<smelt_mir::BlockId>,
-        stop: Option<smelt_mir::BlockId>,
-        in_loop: bool,
-    ) -> Result<(), EmitError> {
-        let branch_declared = self.declared_scope();
-        out.push_str(&format!(
-            "    if {} {{\n",
-            self.truthy_operand_expr(cond)?.delimited()
-        ));
-        self.emit_closure_block_inner(self.block(then_block)?, out, active, stop, in_loop)?;
-        out.push_str("    } else {\n");
-        branch_declared.reset();
-        self.emit_closure_block_inner(self.block(else_block)?, out, active, stop, in_loop)?;
-        out.push_str("    }\n");
-        branch_declared.close();
-        Ok(())
-    }
-
-    /// Binds a call or `await` result to its destination local in a closure body.
-    fn emit_closure_binding(
-        &self,
-        dest: LocalId,
-        ty: TypeId,
-        value: &RustExpr,
-        out: &mut String,
-    ) -> Result<(), EmitError> {
-        let name = self.local_name(dest)?;
-        if self.flow.escapes_catch(dest) {
-            out.push_str(&format!("    {name} = {};\n", value.delimited()));
-            return Ok(());
-        }
-        out.push_str(&format!(
-            "    let {name}: {} = {};\n",
-            self.rendered_type(ty)?,
-            value.delimited()
-        ));
-        self.mark_local_declared(dest);
-        Ok(())
-    }
-
-    /// The block where the arms of the closure-body branch at `switch_block`
-    /// (the two of an `if`, or every target of a `match`) rejoin, when the
-    /// branch can be emitted as one structured `if`/`match` followed by that
-    /// block: its immediate post-dominator `J` over the paths that do not
-    /// throw, nor return from inside one arm
-    /// ([`Self::branch_rejoin_post_dominator`]). An arm that throws or returns
-    /// says so explicitly (`return`), as the statement form needs.
-    ///
-    /// `None` keeps the per-path emission, which is right when there is
-    /// nothing to rejoin or the join lies outside the region being emitted:
-    /// * no post-dominator, or it is the region's own `stop` (the region ends
-    ///   there anyway) or already on the emission path;
-    /// * an arm can reach `stop` or a block on the emission path (an
-    ///   enclosing loop header, the branch itself) without passing `J`: that
-    ///   is a loop edge or region exit the plain emission owns.
-    fn closure_branch_join(
-        &self,
-        switch_block: smelt_mir::BlockId,
-        arm_targets: &[smelt_mir::BlockId],
-        active: &[smelt_mir::BlockId],
-        stop: Option<smelt_mir::BlockId>,
-    ) -> Option<smelt_mir::BlockId> {
-        let exits = active.iter().copied().chain(stop).collect::<Vec<_>>();
-        let join = self.branch_rejoin_post_dominator(switch_block, arm_targets, &exits)?;
-        if Some(join) == stop || active.contains(&join) {
-            return None;
-        }
-        for arm in arm_targets.iter().copied() {
-            if arm == join {
-                continue;
-            }
-            if exits.iter().any(|exit| {
-                self.block_reaches_target_avoiding(arm, *exit, &[join], &mut BlockIdSet::default())
-            }) {
-                return None;
-            }
-        }
-        Some(join)
-    }
-
-    /// Emits a MIR match inside a Rust closure body.
-    ///
-    /// Closure blocks can end as Rust tail expressions, unlike ordinary function
-    /// blocks that usually emit explicit `return` statements. This helper keeps
-    /// shared match join blocks outside the generated `match` expression and
-    /// lets non-joining matches remain the closure tail expression.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the match operands plus the closure walker's path, stop and loop context"
-    )]
-    fn emit_closure_match(
-        &self,
-        match_block: smelt_mir::BlockId,
-        scrutinee: &Operand,
-        arms: &[smelt_mir::MatchArm],
-        default: Option<smelt_mir::BlockId>,
-        out: &mut String,
-        active: &mut Vec<smelt_mir::BlockId>,
-        stop: Option<smelt_mir::BlockId>,
-        in_loop: bool,
-    ) -> Result<(), EmitError> {
-        // The arms rejoin at a block they all `Goto` directly, or else at the
-        // `match` block's immediate post-dominator (an arm that calls a
-        // function or branches first reaches it only transitively). Without
-        // the second rule each arm re-emitted the whole continuation, so `n`
-        // sequential `switch` statements rendered it `cases^n` times.
-        let join = match self.match_join(arms, default)? {
-            Some(join) => Some(join),
-            None => self.closure_branch_join(
-                match_block,
-                &arms
-                    .iter()
-                    .map(|arm| arm.target)
-                    .chain(default)
-                    .collect::<Vec<_>>(),
-                active,
-                stop,
-            ),
-        };
-        // With a join after the `match`, the `match` is a statement, not the
-        // closure's tail: an arm that returns must say `return`, as inside a
-        // loop, or its value became the arm's (mismatched) tail and control
-        // fell through to the join (`switch` with no `default` whose cases
-        // all return, E0308).
-        let arm_in_loop = in_loop || join.is_some();
-        let scrutinee_text = self.match_scrutinee_expr(scrutinee)?;
-        out.push_str(&format!(
-            "    match {scrutinee_text} {{\n",
-            scrutinee_text = scrutinee_text.delimited()
-        ));
-        let match_declared = self.declared_scope();
-        let scrutinee_ty = self.operand_ty(scrutinee)?;
-        for arm in arms {
-            out.push_str(&format!(
-                "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, scrutinee_ty)
-            ));
-            self.emit_closure_block_inner(self.block(arm.target)?, out, active, join, arm_in_loop)?;
-            out.push_str("        }\n");
-            match_declared.reset();
-        }
-        if let Some(default_block) = default {
-            out.push_str("        _ => {\n");
-            self.emit_closure_block_inner(
-                self.block(default_block)?,
-                out,
-                active,
-                join,
-                arm_in_loop,
-            )?;
-            out.push_str("        }\n");
-        } else {
-            out.push_str("        _ => {}\n");
-        }
-        // Every arm ended with the set reset to the snapshot; close the scope
-        // HERE so the join emitted below keeps its declarations.
-        match_declared.close();
-        if join.is_some() {
-            out.push_str("    };\n");
-        } else {
-            out.push_str("    }\n");
-        }
-        if let Some(join_block) = join {
-            self.emit_closure_block_inner(self.block(join_block)?, out, active, stop, in_loop)?;
+        if self.last_closure_return.replace(Some(written)).is_some() {
+            self.binding_uses.record_early_return();
         }
         Ok(())
     }
@@ -2246,49 +1673,10 @@ impl FunctionEmitter<'_> {
     }
 }
 
-/// The label of the closure-body `loop` headed by `header`.
-fn closure_loop_label(header: smelt_mir::BlockId) -> String {
-    format!("smelt_loop_{}", header.0)
-}
-
-/// The closure emitter's emission path with one block pushed for as long as
-/// this guard lives.
-///
-/// The push and the pop are one value, so every exit of the frame that pushed
-/// (a `return`, a `?`) pops: the stack cannot leak a finished block into a
-/// sibling branch.
-struct ActivePath<'a> {
-    /// The path the block was pushed onto.
-    blocks: &'a mut Vec<smelt_mir::BlockId>,
-}
-
-impl<'a> ActivePath<'a> {
-    /// Pushes `block` onto `blocks` until the guard drops.
-    fn enter(blocks: &'a mut Vec<smelt_mir::BlockId>, block: smelt_mir::BlockId) -> Self {
-        blocks.push(block);
-        Self { blocks }
-    }
-}
-
-impl std::ops::Deref for ActivePath<'_> {
-    type Target = Vec<smelt_mir::BlockId>;
-
-    /// The path, this guard's block on top.
-    fn deref(&self) -> &Self::Target {
-        self.blocks
-    }
-}
-
-impl std::ops::DerefMut for ActivePath<'_> {
-    /// The path, for a nested frame to push onto.
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.blocks
-    }
-}
-
-impl Drop for ActivePath<'_> {
-    /// Pops the block this guard pushed.
-    fn drop(&mut self) {
-        self.blocks.pop();
-    }
+/// A `return` of a closure body, as it was written.
+pub(super) struct ClosureReturn {
+    /// The statement.
+    statement: String,
+    /// The line that gives the same value at the end of the body.
+    tail: String,
 }

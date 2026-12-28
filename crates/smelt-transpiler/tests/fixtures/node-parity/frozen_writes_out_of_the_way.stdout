@@ -1,0 +1,13 @@
+TypeError: Cannot assign to read only property 'a' of object '#<Object>' TypeError: Cannot add property b, object is not extensible TypeError: Cannot assign to read only property '0' of object '[object Array]' ok 5 TypeError: Cannot assign to read only property 'a' of object '#<Object>'
+ok 8 1 [ 3, 1, 2 ]
+Error: compared TypeError: Cannot assign to read only property '0' of object '[object Array]'
+caught Cannot assign to read only property '0' of object '[object Array]' [ 3, 1, 2 ]
+TypeError: Cannot assign to read only property '3' of object '[object Array]' TypeError: Cannot assign to read only property '0' of object '[object Array]' ok [1,2,3,4,5]
+ok [4,2] ok 0
+[
+  "Cannot assign to read only property 'a' of object '#<Object>'",
+  "Cannot assign to read only property 'a' of object '#<Object>'",
+  'Cannot redefine property: a',
+  '#<Object> is not extensible',
+  'Cannot freeze array buffer views with elements'
+]

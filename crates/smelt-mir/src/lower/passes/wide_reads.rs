@@ -53,14 +53,14 @@ use super::super::LoweringFacts;
 
 /// Per temporary that holds a narrowed read, a wider type of the place: the
 /// declared one, or that without its absences.
-type DeclaredTypes = HashMap<LocalId, TypeId>;
+pub(super) type DeclaredTypes = HashMap<LocalId, TypeId>;
 
 /// A body's locals and its blocks.
 type BodyParts<'mir> = (&'mir mut Vec<LocalDecl>, &'mir mut Vec<BasicBlock>);
 
 /// Keeps the declared type of every narrowed read whose uses accept it.
 pub(in crate::lower) fn keep_declared_types(mir: &mut Mir, facts: &LoweringFacts) {
-    if facts.narrowed_reads.values().all(Vec::is_empty) {
+    if facts.reads.values().all(|reads| reads.narrowed.is_empty()) {
         return;
     }
     // First at the declared type itself, then, where a test excluded the
@@ -69,10 +69,10 @@ pub(in crate::lower) fn keep_declared_types(mir: &mut Mir, facts: &LoweringFacts
     for with_absence in [true, false] {
         let records = Records::of(mir);
         let widened: Vec<(BodyOwner, DeclaredTypes)> = facts
-            .narrowed_reads
+            .reads
             .iter()
             .filter_map(|(owner, reads)| {
-                let wide = wide_types(mir, *owner, reads, with_absence);
+                let wide = wide_types(mir, *owner, &reads.narrowed, with_absence);
                 let kept = accepted_reads(mir, &records, *owner, wide);
                 (!kept.is_empty()).then_some((*owner, kept))
             })
@@ -114,7 +114,7 @@ fn wide_types(
 }
 
 /// The locals and blocks of the body `owner`.
-fn body_mut(mir: &mut Mir, owner: BodyOwner) -> Option<BodyParts<'_>> {
+pub(super) fn body_mut(mir: &mut Mir, owner: BodyOwner) -> Option<BodyParts<'_>> {
     match owner {
         BodyOwner::Function(id) => mir
             .functions
@@ -129,7 +129,7 @@ fn body_mut(mir: &mut Mir, owner: BodyOwner) -> Option<BodyParts<'_>> {
 
 /// Those of `reads` (a temporary and the wide type to give it) each use of which
 /// accepts the wide type, with the temporaries that collect them.
-fn accepted_reads(
+pub(super) fn accepted_reads(
     mir: &Mir,
     records: &Records<'_>,
     owner: BodyOwner,
@@ -327,7 +327,7 @@ type Binding = HashMap<Symbol, TypeId>;
 type KeptProperties<'mir> = &'mir dyn Fn(Symbol, Symbol) -> bool;
 
 /// The classes and record types of a program by name.
-struct Records<'mir>(HashMap<Symbol, Record<'mir>>);
+pub(super) struct Records<'mir>(HashMap<Symbol, Record<'mir>>);
 
 /// A class another one extends, with the type arguments it gives it.
 type Base<'mir> = (Symbol, &'mir [TypeId]);
@@ -345,7 +345,7 @@ struct Record<'mir> {
 
 impl<'mir> Records<'mir> {
     /// Those of `mir`.
-    fn of(mir: &'mir Mir) -> Self {
+    pub(super) fn of(mir: &'mir Mir) -> Self {
         let shapes = mir.interfaces.iter().map(|own| {
             let record = Record {
                 params: &own.type_params,
@@ -694,6 +694,19 @@ impl Uses<'_> {
                 lhs,
                 rhs,
             } => vec![(lhs, Slot::Any), (rhs, Slot::Any)],
+            // Python's text and `==` of a value, whatever it is.
+            Rvalue::PyStr { value } | Rvalue::PyRepr { value } if self.is_dynamic(value) => {
+                vec![(value, Slot::Any)]
+            }
+            Rvalue::Binary {
+                op: BinOp::Eq | BinOp::NotEq,
+                lhs,
+                rhs,
+            } => [lhs, rhs]
+                .into_iter()
+                .filter(|side| self.is_dynamic(side))
+                .map(|side| (side, Slot::Any))
+                .collect(),
             Rvalue::Binary {
                 op: BinOp::Add,
                 lhs,
@@ -719,6 +732,13 @@ impl Uses<'_> {
             .collect()
     }
 
+    /// Whether `operand` is a read to give the type of a Python value of no
+    /// static type.
+    fn is_dynamic(&self, operand: &Operand) -> bool {
+        self.read(operand)
+            .is_some_and(|(_, wide)| self.mir.types.get(wide) == Some(&Type::PyValue))
+    }
+
     /// Whether `operand` is text whatever the narrowed reads are typed.
     fn is_text(&self, operand: &Operand) -> bool {
         match operand {
@@ -734,11 +754,12 @@ impl Uses<'_> {
     }
 
     /// Whether `operand` is a narrowed read every arm of whose declared type has
-    /// a text of its own, as an absence has. An object's text can run its
+    /// a text of its own, as an absence and a Python value have. An object's text can run its
     /// `toString`, which lowering resolves from the narrowed type.
     fn converts_to_text(&self, operand: &Operand) -> bool {
         self.kept_property(operand)
             .is_some_and(|(_, ty)| self.is_plain_text(self.present(ty)))
+            || self.is_dynamic(operand)
             || self.read(operand).is_some_and(|(_, declared)| {
                 matches!(
                     self.mir.types.get(self.present(declared)),

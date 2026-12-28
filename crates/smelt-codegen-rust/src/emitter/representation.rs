@@ -155,6 +155,9 @@ const fn host_type(class: StdlibClass) -> Option<&'static str> {
         StdlibClass::PyException => "SmeltPyException",
         StdlibClass::PyExceptionArgs => "SmeltPyExceptionArgs",
         StdlibClass::PyExceptionValue => "SmeltPyExceptionArg",
+        StdlibClass::PyExceptionClass => "SmeltPyExceptionClass",
+        StdlibClass::PyExceptionContext => "SmeltPyExceptionContext",
+        StdlibClass::PyTraceback => "SmeltPyTraceback",
         StdlibClass::UrlSearchParams => "SmeltUrlSearchParams",
         StdlibClass::Url => "SmeltUrl",
         StdlibClass::FormData => "SmeltFormData",
@@ -324,7 +327,12 @@ impl<'emit> FunctionEmitter<'emit> {
             return Ok(Representation::Native("SmeltMatch"));
         }
         if let Some(container) = self.py_collection_rust_name(name)? {
-            return Ok(Representation::Collection { container, args });
+            // A `range` has no element type to name.
+            return Ok(if args.is_empty() {
+                Representation::Native(container)
+            } else {
+                Representation::Collection { container, args }
+            });
         }
         if let Some(host) = self.stdlib_class_of_symbol(name)?.and_then(host_type) {
             return Ok(Representation::Native(host));

@@ -16,7 +16,7 @@ use std::{
 };
 
 use serde::Serialize;
-use smelt_frontend_ts::ModuleKey;
+use smelt_frontend_ts::{DeclaredTypeName, ModuleKey, ScannedTypeNames};
 use smelt_hir::{FileId, ModuleId};
 use smelt_stdlib::DiagnosticCategory;
 
@@ -487,7 +487,16 @@ fn lower_run(
         let sources = LoweredSources::of(&ordered, &run.file_ids);
         plan_test_imports(&run.sources, &source_modules, lowering.krate_mut());
         smelt_hir::static_calls::specialize_static_calls(lowering.krate_mut());
+        let graph = ImportGraph::of(&run.sources);
+        mark_on_demand(
+            &graph,
+            &graph.evaluated_on_demand(),
+            &source_modules,
+            lowering.krate_mut(),
+        );
         lowering.krate_mut().drain_promises_at_exit();
+        let awaiting = importers_of_awaiting(&graph, &source_modules, lowering.krate_mut());
+        mark_on_demand(&graph, &awaiting, &source_modules, lowering.krate_mut());
         Ok(LoweredCrate {
             krate: lowering.into_crate(),
             modules: focused,
@@ -734,6 +743,7 @@ pub(crate) fn lower_to_emittable_mir(
     );
     smelt_codegen_rust::settle_class_getter_slots(&mut mir);
     smelt_codegen_rust::settle_destination_instances(&mut mir);
+    smelt_mir::drop_unused_records(&mut mir);
     Ok(EmittableMir { mir, settled })
 }
 
@@ -788,27 +798,90 @@ pub(crate) fn module_run_order(
     order
 }
 
-/// Which sources import which, resolved once for every walk of the program.
+/// Which sources evaluate which, resolved once for every walk of the program.
+///
+/// An `import type` is no edge: it leaves nothing in the program, so the module
+/// it names is evaluated where a value import first reaches it, or never.
 struct ImportGraph {
-    /// The positions of the sources each source imports, in source order.
+    /// The positions of the sources each source evaluates before itself, in
+    /// source order.
     imports: Vec<Vec<usize>>,
+    /// The positions of the sources each source evaluates when its code asks
+    /// for them ([`ManifestSource::loaded_imports`]).
+    loads: Vec<Vec<usize>>,
+}
+
+/// A module evaluated when code asks for it, and what evaluating it does.
+struct LoadedSource {
+    /// The modules evaluating it evaluates, itself last, in the order they run.
+    order: Vec<usize>,
+    /// The modules that can be running meanwhile: each asks for it, directly or
+    /// through others.
+    running: Vec<usize>,
+    /// Whether evaluating it can run one that asks for it.
+    cyclic: bool,
 }
 
 impl ImportGraph {
     /// The graph of `sources`.
     fn of<S: Borrow<ManifestSource>>(sources: &[S]) -> Self {
         let index = source_index(sources);
-        let imports = sources
-            .iter()
-            .map(|source| {
-                let dependencies = &source.borrow().dependencies;
-                dependencies
-                    .iter()
-                    .filter_map(|dependency| index.get(dependency.as_path()).copied())
-                    .collect()
+        let positions = |paths: &[PathBuf]| -> Vec<usize> {
+            paths
+                .iter()
+                .filter_map(|path| index.get(path.as_path()).copied())
+                .collect()
+        };
+        let edges = |of: fn(&ManifestSource) -> &[PathBuf]| -> Vec<Vec<usize>> {
+            sources
+                .iter()
+                .map(|source| positions(of(source.borrow())))
+                .collect()
+        };
+        Self {
+            imports: edges(|source| &source.evaluated_imports),
+            loads: edges(|source| &source.loaded_imports),
+        }
+    }
+
+    /// The modules some code asks for, in the order of their positions.
+    fn loaded(&self) -> Vec<LoadedSource> {
+        let mut roots: Vec<usize> = self.loads.iter().flatten().copied().collect();
+        roots.sort_unstable();
+        roots.dedup();
+        roots
+            .into_iter()
+            .map(|root| {
+                let running: Vec<usize> = (0..self.imports.len())
+                    .filter(|&module| module != root && self.reached(module).contains(&root))
+                    .collect();
+                let reached = self.reached(root);
+                LoadedSource {
+                    order: self.evaluation_order(std::iter::once(root)),
+                    cyclic: running.iter().any(|module| reached.contains(module)),
+                    running,
+                }
             })
-            .collect();
-        Self { imports }
+            .collect()
+    }
+
+    /// Every module evaluating the modules some code asks for evaluates.
+    fn evaluated_on_demand(&self) -> Vec<usize> {
+        self.evaluation_order(self.loads.iter().flatten().copied())
+    }
+
+    /// The modules running `module` can evaluate, at start or on demand, itself
+    /// included.
+    fn reached(&self, module: usize) -> HashSet<usize> {
+        let mut reached = HashSet::new();
+        let mut pending = vec![module];
+        while let Some(next) = pending.pop() {
+            if reached.insert(next) {
+                let edges = [&self.imports, &self.loads];
+                pending.extend(edges.iter().filter_map(|edge| edge.get(next)).flatten());
+            }
+        }
+        reached
     }
 
     /// The positions of the modules evaluating `roots` evaluates, in the order
@@ -846,8 +919,8 @@ impl ImportGraph {
 
 /// The ways the program `sources` runs (`smelt_frontend_ts::ProgramRun`), by
 /// position: each entry and each test file on its own, with the modules
-/// evaluating it evaluates, in order. The sources no such run reaches run
-/// together, as entries of their own.
+/// evaluating it evaluates, in order. The sources no such run reaches, not even
+/// by code that asks for a module, run together, as entries of their own.
 fn program_runs(sources: &[&ManifestSource]) -> Vec<(Vec<usize>, Vec<usize>)> {
     let graph = ImportGraph::of(sources);
     let mut runs: Vec<(Vec<usize>, Vec<usize>)> = sources
@@ -856,7 +929,10 @@ fn program_runs(sources: &[&ManifestSource]) -> Vec<(Vec<usize>, Vec<usize>)> {
         .filter(|(_, source)| source.is_entry || source.is_test)
         .map(|(root, _)| (vec![root], graph.evaluation_order(std::iter::once(root))))
         .collect();
-    let reached: HashSet<usize> = runs.iter().flat_map(|(_, order)| order.clone()).collect();
+    let reached: HashSet<usize> = runs
+        .iter()
+        .flat_map(|(roots, _)| roots.iter().flat_map(|&root| graph.reached(root)))
+        .collect();
     let rest: Vec<usize> = (0..sources.len())
         .filter(|position| !reached.contains(position))
         .collect();
@@ -865,6 +941,73 @@ fn program_runs(sources: &[&ManifestSource]) -> Vec<(Vec<usize>, Vec<usize>)> {
         runs.push((rest, order));
     }
     runs
+}
+
+/// Tells the back end that the modules at `positions` are evaluated by whoever
+/// asks first, and what each imports.
+///
+/// `modules` holds each source's lowered module, by position.
+fn mark_on_demand(
+    graph: &ImportGraph,
+    positions: &[usize],
+    modules: &[Option<ModuleId>],
+    krate: &mut smelt_hir::Crate,
+) {
+    let index_of = |position: usize| {
+        let module = modules.get(position).copied().flatten()?;
+        usize::try_from(module.0).ok()
+    };
+    for &position in positions {
+        let imports = graph
+            .imports
+            .get(position)
+            .into_iter()
+            .flatten()
+            .filter_map(|&import| Some(krate.modules.get(index_of(import)?)?.source.file))
+            .collect();
+        if let Some(module) = index_of(position).and_then(|index| krate.modules.get_mut(index)) {
+            module.on_demand = Some(imports);
+        }
+    }
+}
+
+/// The modules start-up evaluates whose importers have to wait for them, but the
+/// last one, which is the program's `main`: each that awaits at top level, and
+/// each that imports one.
+fn importers_of_awaiting(
+    graph: &ImportGraph,
+    modules: &[Option<ModuleId>],
+    krate: &smelt_hir::Crate,
+) -> Vec<usize> {
+    let module_at = |position: usize| {
+        let module = modules.get(position).copied().flatten()?;
+        krate.modules.get(usize::try_from(module.0).ok()?)
+    };
+    let started: Vec<(u32, usize)> = (0..modules.len())
+        .filter_map(|position| Some((module_at(position)?.run_order?, position)))
+        .collect();
+    let last = started.iter().max().map(|(_, position)| *position);
+    let awaiting: HashSet<usize> = started
+        .iter()
+        .map(|(_, position)| *position)
+        .filter(|&position| {
+            Some(position) != last
+                && module_at(position).is_some_and(|module| {
+                    module.is_async && module.source.language == smelt_hir::Language::TypeScript
+                })
+        })
+        .collect();
+    started
+        .iter()
+        .map(|(_, position)| *position)
+        .filter(|&position| {
+            Some(position) != last
+                && graph
+                    .evaluation_order(std::iter::once(position))
+                    .iter()
+                    .any(|evaluated| awaiting.contains(evaluated))
+        })
+        .collect()
 }
 
 /// Gives each test plan the bodies of the modules its file imports, in the
@@ -1018,6 +1161,13 @@ fn manifest_module_identities(
 /// the LAST in dependency order keeps the bare name while earlier ones take a
 /// stable ordinal suffix (`Node_1`, `Node_2`, ...).
 ///
+/// A global type is one declaration, however many modules write a part of it
+/// (`declare global`), and has one spelling.
+///
+/// A host class (`Map`, `Error`) that some module names is one more declaration
+/// of its name, the last: it keeps the bare spelling, and a class of the
+/// program by that name takes a suffix.
+///
 /// The result maps EVERY module that declares an ambiguous name, including the
 /// one whose rendering is the bare spelling (which maps the name to itself).
 /// The map is therefore also the answer to "does this module declare this
@@ -1030,20 +1180,42 @@ fn manifest_module_identities(
 /// that and JavaScript answers `Node` for both classes.
 fn manifest_type_renames(
     sources: &[&ManifestSource],
-    declared: &[Vec<String>],
+    scanned: &[ScannedTypeNames],
 ) -> HashMap<ModuleKey, HashMap<String, String>> {
     let mut totals = HashMap::<&str, usize>::new();
-    for name in declared.iter().flatten() {
-        let total = totals.entry(name.as_str()).or_insert(0);
+    let mut globals = HashSet::new();
+    for name in scanned.iter().flat_map(|module| &module.declared) {
+        if name.is_global && !globals.insert(name.path.as_str()) {
+            continue;
+        }
+        let total = totals.entry(name.path.as_str()).or_insert(0);
         *total = total.saturating_add(1);
     }
+    let hosts: HashSet<_> = scanned
+        .iter()
+        .flat_map(|module| &module.host_classes)
+        .collect();
+    for (name, total) in &mut totals {
+        if !globals.contains(name) && hosts.contains(&(*name).to_owned()) {
+            *total = total.saturating_add(1);
+        }
+    }
+    let mut global_spellings = HashMap::<&str, String>::new();
     let mut seen = HashMap::<&str, usize>::new();
     let mut renames = HashMap::<ModuleKey, HashMap<String, String>>::new();
-    for (source, names) in sources.iter().zip(declared) {
+    for (source, ScannedTypeNames { declared, .. }) in sources.iter().zip(scanned) {
         let mut spellings = HashMap::new();
-        for name in names {
+        for DeclaredTypeName {
+            path: name,
+            is_global,
+        } in declared
+        {
             let total = totals.get(name.as_str()).copied().unwrap_or(1);
             if total == 1 {
+                continue;
+            }
+            if *is_global && let Some(rendered) = global_spellings.get(name.as_str()) {
+                spellings.insert(name.clone(), rendered.clone());
                 continue;
             }
             let ordinal = seen.entry(name.as_str()).or_insert(0);
@@ -1062,6 +1234,9 @@ fn manifest_type_renames(
             } else {
                 format!("{name}_{ordinal}")
             };
+            if *is_global {
+                global_spellings.insert(name, rendered.clone());
+            }
             spellings.insert(name.clone(), rendered);
         }
         if !spellings.is_empty() {
@@ -1082,7 +1257,7 @@ fn manifest_type_renames(
 /// Each TypeScript source's top-level type names, in source order: the one
 /// scan both [`manifest_type_renames`] and `HirCtx::top_level_type_names`
 /// are derived from.
-fn manifest_declared_type_names(sources: &[&ManifestSource]) -> Vec<Vec<String>> {
+fn manifest_declared_type_names(sources: &[&ManifestSource]) -> Vec<ScannedTypeNames> {
     sources
         .iter()
         .map(|source| {
@@ -1090,7 +1265,7 @@ fn manifest_declared_type_names(sources: &[&ManifestSource]) -> Vec<Vec<String>>
             if source.lang.is_typescript() {
                 smelt_frontend_ts::scan_declared_type_names(&source.source, &path)
             } else {
-                Vec::new()
+                ScannedTypeNames::default()
             }
         })
         .collect()

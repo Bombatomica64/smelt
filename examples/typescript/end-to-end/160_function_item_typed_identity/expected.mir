@@ -32,7 +32,7 @@ fn new (FuncId(2)) -> App
     %1 = closure ClosureId(0) []
     %0.field1 = move %1
     %2 = closure ClosureId(1) []
-    %0.field3 = move %2
+    %0.field2 = move %2
     return move %0
 
 fn main (FuncId(3)) -> None throws
@@ -63,7 +63,7 @@ fn main (FuncId(3)) -> None throws
     %3 = closure ClosureId(2) []
     %4 = copy %0.field1 == move %3
     %5 = closure ClosureId(3) []
-    %6 = copy %0.field3 == move %5
+    %6 = copy %0.field2 == move %5
     %7 = closure ClosureId(4) []
     %8 = copy %0.field1 == move %7
     %9 = call @console_log(move %4, move %6, move %8) -> bb2

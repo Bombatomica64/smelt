@@ -13,6 +13,7 @@ use crate::lowering::DeclaredParams;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::ty::callable_params::CallableParts;
+use crate::lowering::ty::element_params::RecordMembers;
 use smelt_hir::{ErasureReason, Field, FunctionType, MethodSig, Span, Type, TypeParamDef};
 
 /// How a generic declaration's parameters are read, beyond the plain
@@ -233,7 +234,7 @@ impl ModuleBuilder<'_> {
     /// two unrelated parameters that share a name (`class Holder<Value>` and
     /// `class Parser<Value>`) would be one type, so a substitution meant for one
     /// would silently rewrite the other. The identity key therefore names
-    /// the file and the owning item's path (`type_param_owners`): the overload
+    /// the module and the owning item's path (`type_param_owners`): the overload
     /// signatures of one function, or of one method, share their parameters as
     /// TypeScript does, and every other item's parameters are distinct. The
     /// rendering stays the source spelling, unless Rust forbids it.
@@ -245,13 +246,15 @@ impl ModuleBuilder<'_> {
         // Every declaration of a parsed module is in the owner map; a miss (a
         // builder that never scanned its program) keys by the declaration
         // site, which is still never shared with another item.
+        let site = format!("@{}", param.span.start);
         let known = self.type_param_owners.get(&param.span.start);
-        let owner = known.map_or_else(
-            || format!("@{}", param.span.start),
-            |owner| owner.path.clone(),
+        let module = known.and_then(|owner| owner.module.as_ref());
+        let owner = known.map_or(&site, |owner| &owner.item);
+        let written = known.and_then(|owner| owner.written.as_deref());
+        let key = format!(
+            "{spelling}\u{1f}tp{}:{owner}",
+            module.unwrap_or(&self.module_key).as_str()
         );
-        let written = known.and_then(|found| found.written.as_deref());
-        let key = format!("{spelling}\u{1f}tp{}:{owner}", self.file_id.0);
         let symbols = &mut self.ctx.krate.symbols;
         let name = symbols.intern_rendered(&key, written.unwrap_or(spelling));
         self.ctx.krate.names.record(name, spelling);
@@ -604,17 +607,18 @@ impl ModuleBuilder<'_> {
             // see `type_alias_declaration`), are referenced the same way and
             // need the same defaults: a forward reference reaches the class
             // arm of `type_reference_to_hir` before the declaration exists.
-            let declared: Option<(&str, Option<&oxc::ast::ast::TSTypeParameterDeclaration<'_>>)> =
+            let declared: Option<(&str, Option<&_>, Option<RecordMembers<'_, '_>>)> =
                 match (statement, exported) {
                     (Statement::ClassDeclaration(class), _)
                     | (_, Some(Declaration::ClassDeclaration(class))) => class
                         .id
                         .as_ref()
-                        .map(|id| (id.name.as_str(), class.type_parameters.as_deref())),
+                        .map(|id| (id.name.as_str(), class.type_parameters.as_deref(), None)),
                     (Statement::TSInterfaceDeclaration(interface), _)
                     | (_, Some(Declaration::TSInterfaceDeclaration(interface))) => Some((
                         interface.id.name.as_str(),
                         interface.type_parameters.as_deref(),
+                        Some(RecordMembers::Interface(interface)),
                     )),
                     (Statement::TSTypeAliasDeclaration(alias), _)
                     | (_, Some(Declaration::TSTypeAliasDeclaration(alias)))
@@ -623,14 +627,22 @@ impl ModuleBuilder<'_> {
                             oxc::ast::ast::TSType::TSTypeLiteral(_)
                         ) =>
                     {
-                        Some((alias.id.name.as_str(), alias.type_parameters.as_deref()))
+                        Some((
+                            alias.id.name.as_str(),
+                            alias.type_parameters.as_deref(),
+                            Some(RecordMembers::Alias(&alias.type_annotation)),
+                        ))
                     }
                     _ => None,
                 };
-            let Some((name, Some(params))) = declared else {
+            let Some((name, params, members)) = declared else {
                 continue;
             };
-            let Ok(lowered) = self.push_type_parameter_scope(Some(params)) else {
+            let pushed = match members {
+                Some(members) => self.push_record_type_parameter_scope(params, members),
+                None => self.push_type_parameter_scope(params),
+            };
+            let Ok(lowered) = pushed else {
                 self.pop_type_parameter_scope();
                 continue;
             };
@@ -685,6 +697,20 @@ impl ModuleBuilder<'_> {
                 .is_err()
             {
                 self.pop_type_parameter_scope();
+                continue;
+            }
+            if let Some(list_ty) = self.arguments_list_type(&constructor.value) {
+                self.pop_type_parameter_scope();
+                let symbol = self
+                    .module_qualified_type_name(id.name.as_str())
+                    .unwrap_or_else(|| self.intern_type_name(id.name.as_str()));
+                self.ctx.class_constructor_params.insert(
+                    symbol,
+                    DeclaredParams {
+                        types: vec![list_ty],
+                        rest: Some(0),
+                    },
+                );
                 continue;
             }
             let params: Option<Vec<smelt_hir::TypeId>> = constructor

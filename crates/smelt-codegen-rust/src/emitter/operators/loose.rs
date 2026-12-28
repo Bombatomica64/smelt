@@ -59,11 +59,20 @@ impl FunctionEmitter<'_> {
         let ty = self.operand_ty(operand)?;
         Ok(match operand_kinds(self.mir, ty) {
             Some(kinds) if kinds.len() == 1 => Some(LooseSide { kinds, union: None }),
-            Some(kinds) if self.concrete_union_members(ty).is_some() => Some(LooseSide {
-                kinds,
-                union: Some(ty),
+            // The enum may declare the arms in another order than this use of it:
+            // `string | number` is stored as the `T | string` of a generic record.
+            Some(_) => self.concrete_union_members(ty).and_then(|arms| {
+                let kinds = arms
+                    .iter()
+                    .filter_map(|arm| operand_kinds(self.mir, *arm))
+                    .flatten()
+                    .collect::<Vec<_>>();
+                (kinds.len() == arms.len()).then_some(LooseSide {
+                    kinds,
+                    union: Some(ty),
+                })
             }),
-            _ => None,
+            None => None,
         })
     }
 

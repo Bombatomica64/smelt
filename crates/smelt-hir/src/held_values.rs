@@ -121,6 +121,7 @@ impl Definitions {
             | Stmt::Match { .. }
             | Stmt::Throw(_)
             | Stmt::TryCatch { .. }
+            | Stmt::Managed { .. }
             | Stmt::Break
             | Stmt::Continue
             | Stmt::BreakLabel(_)

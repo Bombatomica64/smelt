@@ -25,15 +25,15 @@ const REVIEWED: &[(&str, &str)] = &[
     ("class_polymorphism.rs", "&*{guard}))"),
     ("class_widening.rs", "&*smelt_source))"),
     ("reference_storage.rs", "&*self.0.borrow(), formatter)"),
-    (
-        "structural_views.rs",
-        "&*::std::cell::RefCell::borrow(self), formatter) }",
-    ),
     ("console_inspect_prelude.rs", "&*{read}.value()"),
+    // A borrowed function, whose address is the adapter's.
+    ("counted_calls.rs", "&*{}).cast::<()>() as usize)"),
     // An `Rc` of a class's shared state, borrowed as the trait object.
     ("class_polymorphism.rs", "&*self.0)"),
-    // An `Rc` of a record's cell, the receiver of a computed property's accessor.
-    ("structural_views.rs", "&*self"),
+    // An `Rc` of a record's cell, the receiver of a computed property's accessor or what
+    // the case of a view holds.
+    ("cases.rs", "&*self"),
+    ("cases.rs", "&**smelt_viewed"),
     // An `Rc<dyn Fn ..>` callback handle, borrowed as `&dyn Fn`.
     ("function_adapter.rs", "&*{}"),
     ("function_adapter.rs", "&*({})"),
@@ -44,6 +44,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("throw.rs", "&*{error_text})"),
     ("async_op.rs", "&*smelt_error)); }} }})); () }}"),
     ("async_op.rs", "&*{payload})"),
+    ("async_op.rs", "&*smelt_error)"),
     ("calls.rs", "&*__smelt_panic)"),
     ("thrown.rs", "&*{})"),
     ("thrown.rs", "&*{panic_text})"),

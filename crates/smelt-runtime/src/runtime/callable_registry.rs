@@ -276,11 +276,19 @@ struct SmeltFunctionIdentityState {
     //~ Own JavaScript properties (`f.prototype`, `f.placeholder = ..`).
     properties: ::std::cell::RefCell<Option<SmeltObject>>,
 // @smelt:end
+// @smelt:if py_held_call
+    //~ How a call of a Python function binds its arguments.
+    described: ::std::cell::RefCell<Option<SmeltPyDescribed>>,
+// @smelt:end
     //~ Whether the function is a JavaScript CONSTRUCTOR (a plain `function`
     //~ declaration or expression), which alone owns a `prototype` object. An
     //~ arrow, a method, an async function and a generator have none, so
     //~ `f.prototype` reads `undefined` for them (`smelt_mark_constructor`).
     constructor: ::std::cell::Cell<bool>,
+// @smelt:if object_integrity
+    //~ The id its integrity level is kept by, once it is asked for one.
+    object_id: ::std::cell::OnceCell<usize>,
+// @smelt:end
 }
 
 /// A JavaScript function identity: a shared token every linked allocation holds.
@@ -295,6 +303,10 @@ impl SmeltFunctionIdentity {
     //~ The identity number two callables share when they are one JS function.
     #[inline]
     fn key(&self) -> usize { ::std::rc::Rc::as_ptr(&self.0) as usize }
+// @smelt:if object_integrity
+    //~ The object id of the function, which no later object takes.
+    fn object_id(&self) -> usize { *self.0.object_id.get_or_init(smelt_next_object_id) }
+// @smelt:end
     //~ A fresh identity for a function the source declares as a constructor.
     #[allow(dead_code)]
     fn constructor() -> Self { let identity = Self::default(); identity.0.constructor.set(true); identity }
@@ -482,6 +494,26 @@ fn smelt_register_narrowed_callable<F: ?Sized + 'static>(function: &::std::rc::R
 fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Option<SmeltUnknown> {
     smelt_read_callable(function, |meta| meta.callable_object.clone())
 }
+
+// @smelt:if counted_calls
+/// The function that the typed callable at `address` holds only a part of.
+//~
+//~ `f()` through an adapter `Fn(Option<f64>)` cannot say that it passes no
+//~ argument; the function the adapter was made for takes a list, and can be
+//~ told. The address is the callable's own, borrowed or shared: only one that
+//~ is registered, and so allocated, has an entry.
+#[allow(dead_code)]
+fn smelt_whole_function_at(address: usize) -> Option<::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>> {
+    SMELT_CALLABLES.with(|table| table.borrow().get(address).and_then(|meta| match &meta.callable_object { Some(SmeltUnknown::Function(whole)) => Some(whole.clone()), _ => None }))
+}
+
+/// `adapted`, the erased callback of the typed callable at `address`, or that of
+/// the function it holds only a part of.
+#[allow(dead_code)]
+fn smelt_whole_callback(address: usize, adapted: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown>) -> ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown> {
+    match smelt_whole_function_at(address) { Some(whole) => ::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| (whole)(args).unwrap_or_else(|error| smelt_panic_throw(error))), None => adapted }
+}
+// @smelt:end
 
 // @smelt:end
 /// Whether two callables denote the same JavaScript function value.

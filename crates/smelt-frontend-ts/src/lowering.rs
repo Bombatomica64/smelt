@@ -18,10 +18,16 @@ mod erasure;
 mod function_consts;
 mod function_names;
 mod function_statics;
+mod global_destructuring;
 mod hoisting;
 mod int32;
 mod js_text;
 mod literal_record_uses;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) use decls::types_iface::InterfaceAddition;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
@@ -81,9 +87,13 @@ pub(crate) use self::absent_reads::AssignmentProofs;
     clippy::redundant_pub_crate,
     reason = "the module graph reads them; `pub` here would be an unreachable_pub"
 )]
-pub(crate) use self::{js_text::js_str_text, support::module_export_name};
+pub(crate) use self::{
+    js_text::{js_str_text, static_name_text},
+    support::module_export_name,
+};
 
 use crate::context::ModuleKey;
+use crate::loaded_modules::NamespaceUses;
 use crate::module_graph::{self, ModuleRecord};
 use crate::module_references::ModuleReferences;
 use crate::module_shapes::{self, ModuleShapes};
@@ -535,7 +545,8 @@ pub fn to_hir_with_options(
         )));
     }
     let allocator = Allocator::default();
-    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    let (mut program, shapes) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
     container_classes::declare_container_classes(&program, ctx)?;
     // `import X = A.B` reads `A.B` where its references stand, which is
     // what JavaScript's copy reads when `A.B` is a namespace object.
@@ -580,6 +591,8 @@ pub fn to_hir_with_options(
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     // A module's generic function constants are the functions they name.
     function_consts::rewrite_generic_function_consts(&mut program, &allocator);
+    // A global taken apart by a pattern is read member by member.
+    global_destructuring::name_destructured_globals(&mut program, &allocator);
     // A `var` nested in a module's blocks is one module binding.
     module_vars::hoist_module_vars(&mut program, &allocator, path);
 
@@ -746,32 +759,19 @@ fn predeclare_due_types(
         return Ok(());
     }
     let allocator = Allocator::default();
-    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    let (mut program, shapes) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
     container_classes::declare_container_classes(&program, ctx)?;
-    link_module(&mut program, shapes, &allocator, path, ctx, ts_facts);
-    // Arrow-valued fields the whole program never writes are methods.
-    ctx.rewrite_own_method_fields(&mut program, &allocator, path);
-    // A module's generic function constants are the functions they name.
-    function_consts::rewrite_generic_function_consts(&mut program, &allocator);
-    // A `var` nested in a module's blocks is one module binding.
-    module_vars::hoist_module_vars(&mut program, &allocator, path);
-    // The predeclaration pass only records type and method surfaces; it never
-    // classifies value imports, so it needs no exclusion list.
-    let mut builder = ModuleBuilder::new(
-        file_id,
-        path.to_owned(),
-        source.to_owned(),
+    let mut builder = predeclaring_builder(
+        &mut program,
+        shapes,
+        &allocator,
+        (source, file_id, path),
         ctx,
-        None,
-        Vec::new(),
+        ts_facts,
     );
-    builder.read_program_facts(&program);
-    builder.ts_facts = ts_facts.filter(|facts| facts.has_file(path));
-    // Import provenance first: every surface below may name an imported
-    // ambiguous type, and only provenance lets it ask the rename map for the
-    // exporting module's rendering (see `predeclare_import_provenance`).
-    builder.predeclare_import_provenance(&program);
     builder.predeclare_class_method_fields(&program);
+    builder.predeclare_interface_additions(&program);
     builder.predeclare_type_items(&program, is_due);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
@@ -788,6 +788,74 @@ fn predeclare_due_types(
     // The aliases lowered above are bindings an importer ordered before this
     // module already names.
     builder.publish_module_bindings(&[]);
+    Ok(())
+}
+
+/// The builder that predeclares what `program`, the module `source` at `path`,
+/// declares.
+fn predeclaring_builder<'a, 'ctx>(
+    program: &mut Program<'a>,
+    shapes: ModuleShapes,
+    allocator: &'a Allocator,
+    (source, file_id, path): (&str, FileId, &str),
+    ctx: &'ctx mut HirCtx,
+    ts_facts: Option<&'ctx smelt_ts_model::TsTypeFacts>,
+) -> ModuleBuilder<'ctx> {
+    link_module(program, shapes, allocator, path, ctx, ts_facts);
+    // Arrow-valued fields the whole program never writes are methods.
+    ctx.rewrite_own_method_fields(program, allocator, path);
+    // A module's generic function constants are the functions they name.
+    function_consts::rewrite_generic_function_consts(program, allocator);
+    // A global taken apart by a pattern is read member by member.
+    global_destructuring::name_destructured_globals(program, allocator);
+    // A `var` nested in a module's blocks is one module binding.
+    module_vars::hoist_module_vars(program, allocator, path);
+    // The predeclaration pass only records type and method surfaces; it never
+    // classifies value imports, so it needs no exclusion list.
+    let mut builder = ModuleBuilder::new(
+        file_id,
+        path.to_owned(),
+        source.to_owned(),
+        ctx,
+        None,
+        Vec::new(),
+    );
+    builder.read_program_facts(program);
+    builder.ts_facts = ts_facts.filter(|facts| facts.has_file(path));
+    // Import provenance first: every surface below may name an imported
+    // ambiguous type, and only provenance lets it ask the rename map for the
+    // exporting module's rendering (see `predeclare_import_provenance`).
+    builder.predeclare_import_provenance(program);
+    builder
+}
+
+/// Predeclare the members of the classes of `source` that only the checker types
+/// before the classes lower ([`ModuleBuilder::predeclare_inferred_members`]).
+fn predeclare_inferred_members(
+    source: &str,
+    file_id: FileId,
+    path: &str,
+    ctx: &mut HirCtx,
+    facts: &smelt_ts_model::TsTypeFacts,
+) -> Result<(), Vec<SmeltError>> {
+    if is_generated_declaration_file(path, source) || !facts.has_file(path) {
+        return Ok(());
+    }
+    let allocator = Allocator::default();
+    let (mut program, shapes) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
+    if module_init::declares_inferred_members(&program) {
+        let facts = Some(facts);
+        predeclaring_builder(
+            &mut program,
+            shapes,
+            &allocator,
+            (source, file_id, path),
+            ctx,
+            facts,
+        )
+        .predeclare_inferred_members(&program);
+    }
     Ok(())
 }
 
@@ -810,28 +878,67 @@ pub fn predeclare_program_types(
         .iter()
         .map(|(path, ..)| ctx.module_key(path))
         .collect();
+    if let Some(facts) = ts_facts {
+        let paths = modules.iter().map(|(path, ..)| *path);
+        ctx.module_graph
+            .settle_globals(facts, order.iter().zip(paths));
+    }
     let rounds = ctx.module_graph.recursive_aliases().rounds_across(&order);
     let most = order.iter().map(|module| rounds.of(module)).max();
+    let additions: Vec<(usize, Vec<(ModuleKey, u32)>)> = order
+        .iter()
+        .enumerate()
+        .map(|(place, module)| (place, ctx.module_graph.interfaces_added_to(module)))
+        .filter(|(_, targets)| !targets.is_empty())
+        .collect();
+    let mut predeclare = |place: usize, is_due: &dyn Fn(std::ops::Range<u32>) -> bool| {
+        let Some(&(path, source, file_id)) = modules.get(place) else {
+            return Ok(());
+        };
+        predeclare_due_types(source, file_id, path, ctx, ts_facts, is_due)
+            .map_err(|errors| (path.to_owned(), errors))
+    };
+    // First, so that an interface has what other modules add to it wherever it
+    // is lowered.
+    for &(place, _) in &additions {
+        predeclare(place, &|_| false)?;
+    }
     for round in 0..most.unwrap_or_default() {
-        for (&(path, source, file_id), module) in modules.iter().zip(&order) {
+        for (place, module) in order.iter().enumerate() {
             if round < rounds.of(module) {
-                predeclare_due_types(source, file_id, path, ctx, ts_facts, |place| {
-                    round < rounds.within(module, place)
-                })
-                .map_err(|errors| (path.to_owned(), errors))?;
+                predeclare(place, &|due| round < rounds.within(module, due))?;
             }
+        }
+    }
+    // Every type a `declare module` block names is known now, so what it adds is
+    // lowered at the right one.
+    for &(place, _) in &additions {
+        predeclare(place, &|_| false)?;
+    }
+    for (module, start) in additions.iter().flat_map(|(_, targets)| targets) {
+        if let Some(place) = order.iter().position(|known| known == module) {
+            predeclare(place, &|due| due.contains(start))?;
+        }
+    }
+    // And so is every type a member of a class can have.
+    if let Some(facts) = ts_facts {
+        for &(path, source, file_id) in modules {
+            predeclare_inferred_members(source, file_id, path, ctx, facts)
+                .map_err(|errors| (path.to_owned(), errors))?;
         }
     }
     Ok(())
 }
 
 /// Parse the TypeScript module `source` at `path`, its declarations in one shape
-/// ([`module_shapes`]).
+/// ([`module_shapes`]). `loaded` says what it does with the modules it asks for
+/// while it runs.
 fn parse_module<'a>(
     allocator: &'a Allocator,
     source: &'a str,
     file_id: FileId,
     path: &str,
+    loaded: Option<&NamespaceUses>,
 ) -> Result<(Program<'a>, ModuleShapes), Vec<SmeltError>> {
     let source_type = if is_typescript_declaration_path(path) {
         SourceType::d_ts()
@@ -842,8 +949,20 @@ fn parse_module<'a>(
         .with_options(ParseOptions::default())
         .parse();
     if parsed.diagnostics.is_empty() {
+        if let Some(uses) = loaded {
+            crate::loaded_modules::read_exports(&mut parsed.program, uses, allocator);
+        }
+        crate::host_classes::read_by_name(&mut parsed.program, allocator);
+        crate::type_imports::declare(&mut parsed.program, allocator);
         crate::asserted_targets::unwrap(&mut parsed.program, allocator);
-        let shapes = module_shapes::normalize(&mut parsed.program, allocator);
+        // A declaration file says `export =` of a value the crate does not have.
+        let is_value = !parsed.program.source_type.is_typescript_definition()
+            && crate::commonjs_modules::export_the_value(&mut parsed.program, allocator);
+        crate::reflect_calls::rewrite(&mut parsed.program, allocator);
+        crate::generator_params::bind_at_call(&mut parsed.program, allocator);
+        let mut shapes = module_shapes::normalize(&mut parsed.program, allocator);
+        shapes.is_value = is_value;
+        crate::merged_interfaces::merge(&mut parsed.program, allocator);
         return Ok((parsed.program, shapes));
     }
     Err(parsed
@@ -885,7 +1004,8 @@ pub fn declare_early_bindings(
         return Ok(());
     }
     let allocator = Allocator::default();
-    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    let (mut program, shapes) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
     link_module(
         &mut program,
         shapes,
@@ -939,6 +1059,12 @@ fn link_module<'a>(
     if let Some(recorded) = ctx.module_graph.module(&key) {
         record.adopt_graph_facts(recorded);
     }
+    crate::commonjs_modules::import_the_required(
+        program,
+        |specifier| ctx.module_graph.requires_value(&key, specifier),
+        allocator,
+    );
+    crate::global_declarations::place(program, &key, &ctx.module_graph, allocator);
     module_shapes::name_constant_keys(
         program,
         allocator,
@@ -989,16 +1115,74 @@ pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx
     }
     let declaration_file = is_typescript_declaration_path(path);
     let allocator = Allocator::default();
-    let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path) else {
+    let Ok((program, shapes)) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))
+    else {
         return;
     };
     let key = ctx.module_key(path);
+    ctx.module_files.insert(key.clone(), file_id);
     ctx.module_graph.record(
         key,
         ModuleRecord::collect(&program, declaration_file, shapes),
     );
     if !declaration_file {
         symbol_consts::record_unique_symbol_consts(&program, file_id, path, ctx);
+    }
+}
+
+/// Record what each module of `sources` (path, source, file) does with the
+/// namespaces of `loaded`, the paths of the modules some code asks for and the
+/// specifiers of the built-in ones (`crate::loaded_modules`).
+///
+/// Every module must be recorded already ([`record_module_declarations`]); one
+/// that uses such a namespace is recorded again, with the import it reads it by.
+pub fn record_loaded_modules(
+    sources: &[(&str, &str, FileId)],
+    loaded: &[&str],
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    ctx: &mut HirCtx,
+) {
+    if loaded.is_empty() {
+        return;
+    }
+    let mut modules = Vec::new();
+    for path in loaded {
+        let module = crate::loaded_modules::built_in(path).unwrap_or_else(|| ctx.module_key(path));
+        if !modules.contains(&module) {
+            modules.push(module);
+        }
+    }
+    let has_built_in = (modules.iter()).any(|key| smelt_stdlib::is_host_module(key.as_str()));
+    let mut table = crate::loaded_modules::LoadedModules::new(modules);
+    for &(path, source, file_id) in sources.iter().filter(|_| has_built_in) {
+        let allocator = Allocator::default();
+        if let Ok((program, _)) = parse_module(&allocator, source, file_id, path, None) {
+            table.read_values(&program, path, ts_facts);
+        }
+    }
+    for &(path, source, file_id) in sources {
+        let key = ctx.module_key(path);
+        let allocator = Allocator::default();
+        if !is_typescript_declaration_path(path)
+            && !is_generated_declaration_file(path, source)
+            && let Ok((program, _)) = parse_module(&allocator, source, file_id, path, None)
+        {
+            table.read_uses(&program, (&key, path), ts_facts, &ctx.module_graph);
+        }
+    }
+    table.name_imports();
+    ctx.loaded_modules = table;
+    for &(path, source, file_id) in sources {
+        let key = ctx.module_key(path);
+        if ctx.loaded_modules.uses(&key).is_none() {
+            continue;
+        }
+        for (specifier, module) in ctx.loaded_modules.specifiers() {
+            ctx.module_graph
+                .resolve_also(key.clone(), specifier, module.clone());
+        }
+        record_module_declarations(source, file_id, path, ctx);
     }
 }
 
@@ -1010,7 +1194,9 @@ pub fn record_module_references(source: &str, file_id: FileId, path: &str, ctx: 
     }
     let allocator = Allocator::default();
     // A module that does not parse is reported when it lowers.
-    let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path) else {
+    let Ok((program, shapes)) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))
+    else {
         return;
     };
     let namespaces = shapes
@@ -1040,6 +1226,20 @@ pub struct ProgramRun<'p> {
     pub public: bool,
 }
 
+/// A module evaluated when code asks for it (`import("./m")`), for
+/// [`analyze_program`] and [`HirCtx::find_early_reads`].
+#[derive(Debug, Clone)]
+pub struct LoadedModule<'p> {
+    /// The paths of the modules evaluating it evaluates, in evaluation order,
+    /// its own last.
+    pub order: Vec<&'p str>,
+    /// The paths of the modules that can be running meanwhile, each after what
+    /// it imports: those that ask for it, directly or through others.
+    pub running: Vec<&'p str>,
+    /// Whether evaluating it can run one that asks for it.
+    pub cyclic: bool,
+}
+
 /// Decide what only the whole program says: which reads of a module `var` or
 /// uninitialized `let` find it assigned, and what importers do with an exported
 /// object literal (`literal_record_uses`).
@@ -1053,6 +1253,7 @@ pub struct ProgramRun<'p> {
 pub fn analyze_program(
     sources: &[(&str, &str, FileId)],
     runs: &[ProgramRun<'_>],
+    loaded: &[LoadedModule<'_>],
     ctx: &mut HirCtx,
 ) {
     let kept: Vec<_> = sources
@@ -1067,7 +1268,8 @@ pub fn analyze_program(
         .iter()
         .zip(&allocators)
         .filter_map(|((path, source, file_id), allocator)| {
-            let (program, _) = parse_module(allocator, source, *file_id, path).ok()?;
+            let (program, _) =
+                parse_module(allocator, source, *file_id, path, ctx.loaded_uses(path)).ok()?;
             Some((*path, *source, program))
         })
         .collect();
@@ -1095,8 +1297,17 @@ pub fn analyze_program(
             order: keys(&run.order),
         })
         .collect();
+    let loaded: Vec<_> = loaded
+        .iter()
+        .map(|module| absent_reads::LoadedModule {
+            order: keys(&module.order),
+            running: keys(&module.running),
+            cyclic: module.cyclic,
+        })
+        .collect();
     ctx.exported_literals = ExportedLiterals::collect(&ctx.module_graph, &modules, &public);
-    ctx.assignment_proofs = absent_reads::program_proofs(&ctx.module_graph, &modules, &runs);
+    ctx.assignment_proofs =
+        absent_reads::program_proofs(&ctx.module_graph, &modules, &runs, &loaded);
 }
 
 /// Scan one TypeScript source for modeled host constructors it reassigns via
@@ -1212,8 +1423,9 @@ fn assignment_target_host_global_name<'a>(
     (smelt_stdlib::host_object_by_class(&property).is_some()).then_some(property)
 }
 
-/// Scan one TypeScript source for the MODULE-SCOPE type names it declares,
-/// across every type-level kind: `class`, `interface`, `type` alias and `enum`.
+/// Scan one TypeScript source for the type names it declares at its top level and
+/// in its namespaces (`Shop.Order`), across every type-level kind: `class`,
+/// `interface`, `type` alias and `enum`.
 ///
 /// The crate-level half lives in the transpiler, which unions these across
 /// every source before lowering begins and hands back a rename for any name
@@ -1232,60 +1444,67 @@ fn assignment_target_host_global_name<'a>(
 /// interface's field landed on the class struct (437 `E0609`, 222 `E0107` in
 /// the whole crate).
 ///
-/// Only top-level declarations count, the `export` spelling of each included. A
-/// class EXPRESSION and a declaration nested inside a function, a namespace or
-/// a test closure are deliberately skipped: none is nameable from another
-/// module under its bare spelling, so none can collide across modules, and each
-/// already has its own disambiguation (`anonymous_class_name`,
+/// A class EXPRESSION and a declaration nested inside a function or a test
+/// closure are deliberately skipped: none is nameable from another module, so
+/// none can collide across modules, and each already has its own disambiguation (`anonymous_class_name`,
 /// `enter_test_suite_class_scope`). Parse
 /// failures yield an empty list so scanning never blocks a build.
 #[must_use]
-pub fn scan_declared_type_names(source: &str, path: &str) -> Vec<String> {
-    let mut names = Vec::new();
+pub fn scan_declared_type_names(source: &str, path: &str) -> ScannedTypeNames {
     if is_generated_declaration_file(path, source) {
-        return names;
+        return ScannedTypeNames::default();
     }
     let allocator = Allocator::default();
     // The spans name no file: only the names are read.
-    let Ok((program, _)) = parse_module(&allocator, source, FileId(0), path) else {
-        return names;
+    let Ok((program, shapes)) = parse_module(&allocator, source, FileId(0), path, None) else {
+        return ScannedTypeNames::default();
     };
-    for statement in &program.body {
-        match statement {
-            Statement::ExportDeclaration(export) => {
-                if let Some(name) = declared_type_name(&export.declaration) {
-                    names.push(name);
-                }
-            }
-            Statement::ExportDefaultDeclaration(export) => {
-                names.extend(module_graph::default_type_name(&export.declaration));
-            }
-            statement => {
-                if let Some(declaration) = statement.as_declaration()
-                    && let Some(name) = declared_type_name(declaration)
-                {
-                    names.push(name);
-                }
-            }
-        }
+    let record = ModuleRecord::collect(&program, is_typescript_declaration_path(path), shapes);
+    let mut mentioned = HostClassCollector::default();
+    oxc::ast_visit::Visit::visit_program(&mut mentioned, &program);
+    mentioned.names.retain(|name| !record.binds_name(name));
+    ScannedTypeNames {
+        declared: record.declared_type_names(),
+        host_classes: mentioned.names,
     }
-    names
 }
 
-/// The module-scope type name a declaration introduces, if it introduces one.
-///
-/// The four type-level kinds only. A `function`, a `var`/`let`/`const` and a
-/// namespace introduce no type name that another module's type declaration can
-/// collide with in the generated Rust type namespace, so they answer `None` —
-/// and an anonymous class expression has no name to answer with.
-fn declared_type_name(declaration: &Declaration<'_>) -> Option<String> {
-    match declaration {
-        Declaration::ClassDeclaration(class) => class.id.as_ref().map(|id| id.name.to_string()),
-        Declaration::TSInterfaceDeclaration(interface) => Some(interface.id.name.to_string()),
-        Declaration::TSTypeAliasDeclaration(alias) => Some(alias.id.name.to_string()),
-        Declaration::TSEnumDeclaration(enum_decl) => Some(enum_decl.id.name.to_string()),
-        _ => None,
+/// What [`scan_declared_type_names`] reads of a module.
+#[derive(Debug, Default)]
+pub struct ScannedTypeNames {
+    /// The types it declares.
+    pub declared: Vec<DeclaredTypeName>,
+    /// The host's classes it names (`Map`, `Error`), as values or as types: a
+    /// class another module declares by such a name is another class.
+    pub host_classes: HashSet<String>,
+}
+
+/// Collects the host class names a program mentions.
+#[derive(Default)]
+struct HostClassCollector {
+    /// The names.
+    names: HashSet<String>,
+}
+
+impl<'a> oxc::ast_visit::Visit<'a> for HostClassCollector {
+    fn visit_identifier_reference(&mut self, reference: &oxc::ast::ast::IdentifierReference<'a>) {
+        let name = reference.name.as_str();
+        if smelt_stdlib::typescript_stdlib_class(name).is_some()
+            || smelt_stdlib::instance_of_rule(name).is_some()
+        {
+            self.names.insert(name.to_owned());
+        }
     }
+}
+
+/// A type a module declares, as [`scan_declared_type_names`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredTypeName {
+    /// The path it is declared by (`Shop.Order`).
+    pub path: String,
+    /// Whether it is a global of the program: the modules that declare one by
+    /// this path declare one type.
+    pub is_global: bool,
 }
 
 /// AST collector for `globalThis.<HostName> = ...` writes anywhere in a program.
@@ -1438,6 +1657,9 @@ struct ModuleBuilder<'ctx> {
     recursive_literals: HashMap<(u32, u32), crate::recursive_aliases::RecursiveLiteral>,
     /// Where the type being lowered is written.
     type_origin: TypeOrigin,
+    /// The types of the crate that text being lowered names, where it spells a
+    /// checker type.
+    spelled_declarations: checker_types::SpelledDeclarations,
     /// The intersections of records being combined, outermost first
     /// (`lowering::ty::annotations::record_intersections`).
     open_intersections: Vec<ty::OpenIntersection>,

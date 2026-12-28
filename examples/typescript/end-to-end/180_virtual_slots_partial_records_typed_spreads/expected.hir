@@ -59,21 +59,21 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     #29: Float = #27.push(#28)
     #30: None = @42(console_log)
     #31: None = call #30(#18, #24, #29)
-    #32: YearParser = new YearParser<#26 = type 1>()
+    #32: YearParser = new YearParser<#30 = type 1>()
     #33: fn(String) -> Float = #32.run
     #34: String = "2017"
     #35: Float = #32.run(#34)
-    #36: YearParser = new YearParser<#26 = type 1>()
+    #36: YearParser = new YearParser<#30 = type 1>()
     #37: fn(String) -> Float = #36.run
     #38: String = "12"
     #39: Float = #36.run(#38)
-    #40: StrictYear = new StrictYear<#26 = type 1>()
+    #40: StrictYear = new StrictYear<#30 = type 1>()
     #41: fn(String) -> Float = #40.run
     #42: String = "1999"
     #43: Float = #40.run(#42)
     #44: None = @43(console_log)
     #45: None = call #44(#35, #39, #43)
-    #46: StrictYear = new StrictYear<#26 = type 1>()
+    #46: StrictYear = new StrictYear<#30 = type 1>()
     #47: Parser<Float> = %1
     #48: fn(String) -> Float = #47.run
     #49: Parser<Float> = %1
@@ -88,12 +88,12 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     #58: None = call #57(#51, #56)
     #59: Float = 1.0
     #60: Float = 2.0
-    #61: fn(T, T) -> Pair<T> = @3(make_pair)<#26 = type 1>
+    #61: fn(T, T) -> Pair<T> = @4(make_pair)<#30 = type 1>
     #62: Pair<Float> = call #61(#59, #60)
     #63: fn() -> Pair<Float> = #62.swap
     #64: Float = 1.0
     #65: Float = 2.0
-    #66: fn(T, T) -> Pair<T> = @3(make_pair)<#26 = type 1>
+    #66: fn(T, T) -> Pair<T> = @4(make_pair)<#30 = type 1>
     #67: Pair<Float> = call #66(#64, #65)
     #68: Pair<Float> = closure_call #63()
     #69: Pair<Float> = %2
@@ -108,7 +108,7 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     #78: None = @45(console_log)
     #79: None = call #78(#70, #72, #77)
     #80: fn(List<String>) -> String = closure BodyId(29) captures 0 -> String
-    #81: fn(fn(List<String>) -> String) -> String = @4(apply)
+    #81: fn(fn(List<String>) -> String) -> String = @5(apply)
     #82: String = call #81(#80)
     #83: Lists = new Lists()
     #84: fn(fn(List<String>) -> String) -> List<String> = #83.map
@@ -126,7 +126,7 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     #96: String = "credentials"
     #97: Bool = true
     #98: PartialOptions = {#96: #97}
-    #99: fn(PartialOptions) -> Options = @5(merge)
+    #99: fn(PartialOptions) -> Options = @6(merge)
     #100: Options = call #99(#98)
     #101: Options = %4
     #102: String = #101.origin
@@ -142,7 +142,7 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     #112: String = "maxAge"
     #113: Float = 9.0
     #114: PartialOptions = {#110: #111, #112: #113}
-    #115: fn(PartialOptions) -> Options = @5(merge)
+    #115: fn(PartialOptions) -> Options = @6(merge)
     #116: Options = call #115(#114)
     #117: Options = %5
     #118: String = #117.origin
@@ -213,24 +213,24 @@ interned types
   t18 = List<List<String>>
   t19 = fn(fn(List<String>) -> String) -> List<String>
   t20 = T
-  t21 = Optional<Bool>
-  t22 = Optional<Float>
-  t23 = T
-  t24 = Plain
-  t25 = Parser<Float>
-  t26 = Pair<Float>
-  t27 = Options
-  t28 = Unknown
-  t29 = Optional<Unknown>
-  t30 = T
-  t31 = Pair<T>
-  t32 = fn(T, T) -> Pair<T>
-  t33 = fn(fn(List<String>) -> String) -> String
-  t34 = Optional<String>
-  t35 = PartialOptions
-  t36 = fn(PartialOptions) -> Options
-  t37 = Pair<T>
-  t38 = fn() -> Pair<T>
+  t21 = T
+  t22 = Pair<T>
+  t23 = fn() -> Pair<T>
+  t24 = Optional<Bool>
+  t25 = Optional<Float>
+  t26 = Plain
+  t27 = Parser<Float>
+  t28 = Pair<Float>
+  t29 = Options
+  t30 = Unknown
+  t31 = Optional<Unknown>
+  t32 = T
+  t33 = Pair<T>
+  t34 = fn(T, T) -> Pair<T>
+  t35 = fn(fn(List<String>) -> String) -> String
+  t36 = Optional<String>
+  t37 = PartialOptions
+  t38 = fn(PartialOptions) -> Options
   t39 = Shape
   t40 = None
   t41 = Square

@@ -568,7 +568,9 @@ impl ModuleBuilder<'_> {
             let arg_ty = self.annotation_to_hir(arg)?;
             instantiation.bound.insert(*param, arg_ty);
         }
-        Ok(Some(self.instantiate_alias(&alias, instantiation)))
+        let ty = self.instantiate_alias(&alias, instantiation.clone());
+        self.describe_callable(name, ty, &instantiation);
+        Ok(Some(ty))
     }
 
     /// The type `alias` names at one use of it. A parameter the use does not
@@ -596,7 +598,9 @@ impl ModuleBuilder<'_> {
         self.declare_callable_protocol(name);
         if let Some(alias) = self.type_aliases.get(name).cloned() {
             let bare = Instantiation::new(alias.params.clone());
-            return Ok(self.instantiate_alias(&alias, bare));
+            let ty = self.instantiate_alias(&alias, bare.clone());
+            self.describe_callable(name, ty, &bare);
+            return Ok(ty);
         }
         // Every builtin exception class shares one type (see
         // `py_exception_type`); a user exception class is an ordinary class.
@@ -620,6 +624,7 @@ impl ModuleBuilder<'_> {
             "Any" if !self.items.contains_key(name) => {
                 Ok(self.python_value(smelt_hir::ErasureReason::ExplicitAny, span, name))
             }
+            "TracebackType" if !self.items.contains_key(name) => Ok(self.py_traceback_type()),
             // Bare generic names without args are an error.
             "Optional" | "Union" | "List" | "Dict" | "Set" | "Tuple" | "Callable" | "Awaitable" => {
                 Err(SmeltError::unsupported(
@@ -668,6 +673,12 @@ impl ModuleBuilder<'_> {
                 Ok(self.intern_type(Type::Dict(key, val)))
             }
             "tuple" | "Tuple" => {
+                if let Expr::Tuple(parts) = sub.slice.as_ref()
+                    && let [item, Expr::EllipsisLiteral(_)] = parts.elts.as_slice()
+                {
+                    let item_ty = self.annotation_to_hir(item)?;
+                    return Ok(self.any_length_tuple(item_ty));
+                }
                 // `tuple[()]` is the empty tuple; otherwise lower each element.
                 let items = if let Expr::Tuple(t) = sub.slice.as_ref() {
                     t.elts
@@ -679,6 +690,7 @@ impl ModuleBuilder<'_> {
                 };
                 Ok(self.intern_type(Type::Tuple(items)))
             }
+            "type" | "Type" if let Some(class) = self.exception_class_annotation(&sub.slice) => Ok(class),
             "Optional" => {
                 let inner = self.annotation_to_hir(&sub.slice)?;
                 Ok(smelt_hir::type_normalize::optional_of(

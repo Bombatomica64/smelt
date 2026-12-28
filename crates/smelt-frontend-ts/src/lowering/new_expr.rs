@@ -1150,9 +1150,7 @@ impl ModuleBuilder<'_> {
                 Item::Class(class) => Some(class.clone()),
                 _ => None,
             });
-        let class = lowered
-            .as_ref()
-            .map_or_else(|| self.intern_type_name(name), |class| class.name);
+        let class = self.resolved_class_symbol(name);
         // A module-level per-evaluation class (one extending a class a
         // function returns) is its statics frame, held in a module global
         // (`decls::evaluation_statics`).
@@ -1163,10 +1161,9 @@ impl ModuleBuilder<'_> {
                 span: self.span(start, end),
             }));
         }
-        let params = lowered.as_ref().map(|lowered| {
-            lowered
-                .constructor
-                .map_or_else(Vec::new, |item| match self.item_ref(item) {
+        let params = if let Some(lowered) = &lowered {
+            Some(lowered.constructor.map_or_else(Vec::new, |item| {
+                match self.item_ref(item) {
                     Item::Function(function) => function
                         .params
                         .iter()
@@ -1174,8 +1171,14 @@ impl ModuleBuilder<'_> {
                         .map(|param| param.ty)
                         .collect(),
                     _ => Vec::new(),
-                })
-        });
+                }
+            }))
+        } else if self.classes.is_known(name) {
+            // The class is named inside its own bodies.
+            Some(self.constructor_params(class, 0).types)
+        } else {
+            None
+        };
         let constructor = match params {
             Some(_) if self.class_is_abstract(name) => None,
             Some(params) => {

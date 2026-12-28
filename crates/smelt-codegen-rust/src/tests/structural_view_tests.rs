@@ -189,8 +189,8 @@ enum Slot {
 
 /// What `source` seen as `target` is in the program `ts`, for the property `b`.
 fn slot_of(ts: &str, source: &str, target: &str) -> Option<Slot> {
-    let mut mir = optimized_mir(ts)?;
-    let mut symbol = |name: &str| mir.symbols.lookup_rendered(name, name);
+    let mir = optimized_mir(ts)?;
+    let symbol = |name: &str| mir.symbols.lookup_rendered(name, name);
     let (from, to, field) = (symbol(source)?, symbol(target)?, symbol("b")?);
     let views = StructuralViews::plan(&mir);
     let strays = stray_storage::StrayPlan::of(&mir, &views);
@@ -259,6 +259,22 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
             Slot::Kept,
         ),
         ("const o: Bare = new Held(1); use(o);", Slot::Copy),
+        // A class read as an object is one more, built with its statics.
+        ("const o: Bare = Side; use(o);", Slot::View),
+        ("const o: Bare = TextSide; use(o);", Slot::View),
+        ("const o: Bare = CountSide; use(o);", Slot::Copy),
+        ("const o: Bare = MethodSide; use(o);", Slot::Copy),
+        // Whatever else the class holds is asked of its class value.
+        ("const o: Bare = FixedSide; use(o);", Slot::View),
+        ("const o: Bare = GetterSide; use(o);", Slot::View),
+        (
+            "const o: Bare = Side; const c: Count = Side; c.b = 5; use(o);",
+            Slot::Copy,
+        ),
+        (
+            "const o: Bare = Side; const w: any = Side; w.b = 5; use(o);",
+            Slot::Kept,
+        ),
         // Containers and other ways between the two.
         (
             "const o: Bare = { a: 1 }; const all: unknown[] = []; all.push(o); use(o);",
@@ -367,6 +383,11 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
              interface Same {{ a: number; b?: string; s?: 1 }}\ninterface Broad {{ a: number; b?: string | number; s?: 1 }}\n\
              interface Never {{ a: number; b?: undefined }}\n\
              class Held {{ b = 5; constructor(public a: number) {{}} }}\n\
+             class Side {{ static a = 1; }}\nclass TextSide {{ static a = 1; static b = 's'; }}\n\
+             class CountSide {{ static a = 1; static b = 5; }}\n\
+             class MethodSide {{ static a = 1; static b(): void {{}} }}\n\
+             class FixedSide {{ static a = 1; static readonly b = 's'; }}\n\
+             class GetterSide {{ static a = 1; static get b(): string {{ return 's'; }} }}\n\
              function take(s: Slot): void {{ s.a = 2; }}\nfunction use(b: Bare): void {{ take(b); }}\n\
              {helper}\nfunction run(): void {{ {arrival} }}\n"
         );
@@ -376,6 +397,50 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The interfaces, by name, that TypeScript `body` sees the class `Side` through as the
+/// class itself.
+fn sides_of(body: &str) -> String {
+    let Some(mir) = optimized_mir(&format!(
+        "interface Count {{ a: number; b?: number }}\ninterface Text {{ a: number; b?: string }}\n\
+         interface Named {{ name: string }}\ninterface Made {{ make(): number }}\ninterface Empty {{}}\n\
+         class Side {{ static a = 1; static make(): number {{ return 1; }} }}\n\
+         function run(): void {{ {body} }}\n"
+    )) else {
+        return String::new();
+    };
+    let views = StructuralViews::plan(&mir);
+    let mut names: Vec<&str> = mir
+        .interfaces
+        .iter()
+        .filter(|target| !views.static_sides_of(&mir, target.name).is_empty())
+        .filter_map(|target| mir.symbols.get(target.name))
+        .collect();
+    names.sort_unstable();
+    names.join(" ")
+}
+
+/// A class is itself behind an interface, also one that asks for no static property. Two
+/// interfaces that give a property the class lacks different types get a copy each.
+#[test]
+fn a_class_is_seen_as_itself_where_its_properties_have_one_type() {
+    for (body, sides) in [
+        ("const c: Count = Side; c.b = 5;", "Count"),
+        ("const n: Named = Side; console.log(n.name);", "Named"),
+        ("const m: Made = Side; console.log(m.make());", "Made"),
+        ("const e: Empty = Side; console.log(typeof e);", ""),
+        (
+            "const c: Count = Side; const n: Named = Side; c.b = 5; console.log(n.name);",
+            "Count Named",
+        ),
+        (
+            "const c: Count = Side; const t: Text = Side; c.b = 5; console.log(t.b);",
+            "",
+        ),
+    ] {
+        assert_eq!(sides_of(body), sides, "{body}");
+    }
 }
 
 /// The cases that the model of this rule answers too (`proofs/src/View.antt`), each
@@ -481,10 +546,10 @@ fn a_pair_that_does_not_share_plans_no_view() {
 }
 
 /// The emitted pair: the source keeps its concrete cell, the target's handle
-/// holds the view trait object, the conversion unsizes the same `Rc`, and a
-/// property of the target is reached through its accessors.
+/// holds an enum of the records behind it, the conversion is the source's case with
+/// the same `Rc`, and a property of the target is reached through its accessors.
 #[test]
-fn a_view_target_is_a_trait_object_over_the_source_cell() {
+fn a_view_target_is_an_enum_over_the_source_cell() {
     let source = source_for(
         "type Point = { x: number; label: string };\ninterface Named { label: string }\n\
          function rename(p: Named): void { p.label = '!' + p.label; p.label += '?'; }\n\
@@ -493,12 +558,11 @@ fn a_view_target_is_a_trait_object_over_the_source_cell() {
     let body = program_body(&source);
     for expected in [
         "struct Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>);",
-        "struct Named(::std::rc::Rc<dyn NamedSmeltView>);",
-        "fn label(&self) -> ::std::cell::Ref<'_, JsString>;",
-        "fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString>;",
-        "impl NamedSmeltView for ::std::cell::RefCell<NamedInner>",
-        "impl NamedSmeltView for ::std::cell::RefCell<PointInner>",
-        "rename(Named(a.clone().0.clone()))",
+        "struct Named(NamedSmeltView);",
+        "enum NamedSmeltView { Named(::std::rc::Rc<::std::cell::RefCell<NamedInner>>), Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>) }",
+        "fn label(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Named(smelt_viewed) => ",
+        "fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Named(smelt_viewed) => ",
+        "rename(Named(NamedSmeltView::Point(a.clone().0.clone())))",
         "(*p.0.label_mut()) = ",
         "JsString::from(\"!\") + &(*p.0.label())",
         "(*p.0.label_mut()).push_str(",
@@ -515,6 +579,49 @@ fn a_view_target_is_a_trait_object_over_the_source_cell() {
         rust_fn(&source, "run").contains("a.0.borrow().label"),
         "{body}"
     );
+}
+
+/// A loop that only reads fields through a view borrows the list's elements. One that
+/// may run code of the program holds the element, because that code can change the list.
+#[test]
+fn a_loop_over_views_borrows_the_element_it_reads() {
+    let source = source_for(
+        "interface Priced { cost: number; half(): number }\n\
+         class Good { cost: number; constructor(cost: number) { this.cost = cost; } half(): number { return this.cost / 2; } }\n\
+         function costs(views: Priced[]): number { let total = 0; for (const view of views) total += view.cost; return total; }\n\
+         function halves(views: Priced[]): number { let total = 0; for (const view of views) total += view.half(); return total; }\n\
+         function run(): number { const good = new Good(4); const views: Priced[] = [good]; good.cost = 6; return costs(views) + halves(views); }\n",
+    );
+    let body = program_body(&source);
+    assert!(body.contains("enum PricedSmeltView {"), "{body}");
+    let (costs, halves) = (rust_fn(&source, "costs"), rust_fn(&source, "halves"));
+    assert!(
+        costs.contains("view) in views.borrow().iter()") && !costs.contains("].clone()"),
+        "{costs}"
+    );
+    assert!(halves.contains("].clone()"), "{halves}");
+}
+
+/// An instance of a class with subclasses is a case of its own class: which cell it has
+/// is a question for the hierarchy, and the list of cases stays closed.
+#[test]
+fn a_view_of_a_hierarchy_has_a_case_for_each_class() {
+    let source = source_for(
+        "interface Named { name: string }\n\
+         class Animal { name: string; constructor(name: string) { this.name = name; } sound(): string { return ''; } }\n\
+         class Dog extends Animal { sound(): string { return 'woof'; } }\n\
+         function rename(n: Named): void { n.name = 'x'; }\n\
+         function run(which: boolean): string { const a: Animal = which ? new Dog('a') : new Animal('b'); rename(a); return a.name + a.sound(); }\n",
+    );
+    let body = program_body(&source);
+    let cases = body
+        .split_once("enum NamedSmeltView {")
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map_or("", |(cases, _)| cases);
+    for cell in ["RefCell<AnimalInner>", "RefCell<DogInner>"] {
+        assert!(cases.contains(cell), "no case of `{cell}`:\n{body}");
+    }
+    assert!(!body.contains("dyn NamedSmeltView"), "{body}");
 }
 
 /// A generic record is a view target at the arguments the source's own
@@ -923,10 +1030,11 @@ fn a_method_called_through_a_view_makes_no_closure() {
     assert!(body("call").contains(".grow_call(2.0)"), "{}", body("call"));
     assert!(body("pass").contains(".grow()"), "{}", body("pass"));
     assert!(
-        source.contains("let smelt_method_receiver = Square(self); smelt_method_receiver.grow(")
-            || source.contains(
-                "let mut smelt_method_receiver = Square(self); smelt_method_receiver.grow("
-            ),
+        source.contains(
+            "let smelt_method_receiver = Square(smelt_viewed); smelt_method_receiver.grow("
+        ) || source.contains(
+            "let mut smelt_method_receiver = Square(smelt_viewed); smelt_method_receiver.grow("
+        ),
         "{source}"
     );
 }
@@ -947,7 +1055,7 @@ fn a_view_that_erases_nothing_carries_no_erased_runtime() {
              class Square {{ next?: Square; constructor(public side: number) {{}} get area(): number {{ return this.side; }} grow(): number {{ this.side += 1; return this.side; }} }}\n\
              const square = new Square(2);\nconst seen: Slot = square;\nsquare.grow();\nconsole.log(seen === square);\n",
         ));
-        assert!(source.contains("dyn SlotSmeltView"), "{slot}: {source}");
+        assert!(source.contains("enum SlotSmeltView"), "{slot}: {source}");
         assert_eq!(
             source.contains("enum SmeltUnknown"),
             carries,

@@ -6,7 +6,7 @@ module examples/typescript/end-to-end/29_callable_object/input.ts (ModuleId(0))
   locals
     %0 const c: Counter
   exprs
-    #0: fn() -> Counter = @0(make_counter)
+    #0: fn() -> Counter = @1(make_counter)
     #1: Counter = call #0()
     #2: Counter = %0
     #3: fn() -> Float = #2.bump
@@ -53,11 +53,11 @@ module examples/typescript/end-to-end/29_callable_object/input.ts (ModuleId(0))
 
 interned types
   t0 = Float
-  t1 = Counter
-  t2 = fn() -> Counter
-  t3 = None
-  t4 = fn() -> Float
-  t5 = fn() -> None
+  t1 = None
+  t2 = fn() -> Float
+  t3 = fn() -> None
+  t4 = Counter
+  t5 = fn() -> Counter
   t6 = Unknown
   t7 = fn() -> Counter
   t8 = fn() -> Float

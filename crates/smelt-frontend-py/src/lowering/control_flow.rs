@@ -352,7 +352,8 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
         let span = self.span(aug.range);
-        let place = self.expression(&aug.target, body)?;
+        let read_items = self.expression(&aug.target, body)?;
+        let place = self.whole_tuple(read_items, body);
         let written = self.named_update_read(place, body, block);
         let read = self.place_read(written, body)?;
         let current = self.subscript_update_read(read, body);
@@ -504,7 +505,8 @@ impl ModuleBuilder<'_> {
             ));
         }
         let span = self.span(for_stmt.range);
-        let raw_iter = self.expression(&for_stmt.iter, body)?;
+        let written = self.expression(&for_stmt.iter, body)?;
+        let raw_iter = self.stepped(written, body);
         let flag = self.enter_loop(&for_stmt.orelse, span, body, block);
         let lowered = self.for_loop(for_stmt, raw_iter, body, block);
         self.enclosing_loops.pop();
@@ -521,7 +523,13 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        if self.class_method_dispatch(Self::expr_ty(body, raw_iter), "__iter__").is_some() {
+        let steps_ty = Self::expr_ty(body, raw_iter);
+        if let Some(item) = self.iter_item_type(steps_ty, self.span(for_stmt.range))?
+            && let Some(plain) = self.with_assigned_target(for_stmt, item)?
+        {
+            return self.for_loop(&plain, raw_iter, body, block);
+        }
+        if self.class_method_dispatch(steps_ty, "__iter__").is_some() {
             return self.protocol_for_statement(for_stmt, raw_iter, body, block);
         }
         if let Some(Type::Generator { is_async: false, .. }) = self.ctx.krate.types.get(Self::expr_ty(body, raw_iter)) {

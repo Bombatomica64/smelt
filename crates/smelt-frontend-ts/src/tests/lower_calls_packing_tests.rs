@@ -944,14 +944,26 @@ fn skips_vitest_mock_dynamic_import_registration() -> Result<(), String> {
 import { vi } from "vitest";
 
 vi.mock(import("./index.ts"), () => ({ add: 1 }));
-
-await import("./test.ts");
 "#),
         &mut ctx,
     )?;
     let _module = module(&ctx, module_id)?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     ensure_no_exprs!(&ctx, Closure, ClosureCall, Await);
+    Ok(())
+}
+
+/// A module the crate does not have cannot be evaluated: the build says so
+/// instead of leaving the statement out.
+#[test]
+fn rejects_an_import_call_of_a_module_outside_the_crate() -> Result<(), String> {
+    let errors = lowering_errors(ts!(r#"await import("./missing.ts");"#), &mut HirCtx::new())?;
+    ensure!(
+        errors
+            .iter()
+            .any(|error| error.message.contains("is not in the crate")),
+        "{errors:?}"
+    );
     Ok(())
 }
 
@@ -3392,7 +3404,7 @@ function call(values: readonly unknown[]): unknown {
     ensure!(
         body.exprs
             .iter()
-            .any(|expr| matches!(expr.kind, ExprKind::Index { .. })),
+            .any(|expr| matches!(expr.kind, ExprKind::OptionalIndex { .. })),
         "missing fixed parameter read from spread list"
     );
     ensure!(
@@ -4621,7 +4633,7 @@ function read(options?: DefaultOptions): number {
     ensure_signature(
         &ctx,
         "read",
-        "read(options: Optional<SmeltRecord621df44a80db27f9>) -> Float",
+        "read(options: Optional<SmeltRecordd4ad1679b375b529>) -> Float",
     )?;
     ensure_exprs!(&ctx, OptionalField);
     Ok(())
@@ -9565,7 +9577,8 @@ export const result = [countArgs(), captureArgs("a", "b")];
     )?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     ensure_exprs!(&ctx, ArgumentsObject);
-    ensure!(crate_has_field(&ctx, "length"), "no read of field `length`");
+    // `arguments.length` counts the list the function was called with.
+    ensure_exprs!(&ctx, Len);
     Ok(())
 }
 

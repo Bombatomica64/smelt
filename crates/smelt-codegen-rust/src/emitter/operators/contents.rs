@@ -124,6 +124,20 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether two values of type `ty` are compared by their contents without an
+    /// erased copy of either.
+    pub(in crate::emitter) fn contents_stay_typed(&self, ty: TypeId) -> bool {
+        match self.contents_rule(ty, Scope::Body) {
+            ContentsRule::Native => !matches!(self.mir.types.get(ty), Some(Type::TypeParam { .. })),
+            ContentsRule::Record | ContentsRule::Number => true,
+            ContentsRule::Function | ContentsRule::LiveRecord => false,
+            ContentsRule::Tuple(items) => items.iter().all(|item| self.contents_stay_typed(*item)),
+            ContentsRule::List(item) | ContentsRule::Dict(item) | ContentsRule::Optional(item) => {
+                self.contents_stay_typed(item)
+            }
+        }
+    }
+
     /// The equality by contents of `left` and `right`, two values of type `ty`,
     /// written in `scope`: a function body, or a record's own `impl SmeltDeepEq`
     /// (`emitter::deep_equality`), where it continues the comparison it is part

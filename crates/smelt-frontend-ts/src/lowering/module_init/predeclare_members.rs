@@ -4,9 +4,11 @@
 use std::collections::HashSet;
 
 use super::super::ModuleBuilder;
+use crate::context::DeclaredInterface;
+use crate::lowering::ty::element_params::RecordMembers;
 use oxc::ast::ast::{
     BindingPattern, Class, ClassElement, Declaration, Expression, FormalParameter,
-    IdentifierReference, MethodDefinitionKind, Program, PropertyKey, Statement,
+    IdentifierReference, MethodDefinitionKind, Program, PropertyKey, Statement, TSSignature,
 };
 use oxc::ast_visit::Visit;
 use oxc::span::{GetSpan, Span};
@@ -19,6 +21,7 @@ impl ModuleBuilder<'_> {
     /// can type method calls before the class's runtime item is lowered.
     pub(in crate::lowering) fn predeclare_class_method_fields(&mut self, program: &Program<'_>) {
         for statement in &program.body {
+            self.record_declared_interface(statement);
             let class = match statement {
                 Statement::ClassDeclaration(class) => Some(class),
                 Statement::ExportDeclaration(export) => match &export.declaration {
@@ -31,6 +34,7 @@ impl ModuleBuilder<'_> {
             let Some(name) = self.class_symbol_ahead(class) else {
                 continue;
             };
+            self.record_declared_members(name, class);
             if let Some(fields) = self.predeclared_class_fields(name, class)
                 && !fields.is_empty()
             {
@@ -93,11 +97,9 @@ impl ModuleBuilder<'_> {
     /// function, so it is typed here, once this module's signatures are known.
     pub(in crate::lowering) fn declare_module_class_fields(&mut self, program: &Program<'_>) {
         for statement in &program.body {
-            let class = match statement {
-                Statement::ExportDeclaration(export) => class_of(&export.declaration),
-                other => other.as_declaration().and_then(class_of),
+            let Some(class) = declared_class(statement) else {
+                continue;
             };
-            let Some(class) = class else { continue };
             let Some(name) = self.class_symbol_ahead(class) else {
                 continue;
             };
@@ -106,6 +108,74 @@ impl ModuleBuilder<'_> {
                 self.ctx.type_alias_fields.write().insert(name, fields);
             }
         }
+    }
+
+    /// Record, for the whole crate, the members of this module's classes that no
+    /// annotation types (`n = 1`, `get half() { .. }`), at the types the checker
+    /// gives them.
+    ///
+    /// A module can read such a member of a class whose module lowers after its
+    /// own: it imports the class for its type only, or the two are in a cycle.
+    /// What names a type is declared for every module by now, but no function
+    /// is, so nothing but the checker can say what an initializer or a getter
+    /// gives. A callable member is left out, as
+    /// [`Self::predeclared_class_member_fields`] says.
+    pub(in crate::lowering) fn predeclare_inferred_members(&mut self, program: &Program<'_>) {
+        for statement in &program.body {
+            let Some(class) = declared_class(statement).filter(|class| has_inferred_members(class))
+            else {
+                continue;
+            };
+            let Some(name) = self.class_symbol_ahead(class) else {
+                continue;
+            };
+            let Ok(type_params) = self.push_type_parameter_scope(class.type_parameters.as_deref())
+            else {
+                continue;
+            };
+            let enclosing_this = self.enter_this_type(name, &type_params);
+            let erasures = self.ctx.krate.erasures.len();
+            let inferred = self.inferred_members(&class.body.body);
+            // The class's own lowering logs the erasure of its types.
+            self.ctx.krate.erasures.truncate(erasures);
+            self.this_type = enclosing_this;
+            self.pop_type_parameter_scope();
+            if !inferred.is_empty() {
+                let known = self.ctx.type_alias_fields.write();
+                add_missing(known.entry(name).or_default(), inferred);
+            }
+        }
+    }
+
+    /// The instance members among `elements` with no annotation that the checker
+    /// types, but for the callable ones.
+    fn inferred_members(&mut self, elements: &[ClassElement<'_>]) -> Vec<Field> {
+        let mut fields = Vec::new();
+        for element in elements.iter().filter(|element| is_inferred(element)) {
+            let Some(key) = element.property_key() else {
+                continue;
+            };
+            if !self.is_resolvable_property_key(key) {
+                continue;
+            }
+            let ty = match element {
+                ClassElement::MethodDefinition(getter) => self.checker_method_return_type(getter),
+                _ => self.checker_binding_type(key.span().start, key.span().end),
+            };
+            if let (Some(ty), Ok(name)) = (ty, self.property_key_symbol(key))
+                && !self.type_mentions_unknown(ty)
+                && !matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_)))
+            {
+                fields.push(Field {
+                    name,
+                    ty,
+                    visibility: Visibility::Public,
+                    optional: false,
+                    span: self.span(key.span().start, key.span().end),
+                });
+            }
+        }
+        fields
     }
 
     /// Record the members and the base of each class that `statements` of a body
@@ -168,6 +238,7 @@ impl ModuleBuilder<'_> {
     /// Record the members `annotated` of `class`, the fields its initializers
     /// type, and its base, under `name`.
     fn declare_class_ahead(&mut self, name: Symbol, class: &Class<'_>, annotated: Vec<Field>) {
+        self.record_declared_members(name, class);
         let Ok(type_params) = self.push_type_parameter_scope(class.type_parameters.as_deref())
         else {
             return;
@@ -193,6 +264,87 @@ impl ModuleBuilder<'_> {
         if fields.len() > known {
             self.types.set_alias_fields(name, fields);
         }
+    }
+
+    /// Record what the interface `statement` declares, if it does, asks of a value.
+    /// Declarations of one name merge.
+    fn record_declared_interface(&mut self, statement: &Statement<'_>) {
+        let declaration = match statement {
+            Statement::ExportDeclaration(export) => Some(&export.declaration),
+            other => other.as_declaration(),
+        };
+        let Some(Declaration::TSInterfaceDeclaration(interface)) = declaration else {
+            return;
+        };
+        let mut declared = DeclaredInterface::default();
+        for member in &interface.body.body {
+            let (key, optional) = match member {
+                TSSignature::TSPropertySignature(property) => (&property.key, property.optional),
+                TSSignature::TSMethodSignature(method) => (&method.key, method.optional),
+                _ => {
+                    declared.asks_more = true;
+                    continue;
+                }
+            };
+            if optional {
+                continue;
+            }
+            if self.is_resolvable_property_key(key)
+                && let Ok(required) = self.property_key_symbol(key)
+            {
+                declared.required.insert(required);
+            } else {
+                declared.asks_more = true;
+            }
+        }
+        for heritage in &interface.extends {
+            match heritage.type_name.get_identifier_reference() {
+                Some(parent) => {
+                    let parent = self.resolve_type_reference_symbol(parent.name.as_str());
+                    declared.parents.insert(parent);
+                }
+                None => declared.asks_more = true,
+            }
+        }
+        let spelling = interface.id.name.as_str();
+        let name = self
+            .module_qualified_type_name(spelling)
+            .unwrap_or_else(|| self.intern_type_name(spelling));
+        let known = self.ctx.declared_interfaces.entry(name).or_default();
+        known.required.extend(declared.required);
+        known.parents.extend(declared.parents);
+        known.asks_more |= declared.asks_more;
+    }
+
+    /// Record that `name` is a class, and the instance members it spells.
+    fn record_declared_members(&mut self, name: Symbol, class: &Class<'_>) {
+        if class.declare {
+            return;
+        }
+        let mut members = HashSet::new();
+        for element in &class.body.body {
+            let key = match element {
+                ClassElement::MethodDefinition(method)
+                    if !method.r#static && method.kind != MethodDefinitionKind::Constructor =>
+                {
+                    &method.key
+                }
+                ClassElement::PropertyDefinition(property) if !property.r#static => &property.key,
+                _ => continue,
+            };
+            if !matches!(key, PropertyKey::PrivateIdentifier(_))
+                && self.is_resolvable_property_key(key)
+                && let Ok(member) = self.property_key_symbol(key)
+            {
+                members.insert(member);
+            }
+        }
+        for param in parameter_properties(&class.body.body) {
+            if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
+                members.insert(self.intern_source_name(binding.name.as_str()));
+            }
+        }
+        self.ctx.declared_class_members.insert(name, members);
     }
 
     /// The own fields among `elements` that have an initializer and no
@@ -301,9 +453,7 @@ impl ModuleBuilder<'_> {
                 .body
                 .iter()
                 .filter_map(|member| match member {
-                    oxc::ast::ast::TSSignature::TSCallSignatureDeclaration(signature) => {
-                        Some(signature)
-                    }
+                    TSSignature::TSCallSignatureDeclaration(signature) => Some(signature),
                     _ => None,
                 })
                 .collect::<Vec<_>>();
@@ -316,7 +466,10 @@ impl ModuleBuilder<'_> {
                 .unwrap_or_else(|| self.intern_type_name(name_text));
             if self.ctx.interface_call_signatures.contains_key(&name)
                 || self
-                    .push_type_parameter_scope(interface.type_parameters.as_deref())
+                    .push_record_type_parameter_scope(
+                        interface.type_parameters.as_deref(),
+                        RecordMembers::Interface(interface),
+                    )
                     .is_err()
             {
                 continue;
@@ -484,12 +637,52 @@ fn add_missing(fields: &mut Vec<Field>, more: Vec<Field>) {
     }
 }
 
-/// The class `declaration` declares.
-fn class_of<'a, 'b>(declaration: &'b Declaration<'a>) -> Option<&'b Class<'a>> {
+/// The class `statement` declares, exported or not.
+fn declared_class<'a, 'b>(statement: &'b Statement<'a>) -> Option<&'b Class<'a>> {
+    let declaration = match statement {
+        Statement::ExportDeclaration(export) => &export.declaration,
+        other => other.as_declaration()?,
+    };
     match declaration {
         Declaration::ClassDeclaration(class) if !class.declare => Some(class),
         _ => None,
     }
+}
+
+/// Whether `class` has a member only the checker types before the class is
+/// lowered.
+fn has_inferred_members(class: &Class<'_>) -> bool {
+    class.body.body.iter().any(is_inferred)
+}
+
+/// Whether `element` is an instance member read by another module that has no
+/// annotation: a field with an initializer, or a getter.
+fn is_inferred(element: &ClassElement<'_>) -> bool {
+    match element {
+        ClassElement::PropertyDefinition(property) => {
+            !property.r#static
+                && property.type_annotation.is_none()
+                && property.value.is_some()
+                && !matches!(property.key, PropertyKey::PrivateIdentifier(_))
+        }
+        ClassElement::MethodDefinition(method) => {
+            method.kind == MethodDefinitionKind::Get
+                && !method.r#static
+                && method.value.return_type.is_none()
+                && !matches!(method.key, PropertyKey::PrivateIdentifier(_))
+        }
+        _ => false,
+    }
+}
+
+/// Whether a module declares a class with members only the checker types before
+/// the class is lowered ([`ModuleBuilder::predeclare_inferred_members`]).
+pub(in crate::lowering) fn declares_inferred_members(program: &Program<'_>) -> bool {
+    program
+        .body
+        .iter()
+        .filter_map(declared_class)
+        .any(has_inferred_members)
 }
 
 /// The names the visited statements read, as values and as types.

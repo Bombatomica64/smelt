@@ -78,6 +78,9 @@ pub enum IdentitySlotKey {
     Item(ItemId),
     /// An object namespace of methods, by its first member's function item.
     Namespace(ItemId),
+    /// The namespace object of a module, and whether it is the one `require`
+    /// gives, with `__esModule`.
+    Module(FileId, bool),
 }
 
 /// Static object-constant metadata preserved across TypeScript modules.
@@ -162,6 +165,15 @@ pub struct OverloadSignature {
     pub given: Vec<usize>,
 }
 
+impl OverloadSignature {
+    /// Whether a call at this signature supplies every parameter, as the call a
+    /// body was instantiated for does.
+    pub(crate) fn supplies_every_param(&self) -> bool {
+        self.required_params
+            .is_none_or(|required| required >= self.params.len())
+    }
+}
+
 /// One source module's identity as a key of the crate-wide export tables.
 ///
 /// The canonical path when the module exists on disk, so `./a.ts`, `a.ts` and
@@ -193,6 +205,11 @@ impl ModuleKey {
             }
         }
         Self(normalized.display().to_string())
+    }
+
+    /// The key of the built-in module `name`, which has no file.
+    pub(crate) fn built_in(name: &str) -> Self {
+        Self(name.to_owned())
     }
 
     /// The modules a relative `specifier` written in this module can name, most
@@ -259,6 +276,18 @@ pub struct QualifiedExport {
     /// The name it is declared by there (dotted for a static hung off a
     /// function: `partial.placeholder`).
     pub name: String,
+}
+
+/// What an interface asks of a value, by names alone.
+#[derive(Debug, Clone, Default)]
+pub struct DeclaredInterface {
+    /// The members it requires itself.
+    pub required: HashSet<smelt_hir::Symbol>,
+    /// The interfaces it extends.
+    pub parents: HashSet<smelt_hir::Symbol>,
+    /// Whether it asks for more than names tell: an index, call or construct
+    /// signature, or a parent that is no plain name.
+    pub asks_more: bool,
 }
 
 /// A crate-wide table of facts about exported names, keyed by [`QualifiedExport`].
@@ -423,6 +452,10 @@ pub struct HirCtx {
     /// What each module imports and exports, and which declaration an import
     /// names. The only answer to that question; see `crate::module_graph`.
     pub module_graph: crate::ModuleGraph,
+    /// The modules code asks for while it runs; see `crate::loaded_modules`.
+    pub(crate) loaded_modules: crate::loaded_modules::LoadedModules,
+    /// The file of each TypeScript module of the crate.
+    pub(crate) module_files: HashMap<ModuleKey, FileId>,
     /// The item of each exported binding of the modules lowered so far, by
     /// declaring module and declared name. A type alias, and a function an
     /// import cycle reads early, is here from predeclaration on.
@@ -519,6 +552,9 @@ pub struct HirCtx {
     /// The abstract members subclasses answer another way than they are
     /// declared, decided with [`Self::own_method_fields`].
     abstract_members: crate::AbstractMembers,
+    /// Whether a value seen through an interface may be a class
+    /// (`crate::program_facts`).
+    pub(crate) class_objects: crate::ClassObjects,
     /// The program-wide facts of decision G (type-only brands of a class
     /// intersection, `crate::program_facts`), decided once over every
     /// module before any is lowered ([`Self::decide_own_method_fields`]).
@@ -620,6 +656,13 @@ pub struct HirCtx {
     /// The class each class names in its `extends` clause, and the type arguments
     /// it gives it, recorded with its members before any class lowers.
     pub class_bases: HashMap<smelt_hir::Symbol, (smelt_hir::Symbol, Vec<TypeId>)>,
+    /// The names of the instance members each class declaration spells, recorded
+    /// before any class lowers. A name is here even when its type is not known
+    /// yet (`lives = count()`), so this also tells which names are classes.
+    pub(crate) declared_class_members: HashMap<smelt_hir::Symbol, HashSet<smelt_hir::Symbol>>,
+    /// What each interface declaration asks of a value, recorded before any
+    /// interface lowers: a module of an import cycle may need it first.
+    pub declared_interfaces: HashMap<smelt_hir::Symbol, DeclaredInterface>,
     /// Whether the classes a subclass of `Map` or `Set` extends are lowered
     /// (`lowering::container_classes`).
     pub(crate) container_classes_declared: bool,
@@ -662,6 +705,10 @@ pub struct HirCtx {
     /// type instead of failing as an unknown class field. Declared named fields
     /// still take precedence; the index value is only the fallback shape.
     pub class_index_values: Published<HashMap<smelt_hir::Symbol, TypeId>>,
+    /// What the `declare module` blocks of the crate add to each interface, by
+    /// the block's module and where the addition stands.
+    pub(crate) interface_additions:
+        HashMap<smelt_hir::Symbol, BTreeMap<(ModuleKey, u32), crate::lowering::InterfaceAddition>>,
     /// Interface call signatures visible to later modules.
     pub interface_call_signatures: Published<HashMap<smelt_hir::Symbol, Vec<FunctionType>>>,
     /// Interface construct signatures (`new (): T`) visible to later modules.
@@ -683,14 +730,14 @@ pub struct HirCtx {
     /// Whether any source of the crate sets an object integrity level
     /// (`Object.freeze`, `Object.seal`, `Object.preventExtensions`,
     /// `Reflect.preventExtensions`), read or called; see
-    /// `scan_sets_integrity_levels`. Only then are property writes guarded
-    /// (`ExprKind::ObjectIntegrityGuard`), so a crate that never freezes
-    /// keeps byte-identical output (pay-for-use).
+    /// `scan_sets_integrity_levels`. Only then does `Reflect.deleteProperty` ask
+    /// for the level, and a keyed write through an assertion have a guard
+    /// (`ExprKind::ObjectIntegrityGuard`).
     pub sets_integrity_levels: bool,
-    /// Whether any source of the crate names `stdout` or `stderr`: only then
-    /// does `process` read as a value carry its streams, which a program that
-    /// asks it for its version does not pay for.
-    pub names_process_streams: bool,
+    /// Those of the members `stdout`, `stderr`, `env` and `argv` that some source of
+    /// the crate names: only these does `process` read as a value carry, which a
+    /// program that asks it for its version does not pay for.
+    pub named_process_members: HashSet<&'static str>,
     /// Project source files that are NOT part of the crate being lowered.
     ///
     /// Canonical paths of files the manifest's source roots contain (excludes
@@ -868,14 +915,35 @@ impl HirCtx {
     /// and what each reads
     /// ([`record_module_references`](crate::record_module_references)), and
     /// the bindings one module assigns that another declares.
-    pub fn find_early_reads<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
-        let order = paths
-            .into_iter()
-            .map(|path| self.module_key(path))
-            .collect::<Vec<_>>();
-        self.early_reads = self
-            .module_graph
-            .early_reads(&order, &self.module_references);
+    ///
+    /// Evaluating a module of `loaded` is an order of its own: the modules that
+    /// asked for it may not have finished.
+    pub fn find_early_reads<'a>(
+        &mut self,
+        paths: impl IntoIterator<Item = &'a str>,
+        loaded: &[crate::LoadedModule<'_>],
+    ) {
+        let mut keys = |order: &[&str]| -> Vec<ModuleKey> {
+            order.iter().map(|path| self.module_key(path)).collect()
+        };
+        let mut orders = vec![keys(&paths.into_iter().collect::<Vec<_>>())];
+        for module in loaded {
+            let (order, running) = (keys(&module.order), keys(&module.running));
+            let finished = order.iter().filter(|key| !running.contains(key));
+            orders.push(finished.chain(&running).cloned().collect());
+            // What asks for the module finds it not evaluated until then.
+            let root = order.last().cloned();
+            orders.push(running.iter().cloned().chain(root).collect());
+            orders.push(order);
+        }
+        let mut early = EarlyReads::default();
+        for order in orders {
+            early.add(
+                self.module_graph
+                    .early_reads(&order, &self.module_references),
+            );
+        }
+        self.early_reads = early;
         self.assigned_elsewhere = self
             .module_graph
             .assigned_elsewhere(&self.module_references);
@@ -889,6 +957,8 @@ impl HirCtx {
             type_declarations: crate::type_declarations::TypeDeclarationIndex::default(),
             module_keys: ModuleKeys::default(),
             module_graph: crate::ModuleGraph::default(),
+            loaded_modules: crate::loaded_modules::LoadedModules::default(),
+            module_files: HashMap::new(),
             module_bindings: HashMap::new(),
             early_declarations: HashMap::new(),
             reserved_items: HashMap::new(),
@@ -915,6 +985,7 @@ impl HirCtx {
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             abstract_members: crate::AbstractMembers::default(),
+            class_objects: crate::ClassObjects::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
@@ -940,6 +1011,8 @@ impl HirCtx {
             recursive_records: HashMap::new(),
             class_constructor_params: HashMap::new(),
             class_bases: HashMap::new(),
+            declared_class_members: HashMap::new(),
+            declared_interfaces: HashMap::new(),
             container_classes_declared: false,
             receiver_predicates: HashMap::new(),
             this_members: HashMap::new(),
@@ -950,13 +1023,14 @@ impl HirCtx {
             interface_extends: Published::default(),
             interface_index_values: Published::default(),
             class_index_values: Published::default(),
+            interface_additions: HashMap::new(),
             interface_call_signatures: Published::default(),
             interface_construct_signatures: Published::default(),
             callable_fields: Published::default(),
             callable_object_aliases: Published::default(),
             written_host_globals: HashSet::new(),
             sets_integrity_levels: false,
-            names_process_streams: false,
+            named_process_members: HashSet::new(),
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),
             top_level_type_names: HashSet::new(),
@@ -977,16 +1051,9 @@ impl HirCtx {
         self.module_keys.of_path(path).clone()
     }
 
-    /// The first lowered module whose key `matches` accepts.
-    pub(crate) fn lowered_module(
-        &mut self,
-        matches: impl Fn(&ModuleKey) -> bool,
-    ) -> Option<&smelt_hir::Module> {
-        let keys = &mut self.module_keys;
-        self.krate
-            .modules
-            .iter()
-            .find(|module| matches(keys.of_path(&module.source.path)))
+    /// What the module at `path` does with the modules it asks for.
+    pub(crate) fn loaded_uses(&self, path: &str) -> Option<&crate::loaded_modules::NamespaceUses> {
+        self.loaded_modules.uses(self.module_keys.0.get(path)?)
     }
 
     /// The item of the declaration `declared`, once its module published it.
@@ -1027,6 +1094,7 @@ impl HirCtx {
         self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
         self.abstract_members = crate::analyze_abstract_members(sources, facts);
         self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
+        self.class_objects = crate::analyze_class_objects(sources);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as

@@ -22,6 +22,10 @@
 //! nothing it writes, so the order of the functions in the program does not
 //! matter.
 //!
+//! There is no limit on the rounds, so none can leave a parameter erased: a
+//! group with `n` candidates takes at most `n + 1` of them, and a round that
+//! finds a use without taking anything away is an error of the compiler.
+//!
 //! A parameter taken away in an early round stays erased even if a later loss
 //! would have allowed it back. An erased parameter is always right; the
 //! alternative is an answer that depends on the order it was found in.
@@ -102,15 +106,20 @@ impl GenericDecision {
         }
     }
 
-    /// Erase the parameters `found` names in `function`.
-    fn erase(&mut self, function: FuncId, found: Vec<TypeParamUse>) {
+    /// Erase the parameters `found` names in `function`, and say whether one of
+    /// them was a generic until now.
+    fn erase(&mut self, function: FuncId, found: Vec<TypeParamUse>) -> bool {
+        let mut has_changed = false;
         if let Some(lifted) = self.lifted.get_mut(&function) {
+            let before = lifted.len();
             lifted.retain(|name| found.iter().all(|used| used.param != *name));
+            has_changed = lifted.len() < before;
             if lifted.is_empty() {
                 self.lifted.remove(&function);
             }
         }
         self.uses.record(function, found);
+        has_changed
     }
 }
 
@@ -223,8 +232,14 @@ impl EmitContext {
                     break;
                 }
                 let mut answer = self.generics.borrow_mut();
+                let mut has_changed = false;
                 for (id, uses) in found {
-                    answer.erase(id, uses);
+                    has_changed |= answer.erase(id, uses);
+                }
+                if !has_changed {
+                    return Err(EmitError::new(
+                        "internal: a round of the generic decision found a use and erased nothing",
+                    ));
                 }
             }
         }

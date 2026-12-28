@@ -26,6 +26,7 @@ mod object_consts;
 mod phases;
 mod predeclare_functions;
 mod predeclare_members;
+pub(in crate::lowering) use predeclare_members::declares_inferred_members;
 mod reexports;
 mod slot_types;
 pub(in crate::lowering) mod test_tier;
@@ -236,6 +237,20 @@ impl ModuleBuilder<'_> {
             if let Statement::TSInterfaceDeclaration(interface) = statement {
                 match self.interface_declaration(interface) {
                     Ok(item) => module.items.push(item),
+                    Err(error) => errors.push(error),
+                }
+                continue;
+            }
+            if let Statement::TSExternalModuleDeclaration(block) = statement {
+                match self.interface_additions(block) {
+                    Ok(items) => module.items.extend(items),
+                    Err(error) => errors.push(error),
+                }
+                continue;
+            }
+            if let Statement::TSGlobalDeclaration(global) = statement {
+                match self.global_additions(&global.body.body) {
+                    Ok(items) => module.items.extend(items),
                     Err(error) => errors.push(error),
                 }
                 continue;
@@ -536,6 +551,7 @@ impl ModuleBuilder<'_> {
                     // `declare module "x"` is its own node in oxc. Skip it rather than falling
                     // through to the unsupported-statement diagnostic.
                     | Statement::TSExternalModuleDeclaration(_)
+                    | Statement::TSGlobalDeclaration(_)
                     | Statement::TSTypeAliasDeclaration(_)
                     // Enums are consumed during the collection phase
                     // (`collect_module_enums`): their members are const-folded

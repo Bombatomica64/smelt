@@ -95,9 +95,39 @@ fn self_is_the_class_called_on() -> TestResult {
     verified_program("methods_that_return_self")?;
     verified_program("self_of_nested_classes")?;
     let program = verified_program("self_of_every_kind")?;
+    for signature in [
+        "fn add(&self, part: String) -> Loud {",
+        "fn add(&self, part: String) -> Louder {",
+        "fn twin(&self) -> Builder {",
+        "fn maybe(&self, flag: bool) -> Option<Builder> {",
+        "fn __enter__(&self) -> Loud {",
+        "fn make() -> Louder {",
+        "fn push(&self, item: T) -> Counted<T> {",
+        "fn push(&self, item: SmeltPyInt) -> Ints {",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("an instance returned as `Self` lost its type: no `{signature}`"),
+        )?;
+    }
+    // Only what `__exit__(self, *args: object)` receives are values of no static
+    // type: three `None`, or the class, the exception and the traceback.
+    let mut script = program
+        .split_once("\nfn main() -> Result<(), Box<dyn std::error::Error>> {\n")
+        .and_then(|(_, rest)| rest.split("\n}\n").next())
+        .ok_or("the script has no `main`")?
+        .to_owned();
+    for given in [
+        "()",
+        "__smelt_exit_type.clone()",
+        "__smelt_exception.clone()",
+        "__smelt_exit_traceback.clone()",
+    ] {
+        script = script.replace(&format!("into_py_value({given})"), "");
+    }
     ensure(
-        !program.contains("SmeltPyValue::Object"),
-        "an instance returned as `Self` lost its type",
+        !script.contains("into_py_value"),
+        "the script passes an instance as a value of no static type",
     )
 }
 
@@ -107,5 +137,17 @@ fn self_is_the_class_called_on() -> TestResult {
 fn a_base_method_calls_an_override_of_other_types() -> TestResult {
     verified_program("overrides_of_a_narrower_type")?;
     verified_program("overrides_called_by_a_base")?;
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: `type(x).__name__` of a class written in
+/// another one is `Plain`, of a value typed as the class and of one held as an
+/// `object`; `Outer.Plain` is its `__qualname__`.
+///
+/// Planted defect (2026-12-27, restored after): the whole name, which prints
+/// `Outer.Plain` for the `object`.
+#[test]
+fn names_of_nested_classes() -> TestResult {
+    verified_program("names_of_nested_classes")?;
     Ok(())
 }

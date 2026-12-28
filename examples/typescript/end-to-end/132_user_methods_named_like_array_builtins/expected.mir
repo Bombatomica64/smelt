@@ -29,7 +29,7 @@ fn via_global (FuncId(1)) -> String
   bb2:
     %4 = move %1 + move %3
     %5 = global_get #0
-    %6 = len copy %5.field19
+    %6 = len copy %5.field1
     %7 = move %4 + move %6
     return move %7
 
@@ -39,7 +39,7 @@ fn new (FuncId(2)) -> Bag
     %1 param items: List<Float>
   bb0:
     %0 = struct0 {}
-    %0.field19 = move %1
+    %0.field1 = move %1
     return move %0
 
 fn reduce (FuncId(3)) -> Float
@@ -57,7 +57,7 @@ fn reduce (FuncId(3)) -> Float
     %10 temp: Float
   bb0:
     %3 = move %2
-    %5 = copy %0.field19
+    %5 = copy %0.field1
     %6 = 0
     goto bb1
   bb1:
@@ -98,7 +98,7 @@ fn map (FuncId(5)) -> String
   bb0:
     %2 = "" + move %1
     %3 = move %2 + ":"
-    %4 = len copy %0.field19
+    %4 = len copy %0.field1
     %5 = move %3 + move %4
     return move %5
 
@@ -110,7 +110,7 @@ fn filter (FuncId(6)) -> List<Float>
     %3 temp: List<Float>
   bb0:
     %2 = closure ClosureId(0) [copy %1]
-    %3 = list_filter copy %0.field19, move %2
+    %3 = list_filter copy %0.field1, move %2
     return move %3
 
 fn find (FuncId(7)) -> String
@@ -144,7 +144,7 @@ fn every (FuncId(9)) -> Float
     %1 temp: Float
     %2 temp: Float
   bb0:
-    %1 = len copy %0.field19
+    %1 = len copy %0.field1
     %2 = move %1 * 2.0
     return move %2
 
@@ -157,7 +157,7 @@ fn for_each (FuncId(10)) -> String
     %4 temp: String
   bb0:
     %2 = closure ClosureId(1) [copy %1]
-    %3 = list_map copy %0.field19, move %2
+    %3 = list_map copy %0.field1, move %2
     %4 = string_join move %3, ","
     return move %4
 
@@ -168,7 +168,7 @@ fn find_index (FuncId(11)) -> Float
     %2 temp: Float
     %3 temp: Float
   bb0:
-    %2 = list_find copy %0.field19, move %1
+    %2 = list_find copy %0.field1, move %1
     %3 = move %2 + 10.0
     return move %3
 
@@ -194,10 +194,10 @@ fn push (FuncId(13)) -> Float
     %6 temp: Float
     %7 temp: Float
   bb0:
-    %3 = copy %0.field19
+    %3 = copy %0.field1
     %4 = move %1 + move %2
     %5 = list_push move %3, move %4
-    %6 = len copy %0.field19
+    %6 = len copy %0.field1
     %7 = 100.0 + move %6
     return move %7
 
@@ -307,7 +307,7 @@ fn new (FuncId(25)) -> Stack
   bb0:
     %0 = struct20 {}
     %1 = []
-    %0.field19 = move %1
+    %0.field1 = move %1
     return move %0
 
 fn new (FuncId(26)) -> Holder
@@ -511,7 +511,7 @@ fn main (FuncId(28)) -> None
     %64 = call fn1() -> bb41
   bb41:
     %65 = global_get #0
-    %66 = string_join copy %65.field19, "|"
+    %66 = string_join copy %65.field1, "|"
     %67 = call @console_log(move %64, move %66) -> bb42
   bb42:
     %2 = [1.0, 2.0, 3.0]

@@ -164,6 +164,16 @@ fn smelt_stream_chunk_error(chunk: &SmeltUnknown) -> Box<dyn ::std::error::Error
 
 // @smelt:item-end
 
+// @smelt:item smelt_process_env when process_env
+/// `process.env` as a value: the variables the program was started with, and what it wrote since.
+//~ The date runtime computes in the zone of the profile whatever the host's `TZ` says.
+fn smelt_process_env() -> SmeltRecord<JsString, Option<JsString>> {
+    thread_local! { static SMELT_PROCESS_ENV: SmeltRecord<JsString, Option<JsString>> = ::std::env::vars_os().map(|(name, value)| (name.to_string_lossy().into_owned(), value.to_string_lossy().into_owned())).filter(|(name, _)| name != "TZ").chain([("TZ".to_owned(), "America/Santiago".to_owned())]).map(|(name, value)| (JsString::from(name), Some(JsString::from(value)))).collect(); }
+    SMELT_PROCESS_ENV.with(Clone::clone)
+}
+
+// @smelt:item-end
+
 // @smelt:item smelt_console when console_object
 /// The global `console` as a value.
 fn smelt_console() -> SmeltUnknown {

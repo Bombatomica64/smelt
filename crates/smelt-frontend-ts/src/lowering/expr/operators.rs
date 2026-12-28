@@ -756,11 +756,15 @@ impl ModuleBuilder<'_> {
         // declared instance surface (fields, methods, accessors, inherited
         // members, or a host class's spec surface) answers the test
         // statically. Erasing it first lost everything but the data fields,
-        // so `'method' in instance` answered `false`.
+        // so `'method' in instance` answered `false`. An element of a typed array is
+        // no declared member: how many it has is asked at run time.
+        let names_element =
+            |name: &str| self.is_typed_array_type(receiver_ty) && name.parse::<f64>().is_ok();
         if matches!(
             self.ctx.krate.types.get(receiver_ty),
             Some(Type::Union(_) | Type::Class { .. })
-        ) && matches!(&key_expr, Expression::StringLiteral(_))
+        ) && matches!(&key_expr, Expression::StringLiteral(name)
+            if !names_element(&js_str_text(name.value)))
         {
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::DictContainsKey {
@@ -843,7 +847,10 @@ impl ModuleBuilder<'_> {
                 span,
             });
         }
-        if Self::expr_ty(body, key) != key_ty {
+        // A number names a record's property by its text (`7 in r`).
+        let names_property = self.ctx.krate.types.get(key_ty) == Some(&Type::String)
+            && self.is_numeric_like_type(Self::expr_ty(body, key));
+        if Self::expr_ty(body, key) != key_ty && !names_property {
             return Err(SmeltError::unsupported(
                 span,
                 "`in` check key must match the record or map key type",
@@ -898,25 +905,6 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         if unary.operator == UnaryOperator::Delete {
-            if let Some(member) = unary.argument.as_member_expression() {
-                let key = member.static_property_name().map_or_else(
-                    || "property".to_owned(),
-                    |name| js_str_text(name).into_owned(),
-                );
-                let index = match member {
-                    oxc::ast::ast::MemberExpression::ComputedMemberExpression(computed) => {
-                        Some(&computed.expression)
-                    }
-                    _ => None,
-                };
-                self.guard_property_change(
-                    member.object(),
-                    smelt_hir::IntegrityOp::Delete,
-                    &key,
-                    index,
-                    body,
-                )?;
-            }
             return self.delete_unary_expression(unary, body);
         }
         if unary.operator == UnaryOperator::Typeof {
@@ -1113,7 +1101,20 @@ impl ModuleBuilder<'_> {
         let Some((namespace, member_name)) = self.namespace_member_name(member) else {
             return Ok(None);
         };
-        let span = self.span(member.span.start, member.span.end);
+        self.namespace_member_read(&namespace, member_name, member.span, body)
+            .map(Some)
+    }
+
+    /// Read the export `member_name` of the namespace, or the member of the
+    /// object of functions, that `namespace` names here.
+    pub(in crate::lowering) fn namespace_member_read(
+        &mut self,
+        namespace: &str,
+        member_name: &str,
+        place: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(place.start, place.end);
         let qualified = format!("{namespace}.{member_name}");
         // A class or an enum is the value its own name reads, and so is a
         // namespace nested in this one (`M.Shown`), as an import of it is.
@@ -1123,44 +1124,34 @@ impl ModuleBuilder<'_> {
                 ValueBinding::Class | ValueBinding::Enum(_)
             )
         {
-            return self
-                .identifier_expression(&qualified, member.span.start, member.span.end, body)
-                .map(Some);
+            return self.identifier_expression(&qualified, place.start, place.end, body);
         }
         if let Some(value) = self.consts.literal(&qualified).cloned() {
-            return Ok(Some(body.push_expr(Expr {
+            return Ok(body.push_expr(Expr {
                 kind: ExprKind::Literal(value.literal),
                 ty: value.ty,
                 span,
-            })));
+            }));
         }
         // A member read is the binding's one value, as a read of its own name
         // is: an object is the same object at every read.
         if let Some(value) = self.consts.object(&qualified).cloned() {
-            return self
-                .object_const_value_read(
-                    &qualified,
-                    &value,
-                    member.span.start,
-                    member.span.end,
-                    body,
-                )
-                .map(Some);
+            return self.object_const_value_read(&qualified, &value, place.start, place.end, body);
         }
         let item = self
             .object_namespaces
-            .get(&namespace)
+            .get(namespace)
             .and_then(|members| members.get(member_name))
             .copied()
             .or_else(|| self.items.get(&qualified).copied());
         let Some(item) = item else {
-            if self.names_import_namespace(&namespace) {
+            if self.names_import_namespace(namespace) {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "namespace member");
-                return Ok(Some(body.push_expr(Expr {
+                return Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty,
                     span,
-                })));
+                }));
             }
             return Err(SmeltError::unsupported(
                 span,
@@ -1168,34 +1159,27 @@ impl ModuleBuilder<'_> {
             ));
         };
         match self.item_ref(item).clone() {
-            Item::Function(_) => Ok(Some(self.item_function_closure_expression(
+            Item::Function(_) => {
+                self.item_function_closure_expression(item, place.start, place.end, body)
+            }
+            Item::Const(const_item) => self.const_item_value_read(
+                &qualified,
                 item,
-                member.span.start,
-                member.span.end,
+                &const_item,
+                place.start,
+                place.end,
                 body,
-            )?)),
-            Item::Const(const_item) => self
-                .const_item_value_read(
-                    &qualified,
-                    item,
-                    &const_item,
-                    member.span.start,
-                    member.span.end,
-                    body,
-                )
-                .map(Some),
+            ),
             // A module-level binding with a computed value (`export const string =
             // chainable(..)`) is read through its global, as a named import of it is.
-            Item::MutableGlobal(global) => {
-                Ok(Some(self.module_global_read(item, global.ty, span, body)))
-            }
+            Item::MutableGlobal(global) => Ok(self.module_global_read(item, global.ty, span, body)),
             _ => {
                 let ty = self.item_expr_type(item, span)?;
-                Ok(Some(body.push_expr(Expr {
+                Ok(body.push_expr(Expr {
                     kind: ExprKind::Item(item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     ty,
                     span,
-                })))
+                }))
             }
         }
     }
@@ -1369,7 +1353,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> bool {
         let operand_ty = Self::expr_ty(body, operand);
-        if self.typeof_type_name(operand_ty).is_none() || self.is_nullishable_type(operand_ty) {
+        let is_dynamic =
+            self.typeof_type_name(operand_ty).is_none() && !self.may_be_a_class(operand_ty);
+        if is_dynamic || self.is_nullishable_type(operand_ty) {
             return false;
         }
         let Some(ExprKind::Index { receiver, .. }) =
