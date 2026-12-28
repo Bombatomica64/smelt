@@ -223,7 +223,7 @@ impl ModuleBuilder<'_> {
 
     /// The static type of `receiver`, read without lowering it, when its
     /// shape names it directly: a local (as narrowed here), a module
-    /// variable, a call of a class constructor, or a field of one of those.
+    /// variable, a constructor call, a field, or a homogeneous container item.
     /// `None` for any other expression, whose type only lowering it tells.
     /// The items of a tuple of any length are a list ([`Self::items_view`]).
     fn static_receiver_type(&mut self, receiver: &Expr, body: &Body) -> Option<TypeId> {
@@ -267,6 +267,15 @@ impl ModuleBuilder<'_> {
                     // Only lowering the arguments tells a generic class's.
                     Item::Class(class) if class.type_params.is_empty() => self.ctx.krate.types.lookup(&Type::Class { name: class.name, args: Vec::new() }),
                     _ => None,
+                }
+            }
+            // Indexing a homogeneous container determines the receiver
+            // without evaluating the index or running a default factory.
+            Expr::Subscript(sub) if !matches!(sub.slice.as_ref(), Expr::Slice(_)) => {
+                let owner = self.static_receiver_type(&sub.value, body)?;
+                match self.ctx.krate.types.get(owner) {
+                    Some(Type::Dict(_, value) | Type::List(value)) => Some(*value),
+                    _ => self.py_collection_of(owner).map(|container| container.value),
                 }
             }
             // `lib.app`, a variable of another module.
