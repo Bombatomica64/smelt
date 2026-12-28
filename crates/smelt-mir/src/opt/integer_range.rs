@@ -3203,6 +3203,17 @@ mod tests {
             .to_owned()
     }
 
+    /// A position says nothing of the length the callback leaves the list with.
+    #[test]
+    fn index_of_a_callback_is_not_in_bounds() {
+        let output = format_compact(&crate::opt::testing::optimized(
+            "export function f(xs: number[]): number[] { \
+             return xs.map((x, i) => { xs.length = 1; return xs[i]! + x; }); }\n",
+        ));
+        assert!(output.contains("param i: usize"), "{output}");
+        assert!(!output.contains("!inb"), "{output}");
+    }
+
     /// The index a list operation gives its callback is a position. It stays a
     /// `number` where the callback only computes with one.
     #[test]
