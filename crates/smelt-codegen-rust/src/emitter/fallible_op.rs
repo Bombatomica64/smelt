@@ -852,7 +852,15 @@ impl FunctionEmitter<'_> {
                 args: paths,
             } => (
                 RenderedCall::propagating(self.py_path_expr(*method, paths)?),
-                dest_ty.ok_or_else(|| EmitError::new("a path operation needs its result type"))?,
+                match method {
+                    smelt_hir::PyPathOp::Mkdir { .. } | smelt_hir::PyPathOp::Unlink => self.none_ty,
+                    smelt_hir::PyPathOp::Write => self.type_id(Type::PyInt)?,
+                    smelt_hir::PyPathOp::Read | smelt_hir::PyPathOp::ReadLossy => {
+                        self.type_id(Type::PyStr)?
+                    }
+                    _ => dest_ty
+                        .ok_or_else(|| EmitError::new("a path operation needs its result type"))?,
+                },
             ),
             Rvalue::PyCollectionNew {
                 ctor,

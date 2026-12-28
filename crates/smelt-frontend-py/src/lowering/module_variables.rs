@@ -142,6 +142,12 @@ impl ModuleBuilder<'_> {
                     Ok(ty) => ty,
                     Err(_) => continue,
                 },
+                None if self.path_initializer(value, &|read| {
+                    candidates.iter().any(|(bound, ty, ..)| *bound == read && self.is_path(*ty))
+                }) => {
+                    let path = self.path_type();
+                    self.with_none_bound_later(path, stores.plain.get(name))
+                }
                 None => match self.literal_value_type(value).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)) {
                     Some(ty) => self.with_none_bound_later(ty, stores.plain.get(name)),
                     None => continue,

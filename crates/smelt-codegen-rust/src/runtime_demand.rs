@@ -797,7 +797,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::SmeltList,
         ],
     ),
-    (Need::PyPath, &[Need::SmeltList, Need::PyException]),
+    (
+        Need::PyPath,
+        &[Need::SmeltList, Need::PyException, Need::PyInt],
+    ),
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
     (
         Need::PyTuple,

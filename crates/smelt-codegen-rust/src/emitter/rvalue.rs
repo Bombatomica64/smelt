@@ -16,8 +16,11 @@ impl FunctionEmitter<'_> {
         for arg in args {
             rendered.push(format!("&{}", self.operand_borrow_expr(arg)?.tight()));
         }
+        if let smelt_hir::PyPathOp::Mkdir { parents, exist_ok } = op {
+            rendered.extend([parents.to_string(), exist_ok.to_string()]);
+        }
         Ok(RustExpr::atom(format!(
-            "SmeltPyPath::{}({})",
+            "{}({})",
             op.rust_name(),
             rendered.join(", ")
         )))

@@ -3,31 +3,42 @@
 /// A path operation with a statically known result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PyPathOp {
-    /// `SmeltPyPath::new`.
+    /// `smelt_py_path::path`.
     New,
-    /// `SmeltPyPath::join`.
+    /// `smelt_py_path::join`.
     Join,
-    /// `SmeltPyPath::parent`.
+    /// `smelt_py_path::parent`.
     Parent,
-    /// `SmeltPyPath::name`.
+    /// `smelt_py_path::name`.
     Name,
-    /// `SmeltPyPath::text`.
+    /// `smelt_py_path::text`.
     Text,
-    /// `SmeltPyPath::relative`.
+    /// `smelt_py_path::relative`.
     Relative,
-    /// `SmeltPyPath::is_dir`.
+    /// `::std::path::Path::is_dir`.
     IsDir,
-    /// `SmeltPyPath::is_file`.
+    /// `::std::path::Path::is_file`.
     IsFile,
-    /// `SmeltPyPath::exists`.
+    /// `::std::path::Path::exists`.
     Exists,
-    /// `SmeltPyPath::entries`.
+    /// `smelt_py_path::entries`.
     Entries,
-    /// `SmeltPyPath::read`.
+    /// `smelt_py_path::read`.
     Read,
-    /// `SmeltPyPath::read_lossy`.
+    /// `smelt_py_path::read_lossy`.
     ReadLossy,
-    /// `SmeltPyPath::resolve`.
+    /// Write UTF-8 and report the number of characters.
+    Write,
+    /// Remove the file or symbolic link.
+    Unlink,
+    /// Make a directory with the two independent pathlib creation policies.
+    Mkdir {
+        /// Create missing ancestors.
+        parents: bool,
+        /// Allow an existing directory.
+        exist_ok: bool,
+    },
+    /// `smelt_py_path::resolve`.
     Resolve,
 }
 
@@ -36,19 +47,22 @@ impl PyPathOp {
     #[must_use]
     pub const fn rust_name(self) -> &'static str {
         match self {
-            Self::New => "new",
-            Self::Join => "join",
-            Self::Parent => "parent",
-            Self::Name => "name",
-            Self::Text => "text",
-            Self::Relative => "relative",
-            Self::IsDir => "is_dir",
-            Self::IsFile => "is_file",
-            Self::Exists => "exists",
-            Self::Entries => "entries",
-            Self::Read => "read",
-            Self::ReadLossy => "read_lossy",
-            Self::Resolve => "resolve",
+            Self::New => "smelt_py_path::path",
+            Self::Join => "smelt_py_path::join",
+            Self::Parent => "smelt_py_path::parent",
+            Self::Name => "smelt_py_path::name",
+            Self::Text => "smelt_py_path::text",
+            Self::Relative => "smelt_py_path::relative",
+            Self::IsDir => "::std::path::Path::is_dir",
+            Self::IsFile => "::std::path::Path::is_file",
+            Self::Exists => "::std::path::Path::exists",
+            Self::Entries => "smelt_py_path::entries",
+            Self::Read => "smelt_py_path::read",
+            Self::ReadLossy => "smelt_py_path::read_lossy",
+            Self::Write => "smelt_py_path::write",
+            Self::Unlink => "smelt_py_path::unlink",
+            Self::Mkdir { .. } => "smelt_py_path::mkdir",
+            Self::Resolve => "smelt_py_path::resolve",
         }
     }
 
@@ -57,7 +71,14 @@ impl PyPathOp {
     pub const fn fallible(self) -> bool {
         matches!(
             self,
-            Self::Relative | Self::Entries | Self::Read | Self::ReadLossy | Self::Resolve
+            Self::Relative
+                | Self::Entries
+                | Self::Read
+                | Self::ReadLossy
+                | Self::Resolve
+                | Self::Write
+                | Self::Unlink
+                | Self::Mkdir { .. }
         )
     }
 }

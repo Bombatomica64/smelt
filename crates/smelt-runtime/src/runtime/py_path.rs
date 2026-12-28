@@ -1,74 +1,87 @@
-// @smelt:item SmeltPyPath when py_path
-/// A Python path retains parent components until resolution touches the filesystem.
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-struct SmeltPyPath(::std::path::PathBuf);
-
+// @smelt:item smelt_py_path when py_path
+/// pathlib conventions that differ from std::path.
 #[allow(dead_code)]
-impl SmeltPyPath {
-    fn new(text: &str) -> Self {
-        Self::normalized(::std::path::Path::new(text))
+mod smelt_py_path {
+    use ::std::path::{Component, Path, PathBuf};
+    use super::{SmeltList, SmeltPyInt, smelt_py_value_error};
+
+    type Result<T> = ::std::result::Result<T, Box<dyn ::std::error::Error>>;
+
+    pub(super) fn path(text: &str) -> PathBuf {
+        let path: PathBuf = Path::new(text).components().filter(|part| *part != Component::CurDir).collect();
+        if path.as_os_str().is_empty() { PathBuf::from(".") } else { path }
     }
 
-    fn normalized(path: &::std::path::Path) -> Self {
-        Self(path.components().filter(|part| *part != ::std::path::Component::CurDir).collect())
+    pub(super) fn join(base: &Path, part: &Path) -> PathBuf {
+        if base == Path::new(".") { part.to_owned() } else if part == Path::new(".") { base.to_owned() } else { base.join(part) }
     }
 
-    fn text(&self) -> String {
-        if self.0.as_os_str().is_empty() { ".".to_owned() } else { self.0.to_string_lossy().replace(::std::path::MAIN_SEPARATOR, "/") }
-    }
-
-    fn join(&self, other: &Self) -> Self {
-        Self(self.0.join(&other.0))
-    }
-
-    fn parent(&self) -> Self {
-        self.0.parent().map_or_else(|| self.clone(), |parent| Self(parent.to_owned()))
-    }
-
-    fn name(&self) -> String {
-        match self.0.components().next_back() {
-            Some(::std::path::Component::Normal(name)) => name.to_string_lossy().into_owned(),
-            Some(::std::path::Component::ParentDir) => "..".to_owned(),
-            _ => String::new(),
+    pub(super) fn parent(path: &Path) -> PathBuf {
+        match path.parent() {
+            None => path.to_owned(),
+            Some(parent) if parent.as_os_str().is_empty() => PathBuf::from("."),
+            Some(parent) => parent.to_owned(),
         }
     }
 
-    fn relative(&self, root: &Self) -> Result<Self, Box<dyn ::std::error::Error>> {
-        self.0.strip_prefix(&root.0).map(Self::normalized).map_err(|_| smelt_py_value_error(&format!("'{}' is not in the subpath of '{}'", self.text(), root.text())))
+    pub(super) fn name(path: &Path) -> String {
+        if path.ends_with("..") { return "..".to_owned(); }
+        path.file_name().unwrap_or_default().to_string_lossy().into_owned()
     }
 
-    fn path(&self) -> &::std::path::Path {
-        if self.0.as_os_str().is_empty() { ::std::path::Path::new(".") } else { &self.0 }
+    pub(super) fn text(path: &Path) -> String {
+        path.to_string_lossy().replace(::std::path::MAIN_SEPARATOR, "/")
     }
 
-    fn is_dir(&self) -> bool { self.path().is_dir() }
-    fn is_file(&self) -> bool { self.path().is_file() }
-    fn exists(&self) -> bool { self.path().exists() }
+    pub(super) fn relative(path: &Path, root: &Path) -> Result<PathBuf> {
+        let prefix = if root == Path::new(".") && path.is_relative() { Path::new("") } else { root };
+        let suffix = path.strip_prefix(prefix).map_err(|_outside_root| smelt_py_value_error(&format!("'{}' is not in the subpath of '{}'", text(path), text(root))))?;
+        Ok(if suffix.as_os_str().is_empty() { PathBuf::from(".") } else { suffix.to_owned() })
+    }
 
-    fn resolve(&self) -> Result<Self, Box<dyn ::std::error::Error>> {
-        let mut path = ::std::env::current_dir()?;
-        for component in self.0.components() {
-            if component == ::std::path::Component::ParentDir {
-                path.pop();
-            } else {
-                path.push(component);
-                if let Ok(actual) = path.canonicalize() { path = actual; }
+    pub(super) fn resolve(path: &Path) -> Result<PathBuf> {
+        // resolve(strict=False) also accepts a missing suffix. Let the OS
+        // resolve symlinks in the existing prefix before applying any '..'.
+        match path.canonicalize() {
+            Ok(actual) => Ok(actual),
+            Err(error) if error.kind() == ::std::io::ErrorKind::NotFound && path != parent(path) => {
+                let mut base = resolve(&parent(path))?;
+                if let Some(name) = path.file_name() { base.push(name); } else { base.pop(); }
+                Ok(base)
             }
+            Err(error) => Err(error.into()),
         }
-        Ok(Self(path))
     }
 
-    fn entries(&self) -> Result<SmeltList<Self>, Box<dyn ::std::error::Error>> {
-        let entries = ::std::fs::read_dir(self.path())?.map(|entry| entry.map(|file| Self(self.0.join(file.file_name())))).collect::<::std::io::Result<Vec<_>>>()?;
+    pub(super) fn entries(path: &Path) -> Result<SmeltList<PathBuf>> {
+        let entries = path.read_dir()?.map(|entry| entry.map(|file| join(path, Path::new(&file.file_name())))).collect::<::std::io::Result<Vec<_>>>()?;
         Ok(entries.into())
     }
 
-    fn read(&self) -> Result<String, Box<dyn ::std::error::Error>> {
-        Ok(Self::newlines(&::std::fs::read_to_string(self.path())?))
+    pub(super) fn read(path: &Path) -> Result<String> {
+        Ok(newlines(&::std::fs::read_to_string(path)?))
     }
 
-    fn read_lossy(&self) -> Result<String, Box<dyn ::std::error::Error>> {
-        Ok(Self::newlines(&String::from_utf8_lossy(&::std::fs::read(self.path())?)))
+    pub(super) fn read_lossy(path: &Path) -> Result<String> {
+        Ok(newlines(&String::from_utf8_lossy(&::std::fs::read(path)?)))
+    }
+
+    pub(super) fn write(path: &Path, text: &str) -> Result<SmeltPyInt> {
+        ::std::fs::write(path, text)?;
+        Ok(text.chars().count().into())
+    }
+
+    pub(super) fn unlink(path: &Path) -> Result<()> {
+        Ok(::std::fs::remove_file(path)?)
+    }
+
+    pub(super) fn mkdir(path: &Path, parents: bool, exist_ok: bool) -> Result<()> {
+        if parents && exist_ok { return Ok(::std::fs::create_dir_all(path)?); }
+        if parents && let Some(base) = path.parent() { ::std::fs::create_dir_all(base)?; }
+        match ::std::fs::create_dir(path) {
+            Err(error) if exist_ok && error.kind() == ::std::io::ErrorKind::AlreadyExists && path.is_dir() => Ok(()),
+            result => Ok(result?),
+        }
     }
 
     fn newlines(text: &str) -> String {

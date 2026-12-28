@@ -16,6 +16,28 @@ impl ModuleBuilder<'_> {
             if self.ctx.krate.symbols.get(*name) == Some(smelt_stdlib::PY_PATH_CLASS_NAME))
     }
 
+    /// The checker reports the original class name even after an aliased
+    /// import. Follow the initializer so a user class named Path stays distinct.
+    fn path_initializer(&self, expr: &Expr, known: &impl Fn(&str) -> bool) -> bool {
+        match expr {
+            Expr::Name(name) => known(name.id.as_str()),
+            Expr::Call(call) => {
+                self.qualified_callee(call).as_deref() == Some("pathlib.Path")
+                    || matches!(call.func.as_ref(), Expr::Attribute(attr)
+                        if matches!(attr.attr.as_str(), "resolve" | "relative_to")
+                            && self.path_initializer(&attr.value, known))
+            }
+            Expr::Attribute(attr) if attr.attr.as_str() == "parent" => {
+                self.path_initializer(&attr.value, known)
+            }
+            Expr::BinOp(binary) if binary.op == Operator::Div => {
+                self.path_initializer(&binary.left, known)
+                    || self.path_initializer(&binary.right, known)
+            }
+            _ => false,
+        }
+    }
+
     fn path_operation(
         &mut self,
         op: PyPathOp,
@@ -33,6 +55,8 @@ impl ModuleBuilder<'_> {
                 self.intern_type(Type::PyStr)
             }
             PyPathOp::IsDir | PyPathOp::IsFile | PyPathOp::Exists => self.intern_type(Type::Bool),
+            PyPathOp::Write => self.intern_type(Type::PyInt),
+            PyPathOp::Mkdir { .. } | PyPathOp::Unlink => self.intern_type(Type::UNDEFINED),
             PyPathOp::Entries => {
                 let item = self.path_type();
                 self.intern_type(Type::List(item))
@@ -55,7 +79,11 @@ impl ModuleBuilder<'_> {
         if self.is_path(ty) {
             return Ok(value);
         }
-        if !matches!(self.ctx.krate.types.get(ty), Some(Type::PyStr)) {
+        // A JSON field is dynamically typed. Check the string boundary
+        // before passing the component to the native path constructor.
+        let text = self.intern_type(Type::PyStr);
+        let value = self.at_dynamic_slot(value, text, body)?;
+        if Self::expr_ty(body, value) != text {
             return Err(SmeltError::unsupported(
                 span,
                 "a path component must be a string or path",
@@ -99,6 +127,12 @@ impl ModuleBuilder<'_> {
             ("iterdir", []) => PyPathOp::Entries,
             ("relative_to", [_]) => PyPathOp::Relative,
             ("read_text", []) => PyPathOp::Read,
+            ("write_text", [_]) => PyPathOp::Write,
+            ("unlink", []) => PyPathOp::Unlink,
+            ("mkdir", []) => PyPathOp::Mkdir {
+                parents: false,
+                exist_ok: false,
+            },
             _ => return Ok(None),
         };
         let receiver = self.expression(&attr.value, body)?;
@@ -107,6 +141,21 @@ impl ModuleBuilder<'_> {
         }
         let mut method = op;
         for keyword in &call.arguments.keywords {
+            if let PyPathOp::Mkdir { parents, exist_ok } = &mut method {
+                let Expr::BooleanLiteral(flag) = &keyword.value else {
+                    return Ok(None);
+                };
+                match keyword
+                    .arg
+                    .as_ref()
+                    .map(ruff_python_ast::Identifier::as_str)
+                {
+                    Some("parents") => *parents = flag.value,
+                    Some("exist_ok") => *exist_ok = flag.value,
+                    _ => return Ok(None),
+                }
+                continue;
+            }
             let text = match &keyword.value {
                 Expr::StringLiteral(s) => Some(s.value.to_str()),
                 _ => None,
@@ -119,7 +168,7 @@ impl ModuleBuilder<'_> {
                     .map(ruff_python_ast::Identifier::as_str),
                 text,
             ) {
-                (PyPathOp::Read, Some("encoding"), Some("utf-8" | "utf8"))
+                (PyPathOp::Read | PyPathOp::Write, Some("encoding"), Some("utf-8" | "utf8"))
                 | (PyPathOp::Read, Some("errors"), Some("strict")) => {}
                 (PyPathOp::Read, Some("errors"), Some("replace")) => method = PyPathOp::ReadLossy,
                 _ => return Ok(None),
@@ -128,7 +177,17 @@ impl ModuleBuilder<'_> {
         let mut operands = vec![receiver];
         if let [arg] = args {
             let value = self.expression(arg, body)?;
-            operands.push(self.path_part(value, span, body)?);
+            if op == PyPathOp::Write {
+                if !matches!(
+                    self.ctx.krate.types.get(Self::expr_ty(body, value)),
+                    Some(Type::PyStr)
+                ) {
+                    return Ok(None);
+                }
+                operands.push(value);
+            } else {
+                operands.push(self.path_part(value, span, body)?);
+            }
         }
         Ok(Some(self.path_operation(method, operands, span, body)))
     }
