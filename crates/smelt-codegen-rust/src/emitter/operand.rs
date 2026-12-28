@@ -560,14 +560,14 @@ impl FunctionEmitter<'_> {
                 let erased = self.erase_rendered(value_text, source_key)?;
                 Ok(RustExpr::chain(format!(
                     "smelt_property_key({erased})",
-                    erased = erased.delimited()
+                    erased = erased.looked_at().delimited()
                 )))
             }
             Some(Type::Dict(_, _)) if self.dict_may_convert_itself(source_key) => {
                 let erased = self.erase_rendered(&owned_value_text, source_key)?;
                 Ok(RustExpr::chain(format!(
                     "smelt_property_key({erased})",
-                    erased = erased.delimited()
+                    erased = erased.looked_at().delimited()
                 )))
             }
             _ => Ok(RustExpr::chain("\"[object Object]\".to_owned()")),

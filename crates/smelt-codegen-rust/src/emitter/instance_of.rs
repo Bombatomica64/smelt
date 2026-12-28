@@ -17,7 +17,8 @@ struct InstanceArm {
 
 /// The test of whether `value` holds one of `arms`.
 fn instance_arms_check(value: &RustExpr, arms: &[InstanceArm]) -> String {
-    let text = value.delimited();
+    let looked_at = value.looked_at();
+    let text = looked_at.delimited();
     if arms.is_empty() {
         return "false".to_owned();
     }
@@ -32,7 +33,7 @@ fn instance_arms_check(value: &RustExpr, arms: &[InstanceArm]) -> String {
             format!("{} => {answer}", arm.pattern)
         })
         .collect();
-    format!("match &{text} {{ {}, _ => false }}", tests.join(", "))
+    format!("match {text} {{ {}, _ => false }}", tests.join(", "))
 }
 
 impl FunctionEmitter<'_> {

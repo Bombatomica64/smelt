@@ -58,7 +58,7 @@ impl FunctionEmitter<'_> {
         if let Some(key) = self.lifted_param_copy(index)? {
             return Ok(RustExpr::atom(format!(
                 "smelt_index_key({base}, {key})",
-                key = key.delimited()
+                key = key.looked_at().delimited()
             )));
         }
         let erased_key = matches!(
@@ -72,7 +72,7 @@ impl FunctionEmitter<'_> {
         };
         Ok(RustExpr::atom(format!(
             "smelt_index_key({base}, {key})",
-            key = key.delimited()
+            key = key.looked_at().delimited()
         )))
     }
 }
