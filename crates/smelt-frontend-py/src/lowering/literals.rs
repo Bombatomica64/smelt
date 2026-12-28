@@ -843,12 +843,17 @@ impl ModuleBuilder<'_> {
             item,
             Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
         );
+        // Like [] and {}, empty constructors have no items of their own
+        // from which to infer the element type.
+        let empty_constructor = matches!(item, Expr::Call(call)
+            if call.arguments.args.is_empty() && call.arguments.keywords.is_empty()
+                && matches!(expr_simple_name(&call.func), Some("list" | "dict" | "set" | "tuple")));
         let calls = slot.is_some_and(|wanted| self.takes_functions(wanted));
         self.note_item_use(item, slot);
         let value = if displays {
             self.callable_operand(item, body, slot)?
         } else {
-            self.expression_with_hint(item, body, slot.filter(|_| calls))?
+            self.expression_with_hint(item, body, slot.filter(|_| calls || empty_constructor))?
         };
         match slot {
             Some(slot) if !self.holds_free_type_param(slot) => {

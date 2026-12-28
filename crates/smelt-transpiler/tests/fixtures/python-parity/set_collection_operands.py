@@ -17,3 +17,12 @@ values.difference_update(["a"])
 values.symmetric_difference_update(("c", "d", "d"))
 values.intersection_update({"b": 1})
 print(sorted(alias))
+
+
+def grouped(names: list[str]) -> None:
+    groups: dict[str, set[str]] = {name: set() for name in names}
+    groups["a"].add("one")
+    print(sorted(groups["a"]), sorted(groups["b"]))
+
+
+grouped(["a", "b"])

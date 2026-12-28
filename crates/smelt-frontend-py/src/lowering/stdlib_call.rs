@@ -286,6 +286,16 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         match member {
+            "escape" if call.arguments.keywords.is_empty() && call.arguments.args.len() == 1 => {
+                let text = self.expression(&call.arguments.args[0], body)?;
+                self.require_string_exprs(&[text], body, call.range())?;
+                let ty = self.intern_type(Type::PyStr);
+                Ok(Some(body.push_expr(HirExpr {
+                    kind: ExprKind::PyStrCall { op: smelt_hir::PyStrOp::RegexEscape, args: vec![text] },
+                    ty,
+                    span: self.span(call.range()),
+                })))
+            }
             "sub" => {
                 if call.arguments.args.len() != 3 || !call.arguments.keywords.is_empty() {
                     return Err(SmeltError::unsupported(
