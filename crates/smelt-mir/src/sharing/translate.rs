@@ -454,14 +454,16 @@ impl<'mir, 'model> Translation<'mir, 'model> {
 
     /// Whether `operation`, which can make its result of what `operand` holds, does
     /// so for a value of this type: a `Map` gives its values up where a record is
-    /// read, and a text grows where two numbers are added.
+    /// read, as is a `Map` of texts, whose hidden keys are passed over; and a text
+    /// grows where two numbers are added.
     fn is_used_up(&self, operation: &Rvalue, operand: &Operand) -> bool {
         let ty = operand
             .local()
             .and_then(|local| self.body.local_decl(local))
             .and_then(|decl| self.source.mir.types.get(decl.ty));
         match operation {
-            Rvalue::DictProjection { .. } => matches!(ty, Some(Type::JsMap(..))),
+            Rvalue::DictProjection { .. } => matches!(ty, Some(Type::JsMap(key, _))
+                if !self.source.mir.types.get(*key).is_some_and(Type::is_text)),
             Rvalue::Binary { .. } => ty.is_some_and(Type::is_text),
             _ => true,
         }

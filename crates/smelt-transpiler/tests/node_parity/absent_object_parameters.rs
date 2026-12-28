@@ -34,7 +34,7 @@ fn absent_object_parameters() -> TestResult {
     }
     let checked = generated_fn(&program, "only_checked")?;
     ensure(
-        checked.contains("p: Part"),
+        checked.contains("p: &Part"),
         format!("a parameter only checked values reach is optional:\n{checked}"),
     )
 }

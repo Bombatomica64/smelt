@@ -4096,11 +4096,11 @@ fn generic_union_return_erased_arg() -> TestResult {
     verify_node_parity(name)?;
     let program = generated_program(name)?;
     for typed in [
-        "fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T, d: &JsString) -> SmeltUnion",
+        "fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T, d: JsString) -> SmeltUnion",
         "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, raw: &JsString)",
         "fn id<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T) -> T",
-        "pick(5.0, &(JsString::from(\"dflt\")))",
-        "or_text(5.0, &(JsString::from(\"0\")))",
+        "pick(5.0, JsString::from(\"dflt\"))",
+        "or_text(5.0, &JsString::from(\"0\"))",
     ] {
         ensure(
             program.contains(typed),
@@ -4150,7 +4150,7 @@ fn union_return_reaches_rust() -> TestResult {
     let name = "union_return_reaches_rust";
     verify_node_parity(name)?;
     let program = generated_program(name)?;
-    let typed = "fn list_or_note<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, raw: JsString)";
+    let typed = "fn list_or_note<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, raw: &JsString)";
     ensure(
         program.contains(typed),
         format!("missing `{typed}` in the generated program"),
@@ -4343,30 +4343,35 @@ fn values_looked_at_last() -> TestResult {
 }
 
 /// The last use of a value whose contents make the result takes the value: a
-/// conditional's chosen arm, `concat`, `slice`, `[...xs]`, `a + b`, the values of
-/// a set and of a map, and a record spread. Its caller copies when it goes on
-/// using the value. Defect it stands for: a temporary was declared a reference,
-/// which the emitter does not write, so the last use copied.
+/// conditional's chosen arm, `concat`, `slice`, `[...xs]`, `a + b` and the values
+/// of a set. Its caller copies when it goes on using the value. An operation that
+/// only reads what it is given borrows it. Defect it stands for: a temporary was
+/// declared a reference, which the emitter does not write, so the last use
+/// copied.
 #[test]
 fn last_uses_take_the_value() -> TestResult {
     let program = verified_program("last_uses_take_the_value", &[])?;
-    for name in [
-        "chosen",
-        "joined",
-        "tail",
-        "copied",
-        "longer",
-        "members",
-        "held",
-        "relabelled",
+    for (name, given) in [
+        ("chosen", "data"),
+        ("joined", "left"),
+        ("joined", "right"),
+        ("tail", "items"),
+        ("copied", "items"),
+        ("longer", "text"),
+        ("members", "found"),
     ] {
         let body = generated_fn_body(&program, name)?;
         ensure(
-            !body.contains(".clone()"),
-            format!("the last use in `{name}` copies:\n{body}"),
+            body.contains(&format!("{given}: "))
+                && !body.contains(&format!("{given}: &"))
+                && !body.contains(&format!("{given}.clone()")),
+            format!("`{name}` does not take `{given}`:\n{body}"),
         )?;
     }
-    Ok(())
+    ensure(
+        generated_fn_body(&program, "held")?.contains("found: &"),
+        "the values of a map of texts are read where they are",
+    )
 }
 
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
@@ -4644,7 +4649,7 @@ fn map_callback_pipeline() -> TestResult {
             && first.contains("Fn(&T, f64, &SmeltList<T>) -> K")
             && forward.contains("G: SmeltJsKeyEq")
             && forward.contains("Fn(&T) -> G")
-            && forward.contains("first_by(rows,")
+            && forward.contains("first_by(&rows,")
             && program.contains("SmeltList<Row>")
             && program.contains("smelt_arg0: &Row")
             && !first.contains("SmeltList<SmeltUnknown>")
@@ -5754,7 +5759,7 @@ fn erased_alias_record_literal() -> TestResult {
     let program = verified_program("erased_alias_record_literal", &[])?;
     ensure(
         program
-            .matches("= collect(&(SmeltUnknown::Object(SmeltObject::from_unknown_record(")
+            .matches("= collect(&SmeltUnknown::Object(SmeltObject::from_unknown_record(")
             .count()
             == 4,
         format!("every options literal is built as its record:\n{program}"),

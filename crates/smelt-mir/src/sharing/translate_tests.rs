@@ -100,16 +100,22 @@ fn an_untyped_value_that_is_written_through_is_no_shared_container() {
 }
 
 /// A set read for the last time gives its items up, so a function that makes a
-/// list of them takes the set. A record's values are only read.
+/// list of them takes the set, and so does a map; the values of a record and of a
+/// map of texts are only read.
 #[test]
 fn a_collection_that_gives_its_items_up_is_taken() {
     let made = "function items(held: Set<string>): string[] { return [...held]; }
     function f(held: Set<string>): string[] { return items(held); }";
     assert_eq!(owned_parameters(made), [true, true]);
-    let read =
+    let map = "function items(held: Map<number, string>): string[] { return [...held.values()]; }";
+    assert_eq!(owned_parameters(map), [true]);
+    let record =
         "function items(held: Record<string, string>): string[] { return Object.values(held); }
     function f(held: Record<string, string>): string[] { return items(held); }";
-    assert_eq!(owned_parameters(read), [false, false]);
+    assert_eq!(owned_parameters(record), [false, false]);
+    let texts =
+        "function items(held: Map<string, string>): string[] { return [...held.values()]; }";
+    assert_eq!(owned_parameters(texts), [false]);
 }
 
 /// The text on the left of `+` grows, and the one on the right is read.

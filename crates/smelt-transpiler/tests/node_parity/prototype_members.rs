@@ -12,7 +12,7 @@ use crate::{verified_program, verify_node_parity};
 /// How the functions of `prototype_members` start: with the types their
 /// interfaces declare.
 const SIGNATURES: &[(&str, &str)] = &[
-    ("array_last", "(receiver: SmeltList<T>) -> Option<T> {"),
+    ("array_last", "(receiver: &SmeltList<T>) -> Option<T> {"),
     (
         "array_put",
         "(mut receiver: &mut SmeltList<T>, items: SmeltList<T>) -> f64 {",
@@ -21,22 +21,22 @@ const SIGNATURES: &[(&str, &str)] = &[
         "array_cut",
         "(receiver: SmeltList<T>, from: f64, to: Option<f64>) -> SmeltList<T> {",
     ),
-    ("array_sum", "(receiver: SmeltList<f64>) -> f64 {"),
+    ("array_sum", "(receiver: &SmeltList<f64>) -> f64 {"),
     (
         "array_chunk",
-        "(receiver: SmeltList<T>, size: f64) -> SmeltList<SmeltList<T>> {",
+        "(receiver: &SmeltList<T>, size: f64) -> SmeltList<SmeltList<T>> {",
     ),
     (
         "array_before",
         "(receiver: SmeltList<T>, x: T) -> SmeltList<T> {",
     ),
-    ("array_second", "(receiver: SmeltList<T>) -> Option<T> {"),
-    ("string_cap", "(receiver: JsString) -> JsString {"),
+    ("array_second", "(receiver: &SmeltList<T>) -> Option<T> {"),
+    ("string_cap", "(receiver: &JsString) -> JsString {"),
     ("number_clamp", "(receiver: f64, lo: f64, hi: f64) -> f64 {"),
-    ("date_day", "(receiver: SmeltDate) -> f64 {"),
+    ("date_day", "(receiver: &SmeltDate) -> f64 {"),
     (
         "reg_exp_hits",
-        "(receiver: SmeltRegExp, text: JsString) -> bool {",
+        "(receiver: &SmeltRegExp, text: &JsString) -> bool {",
     ),
     (
         "set_add_all",
@@ -71,8 +71,8 @@ fn prototype_members() -> TestResult {
     for call in [
         ": Option<f64> = array_last(",
         "= array_put(&mut xs, ",
-        "array_cut(&xs, 1.0, None::<f64>)",
-        "= string_cap(&(JsString::from(\"abc\"))",
+        "array_cut(xs.clone(), 1.0, None::<f64>)",
+        "= string_cap(&JsString::from(\"abc\"))",
     ] {
         ensure(
             program.contains(call),
