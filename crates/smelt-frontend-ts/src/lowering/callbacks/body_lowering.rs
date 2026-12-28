@@ -1246,7 +1246,7 @@ impl ModuleBuilder<'_> {
                 this_binding: if matches!(kind, BodyKind::Arrow) {
                     smelt_hir::ClosureThis::Lexical
                 } else {
-                    smelt_hir::ClosureThis::Own
+                    smelt_hir::ClosureThis::Constructor
                 },
                 span,
             }),

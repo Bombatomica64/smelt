@@ -6518,6 +6518,13 @@ fn own_property_names() -> TestResult {
     verified_program("own_property_names", &[]).map(drop)
 }
 
+/// `Object.hasOwn`, `in` and `getOwnPropertyNames` agree on what a function owns:
+/// only a `function` or a class has a `prototype`, not an arrow, a method or a builtin.
+#[test]
+fn function_own_names() -> TestResult {
+    verified_program("function_own_names", &[]).map(drop)
+}
+
 /// The functions of `Object`, `Reflect`, `Promise` and the prototypes read as values.
 #[test]
 fn builtin_functions_as_values() -> TestResult {

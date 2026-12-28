@@ -1339,7 +1339,7 @@ impl ModuleBuilder<'_> {
                         .class_value_length(name)
                         .map(smelt_hir::FunctionLength::Declared),
                     function_item: None,
-                    this_binding: smelt_hir::ClosureThis::Own,
+                    this_binding: smelt_hir::ClosureThis::Constructor,
                     span,
                 }),
                 ty: closure_ty,

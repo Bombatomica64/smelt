@@ -1542,7 +1542,8 @@ impl ModuleBuilder<'_> {
         // this the in-bounds comparison ran on every key, and a string key
         // parsed to `NaN` and answered a constant `false`.
         //
-        // A typed array owns its elements, which no declared member names, so it is
+        // A typed array owns its elements, which no declared member names, and a
+        // function its `name`, its `length` and what the program gave it: both are
         // asked in the same way whatever the key is.
         let is_named_key = !matches!(
             self.ctx
@@ -1553,9 +1554,13 @@ impl ModuleBuilder<'_> {
         );
         if (is_named_key && matches!(self.ctx.krate.types.get(dict_shape_ty), Some(Type::List(_))))
             || self.is_typed_array_type(dict_shape_ty)
+            || matches!(
+                self.ctx.krate.types.get(dict_shape_ty),
+                Some(Type::Function(_))
+            )
         {
             let span = self.span(call_span.start, call_span.end);
-            let unknown_ty = self.erase_with(ErasureReason::ByName, "array named property");
+            let unknown_ty = self.erase_with(ErasureReason::ByName, "own named property");
             dict = body.push_expr(Expr {
                 kind: ExprKind::UnknownCast {
                     value: dict,
@@ -1612,22 +1617,6 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(key_ty, _)) => *key_ty,
             Some(Type::Unknown) => Self::expr_ty(body, key),
             Some(Type::String) => self.ctx.krate.types.intern(Type::String),
-            Some(Type::Function(_)) => {
-                // `Object.hasOwn(fn, key)` on a function value (paired with
-                // `for (const key in fn)` in es-toolkit's `defaultsDeep` spec).
-                // Smelt models a function as a property-less closure with no
-                // enumerable own keys, so the ownership check is a constant
-                // `false` — the sound answer for Smelt's function representation,
-                // and it compiles cleanly without casting the closure to a
-                // record. The receiver and key were already lowered above for
-                // their effects/types.
-                let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-                return Ok(Some(body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::Bool(false)),
-                    ty: bool_ty,
-                    span: self.span(call_span.start, call_span.end),
-                })));
-            }
             Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
                 // A generic or erased object is treated as a string-keyed
                 // record, matching the `for...in` lowering that casts the same

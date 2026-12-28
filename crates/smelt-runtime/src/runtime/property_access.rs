@@ -843,7 +843,11 @@ fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Siz
         //~ Every function owns `name` and `length`; a constructor (a `function`
         //~ declaration or expression, a class) owns its `prototype`, an arrow
         //~ or a method does not; an expando property is its own too.
-        SmeltUnknown::Function(function) => key == "name" || key == "length" || !matches!(smelt_function_value_property(function, key), SmeltUnknown::Undefined),
+        SmeltUnknown::Function(function) => match key {
+            "name" | "length" => true,
+            "prototype" => !matches!(smelt_function_value_property(function, key), SmeltUnknown::Undefined),
+            _ => smelt_function_members(function).iter().any(|(owned, _)| owned == key),
+        },
         _ => false,
     }
 }
