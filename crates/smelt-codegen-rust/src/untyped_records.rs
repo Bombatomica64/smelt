@@ -94,6 +94,7 @@ fn taken(value: &Rvalue) -> Vec<(&Operand, Taken)> {
             op:
                 DictProjectionOp::Keys
                 | DictProjectionOp::OwnKeys
+                | DictProjectionOp::OwnNames
                 | DictProjectionOp::ForInKeys
                 | DictProjectionOp::Symbols,
             dict,

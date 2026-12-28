@@ -115,9 +115,12 @@ pub enum CaptureMode {
 /// Where a closure's JavaScript `this` comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClosureThis {
-    /// A `function`: the receiver its own call supplies (a plain call's is
-    /// `undefined`).
+    /// A method or a builtin: the receiver its own call supplies (a plain
+    /// call's is `undefined`).
     Own,
+    /// As [`Self::Own`], for what `new` takes: a `function` declaration or
+    /// expression, or a class. Only these own a `prototype`.
+    Constructor,
     /// An ARROW: none of its own; `ExprKind::ThisRead` in its body reads the
     /// receiver its enclosing function was called with.
     Lexical,

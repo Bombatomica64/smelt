@@ -502,6 +502,9 @@ declare_needs! {
     /// (`emitter::live_view::program_mixes_entries`): given a value its type does not
     /// have, the dictionary becomes a view of an untyped object.
     MixedEntries,
+    /// A question about the keys an untyped value has: all of them, or whether one is
+    /// there. A class owns its statics and its prototype its methods by name.
+    OwnNames,
     /// A typed list converted to an erased-element slot (`unknown[]`, or the
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
@@ -2512,6 +2515,19 @@ impl RuntimeDemand {
                     self.add(Need::ThisChannel);
                 }
             });
+        }
+        // The keys an untyped value has, or one of them, include the ones its kind
+        // hides (`smelt_own_property_keys`).
+        if matches!(
+            value,
+            Rvalue::DictProjection {
+                op: smelt_hir::DictProjectionOp::OwnKeys | smelt_hir::DictProjectionOp::OwnNames,
+                ..
+            }
+        ) || matches!(value, Rvalue::DictContainsKey { dict, .. }
+            if operand_is_erased_local(mir, locals, dict))
+        {
+            self.add(Need::OwnNames);
         }
         // `json()` and friends read through the member's erased host method.
         if !self.has(Need::BodyHostMethod) {

@@ -838,7 +838,9 @@ impl ModuleBuilder<'_> {
         let ty = match op {
             // Neither `fromEntries` nor the own-key projection is reachable
             // through a collection METHOD call: `Reflect.ownKeys` is a static.
-            DictProjectionOp::FromEntries | DictProjectionOp::OwnKeys => return Ok(None),
+            DictProjectionOp::FromEntries
+            | DictProjectionOp::OwnKeys
+            | DictProjectionOp::OwnNames => return Ok(None),
             DictProjectionOp::Keys | DictProjectionOp::ForInKeys => {
                 self.ctx.krate.types.intern(Type::List(key_ty))
             }
@@ -965,7 +967,9 @@ impl ModuleBuilder<'_> {
         let ty = match op {
             // Neither `fromEntries` nor the own-key projection is reachable
             // through a collection METHOD call: `Reflect.ownKeys` is a static.
-            DictProjectionOp::FromEntries | DictProjectionOp::OwnKeys => return Ok(None),
+            DictProjectionOp::FromEntries
+            | DictProjectionOp::OwnKeys
+            | DictProjectionOp::OwnNames => return Ok(None),
             DictProjectionOp::Keys | DictProjectionOp::ForInKeys => {
                 self.ctx.krate.types.intern(Type::List(key_ty))
             }
