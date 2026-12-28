@@ -356,11 +356,11 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
-        let name = self.symbol_source_name(field)?;
-        let spelled = if name.starts_with('#') {
-            smelt_hir::declared_private_name(name)
+        let written = self.symbol_source_name(field)?;
+        let spelled = if written.starts_with('#') {
+            smelt_hir::declared_private_name(written)
         } else {
-            name
+            written
         };
         Ok(Some(spelled.to_owned()))
     }

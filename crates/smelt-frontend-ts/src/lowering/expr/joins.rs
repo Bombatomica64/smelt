@@ -572,7 +572,7 @@ impl ModuleBuilder<'_> {
                     .krate
                     .symbols
                     .source(*field)
-                    .is_some_and(|name| replaced.iter().any(|written| written == name))
+                    .is_some_and(|spelling| replaced.iter().any(|written| written == spelling))
         })
     }
 
