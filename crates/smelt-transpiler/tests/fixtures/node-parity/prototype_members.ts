@@ -5,6 +5,7 @@ declare global {
   interface Array<T> {
     readonly second: T | undefined;
     count(): number;
+    tail(n?: number): T[];
     before(x: T): T[];
     last(): T | undefined;
     put(...items: T[]): number;
@@ -97,3 +98,7 @@ Object.defineProperties(Array.prototype, {
   second: { get: function <T>(this: T[]) { return this[1]; } },
 });
 console.log(xs.count(), xs.before(0), xs.five(), xs.second, ["p"].second ?? "no second");
+
+// A default that reads the receiver.
+Array.prototype.tail = function <T>(this: T[], n = this.length - 1) { return this.slice(this.length - n); };
+console.log(xs.tail(), xs.tail(2));

@@ -1919,12 +1919,14 @@ impl<'a> MemberWriter<'_, 'a> {
             receiver.push('_');
         }
         let receiver = self.allocator.alloc_str(&receiver);
+        let mut written = Receiver {
+            name: receiver,
+            builder: AstBuilder::new(self.allocator),
+        };
+        // A default can read it too.
+        written.visit_formal_parameters(&mut function.params);
         if let Some(body) = &mut function.body {
-            Receiver {
-                name: receiver,
-                builder: AstBuilder::new(self.allocator),
-            }
-            .visit_function_body(body);
+            written.visit_function_body(body);
         }
         let given = function
             .this_param

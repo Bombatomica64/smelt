@@ -19,6 +19,8 @@ String.prototype.shout = function () { return this.toUpperCase(); };
 const list: any = [5, 6];
 const text: any = "abc";
 console.log(list.first(), list.plain(), list.self(), text.shout(), typeof text.shout, "plain" in list);
+const key: string = "plain", untyped: any = "first";
+console.log(list["first"](), list[key](), list[untyped](), text["shout"](), list["length"], list[1]);
 try { list.nothing(); } catch (e) { console.log((e as Error).message); }
 console.log(Array.prototype.mine.length, [1].mine.call([4, 5], (x: number) => x > 4));
 
