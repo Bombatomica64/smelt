@@ -1542,9 +1542,9 @@ impl ModuleBuilder<'_> {
         let is_set_operator = matches!(b.op, Operator::BitOr | Operator::BitAnd | Operator::BitXor | Operator::Sub);
         let (lhs, rhs) = if is_set_operator { (self.view_as_set(&b.left, left, body), self.view_as_set(&b.right, right, body)) } else { (left, right) };
         if b.op == Operator::Div && (self.is_path(Self::expr_ty(body, lhs)) || self.is_path(Self::expr_ty(body, rhs))) {
-            let left = self.path_part(lhs, span, body)?;
-            let right = self.path_part(rhs, span, body)?;
-            return Ok(self.path_operation(PyPathOp::Join, vec![left, right], span, body));
+            let base = self.path_part(lhs, span, body)?;
+            let part = self.path_part(rhs, span, body)?;
+            return Ok(self.path_operation(PyPathOp::Join, vec![base, part], span, body));
         }
         if let Some(expr) = self.set_operator_expression(b.op, lhs, rhs, span, body)? {
             return Ok(expr);

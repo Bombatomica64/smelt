@@ -234,7 +234,7 @@ impl ModuleBuilder<'_> {
         if matches!(call.func.as_ref(), Expr::Name(name) if name.id.as_str() == "open")
             && !self.program_binds_name("open")
         {
-            let [path, rest @ ..] = args else {
+            let [path_expr, rest @ ..] = args else {
                 return Ok(None);
             };
             let mut mode_arg = match rest {
@@ -263,7 +263,7 @@ impl ModuleBuilder<'_> {
             if !matches!(mode, "r" | "rt" | "w" | "wt" | "a" | "at" | "x" | "xt") {
                 return Ok(None);
             }
-            let given = self.expression(path, body)?;
+            let given = self.expression(path_expr, body)?;
             let path = self.path_part(given, span, body)?;
             let flag = self.string_literal_expr(mode, call.range(), body);
             return Ok(Some(self.path_operation(
