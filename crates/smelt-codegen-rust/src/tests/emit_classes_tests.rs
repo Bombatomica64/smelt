@@ -1245,7 +1245,7 @@ const failure = new ParseFailure('bad input');
         rust_items(&source, &["impl ParseFailure {"]),
         r#"impl ParseFailure {
 fn new(message: JsString) -> Self {
-let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: SmeltUnknown::Null };
+let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: SmeltUnknown::Undefined };
 this.name = JsString::from("TypeError");
 this.message = message;
 this.stack = Some(JsString::new());
@@ -1938,7 +1938,7 @@ pick: ::std::rc::Rc<dyn Fn(JsString) -> JsString>,
 
 impl Picker {
 fn new() -> Self {
-let mut this: Self = Picker(::std::rc::Rc::new(::std::cell::RefCell::new(PickerInner { tag: SmeltUnknown::Null, pick: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })));
+let mut this: Self = Picker(::std::rc::Rc::new(::std::cell::RefCell::new(PickerInner { tag: SmeltUnknown::Undefined, pick: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })));
 this.0.borrow_mut().tag = SmeltUnknown::Number(0.0 as f64);
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
 closure_arg_0

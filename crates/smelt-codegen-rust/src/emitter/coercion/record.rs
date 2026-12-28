@@ -1156,9 +1156,9 @@ pub(crate) fn record_field_from_unknown_expr(
 /// so `===` and a deep comparison through the view find them equal.
 ///
 /// A parameter the rendered signature borrows (`&T`) gets a reference to the
-/// converted value. Declined: rest, async and mutable-parameter signatures, an
-/// `impl` or `&mut` in the rendered type, and a parameter type that cannot be
-/// produced from an erased value.
+/// converted value, one it writes to (`&mut T`) the converted value itself.
+/// Declined: rest and async signatures, an `impl` in the rendered type, and a
+/// parameter type that cannot be produced from an erased value.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: only `Type::Optional` wraps the function type"
@@ -1182,7 +1182,7 @@ pub(crate) fn erased_function_field_expr(
     let Type::Function(function) = mir.types.get(function_ty)? else {
         return None;
     };
-    if function.rest.is_some() || function.is_async || !function.mutable_params.is_empty() {
+    if function.rest.is_some() || function.is_async {
         return None;
     }
     let rendered = FunctionEmitter::rust_type_with_scoped_type_params(
@@ -1203,17 +1203,18 @@ pub(crate) fn erased_function_field_expr(
         return None;
     }
     let emitter = FunctionEmitter::type_renderer(mir, context, function_ty).ok()?;
-    let borrowed = function
+    let args = function
         .params
         .iter()
         .enumerate()
-        .map(|(index, param)| emitter.callback_param_is_shared_reference(function, index, *param))
-        .collect::<Vec<_>>();
-    let args = borrowed
-        .iter()
-        .enumerate()
-        .map(|(index, borrowed)| {
-            let reference = if *borrowed { "&" } else { "" };
+        .map(|(index, param)| {
+            let reference = if emitter.param_passed_by_mut_ref(function, index) {
+                "&mut "
+            } else if emitter.callback_param_is_shared_reference(function, index, *param) {
+                "&"
+            } else {
+                ""
+            };
             format!(
                 "{reference}SmeltFromUnknown::smelt_from_unknown(smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined))"
             )
@@ -1427,6 +1428,11 @@ pub(crate) fn record_field_unknown_expr(
             "({value_text}).into_smelt_unknown()",
             value_text = value_text.delimited()
         )),
+        // A function no adapter crosses the boundary for: the field is still
+        // there, and a call through the erased object fails.
+        Some(Type::Function(_)) if !crate::stdlib::is_python(mir) => {
+            RustExpr::atom("smelt_unbridged_member(\"this function\")")
+        }
         Some(Type::Function(_)) => RustExpr::atom("SmeltUnknown::Null"),
     })
 }

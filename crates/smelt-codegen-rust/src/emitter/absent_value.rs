@@ -29,6 +29,7 @@
 
 use super::*;
 use crate::console_inspect_prelude::param_inspector_name;
+use crate::type_substitution::TypeSubstitution;
 
 /// Unwraps an optional whose target cannot be absent.
 pub(in crate::emitter) const PRESENT_AFTER_NARROWING: &str =
@@ -56,6 +57,15 @@ impl FunctionEmitter<'_> {
             }
             _ => match self.absent_payload_at(target, absence)? {
                 Some(payload) => Ok(payload),
+                None if self.function.language != smelt_hir::Language::Python
+                    && self.is_rendered_erased(
+                        target,
+                        &TypeSubstitution::lexical(&HashSet::new()),
+                    ) =>
+                {
+                    Ok(self
+                        .carrier_expr(self.carrier()?, &RustExpr::atom(Self::absent_tag(absence))))
+                }
                 None => self.default_value(target),
             },
         }
