@@ -17,8 +17,7 @@ outputs:
 runs:
   using: composite
   steps:
-    # libraries.json is the only source of the ref. The third_party/es-toolkit
-    # gitlink has no .gitmodules entry, so a submodule checkout skips it.
+    # libraries.json is the only source of the ref, not the third_party gitlinks.
     - name: Clone at the pinned ref and copy fixtures
       id: clone
       shell: bash
