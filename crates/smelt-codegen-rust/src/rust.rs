@@ -195,11 +195,33 @@ impl RustExpr {
     /// This expression, recorded as evaluating to a value nothing else holds: a
     /// call of a function that answers an owned value, or a block that ends in
     /// one. [`Self::cloned_value`] does not copy it. A postfix builds a new
-    /// expression without the record, since a field of it is a place again.
+    /// expression without the record, since a field of it is a place again. A
+    /// copy, or a binding given up, says so already.
     #[must_use]
     pub fn owned(mut self) -> Self {
-        self.ownership = Ownership::Answered;
+        if self.ownership == Ownership::Held {
+            self.ownership = Ownership::Answered;
+        }
         self
+    }
+
+    /// What a conversion made of this value: the value itself, held as before, or
+    /// one that the conversion built.
+    #[must_use]
+    pub fn converted_to(&self, converted: Self) -> Self {
+        if converted == *self {
+            converted
+        } else {
+            converted.owned()
+        }
+    }
+
+    /// The name a template binds an owned value to (`|smelt_value| ..` over
+    /// `into_iter()`, `Some(smelt_value) => ..` of an owned value) and reads in
+    /// one place, which takes the value.
+    #[must_use]
+    pub fn bound(name: impl Into<String>) -> Self {
+        Self::path(name).given_up()
     }
 
     /// An expression whose producer does not state its form.
@@ -571,6 +593,17 @@ impl RustExpr {
     #[must_use]
     pub fn looked_at(&self) -> Self {
         Self::loose(format!("&{}", self.read_in_place().tight()))
+    }
+
+    /// What `let name = ..` binds for uses that only look at the value: a borrow
+    /// of the binding that holds it, or the value where no binding does.
+    #[must_use]
+    pub fn named_for_a_look(&self) -> Self {
+        if self.read_in_place().is_trivial_place() {
+            self.looked_at()
+        } else {
+            self.clone()
+        }
     }
 
     /// A shared borrow of the value this expression evaluates to.

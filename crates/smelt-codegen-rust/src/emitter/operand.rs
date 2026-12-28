@@ -473,7 +473,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _)) => {
                 let owned_value_text = value_text.cloned_value();
                 let inner_text =
-                    self.property_key_to_string_expr(&RustExpr::path("smelt_value"), *inner)?;
+                    self.property_key_to_string_expr(&RustExpr::bound("smelt_value"), *inner)?;
                 Ok(owned_value_text.postfix(format!(
                     ".map_or(JsString::new(), |smelt_value| {inner_text})",
                     inner_text = inner_text.delimited()
@@ -522,7 +522,7 @@ impl FunctionEmitter<'_> {
             ))),
             Some(Type::Optional(inner, _)) => {
                 let inner_text =
-                    self.property_key_rust_string(&RustExpr::path("smelt_value"), *inner)?;
+                    self.property_key_rust_string(&RustExpr::bound("smelt_value"), *inner)?;
                 Ok(owned_value_text.postfix(format!(
                     ".map_or(String::new(), |smelt_value| {inner_text})",
                     inner_text = inner_text.delimited()
@@ -533,7 +533,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::List(item_ty)) => {
                 let item_text =
-                    self.property_key_rust_string(&RustExpr::path("smelt_value"), *item_ty)?;
+                    self.property_key_rust_string(&RustExpr::bound("smelt_value"), *item_ty)?;
                 Ok(RustExpr::atom_on(
                     &owned_value_text,
                     format!(

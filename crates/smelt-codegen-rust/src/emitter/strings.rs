@@ -2211,7 +2211,7 @@ impl FunctionEmitter<'_> {
                 .is_none_or(|candidate| !candidate.is_text())
         {
             let item_text = self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
+                &RustExpr::bound("smelt_value"),
                 self.type_id(self.text_type())?,
                 *item_ty,
                 &self.render_scope(),

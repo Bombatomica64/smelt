@@ -420,7 +420,8 @@ impl FunctionEmitter<'_> {
                     self.mir,
                     &RustExpr::chain(format!(
                         "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
-                    )),
+                    ))
+                    .owned(),
                     param_ty,
                 )?
                 .into_string(),

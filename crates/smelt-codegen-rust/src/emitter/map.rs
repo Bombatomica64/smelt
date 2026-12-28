@@ -1295,7 +1295,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let value_text = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             *item,
             *value,
             &self.render_scope(),
@@ -1403,7 +1403,7 @@ impl FunctionEmitter<'_> {
             );
         }
         let value_text = self.extract_rendered(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             *value_ty,
             &self.render_scope(),
         )?;

@@ -612,7 +612,7 @@ impl FunctionEmitter<'_> {
         let flattened_text = match self.mir.types.get(function_ty.return_ty) {
             Some(Type::List(callback_item_ty)) => {
                 let value_text = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     *callback_item_ty,
                     *dest_item_ty,
                     &self.render_scope(),
@@ -625,7 +625,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_)) => {
                 let unknown_ty = self.type_id(Type::Unknown)?;
                 let value_text = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     unknown_ty,
                     *dest_item_ty,
                     &self.render_scope(),
@@ -824,7 +824,7 @@ impl FunctionEmitter<'_> {
             let array =
                 self.erase_rendered(&RustExpr::path("smelt_array").cloned_value(), list_ty)?;
             return Ok(ListCallbackIterationParts {
-                prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.looked_at().delimited()),
+                prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.named_for_a_look().delimited()),
                 iter_text: walked_array(borrow),
                 call_args: vec![self.carrier_format(self.carrier()?, format_args!(
                     "SmeltList::from(vec![{item}, SmeltUnknown::Number(smelt_index as f64), {array}])", item = item.delimited(), array = array.delimited()
@@ -917,7 +917,7 @@ impl FunctionEmitter<'_> {
             (
                 format!(
                     "let smelt_array = {owned_list_text}; ",
-                    owned_list_text = owned_list_text.looked_at().delimited()
+                    owned_list_text = owned_list_text.named_for_a_look().delimited()
                 ),
                 walked_array(borrow),
             )

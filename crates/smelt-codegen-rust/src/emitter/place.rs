@@ -791,28 +791,35 @@ impl<'mir> FunctionEmitter<'mir> {
                 "smelt_record_property(&{base_text}, &{key_text})",
                 base_text = base_text.tight(),
                 key_text = key_text.tight()
-            )))
+            ))
+            .owned())
         } else if self.dict_uses_js_key_map(key_ty) && value_is_unknownish {
             let entry = base_text.postfix(format!(".get(&{}).cloned()", key_text.tight()));
             let read = self.stored_getter_run(entry, base_text, (key_ty, value_ty))?;
-            Ok(read.postfix(self.carrier_format(
-                self.carrier()?,
-                format_args!(".unwrap_or(SmeltUnknown::Undefined)"),
-            )))
+            Ok(read
+                .postfix(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(".unwrap_or(SmeltUnknown::Undefined)"),
+                ))
+                .owned())
         } else if self.dict_uses_smelt_record(key_ty) || self.dict_uses_js_key_map(key_ty) {
-            Ok(base_text.postfix(format!(
-                ".get(&{key_text}).unwrap_or({default_value})",
-                key_text = key_text.tight(),
-                default_value = default_value.delimited()
-            )))
+            Ok(base_text
+                .postfix(format!(
+                    ".get(&{key_text}).unwrap_or({default_value})",
+                    key_text = key_text.tight(),
+                    default_value = default_value.delimited()
+                ))
+                .owned())
         } else if value_is_unknownish {
-            Ok(base_text.postfix(self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    ".get(&{key_text}).cloned().unwrap_or(SmeltUnknown::Undefined)",
-                    key_text = key_text.tight()
-                ),
-            )))
+            Ok(base_text
+                .postfix(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        ".get(&{key_text}).cloned().unwrap_or(SmeltUnknown::Undefined)",
+                        key_text = key_text.tight()
+                    ),
+                ))
+                .owned())
         } else {
             Ok(base_text.postfix(format!(
                 ".get(&{key_text}).cloned().unwrap_or({default_value})",
@@ -1362,7 +1369,7 @@ impl<'mir> FunctionEmitter<'mir> {
                     index,
                     *negative,
                 )?;
-                let erased_value = self.erase_rendered(&RustExpr::path("smelt_value"), item_ty)?;
+                let erased_value = self.erase_rendered(&RustExpr::bound("smelt_value"), item_ty)?;
                 let read_expr = list_read_expr(&base_text);
                 Ok(Some(read_expr.postfix(self.carrier_format(self.carrier()?, format_args!(
                     ".get({index_text}).cloned().map(|smelt_value| {erased_value}).unwrap_or(SmeltUnknown::Undefined)", index_text = index_text.delimited(), erased_value = erased_value.delimited()
@@ -1471,7 +1478,7 @@ impl<'mir> FunctionEmitter<'mir> {
                 }}",
                 base_text = base_text.delimited(),
                 key_text = key_text.tight(),
-            )));
+            )).owned());
         }
         if self.indexes_utf16() {
             return self.js_erased_index_expr(borrowed_base, index);
@@ -1712,7 +1719,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         Ok(
             match self.erased_member_field_read_expr(scrutinee, field_name)? {
-                Some(read) => read,
+                Some(read) => read.owned(),
                 None => Self::erased_own_field_read_expr(scrutinee, field_name),
             },
         )
@@ -1803,6 +1810,7 @@ impl FunctionEmitter<'_> {
             "smelt_get_unknown_field({scrutinee}, {field_name:?})",
             scrutinee = scrutinee.looked_at().delimited()
         ))
+        .owned()
     }
 
     /// A field read through an optional receiver or a host class.

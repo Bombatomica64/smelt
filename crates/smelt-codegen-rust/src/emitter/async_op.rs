@@ -222,10 +222,12 @@ impl FunctionEmitter<'_> {
                     &self.render_scope(),
                 )?);
             } else {
-                let arg_text = args_source.postfix(self.carrier_format(
-                    self.carrier()?,
-                    format_args!(".get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"),
-                ));
+                let arg_text = args_source
+                    .postfix(self.carrier_format(
+                        self.carrier()?,
+                        format_args!(".get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"),
+                    ))
+                    .owned();
                 let rendered =
                     self.rendered_at_type(&arg_text, unknown_ty, *param, &self.render_scope())?;
                 // The callback takes this parameter by shared reference; the
@@ -634,7 +636,7 @@ impl FunctionEmitter<'_> {
         // entry type `entry_ty`.
         let entry =
             |future: &RustExpr, item_ty: TypeId, entry_ty: TypeId| -> Result<RustExpr, EmitError> {
-                let erased = self.erase_rendered(&RustExpr::path("smelt_value"), item_ty)?;
+                let erased = self.erase_rendered(&RustExpr::bound("smelt_value"), item_ty)?;
                 let record = RustExpr::atom(format!(
                     "smelt_settled_result({future}.await.map(|smelt_value| {erased}))",
                     future = future.tight(),

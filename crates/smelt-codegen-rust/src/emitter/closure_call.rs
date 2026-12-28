@@ -1209,7 +1209,8 @@ impl FunctionEmitter<'_> {
                     format_args!(
                         "smelt_spread_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
                     ),
-                ));
+                ))
+                .owned();
                 let coerced =
                     self.rendered_at_type(&element, unknown_ty, *param, &self.render_scope())?;
                 rendered.push(self.callback_call_arg_expr(
@@ -1253,7 +1254,8 @@ impl FunctionEmitter<'_> {
                 format_args!(
                     "smelt_spread_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
                 ),
-            ));
+            ))
+            .owned();
             let coerced =
                 self.rendered_at_type(&element, unknown_ty, *param, &self.render_scope())?;
             rendered.push(self.callback_call_arg_expr(
@@ -1271,7 +1273,7 @@ impl FunctionEmitter<'_> {
             ))
         } else {
             let item_text = self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
+                &RustExpr::bound("smelt_value"),
                 unknown_ty,
                 *rest_item,
                 &self.render_scope(),

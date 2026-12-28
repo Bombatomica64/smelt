@@ -658,7 +658,7 @@ impl FunctionEmitter<'_> {
                 self.extract_erased(carried, target, scope)
             });
         }
-        self.extract_erased(text, target, scope)
+        Ok(text.converted_to(self.extract_erased(text, target, scope)?))
     }
 
     /// What an untyped container becomes when the typed one of `item`s is built
@@ -689,7 +689,7 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(target) {
             Some(Type::Unknown) => Ok(text.to_owned()),
             // A mapped type's values are stored as its base's.
-            Some(&Type::Mapped(base)) => self.extract_rendered(text, base, scope),
+            Some(&Type::Mapped(base)) => self.extract_erased(text, base, scope),
             // An erased `Date` keeps the marker record; the concrete `SmeltDate`
             // recovers through its own adapter (the runtime-class arm below).
             Some(Type::Class { name, .. })
@@ -813,7 +813,7 @@ impl FunctionEmitter<'_> {
                 ))
             }
             Some(Type::List(item)) => {
-                let rendered_item = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;
+                let rendered_item = self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?;
                 let holds_record = record_coercion::type_holds_generated_record(self.mir, *item);
                 let item_text = if holds_record {
                     RustExpr::atom(format!("{{ smelt_conv_next_item(); {rendered_item} }}", rendered_item = rendered_item.delimited()))
@@ -858,7 +858,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key) == Some(&Type::String) => {
                 let shared = SharedItemConversion::new(
-                    self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?,
+                    self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?,
                 );
                 let item_text = shared.use_text();
                 // An erased object that is a view of a typed record
@@ -918,7 +918,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_some_and(Type::is_text) => {
                 let shared = SharedItemConversion::new(
-                    self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?,
+                    self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?,
                 );
                 let item_text = shared.use_text();
                 let copied = self.erased_object_entries_copy("(smelt_key.to_string_lossy(), {item_text})")
@@ -939,7 +939,7 @@ impl FunctionEmitter<'_> {
                         "SmeltPropKeyRecord::from_shared_unknown({smelt_owned_text})", smelt_owned_text = smelt_owned_text.delimited()
                     ))));
                 }
-                let item_text = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;
+                let item_text = self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?;
                 if let Some(dictionary) = self.shared_dictionary_text("smelt_values", item_text.as_str(), *item) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                         "match {smelt_owned_text} {{ SmeltUnknown::Object(smelt_values) => SmeltPropKeyRecord::smelt_of_view({dictionary}), smelt_source => SmeltPropKeyRecord::from_unknown_with(smelt_source, |smelt_value| {item_text}) }}",
@@ -970,7 +970,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_none_or(|candidate| !candidate.is_text()) => {
                 let key_text = self.rendered_at_type(&RustExpr::path("smelt_key"), self.type_id(Type::String)?, *key, scope)?;
-                let item_text = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;
+                let item_text = self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?;
                 if self.dict_uses_js_key_map(*key) {
                     return Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
                         "if let SmeltUnknown::Object(smelt_values) = {smelt_owned_text} {{ SmeltJsMap::from_iter(smelt_values.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {item_text}))) }} else {{ SmeltJsMap::new() }}", smelt_owned_text = smelt_owned_text.delimited(), key_text = key_text.delimited(), item_text = item_text.delimited()
@@ -1124,7 +1124,7 @@ impl FunctionEmitter<'_> {
             // settle state unobserved (breaking, e.g., mock result matchers and
             // chained awaits on the recovered promise).
             Some(Type::Future(output)) => {
-                let extracted = self.extract_rendered(&RustExpr::path("smelt_awaited"), *output, scope)?;
+                let extracted = self.extract_rendered(&RustExpr::bound("smelt_awaited"), *output, scope)?;
                 // The erased source is read OUTSIDE the `async move` block. The
                 // block is `'static`, so a `{text}` that borrows — a callback
                 // parameter passed by shared reference
@@ -1195,7 +1195,7 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<(String, String), EmitError> {
         let read = |ty| {
-            let value = self.extract_rendered(&RustExpr::path("smelt_value"), ty, scope)?;
+            let value = self.extract_rendered(&RustExpr::bound("smelt_value"), ty, scope)?;
             Ok::<_, EmitError>(format!("|smelt_value: SmeltUnknown| {}", value.delimited()))
         };
         Ok((read(yield_ty)?, read(return_ty)?))
