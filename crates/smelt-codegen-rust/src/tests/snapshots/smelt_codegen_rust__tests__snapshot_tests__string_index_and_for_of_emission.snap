@@ -12,11 +12,11 @@ fn main() {
     let mut _smelt_tmp_8: usize;
     let mut _smelt_tmp_9: bool;
     let mut _smelt_tmp_12: f64;
-    let word: JsString = JsString::from("abc");
+    let word: JsString = smelt_text!("abc").clone();
     let first: JsString = word.char_at(0).unwrap_or_default();
     let _smelt_tmp_5: f64 = -1.0;
     let last: Option<JsString> = ({ let smelt_len = word.clone().len() as i64; let smelt_index = _smelt_tmp_5 as i64; let smelt_normalized = if smelt_index < 0 { smelt_len + smelt_index } else { smelt_index }; usize::try_from(smelt_normalized).ok() }).and_then(|smelt_index| word.clone().char_at(smelt_index));
-    let mut joined: JsString = JsString::new();
+    let mut joined: JsString = smelt_text!("").clone();
     let mut _smelt_tmp_7: usize = 0;
     loop {
     _smelt_tmp_8 = word.len();

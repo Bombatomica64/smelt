@@ -141,7 +141,11 @@ headers.append("accept", "application/json");
 headers.delete("accept");
 "#,
     );
-    for expected in [".set(&", ".append(&", ".delete(&"] {
+    for expected in [
+        ".set(smelt_text!(\"accept\"), smelt_text!(\"text/html\"))",
+        ".append(smelt_text!(\"accept\"), ",
+        ".delete(smelt_text!(\"accept\"))",
+    ] {
         assert!(
             source.contains(expected),
             "expected `{expected}` in the emitted mutations:\n{source}"

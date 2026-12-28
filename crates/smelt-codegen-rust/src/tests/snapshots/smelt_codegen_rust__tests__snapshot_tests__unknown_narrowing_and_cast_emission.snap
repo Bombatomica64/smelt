@@ -8,7 +8,7 @@ expression: emitted
 // ... shared generated runtime prelude omitted from selective snapshot ...
 
 fn box_string() -> SmeltUnknown {
-    return SmeltUnknown::String("ready".into());
+    return SmeltUnknown::String(smelt_text!("ready").clone());
 }
 
 fn read_string(value: SmeltUnknown) -> JsString {

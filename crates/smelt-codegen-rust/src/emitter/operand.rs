@@ -318,10 +318,7 @@ impl FunctionEmitter<'_> {
         if self.operand_renders_as_shared_reference(arg) {
             Ok(borrowed)
         } else {
-            Ok(RustExpr::loose(format!(
-                "&{borrowed}",
-                borrowed = borrowed.tight()
-            )))
+            Ok(borrowed.looked_at())
         }
     }
 

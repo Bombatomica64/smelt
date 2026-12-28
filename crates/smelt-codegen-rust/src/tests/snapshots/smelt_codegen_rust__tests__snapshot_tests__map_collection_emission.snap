@@ -8,8 +8,8 @@ expression: emitted
 // ... shared generated runtime prelude omitted from selective snapshot ...
 
 fn lookup() -> Option<f64> {
-    let values: SmeltJsMap<JsString, f64> = SmeltJsMap::from([(JsString::from("a"), 1.0)]);
-    let _smelt_tmp_2: Option<f64> = values.get(&JsString::from("a"));
+    let values: SmeltJsMap<JsString, f64> = SmeltJsMap::from([(smelt_text!("a").clone(), 1.0)]);
+    let _smelt_tmp_2: Option<f64> = values.get(&smelt_text!("a").clone());
     return _smelt_tmp_2;
 }
 

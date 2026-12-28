@@ -1100,7 +1100,7 @@ mod tests {
         let owned = RustExpr::string_literal("a\"b");
         assert_eq!(
             erased_string(&owned).as_str(),
-            r#"SmeltUnknown::String("a\"b".into())"#
+            r#"SmeltUnknown::String(smelt_text!("a\"b").clone())"#
         );
         // A postfix on the literal is no longer the literal.
         let longer = owned.postfix(".to_uppercase()");
