@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lib: [ orders, orderslit ]
+        lib: [ hono3, remeda3 ]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
