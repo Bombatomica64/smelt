@@ -187,7 +187,8 @@ mod tests {
 
     #[test]
     fn a_copy_may_change_its_reason() {
-        assert!(risen(&copies([3, 1], 10, 7), &copies([2, 2], 10, 7)).is_empty());
+        let moved = risen(&copies([3, 1], 10, 7), &copies([2, 2], 10, 7));
+        assert_eq!(moved, Vec::<String>::new());
     }
 
     #[test]

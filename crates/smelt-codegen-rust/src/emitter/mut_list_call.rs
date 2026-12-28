@@ -115,7 +115,7 @@ impl FunctionEmitter<'_> {
             } else if function
                 .params
                 .get(index)
-                .is_some_and(|param| self.parameter_needs_mutable_reference_in(function, *param))
+                .is_some_and(|local| self.parameter_needs_mutable_reference_in(function, *local))
             {
                 // A dict, an object, or a list of the callee's own element
                 // type: borrowed, as a call without the adapter borrows it.

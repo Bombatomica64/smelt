@@ -98,10 +98,10 @@ impl FunctionEmitter<'_> {
             value = RustExpr::reference("smelt_inner");
         }
         let check = self.single_absence_instance_of_expr(&value, value_ty, class)?;
-        Ok(around.into_iter().rev().fold(check, |check, outer| {
+        Ok(around.into_iter().rev().fold(check, |inner, outer| {
             outer.postfix(format!(
                 ".as_ref().is_some_and(|smelt_inner| {})",
-                check.delimited()
+                inner.delimited()
             ))
         }))
     }
