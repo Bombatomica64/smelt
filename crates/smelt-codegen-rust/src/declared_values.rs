@@ -54,7 +54,7 @@ pub fn settle_declared_values(mir: &mut Mir) {
 }
 
 /// `mir` with its declared values settled: borrowed when it needs none.
-pub(crate) fn settled(mir: &Mir) -> Cow<'_, Mir> {
+pub fn settled(mir: &Mir) -> Cow<'_, Mir> {
     if declared_values(mir).is_empty() {
         return Cow::Borrowed(mir);
     }

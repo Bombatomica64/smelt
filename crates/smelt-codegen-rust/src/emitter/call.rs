@@ -1330,7 +1330,11 @@ impl FunctionEmitter<'_> {
         place_converted(&mut rendered_args, converted);
         for param in function.params.iter().skip(args.len()) {
             let target_ty = self.function_local_decl(function, *param)?.ty;
-            rendered_args.push(self.missing_argument_value(target_ty)?);
+            rendered_args.push(self.omitted_argument(
+                function,
+                target_ty,
+                monomorphization.as_ref(),
+            )?);
         }
         if self
             .context
@@ -1352,6 +1356,24 @@ impl FunctionEmitter<'_> {
             )),
             self.call_is_throwing(function),
         ))
+    }
+
+    /// What a call that pins `pinned` passes for an argument it leaves out, of
+    /// the type `declared_ty`.
+    fn omitted_argument(
+        &self,
+        function: &MirFunction,
+        declared_ty: TypeId,
+        pinned: Option<&CallMonomorphization>,
+    ) -> Result<RustExpr, EmitError> {
+        if pinned.is_some()
+            && matches!(self.mir.types.get(declared_ty), Some(Type::Optional(..)))
+            && self.type_mentions_any(declared_ty, &self.callee_emitted_type_params(function))
+        {
+            // What the call pins says what is missing.
+            return Ok(RustExpr::path("None"));
+        }
+        self.missing_argument_value(declared_ty)
     }
 
     /// A call whose callee takes its arguments by position: rest and default parameters filled in.
@@ -1403,15 +1425,12 @@ impl FunctionEmitter<'_> {
                     target_ty,
                     monomorphization.as_ref().map(|pinned| &pinned.bindings),
                 )?);
-            } else if monomorphization.is_some()
-                && matches!(self.mir.types.get(target_ty), Some(Type::Optional(..)))
-                && self
-                    .type_mentions_any(target_ty, &self.callee_free_function_type_params(function))
-            {
-                // What the call pins says what is missing.
-                rendered_args.push(RustExpr::path("None"));
             } else {
-                rendered_args.push(self.missing_argument_value(target_ty)?);
+                rendered_args.push(self.omitted_argument(
+                    function,
+                    target_ty,
+                    monomorphization.as_ref(),
+                )?);
             }
         }
         let arg_values = rendered_args.join(", ");

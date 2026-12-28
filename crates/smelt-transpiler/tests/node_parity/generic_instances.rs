@@ -517,6 +517,20 @@ fn a_generic_function_held_untyped_takes_any_value() -> TestResult {
     verified_program("erased_generic_values", &[]).map(drop)
 }
 
+/// Behaviour, against Node: such a function is called with any value wherever an
+/// untyped function type holds it, however it takes its own parameters.
+#[test]
+fn a_generic_instance_is_called_through_every_untyped_function_type() -> TestResult {
+    verified_program("declared_callables", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a callback a generic call leaves out, or passes
+/// behind an absence or in a list, has the call's types whatever is called.
+#[test]
+fn a_generic_call_passes_or_omits_callbacks_at_its_own_types() -> TestResult {
+    verified_program("omitted_callbacks", &[]).map(drop)
+}
+
 /// Behaviour, against Node: a parameter of type `never` holds the value untyped
 /// code passes for it, and so does an instance chosen by such a parameter.
 #[test]

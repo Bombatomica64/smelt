@@ -369,23 +369,9 @@ impl FunctionEmitter<'_> {
         }
         // Rung 4b: an owned callback carrying the callee's own generics, or an
         // absence or a list that holds some.
-        let held_ty = crate::generic_lifting::held_type(self.mir, target_ty);
-        if matches!(self.mir.types.get(held_ty), Some(Type::Function(_)))
-            && free_function_type_params
-                .iter()
-                .any(|name| crate::generic_bindings::type_param_occurs(self.mir, target_ty, *name))
-            // The instantiated slot is interned here when no earlier phase
-            // had a reason to (`(x: T, i: number) => Promise<R>` at `T =
-            // string, R = number`): it is the type the argument is adapted to.
-            // Failing closed instead passed the callback through unadapted
-            // (rung 5), where a shorter or `async` callback does not fit the
-            // slot (E0593).
-            && let Some(substituted) = callee_bindings.and_then(|bindings| {
-                crate::generic_bindings::substituted_type_id_interning(
-                    self.mir, target_ty, bindings,
-                )
-            })
-        {
+        if let Some(substituted) = callee_bindings.and_then(|bindings| {
+            self.instantiated_callback_slot(target_ty, free_function_type_params, bindings)
+        }) {
             return Ok(StaticArgumentKind::OwnedGenericCallback {
                 declared_target_ty: target_ty,
                 substituted_target_ty: substituted,
@@ -826,6 +812,28 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<_, EmitError>>()?;
         Ok(CallArguments { layout, kinds })
+    }
+
+    /// `declared_ty` under `bindings`, where it is a callback, or an absence or a
+    /// list that holds some, that spells one of the callee's `own_params`.
+    ///
+    /// The type is interned here when no earlier phase had a reason to (`(x: T,
+    /// i: number) => Promise<R>` at `T = string, R = number`): it is the type the
+    /// argument is adapted to. Failing closed instead passed the callback through
+    /// unadapted, where a shorter or `async` callback does not fit (E0593).
+    pub(super) fn instantiated_callback_slot(
+        &self,
+        declared_ty: TypeId,
+        own_params: &HashSet<Symbol>,
+        bindings: &CalleeTypeParamBindings,
+    ) -> Option<TypeId> {
+        let held_ty = crate::generic_lifting::held_type(self.mir, declared_ty);
+        if !matches!(self.mir.types.get(held_ty), Some(Type::Function(_)))
+            || !self.type_mentions_any(declared_ty, own_params)
+        {
+            return None;
+        }
+        crate::generic_bindings::substituted_type_id_interning(self.mir, declared_ty, bindings)
     }
 
     /// A fixed argument before a packed erased list: the SECOND, shorter
