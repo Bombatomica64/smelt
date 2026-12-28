@@ -30,7 +30,7 @@ says it for both.
 | any other operand | a look at the name |
 | `return x`, `throw x`, `await x` | a site into a name that owns |
 | a condition, a `switch` | a look |
-| a call of a known function | one site for each argument, the writes, the looks, then the call |
+| a call of a known function | one site for each argument whose type is the parameter's, the writes, the looks, then the call |
 | any other call | a site into a name that owns for each argument, a look at the callee |
 | the result of a call, a caught exception | a new value, on that edge only |
 | `x.f = v`, `x[i] = v`, `xs.push(v)` | `v` as an operand, then the write (below) |
@@ -38,6 +38,9 @@ says it for both.
 "Makes its result of" is `xs.concat(ys)`, `xs.slice(i)`, `[...xs]`, `xs.with(i, v)`, `a + b` for the text
 `a`, and the values of a set or a map: the emitter takes the contents of a value that nothing else holds. It
 reads them where the value is used again, and in a map of texts, whose hidden keys it passes over.
+
+A generic function holds an argument as it is: `string[]` given for a `T[]` has the type of the parameter, once
+`T` is what the call makes it. A union given for a bare `T` is erased on the way, so that argument is held.
 
 Which operands an operation holds on to is the table in `sharing/uses.rs`. It names every operation and has
 no default row, so a new operation does not compile until it has an answer. A wrong row costs a
@@ -69,7 +72,6 @@ The answer is the cheapest **given these signatures**:
 | of a closure, which is called through a value | owned |
 | the receiver of a method | by reference |
 | a value that is no handle and that the function writes into | by a reference that writes |
-
 | a parameter whose type Rust copies for nothing, or that a closure of the function holds | owned |
 | a local that is no parameter | owned |
 
@@ -85,7 +87,9 @@ name of a generator owns.
 Each of these is a copy whatever the answer says, or keeps the treatment it has:
 
 - a value read out of a **field or an element**, or out of a **module variable**, which go on holding it;
-- a variable that a **closure** holds too: the closure may write it whenever it runs;
+- a variable that a **closure** holds too: the closure may write it whenever it runs. This is stricter than Rust
+  where nothing uses the variable after the closure is made, and the closure could take it. The MIR of a closure
+  does not say so, and the emitter may write one closure twice;
 - a parameter taken by **a reference that writes** (`&mut`): the caller's variable counts as changed by
   the call, and the callee hands on copies of it;
 - a variable that **may have no value yet**;
@@ -128,3 +132,5 @@ totals on es-toolkit, remeda and hono (`blocker-logs/copies-baseline-*.json`).
 `scripts/force_copies.py <crate>` takes every copy out of a generated crate, puts back those rustc asks for,
 and lists the rest. It knows none of the reasons above, so what it lists is where the compiler could still
 do better, or where Rust accepts a program that means something else: run it and compare before believing it.
+On 1,239 of the parity programs, run without all the copies rustc did not ask for, none printed anything else
+than Node (28 December 2026).
