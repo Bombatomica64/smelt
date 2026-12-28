@@ -4359,6 +4359,19 @@ fn functions_at_their_last_use() -> TestResult {
     Ok(())
 }
 
+/// A value of a type parameter answers whether it is `null` or `undefined` where it
+/// is, whichever way the test is written. Defect it stands for: the test by tag
+/// converted a copy, so a function that only asks made one for each question.
+#[test]
+fn absence_asked_by_tag() -> TestResult {
+    let program = verified_program("absence_asked_by_tag", &[])?;
+    let body = generated_fn_body(&program, "rank_any")?;
+    ensure(
+        !body.contains("value.clone()"),
+        format!("`rank_any` copies what it asks:\n{body}"),
+    )
+}
+
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
 /// keys compare which array, so an alias, a value read back from a container
 /// and one round-tripped through `unknown`/`any`/a generic is the same array,
