@@ -1,0 +1,51 @@
+name: Scratch stale
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-stale.yml' ]
+permissions:
+  contents: read
+jobs:
+  keep:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [ 0, 1, 2, 3 ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: tools
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/borrow-move-copy
+          path: tree
+      - uses: ./tree/.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Keep the programs, and run the tests
+        working-directory: tree
+        run: |
+          python3 - <<'P'
+          f='crates/smelt-transpiler/tests/common/mod.rs'; s=open(f).read()
+          a='        drop(fs::remove_dir_all(&self.path));\n'
+          assert s.count(a)==1
+          s=s.replace(a,'        let name = std::thread::current().name().unwrap_or("none").replace("::", "-");\n        let kept = std::path::Path::new("/tmp/kept").join(name).join(self.path.file_name().unwrap());\n        drop(fs::create_dir_all(&kept));\n        drop(std::process::Command::new("cp").arg("-r").arg(self.path.join("dist")).arg(&kept).status());\n'+a)
+          open(f,'w').write(s)
+          P
+          awk 'NR % 4 == ${{ matrix.shard }}' ../tools/scratch/stale.txt > names.txt
+          for bin in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[]|select(.name=="smelt-transpiler")|.targets[]|select(.kind[]=="test")|.name'); do
+            cargo test --no-fail-fast -p smelt-transpiler --test $bin -- $(cat names.txt) || true
+          done
+          find /tmp/kept -name target -type d -prune -exec rm -rf {} +
+          find /tmp/kept -type f ! -name '*.rs' -delete
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kept-${{ matrix.shard }}
+          path: /tmp/kept
+# stale 1
