@@ -37,3 +37,7 @@ tally Tally { count: 8 }
 Tally(8) object true count {"count":8} Tally(9) 9
 Bare { hits: 1 }
 Bare { hits: 2 }
+Size { width: 4, unit: 'px' }
+size Size { width: 4, unit: 'px' } [ Size { width: 4, unit: 'px' } ]
+Size { width: 4, unit: 'px' }
+object true true 4px 4px 7 width,unit {"width":4,"unit":"px"}4px 4px object 2
