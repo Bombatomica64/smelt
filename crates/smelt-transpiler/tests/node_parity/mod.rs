@@ -152,6 +152,7 @@ mod undeclared_properties;
 mod union_absences;
 mod union_arm_writes;
 mod union_arms;
+mod union_only_type_parameters;
 mod union_rests;
 mod union_type_arguments;
 mod union_writes;
