@@ -1,0 +1,21 @@
+name: Scratch reads
+on:
+  push:
+    branches: [ scratch/container-reads ]
+    paths: [ 'scratch/reads/**', '.github/workflows/scratch-reads.yml' ]
+permissions:
+  contents: read
+jobs:
+  count:
+    strategy:
+      fail-fast: false
+      matrix:
+        lib: [ app, es-toolkit, remeda, hono ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scratch/reads
+      - run: rustup toolchain install 1.100.1 --profile minimal && sudo apt-get update -q && sudo apt-get install -yq valgrind
+      - run: bash scratch/reads/count.sh ${{ matrix.lib }}

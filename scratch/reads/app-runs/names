@@ -1,0 +1,22 @@
+main.rs:6545 order = orders[_smelt_tmp_13].clone2();
+orders.rs:12 let sku: JsString = _smelt_tmp_3.get(0).cloned2().unwrap_or_else(|| smelt_throw_absent("sku is undefined where a value is required"));
+orders.rs:13 let count: Option<JsString> = (usize::try_from(1_i64).ok()).and_then(|smelt_index| _smelt_tmp_3.get(smelt_index).cloned2());
+orders.rs:48 id = (usize::try_from(0_i64).ok()).and_then(|smelt_index| fields.get(smelt_index).cloned2());
+orders.rs:49 customer = Customer { name: fields.get(1).cloned2().unwrap_or_else(|| smelt_throw_absent("fields[1] is undefined where a value is required")), country
+orders.rs:49 customer = Customer { name: fields.get(1).cloned2().unwrap_or_else(|| smelt_throw_absent("fields[1] is undefined where a value is required")), country
+orders.rs:50 _smelt_tmp_10 = Into::<SmeltList<_>>::into({ let smelt_haystack = fields.get(3).cloned2().unwrap_or_else(|| smelt_throw_absent("Cannot read properties
+orders.rs:117 row = _smelt_tmp_5[_smelt_tmp_6].clone2();
+pricing.rs:71 line_1 = _smelt_tmp_3.borrow()[_smelt_tmp_4].clone2();
+report.rs:41 let _smelt_tmp_2: f64 = row.0.borrow().count.clone2() + 1.0;
+report.rs:43 let _smelt_tmp_3: f64 = row.0.borrow().net.clone2() + priced.net;
+report.rs:45 let _smelt_tmp_4: f64 = row.0.borrow().tax.clone2() + priced.tax;
+report.rs:80 let _smelt_tmp_2: JsString = pad(row.0.borrow().country.clone2(), 4.0);
+report.rs:81 _smelt_tmp_3 = JsString::from(smelt_number_to_string(row.0.borrow().count.clone2()));
+report.rs:83 let _smelt_tmp_5: JsString = money(row.0.borrow().net.clone2(), currency.clone());
+report.rs:85 let _smelt_tmp_7: JsString = money(row.0.borrow().tax.clone2(), currency);
+report.rs:119 priced = all.borrow()[_smelt_tmp_8].clone2();
+report.rs:138 row = rows.borrow()[_smelt_tmp_18].clone2();
+report.rs:141 _smelt_tmp_23 = row.0.borrow().labels.clone2();
+report.rs:147 label = _smelt_tmp_23.borrow()[_smelt_tmp_24].clone2();
+stock.rs:18 sku = skus.borrow()[_smelt_tmp_5].clone2();
+stock.rs:80 line_1 = _smelt_tmp_5.borrow()[_smelt_tmp_6].clone2();
