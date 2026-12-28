@@ -39,7 +39,7 @@ use smelt_mir::{
 
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::runtime_demand::Need;
-use crate::rust::RustExpr;
+use crate::rust::{Lending, RustExpr};
 
 /// The arms of a record's `smelt_named_get` and `smelt_named_set`: one for each
 /// declared property that is always there and holds what the signature says.
@@ -365,7 +365,7 @@ impl FunctionEmitter<'_> {
         let unknown = self.type_id(Type::Unknown)?;
         let scope = self.render_scope();
         let erased = if self.context.is_map_viewed_class(name) {
-            self.map_view_of_instance(&RustExpr::path("self"), name)?
+            self.map_view_of_instance(&RustExpr::receiver(Lending::Shared), name)?
         } else {
             RustExpr::chain("IntoSmeltUnknown::into_smelt_unknown(self.clone())")
         };

@@ -43,6 +43,7 @@ use crate::console_inspect_prelude::{
     self, InspectField, InspectGenerics, InspectedContents, InspectedInstance, InspectedSubclass,
     SubclassParams,
 };
+use crate::rust::Lending;
 use crate::structural_views::instance_of::{Tested, test_text};
 
 /// A generated record struct, as the inspect impl needs to see it.
@@ -329,7 +330,7 @@ impl FunctionEmitter<'_> {
         if let Some(class) = crate::classes::find_class(self.mir, symbol) {
             instance.conversions = self.own_conversion_text(class)?;
             if let Some(getter) = crate::container_classes::tag_getter(self.mir, class) {
-                let tag = self.tag_getter_call(&RustExpr::path("self"), getter)?;
+                let tag = self.tag_getter_call(&RustExpr::receiver(Lending::Shared), getter)?;
                 instance.tag = Some(tag.into_string());
             }
         }

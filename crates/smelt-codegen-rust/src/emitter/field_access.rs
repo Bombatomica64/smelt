@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::runtime_demand::Need;
-use crate::rust::RustExpr;
+use crate::rust::{Lending, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// Returns the static type produced by a field read helper.
@@ -537,7 +537,7 @@ impl FunctionEmitter<'_> {
         // This is the same receiver capture `class_proto` uses for the
         // prototype table.
         if self.context.is_reference_class(class) {
-            return Ok(RustExpr::path("self").cloned_value());
+            return Ok(RustExpr::receiver(Lending::Shared).cloned_value());
         }
         let Some(class_item) = crate::classes::find_class(self.mir, class) else {
             return Ok(RustExpr::loose("*self").cloned_value());

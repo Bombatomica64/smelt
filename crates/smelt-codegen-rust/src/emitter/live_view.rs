@@ -72,7 +72,7 @@ use super::field_entry::FieldEntry;
 use super::keyed_record::NamedArms;
 use super::{EmitContext, EmitError, FunctionEmitter, helper_reservation};
 use crate::runtime_demand::Need;
-use crate::rust::RustExpr;
+use crate::rust::{Lending, RustExpr};
 
 /// The live records of a program (see the module docs): every non-generic
 /// object shape among `reference_classes`, and every generic one a value of
@@ -932,8 +932,11 @@ impl FunctionEmitter<'_> {
                     .iter()
                     .any(|entry| entry.key == key && entry.is_always_present())
             {
-                let held =
-                    self.reference_field_read_expr(&RustExpr::path("self"), target, field.name)?;
+                let held = self.reference_field_read_expr(
+                    &RustExpr::receiver(Lending::Shared),
+                    target,
+                    field.name,
+                )?;
                 arms.push(key, &held.cloned_value(), &place);
             }
             // The slot of an overridable method is the typed callers' side of

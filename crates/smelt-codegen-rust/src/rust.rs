@@ -91,8 +91,8 @@ enum ExprFact {
     /// A bare absent value: `()` (`undefined`) or `JsNull` (`null`), unit
     /// values with no data and no side effects.
     Unit,
-    /// The `self` receiver.
-    Receiver,
+    /// The `self` of a method, which refers to the instance.
+    Receiver(Lending),
     /// The erased `undefined` constant.
     Undefined,
     /// A tuple-indexed place, see [`RustExpr::indexed_place`].
@@ -135,6 +135,15 @@ enum Ownership {
     GivenUp,
 }
 
+/// How a method takes its `self`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lending {
+    /// `&self`.
+    Shared,
+    /// `&mut self`.
+    Unique,
+}
+
 /// What a copy was taken of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Copied {
@@ -144,6 +153,8 @@ enum Copied {
     Referent,
     /// What a [`RustExpr::unique_reference`] binding refers to.
     UniqueReferent,
+    /// The `self` of a method, which is a reference already.
+    Receiver(Lending),
     /// What a call or a `RefCell` borrow gives.
     Other,
 }
@@ -389,11 +400,11 @@ impl RustExpr {
         }
     }
 
-    /// The `self` receiver of a method body.
+    /// The `self` of a method that takes it as `lent`: a reference already.
     #[must_use]
-    pub fn receiver() -> Self {
+    pub(crate) fn receiver(lent: Lending) -> Self {
         Self {
-            fact: ExprFact::Receiver,
+            fact: ExprFact::Receiver(lent),
             ..Self::path("self")
         }
     }
@@ -521,7 +532,7 @@ impl RustExpr {
     /// Whether this expression is the `self` receiver.
     #[must_use]
     pub fn is_receiver(&self) -> bool {
-        self.fact == ExprFact::Receiver
+        matches!(self.fact, ExprFact::Receiver(_))
     }
 
     /// Whether this expression is the erased `undefined` constant.
@@ -539,7 +550,7 @@ impl RustExpr {
             ExprFact::OwnedLiteral(literal) | ExprFact::JsLiteral(literal) => Some(literal),
             ExprFact::Plain
             | ExprFact::Unit
-            | ExprFact::Receiver
+            | ExprFact::Receiver(_)
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
@@ -596,6 +607,8 @@ impl RustExpr {
             Copied::Referent
         } else if self.fact == ExprFact::UniqueReference {
             Copied::UniqueReferent
+        } else if let ExprFact::Receiver(lent) = self.fact {
+            Copied::Receiver(lent)
         } else if self.precedence == Precedence::Path {
             Copied::Binding
         } else {
@@ -654,6 +667,10 @@ impl RustExpr {
                 base,
                 of: Copied::UniqueReferent,
             } => Self::unique_reference(self.text[..base].to_owned()),
+            Ownership::Copied {
+                of: Copied::Receiver(lent),
+                ..
+            } => Self::receiver(lent),
             Ownership::Held
             | Ownership::Copied { .. }
             | Ownership::Answered
@@ -666,13 +683,14 @@ impl RustExpr {
     pub fn looked_at(&self) -> Self {
         let place = self.read_in_place();
         match place.fact {
-            ExprFact::Reference => place,
-            ExprFact::UniqueReference => Self::loose(format!("&*{}", place.text)),
+            ExprFact::Reference | ExprFact::Receiver(Lending::Shared) => place,
+            ExprFact::UniqueReference | ExprFact::Receiver(Lending::Unique) => {
+                Self::loose(format!("&*{}", place.text))
+            }
             ExprFact::Plain
             | ExprFact::OwnedLiteral(_)
             | ExprFact::JsLiteral(_)
             | ExprFact::Unit
-            | ExprFact::Receiver
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
@@ -714,6 +732,9 @@ impl RustExpr {
     pub fn borrowed_value(&self) -> Self {
         if !self.precedence.is_chain() {
             return Self::loose(format!("&({})", self.text));
+        }
+        if self.read_in_place().is_receiver() {
+            return self.looked_at();
         }
         let place = match self.ownership {
             Ownership::Copied { base, .. } => &self.text[..base],

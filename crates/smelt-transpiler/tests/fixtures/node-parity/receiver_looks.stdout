@@ -1,0 +1,39 @@
+true,false,true,true false,true,false,false
+object true false Point(1) Point(1) Point(1)
+x|label -1 true {"x":1,"label":"near"}
+Point { x: 1, label: 'near' }
+point Point { x: 1, label: 'near' } [ 1 ]
+[ Point { x: 1, label: 'near' } ]
+Point { x: 1, label: 'near' }
+object Point(1) false 2 true
+Point { x: 1, label: 'near' }
+object false false Point(1) Point(1) x|label {"x":1,"label":"near"}
+true 0 n true false
+false,true,false,false false,true,false,false
+object true true Point(9) Point(9) Point(9)
+x|label 4 true {"x":9,"label":"far"}
+Far { x: 9, label: 'far' }
+point Far { x: 9, label: 'far' } [ 9 ]
+[ Far { x: 9, label: 'far' } ]
+Far { x: 9, label: 'far' }
+object Point(9) true 2 false
+Far { x: 9, label: 'far' }
+object true true Point(9) Point(9) x|label {"x":9,"label":"far"}
+true 1 undefined false true
+Far { x: 9, label: 'far' }
+object true true Point(9) Point(9) Point(9) / true Point(9)
+Holder { held: 3 }
+holder Holder { held: 3 }
+true object true Holder(3) held Holder(3) Holder(3) true {"held":3}
+Holder { held: 'w' }
+holder Holder { held: 'w' }
+false object true Holder(w) held Holder(w) Holder(w) true {"held":"w"}
+Tally { count: 2 }
+tally Tally { count: 2 }
+Tally { count: 3 }
+Tally(2) object true count {"count":2} Tally(3) Tally(3)
+Tally { count: 8 }
+tally Tally { count: 8 }
+Tally(8) object true count {"count":8} Tally(9) 9
+Bare { hits: 1 }
+Bare { hits: 2 }

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::emitter::local_binding::SELF_OWNED_NAME;
+use crate::rust::Lending;
 
 impl FunctionEmitter<'_> {
     /// The closing text of an async `main`'s runtime scope.
@@ -586,18 +587,9 @@ impl FunctionEmitter<'_> {
                     None => self.method_rust_name(method)?,
                 };
                 let method_params = self.param_decls_text(1)?;
-                // Reference classes carry interior mutability, so every method
-                // takes `&self` uniformly; the `&mut self` decision only applies
-                // to by-value value classes. An async method never takes
-                // `&mut self`: its body is cloned into an owned handle and runs
-                // inside a moved `async` block, so it uniformly borrows `&self`.
-                let receiver_text = if method_mutates_this(self.function)
-                    && !self.method_owner_is_reference_class()
-                    && !self.function.is_async
-                {
-                    "&mut self"
-                } else {
-                    "&self"
+                let receiver_text = match self.receiver_lending() {
+                    Lending::Unique => "&mut self",
+                    Lending::Shared => "&self",
                 };
                 let rendered_params = if method_params.is_empty() {
                     receiver_text.to_owned()

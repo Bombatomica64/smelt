@@ -529,6 +529,8 @@ impl<'mir> FunctionEmitter<'mir> {
             expr.plain_vec()
         } else if self.by_reference_param_locals.contains(&local) {
             RustExpr::reference(expr.into_string())
+        } else if expr.is_receiver() {
+            RustExpr::receiver(self.receiver_lending())
         } else if matches!(
             binding,
             LocalBinding::Plain(_) | LocalBinding::ClosureArg(_)
