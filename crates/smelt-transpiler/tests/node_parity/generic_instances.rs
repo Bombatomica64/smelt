@@ -537,3 +537,11 @@ fn a_generic_call_passes_or_omits_callbacks_at_its_own_types() -> TestResult {
 fn a_never_slot_holds_what_untyped_code_puts_there() -> TestResult {
     verified_program("never_slots", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a generic function given for a callback with an
+/// untyped parameter stays at its own signature, so the result of the call is
+/// not converted to what the callback before it is only said to answer.
+#[test]
+fn a_function_given_for_an_untyped_callback_claims_no_instance() -> TestResult {
+    verified_program("flow_of_claims", &[]).map(drop)
+}
