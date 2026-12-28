@@ -1,0 +1,30 @@
+5 2 [ 5, 6, 5 ] ABC function true
+list.nothing is not a function
+1 [ 5 ]
+0
+1
+plain
+mine
+self
+0
+1
+2
+plain
+mine
+self
+[ '0', '1' ] [ 6 ]
+tag1 B's tag2 tag3 tag1 own
+number string object object true true
+n
+tag
+kind
+kind
+a
+tag
+kind
+a
+tag
+undefined
+{"a":"1","b":["2"]} {"at":"date","n":1} "5"
+{"m":[["k",1]]}
+["p1",null,null,"s",[]]

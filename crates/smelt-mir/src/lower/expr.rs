@@ -1230,6 +1230,12 @@ impl LoweringCtx<'_> {
             Ok(Callee::Builtin(BuiltinFn::ConsoleErrorWrite))
         } else if name == smelt_hir::PANIC_THROW_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::PanicThrow))
+        } else if name == smelt_hir::ADD_PROTOTYPE_MEMBER_SYMBOL {
+            Ok(Callee::Builtin(BuiltinFn::AddPrototypeMember))
+        } else if name == smelt_hir::REMOVE_PROTOTYPE_MEMBER_SYMBOL {
+            Ok(Callee::Builtin(BuiltinFn::RemovePrototypeMember))
+        } else if name == smelt_hir::LISTED_PROTOTYPE_MEMBERS_SYMBOL {
+            Ok(Callee::Builtin(BuiltinFn::ListedPrototypeMembers))
         } else if let Some(function_id) = self.item_functions.get(&item_id).copied() {
             Ok(Callee::Static(function_id, type_args))
         } else {

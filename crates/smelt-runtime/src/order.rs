@@ -148,6 +148,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_host_buffer_to_integer"),
     Entry::Item("smelt_host_buffer_marker"),
     Entry::Item("smelt_arguments_object"),
+    Entry::Item("smelt_prototype_own_member"),
     Entry::Item("smelt_regexp_literal"),
     Entry::Item("SmeltHostConstructor"),
     Entry::Item("smelt_fresh_identity"),

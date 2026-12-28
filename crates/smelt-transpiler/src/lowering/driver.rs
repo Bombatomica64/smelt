@@ -206,6 +206,7 @@ impl SeededLowering {
             .filter(|((source, _), _)| source.lang.is_typescript())
             .map(|((source, file_id), path)| (path.as_str(), source.source.as_str(), *file_id))
             .collect();
+        smelt_frontend_ts::record_prototype_members(&typescript_sources, ts_facts, &mut self.ts);
         let loaded: Vec<_> = super::ImportGraph::of(sources)
             .loaded()
             .iter()
@@ -246,6 +247,19 @@ impl SeededLowering {
                     .push(((*source).clone(), *file_id));
             }
         }
+        let runs: Vec<_> = super::program_runs(sources)
+            .iter()
+            .map(|(roots, order)| smelt_frontend_ts::ProgramRun {
+                roots: named(roots),
+                public: roots.iter().any(|root| {
+                    sources
+                        .get(*root)
+                        .is_some_and(|source| source.is_entry || !source.is_test)
+                }),
+                order: named(order),
+            })
+            .collect();
+        self.ts.record_runs(&runs);
         // A read can run before what it reads is initialized through an import
         // cycle, and also within one module: a call its evaluation makes before
         // a declaration the called function reads.
@@ -268,18 +282,6 @@ impl SeededLowering {
         // Which reads of a module `var` or uninitialized `let` find it
         // assigned: one walk of the program per entry and test file, in the
         // order its modules evaluate.
-        let runs: Vec<_> = super::program_runs(sources)
-            .iter()
-            .map(|(roots, order)| smelt_frontend_ts::ProgramRun {
-                roots: named(roots),
-                public: roots.iter().any(|root| {
-                    sources
-                        .get(*root)
-                        .is_some_and(|source| source.is_entry || !source.is_test)
-                }),
-                order: named(order),
-            })
-            .collect();
         smelt_frontend_ts::analyze_program(&typescript_sources, &runs, &loaded, &mut self.ts);
         smelt_frontend_ts::predeclare_program_types(&typescript_sources, &mut self.ts, ts_facts)
             .map_err(|(path, errors)| {

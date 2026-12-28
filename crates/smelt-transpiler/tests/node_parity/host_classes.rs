@@ -17,3 +17,36 @@ fn host_classes() -> TestResult {
         format!("a class of a built-in module is not itself:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: the `name` of a built-in constructor, read off the
+/// constructor or off what holds it, is a text.
+#[test]
+fn built_in_constructor_names() -> TestResult {
+    let program = verified_program("built_in_constructor_names", &[])?;
+    ensure(
+        program.contains(".name())"),
+        format!("the name of a constructor is not read off its type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a class or an enum declared in a function or a block
+/// has a built-in's name there and only there. Outside it the name is the
+/// built-in, in the same module and next to an import of a class of that name.
+///
+/// Type preservation, on the same source: what is built outside is the runtime's.
+#[test]
+fn local_built_in_names() -> TestResult {
+    let program = verified_program("local_built_in_names", &["shapes.ts"])?;
+    ensure(
+        program.contains("let url: SmeltUrl;")
+            && program.contains("let mut counts: SmeltJsMap<JsString, f64>;"),
+        format!("a built-in is not itself beside a local class of its name:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a quote in a regular expression and one in a `${..}`
+/// open no text, so what follows is no decorator and the build needs no `tsc`.
+#[test]
+fn quotes_in_patterns() -> TestResult {
+    verified_program("quotes_in_patterns", &[]).map(drop)
+}

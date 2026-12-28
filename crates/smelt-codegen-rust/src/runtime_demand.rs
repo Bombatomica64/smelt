@@ -136,6 +136,10 @@ declare_needs! {
     /// A `String`, `Number` or `Boolean` object, which converts to the
     /// primitive it holds: the program constructs one, or boxes a value.
     BoxedPrimitives,
+    /// A member the program gives to the prototype object of a built-in.
+    PrototypeMembers,
+    /// One that `JSON.stringify` asks, so no value writes itself.
+    PrototypeToJson,
     /// `Number.prototype.toLocaleString`.
     NumberLocale,
     /// `Promise.any` and its `AggregateError`.
@@ -934,6 +938,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::BigInt, &[Need::Unknown]),
     (Need::BoxedPrimitives, &[Need::Unknown]),
+    (Need::PrototypeMembers, &[Need::Unknown, Need::ThisChannel]),
+    (Need::PrototypeToJson, &[Need::PrototypeMembers]),
     // A symbol erases to the carrier's `Symbol` tag and its key form is the
     // reserved spelling the carrier's objects store it under.
     (Need::Symbol, &[Need::Unknown]),
@@ -2551,6 +2557,25 @@ impl RuntimeDemand {
             Callee::Builtin(smelt_mir::BuiltinFn::ErasedListWriteBack)
         ) {
             self.add(Need::ErasedListWriteBack);
+        }
+        if matches!(
+            callee,
+            Callee::Builtin(
+                smelt_mir::BuiltinFn::AddPrototypeMember
+                    | smelt_mir::BuiltinFn::RemovePrototypeMember
+                    | smelt_mir::BuiltinFn::ListedPrototypeMembers
+            )
+        ) {
+            self.add(Need::PrototypeMembers);
+        }
+        if matches!(
+            callee,
+            Callee::Builtin(smelt_mir::BuiltinFn::AddPrototypeMember)
+        ) && matches!(
+            args.get(1),
+            Some(Operand::Const(Constant::String(member))) if member == "toJSON"
+        ) {
+            self.add(Need::PrototypeToJson);
         }
         if matches!(callee, Callee::Builtin(smelt_mir::BuiltinFn::PanicThrow)) {
             self.add(Need::PanicRoute);

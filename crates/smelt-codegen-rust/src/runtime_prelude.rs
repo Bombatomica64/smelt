@@ -555,6 +555,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "promise_any" => Need::PromiseAny,
         "object_to_primitive" => Need::ObjectToPrimitive,
         "boxed_primitives" => Need::BoxedPrimitives,
+        "prototype_members" => Need::PrototypeMembers,
+        "prototype_to_json" => Need::PrototypeToJson,
         "number_locale" => Need::NumberLocale,
         "structured_clone_throws" => Need::StructuredCloneThrows,
         "typeof" => Need::Typeof,

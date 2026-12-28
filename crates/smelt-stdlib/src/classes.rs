@@ -904,6 +904,7 @@ pub fn host_data_property(class: StdlibClass, member: &str) -> Option<HostDataPr
         (StdlibClass::Request, "url") => (String, "url"),
         (StdlibClass::Request, "method") => (String, "method"),
         (StdlibClass::ReadableStream, "locked") => (Bool, "locked"),
+        (StdlibClass::HostConstructor, "name") => (String, "name"),
         _ => return None,
     };
     Some(HostDataProperty { ty, accessor })

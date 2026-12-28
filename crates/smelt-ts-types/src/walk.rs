@@ -703,7 +703,7 @@ fn is_object_literal_key(node: P<Node>) -> bool {
 }
 
 /// The node's token span, or `None` for synthesized nodes without source positions.
-fn span_key(text: &str, node: P<Node>) -> Option<SpanKey> {
+pub(crate) fn span_key(text: &str, node: P<Node>) -> Option<SpanKey> {
     let pos = node.pos().source_offset()?;
     let end = node.end().source_offset()?;
     Some((tsrs_scanner::skip_trivia(text, pos), end))

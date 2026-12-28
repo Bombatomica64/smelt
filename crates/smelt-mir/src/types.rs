@@ -1686,4 +1686,14 @@ pub enum BuiltinFn {
     /// reaches (the check of a binding read before it is initialized,
     /// `lowering::early_reads` in the TypeScript frontend).
     PanicThrow,
+    /// Give the prototype object of a built-in a member. Arguments: the name of
+    /// the built-in, that of the member, the member, and whether `for..in`
+    /// lists it. Gives the member.
+    AddPrototypeMember,
+    /// Take one away from it. Arguments: both names.
+    RemovePrototypeMember,
+    /// Add what the prototypes of an object list to the keys a `for..in` over
+    /// it visits. Arguments: the keys, and the object or the name of its
+    /// built-in.
+    ListedPrototypeMembers,
 }

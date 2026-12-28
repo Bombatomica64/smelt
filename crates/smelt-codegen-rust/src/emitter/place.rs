@@ -1998,6 +1998,12 @@ impl FunctionEmitter<'_> {
             let call_field = self.callable_slot(&self.local_value(base)?, base_ty);
             return self.erase_rendered(&call_field, call_ty);
         }
+        if let Some(property) = self.host_data_property(base_ty, field)? {
+            return Ok(field_access::host_data_property_read(
+                &self.local_value(base)?,
+                &property,
+            ));
+        }
         if matches!(
             self.mir.types.get(base_ty),
             Some(Type::String | Type::PyStr)

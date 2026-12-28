@@ -31,6 +31,20 @@ pub const CONSOLE_ERROR_WRITE_SYMBOL: &str = "console_error_write";
 /// Its arguments are the class name and the message. It serves a throw that
 /// must not give its function an error channel (MIR `BuiltinFn::PanicThrow`).
 pub const PANIC_THROW_SYMBOL: &str = "smelt_panic_throw";
+/// Internal builtin giving the prototype object of a built-in a member.
+///
+/// Its arguments are the name of the built-in, that of the member, the member
+/// and whether `for..in` lists it; it gives the member.
+pub const ADD_PROTOTYPE_MEMBER_SYMBOL: &str = "smelt_add_prototype_member";
+/// Internal builtin taking a member away from the prototype object of a
+/// built-in, given both names.
+pub const REMOVE_PROTOTYPE_MEMBER_SYMBOL: &str = "smelt_remove_prototype_member";
+/// Internal builtin adding the members the prototypes of an object list to the
+/// keys a `for..in` over it visits.
+///
+/// Its arguments are the keys and the object, or the name of the built-in whose
+/// prototype it has.
+pub const LISTED_PROTOTYPE_MEMBERS_SYMBOL: &str = "smelt_listed_prototype_members";
 /// Synthesized private field name backing a class/interface index signature.
 ///
 /// A class declaring `[key: string]: T` carries a real runtime

@@ -126,11 +126,12 @@ pub use item::{
     StaticField, TypeAlias, TypeDecodeFacts, TypeParamDef, Visibility,
 };
 pub use krate::{
-    BindingInstance, CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_FORMAT_SYMBOL,
-    CONSOLE_ERROR_SPREAD_SYMBOL, CONSOLE_ERROR_SYMBOL, CONSOLE_ERROR_WRITE_SYMBOL,
-    CONSOLE_FORMAT_SYMBOL, CONSOLE_LOG_SYMBOL, CONSOLE_SPREAD_SYMBOL, CONSOLE_WRITE_SYMBOL, Crate,
-    Import, Language, Module, PANIC_THROW_SYMBOL, PlannedTest, PyMethodParameters, SourceFile,
-    TestPlan, TestScope,
+    ADD_PROTOTYPE_MEMBER_SYMBOL, BindingInstance, CLASS_INDEX_STORE_FIELD,
+    CONSOLE_ERROR_FORMAT_SYMBOL, CONSOLE_ERROR_SPREAD_SYMBOL, CONSOLE_ERROR_SYMBOL,
+    CONSOLE_ERROR_WRITE_SYMBOL, CONSOLE_FORMAT_SYMBOL, CONSOLE_LOG_SYMBOL, CONSOLE_SPREAD_SYMBOL,
+    CONSOLE_WRITE_SYMBOL, Crate, Import, LISTED_PROTOTYPE_MEMBERS_SYMBOL, Language, Module,
+    PANIC_THROW_SYMBOL, PlannedTest, PyMethodParameters, REMOVE_PROTOTYPE_MEMBER_SYMBOL,
+    SourceFile, TestPlan, TestScope,
 };
 pub use required_records::{collect_required_records, leads_back_to_itself};
 /// The stdlib element table, re-exported so MIR and codegen name the SAME

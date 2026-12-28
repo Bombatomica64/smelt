@@ -191,6 +191,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/field_store.rs"),
     },
     RuntimeModule {
+        name: "prototype_members",
+        source: include_str!("runtime/prototype_members.rs"),
+    },
+    RuntimeModule {
         name: "for_in",
         source: include_str!("runtime/for_in.rs"),
     },

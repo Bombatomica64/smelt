@@ -431,6 +431,11 @@ pub struct HirCtx {
     pub module_graph: crate::ModuleGraph,
     /// The modules code asks for while it runs; see `crate::loaded_modules`.
     pub(crate) loaded_modules: crate::loaded_modules::LoadedModules,
+    /// The members the program gives to the prototypes of built-ins; see
+    /// `crate::prototype_members`.
+    pub(crate) prototype_members: crate::prototype_members::PrototypeMembers,
+    /// The modules each run of the program evaluates.
+    evaluated_together: Vec<HashSet<ModuleKey>>,
     /// The file of each TypeScript module of the crate.
     pub(crate) module_files: HashMap<ModuleKey, FileId>,
     /// The item of each exported binding of the modules lowered so far, by
@@ -897,6 +902,36 @@ impl HirCtx {
         self.changing_bindings = self.module_graph.changing_bindings(&references);
     }
 
+    /// The calls of prototype members that can run where nothing installs them.
+    fn uninstalled_reads(&mut self, loaded: &[crate::LoadedModule<'_>]) -> EarlyReads {
+        if self.prototype_members.is_empty() {
+            return EarlyReads::default();
+        }
+        let loaded = loaded
+            .iter()
+            .flat_map(|module| &module.order)
+            .map(|path| self.module_key(path))
+            .collect();
+        self.module_graph.uninstalled_reads(
+            &self.evaluated_together,
+            &loaded,
+            &self.module_references,
+        )
+    }
+
+    /// Record the modules each run of the program evaluates, by path.
+    pub fn record_runs(&mut self, runs: &[crate::ProgramRun<'_>]) {
+        self.evaluated_together = runs
+            .iter()
+            .map(|run| {
+                run.order
+                    .iter()
+                    .map(|path| self.module_keys.of_path(path).clone())
+                    .collect()
+            })
+            .collect();
+    }
+
     /// Find the reads that can run before the module of the binding they read is
     /// evaluated, given the `paths` of the crate's modules in evaluation order
     /// and what each reads
@@ -930,6 +965,7 @@ impl HirCtx {
                     .early_reads(&order, &self.module_references),
             );
         }
+        early.add(self.uninstalled_reads(loaded));
         self.early_reads = early;
         self.assigned_elsewhere = self
             .module_graph
@@ -945,6 +981,8 @@ impl HirCtx {
             module_keys: ModuleKeys::default(),
             module_graph: crate::ModuleGraph::default(),
             loaded_modules: crate::loaded_modules::LoadedModules::default(),
+            prototype_members: crate::prototype_members::PrototypeMembers::default(),
+            evaluated_together: Vec::new(),
             module_files: HashMap::new(),
             module_bindings: HashMap::new(),
             early_declarations: HashMap::new(),
@@ -1031,6 +1069,20 @@ impl HirCtx {
     }
 }
 
+/// What the whole program says a module does with some things, which each parse
+/// of it writes as what they are.
+#[derive(Debug, Clone, Copy, Default)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "a plain pub would trip rustc's unreachable_pub instead"
+)]
+pub(crate) struct Rewrites<'c> {
+    /// The modules it asks for.
+    pub(crate) loaded: Option<&'c crate::loaded_modules::NamespaceUses>,
+    /// The members the program gives to prototypes.
+    pub(crate) members: Option<&'c crate::prototype_members::MemberUses>,
+}
+
 impl HirCtx {
     /// The key of the module at `path`, which stays the same for this whole
     /// compile.
@@ -1038,9 +1090,15 @@ impl HirCtx {
         self.module_keys.of_path(path).clone()
     }
 
-    /// What the module at `path` does with the modules it asks for.
-    pub(crate) fn loaded_uses(&self, path: &str) -> Option<&crate::loaded_modules::NamespaceUses> {
-        self.loaded_modules.uses(self.module_keys.0.get(path)?)
+    /// What each parse of the module at `path` writes differently.
+    pub(crate) fn rewrites(&self, path: &str) -> Rewrites<'_> {
+        let Some(key) = self.module_keys.0.get(path) else {
+            return Rewrites::default();
+        };
+        Rewrites {
+            loaded: self.loaded_modules.uses(key),
+            members: self.prototype_members.uses(key),
+        }
     }
 
     /// The item of the declaration `declared`, once its module published it.
