@@ -100,6 +100,9 @@ enum ExprFact {
     /// A binding that holds a borrowed callback (`&dyn Fn(..)` or `&F`), see
     /// [`RustExpr::borrowed_callback`].
     BorrowedCallback,
+    /// A binding that holds a `&T` where MIR types it `T`, see
+    /// [`RustExpr::reference`].
+    Reference,
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
@@ -119,15 +122,25 @@ enum Ownership {
     Copied {
         /// The text before this offset is the place it copies.
         base: usize,
-        /// Whether that place is a binding, or a field path of one, rather than
-        /// what a call or a `RefCell` borrow gives.
-        binding: bool,
+        /// What that place is.
+        of: Copied,
     },
     /// The answer of a call or a block: nothing else holds it. See
     /// [`RustExpr::owned`].
     Answered,
     /// A binding read for the last time, see [`RustExpr::given_up`].
     GivenUp,
+}
+
+/// What a copy was taken of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Copied {
+    /// A binding, or a field path of one: nothing else writes it.
+    Binding,
+    /// What a [`RustExpr::reference`] binding refers to.
+    Referent,
+    /// What a call or a `RefCell` borrow gives.
+    Other,
 }
 
 /// The spelling of a method-call clone, as [`RustExpr::cloned_value`] appends it.
@@ -222,6 +235,17 @@ impl RustExpr {
     #[must_use]
     pub fn bound(name: impl Into<String>) -> Self {
         Self::path(name).given_up()
+    }
+
+    /// A binding that holds a `&T` where the program has a `T`: a parameter spelled
+    /// `name: &T`, or an element an iteration lends. [`Self::looked_at`] and
+    /// [`Self::lent`] answer the reference itself.
+    #[must_use]
+    pub fn reference(name: impl Into<String>) -> Self {
+        Self {
+            fact: ExprFact::Reference,
+            ..Self::path(name)
+        }
     }
 
     /// An expression whose producer does not state its form.
@@ -500,6 +524,7 @@ impl RustExpr {
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
+            | ExprFact::Reference
             | ExprFact::PlainVec
             | ExprFact::SmeltList => None,
         }
@@ -539,18 +564,29 @@ impl RustExpr {
             return self.clone();
         }
         if self.precedence.is_chain() {
-            Self::chain(self.text.clone()).with_clone_suffix(self.precedence == Precedence::Path)
+            Self::chain(self.text.clone()).with_clone_suffix(self.copied())
         } else {
-            Self::atom(format!("({})", self.text)).with_clone_suffix(false)
+            Self::atom(format!("({})", self.text)).with_clone_suffix(Copied::Other)
+        }
+    }
+
+    /// What a copy of this chain is taken of.
+    fn copied(&self) -> Copied {
+        if self.fact == ExprFact::Reference {
+            Copied::Referent
+        } else if self.precedence == Precedence::Path {
+            Copied::Binding
+        } else {
+            Copied::Other
         }
     }
 
     /// This expression followed by `.clone()`, recording where the copied
     /// place ends. The only producer of [`Ownership::Copied`].
-    fn with_clone_suffix(mut self, binding: bool) -> Self {
+    fn with_clone_suffix(mut self, of: Copied) -> Self {
         self.ownership = Ownership::Copied {
             base: self.text.len(),
-            binding,
+            of,
         };
         self.text.push_str(CLONE_SUFFIX);
         self
@@ -583,8 +619,12 @@ impl RustExpr {
         match self.ownership {
             Ownership::Copied {
                 base,
-                binding: true,
+                of: Copied::Binding,
             } => Self::path(self.text[..base].to_owned()),
+            Ownership::Copied {
+                base,
+                of: Copied::Referent,
+            } => Self::reference(self.text[..base].to_owned()),
             _ => self.clone(),
         }
     }
@@ -592,7 +632,24 @@ impl RustExpr {
     /// A shared borrow of [`Self::read_in_place`].
     #[must_use]
     pub fn looked_at(&self) -> Self {
-        Self::loose(format!("&{}", self.read_in_place().tight()))
+        let place = self.read_in_place();
+        if place.fact == ExprFact::Reference {
+            place
+        } else {
+            Self::loose(format!("&{}", place.tight()))
+        }
+    }
+
+    /// This value as the argument for a `&T` parameter of a function of the
+    /// program: [`Self::looked_at`], where a value that no binding holds is a
+    /// temporary that lives to the end of the call's statement.
+    #[must_use]
+    pub fn lent(&self) -> Self {
+        if self.read_in_place().is_trivial_place() {
+            self.looked_at()
+        } else {
+            Self::loose(format!("&({})", self.text))
+        }
     }
 
     /// What `let name = ..` binds for uses that only look at the value: a borrow
@@ -979,6 +1036,21 @@ mod tests {
             RustExpr::path("items").given_up().looked_at().as_str(),
             "&items"
         );
+    }
+
+    /// A lent binding is borrowed, a reference is handed on, and a temporary or
+    /// the copy that ends a cell's borrow is borrowed whole.
+    #[test]
+    fn a_lent_value_is_borrowed_where_it_is_held() {
+        let local = RustExpr::path("item").cloned_value();
+        assert_eq!(local.lent().as_str(), "&item");
+        let reference = RustExpr::reference("item");
+        assert_eq!(reference.lent().as_str(), "item");
+        assert_eq!(reference.cloned_value().as_str(), "item.clone()");
+        assert_eq!(reference.cloned_value().lent().as_str(), "item");
+        assert_eq!(reference.postfix(".name").lent().as_str(), "&(item.name)");
+        let cell = RustExpr::path("cell").postfix(".borrow()").cloned_value();
+        assert_eq!(cell.lent().as_str(), "&(cell.borrow().clone())");
     }
 
     /// A postfix applies to the whole receiver: a loose or unstated receiver is

@@ -330,7 +330,7 @@ impl FunctionEmitter<'_> {
                 {
                     // The parameter is `&T` (see `callback_param_is_shared_reference`).
                     match zero_defaulted {
-                        Some(value) => Ok(RustExpr::loose(format!("&({})", value.delimited()))),
+                        Some(value) => Ok(value.lent()),
                         None => self.shared_reference_argument_expr(arg, target_ty),
                     }
                 } else {
@@ -368,12 +368,7 @@ impl FunctionEmitter<'_> {
             rendered_args.push(if is_packed(index) {
                 padding
             } else {
-                self.callback_call_arg_expr(
-                    function,
-                    index,
-                    abi_param(index, target_ty),
-                    padding.into_string(),
-                )
+                self.callback_call_arg_expr(function, index, abi_param(index, target_ty), &padding)
             });
         }
         let taken = match slot_callee {

@@ -234,7 +234,7 @@ impl FunctionEmitter<'_> {
                 // converted value is a temporary living to the end of the call.
                 call_args.push(
                     if self.callback_param_is_shared_reference(function, index, *param) {
-                        RustExpr::atom(format!("&({rendered})", rendered = rendered.delimited()))
+                        rendered.lent()
                     } else {
                         rendered
                     },
@@ -354,12 +354,7 @@ impl FunctionEmitter<'_> {
             // (`callback_param_is_shared_reference`); `arg_expr` is an owned
             // erased value, so borrow the temporary at the call.
             if let Some(param_ty) = function.params.first().copied() {
-                let arg_text = self.callback_call_arg_expr(
-                    function,
-                    0,
-                    param_ty,
-                    arg_expr.to_owned().into_string(),
-                );
+                let arg_text = self.callback_call_arg_expr(function, 0, param_ty, arg_expr);
                 return Ok(format!(
                     "({callback_text})({arg_text})",
                     callback_text = callback_text.delimited(),

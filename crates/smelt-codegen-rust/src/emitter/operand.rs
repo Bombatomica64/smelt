@@ -301,10 +301,7 @@ impl FunctionEmitter<'_> {
             )));
         }
         if self.operand_ty(arg)? != target_ty {
-            return Ok(RustExpr::loose(format!(
-                "&({})",
-                self.value_at_type(arg, target_ty)?.delimited()
-            )));
+            return Ok(self.value_at_type(arg, target_ty)?.lent());
         }
         let borrowed = self.operand_borrow_expr(arg)?;
         if self.operand_renders_as_shared_reference(arg) {

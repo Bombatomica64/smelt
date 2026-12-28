@@ -512,8 +512,8 @@ impl FunctionEmitter<'_> {
             "smelt_prototype_sentinel"
         };
         Ok(RustExpr::chain(format!(
-            "{helper}(&({text}))",
-            text = text.delimited()
+            "{helper}({text})",
+            text = text.looked_at().delimited()
         )))
     }
 
@@ -620,8 +620,8 @@ impl FunctionEmitter<'_> {
         let unknown_ty = self.type_id(Type::Unknown)?;
         let text = self.value_at_type(value, unknown_ty)?;
         Ok(RustExpr::chain(format!(
-            "smelt_object_to_string_tag(&({text}))",
-            text = text.delimited()
+            "smelt_object_to_string_tag({text})",
+            text = text.looked_at().delimited()
         )))
     }
 

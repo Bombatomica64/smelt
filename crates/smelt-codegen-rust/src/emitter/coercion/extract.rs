@@ -35,7 +35,7 @@ impl FunctionEmitter<'_> {
             .can_extract_unknown_object_record(target)
             .then(|| {
                 self.record_of_entries(
-                    &RustExpr::path("smelt_record_map"),
+                    &RustExpr::bound("smelt_record_map"),
                     (string_ty, unknown_ty),
                     target,
                     scope,

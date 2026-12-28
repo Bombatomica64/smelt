@@ -990,27 +990,24 @@ impl FunctionEmitter<'_> {
         let unknown_ty = self.type_id(Type::Unknown)?;
         let mut call_args = Vec::new();
         if let Some(item_param_ty) = function_ty.params.first().copied() {
-            call_args.push(
-                self.callback_call_arg_expr(
-                    function_ty,
-                    0,
+            call_args.push(self.callback_call_arg_expr(
+                function_ty,
+                0,
+                item_param_ty,
+                &self.rendered_at_type(
+                    &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")),
+                    unknown_ty,
                     item_param_ty,
-                    self.rendered_at_type(
-                        &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")),
-                        unknown_ty,
-                        item_param_ty,
-                        &self.render_scope(),
-                    )?
-                    .into_string(),
-                ),
-            );
+                    &self.render_scope(),
+                )?,
+            ));
         }
         if let Some(index_param_ty) = function_ty.params.get(1).copied() {
             call_args.push(self.callback_call_arg_expr(
                 function_ty,
                 1,
                 index_param_ty,
-                self.callback_index_expr(index_param_ty)?.into_string(),
+                &self.callback_index_expr(index_param_ty)?,
             ));
         }
         let call_text = self.callback_invocation_expr(function_ty, &call_args.join(", "));
@@ -1234,9 +1231,9 @@ impl FunctionEmitter<'_> {
                 ));
             };
             if index == INDEX_ARG_INDEX {
-                let position = self.callback_index_expr(param_ty)?.into_string();
+                let position = self.callback_index_expr(param_ty)?;
                 call_args.push(
-                    self.callback_call_arg_expr(function_ty, index, param_ty, position)
+                    self.callback_call_arg_expr(function_ty, index, param_ty, &position)
                         .into_string(),
                 );
                 continue;
