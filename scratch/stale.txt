@@ -1,124 +1,46 @@
-
-  <PATH>...   A file or directory to search.
-  <PATTERN>   A regular expression used for searching.
-  -0, --null                      Print a NUL byte after file paths.
-  -A, --after-context=NUM         Show NUM lines after each match.
-Andrew Gallant <jamslam@gmail.com>
-a regex pattern. By default, ripgrep will respect gitignore rules and
-  -a, --text                      Search binary files as if they were text.
-  --auto-hybrid-regex             (DEPRECATED) Use PCRE2 if appropriate.
-automatically skip hidden files/directories and binary files.
-  -B, --before-context=NUM        Show NUM lines before each match.
-  -b, --byte-offset               Print the byte offset for each matching line.
-  --binary                        Search binary files.
-  --block-buffered                Force block buffering.
-  -C, --context=NUM               Show NUM lines before and after each match.
-  -c, --count                     Show count of matching lines for each file.
-  --color=WHEN                    When to use color.
-  --colors=COLOR_SPEC             Configure color settings and styles.
-  --column                        Show column numbers.
-  --context-separator=SEP         Set the separator for contextual chunks.
-  --count-matches                 Show count of every match for each file.
-  --crlf                          Use CRLF line terminators (nice for Windows).
-  --debug                         Show debug messages.
-  --dfa-size-limit=NUM            The upper size limit of the regex DFA.
-  -d, --max-depth=NUM             Descend at most NUM directories.
-  -E, --encoding=ENCODING         Specify the text encoding of files to search.
-  --engine=ENGINE                 Specify which regex engine to use.
-  -e, --regexp=PATTERN            A pattern to search for.
-  -f, --file=PATTERNFILE          Search for patterns from the given file.
-  -F, --fixed-strings             Treat all patterns as literals.
-  --field-context-separator=SEP   Set the field context separator.
-  --field-match-separator=SEP     Set the field match separator.
-  --files                         Print each file that would be searched.
-  --files-without-match           Print the paths that contain zero matches.
-FILTER OPTIONS:
-  --generate=KIND                 Generate man pages and completion scripts.
-  -g, --glob=GLOB                 Include or exclude file paths.
-  --glob-case-insensitive         Process all glob patterns case insensitively.
-  --heading                       Print matches grouped by each file.
-  -h, --help                      Show help output.
-  -., --hidden                    Search hidden files and directories.
-  --hostname-bin=COMMAND          Run a program to get this system's hostname.
-  -H, --with-filename             Print the file path with each matching line.
-  --hyperlink-format=FORMAT       Set the format of hyperlinks.
-  --iglob=GLOB                    Include/exclude paths case insensitively.
-  --ignore-file=PATH              Specify additional ignore files.
-  --ignore-file-case-insensitive  Process ignore files case insensitively.
-  -i, --ignore-case               Case insensitive search.
-  --include-zero                  Include zero matches in summary output.
-  -I, --no-filename               Never print the path with each matching line.
-INPUT OPTIONS:
-  --json                          Show search results in a JSON Lines format.
-  -j, --threads=NUM               Set the approximate number of threads to use.
-  -l, --files-with-matches        Print the paths with at least one match.
-  -L, --follow                    Follow symbolic links.
-  --line-buffered                 Force line buffering.
-LOGGING OPTIONS:
-  --max-columns-preview           Show preview for lines exceeding the limit.
-  --max-filesize=NUM              Ignore files larger than NUM in size.
-  --mmap                          Search with memory maps when possible.
-  -M, --max-columns=NUM           Omit lines longer than this limit.
-  -m, --max-count=NUM             Limit the number of matching lines.
-  --multiline-dotall              Make '.' match line terminators.
-  -n, --line-number               Show line numbers.
-  -N, --no-line-number            Suppress line numbers.
-  --no-config                     Never read configuration files.
-  --no-ignore                     Don't use ignore files.
-  --no-ignore-dot                 Don't use .ignore or .rgignore files.
-  --no-ignore-exclude             Don't use local exclusion files.
-  --no-ignore-files               Don't use --ignore-file arguments.
-  --no-ignore-global              Don't use global ignore files.
-  --no-ignore-messages            Suppress gitignore parse error messages.
-  --no-ignore-parent              Don't use ignore files in parent directories.
-  --no-ignore-vcs                 Don't use ignore files from source control.
-  --no-messages                   Suppress some error messages.
-  --no-pcre2-unicode              (DEPRECATED) Disable Unicode mode for PCRE2.
-  --no-require-git                Use .gitignore outside of git repositories.
-  --no-unicode                    Disable Unicode mode.
-  --null-data                     Use NUL as a line terminator.
-  --one-file-system               Skip directories on other file systems.
-  -o, --only-matching             Print only matched parts of a line.
-OTHER BEHAVIORS:
-OUTPUT MODES:
-OUTPUT OPTIONS:
-  --passthru                      Print both matching and non-matching lines.
-  --path-separator=SEP            Set the path separator for printing paths.
-  --pcre2-version                 Print the version of PCRE2 that ripgrep uses.
-POSITIONAL ARGUMENTS:
-  -P, --pcre2                     Enable PCRE2 matching.
-  -p, --pretty                    Alias for colors, headings and line numbers.
-  --pre=COMMAND                   Search output of COMMAND for each PATH.
-  --pre-glob=GLOB                 Include or exclude files from a preprocessor.
-Project home page: https://github.com/BurntSushi/ripgrep
-  -q, --quiet                     Do not print anything to stdout.
-  --regex-size-limit=NUM          The size limit of the compiled regex.
-  rg [OPTIONS] PATTERN [PATH ...]
-ripgrep 15.2.0
-ripgrep (rg) recursively searches the current directory for lines matching
-  -r, --replace=TEXT              Replace matches with the given text.
-  -s, --case-sensitive            Search case sensitively (default).
-SEARCH OPTIONS:
-  --sort=SORTBY                   Sort results in ascending order.
-  --sort-files                    (DEPRECATED) Sort results by file path.
-  --sortr=SORTBY                  Sort results in descending order.
-  -S, --smart-case                Smart case search.
-  --stats                         Print statistics about the search.
-  --stop-on-nonmatch              Stop searching after a non-match.
-  --trace                         Show trace messages.
-  --trim                          Trim prefix whitespace from matches.
-  -t, --type=TYPE                 Only search files matching TYPE.
-  -T, --type-not=TYPE             Do not search files matching TYPE.
-  --type-add=TYPESPEC             Add a new glob for a file type.
-  --type-clear=TYPE               Clear globs for a file type.
-  --type-list                     Show all supported file types.
-  -U, --multiline                 Enable searching across multiple lines.
-USAGE:
-Use -h for short descriptions and --help for more details.
-  -u, --unrestricted              Reduce the level of "smart" filtering.
-  --vimgrep                       Print results in a vim compatible format.
-  -v, --invert-match              Invert matching.
-  -V, --version                   Print ripgrep's version.
-  -w, --word-regexp               Show matches surrounded by word boundaries.
-  -x, --line-regexp               Show matches surrounded by line boundaries.
-  -z, --search-zip                Search in compressed files.
+erased_seams_keep_shared_storage
+library_gate_shapes_agree_with_node
+mut_list_argument_binds_the_other_arguments
+build_runs_runtime_fixtures
+indexed_access_return_is_typed_at_each_call
+bigint_ordered_against_an_erased_value_follows_javascript
+dynamic_addition_follows_javascript
+end_to_end_examples_match_expected_outputs
+any_parameter_passed_along_is_an_implicit_generic
+elided_argument_is_no_inference_source
+generator_loop_keeps_type_parameter
+member_read_off_a_type_parameter_is_an_inspection
+narrowed_type_parameter_read_as_a_container_stays_erased
+object_bound_lifts_like_unconstrained
+opaque_type_parameter_beside_erased_values
+optional_type_parameter_is_inspected_through_its_erased_copy
+property_key_bound_lifts_with_prop_key_trait
+build_resolves_cyclic_type_import_inherited_option_fields
+build_shares_a_date_between_aliases_and_compares_it_by_identity
+build_types_cycle_early_reads_of_a_pending_class
+a_tested_place_reads_as_what_it_holds
+a_tuple_seen_as_a_list_is_one_array
+this_where_it_is_only_looked_at
+package_functions_at_the_types_of_the_program
+a_presence_tested_parameter_is_an_option_of_its_record
+overloaded_functions
+overloads_of_fewer_parameters
+values_only_known_to_be_hashable_or_sized
+a_call_is_bound_when_it_runs
+a_function_value_binds_what_it_is_called_with
+a_protocol_passes_the_items_it_received
+a_tuple_of_any_length_is_a_typed_tuple
+keywords_reach_their_parameters_or_kwargs
+function_identity
+function_identity_keys
+generic_callables
+members_have_a_name_and_a_number
+a_member_in_an_int_slot
+the_classes_at_run_time_say_which_operand_is_asked
+a_subclass_keeps_its_fields_in_a_base_slot
+type_var_tuple_classes
+a_typeof_test_narrows_a_property_read
+dot_sound_typed_version_compiles_the_package_with_concrete_types
+format_two_lays_typescript_at_the_installed_js_path
+a_widened_leaf_subclass_upcasts_to_its_base_as_the_same_object
+generic_code_and_erasure_see_the_same_object
