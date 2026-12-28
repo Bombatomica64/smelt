@@ -137,7 +137,7 @@ impl SmeltPyParts {
             // @smelt:if py_collections
             Self::Deque(items, _) => Self::List(items).into_js(),
             // @smelt:end
-            Self::Dict(entries) => SmeltUnknown::Object(SmeltObject::new(entries.into_iter().map(|(key, value)| (smelt_property_key(key.into_js()), value.into_js())).collect())),
+            Self::Dict(entries) => SmeltUnknown::Object(SmeltObject::new(entries.into_iter().map(|(key, value)| (smelt_property_key(&key.into_js()), value.into_js())).collect())),
         }
     }
     // @smelt:end

@@ -585,7 +585,7 @@ impl SmeltAccessorObject {
         self.0.contains_key(&key)
     }
     //~ Its own property keys, in own-key order.
-    fn own_keys(&self) -> Vec<JsString> { /*@if construct*/if let Some(keys) = smelt_proxy_own_keys(&self.0) { return keys.into_iter().map(|key| JsString::from(smelt_property_key(key))).collect(); } /*@end*/self.0.keys().into_iter().filter(|key| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).collect() }
+    fn own_keys(&self) -> Vec<JsString> { /*@if construct*/if let Some(keys) = smelt_proxy_own_keys(&self.0) { return keys.into_iter().map(|key| JsString::from(smelt_property_key(&key))).collect(); } /*@end*/self.0.keys().into_iter().filter(|key| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).collect() }
 }
 
 impl SmeltObject {

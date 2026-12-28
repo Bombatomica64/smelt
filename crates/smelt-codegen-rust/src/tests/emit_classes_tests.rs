@@ -1335,7 +1335,7 @@ fn a_dynamic_global_object_read_resolves_a_modeled_builtin_constructor() {
         rust_items(&source, &["fn f"]),
         r"fn f(name: SmeltUnknown) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltUnknown = smelt_global_object();
-return smelt_index_key(&_smelt_tmp_1, name);
+return smelt_index_key(&_smelt_tmp_1, &name);
 }"
     );
 }

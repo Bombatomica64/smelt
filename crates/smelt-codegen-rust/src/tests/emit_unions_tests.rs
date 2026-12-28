@@ -913,7 +913,7 @@ if (entry instanceof File) {
         "an optional union must not be probed as an erased record:\n{source}"
     );
     assert!(
-        source.contains("match &entry.clone() { Some(SmeltUnion")
+        source.contains("match &entry { Some(SmeltUnion")
             && source.contains("(smelt_instance)) => smelt_instance.is_file(), _ => false }"),
         "the check must match the union arm under `Some`, and ask it for a `File`:\n{source}"
     );
