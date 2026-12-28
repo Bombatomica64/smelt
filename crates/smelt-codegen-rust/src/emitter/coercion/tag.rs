@@ -689,6 +689,7 @@ impl FunctionEmitter<'_> {
         text: &RustExpr,
         kind: smelt_hir::UnknownKind,
     ) -> Result<String, EmitError> {
+        let text = &text.inspected();
         let pattern = match kind {
             smelt_hir::UnknownKind::Null => "SmeltUnknown::Null",
             smelt_hir::UnknownKind::Undefined => "SmeltUnknown::Undefined",

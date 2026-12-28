@@ -824,7 +824,7 @@ impl FunctionEmitter<'_> {
             let array =
                 self.erase_rendered(&RustExpr::path("smelt_array").cloned_value(), list_ty)?;
             return Ok(ListCallbackIterationParts {
-                prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.delimited()),
+                prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.looked_at().delimited()),
                 iter_text: walked_array(borrow),
                 call_args: vec![self.carrier_format(self.carrier()?, format_args!(
                     "SmeltList::from(vec![{item}, SmeltUnknown::Number(smelt_index as f64), {array}])", item = item.delimited(), array = array.delimited()
@@ -917,7 +917,7 @@ impl FunctionEmitter<'_> {
             (
                 format!(
                     "let smelt_array = {owned_list_text}; ",
-                    owned_list_text = owned_list_text.delimited()
+                    owned_list_text = owned_list_text.looked_at().delimited()
                 ),
                 walked_array(borrow),
             )

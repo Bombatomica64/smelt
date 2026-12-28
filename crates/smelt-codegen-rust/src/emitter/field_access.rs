@@ -787,7 +787,7 @@ impl FunctionEmitter<'_> {
         } else {
             self.value_at_type(index, key_ty)?
         };
-        let key_text = RustExpr::loose(format!("&{}", key.tight()));
+        let key_text = key.looked_at();
         self.dict_entry_option_expr(store_text, &key_text, (key_ty, value_ty), result_ty)
     }
 

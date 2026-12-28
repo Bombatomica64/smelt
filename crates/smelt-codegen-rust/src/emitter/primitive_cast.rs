@@ -137,7 +137,10 @@ impl FunctionEmitter<'_> {
         let erased = self.converted_operand_expr(operand)?;
         Ok(RustExpr::chain(self.carrier_format(
             self.carrier()?,
-            format_args!("smelt_unknown_to_number(&{})", erased.tight()),
+            format_args!(
+                "smelt_unknown_to_number({})",
+                erased.looked_at().delimited()
+            ),
         )))
     }
 
