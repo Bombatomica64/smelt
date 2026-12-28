@@ -191,6 +191,9 @@ pub(crate) enum Uninitialized {
     Dead,
     /// `undefined`: a `var`, an `enum` or a `namespace`.
     Undefined,
+    /// The function, which is no member of the prototype yet
+    /// (`crate::prototype_members`).
+    Uninstalled,
 }
 
 /// A read that can run before the module of the binding it reads is evaluated.
@@ -224,6 +227,29 @@ pub(crate) struct EarlyReads {
 }
 
 impl EarlyReads {
+    /// Add the call at `read` of the prototype member whose function is
+    /// `declared`, which may not be installed then.
+    fn add_uninstalled(
+        &mut self,
+        reader: &ModuleKey,
+        read: &crate::module_references::BindingRead,
+        declared: QualifiedExport,
+    ) {
+        self.bindings
+            .entry(declared.module.clone())
+            .or_default()
+            .insert(declared.name.clone());
+        self.reads.entry(reader.clone()).or_default().insert(
+            read.start,
+            EarlyRead {
+                binding: declared,
+                spelled: read.path.clone(),
+                finds: Uninitialized::Uninstalled,
+                member: None,
+            },
+        );
+    }
+
     /// Add those another order of evaluation makes.
     #[expect(
         clippy::iter_over_hash_type,
@@ -1091,10 +1117,13 @@ impl ModuleGraph {
                 };
                 let reached: Vec<QualifiedExport> = match target {
                     ReadTarget::Binding(declared, members) => {
+                        let is_member =
+                            crate::prototype_members::is_member_function(&declared.name);
                         // A later module is not evaluated yet, and the module
                         // being evaluated has not reached what it declares after
                         // the statement making the read.
-                        let is_later = (position
+                        let is_later = (is_member && !self.installs_always(&declared)
+                            || position
                             .get(&declared.module)
                             .is_some_and(|declaring| *declaring > index)
                             || (declared.module == *module
@@ -1181,6 +1210,9 @@ impl ModuleGraph {
                                 .insert(read.start, early);
                             continue;
                         }
+                        if is_member && is_later {
+                            found.add_uninstalled(&reader, read, declared.clone());
+                        }
                         let copied = self.copied_binding(&declared);
                         std::iter::once(declared).chain(copied).collect()
                     }
@@ -1226,6 +1258,53 @@ impl ModuleGraph {
                                 .map(|next| (declared.module.clone(), next, origin)),
                         );
                     }
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether evaluating the module of `declared`, the function of a prototype
+    /// member, always installs it.
+    fn installs_always(&self, declared: &QualifiedExport) -> bool {
+        self.modules
+            .get(&declared.module)
+            .is_some_and(|record| record.initialized_at.contains_key(&declared.name))
+    }
+
+    /// The calls of prototype members in a module that can run where nothing
+    /// evaluates the module that installs them, given the modules each run of the
+    /// program evaluates and those that code asks for while it runs.
+    pub(crate) fn uninstalled_reads(
+        &self,
+        runs: &[HashSet<ModuleKey>],
+        loaded: &HashSet<ModuleKey>,
+        references: &HashMap<ModuleKey, ModuleReferences>,
+    ) -> EarlyReads {
+        let mut found = EarlyReads::default();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "each read is recorded under the module it is in"
+        )]
+        for (reader, own) in references {
+            let mut evaluating = runs.iter().filter(|run| run.contains(reader)).peekable();
+            let unknown = loaded.contains(reader) || evaluating.peek().is_none();
+            let evaluating: Vec<_> = evaluating.collect();
+            for read in own.all_reads() {
+                if !crate::prototype_members::is_member_function(&read.path) {
+                    continue;
+                }
+                let Some(ReadTarget::Binding(declared, _)) = self.read_target(reader, &read.path)
+                else {
+                    continue;
+                };
+                // Code can catch that a module it asked for failed before the
+                // assignment, and call what the module handed out until then.
+                let always = !unknown
+                    && self.installs_always(&declared)
+                    && evaluating.iter().all(|run| run.contains(&declared.module));
+                if !always {
+                    found.add_uninstalled(reader, read, declared);
                 }
             }
         }
@@ -1697,6 +1776,9 @@ impl ModuleRecord {
 
     /// Record where each binding `statement` declares is initialized.
     fn collect_initialization(&mut self, statement: &Statement<'_>) {
+        if let Some(function) = crate::prototype_members::installed_by(statement) {
+            self.initialized_at.insert(function, statement.span().end);
+        }
         let declaration = match statement {
             Statement::ExportDeclaration(export) => Some(&export.declaration),
             other => other.as_declaration(),

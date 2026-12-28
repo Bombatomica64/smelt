@@ -38,11 +38,12 @@ impl ModuleBuilder<'_> {
         if smelt_stdlib::symbol_keys::is_symbol_storage_key(name) {
             return self.intern_symbol_key(name);
         }
+        let rendered = crate::prototype_members::written_name(name).unwrap_or(name);
         let symbol = self
             .ctx
             .krate
             .symbols
-            .intern_shared(name, &camel_to_snake(name));
+            .intern_shared(name, &camel_to_snake(rendered));
         self.ctx.krate.names.record(symbol, name);
         symbol
     }

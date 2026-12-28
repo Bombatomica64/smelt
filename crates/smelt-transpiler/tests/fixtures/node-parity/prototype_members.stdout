@@ -1,0 +1,18 @@
+3 a none
+6 [ [ 1, 2 ], [ 3 ] ] 1 [ 3, 3 ]
+5 [ 2 ] [ 2, 3, 4 ] 5 true
+[ 2, 1, 3, 4, 5 ] [ 2 ]
+Abc 10 [ 'Ab', 'Cd' ] x
+1 true 3
+function
+7 3
+3 true
+7 undefined fn x of 2
+own z [ 'own q', 0 ]
+undefined undefined 3
+3
+mapped 2
+mapped 1
+[ 2, 3 ] [ 'a!' ] <a> true
+{"m":[["k",1]]}
+5 [ 0, 2, 1, 3, 4, 5 ] 5 1 no second

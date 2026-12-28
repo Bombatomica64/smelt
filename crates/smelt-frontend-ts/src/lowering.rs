@@ -88,11 +88,11 @@ pub(crate) use self::absent_reads::AssignmentProofs;
 )]
 pub(crate) use self::{
     js_text::{js_str_text, static_name_text},
+    stdlib::present_callee::member_text,
     support::module_export_name,
 };
 
-use crate::context::ModuleKey;
-use crate::loaded_modules::NamespaceUses;
+use crate::context::{ModuleKey, Rewrites};
 use crate::module_graph::{self, ModuleRecord};
 use crate::module_references::ModuleReferences;
 use crate::module_shapes::{self, ModuleShapes};
@@ -545,7 +545,7 @@ pub fn to_hir_with_options(
     }
     let allocator = Allocator::default();
     let (mut program, shapes) =
-        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
+        parse_module(&allocator, source, file_id, path, ctx.rewrites(path))?;
     container_classes::declare_container_classes(&program, ctx)?;
     // `import X = A.B` reads `A.B` where its references stand, which is
     // what JavaScript's copy reads when `A.B` is a namespace object.
@@ -759,7 +759,7 @@ fn predeclare_due_types(
     }
     let allocator = Allocator::default();
     let (mut program, shapes) =
-        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
+        parse_module(&allocator, source, file_id, path, ctx.rewrites(path))?;
     container_classes::declare_container_classes(&program, ctx)?;
     let mut builder = predeclaring_builder(
         &mut program,
@@ -842,7 +842,7 @@ fn predeclare_inferred_members(
     }
     let allocator = Allocator::default();
     let (mut program, shapes) =
-        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
+        parse_module(&allocator, source, file_id, path, ctx.rewrites(path))?;
     if module_init::declares_inferred_members(&program) {
         let facts = Some(facts);
         predeclaring_builder(
@@ -929,16 +929,13 @@ pub fn predeclare_program_types(
     Ok(())
 }
 
-/// Parse the TypeScript module `source` at `path`, its declarations in one shape
-/// ([`module_shapes`]). `loaded` says what it does with the modules it asks for
-/// while it runs.
-fn parse_module<'a>(
+/// Parse the module at `path`. Nothing of it is changed, except that a statement
+/// that gives a prototype several members is one per member.
+fn parse_as_written<'a>(
     allocator: &'a Allocator,
     source: &'a str,
-    file_id: FileId,
     path: &str,
-    loaded: Option<&NamespaceUses>,
-) -> Result<(Program<'a>, ModuleShapes), Vec<SmeltError>> {
+) -> oxc::parser::ParserReturn<'a> {
     let source_type = if is_typescript_declaration_path(path) {
         SourceType::d_ts()
     } else {
@@ -947,8 +944,31 @@ fn parse_module<'a>(
     let mut parsed = Parser::new(allocator, source, source_type)
         .with_options(ParseOptions::default())
         .parse();
+    if parsed.diagnostics.is_empty()
+        && source.contains(".prototype")
+        && (source.contains("defineProperties") || source.contains("assign"))
+    {
+        crate::prototype_members::split_definitions(&mut parsed.program, allocator);
+    }
+    parsed
+}
+
+/// Parse the TypeScript module `source` at `path`, its declarations in one shape
+/// ([`module_shapes`]). `loaded` says what it does with the modules it asks for
+/// while it runs.
+fn parse_module<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    file_id: FileId,
+    path: &str,
+    rewrites: Rewrites<'_>,
+) -> Result<(Program<'a>, ModuleShapes), Vec<SmeltError>> {
+    let mut parsed = parse_as_written(allocator, source, path);
     if parsed.diagnostics.is_empty() {
-        if let Some(uses) = loaded {
+        if let Some(uses) = rewrites.members {
+            crate::prototype_members::rewrite(&mut parsed.program, uses, allocator);
+        }
+        if let Some(uses) = rewrites.loaded {
             crate::loaded_modules::read_exports(&mut parsed.program, uses, allocator);
         }
         crate::host_classes::read_by_name(&mut parsed.program, allocator);
@@ -1004,7 +1024,7 @@ pub fn declare_early_bindings(
     }
     let allocator = Allocator::default();
     let (mut program, shapes) =
-        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
+        parse_module(&allocator, source, file_id, path, ctx.rewrites(path))?;
     link_module(
         &mut program,
         shapes,
@@ -1114,8 +1134,7 @@ pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx
     }
     let declaration_file = is_typescript_declaration_path(path);
     let allocator = Allocator::default();
-    let Ok((program, shapes)) =
-        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))
+    let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path, ctx.rewrites(path))
     else {
         return;
     };
@@ -1127,6 +1146,68 @@ pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx
     );
     if !declaration_file {
         symbol_consts::record_unique_symbol_consts(&program, file_id, path, ctx);
+    }
+}
+
+/// Record the members the program gives to the prototypes of built-ins, and what
+/// each module of `sources` (path, source, file) does with them
+/// (`crate::prototype_members`).
+///
+/// Every module must be recorded already ([`record_module_declarations`]); one
+/// that uses such a member is recorded again, with the function it calls.
+pub fn record_prototype_members(
+    sources: &[(&str, &str, FileId)],
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    ctx: &mut HirCtx,
+) {
+    let mut table = crate::prototype_members::PrototypeMembers::default();
+    let each = |keys: &mut HirCtx,
+                wanted: &dyn Fn(&str, &str) -> bool,
+                visit: &mut dyn FnMut(&Program<'_>, &ModuleKey, &str, &str)| {
+        for &(path, source, _) in sources {
+            let allocator = Allocator::default();
+            if !wanted(path, source) || is_generated_declaration_file(path, source) {
+                continue;
+            }
+            let parsed = parse_as_written(&allocator, source, path);
+            if parsed.diagnostics.is_empty() {
+                let key = keys.module_key(path);
+                visit(&parsed.program, &key, path, source);
+            }
+        }
+    };
+    each(
+        ctx,
+        &|path, source| !is_typescript_declaration_path(path) && source.contains(".prototype"),
+        &mut |program, key, _, _| table.read_sites(program, key),
+    );
+    if table.is_empty() {
+        return;
+    }
+    each(ctx, &|_, _| true, &mut |program, _, _, source| {
+        table.read_declarations(program, source);
+    });
+    each(
+        ctx,
+        &|path, _| !is_typescript_declaration_path(path),
+        &mut |program, key, path, _| table.read_uses(program, (key, path), ts_facts),
+    );
+    table.settle();
+    let specifiers: Vec<_> = table
+        .specifiers()
+        .map(|(specifier, module)| (specifier, module.clone()))
+        .collect();
+    ctx.prototype_members = table;
+    for &(path, source, file_id) in sources {
+        let key = ctx.module_key(path);
+        if ctx.prototype_members.uses(&key).is_none() {
+            continue;
+        }
+        for (specifier, module) in &specifiers {
+            ctx.module_graph
+                .resolve_also(key.clone(), specifier.clone(), module.clone());
+        }
+        record_module_declarations(source, file_id, path, ctx);
     }
 }
 
@@ -1156,7 +1237,9 @@ pub fn record_loaded_modules(
     let mut table = crate::loaded_modules::LoadedModules::new(modules);
     for &(path, source, file_id) in sources.iter().filter(|_| has_built_in) {
         let allocator = Allocator::default();
-        if let Ok((program, _)) = parse_module(&allocator, source, file_id, path, None) {
+        if let Ok((program, _)) =
+            parse_module(&allocator, source, file_id, path, Rewrites::default())
+        {
             table.read_values(&program, path, ts_facts);
         }
     }
@@ -1165,7 +1248,8 @@ pub fn record_loaded_modules(
         let allocator = Allocator::default();
         if !is_typescript_declaration_path(path)
             && !is_generated_declaration_file(path, source)
-            && let Ok((program, _)) = parse_module(&allocator, source, file_id, path, None)
+            && let Ok((program, _)) =
+                parse_module(&allocator, source, file_id, path, Rewrites::default())
         {
             table.read_uses(&program, (&key, path), ts_facts, &ctx.module_graph);
         }
@@ -1193,8 +1277,7 @@ pub fn record_module_references(source: &str, file_id: FileId, path: &str, ctx: 
     }
     let allocator = Allocator::default();
     // A module that does not parse is reported when it lowers.
-    let Ok((program, shapes)) =
-        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))
+    let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path, ctx.rewrites(path))
     else {
         return;
     };
@@ -1268,7 +1351,7 @@ pub fn analyze_program(
         .zip(&allocators)
         .filter_map(|((path, source, file_id), allocator)| {
             let (program, _) =
-                parse_module(allocator, source, *file_id, path, ctx.loaded_uses(path)).ok()?;
+                parse_module(allocator, source, *file_id, path, ctx.rewrites(path)).ok()?;
             Some((*path, *source, program))
         })
         .collect();
@@ -1455,7 +1538,9 @@ pub fn scan_declared_type_names(source: &str, path: &str) -> ScannedTypeNames {
     }
     let allocator = Allocator::default();
     // The spans name no file: only the names are read.
-    let Ok((program, shapes)) = parse_module(&allocator, source, FileId(0), path, None) else {
+    let Ok((program, shapes)) =
+        parse_module(&allocator, source, FileId(0), path, Rewrites::default())
+    else {
         return ScannedTypeNames::default();
     };
     let record = ModuleRecord::collect(&program, is_typescript_declaration_path(path), shapes);
