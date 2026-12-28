@@ -76,7 +76,7 @@ fn value_position_pins_the_call_past_an_unknown_callback_parameter() {
     assert!(
         call.contains("let _smelt_tmp_2: f64 = iterate(5.0, ")
             && call.contains("move |smelt_arg0: &f64, smelt_arg1: f64| -> f64")
-            && call.contains("(&(SmeltUnknown::Number(smelt_arg0.clone() as f64)), smelt_arg1)")
+            && call.contains("(&SmeltUnknown::Number(smelt_arg0.clone() as f64), smelt_arg1)")
             && call.trim_end().ends_with(", 0.0);"),
         "the site is monomorphized at f64: {call}"
     );

@@ -685,7 +685,7 @@ let _smelt_tmp_2: SmeltRegExp = smelt_regex!("(a)(b)?", "");
 let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(text);
 let _smelt_tmp_4: bool = !(m.is_none());
 if _smelt_tmp_4 {
-let _smelt_tmp_6: f64 = takes(&(m.map(|smelt_value| SmeltList::new((smelt_value).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>())).expect("optional value was absent after narrowing")));
+let _smelt_tmp_6: f64 = takes(&m.map(|smelt_value| SmeltList::new((smelt_value).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>())).expect("optional value was absent after narrowing"));
 _smelt_tmp_5 = _smelt_tmp_6;
 } else {
 _smelt_tmp_5 = 0.0;

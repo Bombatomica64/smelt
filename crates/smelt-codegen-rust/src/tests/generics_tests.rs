@@ -1679,7 +1679,7 @@ export function fill(store: Store<[string, number]>): number {
 
     let body = rust_fn(&source, "fill");
     assert!(
-        body.contains("(store.add.clone())(JsString::from(\"first\"), &("),
+        body.contains("(store.add.clone())(JsString::from(\"first\"), &{"),
         "the declared `&T` slot is called by reference:\n{body}"
     );
     assert!(

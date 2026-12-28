@@ -1059,7 +1059,7 @@ mod tests {
         assert_eq!(reference.lent().as_str(), "item");
         assert_eq!(reference.cloned_value().as_str(), "item.clone()");
         assert_eq!(reference.cloned_value().lent().as_str(), "item");
-        assert_eq!(reference.postfix(".name").lent().as_str(), "&(item.name)");
+        assert_eq!(reference.postfix(".name").lent().as_str(), "&item.name");
         let cell = RustExpr::path("cell").postfix(".borrow()").cloned_value();
         assert_eq!(cell.lent().as_str(), "&(cell.borrow().clone())");
     }
