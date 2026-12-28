@@ -4342,6 +4342,23 @@ fn values_looked_at_last() -> TestResult {
     verified_program("values_looked_at_last", &[]).map(drop)
 }
 
+/// A function value handed on for the last time leaves its variable, whichever
+/// way it goes, and stays the same function; texts are compared where they are.
+#[test]
+fn functions_at_their_last_use() -> TestResult {
+    let program = verified_program("functions_at_their_last_use", &[])?;
+    for name in ["returned", "listed", "kept", "find", "same"] {
+        let body = generated_fn_body(&program, name)?;
+        ensure(
+            !body.contains("step.clone()")
+                && !body.contains("add.clone()")
+                && !body.contains("country.clone() =="),
+            format!("`{name}` copies what it could take:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
 /// keys compare which array, so an alias, a value read back from a container
 /// and one round-tripped through `unknown`/`any`/a generic is the same array,

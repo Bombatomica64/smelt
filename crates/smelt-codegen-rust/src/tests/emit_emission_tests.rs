@@ -37,7 +37,7 @@ export function pick(
 let leading: bool = __param0.leading.clone().unwrap_or(false);
 let trailing: bool = __param0.trailing.clone().unwrap_or(true);
 let max_wait: Option<f64> = __param0.max_wait.clone();
-let _smelt_tmp_6: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Bool(leading), SmeltUnknown::Bool(trailing), max_wait.clone().map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))].into());
+let _smelt_tmp_6: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Bool(leading), SmeltUnknown::Bool(trailing), max_wait.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))].into());
 return _smelt_tmp_6;
 }"
     );
@@ -171,10 +171,10 @@ let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
 }
 });
-_smelt_tmp_1.clone()
+_smelt_tmp_1
 });
 let _smelt_tmp_5 = ((_smelt_tmp_4)()).clone();
-let via_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = Some(_smelt_tmp_5.clone());
+let via_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = Some(_smelt_tmp_5);
 let mut via_or_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = None::<::std::rc::Rc<dyn Fn(JsString) -> f64>>;
 let _smelt_tmp_6: bool = !(via_or_assign.is_none());
 let _smelt_tmp_7: bool = !(_smelt_tmp_6);
@@ -189,11 +189,11 @@ let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
 }
 });
-_smelt_tmp_1.clone()
+_smelt_tmp_1
 });
 _smelt_tmp_9 = ((_smelt_tmp_8)()).clone();
-__smelt_logical_value_2 = _smelt_tmp_9.clone();
-via_or_assign = Some(__smelt_logical_value_2.clone());
+__smelt_logical_value_2 = _smelt_tmp_9;
+via_or_assign = Some(__smelt_logical_value_2);
 }
 _smelt_tmp_10 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 30.0;
@@ -205,10 +205,10 @@ let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
 }
 });
-_smelt_tmp_1.clone()
+_smelt_tmp_1
 });
 _smelt_tmp_11 = ((_smelt_tmp_10)()).clone();
-direct = _smelt_tmp_11.clone();
+direct = _smelt_tmp_11;
 return;
 }"
     );
@@ -865,7 +865,7 @@ export function run(options?: Options): void {
         rust_items(&source, &["fn run"]),
         r"fn run(options: Option<Options>) -> () {
 let _smelt_tmp_1: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> SmeltUnknown>> = options.as_ref().and_then(|_smelt_value| _smelt_value.in_.clone());
-let _ = consume(_smelt_tmp_1.map(|smelt_value| { let _smelt_adapted_callback = smelt_value; let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (_smelt_adapted_callback)(&(smelt_arg0.clone().into_smelt_unknown()))) as ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown>; smelt_link_function_identity(&smelt_adapted, &smelt_identity_source); smelt_adapted }));
+let _ = consume(_smelt_tmp_1.map(|smelt_value| { let _smelt_adapted_callback = smelt_value; let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (_smelt_adapted_callback)(&(smelt_arg0.into_smelt_unknown()))) as ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown>; smelt_link_function_identity(&smelt_adapted, &smelt_identity_source); smelt_adapted }));
 return;
 }"
     );
@@ -946,8 +946,8 @@ let r: bool;
 let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
 closure_arg_0.clone()
 });
-let g = _smelt_tmp_2.clone();
-let _smelt_tmp_3: bool = takes_one(SmeltUnknown::Function({ let smelt_source_fn = g.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>((smelt_callback)(&(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined))))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }));
+let g = _smelt_tmp_2;
+let _smelt_tmp_3: bool = takes_one(SmeltUnknown::Function({ let smelt_source_fn = g; let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>((smelt_callback)(&(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined))))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }));
 r = _smelt_tmp_3;
 return;
 }"

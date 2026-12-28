@@ -148,29 +148,20 @@ impl FunctionEmitter<'_> {
                 // closure parameter, a `&mut` collection parameter, a weak
                 // emitter capture) cannot be moved out of either, so its move
                 // copies the referent out (`name.clone()` is a `T`).
-                if self.move_reads_through_reference(place)?
-                    && !self.place_type_is_copy_scalar(place)?
-                    && !matches!(
-                        self.mir.types.get(self.place_ty(place)?),
-                        Some(Type::Function(_))
-                    )
-                {
-                    return Ok(self.place_expr(place)?.cloned_value());
-                }
-                let moved = self.place_expr(place)?;
-                Ok(
-                    if matches!(place, Place::Local(_))
-                        && !self.place_type_is_copy_scalar(place)?
-                        && !matches!(
-                            self.mir.types.get(self.place_ty(place)?),
-                            Some(Type::Function(_))
-                        )
-                    {
-                        moved.given_up()
-                    } else {
-                        moved
-                    },
-                )
+                let is_reference = self.move_reads_through_reference(place)?;
+                let is_scalar = self.place_type_is_copy_scalar(place)?;
+                let is_function = matches!(
+                    self.mir.types.get(self.place_ty(place)?),
+                    Some(Type::Function(_))
+                );
+                let read = self.place_expr(place)?;
+                Ok(if is_reference && !is_scalar && !is_function {
+                    read.cloned_value()
+                } else if matches!(place, Place::Local(_)) && !is_reference && !is_scalar {
+                    read.given_up()
+                } else {
+                    read
+                })
             }
             Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
         }

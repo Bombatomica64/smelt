@@ -1140,7 +1140,7 @@ let _smelt_tmp_2: f64 = { let smelt_push_item = closure_arg_0; (*smelt_capture_s
 ()
 }
 });
-let add = _smelt_tmp_3.clone();
+let add = _smelt_tmp_3;
 let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 let _smelt_tmp_5: () = { let smelt_callback = ::std::rc::Rc::new({
 let smelt_capture_store = smelt_capture_store.clone();

@@ -177,7 +177,7 @@ const usesMultiline = pattern.multiline;
         r#"fn main() {
 let _smelt_tmp_5: SmeltRegExp = smelt_regex!("x", "u");
 let _smelt_tmp_6: SmeltRegExp = smelt_regex!("x", "gimu");
-let patterns: Vec<SmeltRegExp> = vec![_smelt_tmp_5.clone(), _smelt_tmp_6.clone()];
+let patterns: Vec<SmeltRegExp> = vec![_smelt_tmp_5, _smelt_tmp_6];
 let pattern: SmeltRegExp = patterns[1].clone();
 let uses_global: bool = pattern.has_flag('g');
 let ignores_case: bool = pattern.has_flag('i');
@@ -262,10 +262,10 @@ const selected = use({
 let selected: SmeltUnknown;
 let _smelt_tmp_2: SmeltRegExp = smelt_regex!("^j", "i");
 let _smelt_tmp_3: SmeltRegExp = smelt_regex!("^f", "i");
-let _smelt_tmp_4: SmeltList<SmeltRegExp> = SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_2.clone(), _smelt_tmp_3.clone()]; smelt_list_items });
+let _smelt_tmp_4: SmeltList<SmeltRegExp> = SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_2, _smelt_tmp_3]; smelt_list_items });
 let _smelt_tmp_5: SmeltRegExp = smelt_regex!("^ja", "i");
 let _smelt_tmp_6: SmeltRegExp = smelt_regex!("^f", "i");
-let _smelt_tmp_7: SmeltList<SmeltRegExp> = SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_5.clone(), _smelt_tmp_6.clone()]; smelt_list_items });
+let _smelt_tmp_7: SmeltList<SmeltRegExp> = SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_5, _smelt_tmp_6]; smelt_list_items });
 let parse_month_patterns: SmeltRecord<JsString, SmeltList<SmeltRegExp>> = SmeltRecord::from([(JsString::from("narrow"), _smelt_tmp_4), (JsString::from("any"), _smelt_tmp_7)]);
 let _smelt_tmp_9: Args = Args { parse_patterns: parse_month_patterns, default_parse_width: JsString::from("any") };
 let _smelt_tmp_10: SmeltUnknown = use_(_smelt_tmp_9);
