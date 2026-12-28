@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 74233,
+      "concrete": 74797,
       "generic": 2706,
       "erased": 4393
     },
     "reads": {
-      "concrete": 5725,
+      "concrete": 5730,
       "generic": 436,
       "erased": 112
     },
     "calls": {
-      "concrete": 19138,
+      "concrete": 19210,
       "generic": 421,
       "erased": 1031
     }
@@ -8056,6 +8056,57 @@
       },
       "calls": {
         "concrete": 35,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/dict_views_compared_as_sets.py": {
+      "values": {
+        "concrete": 243,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 24,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/union_containers_in_another_order.py": {
+      "values": {
+        "concrete": 218,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 4,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 21,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/unions_compared_by_what_they_hold.py": {
+      "values": {
+        "concrete": 103,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 1,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 27,
         "generic": 0,
         "erased": 0
       }
