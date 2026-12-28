@@ -284,7 +284,7 @@ JSON Schema in [`smelt-schema.json`](smelt-schema.json)). Every command takes
 | `smelt smelt-unknown-report <src>` | Classify `SmeltUnknown` in generated Rust; same flags. |
 | `smelt ts7-parity-report <path>...` | Compare Smelt's TypeScript types with the TypeScript 7 checker's. Method: [`blocker-logs/ts7-parity.md`](blocker-logs/ts7-parity.md). |
 | `smelt list-escape-report <Smelt.toml>` | Classify list-typed MIR locals as escaping, aliased or frame-local. |
-| `smelt dump-ast` / `dump-hir` / `dump-mir <file>` | Print an intermediate form of one file. |
+| `smelt dump-ast` / `dump-hir` / `dump-mir <file>` | Print an intermediate form of one file. `dump-mir` without a file prints the manifest's project. |
 | `smelt dump-schema` | Print the JSON Schema for `Smelt.toml`. |
 | `smelt clean` | Remove the output directory. |
 

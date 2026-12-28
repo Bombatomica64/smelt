@@ -877,7 +877,7 @@ pub(crate) fn trim(label: JsString) -> JsString {
     let _smelt_tmp_8: f64;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: JsString;
-    let _smelt_tmp_5: bool = closure_arg_0.clone().ends_with(&suffix.clone());
+    let _smelt_tmp_5: bool = closure_arg_0.clone().ends_with(&suffix);
     let _smelt_tmp_6: bool = !(_smelt_tmp_5);
     if _smelt_tmp_6 {
     return closure_arg_0;

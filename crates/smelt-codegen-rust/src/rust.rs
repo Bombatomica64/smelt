@@ -100,17 +100,47 @@ enum ExprFact {
     /// A binding that holds a borrowed callback (`&dyn Fn(..)` or `&F`), see
     /// [`RustExpr::borrowed_callback`].
     BorrowedCallback,
+    /// A binding that holds a `&T` where MIR types it `T`, see
+    /// [`RustExpr::reference`].
+    Reference,
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
-    /// A block that ends in a copy of its own, or a call; see
-    /// [`RustExpr::owned_block`] and [`RustExpr::answered`].
-    OwnedBlock,
     /// A value whose Rust type is `SmeltList<_>`, see
     /// [`RustExpr::smelt_list`].
     SmeltList,
-    /// An owned binding read for the last time, see [`RustExpr::given_up`].
+}
+
+/// Who holds the value an expression evaluates to. The producer of the text
+/// states it, and [`RustExpr::cloned_value`] and [`RustExpr::borrowed_value`]
+/// read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ownership {
+    /// A place that keeps the value, or a value nothing is stated of.
+    Held,
+    /// A copy that [`RustExpr::cloned_value`] took.
+    Copied {
+        /// The text before this offset is the place it copies.
+        base: usize,
+        /// What that place is.
+        of: Copied,
+    },
+    /// The answer of a call or a block: nothing else holds it. See
+    /// [`RustExpr::owned`].
+    Answered,
+    /// A binding read for the last time, see [`RustExpr::given_up`].
     GivenUp,
+}
+
+/// What a copy was taken of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Copied {
+    /// A binding, or a field path of one: nothing else writes it.
+    Binding,
+    /// What a [`RustExpr::reference`] binding refers to.
+    Referent,
+    /// What a call or a `RefCell` borrow gives.
+    Other,
 }
 
 /// The spelling of a method-call clone, as [`RustExpr::cloned_value`] appends it.
@@ -124,10 +154,8 @@ pub struct RustExpr {
     text: String,
     /// How tightly the rendered text binds.
     precedence: Precedence,
-    /// When the text ends in a `.clone()` call that [`Self::cloned_value`]
-    /// appended, the length of the text before it: the place that call copies.
-    /// Only the constructor that appends the suffix records it.
-    clone_base: Option<usize>,
+    /// Who holds the value.
+    ownership: Ownership,
     /// What the producer knows this expression to be, beyond how it binds.
     fact: ExprFact,
     /// Whether this default value resolves through a type's `Default` impl, at
@@ -141,7 +169,7 @@ impl RustExpr {
         Self {
             text: text.into(),
             precedence,
-            clone_base: None,
+            ownership: Ownership::Held,
             fact: ExprFact::Plain,
             delegates_default: false,
         }
@@ -177,24 +205,47 @@ impl RustExpr {
         Self::with_precedence(text, Precedence::Loose)
     }
 
-    /// A block that ends in a value it copied, which [`Self::cloned_value`]
-    /// does not copy again.
+    /// This expression, recorded as evaluating to a value nothing else holds: a
+    /// call of a function that answers an owned value, or a block that ends in
+    /// one. [`Self::cloned_value`] does not copy it. A postfix builds a new
+    /// expression without the record, since a field of it is a place again. A
+    /// copy, or a binding given up, says so already.
     #[must_use]
-    pub fn owned_block(text: impl Into<String>) -> Self {
-        Self {
-            fact: ExprFact::OwnedBlock,
-            ..Self::loose(text)
+    pub fn owned(mut self) -> Self {
+        if self.ownership == Ownership::Held {
+            self.ownership = Ownership::Answered;
+        }
+        self
+    }
+
+    /// What a conversion made of this value: the value itself, held as before, or
+    /// one that the conversion built.
+    #[must_use]
+    pub fn converted_to(&self, converted: Self) -> Self {
+        if converted == *self {
+            converted
+        } else {
+            converted.owned()
         }
     }
 
-    /// This call of a function, whose answer nothing else holds:
-    /// [`Self::cloned_value`] does not copy it.
+    /// The name a template binds an owned value to (`|smelt_value| ..` over
+    /// `into_iter()`, `Some(smelt_value) => ..` of an owned value) and reads in
+    /// one place, which takes the value.
     #[must_use]
-    pub fn answered(mut self) -> Self {
-        if self.fact == ExprFact::Plain {
-            self.fact = ExprFact::OwnedBlock;
+    pub fn bound(name: impl Into<String>) -> Self {
+        Self::path(name).given_up()
+    }
+
+    /// A binding that holds a `&T` where the program has a `T`: a parameter spelled
+    /// `name: &T`, or an element an iteration lends. [`Self::looked_at`] and
+    /// [`Self::lent`] answer the reference itself.
+    #[must_use]
+    pub fn reference(name: impl Into<String>) -> Self {
+        Self {
+            fact: ExprFact::Reference,
+            ..Self::path(name)
         }
-        self
     }
 
     /// An expression whose producer does not state its form.
@@ -394,7 +445,7 @@ impl RustExpr {
     #[must_use]
     pub fn given_up(mut self) -> Self {
         if self.fact == ExprFact::Plain && self.precedence == Precedence::Path {
-            self.fact = ExprFact::GivenUp;
+            self.ownership = Ownership::GivenUp;
         }
         self
     }
@@ -469,17 +520,16 @@ impl RustExpr {
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
+            | ExprFact::Reference
             | ExprFact::PlainVec
-            | ExprFact::OwnedBlock
-            | ExprFact::SmeltList
-            | ExprFact::GivenUp => None,
+            | ExprFact::SmeltList => None,
         }
     }
 
     /// Whether this expression already ends in a `.clone()` call.
     #[must_use]
     pub fn has_clone_tail(&self) -> bool {
-        self.clone_base.is_some()
+        matches!(self.ownership, Ownership::Copied { .. })
     }
 
     /// Whether duplicating this expression re-reads a binding without
@@ -506,22 +556,34 @@ impl RustExpr {
     /// other form is parenthesised so the result splices into a larger expression.
     #[must_use]
     pub fn cloned_value(&self) -> Self {
-        if matches!(self.fact, ExprFact::OwnedBlock | ExprFact::GivenUp) {
+        if self.ownership != Ownership::Held {
             return self.clone();
         }
-        let owned = self.has_clone_tail();
-        match (self.precedence.is_chain(), owned) {
-            (true, true) => self.clone(),
-            (true, false) => Self::chain(self.text.clone()).with_clone_suffix(),
-            (false, true) => Self::atom(format!("({})", self.text)),
-            (false, false) => Self::atom(format!("({})", self.text)).with_clone_suffix(),
+        if self.precedence.is_chain() {
+            Self::chain(self.text.clone()).with_clone_suffix(self.copied())
+        } else {
+            Self::atom(format!("({})", self.text)).with_clone_suffix(Copied::Other)
+        }
+    }
+
+    /// What a copy of this chain is taken of.
+    fn copied(&self) -> Copied {
+        if self.fact == ExprFact::Reference {
+            Copied::Referent
+        } else if self.precedence == Precedence::Path {
+            Copied::Binding
+        } else {
+            Copied::Other
         }
     }
 
     /// This expression followed by `.clone()`, recording where the copied
-    /// place ends. The only producer of [`Self::clone_base`].
-    fn with_clone_suffix(mut self) -> Self {
-        self.clone_base = Some(self.text.len());
+    /// place ends. The only producer of [`Ownership::Copied`].
+    fn with_clone_suffix(mut self, of: Copied) -> Self {
+        self.ownership = Ownership::Copied {
+            base: self.text.len(),
+            of,
+        };
         self.text.push_str(CLONE_SUFFIX);
         self
     }
@@ -533,9 +595,73 @@ impl RustExpr {
     /// reads the place itself. Anything else is returned unchanged.
     #[must_use]
     pub fn inspected(&self) -> Self {
-        match self.clone_base {
-            Some(base) if self.precedence.is_chain() => Self::chain(self.text[..base].to_owned()),
-            _ => self.clone(),
+        match self.ownership {
+            Ownership::Copied { base, .. } if self.precedence.is_chain() => {
+                Self::chain(self.text[..base].to_owned())
+            }
+            Ownership::Held
+            | Ownership::Copied { .. }
+            | Ownership::Answered
+            | Ownership::GivenUp => self.clone(),
+        }
+    }
+
+    /// This value for a use that looks at it and may run code of the program
+    /// while it looks: a getter, a proxy's trap, a `toString`.
+    ///
+    /// A copied binding is read where it is, since nothing else can write it: a
+    /// binding that other code writes lives in a cell. Any other copy stays. It
+    /// may be what ends the borrow of a cell before that code writes the cell.
+    /// A use that runs no such code reads [`Self::inspected`].
+    #[must_use]
+    pub fn read_in_place(&self) -> Self {
+        match self.ownership {
+            Ownership::Copied {
+                base,
+                of: Copied::Binding,
+            } => Self::path(self.text[..base].to_owned()),
+            Ownership::Copied {
+                base,
+                of: Copied::Referent,
+            } => Self::reference(self.text[..base].to_owned()),
+            Ownership::Held
+            | Ownership::Copied { .. }
+            | Ownership::Answered
+            | Ownership::GivenUp => self.clone(),
+        }
+    }
+
+    /// A shared borrow of [`Self::read_in_place`].
+    #[must_use]
+    pub fn looked_at(&self) -> Self {
+        let place = self.read_in_place();
+        if place.fact == ExprFact::Reference {
+            place
+        } else {
+            Self::loose(format!("&{}", place.tight()))
+        }
+    }
+
+    /// This value as the argument for a `&T` parameter of a function of the
+    /// program: [`Self::looked_at`], where a value that no binding holds is a
+    /// temporary that lives to the end of the call's statement.
+    #[must_use]
+    pub fn lent(&self) -> Self {
+        if self.read_in_place().is_trivial_place() {
+            self.looked_at()
+        } else {
+            Self::loose(format!("&({})", self.text))
+        }
+    }
+
+    /// What `let name = ..` binds for uses that only look at the value: a borrow
+    /// of the binding that holds it, or the value where no binding does.
+    #[must_use]
+    pub fn named_for_a_look(&self) -> Self {
+        if self.read_in_place().is_trivial_place() {
+            self.looked_at()
+        } else {
+            self.clone()
         }
     }
 
@@ -550,9 +676,9 @@ impl RustExpr {
         if !self.precedence.is_chain() {
             return Self::loose(format!("&({})", self.text));
         }
-        let place = match self.clone_base {
-            Some(base) => &self.text[..base],
-            None => self.text.as_str(),
+        let place = match self.ownership {
+            Ownership::Copied { base, .. } => &self.text[..base],
+            Ownership::Held | Ownership::Answered | Ownership::GivenUp => self.text.as_str(),
         };
         Self::loose(format!("&{place}"))
     }
@@ -873,7 +999,7 @@ mod tests {
             "(a + b).clone()"
         );
         let owned_atom = RustExpr::atom("Foo::new()").cloned_value();
-        assert_eq!(owned_atom.cloned_value().as_str(), "((Foo::new()).clone())");
+        assert_eq!(owned_atom.cloned_value().as_str(), "(Foo::new()).clone()");
         assert_eq!(RustExpr::opaque("a").cloned_value().as_str(), "(a).clone()");
         // Text that merely ends in `.clone()` states no clone: only the
         // constructor that appends the suffix records it.
@@ -899,6 +1025,41 @@ mod tests {
             RustExpr::loose("a + b").borrowed_value().as_str(),
             "&(a + b)"
         );
+    }
+
+    /// A use that may run code of the program reads a copied binding in place, and
+    /// keeps the copy of anything that may hold a cell's borrow.
+    #[test]
+    fn a_look_keeps_the_copy_that_ends_a_borrow() {
+        let local = RustExpr::path("items").cloned_value();
+        assert_eq!(local.looked_at().as_str(), "&items");
+        assert_eq!(
+            local.read_in_place().cloned_value().as_str(),
+            "items.clone()"
+        );
+        let cell = RustExpr::path("cell").postfix(".borrow()").cloned_value();
+        assert_eq!(cell.looked_at().as_str(), "&cell.borrow().clone()");
+        let target = RustExpr::atom("(*cell.borrow())").cloned_value();
+        assert_eq!(target.looked_at().as_str(), "&((*cell.borrow())).clone()");
+        assert_eq!(
+            RustExpr::path("items").given_up().looked_at().as_str(),
+            "&items"
+        );
+    }
+
+    /// A lent binding is borrowed, a reference is handed on, and a temporary or
+    /// the copy that ends a cell's borrow is borrowed whole.
+    #[test]
+    fn a_lent_value_is_borrowed_where_it_is_held() {
+        let local = RustExpr::path("item").cloned_value();
+        assert_eq!(local.lent().as_str(), "&item");
+        let reference = RustExpr::reference("item");
+        assert_eq!(reference.lent().as_str(), "item");
+        assert_eq!(reference.cloned_value().as_str(), "item.clone()");
+        assert_eq!(reference.cloned_value().lent().as_str(), "item");
+        assert_eq!(reference.postfix(".name").lent().as_str(), "&(item.name)");
+        let cell = RustExpr::path("cell").postfix(".borrow()").cloned_value();
+        assert_eq!(cell.lent().as_str(), "&(cell.borrow().clone())");
     }
 
     /// A postfix applies to the whole receiver: a loose or unstated receiver is

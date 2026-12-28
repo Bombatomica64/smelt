@@ -96,12 +96,7 @@ impl FunctionEmitter<'_> {
             // Rust closure, which takes every one.
             for (index, param) in function.params.iter().enumerate().skip(args.len()) {
                 let padding = self.closure_value_padding_expr(*param)?;
-                rendered.push(self.callback_call_arg_expr(
-                    &function,
-                    index,
-                    *param,
-                    padding.into_string(),
-                ));
+                rendered.push(self.callback_call_arg_expr(&function, index, *param, &padding));
             }
             let call = format!("({slot_text})({})", rendered.join(", "));
             let call = if function.may_throw {

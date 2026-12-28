@@ -41,7 +41,7 @@ impl FunctionEmitter<'_> {
             ));
         }
         let item_text = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             yield_ty,
             item_ty,
             &self.render_scope(),
@@ -193,7 +193,7 @@ impl FunctionEmitter<'_> {
         if self.keeps_identity_at(needle_ty, item_ty) {
             let seen = self.rendered_at_type(needle, needle_ty, item_ty, &self.render_scope())?;
             return Ok(Some(
-                list_text.postfix(format!(".contains(&{})", seen.tight())),
+                list_text.postfix(format!(".contains({})", seen.looked_at().delimited())),
             ));
         }
         // An erased side can hold a value of the other side's type (an
@@ -224,7 +224,7 @@ impl FunctionEmitter<'_> {
                 needle = needle.delimited(),
                 list_text = list_text.tight()
             )),
-            None => list_text.postfix(format!(".contains(&{})", needle.tight())),
+            None => list_text.postfix(format!(".contains({})", needle.looked_at().delimited())),
         })
     }
 
@@ -1007,7 +1007,7 @@ impl FunctionEmitter<'_> {
         }
         let item_text = {
             self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
+                &RustExpr::bound("smelt_value"),
                 *source_item_ty,
                 *dest_item_ty,
                 &self.render_scope(),
@@ -1651,7 +1651,7 @@ impl FunctionEmitter<'_> {
         let erased_item =
             self.erase_rendered(&RustExpr::path("smelt_item").cloned_value(), item_ty)?;
         let typed_value = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             unknown_ty,
             *dest_item_ty,
             &self.render_scope(),

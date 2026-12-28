@@ -1385,9 +1385,15 @@ impl FunctionEmitter<'_> {
         }
         Ok(
             if self.member_borrows_callback(function, param, target_ty) {
+                // As for a method: at the declared type, whose by-reference
+                // parameters are the callee's ABI, under the call's bindings.
                 StaticArgumentKind::BorrowedCallback {
-                    target_ty,
-                    under_bindings: false,
+                    target_ty: if pinned.is_some() {
+                        declared_ty
+                    } else {
+                        target_ty
+                    },
+                    under_bindings: pinned.is_some(),
                 }
             } else {
                 StaticArgumentKind::AtType(target_ty)

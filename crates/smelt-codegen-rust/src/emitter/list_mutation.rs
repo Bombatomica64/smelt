@@ -931,13 +931,13 @@ impl FunctionEmitter<'_> {
             .zip(["smelt_left", "smelt_right"])
         {
             let given = self.rendered_at_type(
-                &RustExpr::path(item).cloned_value(),
+                &RustExpr::reference(item).cloned_value(),
                 element_ty,
                 param_ty,
                 &self.render_scope(),
             )?;
             args.push(
-                self.callback_call_arg_expr(function_ty, index, param_ty, given.into_string())
+                self.callback_call_arg_expr(function_ty, index, param_ty, &given)
                     .into_string(),
             );
         }
