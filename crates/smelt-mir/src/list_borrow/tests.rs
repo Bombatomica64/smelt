@@ -383,7 +383,9 @@ fn only_a_for_each_that_can_write_its_list_keeps_the_starting_length() {
 /// optimized program: lowering copies a list that the optimizer then moves.
 fn walks_of(body: &str) -> Result<Vec<ElementBorrow>, String> {
     let mir = mir_of(&format!(
-        "export function run(): void {{ {body} }}\nexport function keep(all: number[]): number {{ return all.length; }}"
+        "export function run(f: any): void {{ {body} }}\n\
+         export function keep(all: number[]): number {{ return all.length; }}\n\
+         run((all: any) => {{ all.pop(); }});"
     ))?;
     let facts = ListBorrowFacts::compute(&mir);
     let mut walks = Vec::new();
@@ -420,18 +422,15 @@ fn a_list_handed_to_the_callback_that_walks_it_is_no_longer_confined() {
         walks_of("[1, 2].reduce((sum, x, i, all) => { all.push(x); return sum; }, 0);"),
         released
     );
-    // A callback that only reads the list, or does not take it; the last calls
-    // code that nothing is known of.
+    // A callback that only reads the list, or does not take it, whatever the
+    // unknown code it calls does.
     let held = Ok(vec![ElementBorrow::Hold]);
     assert_eq!(walks_of("[1, 2].map((x, i, all) => keep(all));"), held);
     assert_eq!(
         walks_of("const out: number[] = []; [1, 2].map((x) => { out.push(x); return x; });"),
         held
     );
-    assert_eq!(
-        walks_of(
-            "const f: (x: number, i: number, all: number[]) => number = (x) => (globalThis as any).g(x); [1, 2].map(f);"
-        ),
-        held
-    );
+    assert_eq!(walks_of("[1, 2].map((x) => f(x));"), held);
+    assert_eq!(walks_of("[1, 2].map((x, i, all) => f(x));"), held);
+    assert_eq!(walks_of("[1, 2].map((x, i, all) => f(all));"), released);
 }
