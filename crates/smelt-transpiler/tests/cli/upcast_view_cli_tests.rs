@@ -225,7 +225,7 @@ fn generic_code_and_erasure_see_the_same_object() -> TestResult {
         "the array keeps its `Box<unknown>` element type",
     )?;
     ensure(
-        all.contains("(mut q: Box_<T>) -> f64"),
+        all.contains("(q: &Box_<T>) -> f64"),
         "the generic function keeps its `Box<T>` parameter",
     )?;
     ensure(
@@ -333,7 +333,7 @@ fn a_widened_leaf_subclass_upcasts_to_its_base_as_the_same_object() -> TestResul
         "the leaf keeps its concrete handle",
     )?;
     ensure(
-        all.contains("Setter(match wide.clone().smelt_view() { Some(smelt_view) => smelt_view.smelt_as_Setter(), None => wide.clone().0.clone() })"),
+        all.contains("Setter(match wide.clone().smelt_view() { Some(smelt_view) => smelt_view.smelt_as_Setter(), None => wide.0.clone() })"),
         "a placeholder upcasts through its view",
     )
 }

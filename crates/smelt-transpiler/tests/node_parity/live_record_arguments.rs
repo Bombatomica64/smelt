@@ -76,7 +76,8 @@ fn a_generic_record_and_its_dictionary_are_one_object() -> TestResult {
     }
     ensure(
         program.contains("fn join<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(left: SmeltList<SmeltRecord")
-            && !program.contains("(left: SmeltList<SmeltRecord<JsString, T>>, right: SmeltList<SmeltRecord<JsString, T>>)"),
+            && !program.contains("(left: SmeltList<SmeltRecord<JsString, T>>")
+            && !program.contains("(left: &SmeltList<SmeltRecord<JsString, T>>"),
         "`join` takes its records as structs",
     )?;
     ensure(

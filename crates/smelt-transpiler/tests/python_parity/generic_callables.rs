@@ -54,17 +54,17 @@ const SIGNATURES: &[(&str, &str)] = &[
     ),
     (
         "scan<T: ",
-        "F0: Fn(&T) -> bool + ?Sized>(items: SmeltList<T>, pred: &F0, limit: Option<SmeltPyInt>) -> SmeltList<T>",
+        "F0: Fn(&T) -> bool + ?Sized>(items: &SmeltList<T>, pred: &F0, limit: Option<SmeltPyInt>) -> SmeltList<T>",
     ),
     (
         "mapped<T: ",
-        "F0: Fn(&T) -> U + ?Sized>(function: &F0, values: SmeltPyTuple<T>) -> SmeltList<U>",
+        "F0: Fn(&T) -> U + ?Sized>(function: &F0, values: &SmeltPyTuple<T>) -> SmeltList<U>",
     ),
     (
         "both<T: ",
         "F0: Fn(&T) -> String + ?Sized>(left: T, right: T, describe: &F0) -> String",
     ),
-    ("first<T: ", "(items: SmeltList<T>) -> Result<T, "),
+    ("first<T: ", "(items: &SmeltList<T>) -> Result<T, "),
 ];
 
 /// What a call binds a type parameter to applies to every occurrence of the

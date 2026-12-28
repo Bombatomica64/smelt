@@ -18,7 +18,7 @@ fn a_written_eq_answers_every_comparison() -> TestResult {
         "the operand of `==` lost its class",
     )?;
     ensure(
-        !program.contains("other: SmeltPyValue"),
+        !program.contains("other: SmeltPyValue") && !program.contains("other: &SmeltPyValue"),
         "an `__eq__` nothing asks is kept",
     )?;
     verified_program("equality_inside_dataclasses")?;
