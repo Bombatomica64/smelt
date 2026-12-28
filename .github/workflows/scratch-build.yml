@@ -12,6 +12,7 @@ jobs:
       matrix:
         include:
           - { ref: scratch/borrow-move-copy, name: bin-bm }
+          - { ref: scratch/look-only, name: bin-lo }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -48,7 +49,10 @@ jobs:
           save-if: false
       - run: cargo test --no-fail-fast --lib ${{ matrix.crates }}
   parity:
-    if: false
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [ 0, 1, 2, 3, 4, 5 ]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -62,8 +66,12 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests
+      - run: cargo test --no-run -p smelt-transpiler --test node_parity_tests
+      - run: |
+          cargo test -q -p smelt-transpiler --test node_parity_tests -- --list 2>/dev/null | sed -n 's/: test$//p' | awk 'NR % 6 == ${{ matrix.shard }}' > shard.txt
+          wc -l shard.txt
+          cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- --exact $(cat shard.txt)
 # build 99
 # build 1798470364
 # bm 1
-# bm 3
+# bm 4
