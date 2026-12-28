@@ -8,7 +8,7 @@ fn returned_class(source: &str) -> Result<String, String> {
     let mut body = parsed.into_syntax().body;
     crate::dict_slots::declare_held_classes(&mut body);
     let function = body.iter().rev().find_map(Stmt::as_function_def_stmt);
-    match function.and_then(|function| function.returns.as_deref()) {
+    match function.and_then(|last| last.returns.as_deref()) {
         Some(Expr::Subscript(declared)) => Ok(declared
             .value
             .as_name_expr()
