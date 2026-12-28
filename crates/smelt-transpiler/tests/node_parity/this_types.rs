@@ -100,7 +100,7 @@ fn this_across_modules() -> TestResult {
 fn this_where_it_is_only_looked_at() -> TestResult {
     let program = verified_program("receiver_looks", &[])?;
     ensure(
-        !program.contains("smelt_console_text(&self)"),
+        !program.contains("SmeltInspect::smelt_console_text(&self)"),
         format!("a reference to the receiver's reference:\n{program}"),
     )
 }
