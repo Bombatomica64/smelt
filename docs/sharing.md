@@ -154,6 +154,8 @@ ask for:
 - **Used again.** An operation is one step: what it holds on to is handed over first, and what it looks at is
   looked at after. `o.m()` on an untyped `o` reads the function out of `o` and then gives `o` as `this`, so `o`
   counts as used again by the operation itself.
-- **Captured.** A variable that a closure holds is copied everywhere, also after its last use.
-- **Referred.** A value that is only lent, given to a conversion that takes a reference as well as a value.
+- **Captured.** A variable that a closure holds is copied everywhere, also after its last use. The model does not
+  say of a closure whether it took a copy of its own or shares a cell with the variable.
+- **Referred.** A value that is only lent, given to a conversion written for a value of one's own.
+- **Signature.** A function of the runtime, or one that code out of view may call, says how it takes the value.
 - **A field held in the variable itself** is next: the same clauses, about a path of a name instead of a name.
