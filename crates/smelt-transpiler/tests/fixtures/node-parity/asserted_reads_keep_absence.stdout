@@ -122,3 +122,6 @@ same entry: false,true,true,true
 same list: false,true
 same instance: false,true,false
 same nullish: false,true,false,true
+null 3
+null 4
+[ 1 ] [ null ] [ 5 ]

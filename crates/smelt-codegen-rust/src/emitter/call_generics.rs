@@ -1143,10 +1143,17 @@ impl FunctionEmitter<'_> {
                 self,
             );
             for (name, built) in instance {
-                if let Some(ty) = built
-                    && !matches!(bindings.get(*name), Some(TypeParamBinding::Concrete(_)))
-                {
-                    bindings.state(*name, *ty);
+                match built {
+                    Some(ty)
+                        if !matches!(bindings.get(*name), Some(TypeParamBinding::Concrete(_))) =>
+                    {
+                        bindings.state(*name, *ty);
+                    }
+                    Some(_) => {}
+                    // Whatever an argument has for it, the instance takes the
+                    // erased value: a `Rule<any>` built from a `(v: number) =>
+                    // string` calls it with one.
+                    None => bindings.state(*name, self.type_id(Type::Unknown)?),
                 }
             }
             // A callback is adapted at this site, and the adapter DECLARES the

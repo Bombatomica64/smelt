@@ -73,6 +73,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
 | `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
+| `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
 | `Requests` | `grows_from` and `embeds` in `instances.rs`: a body that asks for its own function at a type one asked for before is embedded in does not get it | `asking_ends`: every way of asking ends, whatever the bodies ask for. `taken_sound`: what the check takes is what the theorem calls taken |
 
@@ -182,6 +183,8 @@ The proofs do not show that the Rust is correct. Trusted are:
   `MissingFlow` leaves no flow out: an operation counts as passing on what it reads, a function whose body is not known as answering a
   missing value and leaving one in each container it is given, and an expression `gives_typed` does not name as one that may
   give one. A mistake there takes a branch for a value that is not there: a **wrong value**;
+- for `Presence`: that `null` and `undefined` pass no test for a class or for a runtime kind other than `typeof`'s `"object"`, which the
+  generated test must answer so too, and which types have no absent value (`has_no_absence`);
 - for `Called`, the facts: that `scan_body` and `scan_literals` see every statement that names the slot it stores into,
   that `untyped_records.rs` finds every record a value without a type can hold, and `for_each_value_flow_into_parts`
   every conversion of a record. The set of a member asks for no order and no class, so nothing is trusted about either.
@@ -465,6 +468,20 @@ covers both operands: the model takes it, and the Rust has to find it.
   says `"erased"` is a **wrong value**.
 
 `a_function_is_generic_as_its_proof_says` in `generic_decision_tests.rs` writes each case as a TypeScript program.
+
+### `presence.json`
+
+```json
+{"name": "object_may_be_null", "absent": "null", "test": "object", "outcome": true, "answer": "unproved"}
+```
+
+- `absent`: the absent value of the optional's type, or `"both"`.
+- `test`: `"instance"` (`v instanceof Map`), `"array"`, `"function"`, `"object"` (`typeof`), `"truth"`, `"is_null"` (`===`),
+  `"loosely_null"` (`==`), or `["not", test]`. `outcome` is how it came out.
+- `answer`: `"present"` if the value is there then, `"unproved"` if it may be absent. `"present"` where the file says
+  `"unproved"` is a **panic in the program**.
+
+The Rust test is `the_rule_answers_the_shared_cases` in `narrowing/tests.rs`.
 
 ### `installed.json`
 

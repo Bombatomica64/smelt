@@ -33,6 +33,7 @@ impl ModuleBuilder<'_> {
         expression: &Expression<'_>,
         body: &Body,
     ) -> Option<HashMap<String, smelt_hir::TypeId>> {
+        let expression = expression.without_parentheses();
         let mut out = HashMap::new();
         if let Expression::LogicalExpression(logical) = expression
             && logical.operator == LogicalOperator::And
@@ -78,6 +79,7 @@ impl ModuleBuilder<'_> {
         expression: &Expression<'_>,
         body: &Body,
     ) -> Option<HashMap<String, smelt_hir::TypeId>> {
+        let expression = expression.without_parentheses();
         let mut out = HashMap::new();
         if let Expression::LogicalExpression(logical) = expression
             && logical.operator == LogicalOperator::Or

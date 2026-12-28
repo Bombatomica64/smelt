@@ -278,16 +278,16 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
     }
 }
 
-/// Whether the union `ty` has a bare `null` arm that needs a layer of its own.
+/// Whether the union `ty` has a bare `absent` arm that needs a layer of its own.
 ///
-/// An erased arm makes the whole union the erased value, which holds `null`
+/// An erased arm makes the whole union the erased value, which holds each absence
 /// itself.
-fn union_holds_bare_null(types: &TypeInterner, ty: TypeId) -> bool {
+fn union_holds_bare(types: &TypeInterner, ty: TypeId, absent: Absence) -> bool {
     let Some(Type::Union(arms)) = types.get(ty) else {
         return false;
     };
     let has = |wanted: &Type| arms.iter().any(|arm| types.get(*arm) == Some(wanted));
-    has(&Type::NULL) && !has(&Type::Unknown)
+    has(&Type::None(absent)) && !has(&Type::Unknown)
 }
 
 /// Normalize an optional wrapper while preserving one operational `Option`.
@@ -321,10 +321,12 @@ fn normalize_optional_type(
         let Some(non_nullish) = non_nullish_type(types, union_ty) else {
             return types.intern(Type::Optional(normalized_inner, absence));
         };
-        let holds_null = union_holds_bare_null(types, normalized_inner);
-        let optional = optional_with(types, non_nullish, absence);
-        if holds_null {
-            return optional_with(types, optional, Absence::Null);
+        // The absent arms `non_nullish` left out are layers of the optional.
+        let mut optional = optional_with(types, non_nullish, absence);
+        for absent in [Absence::Null, Absence::Undefined] {
+            if union_holds_bare(types, normalized_inner, absent) {
+                optional = optional_with(types, optional, absent);
+            }
         }
         return optional;
     }
@@ -470,6 +472,25 @@ mod tests {
             types.get(normalized),
             Some(&Type::Optional(string, Absence::Undefined))
         );
+    }
+
+    /// `T | number | null` at `T = string | undefined`.
+    #[test]
+    fn a_null_layer_keeps_the_undefined_of_an_arm() {
+        let mut types = TypeInterner::default();
+        let float = types.intern(Type::Float);
+        let string = types.intern(Type::String);
+        let absent_string = types.intern(Type::Optional(string, Absence::Undefined));
+        let union = types.intern(Type::Union(vec![absent_string, float]));
+        let nullable = types.intern(Type::Optional(union, Absence::Null));
+
+        let normalized = normalize_type(&mut types, nullable, NormalizeOptions::default());
+
+        let (present, undefined, null) = peel_optional(&types, normalized);
+        let union = types.intern(Type::Union(vec![string, float]));
+        let expected = normalize_type(&mut types, union, NormalizeOptions::default());
+        assert_eq!(present, expected);
+        assert!(undefined && null);
     }
 
     #[test]

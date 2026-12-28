@@ -403,6 +403,22 @@ impl FunctionEmitter<'_> {
                 .delegating_with([&arm]))
             }
             Type::Function(function) => self.function_default(function, None, substitution),
+            Type::Future(item) => {
+                let item_value = self.default_value_with_scoped_type_params(*item, substitution)?;
+                Ok(RustExpr::atom(format!(
+                    "SmeltFuture::resolved({item_value})",
+                    item_value = item_value.delimited()
+                ))
+                .delegating_with([&item_value]))
+            }
+            Type::GeneratorResult { return_ty, .. } => {
+                let returned =
+                    self.default_value_with_scoped_type_params(*return_ty, substitution)?;
+                Ok(RustExpr::atom(format!(
+                    "SmeltGeneratorResult::Complete({})",
+                    returned.delimited()
+                )))
+            }
             _ => self.default_value(ty),
         }
     }

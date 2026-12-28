@@ -15,8 +15,10 @@
 //! - its text: `String(x)`, `` `${x}` ``, `"" + x`, and the primitive an
 //!   operator asks it for.
 //!
-//! The last two are asked of a union with such an arm (`T | D`) too: the arm it
-//! holds answers.
+//! All four are asked of a union with such an arm (`T | D`) too, and so are
+//! `Array.isArray(v)` and `v instanceof C`: the arm it holds answers, and what
+//! the test proves is taken out of that arm. A container or
+//! an instance taken so is the caller's own, so a write reaches it.
 //!
 //! Python's class tests (`isinstance(x, int)`, `type(x).__name__`, and the read
 //! of `x` as the class found) need no copy: they are methods of the
@@ -383,17 +385,23 @@ pub(crate) fn is_scalar_inspection(
                 && part(rhs)
                 && !missing(Question::Text);
         }
+        // Of a union that is no optional the arm itself is compared, and a `T`
+        // that is `undefined` has no typed form.
+        let optional = |operand: &Operand| {
+            inspected_type(mir, locals, operand).is_some_and(|ty| optional_payload(mir, ty) != ty)
+        };
+        let asked = |operand: &Operand| bare(operand) || (optional(operand) && arm(operand));
         return is_equality(*op)
             && !missing(Question::Presence)
-            && ((bare(lhs) && operand_absence(rhs, absent_locals).is_some())
-                || (bare(rhs) && operand_absence(lhs, absent_locals).is_some()));
+            && ((asked(lhs) && operand_absence(rhs, absent_locals).is_some())
+                || (asked(rhs) && operand_absence(lhs, absent_locals).is_some()));
     }
     if let Rvalue::TypeofValue { value } | Rvalue::UnknownIs { value, .. } = rvalue {
         return (bare(value) || union_arms(mir, locals, value).is_some())
             && !missing(Question::Presence);
     }
     if let Rvalue::InstanceOf { value, .. } = rvalue {
-        return tells_union_arm(mir, locals, value) && !missing(Question::Presence);
+        return arm(value) && !missing(Question::Presence);
     }
     // Which arm a union is in is told by its tag, whatever the arms hold.
     if let Rvalue::UnionArmTest { .. } = rvalue {
