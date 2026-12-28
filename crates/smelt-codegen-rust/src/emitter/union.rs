@@ -1116,7 +1116,7 @@ impl FunctionEmitter<'_> {
         if !optional {
             return Ok(RustExpr::atom(payload_check(&text)?));
         }
-        let present = payload_check(&RustExpr::path("smelt_value"))?;
+        let present = payload_check(&RustExpr::reference("smelt_value"))?;
         let check = match (none_passes, present.as_str()) {
             (true, "true") => "true".to_owned(),
             (false, "true") => format!("{}.is_some()", text.tight()),

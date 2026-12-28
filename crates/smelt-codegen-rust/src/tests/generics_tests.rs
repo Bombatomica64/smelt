@@ -413,7 +413,7 @@ export function passErased(u: unknown): unknown {
         r"fn identity<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T) -> T
 
 fn pass_erased(u: SmeltUnknown) -> SmeltUnknown {
-let _smelt_tmp_1: SmeltUnknown = (identity(u)).smelt_into_shared_unknown();
+let _smelt_tmp_1: SmeltUnknown = identity(u);
 return _smelt_tmp_1;
 }"
     );
