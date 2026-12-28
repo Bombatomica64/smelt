@@ -1,0 +1,119 @@
+{
+  "smelt": {
+    "scripts/ci_affected_packages.py": {
+      "checker": {},
+      "lowering": {
+        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 2,
+        "unsupported-lowering: unknown class field `X`": 2,
+        "type-constraint: function 'X' must have an explicit return type annotation": 1
+      }
+    },
+    "scripts/erasure_ranking.py": {
+      "checker": {
+        "not-iterable": 1
+      },
+      "lowering": {
+        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 9,
+        "unsupported-lowering: unknown class field `X`": 3,
+        "unsupported-lowering: `X` needs its type arguments in an annotation, e.g. `X`": 1,
+        "unsupported-lowering: lambda expressions need an expected `X` type from their context (…)": 1,
+        "unsupported-lowering: only calls to top-level functions, class constructors, and print() are supported": 1,
+        "type-constraint: parameter 'X' must have an explicit type annotation": 1,
+        "unsupported-lowering: str()/repr() needs a str, int, float, bool, None, an exception, or a list, tuple, set or dict of those": 1,
+        "unsupported-lowering: subscript access requires a list, set, dict, tuple, or string": 1
+      }
+    }
+  },
+  "labeler": {
+    "src/main.ts": {
+      "checker": {
+        "TS7053": 6,
+        "TS7006": 5
+      },
+      "lowering": {
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 5
+      }
+    },
+    "src/branch.ts": {
+      "checker": {
+        "TS7053": 3
+      },
+      "lowering": {}
+    }
+  },
+  "changesets": {
+    "packages/cli/src/index.ts": {
+      "checker": {
+        "TS1192": 2,
+        "TS2307": 9
+      },
+      "lowering": {
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 7,
+        "missing-stdlib: `X` has no export named `X`": 3
+      }
+    },
+    "packages/cli/src/commands/status/index.ts": {
+      "checker": {
+        "TS2307": 1
+      },
+      "lowering": {
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 40,
+        "missing-stdlib: `X` is not modeled": 2,
+        "unsupported-lowering: array forEach statement receiver must be an array": 1,
+        "unsupported-lowering: the module binding `X` is read where Smelt has neither a slot nor an item for its value": 1
+      }
+    },
+    "packages/assemble-release-plan/src/index.ts": {
+      "checker": {},
+      "lowering": {
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 8,
+        "unsupported-lowering: the module binding `X` is read where Smelt has neither a slot nor an item for its value": 1
+      }
+    }
+  },
+  "rsshub": {
+    "lib/index.ts": {
+      "checker": {},
+      "lowering": {
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 7,
+        "missing-stdlib: `X` from `X` is declared but not implemented: only `X` of a fetch-server adapter is modeled": 1,
+        "unresolved-reference: unresolved identifier `X`": 1
+      }
+    },
+    "lib/routes/github/issue.ts": {
+      "checker": {
+        "TS2709": 1,
+        "TS7006": 4
+      },
+      "lowering": {
+        "unsupported-lowering: function parameters must have explicit type annotations or default initializers": 2,
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 2
+      }
+    }
+  },
+  "dashboard": {
+    "dashboard/app.py": {
+      "checker": {
+        "import-not-found": 1
+      },
+      "lowering": {
+        "type-constraint: function 'X' must have an explicit return type annotation": 12,
+        "type-constraint: parameter 'X' must have an explicit type annotation": 11,
+        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 6,
+        "type-constraint: parameter 'X' in 'X' must have a type annotation": 4,
+        "unsupported-lowering: class 'X': multiple inheritance needs every base to be a class of this module; 'X' is not": 1,
+        "unsupported-lowering: generator function 'X' needs an `X` or `X` return annotation": 1,
+        "unsupported-lowering: unresolved name 'X'": 1
+      }
+    },
+    "dashboard/cifre_hub.py": {
+      "checker": {},
+      "lowering": {
+        "type-constraint: function 'X' must have an explicit return type annotation": 4,
+        "type-constraint: parameter 'X' must have an explicit type annotation": 2,
+        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 1,
+        "unsupported-lowering: generator function 'X' needs an `X` or `X` return annotation": 1
+      }
+    }
+  }
+}

@@ -89,6 +89,15 @@ The daily Library Probes workflow writes
 date-fns; valibot, neverthrow, immer and rxjs still stop on lowering or stdlib
 blockers.
 
+### Application regressions
+
+[Application checks](.github/compat/applications/README.md) track strict type
+checking and lowering separately for Smelt's CI scripts, Actions Labeler,
+Changesets, RSSHub and a private Python dashboard. Full CI runs the four
+public targets. It also checks the Changesets package-selection helper against
+five expected answers in Node and generated Rust and requires zero erased
+values, reads and calls. The complete applications still have known blockers.
+
 ### Type preservation
 
 `smelt typedness-report` counts, on optimized MIR and through the Rust
