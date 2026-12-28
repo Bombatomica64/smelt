@@ -49,7 +49,6 @@ jobs:
           save-if: false
       - run: cargo test --no-fail-fast --lib ${{ matrix.crates }}
   parity:
-    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -76,4 +75,4 @@ jobs:
 # build 1798470364
 # bm 1
 # bm 5
-# bm 10
+# bm 11
