@@ -647,7 +647,18 @@ pub(crate) fn injects(
             absent == absence || enters(*present)
         }
         (Type::Optional(held, absent), Type::Optional(present, absence)) => {
-            absent == absence && injects(mir, language, *held, *present) || enters(*present)
+            // The layers of a type argument that is absent itself may be the other
+            // way around: each absent value then goes to its own.
+            let admits = |ty| {
+                let (_, undefined, null) = smelt_hir::type_normalize::peel_optional(&mir.types, ty);
+                match absent {
+                    smelt_hir::Absence::Undefined => undefined,
+                    smelt_hir::Absence::Null => null,
+                }
+            };
+            absent == absence && injects(mir, language, *held, *present)
+                || enters(*present)
+                || admits(target) && injects(mir, language, *held, target)
         }
         (_, Type::Optional(present, _)) => enters(*present),
         (Type::Union(arms), Type::Union(_)) => {

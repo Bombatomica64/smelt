@@ -920,18 +920,22 @@ impl FunctionEmitter<'_> {
         }
         // (4b) — the instantiated signature keeps each absent value in the
         // layer its type says. A `T | null` the call answers moves its layers
-        // where it is stored (`settled_type_argument_layers`).
+        // where it is stored (`settled_type_argument_layers`), and one it takes
+        // where the argument is converted to the instantiated type.
         let declared_return = self
             .emitted_function_return_type(&self.emitted_signature_key(function)?)
             .unwrap_or(function.return_ty);
-        let answers_own_null = matches!(
-            self.mir.types.get(declared_return),
-            Some(Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { .. }))
-        );
+        let is_own_null = |ty: TypeId| {
+            matches!(
+                self.mir.types.get(ty),
+                Some(Type::Optional(inner, _))
+                    if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { .. }))
+            )
+        };
         if declared
             .iter()
-            .chain((!answers_own_null).then_some(&declared_return))
+            .chain([&declared_return])
+            .filter(|ty| !is_own_null(**ty))
             .any(|ty| crate::generic_bindings::moves_absence(self.mir, *ty, &bindings))
         {
             return Ok(None);

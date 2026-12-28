@@ -62,7 +62,10 @@ impl FunctionEmitter<'_> {
         let mut arms = Vec::new();
         for (index, member) in members.iter().enumerate() {
             if let Some(Type::None(absence)) = self.mir.types.get(*member) {
-                arms.push(format!("{name}::M{index}(_) => {}", test.asks_for(*absence)));
+                arms.push(format!(
+                    "{name}::M{index}(_) => {}",
+                    test.asks_for(*absence)
+                ));
             } else if self.arm_may_be_absent(*member) {
                 let asked = self.is_arm_absent(*member, test)?;
                 arms.push(format!(

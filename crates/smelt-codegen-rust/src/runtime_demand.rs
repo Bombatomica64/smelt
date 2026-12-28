@@ -2496,8 +2496,8 @@ impl RuntimeDemand {
         // and so do `??` and a default of a union with one in an arm.
         let is_param =
             |ty: smelt_hir::TypeId| matches!(mir.types.get(ty), Some(Type::TypeParam { .. }));
-        if let Rvalue::OptionalDefault { optional, .. }
-        | Rvalue::OptionalCoalesce { optional, .. } = value
+        if let Rvalue::OptionalDefault { optional, .. } | Rvalue::OptionalCoalesce { optional, .. } =
+            value
             && crate::place_types::operand_ty(mir, locals, optional).is_none_or(|ty| {
                 let (base, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, ty);
                 matches!(value, Rvalue::OptionalDefault { .. }) && is_param(base)

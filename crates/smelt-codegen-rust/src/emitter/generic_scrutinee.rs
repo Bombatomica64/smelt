@@ -149,9 +149,10 @@ impl FunctionEmitter<'_> {
             return Ok(Some(ParameterAbsence::Generic { value, test }));
         }
         // Of a union that is no optional the absent side is a value of the same
-        // union, and the two are compared.
+        // union, and `===` compares the two. `==` asks for either absent value.
         let tested_ty = self.operand_ty(tested)?;
-        let is_asked = matches!(other, Operand::Const(_))
+        let is_asked = is_loose
+            || matches!(other, Operand::Const(_))
             || matches!(self.mir.types.get(tested_ty), Some(Type::Optional(..)));
         Ok(
             (is_asked && self.may_be_absent_in_an_arm(tested_ty)).then_some(

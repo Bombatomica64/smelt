@@ -241,7 +241,11 @@ impl ModuleBuilder<'_> {
             // A lone `undefined` tag does not rule `null` out (it is also
             // the tag of optionality the source did not spell), and `=== null`
             // tests its presence; see `absence_equality_expr` in codegen.
-            Some(smelt_hir::Absence::Null) => (undefined && null, false),
+            // A type parameter can be `null` itself, so the test asks the value
+            // and an `undefined` one fails it.
+            Some(smelt_hir::Absence::Null) => {
+                (undefined && (null || self.holds_type_param(base)), false)
+            }
         };
         if (keep_undefined, keep_null) == (undefined, null) {
             return None;
@@ -252,6 +256,16 @@ impl ModuleBuilder<'_> {
             keep_undefined,
             keep_null,
         ))
+    }
+
+    /// Whether a value of `ty` is, or may be in an arm of a union, one of a type
+    /// parameter.
+    pub(in crate::lowering) fn holds_type_param(&self, ty: smelt_hir::TypeId) -> bool {
+        let is_param = |ty| matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { .. }));
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Union(arms)) => arms.iter().any(|arm| is_param(*arm)),
+            _ => is_param(ty),
+        }
     }
 
     /// `items` without the bare absent arms a nullish test rules out: both for

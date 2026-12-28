@@ -393,9 +393,7 @@ impl FunctionEmitter<'_> {
         actual: TypeId,
     ) -> bool {
         match self.mir.types.get(actual) {
-            Some(Type::None(absent)) => {
-                self.absent_place(parameter, absences, *absent).is_some()
-            }
+            Some(Type::None(absent)) => self.absent_place(parameter, absences, *absent).is_some(),
             Some(Type::Optional(present, absent)) => {
                 let left = match self.absent_place(parameter, absences, *absent) {
                     Some(AbsentPlace::Layer(depth)) => {
