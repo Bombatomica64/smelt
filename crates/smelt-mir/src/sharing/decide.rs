@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::check::settled;
 use super::clauses::{Choice, Clause, Judged};
-use super::search::{Found, Method, Problem, cheapest};
+use super::search::{Cost, Found, Method, Problem, cheapest};
 use super::translate::{Kind, Model};
 use super::{Answer, Step};
 
@@ -27,7 +27,7 @@ pub(super) struct Search<'a> {
     /// How many partial answers it may look at in one group.
     pub most: usize,
     /// What a copy costs, by site.
-    pub weight: &'a [u64],
+    pub weight: &'a [Cost],
 }
 
 /// Choices that depend on each other, and what was found for them.

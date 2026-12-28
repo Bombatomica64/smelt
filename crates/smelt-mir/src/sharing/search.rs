@@ -17,6 +17,10 @@ use std::cmp::Reverse;
 #[cfg(test)]
 use std::collections::BinaryHeap;
 
+/// What copies cost: an integer that orders answers by several numbers at once
+/// ([`super::runs::Prices`]), wide enough for their sum over a program.
+pub(super) type Cost = u128;
+
 /// Choices of which one has to be as said here, by number.
 pub(super) type Literals = Vec<(usize, bool)>;
 
@@ -24,7 +28,7 @@ pub(super) type Literals = Vec<(usize, bool)>;
 #[derive(Clone, Debug, Default)]
 pub(super) struct Problem {
     /// What each choice costs when it is true.
-    pub cost: Vec<u64>,
+    pub cost: Vec<Cost>,
     /// The value of each choice that nothing settles. `false` where it costs.
     pub usual: Vec<bool>,
     /// The clauses.
@@ -47,10 +51,10 @@ pub(super) struct Found {
     /// The value of each choice.
     pub values: Vec<bool>,
     /// What they cost.
-    pub cost: u64,
+    pub cost: Cost,
     /// What no answer costs less than, by sets of choices with none in common of
     /// which one has to be paid for.
-    pub bound: u64,
+    pub bound: Cost,
     /// How many partial answers were looked at.
     pub looked: usize,
     /// The most partial answers held at once.
@@ -67,7 +71,7 @@ enum Look {
     /// try next, with its first value.
     Open {
         /// The bound.
-        bound: u64,
+        bound: Cost,
         /// The choice.
         next: (usize, bool),
     },
@@ -86,7 +90,7 @@ struct State<'a> {
     /// The choices in the order they were settled.
     trail: Vec<usize>,
     /// What the values cost.
-    cost: u64,
+    cost: Cost,
 }
 
 impl<'a> State<'a> {
@@ -130,7 +134,7 @@ impl<'a> State<'a> {
     }
 
     /// What `choice` costs.
-    fn price(&self, choice: usize) -> u64 {
+    fn price(&self, choice: usize) -> Cost {
         self.problem.cost.get(choice).copied().unwrap_or_default()
     }
 
@@ -248,7 +252,7 @@ impl<'a> State<'a> {
     }
 
     /// What `dues` come to.
-    fn total(&self, dues: &[Vec<usize>]) -> u64 {
+    fn total(&self, dues: &[Vec<usize>]) -> Cost {
         let least = |due: &Vec<usize>| due.iter().map(|choice| self.price(*choice)).min();
         dues.iter().filter_map(least).sum()
     }
@@ -355,7 +359,7 @@ pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option
 }
 
 /// Choices of which one has to be paid for, with an amount.
-type Conflict = (Vec<usize>, u64);
+type Conflict = (Vec<usize>, Cost);
 
 /// Conflicts of `problem`, each the choices of which one has to be paid for, with
 /// an amount. No choice is in conflicts that come to more than it costs, so no
@@ -419,7 +423,7 @@ fn can_go_unpaid(problem: &Problem, choices: &[usize], most: usize) -> Option<bo
 }
 
 /// The values of an answer, after what they cost.
-type Priced = (u64, Vec<bool>);
+type Priced = (Cost, Vec<bool>);
 
 /// What branch and bound remembers.
 struct DepthFirst {
@@ -442,7 +446,7 @@ impl DepthFirst {
             return;
         }
         let is_worse =
-            |cost: u64, best: &Option<Priced>| best.as_ref().is_some_and(|known| cost >= known.0);
+            |cost: Cost, best: &Option<Priced>| best.as_ref().is_some_and(|known| cost >= known.0);
         if is_worse(state.cost, &self.best) {
             return;
         }

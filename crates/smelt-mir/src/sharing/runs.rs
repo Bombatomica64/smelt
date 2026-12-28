@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use super::search::Cost;
 use super::translate::Model;
 use super::{Body, Step};
 use crate::flow_graph::FlowGraph;
@@ -55,12 +56,67 @@ fn blocks(body: &Body) -> Vec<u64> {
     runs
 }
 
-/// What a copy at each site costs where the fewest sites are to copy: one more
-/// site costs more than any number of runs, which decide between answers with as
-/// many sites.
-pub(super) fn sites_first(runs: &[u64]) -> Vec<u64> {
-    let site = runs.iter().sum::<u64>().saturating_add(1);
-    runs.iter().map(|run| site.saturating_add(*run)).collect()
+/// The numbers that tell two answers apart, one of each for every site.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Prices<'a> {
+    /// How often the site runs.
+    pub runs: &'a [u64],
+    /// Whether the program copies there as it is.
+    pub today: &'a [bool],
+}
+
+impl Prices<'_> {
+    /// What a copy at each site costs where the runs are to be the fewest. One
+    /// more run costs more than a copy at every site that has none today, which
+    /// decides between answers with as many runs: a copy changes its place only
+    /// for a gain.
+    pub(super) fn runs_first(self) -> Vec<Cost> {
+        let run = self
+            .runs
+            .iter()
+            .fold(1, |count: Cost, _| count.saturating_add(1));
+        let sites = self.runs.iter().zip(self.today);
+        sites
+            .map(|(runs, is_copy)| {
+                let runs = Cost::from(*runs).saturating_mul(run);
+                runs.saturating_add(Cost::from(!is_copy))
+            })
+            .collect()
+    }
+
+    /// What a copy at each site costs where the fewest sites are to copy. One
+    /// more site costs more than all of what [`Self::runs_first`] counts, which
+    /// decides between answers with as many sites.
+    pub(super) fn sites_first(self) -> Vec<Cost> {
+        let within = self.runs_first();
+        let site = within.iter().sum::<Cost>().saturating_add(1);
+        within
+            .iter()
+            .map(|cost| site.saturating_add(*cost))
+            .collect()
+    }
+}
+
+/// Whether each site copies as the program is.
+pub(super) fn copied_today(model: &Model) -> Vec<bool> {
+    let mut today = vec![false; model.sites.len()];
+    for (body, kinds) in model.program.iter().zip(&model.kind) {
+        for step in body.blocks.iter().flat_map(|block| &block.steps) {
+            let Step::Site { site, to, from } = step else {
+                continue;
+            };
+            let is_lent = |name: usize| {
+                let settled = kinds.get(name).and_then(|kind| model.settled.get(*kind));
+                settled.is_some_and(|it| *it == Some(false))
+            };
+            let copies = model.sites.get(*site).is_some_and(|spot| spot.copies);
+            if let Some(known) = today.get_mut(*site) {
+                // What a settled signature only lends is copied to be kept, move or not.
+                *known = !is_lent(*to) && (copies || is_lent(*from));
+            }
+        }
+    }
+    today
 }
 
 /// How often each site runs, for one run of every function no other calls.

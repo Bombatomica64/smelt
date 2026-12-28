@@ -8,7 +8,8 @@
 
 use super::check::settled;
 use super::decide::{Decision, Search, decide};
-use super::search::Method;
+use super::runs::Prices;
+use super::search::{Cost, Method};
 use super::table::witness_of;
 use super::translate::{Model, Spot};
 use super::{Answer, Block, Body, Step};
@@ -44,7 +45,7 @@ pub(super) fn open_model(program: Vec<Body>, names: &[usize], sites: usize) -> M
 }
 
 /// The least cost of an answer without a clash, by trying every one.
-fn least(model: &Model, weight: &[u64]) -> Option<u64> {
+fn least(model: &Model, weight: &[Cost]) -> Option<Cost> {
     let kinds = model.settled.len();
     let sites = model.sites.len();
     let bit = |bits: usize, index: usize| bits >> index & 1 == 1;
@@ -74,7 +75,7 @@ fn least(model: &Model, weight: &[u64]) -> Option<u64> {
 }
 
 /// Compares both methods with every answer. The least cost.
-pub(super) fn compare(model: &Model, weight: &[u64]) -> Result<Option<u64>, String> {
+pub(super) fn compare(model: &Model, weight: &[Cost]) -> Result<Option<Cost>, String> {
     let expected = least(model, weight);
     for method in [Method::BranchAndBound, Method::AStar] {
         let search = Search {
@@ -88,7 +89,7 @@ pub(super) fn compare(model: &Model, weight: &[u64]) -> Result<Option<u64>, Stri
             copies
                 .filter(|(is_copy, _)| **is_copy)
                 .map(|(_, price)| *price)
-                .sum::<u64>()
+                .sum::<Cost>()
         });
         if cost != expected {
             return Err(format!(
@@ -121,7 +122,7 @@ struct Numbers(u64);
 
 impl Numbers {
     /// A price from 1 to 3.
-    fn price(&mut self) -> u64 {
+    fn price(&mut self) -> Cost {
         [1, 2, 3][self.below(3)]
     }
 
@@ -196,7 +197,7 @@ fn compare_programs(seed: u64) -> Result<(), String> {
             body(&mut numbers, 4, 1, &mut sites, Some(1)),
             body(&mut numbers, 3, 2, &mut sites, None),
         ];
-        let weight: Vec<u64> = (0..sites).map(|_| numbers.price()).collect();
+        let weight: Vec<Cost> = (0..sites).map(|_| numbers.price()).collect();
         let model = open_model(program, &[4, 3], sites);
         let least = compare(&model, &weight).map_err(|problem| {
             format!("program {run}: {problem}\n{:#?}\n{weight:?}", model.program)
@@ -208,6 +209,85 @@ fn compare_programs(seed: u64) -> Result<(), String> {
     } else {
         Err(format!("only {costly} programs need a copy"))
     }
+}
+
+/// What a copy at each of three sites costs, by sites first.
+fn prices(runs: [u64; 3], today: [bool; 3]) -> Vec<Cost> {
+    let prices = Prices {
+        runs: &runs,
+        today: &today,
+    };
+    prices.sites_first()
+}
+
+#[test]
+fn a_site_costs_more_than_all_runs() -> Result<(), String> {
+    let cost = prices([1_000_000_000, 5, 5], [true, false, false]);
+    if cost[0] < cost[1] + cost[2] {
+        Ok(())
+    } else {
+        Err(format!("one site costs as much as two: {cost:?}"))
+    }
+}
+
+#[test]
+fn a_run_costs_more_than_every_new_place() -> Result<(), String> {
+    let cost = prices([4, 3, 2], [true, false, false]);
+    // Two sites each: six runs with one new place, five with two.
+    if cost[0] + cost[2] > cost[1] + cost[2] {
+        Ok(())
+    } else {
+        Err(format!("a new place costs as much as a run: {cost:?}"))
+    }
+}
+
+#[test]
+fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
+    // The value goes from 0 to 1 to 2, and 0 and 2 are both changed after.
+    let steps = vec![
+        Step::Fresh {
+            place: FIRST_PLACE,
+            name: 0,
+        },
+        Step::Site {
+            site: 0,
+            to: 1,
+            from: 0,
+        },
+        Step::Site {
+            site: 1,
+            to: 2,
+            from: 1,
+        },
+        Step::Change(2),
+        Step::Change(0),
+        Step::Look(2),
+        Step::Look(0),
+    ];
+    let next = Vec::new();
+    let body = Body {
+        blocks: vec![Block { steps, next }],
+    };
+    let model = open_model(vec![body], &[3], 2);
+    for today in [[true, false], [false, true]] {
+        let prices = Prices {
+            runs: &[1, 1],
+            today: &today,
+        };
+        for weight in [prices.sites_first(), prices.runs_first()] {
+            compare(&model, &weight)?;
+            let search = Search {
+                method: Method::BranchAndBound,
+                most: 1000,
+                weight: &weight,
+            };
+            let found = decide(&model, search).ok_or("no answer")?;
+            if found.answer.copies != today {
+                return Err(format!("{:?} instead of {today:?}", found.answer.copies));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One test for each seed, so that they run side by side.

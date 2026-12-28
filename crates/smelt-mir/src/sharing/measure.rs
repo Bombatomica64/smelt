@@ -9,8 +9,8 @@ use smelt_hir::Symbol;
 
 use super::Step;
 use super::decide::{Decision, Search, decide};
-use super::runs::{estimate, sites_first};
-use super::search::Method;
+use super::runs::{Prices, copied_today, estimate};
+use super::search::{Cost, Method};
 use super::signatures::Taken;
 use super::table::{Handed, MOST, Position, Witness, model_of, rows};
 use super::translate::{Model, Outside, Spot};
@@ -23,9 +23,9 @@ pub struct Uncertified {
     /// How many choices it has.
     pub choices: usize,
     /// What its answer costs.
-    pub cost: u64,
+    pub cost: u128,
     /// What no answer costs less than, by conflicts with none in common.
-    pub bound: u64,
+    pub bound: u128,
 }
 
 /// The numbers of one way to look for the answer.
@@ -125,10 +125,21 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
     }
     let runs = estimate(&model);
     let mut tried = Vec::new();
-    for (least, weight) in [("sites", sites_first(&runs)), ("runs", runs.clone())] {
+    let today = copied_today(&model);
+    let prices = Prices {
+        runs: &runs,
+        today: &today,
+    };
+    for (least, weight) in [
+        ("sites", prices.sites_first()),
+        ("runs", prices.runs_first()),
+    ] {
         tried.push(attempt(mir, &model, (least, &weight), &runs));
     }
-    let now = copies_now(&model, &runs);
+    let copied = runs.iter().zip(&today).filter(|(_, is_copy)| **is_copy);
+    let now = copied.fold((0_usize, 0_u64), |(sites, all), (times, _)| {
+        (sites.saturating_add(1), all.saturating_add(*times))
+    });
     Measured {
         sites: model.sites.len(),
         copies_now: now,
@@ -136,28 +147,6 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
         parameters,
         tried,
     }
-}
-
-/// The sites that copy as the program is, and how often they run.
-fn copies_now(model: &Model, runs: &[u64]) -> (usize, u64) {
-    let mut now = (0_usize, 0_u64);
-    for (body, kinds) in model.program.iter().zip(&model.kind) {
-        for step in body.blocks.iter().flat_map(|block| &block.steps) {
-            let Step::Site { site, to, from } = step else {
-                continue;
-            };
-            let taken = kinds.get(*to).and_then(|kind| model.settled.get(*kind));
-            let is_lent = taken.is_some_and(|it| *it == Some(false));
-            // What a settled signature only lends is copied to be kept, move or not.
-            let from_lent = kinds.get(*from).and_then(|kind| model.settled.get(*kind));
-            let is_forced = !is_lent && from_lent.is_some_and(|it| *it == Some(false));
-            if is_forced || !is_lent && model.sites.get(*site).is_some_and(|spot| spot.copies) {
-                now.0 = now.0.saturating_add(1);
-                now.1 = now.1.saturating_add(runs.get(*site).copied().unwrap_or(1));
-            }
-        }
-    }
-    now
 }
 
 /// Counts one more `name`.
@@ -170,7 +159,7 @@ fn count(counts: &mut BTreeMap<String, usize>, name: &str) {
 fn attempt(
     mir: &Mir,
     model: &Model,
-    (least, weight): (&'static str, &[u64]),
+    (least, weight): (&'static str, &[Cost]),
     runs: &[u64],
 ) -> Tried {
     let start = Instant::now();

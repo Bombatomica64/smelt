@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::check::settled;
 use super::decide_tests::{compare, open_model};
+use super::search::Cost;
 use super::{Answer, Block, Body, Name, Step};
 
 /// The cases, as `AnTT` reads them.
@@ -197,8 +198,8 @@ fn fewest(case: &mut Case, entry: &Value) -> Result<(), String> {
         return Err(format!("the least cost is {least:?}"));
     }
     let model = open_model(case.program.clone(), &case.names, weights.len());
-    let prices = weights.iter().map(|count| u64::try_from(*count));
-    let weight: Vec<u64> = prices
+    let prices = weights.iter().map(|count| Cost::try_from(*count));
+    let weight: Vec<Cost> = prices
         .collect::<Result<_, _>>()
         .map_err(|error| error.to_string())?;
     compare(&model, &weight).map(|_| ())?;

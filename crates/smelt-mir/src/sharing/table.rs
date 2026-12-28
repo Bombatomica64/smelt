@@ -12,7 +12,7 @@ use smelt_hir::Symbol;
 
 use super::clauses::{Choice, Judged};
 use super::decide::{Decision, Search, decide};
-use super::runs::{estimate, sites_first};
+use super::runs::{Prices, copied_today, estimate};
 use super::search::Method;
 use super::signatures::{Exports, Signatures};
 use super::translate::{Model, Outside, Source, Spot};
@@ -141,10 +141,14 @@ impl Table {
         least: Least,
     ) -> Option<Self> {
         let (model, _) = model_of(mir, shared, library);
-        let runs = estimate(&model);
+        let (runs, today) = (estimate(&model), copied_today(&model));
+        let prices = Prices {
+            runs: &runs,
+            today: &today,
+        };
         let weight = match least {
-            Least::Sites => sites_first(&runs),
-            Least::Runs => runs,
+            Least::Sites => prices.sites_first(),
+            Least::Runs => prices.runs_first(),
         };
         let search = Search {
             method: Method::BranchAndBound,

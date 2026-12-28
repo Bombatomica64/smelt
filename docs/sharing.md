@@ -6,7 +6,8 @@ a program is read into the model that the proofs are about ([`antt-proofs.md`](a
 `Sharing`, `Settled` and `Fewest`), and what the model leaves out.
 
 `smelt sharing-report Smelt.toml` prints the numbers for a project (`--library` when other crates call it).
-The generated code does not follow the answer yet.
+The generated functions take their parameters as the answer says: by value, or by `&`. Every row below is
+part of the same table, so a later pass can read it.
 
 ## The model
 
@@ -22,7 +23,10 @@ says it for both.
 | --- | --- |
 | `y = x`, same type | a site from `x` to `y` |
 | any other `y = op(..)` | what the operands say, then a new value for `y` |
-| an operand the operation holds on to | a site into a name of its own that owns |
+| an operand the operation holds on to, or makes its result of | a site into a name of its own that owns |
+| a value of a type parameter that the operation asks about | the same: the question is put to the erased value, and the conversion takes it |
+| the same value tested for `null` or `undefined`, or looked for among others | a look: its type answers |
+| the operand an operation writes into and gives back (`Object.assign(x, ..)`) | a look, the write, then a site into the result |
 | any other operand | a look at the name |
 | `return x`, `throw x`, `await x` | a site into a name that owns |
 | a condition, a `switch` | a look |
@@ -30,6 +34,10 @@ says it for both.
 | any other call | a site into a name that owns for each argument, a look at the callee |
 | the result of a call, a caught exception | a new value, on that edge only |
 | `x.f = v`, `x[i] = v`, `xs.push(v)` | `v` as an operand, then the write (below) |
+
+"Makes its result of" is `xs.concat(ys)`, `xs.slice(i)`, `[...xs]`, `xs.with(i, v)`, `a + b` for the text
+`a`, and the values of a set or a map: the emitter takes the contents of a value that nothing else holds. It
+reads them where the value is used again, and in a map of texts, whose hidden keys it passes over.
 
 Which operands an operation holds on to is the table in `sharing/uses.rs`. It names every operation and has
 no default row, so a new operation does not compile until it has an answer. A wrong row costs a
@@ -62,6 +70,12 @@ The answer is the cheapest **given these signatures**:
 | the receiver of a method | by reference |
 | a value that is no handle and that the function writes into | by a reference that writes |
 
+| a parameter whose type Rust copies for nothing, or that a closure of the function holds | owned |
+| a local that is no parameter | owned |
+
+The last row is a limit of the emitter and not of Rust. A reference to a value made on one branch only
+(`c ? data : data.toLowerCase()`) needs a hidden variable that keeps the value, which it does not write yet.
+
 A function used as a value is not in the list: its value is a closure that calls it. In an
 application nothing is called from outside, so its exports are decided like any other function. Every
 name of a generator owns.
@@ -86,6 +100,13 @@ The report counts the first four by reason.
    different. The path of a clash does not depend on the answer, so a clause holds for every answer.
 3. Find the cheapest choices that satisfy the clauses, for each group of choices that have clauses in common.
 4. Look at the functions that changed again, until no clash is left.
+
+Step 3 is a branch and bound. The tests look for the same answers with A* and by trying every answer, on the
+shared cases and on random programs.
+
+Among the answers with as many copies, the one whose copies run less often is taken, and then the
+one found first when the choices are tried in the order of the program. Nothing depends on a hash order or
+a clock, so the answer does not change from one run to the next.
 
 The clauses are only part of what a right answer must satisfy, so no right answer costs less than the last
 one found. **Nothing relies on this search for soundness**: `settled` checks the final answer, and
