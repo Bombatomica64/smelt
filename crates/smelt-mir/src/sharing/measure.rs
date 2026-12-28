@@ -296,8 +296,8 @@ fn kept(mir: &Mir, model: &Model, decision: &Decision, runs: &[u64]) -> Vec<Kept
             LocalKind::Param { symbol: None } | LocalKind::Temp => format!("_{}", local.index()),
         })
     };
-    let sites = model.sites.iter().enumerate();
-    let sites = sites.map(|(site, spot)| (Some(site), spot));
+    let numbered = model.sites.iter().enumerate();
+    let sites = numbered.map(|(site, spot)| (Some(site), spot));
     let outside = model.outside.iter().map(|(spot, _)| (None, spot));
     sites
         .chain(outside)

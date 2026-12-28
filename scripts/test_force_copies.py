@@ -75,6 +75,12 @@ class ForceCopies(unittest.TestCase):
     def test_an_error_puts_back_the_nearest_copies(self):
         self.assertEqual(self.blamed(self.copies(), error(0, 2)), {0, 1})
 
+    def test_an_error_may_name_the_standard_library_too(self):
+        copies = self.copies()
+        message = error(0, 2)
+        message["spans"] = [{"file_name": "/rustc/core/src/option.rs", "byte_start": 1, "byte_end": 2}, *message["spans"]]
+        self.assertEqual(self.blamed(copies, message), {0, 1})
+
     def test_an_error_no_copy_explains(self):
         copies = self.copies()
         copies.out = set()
