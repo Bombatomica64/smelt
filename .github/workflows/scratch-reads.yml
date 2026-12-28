@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lib: [ app, es-toolkit, hono, remeda ]
+        lib: [ orders, orderslit, depot, depotlit ]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

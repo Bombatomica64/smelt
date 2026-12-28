@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "files": {
+    "src/catalogue.ts": "library",
+    "src/figures.ts": "library",
+    "src/main.ts": "library",
+    "src/model.ts": "library",
+    "src/random.ts": "library",
+    "src/trading.ts": "library"
+  },
+  "totals": {},
+  "records": []
+}

@@ -1,0 +1,20 @@
+
+[package]
+name = "v-orders-all"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time", "net", "sync"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regress = { version = "0.10", features = ["utf16"] }
+chrono = "0.4"
+ryu-js = "1"
+
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[workspace]

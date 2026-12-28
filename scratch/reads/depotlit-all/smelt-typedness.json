@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "total": {
+    "values": {
+      "concrete": 288,
+      "generic": 0,
+      "erased": 0
+    },
+    "reads": {
+      "concrete": 87,
+      "generic": 0,
+      "erased": 0
+    },
+    "calls": {
+      "concrete": 29,
+      "generic": 0,
+      "erased": 0
+    }
+  },
+  "test_files": [],
+  "programs": {
+    "src/catalogue.ts": {
+      "values": {
+        "concrete": 25,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 1,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 6,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "src/figures.ts": {
+      "values": {
+        "concrete": 87,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 33,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "src/main.ts": {
+      "values": {
+        "concrete": 77,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 9,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 19,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "src/model.ts": {
+      "values": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "src/random.ts": {
+      "values": {
+        "concrete": 7,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 2,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "src/trading.ts": {
+      "values": {
+        "concrete": 92,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 42,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 4,
+        "generic": 0,
+        "erased": 0
+      }
+    }
+  }
+}
