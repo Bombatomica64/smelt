@@ -109,7 +109,7 @@ mod backend_erasure;
 mod bigint;
 mod binding_storage;
 mod body_analyses;
-mod borrowed_selector;
+mod borrowed_callback;
 pub(crate) mod bound_dispatch;
 mod bound_functions;
 mod call;

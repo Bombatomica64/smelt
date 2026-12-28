@@ -873,9 +873,10 @@ fn property_key_bound_lifts_with_prop_key_trait() -> TestResult {
         format!(
             "pub(crate) fn describe_all<K: SmeltToPropKey + {bounds}>(keys: SmeltList<K>) -> SmeltList<JsString> {{"
         ),
-        // The callback's body binds K: the call adapts it at the concrete key
-        // type, not at the bound's `string | number | symbol`.
-        "move |smelt_arg0: &f64| -> JsString {".to_owned(),
+        // The callback's body binds K: a callback written in the call is at the
+        // concrete key type, and a named one is adapted at it, not at the
+        // bound's `string | number | symbol`.
+        "&|&closure_arg_0: &f64| -> JsString {".to_owned(),
         "move |smelt_arg0: &JsString| -> f64 {".to_owned(),
         "= first_key(".to_owned(),
         // A `K` value keys the record through its own bound, not through

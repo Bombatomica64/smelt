@@ -33,7 +33,7 @@ impl FunctionEmitter<'_> {
                     && field_absence == dest_absence
                 {
                     let mapped = self.optional_inner_map_expr(&value, field_inner, dest_inner)?;
-                    return Ok(receiver_text.postfix(format!(
+                    return Ok(receiver_text.read_in_place().postfix(format!(
                         ".as_ref().and_then(|_smelt_value| {mapped})",
                         mapped = mapped.delimited()
                     )));
@@ -41,14 +41,14 @@ impl FunctionEmitter<'_> {
                 if let Some(erased) =
                     self.erased_field_optional_map_expr(&value, field_ty, dest_inner)?
                 {
-                    return Ok(receiver_text.postfix(format!(
+                    return Ok(receiver_text.read_in_place().postfix(format!(
                         ".as_ref().and_then(|_smelt_value| {erased})",
                         erased = erased.delimited()
                     )));
                 }
                 let mapped =
                     self.rendered_at_type(&value, field_ty, dest_inner, &self.render_scope())?;
-                return Ok(receiver_text.postfix(format!(
+                return Ok(receiver_text.read_in_place().postfix(format!(
                     ".as_ref().map(|_smelt_value| {mapped})",
                     mapped = mapped.delimited()
                 )));
@@ -59,7 +59,7 @@ impl FunctionEmitter<'_> {
             } else {
                 self.default_value(dest_ty)?
             };
-            Ok(receiver_text.postfix(format!(
+            Ok(receiver_text.read_in_place().postfix(format!(
                 ".as_ref().map_or({}, |_smelt_value| {mapped})",
                 absent.delimited(),
                 mapped = mapped.delimited()
@@ -231,7 +231,7 @@ impl FunctionEmitter<'_> {
                 from_end,
                 result_ty,
             )?;
-            Ok(receiver_text.postfix(format!(
+            Ok(receiver_text.read_in_place().postfix(format!(
                 ".as_ref().and_then(|_smelt_value| {value})",
                 value = value.delimited()
             )))
@@ -275,7 +275,7 @@ impl FunctionEmitter<'_> {
                 }
             };
             if is_optional {
-                return Ok(receiver_text.postfix(format!(
+                return Ok(receiver_text.read_in_place().postfix(format!(
                     ".as_ref().map(|_smelt_value| _smelt_value.{rust_method_name}())"
                 )));
             }
@@ -323,11 +323,11 @@ impl FunctionEmitter<'_> {
         }
         if is_optional {
             if flattens {
-                return Ok(receiver_text.postfix(format!(
+                return Ok(receiver_text.read_in_place().postfix(format!(
                     ".as_ref().and_then(|_smelt_value| _smelt_value.{method_name}({args_text}))"
                 )));
             }
-            Ok(receiver_text.postfix(format!(
+            Ok(receiver_text.read_in_place().postfix(format!(
                 ".as_ref().map(|_smelt_value| _smelt_value.{method_name}({args_text}))"
             )))
         } else if flattens {

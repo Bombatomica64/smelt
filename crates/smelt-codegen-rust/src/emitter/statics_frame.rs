@@ -404,7 +404,7 @@ impl FunctionEmitter<'_> {
             args.push(
                 super::record_coercion::record_field_from_unknown_expr(
                     self.mir,
-                    &RustExpr::chain(argument),
+                    &RustExpr::chain(argument).owned(),
                     param_ty,
                 )?
                 .into_string(),

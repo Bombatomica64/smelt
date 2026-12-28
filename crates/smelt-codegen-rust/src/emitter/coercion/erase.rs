@@ -499,6 +499,11 @@ impl FunctionEmitter<'_> {
         &self,
         value: &RenderedValue,
     ) -> Result<RustExpr, EmitError> {
+        Ok(value.expr().converted_to(self.erased_text(value)?))
+    }
+
+    /// The text of [`Self::erase_value`].
+    fn erased_text(&self, value: &RenderedValue) -> Result<RustExpr, EmitError> {
         let ty = value.ty();
         let value_text = value.expr();
         // `value_text` is usually already an owned temporary (an operand render clones the local
@@ -514,7 +519,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Unknown | Type::IndexedAccess { .. }) => Ok(value_text.to_owned()),
             // A mapped type is stored and rendered as its base.
             Some(Type::Mapped(base)) => {
-                self.erase_value(&RenderedValue::new(value_text.to_owned(), *base))
+                self.erased_text(&RenderedValue::new(value_text.to_owned(), *base))
             }
             // Unconditional, and correct for both spellings of a type
             // parameter: a monomorphized `T` converts through the
@@ -596,12 +601,12 @@ impl FunctionEmitter<'_> {
                 // (see the operand-based erasure above).
                 let method = self.list_live_erasure(*item)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "SmeltList::clone(&{}){method}",
-                    value.parenthesized_if_needed()
+                    "SmeltList::clone({}){method}",
+                    value_text.looked_at().delimited()
                 ))))
             }
             Some(Type::List(item)) => {
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
+                let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 // The list's adapter carries its own JS reference id across
                 // erasure (so an erase/extract round-trip stays identity-stable,
                 // e.g. the array a forEach/reduce callback receives `===` the
@@ -633,14 +638,14 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(key, item))
                 if self.mir.types.get(*key) == Some(&Type::String) && self.dict_erases_live(*item) =>
             {
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
+                let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 Ok(smelt_owned_value.postfix(self.carrier_format(
                     self.carrier()?,
                     format_args!(".into_live_smelt_unknown_with({})", Self::dict_live_erase_closure(&value_wrap)),
                 )))
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_some_and(Type::is_text) => {
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
+                let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 let adapter = self.typed_container_adapter(*item, &value_wrap);
                 Ok(smelt_owned_value.postfix(self.carrier_format(self.carrier()?, format_args!("{adapter}"))))
             }
@@ -648,7 +653,7 @@ impl FunctionEmitter<'_> {
                 if self.mir.types.get(*item) == Some(&Type::Unknown) {
                     return Ok(value_text.postfix(".share_unknown()"));
                 }
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
+                let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 if self.dict_erases_live(*item) {
                     return Ok(value_text.postfix(self.carrier_format(
                         self.carrier()?,
@@ -659,7 +664,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Dict(key, item)) => {
                 let key_wrap = self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *key)?;
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
+                let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "SmeltUnknown::Object(SmeltObject::new({}.into_iter().map(|(smelt_key, smelt_value)| ({key_wrap}, {value_wrap})).collect()))",
                     value.parenthesized_if_needed(), key_wrap = key_wrap.delimited(), value_wrap = value_wrap.delimited()
@@ -724,7 +729,7 @@ impl FunctionEmitter<'_> {
                     return Ok(erased);
                 }
                 let value_wrap =
-                    self.erase_rendered(&RustExpr::path("smelt_value").given_up(), *inner)?;
+                    self.erase_rendered(&RustExpr::bound("smelt_value"), *inner)?;
                 let absent = self.optional_absent_value(ty, *inner);
                 Ok(RustExpr::postfix_on(value.expr(), self.carrier_format(self.carrier()?, format_args!(
                     "{}.map_or({absent}, |smelt_value| {value_wrap})",
@@ -759,11 +764,11 @@ impl FunctionEmitter<'_> {
         yield_ty: TypeId,
         return_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let yielded = self.erase_rendered(&RustExpr::path("smelt_value"), yield_ty)?;
+        let yielded = self.erase_rendered(&RustExpr::bound("smelt_value"), yield_ty)?;
         let returned = if return_ty == self.none_ty {
             self.carrier_expr(self.carrier()?, &RustExpr::undefined())
         } else {
-            self.erase_rendered(&RustExpr::path("smelt_value"), return_ty)?
+            self.erase_rendered(&RustExpr::bound("smelt_value"), return_ty)?
         };
         let object = |value: &RustExpr, done: bool| {
             format!(
@@ -821,7 +826,7 @@ impl FunctionEmitter<'_> {
         future_text: &RustExpr,
         item_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let value_text = self.erase_rendered(&RustExpr::path("smelt_value"), item_ty)?;
+        let value_text = self.erase_rendered(&RustExpr::bound("smelt_value"), item_ty)?;
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
             "{{ let smelt_future = {future_text}; SmeltUnknown::Promise(smelt_future.smelt_promise_with(move |smelt_value| {value_text})) }}", future_text = future_text.delimited(), value_text = value_text.delimited()
         ))))

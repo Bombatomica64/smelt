@@ -320,7 +320,7 @@ function lengthOf(value: unknown): number {
     );
 
     assert!(
-        source.contains("smelt_get_object_field(&smelt_map, \"length\")"),
+        source.contains("smelt_get_object_field(smelt_map, \"length\")"),
         "{source}"
     );
     assert!(

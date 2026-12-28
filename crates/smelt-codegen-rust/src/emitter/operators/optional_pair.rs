@@ -593,9 +593,9 @@ impl FunctionEmitter<'_> {
         let (left, right) = (self.erase(lhs)?, self.erase(rhs)?);
         Ok(Self::negated_if(
             negated,
-            left.postfix(self.carrier_format(
+            left.inspected().postfix(self.carrier_format(
                 self.carrier()?,
-                format_args!(".js_strict_eq(&{})", right.tight()),
+                format_args!(".js_strict_eq(&{})", right.inspected().tight()),
             )),
         ))
     }

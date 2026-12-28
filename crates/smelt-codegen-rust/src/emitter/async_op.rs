@@ -248,17 +248,19 @@ impl FunctionEmitter<'_> {
                     &self.render_scope(),
                 )?);
             } else {
-                let arg_text = args_source.postfix(self.carrier_format(
-                    self.carrier()?,
-                    format_args!(".get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"),
-                ));
+                let arg_text = args_source
+                    .postfix(self.carrier_format(
+                        self.carrier()?,
+                        format_args!(".get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"),
+                    ))
+                    .owned();
                 let rendered =
                     self.rendered_at_type(&arg_text, unknown_ty, *param, &self.render_scope())?;
                 // The callback takes this parameter by shared reference; the
                 // converted value is a temporary living to the end of the call.
                 call_args.push(
                     if self.callback_param_is_shared_reference(function, index, *param) {
-                        RustExpr::atom(format!("&({rendered})", rendered = rendered.delimited()))
+                        rendered.lent()
                     } else {
                         rendered
                     },
@@ -378,12 +380,7 @@ impl FunctionEmitter<'_> {
             // (`callback_param_is_shared_reference`); `arg_expr` is an owned
             // erased value, so borrow the temporary at the call.
             if let Some(param_ty) = function.params.first().copied() {
-                let arg_text = self.callback_call_arg_expr(
-                    function,
-                    0,
-                    param_ty,
-                    arg_expr.to_owned().into_string(),
-                );
+                let arg_text = self.callback_call_arg_expr(function, 0, param_ty, arg_expr);
                 return Ok(format!(
                     "({callback_text})({arg_text})",
                     callback_text = callback_text.delimited(),
@@ -823,7 +820,7 @@ impl FunctionEmitter<'_> {
         // entry type `entry_ty`.
         let entry =
             |future: &RustExpr, item_ty: TypeId, entry_ty: TypeId| -> Result<RustExpr, EmitError> {
-                let erased = self.erase_rendered(&RustExpr::path("smelt_value"), item_ty)?;
+                let erased = self.erase_rendered(&RustExpr::bound("smelt_value"), item_ty)?;
                 let record = RustExpr::atom(format!(
                     "smelt_settled_result({future}.await.map(|smelt_value| {erased}))",
                     future = future.tight(),

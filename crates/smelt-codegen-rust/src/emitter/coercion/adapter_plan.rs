@@ -404,7 +404,7 @@ impl FunctionEmitter<'_> {
 
     /// How a function of type `abi` takes its parameter `index`, whose type is
     /// `param` where the declaration has none.
-    pub(super) fn parameter_passed(
+    pub(in crate::emitter) fn parameter_passed(
         &self,
         abi: &FunctionType,
         index: usize,

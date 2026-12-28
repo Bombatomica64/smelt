@@ -489,7 +489,7 @@ impl FunctionEmitter<'_> {
             .iter()
             .map(|element| {
                 let read =
-                    self.extract_rendered(&RustExpr::path("smelt_value"), *element, scope)?;
+                    self.extract_rendered(&RustExpr::bound("smelt_value"), *element, scope)?;
                 Ok(format!("|smelt_value: SmeltUnknown| {}", read.delimited()))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;

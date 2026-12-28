@@ -5213,6 +5213,12 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
     value
 }
 
+/// [`smelt_not_null`] of a value that is only looked at.
+fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
+    smelt_refuse_null(value, expected);
+    value
+}
+
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
     if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }
@@ -6815,8 +6821,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_79 = Vec::new();
     _smelt_tmp_80 = _smelt_tmp_79.len() as f64;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_78), SmeltFormatArg::Number(_smelt_tmp_80)]); };
-    _smelt_tmp_82 = JsString::from(smelt_object_to_string_tag(&(view.clone().into_smelt_unknown())));
-    _smelt_tmp_83 = JsString::from(smelt_object_to_string_tag(&(shared.into_smelt_unknown())));
+    _smelt_tmp_82 = JsString::from(smelt_object_to_string_tag(&view.clone().into_smelt_unknown()));
+    _smelt_tmp_83 = JsString::from(smelt_object_to_string_tag(&shared.into_smelt_unknown()));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_82), SmeltFormatArg::Text(&_smelt_tmp_83)]); };
     _smelt_tmp_85 = true;
     let _smelt_tmp_86: f64 = if _smelt_tmp_85 { view.byte_length() } else { -1.0 };

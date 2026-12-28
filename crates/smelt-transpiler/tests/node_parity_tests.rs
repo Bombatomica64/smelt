@@ -3883,8 +3883,8 @@ fn any_slot_identity() -> TestResult {
         .collect::<Result<Vec<_>, _>>()?
         .join("\n");
     for typed in [
-        "replace_first(SmeltList::clone(&pts.clone()).into_live_smelt_unknown())",
-        "erased = SmeltList::clone(&classes.clone()).into_live_smelt_unknown()",
+        "replace_first(SmeltList::clone(&pts).into_live_smelt_unknown())",
+        "erased = SmeltList::clone(&classes).into_live_smelt_unknown()",
         "smelt_live_has(&k.0, \"label\", true)",
         "smelt_live_has(&k.0, \"extra\", false)",
     ] {
@@ -4327,6 +4327,21 @@ fn static_call_constant_slots() -> TestResult {
 #[test]
 fn walked_list_changes() -> TestResult {
     verified_program("walked_list_changes", &[]).map(drop)
+}
+
+/// A getter, a conversion or a callback writes the place the value it runs for
+/// was read from: no borrow of that place may still be held.
+#[test]
+fn looked_at_while_written() -> TestResult {
+    verified_program("looked_at_while_written", &[]).map(drop)
+}
+
+/// A generic function lends a callback its elements. One that only reads them
+/// takes the reference; one that assigns, keeps, returns or hands on what it was
+/// given has its own copy.
+#[test]
+fn callback_lent_values() -> TestResult {
+    verified_program("callback_lent_values", &[]).map(drop)
 }
 
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap

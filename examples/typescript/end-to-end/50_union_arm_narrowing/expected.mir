@@ -117,6 +117,7 @@ fn main (FuncId(4)) -> None
     %52 temp: None
     %53 temp: String
     %54 temp: None
+    %55 temp: String | File
   bb0:
     %6 = call fn0(true) -> bb1
   bb1:
@@ -154,14 +155,12 @@ fn main (FuncId(4)) -> None
     %25 = instanceof copy %2, class4
     switch move %25 ? bb14 : bb15
   bb14:
-    %26 = copy %2
-    %27 = unknown_cast move %26 as t5
+    %55 = move %2
+    %27 = unknown_cast copy %55 as t5
     %28 = blob_name move %27
-    %29 = copy %2
-    %30 = unknown_cast move %29 as t5
+    %30 = unknown_cast copy %55 as t5
     %31 = blob_type move %30
-    %32 = move %2
-    %33 = unknown_cast move %32 as t5
+    %33 = unknown_cast move %55 as t5
     %34 = blob_size move %33
     %35 = call @console_log_format(move %28, move %31, move %34) -> bb16
   bb15:

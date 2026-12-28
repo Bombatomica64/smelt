@@ -645,7 +645,7 @@ impl FunctionEmitter<'_> {
         (key, wanted): (TypeId, TypeId),
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let item = self.extract_rendered(&RustExpr::path("smelt_value"), wanted, scope)?;
+        let item = self.extract_rendered(&RustExpr::bound("smelt_value"), wanted, scope)?;
         let of_view = |view: &str| {
             if self.is_prop_key_record_key(key) {
                 format!("SmeltPropKeyRecord::smelt_of_view({view})")

@@ -90,7 +90,10 @@ impl FunctionEmitter<'_> {
     /// and `close`.
     fn tag_arms(&self, reading: TagReading, open: &str, close: &str) -> String {
         let (bigint, python) = match reading {
-            TagReading::Truth => ("!::num_traits::Zero::is_zero(&value)", "value.truthy()"),
+            TagReading::Truth => (
+                "value.sign() != ::num_bigint::Sign::NoSign",
+                "value.truthy()",
+            ),
             TagReading::Text => ("value.to_string()", "value.to_string()"),
             TagReading::Number => ("smelt_bigint_to_number(&value)", "value.to_js_number()"),
             TagReading::Integer => (
@@ -143,10 +146,7 @@ impl FunctionEmitter<'_> {
                     && !self.place_is_reference_class_field(place)
                     && !self.index_place_read_is_owned(place) =>
             {
-                Ok(RustExpr::loose(format!(
-                    "&{}",
-                    self.place_expr(place)?.tight()
-                )))
+                self.place_reference(place)
             }
             Operand::Const(_) => Ok(RustExpr::loose(format!(
                 "&{}",
