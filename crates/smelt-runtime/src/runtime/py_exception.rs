@@ -31,6 +31,10 @@ struct SmeltPyException {
     //~ Its `__context__`, which every name bound to it shares.
     context: SmeltPyExceptionContext,
 // @smelt:end
+// @smelt:if py_os_error
+    //~ What an `OSError` tells besides its arguments.
+    system: Option<::std::rc::Rc<SmeltPySystemError>>,
+// @smelt:end
 }
 
 // @smelt:if panic_route
@@ -110,12 +114,12 @@ pub struct SmeltPyExceptionArg {
 impl SmeltPyException {
     //~ An instance of the class whose chain is `classes`, built from `args`.
     fn new(classes: &'static [&'static str], args: Vec<SmeltPyExceptionArg>) -> Self {
-        Self { classes, args: args.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*/}
+        Self { classes, args: args.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*/}
     }
 
     //~ The exception a `raise` of a user exception class's instance raises.
     fn from_instance(instance: ::std::rc::Rc<dyn SmeltPyExceptionObject>) -> Self {
-        Self { classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), /*@if py_exception_context*/context: instance.py_context(), /*@end*/instance: Some(instance) }
+        Self { classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), /*@if py_exception_context*/context: instance.py_context(), /*@end*//*@if py_os_error*/system: None, /*@end*/instance: Some(instance) }
     }
 
     //~ The instance `downcast` finds, when it is one.
@@ -171,7 +175,7 @@ impl SmeltPyException {
     //~ is its message.
     fn from_message(text: String) -> Self {
         let repr = text.py_repr();
-        Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*/}
+        Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*/}
     }
 
     //~ Whether an `except` clause naming `classes` catches this exception.
@@ -436,6 +440,9 @@ impl ::std::fmt::Display for SmeltPyException {
         if let Some(instance) = &self.instance {
             return formatter.write_str(&instance.py_text());
         }
+        // @smelt:if py_os_error
+        if let Some(system) = &self.system { return formatter.write_str(&system.text()); }
+        // @smelt:end
         match &*self.args {
             [] => Ok(()),
             [only] if self.classes.contains(&"KeyError") => formatter.write_str(&only.repr),
@@ -444,6 +451,67 @@ impl ::std::fmt::Display for SmeltPyException {
         }
     }
 }
+
+// @smelt:if py_os_error
+/// What the system said of a call that failed, and of which file.
+#[allow(dead_code)]
+struct SmeltPySystemError { number: i32, reason: String, file: Option<String>, other: Option<String> }
+
+#[allow(dead_code)]
+impl SmeltPySystemError {
+    //~ `str(e)` of an `OSError`.
+    fn text(&self) -> String {
+        let files = match (&self.file, &self.other) {
+            (Some(file), Some(other)) => format!(": {} -> {}", file.py_repr(), other.py_repr()),
+            (Some(file), None) => format!(": {}", file.py_repr()),
+            _ => String::new(),
+        };
+        format!("[Errno {}] {}{files}", self.number, self.reason)
+    }
+}
+
+#[allow(dead_code)]
+impl SmeltPyException {
+    //~ `e.errno`, `e.strerror`, `e.filename` and `e.filename2`: `None` for an
+    //~ exception the program made from a text alone.
+    fn os_errno(&self) -> Option<SmeltPyInt> { self.system.as_ref().map(|system| system.number.into()) }
+    fn os_strerror(&self) -> Option<String> { self.system.as_ref().map(|system| system.reason.clone()) }
+    // @smelt:if py_value
+    fn os_filename(&self) -> SmeltPyValue { self.system.as_ref().and_then(|system| system.file.clone()).map_or(SmeltPyValue::None, SmeltPyValue::Str) }
+    fn os_filename2(&self) -> SmeltPyValue { self.system.as_ref().and_then(|system| system.other.clone()).map_or(SmeltPyValue::None, SmeltPyValue::Str) }
+    // @smelt:end
+}
+
+/// The exception CPython raises for a call to the system that failed: the
+/// subclass of `OSError` its number has, about `file`.
+#[allow(dead_code)]
+fn smelt_py_os_error(error: &::std::io::Error, file: Option<String>, other: Option<String>) -> Box<dyn ::std::error::Error> {
+    use ::std::io::ErrorKind;
+    let Some(number) = error.raw_os_error() else {
+        //~ The standard library refuses such a name before it asks the system.
+        let is_name = error.kind() == ErrorKind::InvalidInput;
+        return smelt_py_value_error(&if is_name { "embedded null byte".to_owned() } else { error.to_string() });
+    };
+    let classes: &'static [&'static str] = match error.kind() {
+        ErrorKind::NotFound => &["FileNotFoundError", "OSError", "Exception", "BaseException"],
+        ErrorKind::AlreadyExists => &["FileExistsError", "OSError", "Exception", "BaseException"],
+        ErrorKind::PermissionDenied => &["PermissionError", "OSError", "Exception", "BaseException"],
+        ErrorKind::IsADirectory => &["IsADirectoryError", "OSError", "Exception", "BaseException"],
+        ErrorKind::NotADirectory => &["NotADirectoryError", "OSError", "Exception", "BaseException"],
+        ErrorKind::BrokenPipe => &["BrokenPipeError", "ConnectionError", "OSError", "Exception", "BaseException"],
+        ErrorKind::Interrupted => &["InterruptedError", "OSError", "Exception", "BaseException"],
+        ErrorKind::TimedOut => &["TimeoutError", "OSError", "Exception", "BaseException"],
+        ErrorKind::WouldBlock => &["BlockingIOError", "OSError", "Exception", "BaseException"],
+        _ => &["OSError", "Exception", "BaseException"],
+    };
+    let shown = error.to_string();
+    let reason = shown.split(" (os error").next().unwrap_or_default().to_owned();
+    let shown_number = number.to_string();
+    let args = vec![SmeltPyExceptionArg { text: shown_number.clone(), repr: shown_number }, SmeltPyException::arg(&reason)];
+    let system = SmeltPySystemError { number, reason, file, other };
+    SmeltPyException { system: Some(::std::rc::Rc::new(system)), ..SmeltPyException::new(classes, args) }.into_error()
+}
+// @smelt:end
 
 /// The line that ends a traceback, which an exception nothing catches prints.
 impl ::std::fmt::Debug for SmeltPyException {

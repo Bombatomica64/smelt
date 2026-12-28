@@ -139,7 +139,7 @@ pub use private_name::{declared_private_name, shared_private_name};
 pub use required_records::{collect_required_records, leads_back_to_itself};
 /// The stdlib element table, re-exported so MIR and codegen name the SAME
 /// type HIR does rather than each reaching for the registry crate.
-pub use smelt_stdlib::TypedArrayElement;
+pub use smelt_stdlib::{PyLibraryFunction, TypedArrayElement};
 pub use symbol::{OriginalNameTable, SymbolInterner, SymbolOrigin, SynthesizedName};
 pub use ty::{Absence, AbsentMessage, FunctionType, IntWidth, Type, TypeInterner};
 pub use type_args::{TypeArgument, TypeArgumentValue, TypeArguments, UnresolvedTypeArgument};

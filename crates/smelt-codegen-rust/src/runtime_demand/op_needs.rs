@@ -627,6 +627,18 @@ impl RuntimeDemand {
             // The container's own type pulls its block in (`add_stdlib_class`);
             // an op on one is listed so the dispatch stays exhaustive.
             Rvalue::PyCollectionNew { .. } | Rvalue::PyCollectionOp { .. } => {}
+            Rvalue::PyBytesLiteral { .. } => {
+                self.add_stdlib_class(smelt_stdlib::StdlibClass::PyLibrary(
+                    smelt_stdlib::PyLibraryClass::Bytes,
+                ));
+            }
+            Rvalue::PyLibraryCall { function, .. } => {
+                let owner = function.row().rust.split("::").next().unwrap_or_default();
+                match smelt_stdlib::PY_LIBRARY_CLASSES.iter().find(|class| class.rust == owner) {
+                    Some(class) => self.add_stdlib_class(smelt_stdlib::StdlibClass::PyLibrary(class.class)),
+                    None => self.add(Need::PyOsError),
+                }
+            }
             Rvalue::PyStr { .. } => {
                 self.add(Need::PyRepr);
             }
@@ -856,8 +868,6 @@ impl RuntimeDemand {
             | Rvalue::PyStrByteLen { .. }
             | Rvalue::PyStrCharAt { .. }
             | Rvalue::StringJoin { .. }
-            | Rvalue::FileReadText { .. }
-            | Rvalue::FileWriteText { .. }
             | Rvalue::HostConstruct { .. }
             | Rvalue::BuiltinNamespace { .. }
             | Rvalue::ArgumentsObject { .. }

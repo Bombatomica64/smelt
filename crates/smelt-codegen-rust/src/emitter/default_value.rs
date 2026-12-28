@@ -143,6 +143,12 @@ impl FunctionEmitter<'_> {
             Type::Class { .. } if self.is_py_exception_type(ty) => {
                 Ok(RustExpr::atom("SmeltPyException::default()"))
             }
+            Type::Class { name, .. }
+                if let Some(smelt_stdlib::StdlibClass::PyLibrary(class)) =
+                    self.stdlib_class_of_symbol(*name)? =>
+            {
+                Ok(RustExpr::atom(format!("{}::default()", class.row().rust)))
+            }
             Type::Class { name, .. } if self.is_regexp_class_symbol(*name)? => Ok(RustExpr::atom(
                 "SmeltRegExp::new(String::new(), String::new())",
             )),

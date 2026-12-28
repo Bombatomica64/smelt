@@ -92,9 +92,12 @@ impl FunctionEmitter<'_> {
             Some(Type::Tuple(items)) => items
                 .iter()
                 .all(|item| self.tuple_is_totally_ordered(*item)),
-            Some(Type::Class { .. }) => self
-                .py_tuple_item(ty)
-                .is_some_and(|item| self.tuple_is_totally_ordered(item)),
+            Some(Type::Class { .. }) => {
+                self.is_ordered_library_class(ty)
+                    || self
+                        .py_tuple_item(ty)
+                        .is_some_and(|item| self.tuple_is_totally_ordered(item))
+            }
             _ => false,
         }
     }
@@ -190,6 +193,7 @@ impl FunctionEmitter<'_> {
                 self.mir
                     .class_named(*name)
                     .is_some_and(|class| crate::int_enums::enum_data(class).is_some())
+                    || self.is_ordered_library_class(ty)
                     || self
                         .py_tuple_item(ty)
                         .is_some_and(|item| self.py_orders_natively(item))

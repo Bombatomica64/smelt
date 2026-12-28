@@ -167,6 +167,10 @@ mod runtime {
     include!("runtime/module_state.rs");
     include!("runtime/py_call_binding.rs");
     include!("runtime/py_held_call.rs");
+    include!("runtime/py_text.rs");
+    include!("runtime/py_bytes.rs");
+    include!("runtime/py_path.rs");
+    include!("runtime/py_file.rs");
     include!("runtime/py_tuple.rs");
     include!("runtime/py_value.rs");
     include!("runtime/py_value_ops.rs");

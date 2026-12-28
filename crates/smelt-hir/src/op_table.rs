@@ -2674,20 +2674,6 @@ macro_rules! op_group_transcribed {
                     hir: format!("url_{field:?} {url}"),
                     mir: format!("url_{} {url}", field.text()),
                 );
-            /// Read a UTF-8 text file.
-            FileReadText {
-                /// File path to read.
-                path: one,
-            }
-                => (format!("file_read_text {path}"));
-            /// Write a UTF-8 text file.
-            FileWriteText {
-                /// File path to write.
-                path: one,
-                /// Text content to write.
-                text: one,
-            }
-                => (format!("file_write_text {path}, {text}"));
             /// Construct a modeled host `Blob` or `File` record from constructor
             /// arguments (`new Blob(parts?, options?)` / `new File(parts, name, options?)`).
             ///
@@ -3660,6 +3646,25 @@ macro_rules! op_group_transcribed {
                 fallible(method.fallible())
                 call(format!("@py_collection_{method}"))
                 => (format!("py_collection_{method} {receiver}{}", tail(", ", ", ", &args)));
+            /// A function of Python's standard library, by its row in
+            /// `smelt_stdlib::py_library`.
+            PyLibraryCall {
+                /// The function.
+                function: [$crate::PyLibraryFunction],
+                /// One operand for each parameter the runtime's function takes,
+                /// the receiver first. What a `*args` takes comes last.
+                args: many,
+            }
+                side_effect(function.has_effect())
+                fallible(function.raises())
+                call(format!("@{}", function.row().name))
+                => (format!("py_library_call {} [{}]", function.row().name, args.join(", ")));
+            /// A Python `bytes` as the program writes it (`b"\x00a"`).
+            PyBytesLiteral {
+                /// The bytes.
+                bytes: [Vec<u8>],
+            }
+                => (format!("py_bytes {bytes:?}"));
             /// One step of a Python call whose argument count only the run
             /// tells (`f(*xs, **extra)`): a check, which answers nothing or
             /// raises `CPython`'s `TypeError`, or the call of a function value.
