@@ -249,10 +249,10 @@ impl ModuleBuilder<'_> {
         let site = format!("@{}", param.span.start);
         let known = self.type_param_owners.get(&param.span.start);
         let module = known.and_then(|owner| owner.module.as_ref());
-        let owner = known.map_or(&site, |owner| &owner.item);
+        let item = known.map_or(&site, |owner| &owner.item);
         let written = known.and_then(|owner| owner.written.as_deref());
         let key = format!(
-            "{spelling}\u{1f}tp{}:{owner}",
+            "{spelling}\u{1f}tp{}:{item}",
             module.unwrap_or(&self.module_key).as_str()
         );
         let symbols = &mut self.ctx.krate.symbols;

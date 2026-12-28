@@ -178,9 +178,11 @@ fn is_given(krate: &Crate, body: &Body, local: LocalId) -> bool {
         return true;
     }
     let makers = krate.bodies.iter().flat_map(|outer| {
-        outer.exprs.iter().filter_map(move |node| match &node.kind {
-            ExprKind::Closure(closure) if closure.body == body.id => Some((outer, closure)),
-            _ => None,
+        outer.exprs.iter().filter_map(move |node| {
+            let ExprKind::Closure(closure) = &node.kind else {
+                return None;
+            };
+            (closure.body == body.id).then_some((outer, closure))
         })
     });
     let mut found = false;

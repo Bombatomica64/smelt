@@ -203,10 +203,10 @@ pub(crate) fn module_states(mir: &Mir, context: &EmitContext) -> Result<String, 
 /// What evaluating the module of `body` runs, as a `SmeltModuleBody`.
 fn evaluation(mir: &Mir, context: &EmitContext, body: &StartupBody) -> Result<String, EmitError> {
     let function = function_of(mir, body)?;
-    let name = startup_path(context, function, body)?;
+    let path = startup_path(context, function, body)?;
     let is_main = mir.symbols.get(function.name) == Some("main");
     let name = if !is_main {
-        name
+        path
     } else if crate::test_plan::plan_runs_body(mir, function) {
         crate::test_plan::ENTRY_BODY_NAME.to_owned()
     } else {

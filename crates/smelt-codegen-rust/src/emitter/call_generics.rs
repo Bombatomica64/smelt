@@ -177,8 +177,9 @@ impl FunctionEmitter<'_> {
             // the erased value (`Emitter<unknown>`, or an emitter of functions)
             // is what the class's parameter is there, whatever the argument's
             // own type would make of it.
-            let stated = stated.or_else(|| self.as_the_receiver_was_built(&ordered, instance));
-            let Some(mut at_receiver) = stated else {
+            let Some(mut at_receiver) =
+                stated.or_else(|| self.as_the_receiver_was_built(&ordered, instance))
+            else {
                 return Ok(None);
             };
             if !matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
@@ -1670,11 +1671,11 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let known = bind_class_type_params(self.mir, &ordered, instance, self);
-        let known = if known.all_concrete() {
-            Some(known)
+        let at_instance = bind_class_type_params(self.mir, &ordered, instance, self);
+        let known = if at_instance.all_concrete() {
+            Some(at_instance)
         } else {
-            self.at_the_callers_generics(&ordered, instance, known)
+            self.at_the_callers_generics(&ordered, instance, at_instance)
         };
         let Some(mut bindings) = known else {
             return Ok(None);

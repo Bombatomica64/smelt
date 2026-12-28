@@ -872,11 +872,11 @@ impl FunctionEmitter<'_> {
         bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<RustExpr, EmitError> {
         let value = self.value_at_type(arg, instantiated_ty)?;
-        let Some(bindings) = bindings else {
+        let Some(at_call) = bindings else {
             return Ok(value);
         };
         let caller_scope = self.current_function_type_params();
-        let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(bindings);
+        let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(at_call);
         self.held_slot_abi_bridge(
             &value,
             (instantiated_ty, &TypeSubstitution::lexical(&caller_scope)),

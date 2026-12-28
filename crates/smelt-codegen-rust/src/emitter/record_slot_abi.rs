@@ -587,11 +587,11 @@ impl FunctionEmitter<'_> {
             }
             _ => return Ok(value_text.clone()),
         };
-        let bridged = self.held_slot_abi_bridge(&held, (from, from_env), (to, to_env))?;
-        if bridged.as_str() == held.as_str() {
+        let inner = self.held_slot_abi_bridge(&held, (from, from_env), (to, to_env))?;
+        if inner.as_str() == held.as_str() {
             return Ok(value_text.clone());
         }
-        let bridged = bridged.delimited();
+        let bridged = inner.delimited();
         Ok(if is_list {
             RustExpr::atom(format!(
                 "{{ let smelt_callbacks: SmeltList<_> = {value_text}; \
