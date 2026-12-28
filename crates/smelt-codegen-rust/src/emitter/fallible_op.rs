@@ -66,6 +66,17 @@ impl FunctionEmitter<'_> {
         let Some(Type::Dict(key_ty, value_ty)) = self.mir.types.get(dict_ty) else {
             return Err(EmitError::new("a Python dict read needs a dict"));
         };
+        if self.is_untyped_key_of(key, *key_ty)? {
+            let found = self.entry_of_untyped_key(dict, &RustExpr::path("smelt_key"), "get")?;
+            return Ok((
+                RenderedCall::propagating(RustExpr::atom(format!(
+                    "{{ let smelt_key = {key}; {found}.ok_or_else(|| smelt_py_key_error(&smelt_key)) }}",
+                    key = self.operand_expr(key)?.delimited(),
+                    found = found.tight()
+                ))),
+                *value_ty,
+            ));
+        }
         let dict_text = self.operand_borrow_expr(dict)?;
         let cloned = if self.map_op_uses_smelt_record(dict_ty, *key_ty)
             || self.map_op_uses_js_key_map(dict_ty, *key_ty)
