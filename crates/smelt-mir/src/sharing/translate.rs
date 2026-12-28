@@ -20,6 +20,7 @@ use smelt_hir::{Symbol, Type, TypeId};
 use super::signatures::{Signatures, Taken, is_handle};
 use super::uses::{Held, converts_a_parameter};
 use super::{Block, Body, Name, Site, Step};
+use crate::absent_locals::{Absent, absent_only_locals, operand_absence};
 use crate::definite_assignment::yield_edges;
 use crate::flow_graph::liveness::private_locals;
 use crate::int_bools::place_ty;
@@ -204,6 +205,8 @@ struct Translation<'mir, 'model> {
     body: MirBody<'mir>,
     /// What reading each local gives, where the body does not decide it.
     closed: Vec<Option<Outside>>,
+    /// Its temporaries that stand for `null` or `undefined`.
+    absent: HashMap<LocalId, Absent>,
     /// The blocks made so far.
     blocks: Vec<Block>,
     /// Where each of their steps is.
@@ -224,6 +227,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         body: MirBody<'mir>,
     ) -> Self {
         Self {
+            absent: absent_only_locals(body.locals, body.blocks),
             closed: closed_locals(source, row, body),
             blocks: vec![Block::default(); body.blocks.len().saturating_add(1)],
             places: Vec::new(),
@@ -435,6 +439,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         let held = Held::by(value);
         let written = Self::written(value).filter(|operand| operand.local().is_some());
         let mut given_back = None;
+        let converts = converts_a_parameter(value) && !self.asks_absence(value);
         value.reads(|operand| {
             let is_written = written.is_some_and(|other| std::ptr::eq(other, operand));
             if is_written
@@ -445,7 +450,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 given_back = Some((name, self.spot));
             } else {
                 let takes = held.holds(operand) && self.is_used_up(value, operand)
-                    || converts_a_parameter(value) && self.is_of_a_parameter(operand);
+                    || converts && self.is_of_a_parameter(operand);
                 self.operand(operand, takes, looks);
             }
         });
@@ -466,6 +471,18 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 if !self.source.mir.types.get(*key).is_some_and(Type::is_text));
         }
         !matches!(operation, Rvalue::Binary { .. }) || ty.is_some_and(Type::is_text)
+    }
+
+    /// Whether `operation` is a test for `null` or `undefined`: a value of a type
+    /// parameter answers it where it is.
+    fn asks_absence(&self, operation: &Rvalue) -> bool {
+        let Rvalue::Binary { op, lhs, rhs } = operation else {
+            return false;
+        };
+        op.is_equality()
+            && [lhs, rhs]
+                .into_iter()
+                .any(|operand| operand_absence(operand, &self.absent).is_some())
     }
 
     /// Whether `operand` is a local of a type parameter, or of an optional of one.

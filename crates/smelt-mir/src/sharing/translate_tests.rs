@@ -71,11 +71,11 @@ fn a_record_that_is_given_back_and_used_is_copied() {
 /// asks one takes the value, and its caller, which is done with it, hands it over.
 #[test]
 fn a_value_of_a_type_parameter_is_handed_to_who_asks_what_it_is() {
-    let asked = "function missing<T>(value: T): boolean { return value === undefined; }
-    function f(text: string[]): boolean { return missing(text); }";
+    let asked = "function text<T>(value: T): boolean { return typeof value === 'string'; }
+    function f(items: string[]): boolean { return text(items); }";
     assert_eq!(obstacles(asked), []);
-    let again = "function missing<T>(value: T): boolean { return value === undefined; }
-    function f(text: string[]): string[] { return missing(text) ? [] : text; }";
+    let again = "function text<T>(value: T): boolean { return typeof value === 'string'; }
+    function f(items: string[]): string[] { return text(items) ? [] : items; }";
     assert_eq!(obstacles(again), [Obstacle::UsedAgain]);
 }
 
@@ -123,4 +123,14 @@ fn a_collection_that_gives_its_items_up_is_taken() {
 fn a_text_that_is_added_to_is_taken() {
     let joined = "function join(left: string, right: string): string { return left + right; }";
     assert_eq!(owned_parameters(joined), [true, false]);
+}
+
+/// A value of a type parameter answers whether it is `null` where it is, and so is
+/// lent to a function that only asks that.
+#[test]
+fn a_value_that_is_asked_for_its_absence_is_lent() {
+    let asked = "function rank<T>(value: T): number {
+        return value === null ? 1 : value == undefined ? 2 : 0;
+    }";
+    assert_eq!(owned_parameters(asked), [false]);
 }
