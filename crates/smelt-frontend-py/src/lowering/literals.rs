@@ -335,6 +335,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         self.note_operand_names(expr, body);
         self.note_none_use(expr);
+        self.note_place_uses(expr, type_hint);
         if let Some(slot) = type_hint
             && let Some(wrapper) = self.polymorphic_wrapper(expr, slot, body)
         {
@@ -820,6 +821,7 @@ impl ModuleBuilder<'_> {
             Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
         );
         let calls = slot.is_some_and(|wanted| self.takes_functions(wanted));
+        self.note_item_use(item, slot);
         let value = if displays {
             self.callable_operand(item, body, slot)?
         } else {

@@ -254,6 +254,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// How each value read is used, by the place it is written at
     /// (`lowering/narrowing.rs`, `present_read`).
     none_uses: HashMap<Span, NoneUse>,
+    /// The uses that take a value of a wider type than a test found
+    /// (`lowering/place_uses.rs`).
+    place_uses: HashMap<Span, PlaceUse>,
     /// Module-level definitions (functions, classes) whose lowering failed.
     /// Their diagnostic is already reported; a later statement that fails
     /// only because it uses one is a cascade, not a second problem.
@@ -669,6 +672,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             import_aliases: HashMap::new(),
             operand_names: HashSet::new(),
             none_uses: HashMap::new(),
+            place_uses: HashMap::new(),
             failed_definitions: HashSet::new(),
             enclosing_loops: Vec::new(),
             pytest_fixtures: IndexMap::new(),
@@ -1054,6 +1058,7 @@ include!("lowering/statement.rs");
 include!("lowering/unpacking.rs");
 include!("lowering/control_flow.rs");
 include!("lowering/narrowing.rs");
+include!("lowering/place_uses.rs");
 include!("lowering/runtime_protocols.rs");
 // Python truth tests (`if xs:`, `not s`, `bool(x)`).
 include!("lowering/truthiness.rs");
