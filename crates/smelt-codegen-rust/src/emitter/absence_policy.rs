@@ -396,6 +396,18 @@ impl FunctionEmitter<'_> {
         name: Symbol,
         value: &RustExpr,
     ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(policy) = self.erasure_policy(name)? else {
+            return Ok(None);
+        };
+        Ok(Some(RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!("{policy}::erase({value})", value = value.delimited()),
+        ))))
+    }
+
+    /// The policy that says which absent value a `name` erases to here; `None`
+    /// where its own type does.
+    pub(super) fn erasure_policy(&self, name: Symbol) -> Result<Option<String>, EmitError> {
         if self.context.absences.has_records()
             && let Some(bound) = self.inherited_bound(name)
         {
@@ -404,8 +416,7 @@ impl FunctionEmitter<'_> {
                 let lexical = TypeSubstitution::lexical(&scope);
                 self.policy_in(bound, &lexical, &mut BTreeSet::new())
             })?;
-            return Ok((policy != OWN_ABSENCE)
-                .then(|| RustExpr::atom(format!("{policy}::erase({})", value.delimited()))));
+            return Ok((policy != OWN_ABSENCE).then_some(policy));
         }
         if !self.absence_params().contains(&name) {
             // A closure or a generated item has no parameters of its function's.
@@ -421,14 +432,7 @@ impl FunctionEmitter<'_> {
             );
             return Ok(None);
         }
-        Ok(Some(RustExpr::atom(self.carrier_format(
-            self.carrier()?,
-            format_args!(
-                "{}::erase({value})",
-                policy_param(self.mir, name)?,
-                value = value.delimited()
-            ),
-        ))))
+        policy_param(self.mir, name).map(Some)
     }
 
     /// The erasure of `value`, a union its program stores in an enum.
