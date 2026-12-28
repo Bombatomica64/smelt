@@ -237,7 +237,7 @@ impl ModuleBuilder<'_> {
             let [path, rest @ ..] = args else {
                 return Ok(None);
             };
-            let mut mode = match rest {
+            let mut mode_arg = match rest {
                 [] => None,
                 [mode] => Some(mode),
                 _ => return Ok(None),
@@ -251,11 +251,11 @@ impl ModuleBuilder<'_> {
                     Some("encoding")
                         if matches!(&keyword.value, Expr::StringLiteral(s)
                         if matches!(s.value.to_str(), "utf-8" | "utf8")) => {}
-                    Some("mode") if mode.is_none() => mode = Some(&keyword.value),
+                    Some("mode") if mode_arg.is_none() => mode_arg = Some(&keyword.value),
                     _ => return Ok(None),
                 }
             }
-            let mode = match mode {
+            let mode = match mode_arg {
                 None => "r",
                 Some(Expr::StringLiteral(s)) => s.value.to_str(),
                 _ => return Ok(None),

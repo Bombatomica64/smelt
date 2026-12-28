@@ -243,10 +243,10 @@ impl ModuleBuilder<'_> {
                     && self.qualified_callee(call).as_deref() == Some("sys.exit")
                     && let Some(chain) = builtin_exception_chain("SystemExit")
                 {
-                    let thrown = self.exception_new_expr(&chain, Some(call), self.span(call.range()), body)?;
+                    let exception = self.exception_new_expr(&chain, Some(call), self.span(call.range()), body)?;
                     let thrown = if self.names_exception_context() {
-                        self.handling_step(smelt_hir::PyHandlingStep::Raised, thrown, body)
-                    } else { thrown };
+                        self.handling_step(smelt_hir::PyHandlingStep::Raised, exception, body)
+                    } else { exception };
                     body.push_stmt_to_block(block, HirStmt::Throw(thrown));
                     return Ok(());
                 }
