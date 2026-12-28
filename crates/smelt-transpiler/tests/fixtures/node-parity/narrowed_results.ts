@@ -63,3 +63,12 @@ function promised<T>(data: readonly T[], test: (v: T) => boolean): [T[], T[]] {
 }
 const [first, second] = promised(mixed, isText);
 console.log(first.join("+"), second[0] + second[1]);
+
+// The test comes first, and the function it answers takes the list.
+function split<T, S extends T>(test: (v: T) => v is S): (data: readonly T[]) => [S[], Exclude<T, S>[]] {
+  return (data) => parts(data, test);
+}
+const [words, amounts] = split(isText)(mixed);
+console.log(words.join("+"), amounts[0] + amounts[1]);
+const [boxes, rounds] = split(isSquare)(shapes);
+console.log(boxes[1].s, rounds[0].r, rounds[0] === shapes[1]);
