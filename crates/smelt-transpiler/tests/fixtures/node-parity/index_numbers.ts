@@ -14,4 +14,11 @@ show("parse", parseInt("15", 10) / 2, parseInt("15") / 2, Number("7") / 2, "abc"
 show("replace", "a-b-c".replace(/b/, (_m, offset: number) => String(offset / 4)), "ab".split("").map((c, i) => c + i / 2)); const m = /b/.exec("ab")!; show("index", m.index / 2); const r = /a/g; r.exec("xa"); show("lastIndex", r.lastIndex / 4);
 show("sort", [3, 1, 2].sort((a, b) => (a - b) / 2)); show("map size", new Map([[1, 1]]).size / 2, new Set([1, 2, 3]).size / 2); show("string iter", [..."abc"].map((_, i) => i / 2)); new Map([["a", 3]]).forEach((v) => show("map forEach", v / 2));
 show("math", Math.floor(7.5) / 2, Math.trunc(7.5) / 2, Math.round(2.5) / 2, Math.sign(-3) / 2, (7 | 0) / 2, (7 >>> 0) / 2, ~~7 / 2, Math.clz32(1) / 2, Math.imul(3, 5) / 2);
+show("template", xs.map((_, i) => `${i / 2}|${-i}|${i % 0.7}`)); show("negated", xs.map((_, i) => [Object.is(-i, -0), 1 / -i < 0, 1 / (i * -1) < 0, 1 / (-i % 2) < 0]));
+const kept: number[] = []; const rows: { at: number }[] = []; xs.forEach((_, i) => { kept.push(i); rows.push({ at: i }); }); xs.map((_, i) => { kept.push(i); rows.push({ at: i }); return i; });
+kept.push(0.5); rows[0]!.at = 0.25; show("kept", kept, rows, kept.map((k) => k / 4)); const last = { at: 0 }; xs.map((_, i) => { last.at = i; last.at /= 4; return 0; }); show("record", last);
+function same<T>(value: T): T { return value; } function loose(value: any): any { return value / 4; } const halved = (n: number): number => n / 2;
+show("passed", xs.map((_, i) => same(i) / 2), xs.map((_, i) => loose(i)), xs.map((_, i) => halved(i)), xs.map((_, i) => [i, 0.5]), xs.map((_, i) => ({ i }))); const typed: [number, string][] = xs.map((x, i) => [i, String(x)]); typed[0]![0] = 0.5; show("tuples", typed);
+show("shifts", xs.map((_, i) => (i + 1) << 31), xs.map((_, i) => (i + 1) << 33), xs.map((_, i) => ~i), xs.map((_, i) => (i - 1) >>> 0), xs.map((_, i) => (i - 1) % 2), xs.map((_, i) => 2 ** i), xs.map((_, i) => (i + 1) * 4503599627370496 * 4 + 1));
+show("chosen", xs.map((_, i) => (i > 0 ? i : 0.5)), xs.map((_, i) => i || 0.5), xs.map((_, i) => Math.max(i, 0.5)), xs.map((_, i) => xs[i]! + xs[xs.length - 1 - i]! / 2), xs.map((_, i) => xs[i + 1] ?? "none"), xs.map((_, i) => xs[i / 2] ?? "none"));
 export {};
