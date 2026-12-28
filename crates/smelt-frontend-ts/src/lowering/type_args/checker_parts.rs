@@ -118,13 +118,11 @@ impl<'facts> Parts<'facts> {
     }
 
     /// Pair a signature's parameters by the arguments they take, then its result.
-    /// A parameter of type `never` takes none, and says nothing of the other's.
     fn pair_signature(&mut self, declared: &TsSignature, actual: &TsSignature) {
         let arguments = declared.parameters.len().max(actual.parameters.len());
         for index in 0..arguments {
             if let Some(own) = argument_type(self.facts, declared, index)
                 && let Some(given) = argument_type(self.facts, actual, index)
-                && !matches!(self.kind(given), Some(TsTypeKind::Never))
             {
                 self.pair(own, given);
             }

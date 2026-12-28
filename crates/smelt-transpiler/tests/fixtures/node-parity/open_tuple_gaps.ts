@@ -24,3 +24,6 @@ function last<T extends unknown[]>(row: readonly [...T], at: number): unknown {
   return row[at];
 }
 console.log(last(["x", 1], 1), last(["x", 1], 5), last(["x"], 1));
+// The rows of a list of lists are the lists of `...T`, of any length each.
+const loose = [["a", 1, true, 32], ["b", 2, false]];
+console.log(unzip(loose));

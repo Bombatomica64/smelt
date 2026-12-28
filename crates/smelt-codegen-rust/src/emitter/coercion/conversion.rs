@@ -348,7 +348,9 @@ impl FunctionEmitter<'_> {
                 Conversion::ThroughErased
             });
         }
-        if self.is_erased_slot_type(target) {
+        // A slot of type `never` is stored erased: `(fn as any)("text")` for an
+        // `fn: (value: never) => string` hands it a string.
+        if self.is_erased_slot_type(target) || types.get(target) == Some(&Type::Never) {
             return Ok(if self.is_the_erased_value(source) {
                 Conversion::Same
             } else {

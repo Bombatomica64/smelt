@@ -17,7 +17,6 @@
 
 use std::borrow::Cow;
 
-use crate::deep_equality::mentions_type_param;
 use smelt_hir::{FunctionType, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
 use smelt_mir::{
     Callee, ClosureId, DeclaredValue, LocalDecl, LocalId, Mir, MirClosure, MirFunction, Terminator,
@@ -37,8 +36,6 @@ struct DeclaredWrapper {
     closure: MirClosure,
     /// The local its call writes.
     answer: LocalId,
-    /// Whether the call answers a promise of that.
-    is_promise: bool,
 }
 
 /// Add the declared value of each generic function item read at an instance
@@ -87,21 +84,17 @@ fn declared_values(mir: &Mir) -> Vec<(usize, DeclaredWrapper)> {
 }
 
 /// The wrapper `closure` at the declared types of its item, or `None` when the
-/// item is not generic, `closure` is at them already, or it wraps the item at
-/// another shape (`item_value_at_rest_signature` of the frontend), which is no
-/// instance of it.
+/// closure is at them already, as each of a function that is not generic is, or
+/// wraps the item at another shape (`item_value_at_rest_signature` of the
+/// frontend), which is no instance of it.
 fn declared_value(mir: &Mir, closure: &MirClosure) -> Option<DeclaredWrapper> {
     let call = forwarded_call(mir, closure)?;
     let item = call.item;
     let has_item_shape = item.rest == closure.rest && item.params.len() == closure.params.len();
     let declared = param_types(&item.locals, &item.params)?;
-    let is_generic = declared
-        .iter()
-        .chain([&item.return_ty])
-        .any(|ty| mentions_type_param(mir, *ty, 0));
     let is_declared = declared == param_types(&closure.locals, &closure.params)?
         && item.return_ty == answered(mir, item, closure.return_ty);
-    if !has_item_shape || !is_generic || is_declared {
+    if !has_item_shape || is_declared {
         return None;
     }
     let mut wrapper = closure.clone();
@@ -112,7 +105,6 @@ fn declared_value(mir: &Mir, closure: &MirClosure) -> Option<DeclaredWrapper> {
     Some(DeclaredWrapper {
         closure: wrapper,
         answer: call.answer,
-        is_promise: answered(mir, item, closure.return_ty) != closure.return_ty,
     })
 }
 
@@ -131,15 +123,11 @@ fn erased_wrapper(types: &mut TypeInterner, declared: DeclaredWrapper) -> (MirCl
     let DeclaredWrapper {
         closure: mut wrapper,
         answer,
-        is_promise,
     } = declared;
     for decl in &mut wrapper.locals {
         decl.ty = erased(types, decl.ty);
     }
     wrapper.return_ty = erased(types, wrapper.return_ty);
-    if is_promise {
-        wrapper.return_ty = types.intern(Type::Future(wrapper.return_ty));
-    }
     let returned = wrapper.return_ty;
     retype(&mut wrapper, answer, returned);
     let unknown = types.intern(Type::Unknown);

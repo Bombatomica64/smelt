@@ -516,3 +516,10 @@ fn an_object_returned_as_a_type_parameter_is_that_object() -> TestResult {
 fn a_generic_function_held_untyped_takes_any_value() -> TestResult {
     verified_program("erased_generic_values", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a parameter of type `never` holds the value untyped
+/// code passes for it, and so does an instance chosen by such a parameter.
+#[test]
+fn a_never_slot_holds_what_untyped_code_puts_there() -> TestResult {
+    verified_program("never_slots", &[]).map(drop)
+}
