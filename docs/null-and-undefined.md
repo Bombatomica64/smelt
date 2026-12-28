@@ -88,7 +88,7 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
     predicate names, one the program deletes it from. The analysis is
     `crates/smelt-ts-types/src/undefined_members.rs`.
 - An erased `null` (one in an `any` or `unknown`, as `JSON.parse` gives) converted to a type that has no `null` throws
-  a `TypeError` at that conversion: `expected string, got null`. Decided by the project owner on 2026-12-26. So `const
+  a `TypeError` at that conversion: `expected string, got null`. Decided by the maintainer on 2026-12-26. So `const
   n: number = JSON.parse(text)` stays an `f64`. The rule is the same for every such type, a union without a `null` arm
   included, and for every place that converts: a declaration, an assignment, an argument, a result, a field, an
   element, a `Map`'s key or value, `as T`. A `try` around the conversion catches it. A type that has a `null` takes it,
@@ -98,6 +98,10 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
     after `const h: any = null` the call `q(h)` of a `q(x: string)` that ignores `x` returns.
   - A `try` that only converts (`try { return parsed(); } catch { … }` in a function that returns `string`) catches the
     error here; in JavaScript it comes at the later use, outside that `try`.
+  - A list converts as a whole: `for (const s of JSON.parse('["a", null]') as string[])` throws before the first turn,
+    also where a `break` keeps JavaScript from ever reaching the `null`.
+  - A generic function holds the elements as they are, so `f<string>(xs)` with an `any[]` throws where its result becomes
+    a `string`, not where the list goes in. `f<string | null>(xs)` does not throw.
   - **`boolean` is the exception**: it reads the `null` as `false` and never throws. Most places that ask for a boolean
     only test it (`rows.filter((row): boolean => row.on)`), which JavaScript does with any value. What stays different
     is that such a value prints `false` and `=== null` is false for it.
