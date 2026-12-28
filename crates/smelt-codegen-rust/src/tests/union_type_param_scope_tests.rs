@@ -67,16 +67,17 @@ fn union_declaration<'a>(source: &'a str, first_member: &str) -> &'a str {
     source.get(start..).unwrap_or_default()
 }
 
-/// A use site outside any generic item erases a union's free parameter
-/// instead of naming it.
+/// An item that declares the parameter spells it in the union, though only
+/// its result does; a use site outside any generic item erases it instead of
+/// naming it.
 #[test]
 fn union_use_site_erases_a_parameter_its_item_does_not_declare() {
     let source = source_for(FIXTURE);
-    let evaluator = emitted_function_body(&source, "fn empty_outcome(");
+    let evaluator = emitted_function_body(&source, "fn empty_outcome<T: ");
     let signature = evaluator.lines().next().unwrap_or_default();
     assert!(
-        signature.contains("SmeltUnknown>") && !signature.contains("<T>"),
-        "the evaluator declares no `T`, so its union return erases it: {signature}"
+        signature.contains("<T>") && !signature.contains("SmeltUnknown>"),
+        "the evaluator declares `T`, so its union return keeps it: {signature}"
     );
     let pick = emitted_function_body(&source, "fn pick(");
     let picked = pick.lines().next().unwrap_or_default();

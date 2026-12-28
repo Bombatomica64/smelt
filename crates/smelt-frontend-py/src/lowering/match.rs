@@ -1,6 +1,7 @@
 impl ModuleBuilder<'_> {
     /// Adapt Python iterables whose Rust representation is not directly indexable.
-    fn for_iterable(&mut self, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+    fn for_iterable(&mut self, given: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let iter = self.member_text(given, body);
         let iter_ty = Self::expr_ty(body, iter);
         let iter_span = usize::try_from(iter.0)
             .ok()
@@ -31,7 +32,7 @@ impl ModuleBuilder<'_> {
             }
             Some(Type::Class { .. }) => self.py_collection_iteration_list(iter, iter_span, body).unwrap_or(iter),
             Some(Type::PyValue) => {
-                let steps = self.stepped(iter, body);
+                let steps = self.dynamic_steps(iter, body);
                 self.generator_as_list(steps, body).unwrap_or(iter)
             }
             _ => iter,
@@ -84,7 +85,8 @@ impl ModuleBuilder<'_> {
     /// (`zip`, `enumerate`): [`Self::for_iterable`], a tuple of one item type as
     /// the list of its items, and a `str` as the list of its code points,
     /// one-character strings in order, as iterating a `str` yields them.
-    pub(super) fn iterable_as_list(&mut self, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+    pub(super) fn iterable_as_list(&mut self, given: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let iter = self.member_text(given, body);
         let iter_ty = Self::expr_ty(body, iter);
         if let Some(listed) = self.tuple_as_list(iter, body) {
             return listed;
@@ -159,9 +161,10 @@ impl ModuleBuilder<'_> {
                 || matches!(&case.pattern, RuffPattern::MatchValue(value) if matches!(value.value.as_ref(), Expr::Attribute(_)))
         });
         let scrutinee = self.expression(&match_stmt.subject, body)?;
-        // A value of no static type is compared with `==` too: Rust has no
-        // literal pattern for it.
-        if guarded || self.is_python_value(Self::expr_ty(body, scrutinee)) {
+        // A value of no static type, or of several, is compared with `==` too: Rust
+        // has no literal pattern for it.
+        let is_of_several = matches!(self.ctx.krate.types.get(Self::expr_ty(body, scrutinee)), Some(Type::Union(_)));
+        if guarded || is_of_several || self.is_python_value(Self::expr_ty(body, scrutinee)) {
             return self.guarded_match_statement(match_stmt, scrutinee, body, block);
         }
         let mut arms: Vec<MatchArm> = Vec::new();
@@ -286,14 +289,15 @@ impl ModuleBuilder<'_> {
             let flag_target = body.push_expr(HirExpr { kind: ExprKind::Local(matched), ty: bool_ty, span: case_span });
             let flag_set = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(true)), ty: bool_ty, span: case_span });
             body.push_stmt_to_block(run_block, HirStmt::Assign { target: flag_target, value: flag_set });
-            self.with_narrowings(&[], |this| {
+            let facts = self.case_facts(&match_stmt.subject, &case.pattern, body);
+            self.with_narrowings(&facts, |this| {
                 for stmt in &case.body {
                     this.statement_in_block(stmt, body, run_block)?;
                 }
                 Ok::<(), SmeltError>(())
             })?;
             let guard_cond = if let Some(guard) = case.guard.as_deref() {
-                self.python_condition(guard, body)?
+                self.with_narrowings(&facts, |this| this.python_condition(guard, body))?
             } else {
                 body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(true)), ty: bool_ty, span: case_span })
             };
@@ -301,6 +305,16 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(block, HirStmt::If { cond, then_block: case_block, else_block: None });
         }
         Ok(())
+    }
+
+    /// What the subject of a `match` is known to be where `pattern` matched it: an
+    /// instance of the class the pattern names.
+    fn case_facts(&mut self, subject: &Expr, pattern: &RuffPattern, body: &Body) -> Vec<(NarrowKey, Fact)> {
+        match pattern {
+            RuffPattern::MatchAs(PatternMatchAs { pattern: Some(inner), .. }) => self.case_facts(subject, inner, body),
+            RuffPattern::MatchClass(class) => self.instance_facts(subject, &class.cls, self.span(class.range), body).map_or_default(|facts| facts.then_facts),
+            _ => Vec::new(),
+        }
     }
 
     /// Compile `pattern`, matched against `subject`, into its test (`None`
@@ -323,10 +337,11 @@ impl ModuleBuilder<'_> {
             RuffPattern::MatchAs(PatternMatchAs { pattern: inner, name, .. }) => {
                 let mut compiled = match inner.as_deref() {
                     Some(sub_pattern) => self.compile_pattern(sub_pattern, subject, body)?,
-                    None => CompiledPattern { test: None, captures: Vec::new() },
+                    None => CompiledPattern { test: None, captures: Vec::new(), matched: None },
                 };
                 if let Some(capture) = name {
-                    compiled.captures.push((capture.as_str().to_owned(), self.span(capture.range), subject.clone()));
+                    let captured = compiled.matched.clone().unwrap_or_else(|| subject.clone());
+                    compiled.captures.push((capture.as_str().to_owned(), self.span(capture.range), captured));
                 }
                 Ok(compiled)
             }
@@ -338,19 +353,19 @@ impl ModuleBuilder<'_> {
                         return Err(SmeltError::unsupported(span, "an `|` pattern that binds names is not supported"));
                     }
                     let Some(test) = compiled.test else {
-                        return Ok(CompiledPattern { test: None, captures: Vec::new() });
+                        return Ok(CompiledPattern { test: None, captures: Vec::new(), matched: None });
                     };
                     tests.push(test);
                 }
                 let test = tests.into_iter().reduce(|either, next| self.short_circuit(BinOp::Or, either, next, span, body));
-                Ok(CompiledPattern { test, captures: Vec::new() })
+                Ok(CompiledPattern { test, captures: Vec::new(), matched: None })
             }
             RuffPattern::MatchClass(class_pattern) => self.compile_class_pattern(class_pattern, subject, body),
             RuffPattern::MatchValue(value) => {
                 let read = self.pattern_subject_read(subject, span, body);
                 let expected = self.expression(&value.value, body)?;
                 let test = self.compare_pair(CmpOp::Eq, read, expected, span, body)?;
-                Ok(CompiledPattern { test: Some(test), captures: Vec::new() })
+                Ok(CompiledPattern { test: Some(test), captures: Vec::new(), matched: None })
             }
             RuffPattern::MatchSingleton(singleton) => {
                 let read = self.pattern_subject_read(subject, span, body);
@@ -361,7 +376,7 @@ impl ModuleBuilder<'_> {
                 };
                 let expected = body.push_expr(HirExpr { kind: ExprKind::Literal(literal), ty, span });
                 let test = self.compare_pair(CmpOp::Is, read, expected, span, body)?;
-                Ok(CompiledPattern { test: Some(test), captures: Vec::new() })
+                Ok(CompiledPattern { test: Some(test), captures: Vec::new(), matched: None })
             }
             RuffPattern::MatchSequence(_) | RuffPattern::MatchMapping(_) | RuffPattern::MatchStar(_) => Err(
                 SmeltError::unsupported(span, "sequence, mapping and star match patterns are not supported"),
@@ -377,6 +392,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<CompiledPattern, SmeltError> {
         let span = self.span(class_pattern.range);
+        if let Some(protocol) = self.tested_protocol(&class_pattern.cls) {
+            return self.compile_protocol_pattern(class_pattern, &protocol, subject, body);
+        }
         let class_name = match class_pattern.cls.as_ref() {
             Expr::Name(name) => name.id.as_str().to_owned(),
             other => self.attribute_class(other).ok_or_else(|| {
@@ -394,20 +412,14 @@ impl ModuleBuilder<'_> {
         let read = self.pattern_subject_read(subject, span, body);
         let subject_ty = Self::expr_ty(body, read);
         let class_ty = if self.items.contains_key(&class_name) { self.leaf_type(subject_ty, class_sym, span) } else { self.py_exception_type() };
-        let mut tests = Vec::new();
-        match self.instance_test(read, &[PyInstanceTarget::Class(class_sym)], span, body)? {
-            InstanceTest::Always => {}
-            InstanceTest::Never => {
-                let bool_ty = self.intern_type(Type::Bool);
-                tests.push(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span }));
-            }
-            InstanceTest::Dynamic(test) => tests.push(test),
-        }
+        let mut tests = self.pattern_class_tests(read, &[PyInstanceTarget::Class(class_sym)], span, body)?;
         let mut narrowed = subject.clone();
         if subject.ty() != class_ty {
-            let dynamic = self.is_python_value(subject.ty());
+            let dynamic = self.is_python_value(subject.ty()) || self.is_protocol_value(subject.ty());
             narrowed.steps.push(if dynamic { SubjectStep::DynamicRead(class_ty) } else { SubjectStep::Cast(class_ty) });
         }
+        // A generic class of which the type arguments are not known has no type of its own.
+        let matched = (!self.holds_python_value(class_ty) && self.items.contains_key(&class_name)).then(|| narrowed.clone());
         let positional = &class_pattern.arguments.patterns;
         let match_args = if positional.is_empty() { Vec::new() } else { self.class_match_args(class_sym) };
         if positional.len() > match_args.len() {
@@ -434,7 +446,61 @@ impl ModuleBuilder<'_> {
             captures.extend(compiled.captures);
         }
         let test = tests.into_iter().reduce(|both, next| self.short_circuit(BinOp::And, both, next, span, body));
-        Ok(CompiledPattern { test, captures })
+        Ok(CompiledPattern { test, captures, matched })
+    }
+
+    /// Whether `read`, what a class pattern looks at, is an instance of one of
+    /// `targets`: no test where its type says so.
+    fn pattern_class_tests(&mut self, read: smelt_hir::ExprId, targets: &[PyInstanceTarget], span: Span, body: &mut Body) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        Ok(match self.instance_test(read, targets, span, body)? {
+            InstanceTest::Always => Vec::new(),
+            InstanceTest::Never => {
+                let bool_ty = self.intern_type(Type::Bool);
+                vec![body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span })]
+            }
+            InstanceTest::Dynamic(test) => vec![test],
+        })
+    }
+
+    /// `case P(name=pattern):` of a protocol `P`, whose attributes have names only.
+    fn compile_protocol_pattern(
+        &mut self,
+        class_pattern: &ruff_python_ast::PatternMatchClass,
+        protocol: &TestedProtocol,
+        subject: &PatternSubject,
+        body: &mut Body,
+    ) -> Result<CompiledPattern, SmeltError> {
+        let span = self.span(class_pattern.range);
+        if !class_pattern.arguments.patterns.is_empty() {
+            return Err(SmeltError::unsupported(span, format!("`{}()` accepts 0 positional sub-patterns ({} given)", protocol.name, class_pattern.arguments.patterns.len())));
+        }
+        let read = self.pattern_subject_read(subject, span, body);
+        let mut tests = self.pattern_class_tests(read, &protocol.targets, span, body)?;
+        let mut captures = Vec::new();
+        let matched = self.protocol_type(protocol).map(|protocol_ty| {
+            let mut narrowed = subject.clone();
+            if subject.ty() != protocol_ty {
+                narrowed.steps.push(SubjectStep::DynamicRead(protocol_ty));
+            }
+            narrowed
+        });
+        if !class_pattern.arguments.keywords.is_empty() {
+            let narrowed = matched
+                .clone()
+                .ok_or_else(|| SmeltError::unsupported(span, format!("class pattern: the attributes of the generic protocol `{}` are of no known type", protocol.name)))?;
+            let protocol_ty = narrowed.ty();
+            for keyword in &class_pattern.arguments.keywords {
+                let field = self.intern_name(keyword.attr.as_str());
+                let field_ty = self.field_type(protocol_ty, field)?;
+                let mut attribute_subject = narrowed.clone();
+                tests.extend(self.push_attribute_step(&mut attribute_subject, (protocol_ty, field), field_ty, span, body)?);
+                let compiled = self.compile_pattern(&keyword.pattern, &attribute_subject, body)?;
+                tests.extend(compiled.test);
+                captures.extend(compiled.captures);
+            }
+        }
+        let test = tests.into_iter().reduce(|both, next| self.short_circuit(BinOp::And, both, next, span, body));
+        Ok(CompiledPattern { test, captures, matched })
     }
 
     /// Lead `subject`, an instance of the class `class_ty`, on to its attribute
@@ -687,4 +753,6 @@ struct CompiledPattern {
     test: Option<smelt_hir::ExprId>,
     /// The names it binds, each with its span and the value it captures.
     captures: Vec<(String, Span, PatternSubject)>,
+    /// What it matches, read as the class the pattern names, where it names one.
+    matched: Option<PatternSubject>,
 }

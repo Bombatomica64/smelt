@@ -1,9 +1,9 @@
 //! Runtime execution tests for `try`/`catch` inside a closure body.
 //!
 //! A function nested inside another function body lowers to a MIR closure, and
-//! closure bodies are rendered by their own recursive emitter,
-//! `emit_closure_block_inner`. Its `Call` and `Await` arms matched `unwind: _`
-//! and threw the exception handler away. The call then went through
+//! closure bodies had a recursive emitter of their own until #472, which writes
+//! them with the walker of a function's. Its `Call` and `Await` arms matched
+//! `unwind: _` and threw the exception handler away. The call then went through
 //! `closure_call_text_for_dest`, whose only difference from the function-level
 //! path is that it rewrites a trailing `?` into
 //! `unwrap_or_else(|error| panic!(..))`.

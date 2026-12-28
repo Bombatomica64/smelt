@@ -317,6 +317,31 @@ impl ModuleBuilder<'_> {
         self.tuple_as_list_type(tuple).map(Some)
     }
 
+    /// The type of a closure's parameter annotated `annotated` where its context
+    /// passes a `contextual`: the context's list where the program shares the
+    /// tuple the annotation says.
+    ///
+    /// `(argsArr: Parameters<F>) => ..` writes no tuple to look up, and the
+    /// signature the checker gave the function around it says how it is stored.
+    pub(in crate::lowering) fn tuple_stored_as_context(
+        &self,
+        annotated: smelt_hir::TypeId,
+        contextual: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        let types = &self.ctx.krate.types;
+        let Some(Type::Tuple(items)) = types.get(annotated) else {
+            return annotated;
+        };
+        let positions = types.tuple_list_positions(contextual);
+        let is_that_tuple = !items.is_empty()
+            && positions.len() == items.len()
+            && positions
+                .iter()
+                .zip(items)
+                .all(|(known, item)| known.contains(item));
+        if is_that_tuple { contextual } else { annotated }
+    }
+
     /// The type of the list `tuple` is stored as when the program shares it.
     pub(in crate::lowering) fn tuple_as_list_type(
         &mut self,
@@ -326,7 +351,7 @@ impl ModuleBuilder<'_> {
         for item in &tuple.element_types {
             items.push(self.tuple_element_type_to_hir(item)?);
         }
-        let element = self.tuple_positions_union(&items);
+        let element = self.union_with_lists_kept(&items);
         let list = self.ctx.krate.types.intern(Type::List(element));
         self.ctx.krate.types.note_tuple_list(list, items);
         Ok(list)

@@ -1,7 +1,7 @@
 //! The callee of a call whose value may be absent (`pick()!(x)`,
 //! `(o.f as F)(x)`): JavaScript throws a `TypeError` naming it.
 
-use oxc::ast::ast::{CallExpression, Expression};
+use oxc::ast::ast::{ArrayExpressionElement, CallExpression, Expression};
 use smelt_hir::{Body, Expr, ExprId, ExprKind, TypeId};
 
 use crate::lowering::ModuleBuilder;
@@ -47,26 +47,15 @@ pub(in crate::lowering) fn not_a_function_message(callee: &Expression<'_>, sourc
 }
 
 /// `callee` as Node names it in that message: a path of names, with every call
-/// in it as `f(...)`, and `(intermediate value)` for what has no name. A member
+/// in it as `f(...)`, literals and operators as they are, and
+/// `(intermediate value)` for what has no name. A member
 /// is named as `source` spells its key (`h[key]`), also when it lowers by its
 /// name (`module_shapes::name_constant_keys`).
 pub(in crate::lowering) fn callee_text(callee: &Expression<'_>, source: &str) -> String {
     match callee.get_inner_expression() {
         Expression::Identifier(name) => name.name.to_string(),
         Expression::ThisExpression(_) => "this".to_owned(),
-        Expression::StaticMemberExpression(member) => {
-            let object = callee_text(&member.object, source);
-            bracketed_name(member.property.span, source).map_or_else(
-                || {
-                    format!(
-                        "{object}{}{}",
-                        if member.optional { "?." } else { "." },
-                        member.property.name
-                    )
-                },
-                |key| format!("{object}[{key}]"),
-            )
-        }
+        Expression::StaticMemberExpression(member) => member_text(member, source),
         Expression::PrivateFieldExpression(member) => {
             format!(
                 "{}[#{}]",
@@ -83,8 +72,75 @@ pub(in crate::lowering) fn callee_text(callee: &Expression<'_>, source: &str) ->
             }
         }
         Expression::CallExpression(call) => format!("{}(...)", callee_text(&call.callee, source)),
+        Expression::StringLiteral(text) => format!("\"{}\"", js_str_text(text.value)),
+        Expression::NumericLiteral(number) => number.value.to_string(),
+        Expression::BooleanLiteral(is) => is.value.to_string(),
+        Expression::NullLiteral(_) => "null".to_owned(),
+        Expression::RegExpLiteral(pattern) => pattern.regex.to_string(),
+        Expression::ObjectExpression(object) if object.properties.is_empty() => "{}".to_owned(),
+        Expression::ArrayExpression(list) => {
+            let items = list
+                .elements
+                .iter()
+                .map(|item| match item {
+                    ArrayExpressionElement::SpreadElement(spread) => {
+                        format!("(...{})", callee_text(&spread.argument, source))
+                    }
+                    other => other.as_expression().map_or_else(
+                        || "(intermediate value)".to_owned(),
+                        |value| callee_text(value, source),
+                    ),
+                })
+                .collect::<Vec<_>>();
+            format!("[{}]", items.join(","))
+        }
+        Expression::UnaryExpression(unary) => {
+            let operator = unary.operator.as_str();
+            let space = if operator.len() > 1 { " " } else { "" };
+            let operand = callee_text(&unary.argument, source);
+            // A negative number is one literal.
+            if matches!(unary.argument, Expression::NumericLiteral(_)) {
+                format!("{operator}{operand}")
+            } else {
+                format!("({operator}{space}{operand})")
+            }
+        }
+        Expression::BinaryExpression(binary) => format!(
+            "({} {} {})",
+            callee_text(&binary.left, source),
+            binary.operator.as_str(),
+            callee_text(&binary.right, source)
+        ),
+        Expression::LogicalExpression(logical) => format!(
+            "({} {} {})",
+            callee_text(&logical.left, source),
+            logical.operator.as_str(),
+            callee_text(&logical.right, source)
+        ),
         _ => "(intermediate value)".to_owned(),
     }
+}
+
+/// The same, of a member read by name.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "a plain pub would trip rustc's unreachable_pub instead"
+)]
+pub(crate) fn member_text(
+    member: &oxc::ast::ast::StaticMemberExpression<'_>,
+    source: &str,
+) -> String {
+    let object = callee_text(&member.object, source);
+    bracketed_name(member.property.span, source).map_or_else(
+        || {
+            format!(
+                "{object}{}{}",
+                if member.optional { "?." } else { "." },
+                member.property.name
+            )
+        },
+        |key| format!("{object}[{key}]"),
+    )
 }
 
 /// The key at `span` when `source` spells it as a name in brackets (`key` of

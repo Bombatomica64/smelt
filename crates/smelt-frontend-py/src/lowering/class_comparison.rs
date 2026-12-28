@@ -17,7 +17,8 @@ impl ModuleBuilder<'_> {
         }
         let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
         if lhs_ty != rhs_ty {
-            for (value, slot) in [(lhs, rhs_ty), (rhs, lhs_ty)] {
+            for (value, other) in [(lhs, rhs_ty), (rhs, lhs_ty)] {
+                let slot = self.slot_beside(Self::expr_ty(body, value), other);
                 if self.instances_fit(Self::expr_ty(body, value), slot) {
                     let upper = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: slot, span });
                     let (left, right) = if value == lhs { (upper, rhs) } else { (lhs, upper) };
@@ -50,11 +51,23 @@ impl ModuleBuilder<'_> {
         Self::block_result(Some(block), never, body).map(Some)
     }
 
+    /// The slot a value of type `ty` is compared in with one of type `other`:
+    /// that type, or `None` too where the value may be that.
+    fn slot_beside(&mut self, ty: TypeId, other: TypeId) -> TypeId {
+        let types = &self.ctx.krate.types;
+        let (Some(&Type::Optional(_, absence)), Some(Type::Class { .. })) = (types.get(ty), types.get(other)) else {
+            return other;
+        };
+        self.intern_type(Type::Optional(other, absence))
+    }
+
     /// Whether a value of type `ty` goes in a slot of the other type `slot` by
-    /// holding its instances at the classes above them.
+    /// holding its instances at the classes above them. The one type of the
+    /// builtin exceptions is above every exception class of the program.
     fn instances_fit(&self, ty: TypeId, slot: TypeId) -> bool {
         let types = &self.ctx.krate.types;
         match (types.get(ty), types.get(slot)) {
+            (Some(Type::Class { .. }), Some(Type::Class { .. })) if self.is_any_exception(slot) => self.user_exception_class_of(ty).is_some(),
             (Some(Type::Class { name, .. }), Some(Type::Class { name: upper, .. })) => {
                 name != upper && self.compared_class(ty).is_some() && self.compared_class(slot).is_some() && self.class_mro(*name).contains(upper)
             }

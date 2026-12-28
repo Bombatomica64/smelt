@@ -96,6 +96,9 @@ impl ModuleBuilder<'_> {
         {
             return self.expression_with_hint(&conditional.consequent, body, type_hint);
         }
+        if self.always_installed(&conditional.test, &conditional.consequent) {
+            return self.expression_with_hint(&conditional.consequent, body, type_hint);
+        }
         let cond = self.condition_expression(&conditional.test, body)?;
         let arm_span = self.span(conditional.span.start, conditional.span.end);
         // Each arm sees the test's flow facts, exactly as the ternary arm of
@@ -594,6 +597,8 @@ impl ModuleBuilder<'_> {
             joined
         } else if self.compatible_function_branch_types(then_ty, else_ty) {
             then_ty
+        } else if let Some(function_ty) = self.callable_taking_more(then_ty, else_ty) {
+            function_ty
         } else if let Some(function_ty) = self.single_function_branch_type(then_ty, else_ty) {
             function_ty
         } else if matches!(self.ctx.krate.types.get(then_ty), Some(Type::Union(items)) if items.contains(&else_ty))

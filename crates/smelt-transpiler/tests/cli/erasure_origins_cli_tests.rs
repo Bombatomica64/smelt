@@ -111,6 +111,10 @@ export function use(point: Point): number {
   const empty = none();
   return empty.length + size(\"a\") + pick(point).x;
 }
+export function hold<R>(): number {
+  const kept: R[] = [];
+  return kept.length;
+}
 ";
 
 /// The library's manifest, sources and test.
@@ -134,12 +138,21 @@ fn a_use_has_every_representation_and_its_first_loss() -> TestResult {
     let project = library()?;
     let report = json(project.path(), &["Smelt.toml"])?;
     same(
+        &lost(&report, ("value", "hold", "kept"))?
+            .as_str()
+            .split(' ')
+            .take(3)
+            .collect::<Vec<_>>(),
+        &vec!["lift-gate", "erased-generic", "19"],
+    )?;
+    // `none` is generic; TypeScript infers `unknown` for this call of it.
+    same(
         &lost(&report, ("value", "use", "empty"))?
             .as_str()
             .split(' ')
             .take(3)
             .collect::<Vec<_>>(),
-        &vec!["lift-gate", "erased-generic", "3"],
+        &vec!["source", "source-unknown", "16"],
     )?;
     same(
         &lost(&report, ("value", "size", "value"))?
@@ -226,7 +239,7 @@ fn an_input_that_stops_is_reported_beside_the_others() -> TestResult {
         ),
         (
             "rejected.py",
-            "import json\n\n\ndef use() -> None:\n    print(json.loads(\"[1]\"))\n",
+            "import json\n\n\ndef use() -> None:\n    print(json.dumps(1), 2j)\n",
         ),
         (
             "missing.ts",

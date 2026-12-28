@@ -423,16 +423,6 @@ impl FunctionEmitter<'_> {
                 jumps.push(*continue_target);
                 jumps.extend(*break_target);
             }
-            Continuation::Closure { active, stop, .. } => {
-                falls.extend(*stop);
-                jumps.extend(active.iter().copied());
-                jumps.extend(
-                    self.closure_loops
-                        .borrow()
-                        .iter()
-                        .filter_map(|(_, _, exit_join, _)| *exit_join),
-                );
-            }
         }
         jumps.retain(|block| *block != root && !falls.contains(block));
         RegionEdges { falls, jumps }
@@ -794,12 +784,6 @@ impl FunctionEmitter<'_> {
                 stop: end.unwrap_or(*stop),
                 visited,
             },
-            (Continuation::Closure { active, stop, .. }, _) => Continuation::Closure {
-                active,
-                stop: end.or(*stop),
-                // Text follows the `try` body, so its returns are explicit.
-                in_loop: true,
-            },
             // The join is registered as a pending loop-body join.
             (
                 Continuation::InLoop {
@@ -911,23 +895,6 @@ impl FunctionEmitter<'_> {
                 out,
                 &mut (*visited).clone(),
             ),
-            Continuation::Closure {
-                active,
-                stop,
-                in_loop,
-            } => {
-                let Some(terminator) = &root.terminator else {
-                    return Err(EmitError::new("closure basic block has no terminator"));
-                };
-                self.emit_closure_terminator(
-                    root,
-                    terminator,
-                    out,
-                    &mut active.to_vec(),
-                    *stop,
-                    *in_loop,
-                )
-            }
         }
     }
 

@@ -6077,7 +6077,7 @@ pub(crate) fn countdowns() -> Result<SmeltList<f64>, Box<dyn std::error::Error>>
     _smelt_tmp_4 = i_1;
     } else {
     _smelt_tmp_5 = closure_arg_0 - 1.0;
-    let _smelt_tmp_7: () = (*smelt_capture_down.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).checked(|| smelt_js_tdz_error("down")).map(|_| ())?;
+    let _ = (*smelt_capture_down.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).checked(|| smelt_js_tdz_error("down")).map(|_| ())?;
     _smelt_tmp_4 = ((*(*smelt_capture_down.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_5)?;
     }
     Ok::<f64, Box<dyn std::error::Error>>(_smelt_tmp_4)
@@ -6117,7 +6117,7 @@ pub(crate) fn kept() -> SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>> {
     _smelt_tmp_4 = 0.0;
     } else {
     _smelt_tmp_5 = closure_arg_0 - 1.0;
-    let _smelt_tmp_8: () = (*smelt_capture_sum.borrow()).checked(|| smelt_js_tdz_error("sum")).map(|_| ())?;
+    let _ = (*smelt_capture_sum.borrow()).checked(|| smelt_js_tdz_error("sum")).map(|_| ())?;
     _smelt_tmp_6 = ((*(*smelt_capture_sum.borrow()).bound()))(_smelt_tmp_5)?;
     _smelt_tmp_4 = i_1 + _smelt_tmp_6;
     }
@@ -6149,7 +6149,7 @@ pub(crate) fn in_block(flag: bool) -> Result<f64, Box<dyn std::error::Error>> {
     _smelt_tmp_3 = 1.0;
     } else {
     _smelt_tmp_4 = closure_arg_0 - 1.0;
-    let _smelt_tmp_7: () = (*smelt_capture_fact.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).checked(|| smelt_js_tdz_error("fact")).map(|_| ())?;
+    let _ = (*smelt_capture_fact.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).checked(|| smelt_js_tdz_error("fact")).map(|_| ())?;
     _smelt_tmp_5 = ((*(*smelt_capture_fact.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_4)?;
     _smelt_tmp_3 = closure_arg_0 * _smelt_tmp_5;
     }

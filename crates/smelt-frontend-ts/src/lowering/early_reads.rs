@@ -22,8 +22,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use oxc::ast::ast::{
-    ArrowFunctionExpression, AssignmentExpression, ChainElement, ChainExpression, Class,
-    ConditionalExpression, Declaration, ExportDefaultDeclarationKind, Expression,
+    ArrowFunctionExpression, AssignmentExpression, CallExpression, ChainElement, ChainExpression,
+    Class, ConditionalExpression, Declaration, ExportDefaultDeclarationKind, Expression,
     IdentifierReference, LogicalExpression, Statement, VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
@@ -31,13 +31,14 @@ use oxc::span::GetSpan;
 use oxc::syntax::scope::ScopeFlags;
 use smelt_hir::{
     BlockId, Body, Expr, ExprId, ExprKind, Function, FunctionOwner, Item, ItemId, Literal,
-    MutableGlobalInit, MutableGlobalItem, Span, Stmt, Type, UnaryOp, Visibility,
+    MutableGlobalInit, MutableGlobalItem, Span, Stmt, Type, TypeId, UnaryOp, Visibility,
 };
 
 use super::ModuleBuilder;
 use crate::SmeltError;
 use crate::context::QualifiedExport;
 use crate::module_graph::{DEFAULT_EXPORT, EarlyRead, Uninitialized};
+use crate::prototype_members::{self, ObjectChange};
 
 impl ModuleBuilder<'_> {
     /// The early reads that evaluating what `visit` visits, which spans
@@ -199,6 +200,14 @@ impl ModuleBuilder<'_> {
             ),
             // The whole object, which is `undefined`.
             (Uninitialized::Undefined, None) => return,
+            (Uninitialized::Uninstalled, _) => {
+                let uses = self.ctx.prototype_members.uses(&self.module_key);
+                // The built-in's own member answers.
+                let Some(missing) = uses.and_then(|uses| uses.missing(read)) else {
+                    return;
+                };
+                ("TypeError", missing.to_owned())
+            }
         };
         let check = self.early_read_check(&early.binding, error, message, span);
         let none = self.ctx.krate.types.intern(Type::UNDEFINED);
@@ -305,8 +314,31 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> ExprId {
         let none = self.ctx.krate.types.intern(Type::UNDEFINED);
-        let string_ty = self.ctx.krate.types.intern(Type::String);
-        let name = self.ctx.krate.symbols.intern(smelt_hir::PANIC_THROW_SYMBOL);
+        let args = [class, message]
+            .map(|text| self.text_literal(text, span, body))
+            .to_vec();
+        self.internal_call(smelt_hir::PANIC_THROW_SYMBOL, args, none, span, body)
+    }
+
+    /// The text `text`.
+    fn text_literal(&mut self, text: &str, span: Span, body: &mut Body) -> ExprId {
+        body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::String(text.to_owned())),
+            ty: self.ctx.krate.types.intern(Type::String),
+            span,
+        })
+    }
+
+    /// The call of the internal builtin `symbol`, which gives a `return_ty`.
+    pub(in crate::lowering) fn internal_call(
+        &mut self,
+        symbol: &str,
+        args: Vec<ExprId>,
+        return_ty: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> ExprId {
+        let name = self.ctx.krate.symbols.intern(symbol);
         let builtin = self.ctx.krate.push_item(Item::Function(Function {
             name,
             span,
@@ -315,45 +347,198 @@ impl ModuleBuilder<'_> {
             rest: None,
             required_params: None,
             length: None,
-            return_ty: none,
+            return_ty,
             is_async: false,
             is_test: false,
             body: None,
             owner: FunctionOwner::Module,
         }));
+        let params: Vec<_> = args.iter().map(|arg| Self::expr_ty(body, *arg)).collect();
         let function = self
             .ctx
             .krate
             .types
             .intern(Type::Function(smelt_hir::FunctionType {
-                params: vec![string_ty, string_ty],
+                required_params: Some(params.len()),
+                params,
                 rest: None,
-                required_params: Some(2),
                 mutable_params: Vec::new(),
-                return_ty: none,
+                return_ty,
                 is_async: false,
                 may_throw: false,
             }));
-        let args = [class, message].map(|text| {
-            body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::String(text.to_owned())),
-                ty: string_ty,
-                span,
-            })
-        });
         let callee = body.push_expr(Expr {
             kind: ExprKind::Item(builtin, smelt_hir::TypeArguments::SYNTHESIZED_USE),
             ty: function,
             span,
         });
         body.push_expr(Expr {
-            kind: ExprKind::Call {
-                callee,
-                args: args.to_vec(),
-            },
-            ty: none,
+            kind: ExprKind::Call { callee, args },
+            ty: return_ty,
             span,
         })
+    }
+
+    /// The call that changes a prototype object (`crate::prototype_members`).
+    pub(in crate::lowering) fn prototype_object_change(
+        &mut self,
+        call: &CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<ExprId>, SmeltError> {
+        let Some(change) = prototype_members::object_change(call) else {
+            return Ok(None);
+        };
+        let span = self.span(call.span.start, call.span.end);
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        Ok(Some(match change {
+            ObjectChange::Add {
+                host,
+                member,
+                value,
+                listed,
+            } => {
+                let names = [host, member].map(|text| self.text_literal(&text, span, body));
+                let value = self.expression(value, body)?;
+                let erased = self.erase_with(
+                    smelt_hir::ErasureReason::DynamicOperator,
+                    "prototype member",
+                );
+                let value = body.push_expr(Expr {
+                    kind: ExprKind::TypeAssert { value },
+                    ty: erased,
+                    span,
+                });
+                let listed = body.push_expr(Expr {
+                    kind: ExprKind::Literal(Literal::Bool(listed)),
+                    ty: bool_ty,
+                    span,
+                });
+                let args = names.into_iter().chain([value, listed]).collect();
+                self.internal_call(
+                    smelt_hir::ADD_PROTOTYPE_MEMBER_SYMBOL,
+                    args,
+                    erased,
+                    span,
+                    body,
+                )
+            }
+            ObjectChange::Remove { host, member } => {
+                let args = [host, member]
+                    .map(|text| self.text_literal(&text, span, body))
+                    .to_vec();
+                self.internal_call(
+                    smelt_hir::REMOVE_PROTOTYPE_MEMBER_SYMBOL,
+                    args,
+                    bool_ty,
+                    span,
+                    body,
+                )
+            }
+        }))
+    }
+
+    /// `keys`, what a `for..in` over `object` visits, with the members its
+    /// prototypes list.
+    pub(in crate::lowering) fn with_listed_members(
+        &mut self,
+        keys: ExprId,
+        object: ExprId,
+        body: &mut Body,
+    ) -> ExprId {
+        let span = Self::body_expr_span(body, keys);
+        let ty = Self::expr_ty(body, keys);
+        let types = &self.ctx.krate.types;
+        let key = match types.get(ty) {
+            Some(Type::List(key)) => types.get(*key),
+            _ => None,
+        };
+        if !matches!(key, Some(Type::String | Type::Unknown)) {
+            // Keys of a type that no name has.
+            return keys;
+        }
+        let object_ty = self.type_param_constraint_or_self(Self::expr_ty(body, object));
+        let host = match self.ctx.krate.types.get(object_ty) {
+            Some(Type::List(_) | Type::Tuple(_)) => Some("Array"),
+            Some(Type::Function(_)) => Some("Function"),
+            Some(Type::Dict(..) | Type::Class { .. } | Type::Union(_)) => Some("Object"),
+            _ => None,
+        };
+        let object = host.map_or(object, |host| self.text_literal(host, span, body));
+        let symbol = smelt_hir::LISTED_PROTOTYPE_MEMBERS_SYMBOL;
+        self.internal_call(symbol, vec![keys, object], ty, span, body)
+    }
+
+    /// The call by which a module says that it installs the member of a
+    /// prototype, or asks whether one is installed (`crate::prototype_members`).
+    pub(in crate::lowering) fn installed_member_call(
+        &mut self,
+        call: &CallExpression<'_>,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let span = self.span(call.span.start, call.span.end);
+        if let Some(function) = prototype_members::installs(call) {
+            let ty = self.ctx.krate.types.intern(Type::Bool);
+            let value = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::Bool(true)),
+                ty,
+                span,
+            });
+            let is_asked = self.ctx.prototype_members.asked.contains(&function)
+                || self
+                    .ctx
+                    .early_reads
+                    .bindings
+                    .get(&self.module_key)
+                    .is_some_and(|bindings| bindings.contains(&function));
+            if !is_asked {
+                return Some(value);
+            }
+            let binding = QualifiedExport {
+                module: self.module_key.clone(),
+                name: function,
+            };
+            let item = self.evaluation_marker(&binding, span);
+            return Some(body.push_expr(Expr {
+                kind: ExprKind::GlobalSet { item, value },
+                ty,
+                span,
+            }));
+        }
+        let function = prototype_members::asks_installed(call)?;
+        let module = self.ctx.prototype_members.module_of(&function)?.clone();
+        let binding = QualifiedExport {
+            module,
+            name: function,
+        };
+        let item = self.evaluation_marker(&binding, span);
+        let ty = self.ctx.krate.types.intern(Type::Bool);
+        Some(body.push_expr(Expr {
+            kind: ExprKind::GlobalGet { item },
+            ty,
+            span,
+        }))
+    }
+
+    /// Whether `test` asks for a member of a prototype that is always installed
+    /// where `choice`, its call, stands.
+    pub(in crate::lowering) fn always_installed(
+        &self,
+        test: &Expression<'_>,
+        choice: &Expression<'_>,
+    ) -> bool {
+        let (Expression::CallExpression(test), Expression::CallExpression(call)) = (test, choice)
+        else {
+            return false;
+        };
+        prototype_members::asks_installed(test).is_some()
+            && matches!(&call.callee, Expression::Identifier(callee)
+                if prototype_members::is_member_function(&callee.name)
+                    && !self
+                        .ctx
+                        .early_reads
+                        .reads
+                        .get(&self.module_key)
+                        .is_some_and(|reads| reads.contains_key(&callee.span.start)))
     }
 
     /// The slot that says whether the declaration of `binding` was evaluated.
@@ -387,8 +572,12 @@ impl ModuleBuilder<'_> {
             .early_reads
             .bindings
             .get(&self.module_key)
+            .into_iter()
+            .flatten()
+            // The call of the marker sets that of a prototype member.
+            .filter(|name| !prototype_members::is_member_function(name))
             .cloned()
-            .unwrap_or_default()
+            .collect()
     }
 
     /// Mark what `statement` declared as evaluated.

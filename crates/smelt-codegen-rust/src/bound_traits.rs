@@ -46,9 +46,8 @@
 //! left out of the trait, and a function reading it
 //! through the bound keeps the erased parameter. An implementor that cannot
 //! implement a member is left out rather than
-//! sinking the trait: a call that instantiates the parameter with it is then
-//! rejected by `generic_lifting::signature_type_params`, which erases the parameter at
-//! that function instead. Without a trait the parameter erases exactly as it
+//! sinking the trait: a call that gives it is then made at the erased carrier,
+//! whose own `impl` looks each member up by name. Without a trait the parameter erases exactly as it
 //! did before bounds were supported.
 
 #![expect(
@@ -310,8 +309,8 @@ impl BoundTraitPlan {
     }
 
     /// Whether some class that carries the trait of `bound` is given the erased
-    /// carrier, which then implements it. A call never gives a function's bounded
-    /// parameter one: it is erased instead (`generic_lifting`).
+    /// carrier, which then implements it. The calls that give a function's bounded
+    /// parameter one are found in the plan (`emitter::bound_dispatch`).
     pub(crate) fn is_given_the_carrier(&self, bound: Symbol) -> bool {
         self.erased_implementors.contains(&bound)
     }
@@ -658,6 +657,14 @@ fn plain_member_type(mir: &Mir, ty: TypeId) -> bool {
         Some(Type::Dict(key, value)) => {
             plain_member_type(mir, *key) && plain_member_type(mir, *value)
         }
+        Some(Type::Generator {
+            is_async: false,
+            yield_ty,
+            return_ty,
+            next_ty,
+        }) => [yield_ty, return_ty, next_ty]
+            .into_iter()
+            .all(|part| plain_member_type(mir, *part)),
         _ => false,
     }
 }
@@ -740,9 +747,9 @@ fn bound_method_signature(
 }
 
 /// A synchronous method's signature with its receiver dropped, or `None` for
-/// a shape the trait cannot carry (async, generator, rest parameter).
+/// a shape the trait cannot carry (async, rest parameter).
 fn method_function_signature(function: &MirFunction) -> Option<(Vec<TypeId>, TypeId)> {
-    if function.is_async || function.is_generator || function.rest.is_some() {
+    if function.is_async || function.rest.is_some() {
         return None;
     }
     let params = function
@@ -982,7 +989,7 @@ fn implement_member(
             };
             (own_params == *params).then_some(MemberImpl::Method {
                 function: function.id,
-                throws: function.can_throw,
+                throws: function.can_throw && !function.is_generator,
                 answers,
             })
         }

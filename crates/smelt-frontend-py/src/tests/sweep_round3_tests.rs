@@ -50,25 +50,49 @@ if values:
 }
 
 #[test]
-fn a_union_holding_a_container_is_not_truth_tested() -> TestResult {
-    ensure_refused(
+fn a_union_holding_a_container_is_true_by_the_member_it_holds() -> TestResult {
+    let mut ctx = HirCtx::new();
+    lower_module(
         py!(r#"
 def f(value: int | list[int]) -> None:
     if value:
         print("yes")
 "#),
-        "truth test of a union holding a container",
+        &mut ctx,
+    )?;
+    let has = |test: fn(&ExprKind) -> bool| {
+        let mut exprs = ctx.krate.bodies.iter().flat_map(|body| &body.exprs);
+        exprs.any(|expr| test(&expr.kind))
+    };
+    ensure(
+        has(|kind| matches!(kind, ExprKind::UnionArmTest { .. }))
+            && has(|kind| matches!(kind, ExprKind::Len { .. })),
+        "the list member is true by its length",
     )
 }
 
 #[test]
-fn and_or_over_operands_of_different_types_is_refused() -> TestResult {
-    ensure_refused(
+fn or_over_operands_of_different_types_is_either_of_them() -> TestResult {
+    let mut ctx = HirCtx::new();
+    lower_module(
         py!(r#"
-def f(items: list[int], name: str) -> None:
-    print(items or name)
+def f(items: list[int], name: str) -> list[int] | str:
+    return items or name
 "#),
-        "returns one of its operands, and these have different types",
+        &mut ctx,
+    )?;
+    ensure_signature(
+        &ctx,
+        "f",
+        "f(items: List<PyInt>, name: PyStr) -> List<PyInt> | PyStr",
+    )?;
+    let mut exprs = ctx.krate.bodies.iter().flat_map(|body| &body.exprs);
+    ensure(
+        exprs.any(|expr| {
+            matches!(expr.kind, ExprKind::Conditional { .. })
+                && matches!(ctx.krate.types.get(expr.ty), Some(Type::Union(arms)) if arms.len() == 2)
+        }),
+        "`or` has the type of either operand",
     )
 }
 

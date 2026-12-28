@@ -132,7 +132,7 @@ pub(crate) fn emit_test_runners(
         for function in import_steps(plan, &by_body) {
             runner
                 .setup
-                .push(step_text(context, function, homes, &home)?);
+                .push(step_text(mir, context, function, homes, &home)?);
         }
         if let Some(body) = plan.module_body
             && let Some(function) = by_body.get(&body)
@@ -140,7 +140,7 @@ pub(crate) fn emit_test_runners(
         {
             runner
                 .setup
-                .push(step_text(context, function, homes, &home)?);
+                .push(step_text(mir, context, function, homes, &home)?);
         }
         // Then the `describe` bodies, as vitest collects them after importing
         // the file: in scope order, each body before the scopes it nests.
@@ -148,7 +148,7 @@ pub(crate) fn emit_test_runners(
             if let Some(function) = scope.collect.and_then(|body| by_body.get(&body)) {
                 runner
                     .setup
-                    .push(step_text(context, function, homes, &home)?);
+                    .push(step_text(mir, context, function, homes, &home)?);
             }
         }
         for (index, scope) in plan.scopes.iter().enumerate() {
@@ -156,7 +156,7 @@ pub(crate) fn emit_test_runners(
                 bodies
                     .iter()
                     .filter_map(|body| by_body.get(body))
-                    .map(|function| step_text(context, function, homes, &home))
+                    .map(|function| step_text(mir, context, function, homes, &home))
                     .collect()
             };
             let entry = ScopeText {
@@ -180,7 +180,7 @@ pub(crate) fn emit_test_runners(
             runner.tests.push((
                 rust_name(context, function)?,
                 scope_index(scope),
-                step_text(context, function, homes, &home)?,
+                step_text(mir, context, function, homes, &home)?,
             ));
         }
     }
@@ -201,7 +201,7 @@ pub(crate) fn emit_test_runners(
         runner.tests.push((
             rust_name(context, function)?,
             0,
-            step_text(context, function, homes, &home)?,
+            step_text(mir, context, function, homes, &home)?,
         ));
     }
     order
@@ -275,6 +275,7 @@ fn rust_name(context: &EmitContext, function: &MirFunction) -> Result<String, Em
 /// plan is a `static`. The function's own return value (`()` or a `Result`
 /// carrying a throw) becomes the step's result through `SmeltTestReturn`.
 fn step_text(
+    mir: &Mir,
     context: &EmitContext,
     function: &MirFunction,
     homes: &HashMap<FuncId, Home>,
@@ -306,6 +307,18 @@ fn step_text(
     // The entry's body is its own function beside `main` (`FunctionEmitter`'s
     // `main` emission), async when the module body is.
     let emitted_async = function.is_async;
+    // A module code can ask for is evaluated once, by whoever asks first.
+    let startup = context.startup();
+    if let Some(state) = startup.state_path_of(function.id) {
+        if !crate::startup::waits(mir, startup, &state) {
+            return Ok(format!(
+                "SmeltTestStep::Blocking(|| SmeltTestReturn::into_test_result(SmeltModule::evaluate(&{state}).map(|_| ())))"
+            ));
+        }
+        return Ok(format!(
+            "SmeltTestStep::Async(|| -> SmeltTestFuture {{ Box::pin(async {{ SmeltTestReturn::into_test_result(SmeltModule::settle(&{state}).await) }}) }})"
+        ));
+    }
     Ok(if emitted_async {
         format!(
             "SmeltTestStep::Async(|| -> SmeltTestFuture {{ Box::pin(async {{ SmeltTestReturn::into_test_result({path}().await) }}) }})"

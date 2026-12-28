@@ -117,7 +117,7 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         },
         allocator,
     );
-    let shadowed = shadowed_imports(program);
+    let shadowed = shadowed_names(program);
     let written_in_blocks = split_namespaces(&program.body);
     let mut own_names = OwnClassNames::default();
     own_names.visit_program(program);
@@ -193,12 +193,12 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
     shapes
 }
 
-/// The names the module imports that a class or enum declared in a function or
-/// a block takes too.
+/// The names of the module's imports and of built-ins that a class or enum
+/// declared in a function or a block takes too.
 ///
-/// Lowering registers such a class or enum for the whole module, where the
-/// import's name reads the import, so [`normalize`] gives it a name of its own.
-fn shadowed_imports(program: &Program<'_>) -> BTreeSet<String> {
+/// Lowering registers such a class or enum for the whole module, where the name
+/// reads the import or the built-in, so [`normalize`] gives it a name of its own.
+fn shadowed_names(program: &Program<'_>) -> BTreeSet<String> {
     let imported = program
         .body
         .iter()
@@ -209,9 +209,6 @@ fn shadowed_imports(program: &Program<'_>) -> BTreeSet<String> {
         .flatten()
         .map(|specifier| specifier.local().name.as_str())
         .collect::<HashSet<_>>();
-    if imported.is_empty() {
-        return BTreeSet::new();
-    }
     let mut nested = NestedDeclarations {
         imported,
         shadowed: BTreeSet::new(),
@@ -220,7 +217,7 @@ fn shadowed_imports(program: &Program<'_>) -> BTreeSet<String> {
     nested.shadowed
 }
 
-/// What [`shadowed_imports`] looks for.
+/// What [`shadowed_names`] looks for.
 struct NestedDeclarations<'s> {
     /// The local names of the module's imports.
     imported: HashSet<&'s str>,
@@ -228,20 +225,28 @@ struct NestedDeclarations<'s> {
     shadowed: BTreeSet<String>,
 }
 
+impl NestedDeclarations<'_> {
+    /// Note that a class or enum has the name `name`: one that is `declared`
+    /// has it around it too, where it can stand for a built-in.
+    fn takes(&mut self, name: &str, declared: bool) {
+        let is_built_in = smelt_stdlib::is_javascript_global_builtin(name)
+            || smelt_stdlib::is_global_function_value(name);
+        if self.imported.contains(name) || (declared && is_built_in) {
+            self.shadowed.insert(name.to_owned());
+        }
+    }
+}
+
 impl<'a> Visit<'a> for NestedDeclarations<'_> {
     fn visit_class(&mut self, class: &Class<'a>) {
-        if let Some(id) = &class.id
-            && self.imported.contains(id.name.as_str())
-        {
-            self.shadowed.insert(id.name.to_string());
+        if let Some(id) = &class.id {
+            self.takes(id.name.as_str(), class.is_declaration());
         }
         walk::walk_class(self, class);
     }
 
     fn visit_ts_enum_declaration(&mut self, enumeration: &TSEnumDeclaration<'a>) {
-        if self.imported.contains(enumeration.id.name.as_str()) {
-            self.shadowed.insert(enumeration.id.name.to_string());
-        }
+        self.takes(enumeration.id.name.as_str(), true);
         walk::walk_ts_enum_declaration(self, enumeration);
     }
 }

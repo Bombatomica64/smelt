@@ -919,6 +919,8 @@ pub(super) fn written_by_loop(body: &Body, pattern: PatternId, block: BlockId) -
             written.extend(body.pattern_locals(*pat));
         } else if let Stmt::TryCatch { catch_binding, .. } = stmt {
             written.extend(*catch_binding);
+        } else if let Stmt::Managed { caught, .. } = stmt {
+            written.insert(*caught);
         } else {
             written.extend(assigned_local(body, stmt));
         }

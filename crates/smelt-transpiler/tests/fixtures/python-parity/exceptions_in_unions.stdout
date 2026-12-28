@@ -1,0 +1,9 @@
+Lost('first')
+'text'
+[Lost('in a list'), 'b', Lost('appended')]
+text fine
+raised KeyError(1) False
+raised Lost(2) True
+Other(1) True False False True
+Missing(2) False True False True
+Third(3) False False True True

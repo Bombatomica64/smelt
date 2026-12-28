@@ -1735,13 +1735,7 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Expression::StaticMemberExpression(member) = &call.callee else {
-            return Ok(None);
-        };
-        let Expression::Identifier(object) = &member.object else {
-            return Ok(None);
-        };
-        if !self.names_host(object.name.as_str(), "Array") || member.property.name != "isArray" {
+        if !self.is_array_test(&call.callee) {
             return Ok(None);
         }
         let [argument] = call.arguments.as_slice() else {

@@ -369,6 +369,8 @@ impl ModuleBuilder<'_> {
         build: impl FnOnce(&mut Self, &mut Body) -> Result<ExprId, SmeltError>,
     ) -> Result<MutableGlobalRef, SmeltError> {
         let mut init_body = Body::new(None, span);
+        // An export read through an import added for `import(..)` keeps its name.
+        let name = crate::loaded_modules::export_name(name);
         let symbol = self.intern_synthesized_name(&format!("smelt_identity__{name}"));
         // A message about the value (`obj.missing is not a function`) names the
         // binding the source wrote.
@@ -395,7 +397,11 @@ impl ModuleBuilder<'_> {
         // function) resolves to the slot rather than recursing.
         let (item, value, slot_ty) = if let Some(known_ty) = ty {
             let item = push_slot(self, known_ty);
-            (item, build(self, &mut init_body)?, known_ty)
+            // A slot nothing fills is none: whoever asks next gets the error too.
+            let value = build(self, &mut init_body).inspect_err(|_| {
+                self.ctx.identity_slots.remove(&key);
+            })?;
+            (item, value, known_ty)
         } else {
             let value = build(self, &mut init_body)?;
             let built_ty = Self::expr_ty(&init_body, value);

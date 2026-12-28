@@ -78,6 +78,9 @@ pub enum IdentitySlotKey {
     Item(ItemId),
     /// An object namespace of methods, by its first member's function item.
     Namespace(ItemId),
+    /// The namespace object of a module, and whether it is the one `require`
+    /// gives, with `__esModule`.
+    Module(FileId, bool),
 }
 
 /// Static object-constant metadata preserved across TypeScript modules.
@@ -108,6 +111,20 @@ pub struct MutableGlobalRef {
     pub ty: TypeId,
 }
 
+/// Whether a call of a generic may answer a closer type than the one its result
+/// is lowered to, as `Exclude<T, S>` is a `T` until both are known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CloserResults {
+    /// The declared result is one type at any call.
+    None,
+    /// Part of the declared result is open until the call.
+    Some,
+    /// So it is, and the declaration's own body types every other call: only
+    /// one with a closer result has an instance.
+    Only,
+}
+
 /// A TypeScript overload signature attached to a concrete implementation item.
 #[derive(Debug, Clone)]
 pub struct OverloadSignature {
@@ -133,14 +150,19 @@ pub struct OverloadSignature {
     pub is_async: bool,
     /// The source names of [`Self::params`], `None` for a destructured one.
     pub param_names: Vec<Option<String>>,
-    /// The implementation instantiated at this overload's own signature
-    /// (`decls/overload_bodies.rs`), which its calls reach. `None` until the
-    /// implementation is lowered, and for an overload it does not settle at.
-    pub body: Option<ItemId>,
     /// What each type parameter of the declaration stands for in a signature
     /// instantiated at a call (`overload_at_call`): the body lowered at it
     /// reads those names as these types. Empty for a declared signature.
     pub bindings: Vec<(smelt_hir::Symbol, TypeId)>,
+    /// Whether a body lowered at it takes the parameters as the source declares
+    /// them, with their defaults, at [`Self::bindings`]; else one parameter for
+    /// each argument of the call.
+    pub keeps_arity: bool,
+    /// Which calls answer a closer type than the declared result.
+    pub closer_results: CloserResults,
+    /// The parameters whose default such a body leaves out, as every call it is
+    /// for gives them.
+    pub given: Vec<usize>,
 }
 
 impl OverloadSignature {
@@ -183,6 +205,11 @@ impl ModuleKey {
             }
         }
         Self(normalized.display().to_string())
+    }
+
+    /// The key of the built-in module `name`, which has no file.
+    pub(crate) fn built_in(name: &str) -> Self {
+        Self(name.to_owned())
     }
 
     /// The modules a relative `specifier` written in this module can name, most
@@ -318,6 +345,10 @@ pub struct ItemPredicate {
     pub param_index: usize,
     /// The type it proves.
     pub target: TypeId,
+    /// Whether a value of that type reaches Rust at a concrete type. Reading an
+    /// importer's local as any other target (`value is any[]`, `value is
+    /// PropertyKey`) is only a cast into one more erased value.
+    pub has_carrier: bool,
 }
 
 /// A source position, as a set or map key.
@@ -421,6 +452,15 @@ pub struct HirCtx {
     /// What each module imports and exports, and which declaration an import
     /// names. The only answer to that question; see `crate::module_graph`.
     pub module_graph: crate::ModuleGraph,
+    /// The modules code asks for while it runs; see `crate::loaded_modules`.
+    pub(crate) loaded_modules: crate::loaded_modules::LoadedModules,
+    /// The members the program gives to the prototypes of built-ins; see
+    /// `crate::prototype_members`.
+    pub(crate) prototype_members: crate::prototype_members::PrototypeMembers,
+    /// The modules each run of the program evaluates.
+    evaluated_together: Vec<HashSet<ModuleKey>>,
+    /// The file of each TypeScript module of the crate.
+    pub(crate) module_files: HashMap<ModuleKey, FileId>,
     /// The item of each exported binding of the modules lowered so far, by
     /// declaring module and declared name. A type alias, and a function an
     /// import cycle reads early, is here from predeclaration on.
@@ -532,6 +572,8 @@ pub struct HirCtx {
     /// A type predicate is a fact of the signature, so it reaches an importer
     /// with the item, under whatever local name the importer gives it.
     pub item_predicates: HashMap<ItemId, ItemPredicate>,
+    /// The exported constants that hold `Array.isArray`.
+    pub array_tests: HashSet<ItemId>,
     /// Module bindings that alias the ambient global object.
     ///
     /// Populated when a module binds the global object (`const g = globalThis;`
@@ -578,9 +620,9 @@ pub struct HirCtx {
     pub enums: ExportTable<Rc<EnumFacts>>,
     /// Function overload signatures visible to later TypeScript modules.
     pub overloads: ExportTable<Vec<OverloadSignature>>,
-    /// The instantiated overload body each call (path and span) reaches, when
-    /// its overload has none at its own signature (`decls/overload_bodies.rs`).
-    pub call_instances: HashMap<(String, smelt_ts_model::SpanKey), ItemId>,
+    /// The declared signature of each generic function without overloads that is
+    /// lowered at its calls (`decls/overload_bodies.rs`).
+    pub generic_signatures: HashMap<ItemId, OverloadSignature>,
     /// Rest-parameter metadata visible to later TypeScript modules.
     pub function_rests: ExportTable<RestParam>,
     /// Functions whose source return contract is a JavaScript `Date` value.
@@ -641,18 +683,6 @@ pub struct HirCtx {
     /// derived property list. Crate-wide so every module spelling the same
     /// derivation names the same struct.
     pub derived_records: HashMap<(TypeId, Vec<(smelt_hir::Symbol, bool)>), TypeId>,
-    /// Type parameters a callable item DECLARES in source but whose HIR item
-    /// does not carry (its `Function::type_params` is empty).
-    ///
-    /// Class methods and static methods do not yet
-    /// materialize their own generics: codegen renders each such parameter as
-    /// `SmeltUnknown` in the definition. A call to one must still know which
-    /// type parameters in the declared signature are the CALLEE's own, so the
-    /// call's result substitutes them (to the erased type the definition really
-    /// returns) instead of leaking a raw `TypeParam` that, being identified by
-    /// name, would alias a same-named parameter of the caller. Keyed by the
-    /// callee's item id.
-    pub erased_item_type_params: HashMap<ItemId, Vec<TypeParamDef>>,
     /// Function type parameters carried as their element type: the source
     /// constrains them to an array, and inside their declaration their name
     /// resolves to a list of the parameter (`lowering/ty/element_params.rs`).
@@ -885,19 +915,71 @@ impl HirCtx {
         self.changing_bindings = self.module_graph.changing_bindings(&references);
     }
 
+    /// The calls of prototype members that can run where nothing installs them.
+    fn uninstalled_reads(&mut self, loaded: &[crate::LoadedModule<'_>]) -> EarlyReads {
+        if self.prototype_members.is_empty() {
+            return EarlyReads::default();
+        }
+        let loaded = loaded
+            .iter()
+            .flat_map(|module| &module.order)
+            .map(|path| self.module_key(path))
+            .collect();
+        self.module_graph.uninstalled_reads(
+            &self.evaluated_together,
+            &loaded,
+            &self.module_references,
+        )
+    }
+
+    /// Record the modules each run of the program evaluates, by path.
+    pub fn record_runs(&mut self, runs: &[crate::ProgramRun<'_>]) {
+        self.evaluated_together = runs
+            .iter()
+            .map(|run| {
+                run.order
+                    .iter()
+                    .map(|path| self.module_keys.of_path(path).clone())
+                    .collect()
+            })
+            .collect();
+    }
+
     /// Find the reads that can run before the module of the binding they read is
     /// evaluated, given the `paths` of the crate's modules in evaluation order
     /// and what each reads
     /// ([`record_module_references`](crate::record_module_references)), and
     /// the bindings one module assigns that another declares.
-    pub fn find_early_reads<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
-        let order = paths
-            .into_iter()
-            .map(|path| self.module_key(path))
-            .collect::<Vec<_>>();
-        self.early_reads = self
-            .module_graph
-            .early_reads(&order, &self.module_references);
+    ///
+    /// Evaluating a module of `loaded` is an order of its own: the modules that
+    /// asked for it may not have finished.
+    pub fn find_early_reads<'a>(
+        &mut self,
+        paths: impl IntoIterator<Item = &'a str>,
+        loaded: &[crate::LoadedModule<'_>],
+    ) {
+        let mut keys = |order: &[&str]| -> Vec<ModuleKey> {
+            order.iter().map(|path| self.module_key(path)).collect()
+        };
+        let mut orders = vec![keys(&paths.into_iter().collect::<Vec<_>>())];
+        for module in loaded {
+            let (order, running) = (keys(&module.order), keys(&module.running));
+            let finished = order.iter().filter(|key| !running.contains(key));
+            orders.push(finished.chain(&running).cloned().collect());
+            // What asks for the module finds it not evaluated until then.
+            let root = order.last().cloned();
+            orders.push(running.iter().cloned().chain(root).collect());
+            orders.push(order);
+        }
+        let mut early = EarlyReads::default();
+        for order in orders {
+            early.add(
+                self.module_graph
+                    .early_reads(&order, &self.module_references),
+            );
+        }
+        early.add(self.uninstalled_reads(loaded));
+        self.early_reads = early;
         self.assigned_elsewhere = self
             .module_graph
             .assigned_elsewhere(&self.module_references);
@@ -911,6 +993,10 @@ impl HirCtx {
             type_declarations: crate::type_declarations::TypeDeclarationIndex::default(),
             module_keys: ModuleKeys::default(),
             module_graph: crate::ModuleGraph::default(),
+            loaded_modules: crate::loaded_modules::LoadedModules::default(),
+            prototype_members: crate::prototype_members::PrototypeMembers::default(),
+            evaluated_together: Vec::new(),
+            module_files: HashMap::new(),
             module_bindings: HashMap::new(),
             early_declarations: HashMap::new(),
             reserved_items: HashMap::new(),
@@ -941,6 +1027,7 @@ impl HirCtx {
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
+            array_tests: HashSet::new(),
             global_object_aliases: HashSet::new(),
             object_namespaces: Published::default(),
             object_consts: Published::default(),
@@ -954,7 +1041,7 @@ impl HirCtx {
             const_collections: Published::default(),
             enums: Published::default(),
             overloads: Published::default(),
-            call_instances: HashMap::new(),
+            generic_signatures: HashMap::new(),
             function_rests: Published::default(),
             date_returning_functions: HashSet::new(),
             type_alias_fields: Published::default(),
@@ -968,7 +1055,6 @@ impl HirCtx {
             receiver_predicates: HashMap::new(),
             this_members: HashMap::new(),
             derived_records: HashMap::new(),
-            erased_item_type_params: HashMap::new(),
             element_carried_type_params: HashSet::new(),
             argument_list_type_params: HashSet::new(),
             callable_view_type_params: HashMap::new(),
@@ -996,11 +1082,36 @@ impl HirCtx {
     }
 }
 
+/// What the whole program says a module does with some things, which each parse
+/// of it writes as what they are.
+#[derive(Debug, Clone, Copy, Default)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "a plain pub would trip rustc's unreachable_pub instead"
+)]
+pub(crate) struct Rewrites<'c> {
+    /// The modules it asks for.
+    pub(crate) loaded: Option<&'c crate::loaded_modules::NamespaceUses>,
+    /// The members the program gives to prototypes.
+    pub(crate) members: Option<&'c crate::prototype_members::MemberUses>,
+}
+
 impl HirCtx {
     /// The key of the module at `path`, which stays the same for this whole
     /// compile.
     pub fn module_key(&mut self, path: &str) -> ModuleKey {
         self.module_keys.of_path(path).clone()
+    }
+
+    /// What each parse of the module at `path` writes differently.
+    pub(crate) fn rewrites(&self, path: &str) -> Rewrites<'_> {
+        let Some(key) = self.module_keys.0.get(path) else {
+            return Rewrites::default();
+        };
+        Rewrites {
+            loaded: self.loaded_modules.uses(key),
+            members: self.prototype_members.uses(key),
+        }
     }
 
     /// The item of the declaration `declared`, once its module published it.
@@ -1136,11 +1247,11 @@ impl HirCtx {
         self.absent_static_storage.retain(|item| kept(item));
         self.unassigned_module_slots.retain(|item| kept(item));
         self.item_predicates.retain(|item, _| kept(item));
+        self.array_tests.retain(|item| kept(item));
         self.reassignable_globals.retain(|item| kept(item));
         self.assertion_view_slots.retain(|item, _| kept(item));
         self.nested_written_globals.retain(|item| kept(item));
         self.date_returning_functions.retain(|item| kept(item));
-        self.erased_item_type_params.retain(|item, _| kept(item));
         self.module_bindings.retain(|_, bindings| {
             bindings.retain(|_, item| kept(item));
             true

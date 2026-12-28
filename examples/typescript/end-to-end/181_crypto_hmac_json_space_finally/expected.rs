@@ -6946,7 +6946,7 @@ type SmeltFnTyped6_0 = ::std::rc::Rc<dyn Fn() -> SmeltFuture<()>>;
 fn __smelt_fn_typed_6_0() -> SmeltFnTyped6_0 {
     thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped6_0> = ::std::cell::OnceCell::new(); }
     SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped6_0 = ::std::rc::Rc::new(move || {
-    let _smelt_tmp_0: SmeltFuture<()> = SmeltFuture::from_future_primed(Box::pin(failing__module_main()));
+    let _smelt_tmp_0 = SmeltFuture::from_future_primed(Box::pin(failing__module_main()));
     _smelt_tmp_0
     }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_6()); smelt_function }).clone())
 }

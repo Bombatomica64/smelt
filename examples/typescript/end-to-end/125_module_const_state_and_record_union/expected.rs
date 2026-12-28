@@ -6361,7 +6361,7 @@ fn main() {
     loop {
     _smelt_tmp_13 = pairs.len();
     _smelt_tmp_14 = _smelt_tmp_12 < _smelt_tmp_13;
-    if _smelt_tmp_14 {
+    if !(_smelt_tmp_14) { break; }
     __smelt_for_item = pairs.borrow()[_smelt_tmp_12].clone();
     name = (usize::try_from(0_i64).ok()).and_then(|smelt_index| __smelt_for_item.borrow().get(smelt_index).cloned());
     value = (usize::try_from(1_i64).ok()).and_then(|smelt_index| __smelt_for_item.borrow().get(smelt_index).cloned());
@@ -6393,10 +6393,9 @@ fn main() {
     }
     }
     _smelt_tmp_12 = _smelt_tmp_12 + 1;
-    } else {
-    return results;
+    continue;
     }
-    }
+    results
     });
     collect = _smelt_tmp_13.clone();
     _smelt_tmp_14 = (collect)(true);

@@ -75,116 +75,46 @@ impl ModuleBuilder<'_> {
                 format!("namespace import has no exported member `{member_name}`"),
             ));
         };
-        let (params, rest, return_ty, is_async) =
-            if let Item::Function(function) = self.item_ref(item) {
-                (
-                    function
-                        .params
-                        .iter()
-                        .map(|param| param.ty)
-                        .collect::<Vec<_>>(),
-                    function.rest,
-                    function.return_ty,
-                    function.is_async,
-                )
-            } else {
-                let item_ty = self.item_expr_type(item, span)?;
-                if let Some(Type::Function(function)) = self.ctx.krate.types.get(item_ty).cloned() {
-                    let Some(callee) = self.namespace_member_expression(member, body)? else {
-                        return Err(SmeltError::unsupported(
-                            span,
-                            format!("namespace member `{member_name}` is not a callable value"),
-                        ));
-                    };
-                    let args = call
-                        .arguments
-                        .iter()
-                        .enumerate()
-                        .map(|(index, arg)| {
-                            let hint = self.namespace_call_argument_hint(
-                                &function.params,
-                                function.rest,
-                                index,
-                            );
-                            self.argument_with_hint(arg, body, hint)
-                        })
-                        .collect::<Result<Vec<_>, _>>()?;
-                    let spread_positions = call
-                        .arguments
-                        .iter()
-                        .map(Argument::is_spread)
-                        .collect::<Vec<_>>();
-                    let call_span = self.span(call.span.start, call.span.end);
-                    let args = self.pack_value_call_arguments(
-                        &function,
-                        args,
-                        &spread_positions,
-                        call_span,
-                        body,
-                    );
-                    return Ok(Some(body.push_expr(Expr {
-                        kind: ExprKind::ClosureCall { callee, args },
-                        ty: function.return_ty,
-                        span: self.span(call.span.start, call.span.end),
-                    })));
-                }
-                return Err(SmeltError::unsupported(
-                    span,
-                    format!("namespace member `{member_name}` is not callable"),
-                ));
-            };
-        let mut args = call
+        // `_.group(..)` is `group(..)`.
+        let qualified = format!("{namespace}.{member_name}");
+        if let Some(called) = self.named_item_call(call, (&qualified, member.span), item, body)? {
+            return Ok(Some(called));
+        }
+        let item_ty = self.item_expr_type(item, span)?;
+        let Some(Type::Function(function)) = self.ctx.krate.types.get(item_ty).cloned() else {
+            return Err(SmeltError::unsupported(
+                span,
+                format!("namespace member `{member_name}` is not callable"),
+            ));
+        };
+        let Some(callee) = self.namespace_member_expression(member, body)? else {
+            return Err(SmeltError::unsupported(
+                span,
+                format!("namespace member `{member_name}` is not a callable value"),
+            ));
+        };
+        let args = call
             .arguments
             .iter()
             .enumerate()
             .map(|(index, arg)| {
-                let hint = self.namespace_call_argument_hint(&params, rest, index);
+                let hint =
+                    self.namespace_call_argument_hint(&function.params, function.rest, index);
                 self.argument_with_hint(arg, body, hint)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let spread_positions = call
+            .arguments
+            .iter()
+            .map(Argument::is_spread)
+            .collect::<Vec<_>>();
         let call_span = self.span(call.span.start, call.span.end);
-        // A rest-parameter callee receives its trailing arguments as ONE list,
-        // exactly as a direct identifier call packs them (`_.compose(f, g)` is
-        // `compose(f, g)` through a namespace). Without the pack the emitter saw
-        // two positional arguments for a one-parameter rest function and bound
-        // an empty list. A spread argument is left to the emitter's spread path.
-        if let Some(rest_index) = rest
-            && let Some(&rest_ty) = params.get(rest_index)
-            && matches!(self.ctx.krate.types.get(rest_ty), Some(Type::List(_)))
-            && !call
-                .arguments
-                .iter()
-                .any(|arg| matches!(arg, Argument::SpreadElement(_)))
-            && args.len() >= rest_index
-        {
-            let rest_items = args.split_off(rest_index);
-            args.push(self.rest_argument_list(rest_items, rest_ty, call_span, body));
-        }
-        self.settle_list_arguments(&params, &args, call_span, body);
-        // `_.iterate(..)` is `iterate(..)`: the same rule instantiates its generics.
-        let type_params = match self.item_ref(item) {
-            Item::Function(function) => function.type_params.clone(),
-            _ => Vec::new(),
-        };
-        let call_ty =
-            self.instantiated_call_return(&type_params, &params, &args, return_ty, call, body)?;
-        let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(item, self.source_type_args(call.span)),
-            ty: self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
-                rest,
-                required_params: None,
-                mutable_params: Vec::new(),
-                return_ty,
-                is_async,
-                may_throw: false,
-            })),
-            span,
-        });
+        let args =
+            self.pack_value_call_arguments(&function, args, &spread_positions, call_span, body)?;
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::Call { callee, args },
-            ty: call_ty,
-            span: self.span(call.span.start, call.span.end),
+            kind: ExprKind::ClosureCall { callee, args },
+            ty: function.return_ty,
+            span: call_span,
         })))
     }
 
@@ -2271,6 +2201,13 @@ impl ModuleBuilder<'_> {
                 max_tuple_len
             };
             let tuple_index = self.static_tuple_index(index, body, tuple_len, member.span)?;
+            if let Some(ty) = self.item_of_tuple_arms(access_receiver_ty, tuple_index) {
+                return Ok(body.push_expr(Expr {
+                    kind: ExprKind::Index { receiver, index },
+                    ty,
+                    span: self.span(member.span.start, member.span.end),
+                }));
+            }
             let mut indexed_tys = Vec::new();
             // A tuple arm too short for the index reads `undefined` in
             // JavaScript (`[[h], stash] | [[h]]` read at `[1]` on the second

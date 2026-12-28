@@ -433,7 +433,10 @@ impl ModuleBuilder<'_> {
                 let hint = self.intern_type(Type::List(item));
                 self.expression_with_hint(expr, body, Some(hint))?
             }
-            _ => self.expression(expr, body)?,
+            _ => {
+                let given = self.expression(expr, body)?;
+                self.stepped_through(given, expr.range(), body)?
+            }
         };
         let ty = Self::expr_ty(body, value);
         let Some(item) = self.itertools_item_ty(ty) else {
@@ -472,7 +475,26 @@ impl ModuleBuilder<'_> {
         body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span })
     }
 
-    /// `chain(*iterables)`: each iterable in turn, all of one element type.
+    /// `iter(iterable)`: the iterator itself, what the `__iter__` of its class answers,
+    /// or a generator of its items.
+    fn iter_of(&mut self, iterable: &Expr, range: TextRange, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let given = self.expression(iterable, body)?;
+        let value = self.stepped(given, body)?;
+        let ty = Self::expr_ty(body, value);
+        if matches!(self.ctx.krate.types.get(ty), Some(Type::Generator { .. })) {
+            return Ok(value);
+        }
+        if self.iterator_method(ty).is_some() {
+            return self.protocol_method_expr(ProtocolMethodCall { receiver: value, method: "__iter__".to_owned(), args: Vec::new() }, body);
+        }
+        let Some(item) = self.itertools_item_ty(ty) else {
+            return Err(SmeltError::unsupported(self.span(iterable.range()), "iter() takes an iterable whose items have one type"));
+        };
+        let params = [TemplateParam { name: "__smelt_items".to_owned(), value }];
+        self.generator_template("for __smelt_item in __smelt_items:\n    yield __smelt_item\n", &params, item, range, body, |_, _| Ok(()))
+    }
+
+    /// `chain(*iterables)`: each iterable in turn, the items of all at one type.
     fn itertools_chain(&mut self, args: &BoundArgs<'_>, range: TextRange, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(range);
         let mut params = Vec::new();
@@ -490,16 +512,14 @@ impl ModuleBuilder<'_> {
                 Some(done) => done,
                 None => self.itertools_iterable_hinted(arg, "chain", hint, body)?,
             };
-            if item_ty.is_some_and(|expected| expected != item) {
-                return Err(SmeltError::unsupported(
-                    self.span(arg.range()),
-                    "itertools.chain() iterables must share one element type",
-                ));
-            }
-            item_ty = Some(item);
+            item_ty = Some(match item_ty {
+                Some(held) if held == item => held,
+                Some(held) => self.union_from_types(vec![held, item], self.span(arg.range()))?,
+                None => item,
+            });
             let name = format!("__smelt_it{index}");
-            push_line(&mut source, 0, &format!("for __smelt_item in {name}:"));
-            push_line(&mut source, 1, "yield __smelt_item");
+            push_line(&mut source, 0, &format!("for __smelt_item{index} in {name}:"));
+            push_line(&mut source, 1, &format!("yield __smelt_item{index}"));
             params.push(TemplateParam { name, value });
         }
         let Some(element_ty) = item_ty else {

@@ -1,0 +1,79 @@
+6 { n: 2 }
+1/undefined 3
+1m 1
+2z1
+{ a: 1, b: 5, c: 4 } 5
+{ a: [ 1, 2 ], n: 'x' }
+{ d: { e: 1, f: 2 } }
+{ a: 1, d: { e: [ 1, 2 ] }, b: 2 } { a: 1, d: { e: [ 9, 2 ] } } { a: 1, d: { e: [ 1, 2 ] } }
+{ n: 'x', m: true }
+9 k 9 false
+false s 9
+false
+[ 1, 2 ] [] [ { a: 2 } ] [ 1, 2 ]
+3 3 3
+0,1,2,3 y,y,y 1,3,5
+true 3 4 0
+2 some 2
+Held {
+  item: { kind: 'some', value: null },
+  list: [ { kind: 'none' }, { kind: 'none' } ]
+} Held {
+  item: { kind: 'some', value: 's' },
+  list: [ { kind: 'none' }, { kind: 'none' } ]
+}
+true 3
+9 3 x undefined
+true true
+true 3
+2 true 5
+5 5
+2 y changed { a: 2, b: 1 }
+3 2 x|1
+3
+1
+4 2
+1,0,true,false,one 8,1,false,true,twice
+9 2 0,1,4 x,x
+9
+4 true
+3 9
+0 true
+undefined 4
+odd
+{ exited: -2 } undefined 4
+Cyrus 3
+8
+2
+3+4
+3
+p/q
+abab
+1z2
+<a> [b> <c>
+[ 's' ] 20 true true 4
+[ 'x', 2 ] 3
+true 1 [ 'a', 'c' ] [
+  'even 0', 'odd 1',
+  'even 2', 'odd 3',
+  'even 0', 'odd 1',
+  'even 0', 'odd 1',
+  'even 2', 'odd 3'
+]
+50 2 1 true true
+1
+RangeError refused
+TypeError asked
+3 B1 11 11
+0
+30 5 p,q
+40 2 5
+[ 1 ]
+2
+3 a { id: 4 }
+true true
+true true true
+2 x [ 5, 5 ] [ { k: 'v' }, { k: 'v' } ] [ 1, 2 ] [ [ 'p', 'p' ] ]
+9 t 1 2 1 pair
+7 true
+true 3

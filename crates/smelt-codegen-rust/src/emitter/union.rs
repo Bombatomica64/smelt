@@ -419,7 +419,7 @@ impl FunctionEmitter<'_> {
                 .map(|decl| instantiated(decl.ty))
                 .collect(),
             return_ty: instantiated(function.return_ty),
-            can_throw: function.can_throw,
+            can_throw: self.call_is_throwing(function),
         })
     }
 
@@ -586,7 +586,9 @@ impl FunctionEmitter<'_> {
         self.context.union_name(self.mir, ty)
     }
 
-    /// Erase `value_text` to `SmeltUnknown` when its type is a concrete union.
+    /// `value_text`, of type `ty`, as the `SmeltUnknown` whose tag is looked at:
+    /// its erasure where `ty` is a concrete union or a type parameter this scope
+    /// spells as a Rust generic, neither of which has that tag.
     ///
     /// A concrete union stores a tagged `SmeltUnion…` enum, but JavaScript value
     /// operations (string coercion, structural `match`/`matches!`, `typeof`,
@@ -603,11 +605,14 @@ impl FunctionEmitter<'_> {
     /// the source expression is a place read as often as it is a temporary, so
     /// the clone belongs here rather than at each call site. Cloning a
     /// temporary is redundant but harmless; moving a place is a hard error.
-    pub(super) fn erase_concrete_union_expr(
+    pub(super) fn erased_to_inspect(
         &self,
         value_text: &RustExpr,
         ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if self.is_lifted_type_param(ty) {
+            return self.erase_rendered(&value_text.cloned_value(), ty);
+        }
         if self.concrete_union_members(ty).is_none() {
             return Ok(value_text.to_owned());
         }
@@ -1934,7 +1939,7 @@ impl FunctionEmitter<'_> {
         let rendered_value = self.rvalue_expr_for_dest(value, unknown_ty)?;
         let field_name = self.symbol_source_name(field)?;
         let union_text = self.union_name(base_ty);
-        let erased = self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
+        let erased = self.erased_to_inspect(&self.local_value(base)?, base_ty)?;
         Ok(format!(
             "{{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {union_text}::from_smelt_unknown(smelt_erased); }}",
             self.local_mut_value(base)?.delimited(),
@@ -3236,7 +3241,9 @@ pub(crate) fn emit_union_definitions(
         }
         output.push_str("        }\n    }\n");
         if context.demand().has(Need::PyDictOrder) {
-            output.push_str(&python_value::python_union_member_text(mir, members));
+            output.push_str(&python_value::python_union_member_text(
+                mir, context, members,
+            ));
         }
         output.push_str(&emitter.union_absence_tests(members)?);
         output.push_str(&emitter.union_integrity_id_method(members)?);
@@ -3254,9 +3261,24 @@ pub(crate) fn emit_union_definitions(
         output.push_str(&format!("impl{impl_generics} PartialEq for {target} {{\n"));
         output.push_str("    fn eq(&self, other: &Self) -> bool {\n");
         output.push_str(
-            "        self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()\n",
+            &crate::int_enums::union_equality_text(mir, context, members).unwrap_or_else(|| {
+                "        self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()\n"
+                    .to_owned()
+            }),
         );
         output.push_str("    }\n}\n");
+        if let Some(compared) = crate::int_enums::union_order_text(mir, context, members) {
+            output.push_str(&format!(
+                "impl PartialOrd for {target} {{\n    fn partial_cmp(&self, other: &Self) -> Option<::std::cmp::Ordering> {{\n        match (self, other) {{\n{compared}        }}\n    }}\n}}\n"
+            ));
+        }
+        if context.demand().has(Need::PyCollections)
+            && let Some(hashed) = crate::int_enums::union_hash_text(mir, context, members)
+        {
+            output.push_str(&format!(
+                "impl Eq for {target} {{}}\nimpl ::std::hash::Hash for {target} {{\n    fn hash<SmeltHasher: ::std::hash::Hasher>(&self, state: &mut SmeltHasher) {{\n        match self {{\n{hashed}        }}\n    }}\n}}\n"
+            ));
+        }
         // A Python union of members with Python text writes its live member's
         // `str`/`repr` (`print(max(4, 2.5))` is `4`, `max(4.0, 2)` is `4.0`).
         if emitter.union_has_py_repr(type_id) {
@@ -3329,11 +3351,14 @@ pub(crate) fn emit_union_definitions(
         output.push_str(&format!(
             "impl{impl_generics} SmeltJsKeyEq for {target} {{\n"
         ));
-        output.push_str(if context.demand().has(Need::PyDictOrder) {
+        output.push_str(&if context.demand().has(Need::PyDictOrder) {
             // A Python union says which member another is, with no erased view.
-            "    fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }\n    fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }\n"
+            format!(
+                "    fn same_js_key(&self, other: &Self) -> bool {{ self.smelt_same_member(other) }}\n    fn js_key_hash(&self) -> Option<u64> {{ self.{}() }}\n",
+                crate::class_keys::key_hash_method(context)
+            )
         } else {
-            "    fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }\n    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n"
+            "    fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }\n    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n".to_owned()
         });
         output.push_str("}\n");
         if !key_params.is_empty()

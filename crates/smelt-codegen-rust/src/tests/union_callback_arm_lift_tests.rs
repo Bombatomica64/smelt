@@ -7,8 +7,8 @@
 //!   (`test: ((item: T) => boolean) | [number]`) does not stop `T` lifting,
 //!   when another parameter (`items: T[]`) lets a call site infer it. The
 //!   union is the generic enum `SmeltUnionN<T>`, whose function arm holds
-//!   `Rc<dyn Fn(&T, ..)>`. Without such a source, or with `T` nested inside
-//!   the callback's own parameters, the function still demotes.
+//!   `Rc<dyn Fn(&T, ..)>`. Without such a source each call names `T`. With `T`
+//!   nested inside the callback's own parameters, the function still demotes.
 //! * Behaviour (Node parity, `union_callback_arm_lift`): a `T` arm may hold a
 //!   value of any kind at run time, so `typeof`, `Array.isArray` and a guard
 //!   narrowing past the arm read its value. A union converted into a smaller
@@ -16,6 +16,7 @@
 //!   that `T` arm.
 
 use super::*;
+use crate::startup::Startup;
 
 const FIXTURE: &str = r"
 export function firstMatch<T>(items: readonly T[], test: ((item: T, index: number) => boolean) | [number]): T | undefined {
@@ -70,12 +71,14 @@ fn a_callback_arm_of_a_union_parameter_lifts_its_type_parameter() {
 }
 
 #[test]
-fn a_callback_arm_without_another_inference_source_still_demotes() {
+fn a_callback_arm_is_enough_and_a_callback_in_a_callback_is_not() {
     let source = source_for(FIXTURE);
     let signature = rust_items(&source, &["sig only_callback"]);
     assert!(
-        !signature.starts_with("fn only_callback<"),
-        "no argument outside the callback pins `T`: {signature}"
+        signature.starts_with("fn only_callback<T: ")
+            && signature.contains("(test: SmeltUnion")
+            && signature.contains("<T>) -> f64"),
+        "a call names the `T` only the callback arm spells: {signature}"
     );
     let nested = rust_items(&source, &["sig nested_callback"]);
     assert!(
@@ -146,7 +149,7 @@ export function useStamp(value: Date | number | string): number {
     let Ok(root) = crate_builder::emit_root(
         &program,
         GeneratedAllocator::System,
-        Vec::new(),
+        Startup::default(),
         |_function, _context| crate_builder::FreeFunctionHome::Root,
     ) else {
         panic!("emission failed");

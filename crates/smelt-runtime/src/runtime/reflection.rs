@@ -201,6 +201,9 @@ pub struct SmeltHostConstructor(&'static str);
 impl Default for SmeltHostConstructor { fn default() -> Self { Self("Object") } }
 
 impl SmeltHostConstructor {
+    /// The constructor's `name`.
+    const fn name(self) -> &'static str { self.0 }
+
     /// The constructor named `name`, interned so the name is `'static`.
     fn named(name: &str) -> Self {
         thread_local! { static SMELT_HOST_CONSTRUCTOR_NAMES: ::std::cell::RefCell<::std::collections::HashMap<String, &'static str>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }

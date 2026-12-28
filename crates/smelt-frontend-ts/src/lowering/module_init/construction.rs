@@ -101,7 +101,14 @@ impl<'ctx> ModuleBuilder<'ctx> {
             pending_host_imports: Vec::new(),
             pending_self_imports: Vec::new(),
             overload_body_items: Vec::new(),
-            waiting_instances: Vec::new(),
+            kept_return: None,
+            waiting_instances: HashMap::new(),
+            waiting_overloads: Vec::new(),
+            instance_wants: None,
+            lowered: crate::lowering::decls::overload_bodies::LoweredBody::Declaration,
+            lifted_functions: HashSet::new(),
+            unsettled_calls: (Vec::new(), 0..0),
+            own_generics: HashSet::new(),
             excluded_modules,
             ts_facts: None,
             trust: SourceTrust::Unchecked,
@@ -151,6 +158,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
     pub(in crate::lowering) fn read_program_facts(&mut self, program: &Program<'_>) {
         self.type_param_owners = super::super::type_param_owners::type_param_owners(program);
         self.adopt_source_facts(super::super::source_facts::SourceFacts::collect(program));
+        for module in self.ctx.loaded_modules.modules().to_vec() {
+            self.loaded_namespace_type(&module);
+        }
     }
 
     /// Adopt what the TypeScript checker established about this module, when

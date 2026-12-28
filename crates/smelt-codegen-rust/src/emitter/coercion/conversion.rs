@@ -70,6 +70,8 @@ pub(in crate::emitter) enum Conversion {
     /// An instance of a class that extends a built-in container, as the
     /// container it holds.
     HeldContainer,
+    /// An instance of a user's exception class as the exception that is it.
+    Exception,
     /// Between a function and a function, a record that can be called, or the
     /// record of its properties.
     Callable(CallableStep),
@@ -201,6 +203,9 @@ impl FunctionEmitter<'_> {
         if self.enters_as_container(source, target) {
             return Ok(Conversion::HeldContainer);
         }
+        if self.is_user_exception(source) && self.is_py_exception_type(target) {
+            return Ok(Conversion::Exception);
+        }
         if let Some(step) = self.union_step(source, target, scope)? {
             return Ok(Conversion::Union(step));
         }
@@ -242,7 +247,9 @@ impl FunctionEmitter<'_> {
         if source == target && !is_function && !self.call_rebinds(source, scope) {
             return Ok(Conversion::Same);
         }
-        if self.is_one_keyed_container(source, target, scope)? {
+        if self.is_one_keyed_container(source, target, scope)?
+            || self.is_one_tuple(source, target, scope)?
+        {
             return Ok(Conversion::Same);
         }
         if let Some(layers) = self.layers_over_own_value(source, target) {
@@ -323,10 +330,18 @@ impl FunctionEmitter<'_> {
         if let Some(step) = self.same_container_step(source, target, scope)? {
             return Ok(Conversion::Container(step));
         }
+        // A Rust generic has no tag to look at: what it holds is asked of its
+        // erasure.
+        let is_generic = self.is_lifted_type_param(source);
+        let recovered = if is_generic {
+            Conversion::ThroughErased
+        } else {
+            Conversion::Recover
+        };
         // A type parameter is erased only where the slot cannot spell it, the
         // same question every part of a container asks.
         if matches!(types.get(target), Some(Type::TypeParam { name }) if scope.spells(*name)) {
-            return Ok(Conversion::Recover);
+            return Ok(recovered);
         }
         if self.is_erased_slot_type(target) {
             return Ok(if self.is_the_erased_value(source) {
@@ -337,15 +352,13 @@ impl FunctionEmitter<'_> {
         }
         // A `never` is a value all the same when the program is wrong about it,
         // and is stored as the erased one.
-        let is_generic = matches!(types.get(source), Some(Type::TypeParam { name })
-            if self.current_function_has_type_param(*name));
         let is_optional = matches!(types.get(target), Some(Type::Optional(..)));
         if (self.is_erased_slot_type(source) || types.get(source) == Some(&Type::Never))
             && !(is_generic && is_optional)
         {
-            return Ok(Conversion::Recover);
+            return Ok(recovered);
         }
-        // A Rust generic has no tag to test. A slot that can hold any `T` has it
+        // A slot that can hold any `T` has it
         // as present; one of another type takes what its erasure holds.
         let (payload, ..) = smelt_hir::type_normalize::peel_optional(types, target);
         if is_generic && is_optional && source != payload {
@@ -628,7 +641,7 @@ impl FunctionEmitter<'_> {
             Conversion::ThroughErased => {
                 // A union is looked at, so the place it is in keeps it.
                 let erased = if self.concrete_union_members(source).is_some() {
-                    self.erase_concrete_union_expr(value, source)?
+                    self.erased_to_inspect(value, source)?
                 } else {
                     self.erase_rendered(value, source)?
                 };
@@ -636,7 +649,21 @@ impl FunctionEmitter<'_> {
             }
             Conversion::Erase => self.erase_rendered(value, source),
             Conversion::Recover => self.extract_rendered(value, target, scope),
-            Conversion::Absent(absence) => self.absent_value_at(target, absence),
+            Conversion::Absent(absence) => {
+                let absent = self.absent_value_at(target, absence)?;
+                // A call that answers nothing still runs.
+                let only_reads =
+                    value.is_unit() || value.is_trivial_place() || value.has_clone_tail();
+                Ok(if only_reads {
+                    absent
+                } else {
+                    RustExpr::atom(format!(
+                        "{{ let _ = {}; {} }}",
+                        value.delimited(),
+                        absent.delimited()
+                    ))
+                })
+            }
             Conversion::Host(step) => self.write_host_step(step, value, ends, scope),
             Conversion::Container(step) => self.write_container_step(step, value, ends, scope),
             Conversion::Optional(step) => self.write_optional_step(step, value, ends, scope),
@@ -644,6 +671,7 @@ impl FunctionEmitter<'_> {
             Conversion::HeldContainer => self
                 .container_from_instance(value, ends, scope)?
                 .ok_or_else(|| EmitError::new("internal: the instance holds no container")),
+            Conversion::Exception => Ok(super::super::py_exception::exception_of_instance(value)),
             Conversion::Callable(step) => self.write_callable_step(step, value, ends, scope),
             Conversion::Record(step) => self.write_record_step(step, value, ends, scope),
         }

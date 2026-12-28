@@ -44,6 +44,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("throw.rs", "&*{error_text})"),
     ("async_op.rs", "&*smelt_error)); }} }})); () }}"),
     ("async_op.rs", "&*{payload})"),
+    ("async_op.rs", "&*smelt_error)"),
     ("calls.rs", "&*__smelt_panic)"),
     ("thrown.rs", "&*{})"),
     ("thrown.rs", "&*{panic_text})"),

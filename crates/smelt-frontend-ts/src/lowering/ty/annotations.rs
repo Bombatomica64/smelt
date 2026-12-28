@@ -267,6 +267,9 @@ impl ModuleBuilder<'_> {
                 }
             }
             TSType::TSConditionalType(conditional) => {
+                if let Some(taken) = self.decided_conditional_type(conditional) {
+                    return taken;
+                }
                 let true_ty = self.ts_type_to_hir(&conditional.true_type)?;
                 let false_ty = self.ts_type_to_hir(&conditional.false_type)?;
                 if true_ty == false_ty {
@@ -442,6 +445,15 @@ impl ModuleBuilder<'_> {
             )
         {
             return namespace_ty;
+        }
+        // `typeof import("./m")` of a module code asks for. This module may ask
+        // for no `./m` itself, so the checker says which one it is.
+        if let TSTypeQueryExprName::TSImportType(_) = &query.expr_name
+            && let Some(facts) = self.ts_facts
+            && let Some(ty) = facts.type_node_at(&self.path, query.span.start, query.span.end)
+            && let Some(module) = (self.ctx.loaded_modules).namespace_typed(&ty.kind).cloned()
+        {
+            return self.loaded_namespace_type(&module);
         }
         if let TSTypeQueryExprName::IdentifierReference(ident) = &query.expr_name
             && let Some(item) = self.items.get(ident.name.as_str()).copied()

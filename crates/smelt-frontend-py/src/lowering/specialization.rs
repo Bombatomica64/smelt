@@ -735,7 +735,7 @@ impl ModuleBuilder<'_> {
         function: &StmtFunctionDef,
     ) -> Option<DescriptorCallableRole> {
         let class = self.materialized_class_definition(class_name)?;
-        let start = function.range.start().to_u32();
+        let start = written_start(function);
         class.descriptors.iter().find_map(|descriptor| {
             if descriptor.name == function.name.as_str()
                 && function
@@ -756,13 +756,13 @@ impl ModuleBuilder<'_> {
             if descriptor
                 .getter
                 .as_ref()
-                .is_some_and(|getter| getter.span.start == start)
+                .is_some_and(|getter| Some(getter.span.start) == start)
             {
                 Some(DescriptorCallableRole::Getter(descriptor.name.clone()))
             } else if descriptor
                 .setter
                 .as_ref()
-                .is_some_and(|setter| setter.span.start == start)
+                .is_some_and(|setter| Some(setter.span.start) == start)
             {
                 Some(DescriptorCallableRole::Setter(descriptor.name.clone()))
             } else {
@@ -795,7 +795,7 @@ impl ModuleBuilder<'_> {
                         || [descriptor.getter.as_ref(), descriptor.setter.as_ref()]
                             .into_iter()
                             .flatten()
-                            .any(|callable| callable.span.start == function.range.start().to_u32())
+                            .any(|callable| Some(callable.span.start) == written_start(function))
                 })
         })
     }
@@ -1559,6 +1559,12 @@ fn qualified_name_segment_matches(candidate: &str, expected: &str) -> bool {
         || candidate
             .strip_suffix(expected)
             .is_some_and(|prefix| prefix.ends_with('.'))
+}
+
+/// Where the source has `function`, or `None` for one the compiler writes: its
+/// range is empty.
+fn written_start(function: &StmtFunctionDef) -> Option<u32> {
+    (!function.range.is_empty()).then(|| function.range.start().to_u32())
 }
 
 /// Matches exact source names and the two collision-free descriptor helper names.

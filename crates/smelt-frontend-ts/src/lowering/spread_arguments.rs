@@ -542,12 +542,13 @@ impl ModuleBuilder<'_> {
         let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
         let operand = self.shared_tuple_elements(operand, spread.argument.span(), body);
-        Ok(self.tuple_arguments(operand, span, body))
+        Ok(self.tuple_value_elements(operand, span, body))
     }
 
-    /// The arguments a spread of `operand` contributes, when its type is a tuple
-    /// or an optional one ([`Self::spread_argument_elements`]).
-    fn tuple_arguments(
+    /// The elements of `operand`, one expression each, where its type says how
+    /// many it has: a tuple, or an optional tuple whose absence throws. `None`
+    /// for anything else.
+    pub(in crate::lowering) fn tuple_value_elements(
         &mut self,
         operand: smelt_hir::ExprId,
         span: Span,
@@ -721,7 +722,7 @@ impl ModuleBuilder<'_> {
             };
             let operand = self.spread_argument_value(spread, body)?;
             let span = self.span(spread.span.start, spread.span.end);
-            let Some(elements) = self.tuple_arguments(operand, span, body) else {
+            let Some(elements) = self.tuple_value_elements(operand, span, body) else {
                 pieces.push(SpreadPiece::Spread(operand, spread.span));
                 continue;
             };

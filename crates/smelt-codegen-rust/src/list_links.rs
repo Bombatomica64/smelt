@@ -116,8 +116,8 @@ pub(crate) fn links_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool 
 /// Whether a list of `source`s at a slot whose elements are `target`s is the
 /// same array there because its elements are the same OBJECTS at another type:
 /// a record of the program and a dictionary of its fields (a live record's
-/// typed view, `crate::dict_adoption`), in either direction, or lists or
-/// optionals of them. Each converts to the object the other one stands for,
+/// typed view, `crate::dict_adoption`), in either direction, or lists,
+/// optionals or tuples of them. Each converts to the object the other one stands for,
 /// both ways, so the link (`SmeltList::into_linked_list`) hands every element
 /// across without copying it. Two record types are not: a value built as the
 /// narrower one has no way to be the wider one.
@@ -132,8 +132,34 @@ pub(crate) fn shares_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool
         (Some(Type::Optional(from, held)), Some(Type::Optional(to, wanted))) => {
             held == wanted && shares_elements(mir, *from, *to)
         }
+        // A tuple is written item by item both ways.
+        (Some(Type::Tuple(from)), Some(Type::Tuple(to))) => {
+            from != to
+                && from.len() == to.len()
+                && from
+                    .iter()
+                    .zip(to)
+                    .all(|(held, wanted)| held == wanted || shares_item(mir, *held, *wanted))
+        }
         _ => false,
     }
+}
+
+/// Whether an item of a tuple is the same object at both types: as
+/// [`shares_elements`], or a function and the erased value a class at that
+/// function type holds (`crate::function_arguments`), which answer each other's
+/// function.
+fn shares_item(mir: &Mir, source: TypeId, target: TypeId) -> bool {
+    let is_erased = |ty: TypeId| {
+        matches!(
+            mir.types.get(ty),
+            Some(Type::Unknown | Type::TypeParam { .. })
+        )
+    };
+    let is_function = |ty: TypeId| matches!(mir.types.get(ty), Some(Type::Function(_)));
+    is_erased(source) && is_function(target)
+        || is_function(source) && is_erased(target)
+        || shares_elements(mir, source, target)
 }
 
 /// Whether some value flow of the program hands a list of a concrete element
@@ -472,6 +498,9 @@ fn present(mir: &Mir, mut ty: TypeId) -> TypeId {
 pub(crate) struct SettledLinks {
     /// Whether some list at an erased-element slot is linked.
     pub(crate) links: bool,
+    /// Whether some list of functions is linked at a slot whose functions have
+    /// another Rust type ([`links_functions_at_other_types`]).
+    pub(crate) function_lists: bool,
     /// The function types inside the linked elements, and inside what is kept
     /// beside an object (`crate::stray_storage`), and inside the containers a
     /// call of an erased value may hand a method
@@ -483,6 +512,94 @@ pub(crate) struct SettledLinks {
     pub(crate) functions: HashSet<TypeId>,
 }
 
+impl SettledLinks {
+    /// What the links need of the runtime.
+    pub(crate) fn needs(&self) -> impl Iterator<Item = Need> {
+        [
+            (self.links, Need::ListLinks),
+            (self.function_lists, Need::FunctionListLinks),
+        ]
+        .into_iter()
+        .filter_map(|(is_needed, need)| is_needed.then_some(need))
+    }
+}
+
+/// Whether the program hands a list of functions to a slot whose functions have
+/// another Rust type.
+///
+/// ```ts
+/// class Bus { on<T>(all: ((x: T) => void)[], next: (x: T) => void) { all.push(next); } }
+/// const on = bus.on.bind(bus);
+/// on(listeners, (n: number) => {});
+/// ```
+///
+/// A function value has no Rust generic, so its `T` is erased and each listener
+/// is wrapped. The array is the caller's all the same: what `on` pushes, the
+/// caller reads. A slot or a result that spells a type parameter is its call's
+/// question, and only a call that erases it gives it another type.
+fn links_functions_at_other_types(
+    mir: &Mir,
+    context: &EmitContext,
+    calls: &CallDecisions,
+) -> Result<bool, EmitError> {
+    let Some(host) = mir.functions.first() else {
+        return Ok(false);
+    };
+    let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
+    let mut found = false;
+    let mut note = |source: TypeId, slot: TypeId, is_erased: bool| {
+        for_each_list_slot(mir, source, slot, &mut |from, _, to| {
+            found = found
+                || links_functions(mir, from, to)
+                    && (is_erased || ![from, to].iter().any(|ty| holds_type_parameter(mir, *ty)))
+                    && emitter.same_rust_repr(from, to).is_ok_and(|same| !same);
+        });
+    };
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        note(source, slot, false);
+    });
+    let functions = mir
+        .functions
+        .iter()
+        .map(|function| (&function.locals, &function.blocks));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|closure| (&closure.locals, &closure.blocks));
+    for (locals, blocks) in functions.chain(closures) {
+        crate::classify::for_each_function_value_argument(
+            mir,
+            (locals, blocks),
+            |argument, slot| {
+                if let Some(source) = argument.local().and_then(|local| local_ty(locals, local)) {
+                    note(source, slot, true);
+                }
+            },
+        );
+    }
+    for (callee_id, _, args) in crate::emitter::erased_calls(calls) {
+        let Some(callee) = mir.function(callee_id) else {
+            continue;
+        };
+        for (parameter, arg) in callee.params.iter().zip(args) {
+            if let Some(slot) = local_ty(&callee.locals, *parameter) {
+                note(arg, slot, true);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Whether a list of `source`s at a slot of `target`s is one array of functions,
+/// each wrapped to be called through the other type.
+pub(crate) fn links_functions(mir: &Mir, source: TypeId, target: TypeId) -> bool {
+    source != target
+        && matches!(
+            (mir.types.get(source), mir.types.get(target)),
+            (Some(Type::Function(_)), Some(Type::Function(_)))
+        )
+}
+
 /// Decide the program's links (see [`SettledLinks`]): an element is linked when
 /// it round-trips through the erased carrier, its functions included.
 pub(crate) fn settle(
@@ -492,6 +609,7 @@ pub(crate) fn settle(
 ) -> Result<SettledLinks, EmitError> {
     let mut settled = SettledLinks {
         links: false,
+        function_lists: links_functions_at_other_types(mir, context, calls)?,
         functions: HashSet::new(),
     };
     // A value kept beside its object's cell (`crate::stray_storage`) comes back
@@ -637,15 +755,17 @@ pub(crate) fn linked_list_expr(list: &RustExpr, expected: &str, element: &RustEx
 }
 
 /// The list `list` at a slot whose elements are the same objects at another
-/// record type ([`shares_elements`]): `forward` and `back` (expressions of
-/// `smelt_value`) convert one element each way.
-pub(crate) fn linked_record_list_expr(
+/// record type ([`shares_elements`]), or the same functions at another type
+/// ([`links_functions`]), as `link` (the runtime's method) says: `forward` and
+/// `back` (expressions of `smelt_value`) convert one element each way.
+pub(crate) fn linked_both_ways_expr(
+    link: &str,
     list: &RustExpr,
     forward: &RustExpr,
     back: &RustExpr,
 ) -> RustExpr {
     RustExpr::atom(format!(
-        "{{ let smelt_l: SmeltList<_> = {list}.into(); smelt_l.into_linked_list(|smelt_value| {forward}, |smelt_value| {back}) }}",
+        "{{ let smelt_l: SmeltList<_> = {list}.into(); smelt_l.{link}(|smelt_value| {forward}, |smelt_value| {back}) }}",
         list = list.tight(),
         forward = forward.delimited(),
         back = back.delimited()

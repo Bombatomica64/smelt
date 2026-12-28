@@ -1531,11 +1531,7 @@ impl Index {
     let mut _smelt_tmp_5: JsString;
     let _smelt_tmp_3: Option<bool> = smelt_self.0.borrow()._known.clone().get(&closure_arg_0.clone());
     let _smelt_tmp_4: bool = _smelt_tmp_3 == Some(true);
-    if _smelt_tmp_4 {
-    _smelt_tmp_5 = closure_arg_0 + &suffix;
-    } else {
-    _smelt_tmp_5 = closure_arg_0;
-    }
+    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { closure_arg_0 + &suffix } else { closure_arg_0 };
     _smelt_tmp_5
     }
 });
@@ -1546,11 +1542,7 @@ impl Index {
     let mut _smelt_tmp_5: JsString;
     let _smelt_tmp_3: Option<bool> = smelt_self.0.borrow()._known.clone().get(&closure_arg_0.clone());
     let _smelt_tmp_4: bool = _smelt_tmp_3 == Some(true);
-    if _smelt_tmp_4 {
-    _smelt_tmp_5 = closure_arg_0 + &suffix;
-    } else {
-    _smelt_tmp_5 = closure_arg_0;
-    }
+    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { closure_arg_0 + &suffix } else { closure_arg_0 };
     _smelt_tmp_5
     }
 }); let smelt_array = keys; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });

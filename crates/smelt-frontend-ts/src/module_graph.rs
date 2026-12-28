@@ -191,6 +191,9 @@ pub(crate) enum Uninitialized {
     Dead,
     /// `undefined`: a `var`, an `enum` or a `namespace`.
     Undefined,
+    /// The function, which is no member of the prototype yet
+    /// (`crate::prototype_members`).
+    Uninstalled,
 }
 
 /// A read that can run before the module of the binding it reads is evaluated.
@@ -223,6 +226,51 @@ pub(crate) struct EarlyReads {
     pub(crate) absent_members: HashMap<ModuleKey, BTreeMap<u32, String>>,
 }
 
+impl EarlyReads {
+    /// Add the call at `read` of the prototype member whose function is
+    /// `declared`, which may not be installed then.
+    fn add_uninstalled(
+        &mut self,
+        reader: &ModuleKey,
+        read: &crate::module_references::BindingRead,
+        declared: QualifiedExport,
+    ) {
+        self.bindings
+            .entry(declared.module.clone())
+            .or_default()
+            .insert(declared.name.clone());
+        self.reads.entry(reader.clone()).or_default().insert(
+            read.start,
+            EarlyRead {
+                binding: declared,
+                spelled: read.path.clone(),
+                finds: Uninitialized::Uninstalled,
+                member: None,
+            },
+        );
+    }
+
+    /// Add those another order of evaluation makes.
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "each entry is added to the one of its own module"
+    )]
+    pub(crate) fn add(&mut self, other: Self) {
+        for (module, reads) in other.reads {
+            self.reads.entry(module).or_default().extend(reads);
+        }
+        for (module, reads) in other.absent_members {
+            self.absent_members.entry(module).or_default().extend(reads);
+        }
+        for (module, names) in other.bindings {
+            self.bindings.entry(module).or_default().extend(names);
+        }
+        for (module, names) in other.vars {
+            self.vars.entry(module).or_default().extend(names);
+        }
+    }
+}
+
 /// Whether resolving an export goes on from a constant that is a second name
 /// of a class (`export const Alias = Tree`) to the class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,6 +290,15 @@ enum ReadTarget {
     Namespace(ModuleKey),
 }
 
+/// What an `import(..)` of a module that does not exist is rejected with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbsentModule {
+    /// The error's `code`.
+    pub code: &'static str,
+    /// Its message.
+    pub message: String,
+}
+
 /// The module linking facts of a crate; see the module docs.
 #[derive(Debug, Default)]
 pub struct ModuleGraph {
@@ -252,6 +309,8 @@ pub struct ModuleGraph {
     /// handed directly to the frontend, whose relative specifiers name the
     /// files beside it.
     resolutions: Option<HashMap<ModuleKey, HashMap<String, ModuleKey>>>,
+    /// The specifiers a module asks for with `import(..)` that name nothing.
+    absent: HashMap<ModuleKey, HashMap<String, AbsentModule>>,
     /// The recursive type aliases among `modules`, found when first asked for
     /// and again after a module with other aliases is recorded.
     recursive_aliases: OnceCell<RecursiveAliases>,
@@ -283,6 +342,52 @@ impl ModuleGraph {
         self.resolutions
             .get_or_insert_default()
             .insert(importer, targets);
+    }
+
+    /// Record the specifiers the code of `importer` asks for that name nothing,
+    /// with what an `import(..)` of each is rejected with.
+    pub fn record_absent(
+        &mut self,
+        importer: &ModuleKey,
+        absent: impl IntoIterator<Item = (String, AbsentModule)>,
+    ) {
+        self.absent
+            .entry(importer.clone())
+            .or_default()
+            .extend(absent);
+    }
+
+    /// What an `import(specifier)` in `importer` is rejected with, when it names
+    /// nothing.
+    pub(crate) fn absent(&self, importer: &ModuleKey, specifier: &str) -> Option<&AbsentModule> {
+        self.absent.get(importer)?.get(specifier)
+    }
+
+    /// Resolve `specifier` in `importer` to `module` too.
+    pub(crate) fn resolve_also(
+        &mut self,
+        importer: ModuleKey,
+        specifier: String,
+        module: ModuleKey,
+    ) {
+        self.resolutions
+            .get_or_insert_default()
+            .entry(importer)
+            .or_default()
+            .insert(specifier, module);
+    }
+
+    /// Whether what `module` exports as `name` may be assigned again after its
+    /// declaration, or is not known.
+    pub(crate) fn may_change(&self, module: &ModuleKey, name: &str) -> bool {
+        match self.exported_binding(module, name) {
+            Some(ExportTarget::Binding(declared)) => self
+                .modules
+                .get(&declared.module)
+                .is_none_or(|record| record.reassignable.contains(&declared.name)),
+            Some(ExportTarget::Namespace(_)) => false,
+            None => true,
+        }
     }
 
     /// Record the imports and exports of the module `key`, and those of each
@@ -1012,10 +1117,13 @@ impl ModuleGraph {
                 };
                 let reached: Vec<QualifiedExport> = match target {
                     ReadTarget::Binding(declared, members) => {
+                        let is_member =
+                            crate::prototype_members::is_member_function(&declared.name);
                         // A later module is not evaluated yet, and the module
                         // being evaluated has not reached what it declares after
                         // the statement making the read.
-                        let is_later = (position
+                        let is_later = (is_member && !self.installs_always(&declared)
+                            || position
                             .get(&declared.module)
                             .is_some_and(|declaring| *declaring > index)
                             || (declared.module == *module
@@ -1027,6 +1135,15 @@ impl ModuleGraph {
                                 && self.modules.get(&reader).is_some_and(|record| {
                                     record.inside_class(&declared.name, read.start)
                                 }));
+                        // Code gets the namespace of a module it asks for once
+                        // the module is evaluated, unless an import hands it
+                        // out before.
+                        if is_later
+                            && crate::loaded_modules::is_loaded_namespace(&read.path)
+                            && !self.takes_namespace(&declared.module)
+                        {
+                            continue;
+                        }
                         if !is_later
                             && declared.module == *module
                             && self.modules.get(module).is_some_and(|record| {
@@ -1068,8 +1185,19 @@ impl ModuleGraph {
                             continue;
                         }
                         if is_later
-                            && let Some(early) = self.uninitialized(&declared, &members, &read.path)
+                            && let Some(mut early) =
+                                self.uninitialized(&declared, &members, &read.path)
                         {
+                            // What `require` gives is not there either.
+                            let first = read.path.split('.').next().unwrap_or_default();
+                            if self.modules.get(&reader).is_some_and(|record| {
+                                record
+                                    .imports
+                                    .get(first)
+                                    .is_some_and(|import| import.name == ImportedName::Required)
+                            }) {
+                                first.clone_into(&mut early.spelled);
+                            }
                             found
                                 .bindings
                                 .entry(early.binding.module.clone())
@@ -1081,6 +1209,9 @@ impl ModuleGraph {
                                 .or_default()
                                 .insert(read.start, early);
                             continue;
+                        }
+                        if is_member && is_later {
+                            found.add_uninstalled(&reader, read, declared.clone());
                         }
                         let copied = self.copied_binding(&declared);
                         std::iter::once(declared).chain(copied).collect()
@@ -1127,6 +1258,53 @@ impl ModuleGraph {
                                 .map(|next| (declared.module.clone(), next, origin)),
                         );
                     }
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether evaluating the module of `declared`, the function of a prototype
+    /// member, always installs it.
+    fn installs_always(&self, declared: &QualifiedExport) -> bool {
+        self.modules
+            .get(&declared.module)
+            .is_some_and(|record| record.initialized_at.contains_key(&declared.name))
+    }
+
+    /// The calls of prototype members in a module that can run where nothing
+    /// evaluates the module that installs them, given the modules each run of the
+    /// program evaluates and those that code asks for while it runs.
+    pub(crate) fn uninstalled_reads(
+        &self,
+        runs: &[HashSet<ModuleKey>],
+        loaded: &HashSet<ModuleKey>,
+        references: &HashMap<ModuleKey, ModuleReferences>,
+    ) -> EarlyReads {
+        let mut found = EarlyReads::default();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "each read is recorded under the module it is in"
+        )]
+        for (reader, own) in references {
+            let mut evaluating = runs.iter().filter(|run| run.contains(reader)).peekable();
+            let unknown = loaded.contains(reader) || evaluating.peek().is_none();
+            let evaluating: Vec<_> = evaluating.collect();
+            for read in own.all_reads() {
+                if !crate::prototype_members::is_member_function(&read.path) {
+                    continue;
+                }
+                let Some(ReadTarget::Binding(declared, _)) = self.read_target(reader, &read.path)
+                else {
+                    continue;
+                };
+                // Code can catch that a module it asked for failed before the
+                // assignment, and call what the module handed out until then.
+                let always = !unknown
+                    && self.installs_always(&declared)
+                    && evaluating.iter().all(|run| run.contains(&declared.module));
+                if !always {
+                    found.add_uninstalled(reader, read, declared);
                 }
             }
         }
@@ -1223,6 +1401,36 @@ impl ModuleGraph {
             self.read_target(module, path),
             Some(ReadTarget::Namespace(_))
         )
+    }
+
+    /// Whether a module binds the namespace object of `module` by an import, a
+    /// `require` or an `export * as`: it has the object as soon as it is
+    /// linked, whether or not `module` is evaluated.
+    pub(crate) fn takes_namespace(&self, module: &ModuleKey) -> bool {
+        self.modules.iter().any(|(taker, record)| {
+            let imports = record
+                .imports
+                .iter()
+                .filter(|(local, _)| !record.type_only_imports.contains(*local))
+                .map(|(_, request)| request);
+            let exports = record.exports.values().filter_map(|export| match export {
+                ExportEntry::From(request) => Some(request),
+                ExportEntry::Local(_) | ExportEntry::Member(_) => None,
+            });
+            imports.chain(exports).any(|request| {
+                !matches!(request.name, ImportedName::Named(_))
+                    && !crate::loaded_modules::is_loaded_namespace(&request.specifier)
+                    && self.resolve_specifier(taker, &request.specifier).as_ref() == Some(module)
+            })
+        })
+    }
+
+    /// The module whose namespace object the name `local` of `module` is.
+    pub(crate) fn namespace_named(&self, module: &ModuleKey, local: &str) -> Option<ModuleKey> {
+        match self.read_target(module, local)? {
+            ReadTarget::Namespace(namespace) => Some(namespace),
+            ReadTarget::Binding(..) => None,
+        }
     }
 
     /// What the dotted name `path` names in `module`.
@@ -1568,6 +1776,9 @@ impl ModuleRecord {
 
     /// Record where each binding `statement` declares is initialized.
     fn collect_initialization(&mut self, statement: &Statement<'_>) {
+        if let Some(function) = crate::prototype_members::installed_by(statement) {
+            self.initialized_at.insert(function, statement.span().end);
+        }
         let declaration = match statement {
             Statement::ExportDeclaration(export) => Some(&export.declaration),
             other => other.as_declaration(),

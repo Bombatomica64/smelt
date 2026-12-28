@@ -191,6 +191,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/field_store.rs"),
     },
     RuntimeModule {
+        name: "prototype_members",
+        source: include_str!("runtime/prototype_members.rs"),
+    },
+    RuntimeModule {
         name: "for_in",
         source: include_str!("runtime/for_in.rs"),
     },
@@ -351,6 +355,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_memo.rs"),
     },
     RuntimeModule {
+        name: "module_state",
+        source: include_str!("runtime/module_state.rs"),
+    },
+    RuntimeModule {
         name: "py_tuple",
         source: include_str!("runtime/py_tuple.rs"),
     },
@@ -453,6 +461,10 @@ const MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "thrown",
         source: include_str!("runtime/thrown.rs"),
+    },
+    RuntimeModule {
+        name: "py_task",
+        source: include_str!("runtime/py_task.rs"),
     },
     RuntimeModule {
         name: "timers",

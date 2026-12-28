@@ -1,0 +1,4 @@
+Color.RED Color.BLUE 4 x Outer.Deep.Leaf(s='s') (Outer.Deep.Leaf(s='s'), 1) None
+Outer.Deep.Leaf(s='s')
+Outer.Deep.Leaf(s='t') None
+Outer.Deep.Leaf(s='h') BLUE

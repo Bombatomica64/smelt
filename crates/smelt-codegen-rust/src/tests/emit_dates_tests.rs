@@ -243,6 +243,12 @@ const iso = result.toISOString();
 /// setter writes the date in place through any receiver and answers the new
 /// time value, a number, as every JavaScript `Date` setter does; nothing
 /// re-binds the receiver (`date_setters_in_place` Node-parity fixture).
+///
+/// Corrected expectation (an erased argument is its call's). Old requirement:
+/// the one call that passes an `any` made `bump` a function over the erased
+/// value. New requirement: `bump` is generic, and the erased value says how a
+/// date in it is written (`DateLike` for `SmeltUnknown`): the same marker
+/// record is written in place, and every alias sees it.
 #[test]
 fn preserves_erased_date_metadata_across_setters() {
     let source = source_for(
@@ -256,13 +262,19 @@ const iso = bump(value as any);
 ",
     );
 
-    assert_eq!(
-        rust_fn(&source, "bump"),
-        r#"fn bump(date: SmeltUnknown) -> JsString {
-let _smelt_tmp_1: f64 = { let smelt_time_ms = { let smelt_timestamp_ms = ({ let smelt_local_ms: i64 = { use chrono::{Datelike as _, Timelike as _}; let smelt_timestamp_ms = ({ let smelt_local_t = (match &date.clone() { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => { let smelt_value = smelt_value.to_string_lossy(); chrono::DateTime::parse_from_rfc3339(&smelt_value).or_else(|_| chrono::DateTime::parse_from_str(smelt_value.rsplit_once(" (").map_or(&smelt_value[..], |(smelt_head, _)| smelt_head), "%a %b %d %Y %H:%M:%S GMT%z")).map(|smelt_date| smelt_date.timestamp_millis() as f64).or_else(|_| chrono::NaiveDateTime::parse_from_str(&smelt_value, "%Y-%m-%dT%H:%M:%S%.f").or_else(|_| chrono::NaiveDateTime::parse_from_str(&smelt_value, "%Y-%m-%dT%H:%M")).or_else(|_| chrono::NaiveDate::parse_from_str(&smelt_value, "%Y/%m/%d").map(|smelt_date| smelt_date.and_hms_opt(0, 0, 0).unwrap_or_default())).map(|smelt_date| { let smelt_local_ms = smelt_date.and_utc().timestamp_millis(); smelt_date_utc_offset_for_local(smelt_local_ms).map_or(f64::NAN, |smelt_offset| (smelt_local_ms - i64::from(smelt_offset) * 1000) as f64) })).or_else(|_| chrono::NaiveDate::parse_from_str(&smelt_value, "%Y-%m-%d").map(|smelt_date| smelt_date.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc().timestamp_millis() as f64)).unwrap_or_else(|_| smelt_value.parse::<f64>().unwrap_or(f64::NAN)) }, SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64; if smelt_local_t.is_finite() { smelt_date_local_offset(smelt_local_t as i64).map_or(f64::NAN, |smelt_offset| smelt_local_t + f64::from(smelt_offset) * 1000.0) } else { f64::NAN } }) as f64; if smelt_timestamp_ms.is_finite() && ((2024.0) as f64).is_finite() { chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).and_then(|smelt_date| { let smelt_month_index = smelt_date.month0() as i32; let smelt_normalized_year = (2024.0 as i32) + smelt_month_index.div_euclid(12); let smelt_normalized_month0 = smelt_month_index.rem_euclid(12) as u32; chrono::NaiveDate::from_ymd_opt(smelt_normalized_year, smelt_normalized_month0 + 1, 1).and_then(|smelt_base| smelt_base.and_hms_nano_opt(smelt_date.hour(), smelt_date.minute(), smelt_date.second(), smelt_date.nanosecond())).map(|smelt_base| smelt_base + chrono::Duration::days((smelt_date.day() as i64) - 1)).map(|smelt_date| smelt_date.and_utc()) }).map(|smelt_date| smelt_date.timestamp_millis()).unwrap_or(i64::MIN) } else { i64::MIN } }; if smelt_local_ms == i64::MIN { i64::MIN } else { smelt_date_utc_offset_for_local(smelt_local_ms).map_or(i64::MIN, |smelt_offset| smelt_local_ms - i64::from(smelt_offset) * 1000) } }) as f64; if !smelt_timestamp_ms.is_finite() || smelt_timestamp_ms == i64::MIN as f64 { f64::NAN } else { smelt_timestamp_ms } }; if let SmeltUnknown::Object(smelt_receiver) = &date.clone() { smelt_receiver.insert("__smelt_date", SmeltUnknown::Number(smelt_time_ms)); } smelt_time_ms };
-let _smelt_tmp_2: JsString = JsString::from((date).to_iso_string());
-return _smelt_tmp_2;
-}"#
+    let bump = rust_fn(&source, "bump");
+    assert!(bump.starts_with("fn bump<D: DateLike"), "{bump}");
+    assert!(
+        bump.contains("(date.clone()).set_smelt_time({"),
+        "the setter writes where the type of the argument keeps its time:\n{bump}"
+    );
+    assert!(
+        source.contains(r#"date.insert("__smelt_date", Self::Number(time_ms))"#),
+        "an erased date keeps it in its marker record, beside its other fields"
+    );
+    assert!(
+        source.contains("JsString = bump(smelt_get_unknown_field("),
+        "the erased argument is passed as the object it is:\n{source}"
     );
 }
 
@@ -443,6 +455,9 @@ return date;
 /// New requirement: retain the typed receiver through the getter so it can
 /// select its zone. The `date_timezone_context` fixture compares the local
 /// result against Node on a Date whose zone differs from the process zone.
+///
+/// Expectation changed (#472): a closure's body is written by the walker of a
+/// function's, so a choice between two values is one `let`, as it is there.
 #[test]
 fn preserves_erased_date_values_when_retyping_unknown_callback_fields() {
     // Expectation changed (#653, typed view of an erased function): a
@@ -494,11 +509,7 @@ let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: SmeltDate, closure_arg_1: 
 let mut _smelt_tmp_4: SmeltList<JsString>;
 let _smelt_tmp_2: f64 = { use chrono::Datelike as _; let smelt_timestamp_ms = ({ let smelt_local_t = ((closure_arg_0).get_time()) as f64; if smelt_local_t.is_finite() { smelt_date_local_offset(smelt_local_t as i64).map_or(f64::NAN, |smelt_offset| smelt_local_t + f64::from(smelt_offset) * 1000.0) } else { f64::NAN } }) as f64; if smelt_timestamp_ms.is_finite() { chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map_or(f64::NAN, |smelt_date| smelt_date.day() as f64) } else { f64::NAN } };
 let _smelt_tmp_3: bool = _smelt_tmp_2 == 1.0;
-if _smelt_tmp_3 {
-_smelt_tmp_4 = closure_arg_1.clone();
-} else {
-_smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-}
+let _smelt_tmp_4: SmeltList<JsString> = if _smelt_tmp_3 { closure_arg_1.clone() } else { SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }) };
 _smelt_tmp_4
 });
 let _smelt_tmp_4: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(JsString::from("month"), SmeltUnknown::Function({ let smelt_source_fn = _smelt_tmp_2.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined).clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn })), (JsString::from("preprocessor"), SmeltUnknown::Function({ let smelt_source_fn = _smelt_tmp_3.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>(SmeltList::clone(&(smelt_callback)(<SmeltDate as SmeltFromUnknown>::smelt_from_unknown(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined).clone()), &({ let smelt_src = smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Undefined).clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => smelt_typed_array_list(smelt_values, move |_, smelt_value| { <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value) }, |smelt_value| SmeltUnknown::String(smelt_value.into())), SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| smelt_ch).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => SmeltList::new(smelt_object_items(&smelt_value, usize::MAX).into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()), _ => smelt_throw_not_iterable("value") } }))).into_live_smelt_unknown())) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 2.0); smelt_erased_fn }))]);

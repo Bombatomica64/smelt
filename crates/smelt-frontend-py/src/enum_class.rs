@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use smelt_hir::{ItemId, Symbol};
+use smelt_hir::{ItemId, Literal, PyEnumData, Symbol};
 
-/// An `Enum` or `IntEnum` class of the program.
+/// An `Enum`, `IntEnum` or `StrEnum` class of the program.
 #[derive(Debug, Clone)]
 pub struct EnumClass {
     /// The class symbol.
@@ -18,9 +18,14 @@ pub struct EnumClass {
     pub lookup: ItemId,
     /// The module function answering `Class["NAME"]`, once the program asks it.
     pub lookup_by_name: Option<ItemId>,
-    /// For an `IntEnum`, the `int` each member's global holds; `None` for an
-    /// `Enum`, whose members are no numbers.
-    pub numbers: Option<HashMap<ItemId, i64>>,
+    /// What the members also are: numbers (`IntEnum`), texts (`StrEnum`), or
+    /// neither (`Enum`).
+    pub also: Option<PyEnumData>,
+    /// Whether `str` and `format` of a member are those of its value, as
+    /// `IntEnum` and `StrEnum` have them, and not `Color.RED`.
+    pub shows_value: bool,
+    /// The value each member's global holds, where the class body says it.
+    pub values: HashMap<ItemId, Literal>,
 }
 
 impl EnumClass {

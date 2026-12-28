@@ -168,6 +168,9 @@ impl ModuleBuilder<'_> {
         } else {
             None
         };
+        if loops {
+            self.admit_reassigned(statement, body);
+        }
         let lowered = self.with_erasure_anchor(anchor, |this| {
             this.with_stmt_block(block, |this| {
                 this.with_statement_reads_checked(statement, body, block, |this, body| {
@@ -177,6 +180,9 @@ impl ModuleBuilder<'_> {
         });
         if loops {
             self.switch_break_label = enclosing_switch;
+        }
+        if matches!(statement, Statement::SwitchStatement(_)) {
+            self.admit_reassigned(statement, body);
         }
         lowered
     }
@@ -272,22 +278,28 @@ impl ModuleBuilder<'_> {
             Statement::IfStatement(if_stmt) => {
                 let cond = self.condition_expression(&if_stmt.test, body)?;
                 let then_narrowing = self.guard_narrowing(&if_stmt.test, body);
+                let mut branches = vec![&if_stmt.consequent];
+                branches.extend(&if_stmt.alternate);
+                let mut join = self.open_join(&branches);
                 // Assignments performed only within this branch are flow facts
                 // for the branch, not for statements reached from either path.
-                let then_block = self
-                    .with_narrowing(Some(then_narrowing.unwrap_or_default()), |this| {
-                        this.block_from_statement(&if_stmt.consequent, body)
+                let then_block =
+                    self.with_narrowing(Some(then_narrowing.unwrap_or_default()), |this| {
+                        let then_block = this.block_from_statement(&if_stmt.consequent, body)?;
+                        this.end_branch(&mut join, Some(&if_stmt.consequent), body);
+                        Ok::<_, SmeltError>(then_block)
                     })?;
                 let else_narrowing = self.inverse_guard_narrowing(&if_stmt.test, body);
-                let else_block = if let Some(alternate) = &if_stmt.alternate {
-                    let else_block = self
-                        .with_narrowing(Some(else_narrowing.unwrap_or_default()), |this| {
-                            this.block_from_statement(alternate, body)
-                        })?;
-                    Some(else_block)
-                } else {
-                    None
-                };
+                let else_block =
+                    self.with_narrowing(Some(else_narrowing.unwrap_or_default()), |this| {
+                        let alternate = if_stmt.alternate.as_ref();
+                        let else_block = alternate
+                            .map(|branch| this.block_from_statement(branch, body))
+                            .transpose()?;
+                        this.end_branch(&mut join, alternate, body);
+                        Ok::<_, SmeltError>(else_block)
+                    })?;
+                self.close_join(join, body);
                 body.push_stmt_to_block(
                     block,
                     Stmt::If {
@@ -418,7 +430,10 @@ impl ModuleBuilder<'_> {
             }
             Statement::ForOfStatement(for_stmt) => {
                 let lowered = self.with_lexical_scope(|this| {
-                    let mut iter = this.expression(&for_stmt.right, body)?;
+                    let iterated = this.expression(&for_stmt.right, body)?;
+                    // A narrowed local is walked as the arm it holds, not
+                    // through the optional union it is declared as.
+                    let mut iter = this.narrowed_receiver(iterated, body);
                     if for_stmt.r#await
                         && let Some(Type::Future(inner)) =
                             this.ctx.krate.types.get(Self::expr_ty(body, iter)).cloned()
@@ -698,17 +713,10 @@ impl ModuleBuilder<'_> {
             // module.
             Statement::TSImportEqualsDeclaration(import) => Err(SmeltError::unsupported(
                 self.statement_span(statement),
-                match &import.module_reference {
-                    oxc::ast::ast::TSModuleReference::ExternalModuleReference(_) => format!(
-                        "`import {} = require(..)` after code that runs is not lowered yet: move it \
-                         before that code",
-                        self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
-                    ),
-                    _ => format!(
-                        "`import {} = ...` of a namespace another module declares is not lowered yet",
-                        self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
-                    ),
-                },
+                format!(
+                    "`import {} = ...` of a namespace another module declares is not lowered yet",
+                    self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
+                ),
             )),
             _ => Err(SmeltError::unsupported(
                 self.statement_span(statement),
@@ -798,7 +806,6 @@ impl ModuleBuilder<'_> {
             || self.inline_runtime_lifecycle_setup(expression, body, block)?
             || self.is_test_framework_statement(expression)
             || Self::is_vitest_mock_statement(expression)
-            || Self::is_top_level_dynamic_import_await(expression)
         {
             return Ok(());
         }
@@ -1013,16 +1020,6 @@ impl ModuleBuilder<'_> {
         self.statement_into_block(&while_stmt.body, body, loop_body)?;
         let (update_target, update_value) = self.assignment_parts(assign, body)?;
         Ok(Some((cond, loop_body, update_target, update_value)))
-    }
-
-    /// Return whether this is a top-level `await import("...")` side-effect load.
-    pub(in crate::lowering) fn is_top_level_dynamic_import_await(
-        expression: &Expression<'_>,
-    ) -> bool {
-        let Expression::AwaitExpression(await_expr) = expression else {
-            return false;
-        };
-        matches!(&await_expr.argument, Expression::ImportExpression(_))
     }
 
     /// Lower a statement in the current scope.

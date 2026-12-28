@@ -692,6 +692,7 @@ impl FunctionEmitter<'_> {
                         abi: function_ty,
                         params: function_ty.params.clone(),
                         result: function_ty.return_ty,
+                        answered_union: None,
                         lasts_one_call: false,
                         takes_vector: false,
                     };
@@ -797,7 +798,8 @@ impl FunctionEmitter<'_> {
             RustExpr::chain(format!("smelt_method_receiver.{method_name}()"))
         } else {
             // The slot hands on erased values: each says which absent value it is.
-            let turbofish = self.absence_turbofish(source_function, &[])?;
+            let turbofish =
+                self.absence_turbofish(source_function, &[], source_function.params.len())?;
             RustExpr::chain(format!(
                 "smelt_method_receiver.{method_name}{turbofish}({args})"
             ))

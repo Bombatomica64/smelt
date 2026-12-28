@@ -26,20 +26,7 @@ struct PackedParameter {
     /// Its type, as a call passes it.
     ty: TypeId,
     /// How it is passed.
-    kind: PackedKind,
-}
-
-/// How a parameter of a `ParamSpec`'s list is passed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum PackedKind {
-    /// Always.
-    Required,
-    /// It may be left out: `None` stands for its default.
-    Defaulted,
-    /// `*args`, of this item type.
-    Rest(TypeId),
-    /// `**kwargs`, of this value type.
-    Keywords(TypeId),
+    kind: ParameterKind,
 }
 
 /// What a call says about the type parameters of the function it calls.
@@ -53,6 +40,17 @@ struct CallSolution {
     slots: std::collections::BTreeMap<String, TypeId>,
     /// The classes given to `type[T]` parameters, by the parameter's name.
     classes: std::collections::BTreeMap<String, String>,
+}
+
+/// What was lowered for an instance.
+#[derive(Debug, Clone)]
+struct MadeCopy {
+    /// The place of the module that writes the function.
+    slot: usize,
+    /// The function, by its name there.
+    function: String,
+    /// What a call names, or why there is nothing to call.
+    name: Result<String, SmeltError>,
 }
 
 /// How many types the name of a copy says.
@@ -424,7 +422,7 @@ impl ModuleBuilder<'_> {
         let mut solution = CallSolution::default();
         let Expr::List(listed) = takes else {
             let is_spec = matches!(takes, Expr::Name(name) if self.param_spec_of(function).as_deref() == Some(name.id.as_str()));
-            solution.pack = Some(types.into_iter().map(|ty| PackedParameter { name: None, ty, kind: PackedKind::Required }).collect());
+            solution.pack = Some(types.into_iter().map(|ty| PackedParameter { name: None, ty, kind: ParameterKind::Required }).collect());
             return is_spec.then_some(solution);
         };
         let mut evidence = Instantiation::new(params.iter().map(|name| self.intern_name(name)).collect());
@@ -469,7 +467,7 @@ impl ModuleBuilder<'_> {
         }
         // Lowered once for the types: the call lowers them again.
         let types = given.iter().map(|arg| self.expression(arg, body).map(|value| Self::expr_ty(body, value))).collect::<Result<Vec<_>, _>>()?;
-        solution.pack = Some(types.into_iter().map(|ty| PackedParameter { name: None, ty, kind: PackedKind::Required }).collect());
+        solution.pack = Some(types.into_iter().map(|ty| PackedParameter { name: None, ty, kind: ParameterKind::Required }).collect());
         Ok(())
     }
 
@@ -605,10 +603,10 @@ impl ModuleBuilder<'_> {
         };
         let required = function.required_params.unwrap_or(function.params.len());
         let kind_of = |index: usize| match variadics {
-            Some(FunctionVariadics { vararg: Some(rest), .. }) if rest.index == index => PackedKind::Rest(rest.item_ty),
-            Some(FunctionVariadics { kwarg: Some(rest), .. }) if rest.index == index => PackedKind::Keywords(rest.value_ty),
-            _ if index >= required => PackedKind::Defaulted,
-            _ => PackedKind::Required,
+            Some(FunctionVariadics { vararg: Some(rest), .. }) if rest.index == index => ParameterKind::Rest(rest.item_ty),
+            Some(FunctionVariadics { kwarg: Some(rest), .. }) if rest.index == index => ParameterKind::Keywords(rest.value_ty),
+            _ if index >= required => ParameterKind::Defaulted,
+            _ => ParameterKind::Required,
         };
         function.params.iter().enumerate().map(|(index, param)| PackedParameter { name: names.get(index).cloned(), ty: *param, kind: kind_of(index) }).collect()
     }
@@ -663,19 +661,61 @@ impl ModuleBuilder<'_> {
         if let Some((slot, written)) = written_elsewhere(function.name.as_str()) {
             return self.instance_elsewhere((slot, &written), solution);
         }
-        let key = (function.name.to_string(), solution.clone());
-        if let Some(known) = self.function_instances.get(&key) {
-            return Ok(known.clone());
-        }
         let span = self.span(function.range);
         let spec = self.param_spec_of(function);
         if spec.is_some() && solution.pack.is_none() {
             return Err(SmeltError::type_constraint(span, format!("the parameters `{}` stands for are not known at this call of '{}'", spec.unwrap_or_default(), function.name)));
         }
+        let key = self.instance_key_of(function, solution);
+        let known = self.ctx.krate.instances.find(&key);
+        if let Some(made) = known.and_then(|id| self.program_classes.made_copies.borrow().get(&id).map(|copy| copy.name.clone())) {
+            return made;
+        }
         let name = self.copy_name(function.name.as_str(), solution);
-        self.function_instances.insert(key.clone(), name.clone());
+        let id = self.ctx.krate.request_instance(key, None);
+        let made = MadeCopy { slot: self.module_slot, function: function.name.to_string(), name: Ok(name.clone()) };
+        self.program_classes.made_copies.borrow_mut().insert(id, made);
+        let lowered = self.lower_copy(function, solution, &name);
+        let outcome = lowered.as_ref().map_or(Outcome::Unresolved(Unresolved::DoesNotSettle), |item| Outcome::Body(*item));
+        self.ctx.krate.instances.settle(id, outcome);
+        match lowered {
+            Ok(item) => {
+                self.pending_module_items.push(item);
+                self.exports.remove(&name);
+                Ok(name)
+            }
+            Err(error) => {
+                if let Some(copy) = self.program_classes.made_copies.borrow_mut().get_mut(&id) {
+                    copy.name = Err(error.clone());
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// What asks for `function` at `solution`, wherever the call is.
+    fn instance_key_of(&mut self, function: &StmtFunctionDef, solution: &CallSolution) -> InstanceKey {
+        let written = |this: &mut Self, name: &str| Definition::Written { module: this.file_id, name: this.intern_name(name) };
+        let declaration = written(self, function.name.as_str());
+        let binding = solution.types.iter().map(|(param, ty)| (self.intern_name(param), *ty)).collect::<Vec<_>>();
+        let mut given = solution.slots.iter().map(|(param, ty)| (self.intern_name(param), Given::Slot(*ty))).collect::<Vec<_>>();
+        for (param, class) in &solution.classes {
+            // One the program does not define, `int`, has no item.
+            let class = self.items.get(class).copied().map_or_else(|| written(self, class), Definition::Item);
+            given.push((self.intern_name(param), Given::Class(class)));
+        }
+        if let (Some(spec), Some(pack)) = (self.param_spec_of(function), &solution.pack) {
+            let list = pack.iter().map(|packed| GivenParameter { name: packed.name.as_ref().map(|name| self.intern_name(name)), ty: packed.ty, kind: packed.kind }).collect();
+            given.push((self.intern_name(&spec), Given::Parameters(list)));
+        }
+        InstanceKey::written(&self.ctx.krate.types, declaration, binding, given)
+    }
+
+    /// Lower `function` at `solution` under `name`.
+    fn lower_copy(&mut self, function: &StmtFunctionDef, solution: &CallSolution, name: &str) -> Result<ItemId, SmeltError> {
+        let spec = self.param_spec_of(function);
         let mut instance = function.clone();
-        instance.name.id = name.as_str().into();
+        instance.name.id = name.into();
         let pack = solution.pack.iter().flatten().enumerate().map(|(position, packed)| self.instance_parameter(packed, position)).collect();
         let mut types = solution.types.iter().map(|(param, ty)| (param.as_str(), self.type_named(*ty))).collect::<HashMap<_, _>>();
         types.extend(solution.classes.iter().map(|(param, class)| (param.as_str(), class.clone())));
@@ -689,12 +729,7 @@ impl ModuleBuilder<'_> {
         {
             lowered = self.lower_instance(&returning, &names);
         }
-        if lowered.is_err() {
-            self.function_instances.remove(&key);
-        }
-        self.pending_module_items.push(lowered?);
-        self.exports.remove(&name);
-        Ok(name)
+        lowered
     }
 
     /// A name for the copy of `function` that `solution` asks for: `label$dog`,
@@ -860,10 +895,10 @@ impl ModuleBuilder<'_> {
     fn instance_parameter(&mut self, packed: &PackedParameter, position: usize) -> InstanceParameter {
         let ty = self.type_named(packed.ty);
         let (annotation, stars, default) = match packed.kind {
-            PackedKind::Required => (ty.clone(), "", ""),
-            PackedKind::Defaulted => (ty.clone(), "", " = None"),
-            PackedKind::Rest(item) => (self.type_named(item), "*", ""),
-            PackedKind::Keywords(value) => (self.type_named(value), "**", ""),
+            ParameterKind::Required => (ty.clone(), "", ""),
+            ParameterKind::Defaulted => (ty.clone(), "", " = None"),
+            ParameterKind::Rest(item) => (self.type_named(item), "*", ""),
+            ParameterKind::Keywords(value) => (self.type_named(value), "**", ""),
         };
         InstanceParameter { name: packed_name(packed.name.as_deref(), position), ty, annotation, stars, default }
     }
