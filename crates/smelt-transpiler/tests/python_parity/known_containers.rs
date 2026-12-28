@@ -34,6 +34,13 @@ fn dict_slots_of_subclasses() -> TestResult {
     verified_program("dict_slots_of_subclasses").map(drop)
 }
 
+/// Behaviour, against `CPython`: a `dict` that a caller or another scope gives stays
+/// one where the function stores a `Counter` in the same name on another path.
+#[test]
+fn dict_slots_given_from_outside() -> TestResult {
+    verified_program("dict_slots_given_from_outside").map(drop)
+}
+
 /// Behaviour, against `CPython`: loops, `in`, `sorted`, `list`, `set` and `update` over
 /// a value that is one of several iterables, and displays with empty containers in them.
 #[test]

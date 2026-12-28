@@ -15,10 +15,11 @@
     reason = "the crate root runs this private module"
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use ruff_python_ast::{
     AtomicNodeIndex, Expr, ExprContext, ExprSubscript, Stmt, StmtAnnAssign, StmtFunctionDef,
+    StmtGlobal, StmtNonlocal,
     visitor::{Visitor, walk_expr, walk_stmt},
 };
 use ruff_text_size::Ranged;
@@ -32,11 +33,7 @@ pub(crate) fn declare_held_classes(body: &mut [Stmt]) {
     if held.names.is_empty() && !held.is_module_imported {
         return;
     }
-    let mut attributes = Stores::default();
-    for stmt in &*body {
-        attributes.visit_stmt(stmt);
-    }
-    held.attributes = attributes.attributes;
+    held.attributes = Stores::of(body, None).attributes;
     // What a function returns may come from another one.
     loop {
         let known = held.functions.len();
@@ -144,22 +141,8 @@ impl Held {
     /// Give the slots of one scope, the statements `body` of the module, a class or
     /// `function`, their types, and then those of the scopes in it.
     fn scope(&mut self, body: &mut [Stmt], function: Option<&StmtFunctionDef>) {
-        let mut stores = Stores::default();
-        for stmt in &*body {
-            stores.visit_stmt(stmt);
-        }
-        let params = function
-            .into_iter()
-            .flat_map(|own| own.parameters.iter())
-            .map(|param| param.name().to_string())
-            .collect::<HashSet<_>>();
-        self.statements(body, &|held, name| {
-            if params.contains(name) {
-                None
-            } else {
-                held.common(stores.names.get(name)?)
-            }
-        });
+        let stores = Stores::of(body, function);
+        self.statements(body, &|held, name| held.common(stores.names.get(name)?));
     }
 
     /// Give the slots that `body` declares their types; `variable` says what class
@@ -218,10 +201,7 @@ impl Held {
         {
             return;
         }
-        let mut stores = Stores::default();
-        for stmt in &function.body {
-            stores.visit_stmt(stmt);
-        }
+        let stores = Stores::of(&function.body, Some(function));
         let values = stores.returned.iter().map(|value| match value {
             Some(Expr::Name(name)) => stores
                 .names
@@ -249,10 +229,7 @@ impl Held {
     /// Declare the variables of the module that hold what a function whose return
     /// type changed gives: the type checker only knows what the function declared.
     fn module_variables(&self, body: &mut [Stmt]) {
-        let mut stores = Stores::default();
-        for stmt in &*body {
-            stores.visit_stmt(stmt);
-        }
+        let stores = Stores::of(body, None);
         for stmt in body {
             let declared = match stmt {
                 Stmt::Assign(assign) => match (assign.targets.as_slice(), assign.value.as_ref()) {
@@ -338,6 +315,24 @@ struct Stores {
 }
 
 impl Stores {
+    /// What `body`, the statements of the module, a class or `function`, stores. A
+    /// call stores in each parameter a value that nothing here says.
+    fn of(body: &[Stmt], function: Option<&StmtFunctionDef>) -> Self {
+        let mut stores = Self::default();
+        for param in function.into_iter().flat_map(|own| own.parameters.iter()) {
+            stores.unknown(param.name().as_str());
+        }
+        for stmt in body {
+            stores.visit_stmt(stmt);
+        }
+        stores
+    }
+
+    /// Record that `name` may hold a value from outside the statements.
+    fn unknown(&mut self, name: &str) {
+        self.names.entry(name.to_owned()).or_default().push(None);
+    }
+
     /// Record that `target` is given `value`.
     fn store(&mut self, target: &Expr, value: Option<&Expr>) {
         match target {
@@ -376,6 +371,14 @@ impl<'ast> Visitor<'ast> for Stores {
                     self.visit_expr(value);
                 }
             }
+            // The variable is of another scope, which stores in it too.
+            Stmt::Global(StmtGlobal { names, .. }) | Stmt::Nonlocal(StmtNonlocal { names, .. })
+                if self.depth == 0 =>
+            {
+                for name in names {
+                    self.unknown(name.as_str());
+                }
+            }
             // `counts |= other` changes the object the name has.
             Stmt::AugAssign(aug) => self.visit_expr(&aug.value),
             Stmt::Return(returned) if self.depth == 0 => {
@@ -383,10 +386,7 @@ impl<'ast> Visitor<'ast> for Stores {
                 walk_stmt(self, stmt);
             }
             Stmt::FunctionDef(function) => {
-                self.names
-                    .entry(function.name.to_string())
-                    .or_default()
-                    .push(None);
+                self.unknown(function.name.as_str());
                 self.depth = self.depth.saturating_add(1);
                 walk_stmt(self, stmt);
                 self.depth = self.depth.saturating_sub(1);
