@@ -61,6 +61,8 @@ pub mod op_table;
 pub mod language_view;
 /// C3 method resolution order over class bases.
 pub mod mro;
+/// The spelling of private names shared along a class chain.
+mod private_name;
 pub mod record_views;
 /// The records a value cannot be without.
 mod required_records;
@@ -131,6 +133,7 @@ pub use krate::{
     Import, Language, Module, PANIC_THROW_SYMBOL, PlannedTest, PyMethodParameters, SourceFile,
     TestPlan, TestScope,
 };
+pub use private_name::{declared_private_name, shared_private_name};
 pub use required_records::{collect_required_records, leads_back_to_itself};
 /// The stdlib element table, re-exported so MIR and codegen name the SAME
 /// type HIR does rather than each reaching for the registry crate.

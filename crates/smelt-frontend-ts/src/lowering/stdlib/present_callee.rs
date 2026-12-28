@@ -2,7 +2,7 @@
 //! `(o.f as F)(x)`): JavaScript throws a `TypeError` naming it.
 
 use oxc::ast::ast::{CallExpression, Expression};
-use smelt_hir::{Body, Expr, ExprId, ExprKind, TypeId};
+use smelt_hir::{Body, Expr, ExprId, ExprKind, TypeId, declared_private_name};
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::js_text::js_str_text;
@@ -71,7 +71,7 @@ pub(in crate::lowering) fn callee_text(callee: &Expression<'_>, source: &str) ->
             format!(
                 "{}[#{}]",
                 callee_text(&member.object, source),
-                member.field.name
+                declared_private_name(member.field.name.as_str())
             )
         }
         Expression::ComputedMemberExpression(member) => {

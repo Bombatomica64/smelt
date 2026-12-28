@@ -106,6 +106,7 @@ mod overloaded_callables;
 mod parameter_defaults;
 mod pattern_assignments;
 mod printed_functions;
+mod private_names;
 mod questions_of_absent_type_parameters;
 mod questions_of_type_parameters;
 mod random_program_faults;

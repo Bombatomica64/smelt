@@ -192,7 +192,8 @@ impl FunctionNameCollector {
 /// The name a property key gives a function, when the key is static.
 fn property_key_name(key: &PropertyKey<'_>) -> Option<String> {
     if let PropertyKey::PrivateIdentifier(private) = key {
-        return Some(format!("#{}", private.name.as_str()));
+        let declared = smelt_hir::declared_private_name(private.name.as_str());
+        return Some(format!("#{declared}"));
     }
     key.static_name()?
         .into_cow_str()

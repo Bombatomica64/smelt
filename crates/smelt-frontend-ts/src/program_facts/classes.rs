@@ -34,8 +34,12 @@ pub(super) struct ClassFacts {
     pub(super) member_forms: Vec<MemberFacts>,
     /// Candidate fields: name and the start of the declaration, in `path`.
     pub(super) candidates: Vec<(String, u32)>,
+    /// The private names it declares, static ones included.
+    pub(super) private_names: HashSet<String>,
     /// The source path the class is declared in.
     pub(super) path: String,
+    /// Where the class starts in it.
+    pub(super) start: u32,
 }
 
 /// One instance property a class declares.
@@ -226,8 +230,23 @@ fn class_facts(class: &Class<'_>, path: &str, facts: &TsTypeFacts, top_level: bo
         members,
         member_forms,
         candidates,
+        private_names: private_names(class),
         path: path.to_owned(),
+        start: class.span.start,
     }
+}
+
+/// The private names `class` declares, without their `#`.
+pub(super) fn private_names(class: &Class<'_>) -> HashSet<String> {
+    class
+        .body
+        .body
+        .iter()
+        .filter_map(|element| match element.property_key()? {
+            PropertyKey::PrivateIdentifier(private) => Some(private.name.to_string()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The UTF-8 name of a non-computed key.
