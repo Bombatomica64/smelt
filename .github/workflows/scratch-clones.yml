@@ -1,0 +1,26 @@
+name: Scratch clones
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ 'scratch/clones/**', '.github/workflows/scratch-clones.yml' ]
+permissions:
+  contents: read
+jobs:
+  count:
+    strategy:
+      fail-fast: false
+      matrix:
+        lib: [ es-toolkit, remeda, hono ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - run: sudo apt-get update -q && sudo apt-get install -yq valgrind
+      - run: |
+          mkdir -p ~/c && cp -r scratch/clones/${{ matrix.lib }}-* ~/c/ && cd ~/c
+          for v in *; do (cd $v && CARGO_TARGET_DIR=~/c/t CARGO_PROFILE_RELEASE_DEBUG=false cargo build -q --release 2>/dev/null; mv ~/c/t/release/cbx ~/c/$v.exe); done
+          for v in *.exe; do n=$(valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null ./$v 2>&1 >/dev/null | grep "I *refs" | tr -d ', ' | sed 's/.*://'); echo "RESULT $v $n"; done
