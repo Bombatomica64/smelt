@@ -390,9 +390,9 @@ export function text<T>(items: T[]): string {
 /// type, so it pins `T = SmeltUnknown` at that call and the definition stays
 /// generic for every typed caller. The guarantee the old test protected (the
 /// call compiles and binds the erased value directly) holds unchanged: the
-/// call is still `identity(u)`. A union or a projection still
-/// demotes (`generic_lifting::called_with_erased_type_param_argument`); the
-/// caller's own type parameter pins as well
+/// call is still `identity(u)`. What one call passes says nothing about the
+/// others: where the erased value cannot pin `T`, that call alone names the
+/// carrier; the caller's own type parameter pins as well
 /// (`a_callers_own_type_param_pins_the_callee`).
 /// Node parity: `generic_union_return_erased_arg`.
 #[test]
@@ -521,15 +521,15 @@ fn spread_call_erases_optional_union_callee() {
     // the capture reaches the runtime dispatch at its narrowed carrier.
     let source = source_for(
         r"
-export function zipLike<T, R>(
-  ...combine: Array<((...g: T[]) => R) | ArrayLike<T>>
-): R[] {
+export function zipLike<T>(
+  ...combine: Array<((...g: T[]) => unknown) | ArrayLike<T>>
+): unknown[] {
   const iteratee = combine.pop();
   const groups = combine as Array<ArrayLike<T>>;
   if (iteratee == null) {
     return [];
   }
-  return groups.map(group => iteratee(...(group as T[]))) as R[];
+  return groups.map(group => iteratee(...(group as T[])));
 }
 ",
     );
@@ -540,7 +540,7 @@ export function zipLike<T, R>(
         "the guarded callee must reach the runtime call without its Option: {body}"
     );
     assert!(
-        body.contains("match smelt_source_value.clone() { SmeltUnknown::Function"),
+        body.contains("match &smelt_source_value { SmeltUnknown::Function"),
         "{body}"
     );
 }
@@ -691,10 +691,10 @@ return _smelt_tmp_2;
 }
 
 #[test]
-fn generic_free_function_demotes_when_argument_omitted() {
-    // An omitted argument in a position mentioning a type parameter renders the erased default,
-    // which would pin `T = SmeltUnknown` while the return claimed `SmeltList<f64>`; the site
-    // demotes wholesale.
+fn an_omitted_argument_leaves_the_call_at_what_the_others_pin() {
+    // Corrected expectation. Old requirement: the site erases, since the `None` of an omitted
+    // argument was written at the erased type. New requirement: the other argument pins `T`, and
+    // the `None` is of the type it pins, so the list crosses the call as it is.
     let source = source_for(
         r"
 export function padded<T>(xs: T[], fill?: T): T[] {
@@ -708,12 +708,8 @@ export function usePadded(): number[] {
     );
 
     let body = rust_fn(&source, "use_padded");
-    assert!(body.contains(", None::<SmeltUnknown>)"), "{body}");
-    assert!(
-        body.contains("SmeltUnknown::Number(smelt_value as f64)"),
-        "the site demotes wholesale:\n{body}"
-    );
-    assert!(!body.contains("padded(xs,"), "{body}");
+    assert!(body.contains("padded(xs, None)"), "{body}");
+    assert!(!body.contains("SmeltUnknown"), "{body}");
 }
 
 #[test]
@@ -903,20 +899,27 @@ export function feed<T>(cb: (item: T) => boolean): boolean {
 }
 
 #[test]
-fn callback_only_type_param_inside_a_union_still_demotes() {
-    // A union erases to `SmeltUnknown`, so `T` never reaches the emitted `Fn` bound and there is
-    // nothing to infer from.
+fn callback_only_type_param_inside_a_union_is_named_by_the_call() {
+    // The union is an enum over `T`, from which rustc cannot infer `T`; each call names it.
     let source = source_for(
         r"
 export function pick<T>(cb: (value: T | string) => boolean): boolean {
   return true;
+}
+export function use(): boolean {
+  return pick<number>(value => value === 'a');
 }
 ",
     );
 
     assert_eq!(
         rust_items(&source, &["sig pick"]),
-        r"fn pick(cb: &dyn Fn(&SmeltUnknown) -> bool) -> bool"
+        r"fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(SmeltUnion2<T>) -> bool + ?Sized>(cb: &F0) -> bool"
+    );
+    // Without the checker's facts the call names `unknown`.
+    assert!(
+        rust_fn(&source, "use_").contains("pick::<SmeltUnknown, _>("),
+        "{source}"
     );
 }
 
@@ -939,22 +942,28 @@ export function higher<T>(cb: (inner: (value: T) => void) => void): boolean {
 }
 
 #[test]
-fn callback_only_type_param_in_an_optional_callback_still_demotes() {
-    // An optional callback is `Option<Rc<dyn Fn(..)>>`, not an `F{n}`, so `T` has no inference
-    // source. If this lifts, the gate and `callback_generic_params` disagree on eligibility and
-    // the signature declares a `T` nothing can infer.
+fn callback_only_type_param_in_an_optional_callback_is_named_by_the_call() {
+    // Corrected expectation. Old requirement: `T` erases, since an omitted callback gives rustc
+    // nothing to infer it from. New requirement: `T` is generic, and a call names it, whether or
+    // not it passes the callback (a call without a turbofish here is E0283).
     let source = source_for(
         r"
 export function maybe<T>(cb?: (value: T) => boolean): boolean {
-  return true;
+  return cb === undefined;
+}
+export function calls(): boolean {
+  return maybe() && maybe((n: number) => n > 1);
 }
 ",
     );
 
     assert_eq!(
         rust_items(&source, &["sig maybe"]),
-        r"fn maybe(cb: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>>) -> bool"
+        r"fn maybe<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(cb: Option<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> bool"
     );
+    let calls = rust_fn(&source, "calls");
+    assert!(calls.contains("maybe::<SmeltUnknown>("), "{calls}");
+    assert!(calls.contains("maybe::<f64>("), "{calls}");
 }
 
 #[test]
@@ -1052,9 +1061,9 @@ fn forward<U: Clone + Default + 'static>(value: U) -> U"
 }
 
 #[test]
-fn callback_only_type_param_in_an_erased_rest_callback_still_demotes() {
-    // `(...args: unknown[]) => T` is the erased-rest callback shape; its callers hand over an
-    // erased callable, so `T` in its return has nothing to infer from and the function demotes.
+fn callback_only_type_param_in_an_erased_rest_callback_lifts() {
+    // `(...args: unknown[]) => T` takes any arguments and answers a `T`: each call names what its
+    // callback answers.
     let source = source_for(
         r"
 export function spread<T>(cb: (...args: unknown[]) => T): boolean {
@@ -1065,7 +1074,7 @@ export function spread<T>(cb: (...args: unknown[]) => T): boolean {
 
     assert_eq!(
         rust_items(&source, &["sig spread"]),
-        r"fn spread(cb: &dyn Fn(SmeltList<SmeltUnknown>) -> SmeltUnknown) -> bool"
+        r"fn spread<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(SmeltList<SmeltUnknown>) -> T + ?Sized>(cb: &F0) -> bool"
     );
 }
 
@@ -1119,9 +1128,9 @@ export function run(): unknown[] {
 }
 
 #[test]
-fn call_site_adapter_annotates_its_return_at_a_pinned_callback_generic() {
+fn a_callback_annotates_its_return_at_a_pinned_callback_generic() {
     // The callee renders `&F0` with `F0: Fn(T) -> U`, so the closure return is an inference
-    // variable; the adapter annotation makes it definite.
+    // variable; the annotation makes it definite.
     let source = source_for(
         r"
 export function unionBy<T, U>(arr1: T[], arr2: T[], mapper: (item: T) => U): T[] {
@@ -1136,11 +1145,10 @@ export function pinned(xs: number[], ys: number[]): number[] {
     assert_eq!(
         rust_items(&source, &["fn pinned"]),
         r"fn pinned(xs: SmeltList<f64>, ys: SmeltList<f64>) -> SmeltList<f64> {
-let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: f64| {
+let _smelt_tmp_3: SmeltList<f64> = union_by(xs, ys, &|&closure_arg_0: &f64| -> JsString {
 let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string(closure_arg_0));
 _smelt_tmp_1
 });
-let _smelt_tmp_3: SmeltList<f64> = union_by(xs, ys, &mut { let _smelt_adapted_callback = _smelt_tmp_2.clone(); move |smelt_arg0: &f64| -> JsString { (_smelt_adapted_callback)(smelt_arg0.clone()) } });
 return _smelt_tmp_3;
 }"
     );
@@ -1268,10 +1276,10 @@ fn forward<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, U
 }
 
 #[test]
-fn constrained_type_param_erases_alone_with_callback() {
-    // Lifting is decided per parameter. `K`, which only the callback names, is generic with its
-    // bound's trait until a call's callback answers a record that has more than the bound says:
-    // then `K` erases and `T` stays generic.
+fn a_call_without_the_bounds_trait_erases_itself_alone() {
+    // Corrected expectation. Old requirement: a call whose callback answers a record that has more
+    // than `K`'s bound says erased `K` for every caller. New requirement: the function is the same
+    // with and without that call, which alone goes through the erased value.
     let group_by = r"
 export function groupBy<T, K extends { tag: string }>(xs: T[], key: (x: T) => K): K[] {
   return xs.map(key);
@@ -1290,12 +1298,15 @@ export function run(xs: number[]): number {
                 .contains("F0: Fn(&T) -> K + ?Sized>(xs: SmeltList<T>, key: &F0) -> SmeltList<K>"),
         "{alone}"
     );
+    let with_call = source_for(&format!("{group_by}{called}"));
+    let bounds = |signature: &str| signature.replace("IntoSmeltUnknown + SmeltFromUnknown + ", "");
     assert_eq!(
-        rust_items(
-            &source_for(&format!("{group_by}{called}")),
-            &["sig group_by"]
-        ),
-        r"fn group_by<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> SmeltUnknown + ?Sized>(xs: SmeltList<T>, key: &F0) -> SmeltList<SmeltUnknown>"
+        bounds(&rust_items(&with_call, &["sig group_by"])),
+        bounds(&alone)
+    );
+    assert!(
+        with_call.contains("Like for SmeltUnknown"),
+        "the erased value has the bound's trait:\n{with_call}"
     );
 }
 
@@ -1379,10 +1390,10 @@ return _smelt_tmp_4;
 }
 
 #[test]
-fn optional_callback_type_param_demotes() {
-    // An optional callback lowers to `Option<Rc<dyn Fn(T) -> _>>`, and a call site omitting it
-    // must name a concrete element type for the `None`; it names the erased one, so the function
-    // keeps the erased representation.
+fn optional_callback_keeps_the_type_param() {
+    // Corrected expectation. Old requirement: `pick` erases, since the `None` of a call that
+    // leaves the callback out was written at the erased element type. New requirement: the other
+    // argument pins `T`, and the `None` is of the type it pins.
     let source = source_for(
         r"
 export function pick<T>(x: T, cb: (v: T) => boolean = () => true): T {
@@ -1396,8 +1407,10 @@ export function useDefault(): number {
 
     assert_eq!(
         rust_items(&source, &["sig pick"]),
-        r"fn pick(x: SmeltUnknown, cb: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>>) -> SmeltUnknown"
+        r"fn pick<T: Clone + Default + 'static>(x: T, cb: Option<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> T"
     );
+    let call = rust_fn(&source, "use_default");
+    assert!(call.contains("pick(1.0, None)"), "{call}");
 }
 
 #[test]
@@ -1452,27 +1465,39 @@ export function keep<T>(x: T, cb: (v: T) => boolean): (v: T) => boolean {
 }
 
 #[test]
-fn callback_nested_in_a_container_demotes() {
-    // A function type nested in a container is not a direct callback parameter; no adapter walks
-    // into the container.
+fn callbacks_in_a_list_keep_the_type_param() {
+    // Corrected expectation. Old requirement: a callback in a list erases `T`, since no adapter
+    // walked into the list. New requirement: a list holds each callback as its `Rc`, and a call
+    // hands each over as the callee declares it. One in a record keeps it too, as the record is
+    // generic itself.
     let source = source_for(
         r"
 export function pick<T>(xs: T[], cbs: ((v: T) => boolean)[]): T[] {
   return xs.filter(cbs[0]);
+}
+export function named<T>(xs: T[], by: { test: (v: T) => boolean }): T[] {
+  return xs.filter(by.test);
+}
+export function small(xs: number[]): number[] {
+  return pick(xs, [(n) => n < 3]);
 }
 ",
     );
 
     assert_eq!(
         rust_items(&source, &["sig pick"]),
-        r"fn pick(xs: SmeltList<SmeltUnknown>, cbs: SmeltList<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>>) -> SmeltList<SmeltUnknown>"
+        r"fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>, cbs: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> SmeltList<T>"
     );
+    let named = rust_items(&source, &["sig named"]);
+    assert!(named.contains("xs: SmeltList<T>, by: "), "{named}");
+    let small = rust_fn(&source, "small");
+    assert!(small.contains("smelt_slot_adapted"), "{small}");
 }
 
 #[test]
-fn rest_callback_type_param_demotes() {
-    // A packed rest callback parameter is an erased sequence of callables, with no single declared
-    // callback type to substitute against.
+fn rest_callbacks_keep_the_type_param() {
+    // Corrected expectation. Old requirement: rest callbacks erase `T`, since they were an erased
+    // sequence. New requirement: they are a list of callbacks like any other.
     let source = source_for(
         r"
 export function pick<T>(xs: T[], ...cbs: ((v: T) => boolean)[]): T[] {
@@ -1483,7 +1508,7 @@ export function pick<T>(xs: T[], ...cbs: ((v: T) => boolean)[]): T[] {
 
     assert_eq!(
         rust_items(&source, &["sig pick"]),
-        r"fn pick(xs: SmeltList<SmeltUnknown>, cbs: SmeltList<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>>) -> SmeltList<SmeltUnknown>"
+        r"fn pick<T: Clone + Default + 'static>(xs: SmeltList<T>, cbs: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> SmeltList<T>"
     );
 }
 

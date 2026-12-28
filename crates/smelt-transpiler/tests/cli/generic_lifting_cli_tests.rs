@@ -103,18 +103,16 @@ console.log(words.join("-").toUpperCase());
 /// (`crate::generic_elision`) is no inference source for a lifted parameter
 /// (`generic_lifting::type_param_preserved_in_emitted_type`).
 ///
-/// Behaviour: the program compiles and prints Node's output; before the rule
-/// `empty_of<T>(tagged: Tagged) -> SmeltList<T>` was emitted and the erased
-/// call in `report` failed with E0282. Type preservation: nothing in the
-/// emitted signature can carry `T`, so `emptyOf` keeps the erased signature
-/// (a turbofish at pinned call sites is the open follow-up).
+/// Behaviour: the program compiles and prints Node's output; without the rule
+/// the call in `report`, whose result is erased, failed with E0282. Type
+/// preservation: the call names the `T` it is given (`empty_of::<f64>`), so
+/// `emptyOf` keeps its type parameter.
 #[test]
 fn elided_argument_is_no_inference_source() -> TestResult {
     let source = r#"// `Tagged<T>` never stores a `T`, so its emitted struct drops the parameter.
 // `emptyOf`'s only `T` in a parameter sits at that dropped position, which
 // gives Rust nothing to infer `T` from; at a call whose result is then erased
-// a generic `emptyOf<T>` would not compile (E0282). It keeps the erased
-// signature instead.
+// a call that does not name `T` would not compile (E0282). Each names it.
 interface Tagged<T> {
   tag: string;
 }
@@ -132,12 +130,16 @@ console.log(JSON.stringify(report({ tag: "numbers" })));
 "#;
     let expected = "numbers\n[]\n";
     let (generated, stdout) = build_and_run("elided_argument_is_no_inference_source", source)?;
-    ensure(
-        generated.contains(r"pub(crate) fn empty_of(tagged: Tagged) -> SmeltList<SmeltUnknown> {"),
-        format!(
-            "missing `pub(crate) fn empty_of(tagged: Tagged) -> SmeltList<SmeltUnknown> {{` in:\n{generated}"
-        ),
-    )?;
+    for needle in [
+        "pub(crate) fn empty_of<T: ",
+        "(tagged: Tagged) -> SmeltList<T> {",
+        "SmeltList<f64> = empty_of::<f64>(tagged);",
+    ] {
+        ensure(
+            generated.contains(needle),
+            format!("missing `{needle}` in:\n{generated}"),
+        )?;
+    }
     ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
@@ -723,7 +725,8 @@ fn async_callback_return_binds_type_parameter() -> TestResult {
         // the way in and out) keeps the lines above but drops these.
         "::std::rc::Rc<dyn Fn(&JsString, f64) -> SmeltFuture<f64>> =",
         "::std::rc::Rc<dyn Fn(&JsString, f64) -> SmeltFuture<JsString>> =",
-        "::std::rc::Rc<dyn Fn() -> SmeltFuture<JsString>> =",
+        // This one has the type of the slot already and needs no adapter.
+        "::std::rc::Rc<dyn Fn() -> SmeltFuture<JsString>>;",
     ] {
         ensure(
             generated.contains(line),
@@ -870,9 +873,10 @@ fn property_key_bound_lifts_with_prop_key_trait() -> TestResult {
         format!(
             "pub(crate) fn describe_all<K: SmeltToPropKey + {bounds}>(keys: SmeltList<K>) -> SmeltList<JsString> {{"
         ),
-        // The callback's body binds K: the call adapts it at the concrete key
-        // type, not at the bound's `string | number | symbol`.
-        "move |smelt_arg0: &f64| -> JsString {".to_owned(),
+        // The callback's body binds K: a callback written in the call is at the
+        // concrete key type, and a named one is adapted at it, not at the
+        // bound's `string | number | symbol`.
+        "&|&closure_arg_0: &f64| -> JsString {".to_owned(),
         "move |smelt_arg0: &JsString| -> f64 {".to_owned(),
         "= first_key(".to_owned(),
         // A `K` value keys the record through its own bound, not through

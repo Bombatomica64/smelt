@@ -65,6 +65,16 @@ fn operations_that_only_move_items() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: a sort of a type parameter's items puts each
+/// `undefined` last and never asks its comparator about one, whether the items
+/// come by a call, by a function held as a value, or by a method.
+#[test]
+fn sorts_of_missing_items() -> TestResult {
+    verified_program("sorts_missing_items", &[])?;
+    verified_program("sorts_missing_items_in_methods", &[])?;
+    Ok(())
+}
+
 /// The functions of [`generic_containers_keep_identity`] and what shows that
 /// each hands on the caller's own container.
 const KEEPS_IDENTITY: &[(&str, &str)] = &[

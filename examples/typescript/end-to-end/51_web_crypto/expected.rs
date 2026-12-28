@@ -5247,6 +5247,12 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
     value
 }
 
+/// [`smelt_not_null`] of a value that is only looked at.
+fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
+    smelt_refuse_null(value, expected);
+    value
+}
+
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
     if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }

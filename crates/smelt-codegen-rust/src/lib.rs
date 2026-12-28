@@ -93,6 +93,7 @@ mod crate_builder;
 mod crate_writer;
 pub(crate) mod cycle_collection;
 mod dataclass_equality;
+mod declared_values;
 pub(crate) mod deep_equality;
 pub(crate) mod deps;
 mod derive_impls;
@@ -113,6 +114,7 @@ mod growing_instances;
 mod implicit_generics;
 pub(crate) mod int_enums;
 pub(crate) mod item_use;
+pub(crate) mod js_order;
 pub(crate) mod json_extras;
 pub(crate) mod json_typed;
 pub(crate) mod lazy_view;
@@ -120,6 +122,7 @@ pub(crate) mod list_links;
 pub(crate) mod loose_equality;
 mod map_key_params;
 pub(crate) mod missing_elements;
+pub(crate) mod missing_flow;
 mod module_map;
 pub(crate) mod names;
 mod object_text;
@@ -178,6 +181,7 @@ pub use contract::{
 };
 pub use crate_builder::{emit_program_source, emit_source, emit_source_with_allocator};
 pub use crate_writer::{emit_crate, emit_crate_with_modules, emit_crate_with_modules_reporting};
+pub use declared_values::settle_declared_values;
 pub use destination_instances::settle_destination_instances;
 pub use emitter::call_attribution::{
     CallAttribution, CallAttributions, CallKind, CallTarget, Cause, CauseStage,

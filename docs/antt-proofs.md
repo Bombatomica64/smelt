@@ -63,16 +63,19 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Tuples` | `Path` and `SharedTuples::reached` in `shared_tuples.rs`: which tuple types may be Rust tuples, which are copied where a JavaScript one is handed on | `value_sound`: where the answer is `value`, no write goes to a value of the type, however often and in whatever order the program has handed it on. `after_covers`, `append_covers`: a path that names only its first steps stands for everything further inside, and loses no value |
 | `Keys` | `reached` in `missing_members.rs`, fed by `undefined_members.rs`: which required members that admit `undefined` a value can lack | `present_sound`: where the answer is no, every object seen at the member has the key, whatever types it was used at, asserted to or deleted through before. How the uses of a program are found is not in the model |
 | `Generics` | `generic_decision.rs` with `type_param_seams.rs` and `argument_is_published` of `list_escape.rs`: which functions keep a type parameter as a Rust generic | `published_sound`: a function that keeps the list it is given, itself or through a call, is known to. `kept_sound`: where the last round found nothing, a container that is kept is never the copy a generic function handed on. `linked_needs`: a list, which is linked to the erased one and so never a copy, costs a function its parameter only where it asks what an item holds. `opaque`: no function left generic asks what an item holds. `plan_sound`: both, where the plan answers `generic`. `shrinks`, `loses`: a round only takes away, and takes one away unless it is the last |
+| `TypeTests` | `type_tests.rs` in `smelt-hir`: a test of a value that its type decides, such as `isPromise(result)` for a `number` | `decide_sound`: where both ways through the test that the type leaves open give one answer, every value of the type gets it. `known_sound`: the same for each value the test makes on the way |
+| `HeldValues` | `typed_locals` in `held_values.rs` of `smelt-hir`, and `MissingFlow` in `missing_flow.rs` of the Rust backend: which variables can hold a missing element (`items[i]` past the end), which is of no type | `held_sound`: a variable the answer is yes for holds a value of its type at every point of every run, whatever order the assignments run in and however often. `decide_held_sound`: so a decided test of a variable gives that answer for whatever it holds. `TypeTests.decide_sound` alone is about values that are of the type |
 | `Called` | `SlotFunctions::functions` in `slot_function_names.rs` and the groups of `untyped_fields.rs`: which functions a called value can be | `known_sound`: at every read of a slot, a member or an answer, whatever has run before, the function found is in the set, or the set is not known. `only_sound`: so where all of the set take the arguments as the call gives them, the function called does. `open_sound`: an object that code without types has is open at every record type it is seen as |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
-| `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read |
+| `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `fallback_sound` and `fallback_typed`: `o.v ?? other`, or a default, of a value read at the answer's type and the absences it replaces (`Uses::fallback_slots`) answers what JavaScript does, of the answer's type, and `default_keeps_null`: the two differ where a `null` is kept; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
 | `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
+| `Requests` | `grows_from` and `embeds` in `instances.rs`: a body that asks for its own function at a type one asked for before is embedded in does not get it | `asking_ends`: every way of asking ends, whatever the bodies ask for. `taken_sound`: what the check takes is what the theorem calls taken |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
 those programs, and the shared cases run them.
@@ -164,6 +167,22 @@ The proofs do not show that the Rust is correct. Trusted are:
   and global write that gives a variable a text is among its definitions, and which operand the characters of a result
   come from (`slice`, `trim`, `repeat`, `toUpperCase`, `join`, NFC and NFD add no `%` of their own; NFKC can, so it
   counts as a text from elsewhere, and so does everything that is not listed);
+- for `Requests`, Kruskal's theorem: among endlessly many types made by finitely many constructors, one is embedded in
+  a later one. The theorem takes it as its premise `Full`, so it is not an axiom. Also trusted: that a program has
+  finitely many constructors (`same_label` counts a record the compiler made by the names of its fields), and that a
+  record that holds itself is compared as embedded where the two are alike all the way round, which only ever refuses more.
+  A mistake there is a compiler that does not stop; a use that gets no body of its own reaches the generic one;
+- for `TypeTests`: what each type says (`truth`, `member` and `is_kind`), which is a table in the model. It says nothing of a
+  property an object type does not declare, as an object can hold more than its type. Also trusted: that reading a property
+  it answers for runs no code and does not throw, and that a statement or expression it does not list ends the search;
+- for `HeldValues`: which expressions give a value of their type (`gives_typed`) and which operations make a missing one
+  (`missing_elements.rs`); that an argument is of the type of its parameter, and in `typed_locals` alone, which decides tests in a body
+  made for the types of one call, that what a function given as one answers is of its type, called by the function or by a closure
+  that captures it; that every assignment is among the
+  definitions.
+  `MissingFlow` leaves no flow out: an operation counts as passing on what it reads, a function whose body is not known as answering a
+  missing value and leaving one in each container it is given, and an expression `gives_typed` does not name as one that may
+  give one. A mistake there takes a branch for a value that is not there: a **wrong value**;
 - for `Presence`: that `null` and `undefined` pass no test for a class or for a runtime kind other than `typeof`'s `"object"`, which the
   generated test must answer so too, and which types have no absent value (`has_no_absence`);
 - for `Called`, the facts: that `scan_body` and `scan_literals` see every statement that names the slot it stores into,
@@ -478,6 +497,39 @@ The Rust test is `the_rule_answers_the_shared_cases` in `narrowing/tests.rs`.
 
 `a_member_is_checked_as_its_proof_says` in `node_parity/prototype_members.rs` writes each case as a TypeScript program.
 
+### `requests.json`
+
+```json
+{"name": "list_of_itself", "asks": ["number", ["list", "number"]], "taken": 1}
+```
+
+- `asks`: the types one function is asked for at, each by the body made for the one before. A type is `"number"`,
+  `"text"`, or a list of `"list"`, `"set"` or `"tuple"` and the types it holds.
+- `taken`: how many are taken before the first that is not. More than the file says is a compiler that **may not
+  stop**; fewer is a body less.
+
+The Rust test is `requests_are_taken_as_the_shared_cases_say` in `instances/tests.rs` of `smelt-hir`.
+
+### `type_tests.json`
+
+```json
+{"name": "both_ways_say_no", "of": "number",
+ "test": {"choose": [{"not": "it"}, false, {"member": ["it", "then"]}]}, "answer": false}
+```
+
+- `definitions` say how `it` gets its value: `[variable, source]`, in any order and any number of times. A source is
+  `"given"` (an argument), `"read"` (an element that may not be there), the name of a variable, or `{"either": [a, b]}`.
+  Without them `it` is an argument.
+- `of` is the type of the value: `"number"`, `"string"`, `"boolean"`, `"function"`, `"promise"`, `"list"`, `"undefined"`, or
+  `"object"`, a type with one declared property.
+- `test` is `"it"` (the value), `true`, `false`, or one of `{"member": [t, name]}`, `{"not": t}`, `{"kind": t}`
+  (`typeof t === "function"`), `{"and": [a, b]}`, `{"or": [a, b]}`, `{"choose": [c, a, b]}` (`if (c) return a; return b;`)
+  and `{"within": [t, b]}` (a call of a function that answers `b`, with `t`).
+- `answer`: whether the result is truthy for every value of the type, or `null` where that is not decided. An answer
+  where the file says `null` is a **wrong branch**.
+
+`the_tests_decided_are_those_of_the_shared_cases` in `type_tests_tests.rs` writes each case as a TypeScript program.
+
 ### `called.json`
 
 ```json
@@ -569,6 +621,19 @@ In `Plain` (2026-12-25):
 | the set is not checked at the end | `plain_sound` | 0: enough rounds ran |
 | only the first definition of a variable takes it out, which the check at the end makes sound | none | 2 |
 | one round, which the check at the end makes sound | none | 1: `given_two_away_from_another`, added for it |
+
+In `Requests` (2026-12-27). What `embeds` says is not what the theorem is about, so only the cases see the first five:
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| the constructor is not compared | none | 4 |
+| the types beside a part are not looked at | none | 2 |
+| a type is not looked for inside the larger one | none | 6 |
+| no part of the larger one may be left out | none | 3 |
+| what is taken is not remembered | none | 8 |
+| only the last request is looked at | `taken_sound` | 1: `the_first_of_three` |
+| the smaller and the larger swapped | `taken_sound` | 9 |
+| `Full` with its second relation turned round | `ends_from` | 0: it is no program |
 
 In `Shrink` and `Store` (2026-12-24):
 

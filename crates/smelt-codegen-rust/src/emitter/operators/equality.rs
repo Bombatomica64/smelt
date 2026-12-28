@@ -1301,7 +1301,7 @@ impl FunctionEmitter<'_> {
         // `into_smelt_unknown()` before `same_js_key`/`js_strict_eq`/`==`
         // resolve. Routing both sides through `erase()` handles that case
         // without special-casing the union arm.
-        let lhs_text = self.erase(lhs)?;
+        let lhs_text = self.erase(lhs)?.inspected();
         // `js_strict_eq`/`same_js_key` take `&SmeltUnknown` and only read it,
         // so an already-erased right-hand side is BORROWED rather than cloned
         // and then borrowed. `erase` on such an operand is the ordinary value
@@ -1313,7 +1313,7 @@ impl FunctionEmitter<'_> {
         ) {
             format!("&{}", self.operand_borrow_expr(rhs)?.tight())
         } else {
-            format!("&{}", self.erase(rhs)?.tight())
+            format!("&{}", self.erase(rhs)?.inspected().tight())
         };
         let rhs_text = self.erase(rhs)?;
         Ok(if matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {

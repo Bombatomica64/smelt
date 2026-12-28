@@ -147,13 +147,44 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// What a value of the union of tuples `ty` holds at `index`: `Error |
+    /// undefined` at 0 of `[Error, undefined] | [undefined, R]`. A tuple that
+    /// ends before it holds `undefined` there; `None` for any other type, and
+    /// where every tuple ends before it.
+    pub(in crate::lowering) fn item_of_tuple_arms(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        index: usize,
+    ) -> Option<smelt_hir::TypeId> {
+        let types = &self.ctx.krate.types;
+        let Some(Type::Union(arms)) = types.get(ty) else {
+            return None;
+        };
+        let held = arms
+            .iter()
+            .map(|arm| match types.get(*arm) {
+                Some(Type::Tuple(items)) => Some(items.get(index).copied()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        if held.iter().all(Option::is_none) {
+            return None;
+        }
+        let absent = self.ctx.krate.types.intern(Type::UNDEFINED);
+        let held: Vec<_> = held
+            .into_iter()
+            .map(|item| item.unwrap_or(absent))
+            .collect();
+        Some(self.union_with_lists_kept(&held))
+    }
+
     /// The element type of the list a tuple with the positions `positions` is
     /// stored as: their union, with each list and record type kept.
     ///
     /// A `number[]` and a `string[]` elsewhere are read as `(number | string)[]`,
     /// since nothing says which of them a value is. A place in a tuple does:
     /// `t[0][0] + 1` is a sum, and `f(t[0])` passes the list itself.
-    pub(in crate::lowering) fn tuple_positions_union(
+    pub(in crate::lowering) fn union_with_lists_kept(
         &mut self,
         positions: &[smelt_hir::TypeId],
     ) -> smelt_hir::TypeId {

@@ -70,6 +70,76 @@ fn is_read_as_value(name: &str, stmts: &[Stmt]) -> bool {
     reads.1 != reads.2
 }
 
+/// Gives a type parameter of a function another name.
+struct RenamedParam<'a> {
+    /// Its name.
+    name: &'a str,
+    /// The name it gets.
+    free: String,
+}
+
+impl ruff_python_ast::visitor::transformer::Transformer for RenamedParam<'_> {
+    fn visit_stmt(&self, stmt: &mut Stmt) {
+        let declares_it = matches!(stmt, Stmt::FunctionDef(inner) if own_param_names(inner).any(|own| own == self.name));
+        if !declares_it {
+            ruff_python_ast::visitor::transformer::walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&self, expr: &mut Expr) {
+        ruff_python_ast::visitor::transformer::walk_expr(self, expr);
+        if let Expr::Name(name) = expr && name.id.as_str() == self.name {
+            name.id = self.free.as_str().into();
+        }
+    }
+}
+
+/// The names of the type parameters `function` declares.
+fn own_param_names(function: &StmtFunctionDef) -> impl Iterator<Item = &str> {
+    function.type_params.iter().flat_map(|own| own.iter()).map(|own| own.name().as_str())
+}
+
+/// Writes the type parameter `name` that `function` declares itself under a
+/// free name, as `around` holds another of that name:
+///
+/// ```python
+/// def twin[T](item: T) -> str:
+///     def shown[T](held: T) -> str:
+///         return f"{held}/{item}"
+/// ```
+///
+/// becomes `shown__smelt_of_twin[T, T2](item: T, held: T2)`.
+fn rename_own_param(function: &mut StmtFunctionDef, name: &str, around: &[ruff_python_ast::TypeParam]) {
+    use ruff_python_ast::visitor::transformer::Transformer as _;
+    if !own_param_names(function).any(|own| own == name) {
+        return;
+    }
+    let is_taken = |free: &str| {
+        own_param_names(function).chain(around.iter().map(|param| param.name().as_str())).any(|taken| taken == free)
+            || FreeNames::of(&function.parameters, &function.body).into_iter().any(|read| read == free)
+    };
+    let Some(free) = (2..=u32::MAX).map(|number| format!("{name}{number}")).find(|free| !is_taken(free)) else {
+        return;
+    };
+    let renamed = RenamedParam { name, free };
+    for own in function.type_params.iter_mut().flat_map(|own| own.type_params.iter_mut()) {
+        let declared = match own {
+            ruff_python_ast::TypeParam::TypeVar(param) => &mut param.name,
+            ruff_python_ast::TypeParam::TypeVarTuple(param) => &mut param.name,
+            ruff_python_ast::TypeParam::ParamSpec(param) => &mut param.name,
+        };
+        if declared.as_str() == name {
+            declared.id = renamed.free.as_str().into();
+        }
+        renamed.visit_type_param(own);
+    }
+    renamed.visit_parameters(&mut function.parameters);
+    if let Some(returns) = &mut function.returns {
+        renamed.visit_annotation(returns);
+    }
+    renamed.visit_body(&mut function.body);
+}
+
 impl NestedGenerics<'_> {
     /// Move the generic functions out of the body of `function`.
     fn move_out_of(&mut self, function: &mut StmtFunctionDef, path: &str) {
@@ -132,9 +202,22 @@ impl NestedGenerics<'_> {
             return None;
         }
         let annotations = signature().chain(captured.iter().filter_map(|param| param.annotation.as_deref())).collect::<Vec<_>>();
+        let own_params = own_param_names(inner).collect::<HashSet<_>>();
+        let of_captured = captured.iter().filter_map(|param| param.annotation.as_deref()).collect::<Vec<_>>();
         let mut params = Vec::new();
-        for param in &self.around {
+        for (depth, param) in self.around.iter().enumerate() {
             let param_name = param.name().as_str();
+            // A name means the innermost parameter that has it.
+            if self.around.iter().skip(depth.saturating_add(1)).any(|closer| closer.name().as_str() == param_name) {
+                continue;
+            }
+            // What the function names so is its own, which `move_one` renames where a captured local names this one.
+            if own_params.contains(param_name) {
+                if of_captured.iter().any(|annotation| mentions_one_of(annotation, [param_name])) {
+                    params.push(param.clone());
+                }
+                continue;
+            }
             if annotations.iter().any(|annotation| mentions_one_of(annotation, [param_name])) {
                 params.push(param.clone());
             } else if ruff_python_ast::helpers::any_over_body(&inner.body, |expr| matches!(expr, Expr::Name(read) if read.id.as_str() == param_name)) {
@@ -159,6 +242,9 @@ impl NestedGenerics<'_> {
             return;
         };
         inner.name.id = calls.moved.as_str().into();
+        for param in &params {
+            rename_own_param(&mut inner, param.name().as_str(), &params);
+        }
         let list = if inner.parameters.posonlyargs.is_empty() { &mut inner.parameters.args } else { &mut inner.parameters.posonlyargs };
         let leading = captured.into_iter().map(|parameter| ruff_python_ast::ParameterWithDefault { range: parameter.range, node_index: ruff_python_ast::AtomicNodeIndex::NONE, parameter, default: None });
         *list = leading.chain(std::mem::take(list)).collect();

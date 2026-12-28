@@ -386,7 +386,7 @@ impl FunctionEmitter<'_> {
                 {
                     // The parameter is `&T` (see `callback_param_is_shared_reference`).
                     match zero_defaulted {
-                        Some(value) => Ok(RustExpr::loose(format!("&({})", value.delimited()))),
+                        Some(value) => Ok(value.lent()),
                         None => self.shared_reference_argument_expr(arg, target_ty),
                     }
                 } else {
@@ -424,12 +424,7 @@ impl FunctionEmitter<'_> {
             rendered_args.push(if is_packed(index) {
                 padding
             } else {
-                self.callback_call_arg_expr(
-                    function,
-                    index,
-                    abi_param(index, target_ty),
-                    padding.into_string(),
-                )
+                self.callback_call_arg_expr(function, index, abi_param(index, target_ty), &padding)
             });
         }
         let taken = match slot_callee {
@@ -643,7 +638,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let source_ty = self.call_emitted_source_ty(callee, args, dest_ty)?;
         let answered = if matches!(callee, Callee::Static(..) | Callee::Indirect(_)) {
-            call_text.clone().answered()
+            call_text.clone().owned()
         } else {
             call_text.clone()
         };
@@ -1242,6 +1237,13 @@ impl FunctionEmitter<'_> {
                 break;
             }
             let declared_ty = self.function_local_decl(function, *param)?.ty;
+            if matches!(self.mir.types.get(declared_ty), Some(Type::Optional(..)))
+                && self.type_mentions_any(declared_ty, &self.callee_emitted_type_params(function))
+            {
+                // The receiver and the call's type arguments say what is missing.
+                rendered_args.push(RustExpr::path("None"));
+                continue;
+            }
             let target_ty = self.omitted_argument_type(call, pinned.as_ref(), declared_ty)?;
             rendered_args.push(self.default_value(target_ty)?);
         }
@@ -1272,6 +1274,7 @@ impl FunctionEmitter<'_> {
                     self.entered_method(function, receiver)
                 },
                 &CallMonomorphization::given(pinned.as_ref(), function),
+                args.len(),
             )?
         ));
         let rendered = if prebound.is_empty() {
@@ -1317,8 +1320,13 @@ impl FunctionEmitter<'_> {
         let method_name = static_method_rust_name(self.context, function.id)?;
         // A static method declaring its own Rust generics
         // (`static create<T>(v: T)`) monomorphizes like a free function.
-        let mut rendered_args =
-            self.render_call_arguments(&self.call_arguments(call)?, function, args, None)?;
+        let monomorphization = self.call_monomorphization(call)?;
+        let mut rendered_args = self.render_call_arguments(
+            &self.call_arguments(call)?,
+            function,
+            args,
+            monomorphization.as_ref().map(|pinned| &pinned.bindings),
+        )?;
         place_converted(&mut rendered_args, converted);
         for param in function.params.iter().skip(args.len()) {
             let target_ty = self.function_local_decl(function, *param)?.ty;
@@ -1340,8 +1348,7 @@ impl FunctionEmitter<'_> {
         Ok(RenderedCall::propagating_if(
             RustExpr::atom(format!(
                 "{class_name}::{method_name}{turbofish}({arg_values})",
-                turbofish =
-                    self.call_turbofish(call, self.call_monomorphization(call)?.as_ref())?
+                turbofish = self.call_turbofish(call, monomorphization.as_ref())?
             )),
             self.call_is_throwing(function),
         ))
@@ -1396,6 +1403,13 @@ impl FunctionEmitter<'_> {
                     target_ty,
                     monomorphization.as_ref().map(|pinned| &pinned.bindings),
                 )?);
+            } else if monomorphization.is_some()
+                && matches!(self.mir.types.get(target_ty), Some(Type::Optional(..)))
+                && self
+                    .type_mentions_any(target_ty, &self.callee_free_function_type_params(function))
+            {
+                // What the call pins says what is missing.
+                rendered_args.push(RustExpr::path("None"));
             } else {
                 rendered_args.push(self.missing_argument_value(target_ty)?);
             }

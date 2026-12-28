@@ -46,9 +46,8 @@
 //! left out of the trait, and a function reading it
 //! through the bound keeps the erased parameter. An implementor that cannot
 //! implement a member is left out rather than
-//! sinking the trait: a call that instantiates the parameter with it is then
-//! rejected by `generic_lifting::signature_type_params`, which erases the parameter at
-//! that function instead. Without a trait the parameter erases exactly as it
+//! sinking the trait: a call that gives it is then made at the erased carrier,
+//! whose own `impl` looks each member up by name. Without a trait the parameter erases exactly as it
 //! did before bounds were supported.
 
 #![expect(
@@ -310,8 +309,8 @@ impl BoundTraitPlan {
     }
 
     /// Whether some class that carries the trait of `bound` is given the erased
-    /// carrier, which then implements it. A call never gives a function's bounded
-    /// parameter one: it is erased instead (`generic_lifting`).
+    /// carrier, which then implements it. The calls that give a function's bounded
+    /// parameter one are found in the plan (`emitter::bound_dispatch`).
     pub(crate) fn is_given_the_carrier(&self, bound: Symbol) -> bool {
         self.erased_implementors.contains(&bound)
     }

@@ -139,6 +139,42 @@ fn dump_mir_prints_optimized_mir_for_single_file() -> TestResult {
     Ok(())
 }
 
+/// Without a file, the dump is of the manifest's sources: a file the manifest
+/// excludes is not lowered, whatever it holds.
+#[test]
+fn dump_mir_without_a_file_follows_the_manifest() -> TestResult {
+    let project = TempProject::new()?;
+    let project_path = project.path();
+    fs::create_dir_all(project_path.join("src"))?;
+    fs::write(
+        project_path.join("Smelt.toml"),
+        r#"[project]
+name = "dumped"
+version = "0.1.0"
+
+[sources]
+roots = ["src"]
+entries = ["src/kept.ts"]
+exclude = ["src/left_out.ts"]
+
+[output]
+target = "./dist"
+"#,
+    )?;
+    fs::write(
+        project_path.join("src/kept.ts"),
+        "export type { Left } from './left_out';\nexport function kept(n: number): number { return n + 1; }\n",
+    )?;
+    fs::write(
+        project_path.join("src/left_out.ts"),
+        "export interface Left { n: number }\nexport function leftOut(): number { return missingName; }\n",
+    )?;
+
+    let stdout = smelt_in(project_path, &["dump-mir"])?;
+    ensure(stdout.contains("fn kept"), "missing the kept function")?;
+    ensure(!stdout.contains("leftOut"), "an excluded file was lowered")
+}
+
 #[test]
 fn build_emits_compilable_rust_crate() -> TestResult {
     let project = TempProject::new()?;

@@ -81,6 +81,56 @@ impl FunctionEmitter<'_> {
             .is_some_and(|parameter| self.argument_enters(&parameter, actual))
     }
 
+    /// What the type parameters of a callee are in the generic union `declared`
+    /// its callback slot answers, when what the callback answers, of type
+    /// `actual`, enters it: `bindings`, or erased where the call gives none.
+    ///
+    /// The program's own union at those types is another enum, so the answer is
+    /// wrapped arm by arm as an argument is.
+    pub(super) fn callback_union_bindings(
+        &self,
+        actual: TypeId,
+        declared: TypeId,
+        bindings: Option<&CalleeTypeParamBindings>,
+    ) -> Option<CalleeTypeParamBindings> {
+        if actual == declared || !self.is_generic_union(declared) {
+            return None;
+        }
+        let known = bindings.cloned().or_else(|| {
+            let mut names = HashSet::new();
+            crate::generic_bindings::collect_type_param_occurrences(self.mir, declared, &mut names);
+            names.retain(|name| !self.current_function_has_type_param(*name));
+            (!names.is_empty()).then(|| CalleeTypeParamBindings::all_erased(names))
+        })?;
+        self.enters_generic_union(declared, actual, &known)
+            .then_some(known)
+    }
+
+    /// Whether the callback `actual` answers the generic union its slot
+    /// `declared` does, each arm at its type under `bindings`, and takes what
+    /// the slot gives it. It is then evidence for the type parameters.
+    pub(super) fn callback_answers_union(
+        &self,
+        declared: TypeId,
+        actual: TypeId,
+        bindings: &CalleeTypeParamBindings,
+    ) -> bool {
+        let (Some(Type::Function(slot)), Some(Type::Function(callback))) =
+            (self.mir.types.get(declared), self.mir.types.get(actual))
+        else {
+            return false;
+        };
+        let (Some(parameter), Some(answered)) = (
+            self.union_parameter(slot.return_ty, bindings),
+            self.concrete_union_members(callback.return_ty),
+        ) else {
+            return false;
+        };
+        parameter.absences.is_empty()
+            && parameter.arms == answered
+            && crate::generic_bindings::callback_takes_slot(self.mir, slot, callback, bindings)
+    }
+
     /// Whether `declared`, a type of the callee, is at `bindings` the Rust type
     /// that stores `actual`, with a union somewhere in it: the argument is then
     /// passed as it is, and a list of unions stays the caller's list.
@@ -372,10 +422,18 @@ impl FunctionEmitter<'_> {
     }
 
     /// The one arm of `parameter` a value of type `source` enters: the arm of its
-    /// own type, or the only one it is wrapped or seen in place as.
+    /// own type (at the erased arguments of an erased call), the only one it is wrapped or seen in place as, or, when there is
+    /// none, the arm that stores any value (`Partial<T>` at an erased `T`).
     fn arm_entered(&self, parameter: &UnionArgument, source: TypeId) -> Option<(usize, TypeId)> {
         let arms = || parameter.arms.iter().copied().enumerate();
         if let Some(own) = arms().find(|(_, arm)| *arm == source) {
+            return Some(own);
+        }
+        // The arm of its own record at other arguments, whatever other arm it
+        // has the properties of.
+        if parameter.erased
+            && let Some(own) = self.union_member_same_nominal(source, &parameter.arms)
+        {
             return Some(own);
         }
         let mut entered = arms().filter(|(_, arm)| {
@@ -383,7 +441,16 @@ impl FunctionEmitter<'_> {
                 || self.record_fits(source, *arm)
                 || parameter.erased && self.union_member_shape_matches_source(source, *arm)
         });
-        entered.next().filter(|_| entered.next().is_none())
+        let first = entered.next();
+        if first.is_some() {
+            return first.filter(|_| entered.next().is_none());
+        }
+        let types = &self.mir.types;
+        let is_erased = |ty: TypeId| types.get(types.stored(ty)) == Some(&Type::Unknown);
+        // An erased value is routed by its tag, not by its type.
+        (!is_erased(source))
+            .then(|| arms().find(|(_, arm)| is_erased(*arm)))
+            .flatten()
     }
 
     /// `value`, of type `source`, in the arm of `parameter` it enters.

@@ -34,7 +34,8 @@ use crate::{
 
 use super::checked_reads::push_temp;
 use super::wide_reads::{
-    Arms, DeclaredTypes, KeptProperties, Records, Slot, Uses, accepted_reads, body_mut, result_type,
+    ABSENCES, Arms, DeclaredTypes, KeptProperties, Records, Slot, Uses, accepted_reads, body_mut,
+    result_type,
 };
 
 /// How a use takes what a property holds.
@@ -345,32 +346,118 @@ fn test_answered_values(mir: &mut Mir, kept: KeptProperties<'_>) -> Result<(), S
 
 /// Types each temporary that hands on a value of a property `kept` names by what
 /// its uses take: `erased`, for one whose every use takes any value.
+///
+/// A temporary handed to another (`o?.v ?? "none"`) is judged again once that one
+/// has its type. Each step gives a temporary a type that takes more.
 fn carry_held_values(mir: &mut Mir, kept: KeptProperties<'_>, erased: TypeId) {
-    let widened = {
+    loop {
+        name_tested_types(mir, kept);
+        let widened = {
+            let program = &*mir;
+            let records = Records::of(program);
+            let mut widened = Vec::new();
+            for body in program.bodies() {
+                let Some(uses) = uses_of(program, &records, body, kept) else {
+                    continue;
+                };
+                for carrier in carriers(&uses, body.blocks) {
+                    if uses
+                        .locals
+                        .get(carrier.index())
+                        .is_none_or(|own| own.ty == erased)
+                    {
+                        continue;
+                    }
+                    let taken = std::iter::once(erased)
+                        .chain(slot_types(&uses, body.blocks, carrier))
+                        .map(|wide| {
+                            let reads = DeclaredTypes::from([(carrier, wide)]);
+                            accepted_reads(program, &records, body.owner, reads, kept)
+                        })
+                        .find(|own| !own.is_empty());
+                    widened.extend(taken.map(|own| (body.owner, own)));
+                }
+            }
+            widened
+        };
+        if widened.is_empty() {
+            return;
+        }
+        for (owner, types) in widened {
+            if let Some((locals, blocks)) = body_mut(mir, owner) {
+                retype(locals, blocks, &types);
+            }
+        }
+    }
+}
+
+/// Makes the type at which each `??` and each default over a value of a kept
+/// property reads it: that of the answer, with the absences it replaces.
+fn name_tested_types(mir: &mut Mir, kept: KeptProperties<'_>) {
+    let answers = {
         let program = &*mir;
         let records = Records::of(program);
-        let mut widened = Vec::new();
+        let mut answers = Vec::new();
         for body in program.bodies() {
             let Some(uses) = uses_of(program, &records, body, kept) else {
                 continue;
             };
-            for carrier in carriers(&uses, body.blocks) {
-                let taken = std::iter::once(erased)
-                    .chain(slot_types(&uses, body.blocks, carrier))
-                    .map(|wide| {
-                        let reads = DeclaredTypes::from([(carrier, wide)]);
-                        accepted_reads(program, &records, body.owner, reads, kept)
-                    })
-                    .find(|own| !own.is_empty());
-                widened.extend(taken.map(|own| (body.owner, own)));
+            let held = carriers(&uses, body.blocks);
+            for (dest, value) in body.blocks.iter().flat_map(evaluated) {
+                let (optional, replaced) = if let Rvalue::OptionalCoalesce { optional, .. } = value
+                {
+                    (optional, ABSENCES.as_slice())
+                } else if let Rvalue::OptionalDefault { optional, .. } = value {
+                    (optional, [Absence::Undefined].as_slice())
+                } else {
+                    continue;
+                };
+                if let Some(own) = uses.locals.get(dest.index())
+                    && uses.hands_kept(optional, &held)
+                {
+                    let absences: Vec<_> = uses.tested_absences(own.ty, replaced).collect();
+                    answers.push((own.ty, absences));
+                }
             }
         }
-        widened
+        answers
     };
-    for (owner, types) in widened {
-        if let Some((locals, blocks)) = body_mut(mir, owner) {
-            retype(locals, blocks, &types);
-        }
+    for (answer, absences) in answers {
+        let present = peel_optional(&mir.types, answer).0;
+        absences.into_iter().fold(present, |inner, own| {
+            mir.types.intern(Type::Optional(inner, own))
+        });
+    }
+}
+
+/// What `block` evaluates into a local, by a statement or by an operation with an
+/// edge for its throw.
+fn evaluated(block: &BasicBlock) -> impl Iterator<Item = (LocalId, &Rvalue)> {
+    let called = match &block.terminator {
+        Some(Terminator::Call {
+            callee: Callee::Op(value, _),
+            dest,
+            ..
+        }) => Some((*dest, value.as_ref())),
+        _ => None,
+    };
+    block
+        .statements
+        .iter()
+        .filter_map(|statement| Some((statement.assigned_local()?, statement.value()?)))
+        .chain(called)
+}
+
+/// The operands of which `value` answers one, as it is.
+const fn handed_operands(value: &Rvalue) -> [Option<&Operand>; 2] {
+    if let Rvalue::Use(operand) = value {
+        [Some(operand), None]
+    } else if let Rvalue::OptionalCoalesce { optional, fallback }
+    | Rvalue::OptionalDefault { optional, fallback } = value
+    {
+        [Some(optional), Some(fallback)]
+    } else {
+        [None, None]
     }
 }
 
@@ -625,56 +712,57 @@ fn answer_through(
 /// time that of a kept property.
 fn carriers(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<LocalId> {
     let mut held = Vec::new();
+    let mut handed: Vec<(LocalId, &Operand)> = Vec::new();
     let mut computed = HashSet::new();
-    let mut define = |dest: LocalId, value: Option<&Rvalue>| {
-        let of_kept = |operand: &Operand| uses.kept_property(operand).is_some();
-        let reads_kept = match value {
-            Some(Rvalue::Use(operand)) => Some(of_kept(operand)),
-            Some(
-                Rvalue::OptionalCoalesce { optional, .. }
-                | Rvalue::OptionalDefault { optional, .. },
-            ) => of_kept(optional).then_some(true),
-            Some(Rvalue::OptionalField { receiver, field }) => {
-                uses.is_kept_in(receiver, *field).then_some(true)
-            }
-            _ => None,
-        };
-        match reads_kept {
-            None => {
-                computed.insert(dest);
-            }
-            Some(true) if !held.contains(&dest) => held.push(dest),
-            Some(_) => {}
-        }
-    };
     for block in blocks {
         for statement in &block.statements {
-            if let Some(dest) = statement.defs() {
-                define(dest, statement.value());
+            if statement.assigned_local().is_none() {
+                computed.extend(statement.defs());
             }
         }
-        match &block.terminator {
-            Some(Terminator::Call {
-                callee: Callee::Op(value, _),
-                dest,
-                ..
-            }) => define(*dest, Some(value)),
-            Some(terminator) => {
-                if let Some(dest) = terminator.defs() {
-                    define(dest, None);
+        if let Some(terminator) = &block.terminator
+            && !matches!(
+                terminator,
+                Terminator::Call {
+                    callee: Callee::Op(..),
+                    ..
                 }
+            )
+        {
+            computed.extend(terminator.defs());
+        }
+        for (dest, value) in evaluated(block) {
+            let mut operands = handed_operands(value).into_iter().flatten().peekable();
+            if operands.peek().is_some() {
+                handed.extend(operands.map(|operand| (dest, operand)));
+            } else if matches!(value, Rvalue::OptionalField { receiver, field }
+                if uses.is_kept_in(receiver, *field))
+            {
+                held.push(dest);
+            } else {
+                computed.insert(dest);
             }
-            None => {}
         }
     }
-    held.retain(|local| {
-        !computed.contains(local)
+    let carries = |local: LocalId| {
+        !computed.contains(&local)
             && uses
                 .locals
                 .get(local.index())
                 .is_some_and(|own| uses.is_made_up(own))
-    });
-    held
+    };
+    held.retain(|local| carries(*local));
+    loop {
+        let before = held.len();
+        for (dest, operand) in &handed {
+            if !held.contains(dest) && carries(*dest) && uses.hands_kept(operand, &held) {
+                held.push(*dest);
+            }
+        }
+        if held.len() == before {
+            return held;
+        }
+    }
 }
 
 /// The types of the slots the temporary `carrier` is handed to, by itself or by the

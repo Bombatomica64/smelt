@@ -109,6 +109,17 @@ pub(super) enum StaticArgumentKind {
         /// The type parameters `target_ty` spells, at this call.
         bindings: CalleeTypeParamBindings,
     },
+    /// 3b. Callbacks a method's parameter holds behind an absence or in a list
+    ///     (`FunctionEmitter::held_callbacks_kind`): adapted to the instantiated
+    ///     type, then given the parameters the declaration borrows.
+    HeldCallbacks {
+        /// The parameter's declared type.
+        declared_ty: TypeId,
+        /// It with `bindings` applied.
+        instantiated_ty: TypeId,
+        /// The type parameters `declared_ty` spells, at this call.
+        bindings: CalleeTypeParamBindings,
+    },
     /// 4. A `&mut` value parameter: the callee mutates it through a mutable
     ///    reference, so a reference must be passed, not a value.
     ///
@@ -307,7 +318,7 @@ impl FunctionEmitter<'_> {
                         if self.current_function_type_params().contains(own));
             let pins_a_type = callee_bindings.is_none()
                 && is_a_type
-                && !self.argument_binds_alone(function, index, *name)?;
+                && !self.argument_binds_itself(function, (index, *name), source_ty)?;
             return Ok(if pins_a_type {
                 StaticArgumentKind::Erased
             } else {
@@ -356,8 +367,10 @@ impl FunctionEmitter<'_> {
             }
             return Ok(self.mutable_reference_kind(target_ty, callee_bindings));
         }
-        // Rung 4b: an owned callback carrying the callee's own generics.
-        if matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
+        // Rung 4b: an owned callback carrying the callee's own generics, or an
+        // absence or a list that holds some.
+        let held_ty = crate::generic_lifting::held_type(self.mir, target_ty);
+        if matches!(self.mir.types.get(held_ty), Some(Type::Function(_)))
             && free_function_type_params
                 .iter()
                 .any(|name| crate::generic_bindings::type_param_occurs(self.mir, target_ty, *name))
@@ -580,26 +593,16 @@ impl FunctionEmitter<'_> {
             StaticArgumentKind::OwnedGenericCallback {
                 declared_target_ty,
                 substituted_target_ty,
-            } => {
-                // The value is adapted to the instantiated type, then bridged to
-                // the DECLARED slot ABI: a bare `T` parameter is passed by
-                // reference (`Fn(&T)` instantiates to `Fn(&f64)`), while the
-                // instantiated `Fn(f64)` alone would be by value (E0308).
-                let value = self.value_at_type(arg, *substituted_target_ty)?;
-                let caller_scope = self.current_function_type_params();
-                let value_side = TypeSubstitution::lexical(&caller_scope);
-                match callee_bindings {
-                    Some(bindings) => {
-                        let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(bindings);
-                        self.slot_abi_bridge(
-                            &value,
-                            (*substituted_target_ty, &value_side),
-                            (*declared_target_ty, &slot),
-                        )?
-                    }
-                    None => value,
-                }
-            }
+            } => self.held_callbacks_expr(
+                arg,
+                (*declared_target_ty, *substituted_target_ty),
+                callee_bindings,
+            )?,
+            StaticArgumentKind::HeldCallbacks {
+                declared_ty,
+                instantiated_ty,
+                bindings,
+            } => self.held_callbacks_expr(arg, (*declared_ty, *instantiated_ty), Some(bindings))?,
             StaticArgumentKind::ErasedCopy { source_ty } => {
                 let place = arg.place().ok_or_else(|| {
                     EmitError::new("an argument copied into the erased value is not a place")
@@ -853,6 +856,32 @@ impl FunctionEmitter<'_> {
         } else {
             StaticArgumentKind::AtType(target_ty)
         }
+    }
+
+    /// `arg`, which is a callback or holds some, for a parameter declared as
+    /// `declared_ty` that is `instantiated_ty` at this call.
+    ///
+    /// The value is adapted to the instantiated type, then bridged to the
+    /// DECLARED slot ABI: a bare `T` parameter is passed by reference (`Fn(&T)`
+    /// instantiates to `Fn(&f64)`), while the instantiated `Fn(f64)` alone would
+    /// be by value (E0308).
+    fn held_callbacks_expr(
+        &self,
+        arg: &Operand,
+        (declared_ty, instantiated_ty): (TypeId, TypeId),
+        bindings: Option<&CalleeTypeParamBindings>,
+    ) -> Result<RustExpr, EmitError> {
+        let value = self.value_at_type(arg, instantiated_ty)?;
+        let Some(at_call) = bindings else {
+            return Ok(value);
+        };
+        let caller_scope = self.current_function_type_params();
+        let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(at_call);
+        self.held_slot_abi_bridge(
+            &value,
+            (instantiated_ty, &TypeSubstitution::lexical(&caller_scope)),
+            (declared_ty, &slot),
+        )
     }
 
     /// Whether the call `function(args)` packs its trailing arguments.

@@ -29,6 +29,11 @@ JOINED = {"name": "a", "definitions": [["x", {"both": ["y", {"part": {"text": "a
 TEXTS = [JOINED, {"name": "b", "definitions": [["x", {"text": ""}]], "asked": "x", "answer": "printed"}]
 GENERIC = {"name": "a", "does": {"f": ["read", ["g"]], "g": ["keep"]}, "ask": "f", "answer": "erased"}
 GENERICS = [GENERIC, {**GENERIC, "name": "b", "answer": "generic"}]
+TYPE_TEST = {"name": "a", "of": "number", "test": {"member": ["it", "then"]}, "answer": False}
+REQUEST = {"name": "a", "asks": ["number", ["tuple", ["list", "number"], "text"]], "taken": 1}
+REQUESTS = [REQUEST]
+TYPE_TESTS = [TYPE_TEST, {**TYPE_TEST, "name": "b", "of": "promise", "answer": True},
+              {**TYPE_TEST, "name": "c", "of": "object", "answer": None}]
 HELD_FUNCTION = {"name": "a", "facts": [["store", "say", "plain"], ["getter", "say", "make"], ["returns", "make", "counts"]],
                  "counting": ["counts"], "ask": {"answer": {"slot": "say"}}, "answer": "whole"}
 CALLED = [HELD_FUNCTION, {**HELD_FUNCTION, "name": "b", "answer": "typed"}]
@@ -84,9 +89,9 @@ def rendered(**changes):
     """The module `Cases` from valid cases of every file, but for the files in `changes`."""
     valid = {"zones": zones(), "intervals": [INTERVAL], "calls": [CALLS], "captures": [CAPTURES], "int32": [INT32],
              "integers": [INTEGERS], "cycles": CYCLES, "defaults": DEFAULTS, "views": VIEWS, "handles": HANDLES,
-             "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS, "called": CALLED,
-             "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS,
-             "presence": PRESENCE}
+             "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS,
+             "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
+             "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -197,6 +202,16 @@ class Render(unittest.TestCase):
         with self.assertRaises(check_proofs.CaseError):
             rendered(seen=[HELD])
 
+    def test_a_request_case_keeps_the_order_of_the_parts(self):
+        end = "Requests.end"
+        number = f"(Requests.part 0 {end} {end})"
+        text = f"(Requests.part 1 {end} {end})"
+        pair = f"(Requests.part 4 (Requests.part 2 {number} {text}) {end})"
+        self.assertEqual(check_proofs.render_request(REQUEST), f"Requests.taken 6 [] [ {number}, {pair} ] ≡ 1")
+        for change in ({"asks": [["list"]]}, {"asks": ["map"]}, {"taken": 3}, {"taken": True}, {"depth": 1}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render_request({**REQUEST, **change})
+
     def test_a_generic_case_numbers_its_functions(self):
         plan = "2 [ (0, Generics.read), (0, Generics.pass 1), (1, Generics.keep) ] 0 ≡ Generics.erased"
         # A list, which is linked where it is kept, unless the case says otherwise.
@@ -204,6 +219,13 @@ class Render(unittest.TestCase):
             with self.subTest(container):
                 self.assertEqual(
                     check_proofs.render_generic({**GENERIC, **container}), f"Generics.plan {linked} {plan}")
+
+    def test_a_type_test_case_outside_the_format_is_refused(self):
+        for change in ({"test": {"most": "it"}}, {"test": {"member": ["it", "size"]}}, {"of": "date"}, {"extra": 1}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                rendered(type_tests=[*TYPE_TESTS, {**TYPE_TEST, "name": "d", **change}])
+        with self.assertRaises(check_proofs.CaseError):
+            rendered(type_tests=[TYPE_TEST])
 
     def test_a_generic_case_outside_the_format_is_refused(self):
         for change in ({"answer": "maybe"}, {"ask": "h"}, {"does": {"f": ["write"]}}, {"does": {"f": [["h"]]}},

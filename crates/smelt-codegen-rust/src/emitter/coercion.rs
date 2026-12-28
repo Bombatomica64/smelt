@@ -39,7 +39,7 @@ use crate::rust::RustExpr;
 use crate::erased_list_alias;
 use crate::rust::RustShape;
 pub(in crate::emitter) use adapter_plan::{
-    AdapterPlan, Answer, Argument, ArgumentSource, Held, Wanted, Wrapped,
+    AdapterPlan, Answer, Argument, ArgumentSource, Held, Passing, Wanted, Wrapped,
 };
 pub(in crate::emitter) use container_step::{ContainerStep, ListStep};
 pub(in crate::emitter) use conversion::{CallableStep, Conversion};
@@ -86,7 +86,7 @@ impl FunctionEmitter<'_> {
     /// backing buffer, which severs the JavaScript reference identity the source
     /// value carries. Asking about the RENDERING is the question these seams
     /// actually mean.
-    pub(super) fn same_rust_repr(&self, left: TypeId, right: TypeId) -> Result<bool, EmitError> {
+    pub(crate) fn same_rust_repr(&self, left: TypeId, right: TypeId) -> Result<bool, EmitError> {
         if left == right {
             return Ok(true);
         }
@@ -140,6 +140,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if let Some(upcast) = self.base_initializer_receiver_upcast_expr(operand, target, scope)? {
             return Ok(upcast);
+        }
+        if let Some(method) = self.typed_method_value(operand, target, scope)? {
+            return Ok(method);
         }
         let source_ty = self.operand_ty(operand)?;
         if let Some(empty) = self.written_null_at(operand, target, scope)? {
@@ -250,22 +253,14 @@ impl FunctionEmitter<'_> {
             && scope.spells(*name)
         {
             // A `T | undefined` in a slot of `T` (`return record[key]`): a
-            // present value is already at the slot's type. Only the absent one
-            // needs the instantiation's spelling of `undefined`, which the
-            // parameter's conversion trait answers: `NaN` for a number,
-            // `"undefined"` for a string, a thrown `TypeError` for an object.
-            if matches!(
-                self.mir.types.get(source_ty),
-                Some(Type::Optional(inner, smelt_hir::Absence::Undefined)) if *inner == target
-            ) {
-                let parameter = crate::names::type_param(self.symbol_name(*name)?);
-                let absent = self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "<{parameter} as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Undefined)"
-                    ),
+            // present value is already at the slot's type.
+            if let Some(&Type::Optional(inner, absence)) = self.mir.types.get(source_ty)
+                && inner == target
+            {
+                let absent = self.absence_of_type_param(*name, absence)?;
+                return Ok(
+                    operand_expr.postfix(format!(".unwrap_or_else(|| {})", absent.delimited()))
                 );
-                return Ok(operand_expr.postfix(format!(".unwrap_or_else(|| {absent})")));
             }
             return self.rendered_at_type(&operand_expr, source_ty, target, scope);
         }
@@ -642,11 +637,17 @@ impl FunctionEmitter<'_> {
         }
         let text = self.operand_expr(value)?;
         // A union whose enum misreads an absent value it holds likewise erases
-        // by its source type before the extraction reads it.
-        if self.concrete_union_members(source_ty).is_some()
-            && let Some(erased) = self.hoisted_erasure(source_ty, &text.cloned_value())?
-        {
-            return self.extract_rendered(&erased, target, scope);
+        // by its source type before the extraction reads it, and so does one
+        // with no arm for a primitive target: an erased arm may hold it
+        // (`T | boolean` read as a string).
+        if self.concrete_union_members(source_ty).is_some() {
+            if let Some(erased) = self.hoisted_erasure(source_ty, &text.cloned_value())? {
+                return self.extract_rendered(&erased, target, scope);
+            }
+            if target_is_primitive {
+                let erased = self.erase(value)?;
+                return self.extract_rendered(&erased, target, scope);
+            }
         }
         self.extract_rendered(&text, target, scope)
     }
@@ -670,6 +671,21 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         if self.refuses_null(target) {
+            // A number is read out of the value where it is.
+            if matches!(
+                self.mir.types.get(target),
+                Some(Type::Int | Type::Float | Type::BigInt)
+            ) {
+                let checked = RustExpr::reference(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "smelt_seen_not_null({}, {:?})",
+                        text.looked_at().delimited(),
+                        self.js_type_name(target)
+                    ),
+                ));
+                return self.extract_present(&checked, target, scope);
+            }
             let checked = RustExpr::chain(self.carrier_format(
                 self.carrier()?,
                 format_args!(
@@ -678,7 +694,7 @@ impl FunctionEmitter<'_> {
                     self.js_type_name(target)
                 ),
             ))
-            .answered();
+            .owned();
             return self.extract_present(&checked, target, scope);
         }
         self.extract_present(text, target, scope)
@@ -777,7 +793,7 @@ impl FunctionEmitter<'_> {
                 self.extract_erased(carried, target, scope)
             });
         }
-        self.extract_erased(text, target, scope)
+        Ok(text.converted_to(self.extract_erased(text, target, scope)?))
     }
 
     /// What an untyped container becomes when the typed one of `item`s is built
@@ -808,7 +824,7 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(target) {
             Some(Type::Unknown) => Ok(text.to_owned()),
             // A mapped type's values are stored as its base's.
-            Some(&Type::Mapped(base)) => self.extract_rendered(text, base, scope),
+            Some(&Type::Mapped(base)) => self.extract_erased(text, base, scope),
             // An erased `Date` keeps the marker record; the concrete `SmeltDate`
             // recovers through its own adapter (the runtime-class arm below).
             Some(Type::Class { name, .. })
@@ -840,14 +856,14 @@ impl FunctionEmitter<'_> {
                 "SmeltToPropKey::smelt_to_prop_key(&({smelt_owned_text}))", smelt_owned_text = smelt_owned_text.delimited()
             )))),
             Some(Type::BigInt) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {smelt_owned_text} {{ SmeltUnknown::BigInt(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_bigint_from_number(smelt_value).unwrap_or_default(), SmeltUnknown::String(smelt_value) => smelt_bigint_from_string(&smelt_value).unwrap_or_default(), SmeltUnknown::Bool(smelt_value) => {big}::from(i64::from(smelt_value)), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => {big}::default() }}",
-                big = crate::bigint_prelude::BIGINT_TYPE, smelt_owned_text = smelt_owned_text.delimited()
+                "match {looked_at} {{ SmeltUnknown::BigInt(smelt_value) => smelt_value.clone(), SmeltUnknown::Number(smelt_value) => smelt_bigint_from_number(*smelt_value).unwrap_or_default(), SmeltUnknown::String(smelt_value) => smelt_bigint_from_string(smelt_value).unwrap_or_default(), SmeltUnknown::Bool(smelt_value) => {big}::from(i64::from(*smelt_value)), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => {big}::default() }}",
+                big = crate::bigint_prelude::BIGINT_TYPE, looked_at = text.cloned_value().looked_at().delimited()
             )))),
             Some(Type::Bool) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {smelt_owned_text} {{ SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), {smelt_bigint_arm}SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Truth), smelt_owned_text = smelt_owned_text.delimited()
+                "match {looked_at} {{ SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), {smelt_bigint_arm}SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Truth), looked_at = text.cloned_value().looked_at().delimited()
             )))),
             Some(Type::Float) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {smelt_owned_text} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Number), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), smelt_owned_text = smelt_owned_text.delimited()
+                "match {looked_at} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Number), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), looked_at = text.cloned_value().looked_at().delimited()
             )))),
             Some(Type::Int) => self.extract_int(&smelt_owned_text),
             // Throws for a value that is no `int32`: nothing is cut to fit.
@@ -891,7 +907,7 @@ impl FunctionEmitter<'_> {
                 "match {smelt_owned_text} {{ SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other {{ {smelt_boxed_arm}{smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"[object Object]\".to_owned(), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}) }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Text), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), smelt_owned_text = smelt_owned_text.delimited()
             )))),
             Some(Type::PyStr) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {smelt_owned_text} {{ {smelt_boxed_arm}{smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"[object Object]\".to_owned(), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Text), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), smelt_owned_text = smelt_owned_text.delimited()
+                "match {looked_at} {{ {smelt_boxed_arm}{smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(*smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"[object Object]\".to_owned(), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Text), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), looked_at = text.cloned_value().looked_at().delimited()
             )))),
             // Iterable-to-list extraction inspects the source through the
             // `SmeltUnknown` variant space (array/string/`Symbol.iterator`). The
@@ -932,7 +948,7 @@ impl FunctionEmitter<'_> {
                 ))
             }
             Some(Type::List(item)) => {
-                let rendered_item = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;
+                let rendered_item = self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?;
                 let holds_record = record_coercion::type_holds_generated_record(self.mir, *item);
                 let item_text = if holds_record {
                     RustExpr::atom(format!("{{ smelt_conv_next_item(); {rendered_item} }}", rendered_item = rendered_item.delimited()))
@@ -977,7 +993,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key) == Some(&Type::String) => {
                 let shared = SharedItemConversion::new(
-                    self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?,
+                    self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?,
                 );
                 let item_text = shared.use_text();
                 // An erased object that is a view of a typed record
@@ -1037,7 +1053,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_some_and(Type::is_text) => {
                 let shared = SharedItemConversion::new(
-                    self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?,
+                    self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?,
                 );
                 let item_text = shared.use_text();
                 let copied = self.erased_object_entries_copy("(smelt_key.to_string_lossy(), {item_text})")
@@ -1068,7 +1084,7 @@ impl FunctionEmitter<'_> {
                         "SmeltPropKeyRecord::smelt_over({})", view.delimited()
                     ))));
                 }
-                let item_text = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;
+                let item_text = self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?;
                 if let Some(dictionary) = self.shared_dictionary_text("smelt_values", item_text.as_str(), *item) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                         "match {smelt_owned_text} {{ SmeltUnknown::Object(smelt_values) => SmeltPropKeyRecord::smelt_of_view({dictionary}), smelt_source => SmeltPropKeyRecord::from_unknown_with(smelt_source, |smelt_value| {item_text}) }}",
@@ -1100,7 +1116,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_none_or(|candidate| !candidate.is_text()) => {
                 let key_text = self.rendered_at_type(&RustExpr::path("smelt_key"), self.type_id(Type::String)?, *key, scope)?;
-                let item_text = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;
+                let item_text = self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?;
                 if self.dict_uses_js_key_map(*key) {
                     return Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
                         "if let SmeltUnknown::Object(smelt_values) = {smelt_owned_text} {{ SmeltJsMap::from_iter(smelt_values.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {item_text}))) }} else {{ SmeltJsMap::new() }}", smelt_owned_text = smelt_owned_text.delimited(), key_text = key_text.delimited(), item_text = item_text.delimited()
@@ -1258,7 +1274,7 @@ impl FunctionEmitter<'_> {
             // settle state unobserved (breaking, e.g., mock result matchers and
             // chained awaits on the recovered promise).
             Some(Type::Future(output)) => {
-                let extracted = self.extract_rendered(&RustExpr::path("smelt_awaited"), *output, scope)?;
+                let extracted = self.extract_rendered(&RustExpr::bound("smelt_awaited"), *output, scope)?;
                 // The erased source is read OUTSIDE the `async move` block. The
                 // block is `'static`, so a `{text}` that borrows — a callback
                 // parameter passed by shared reference
@@ -1329,7 +1345,7 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<(String, String), EmitError> {
         let read = |ty| {
-            let value = self.extract_rendered(&RustExpr::path("smelt_value"), ty, scope)?;
+            let value = self.extract_rendered(&RustExpr::bound("smelt_value"), ty, scope)?;
             Ok::<_, EmitError>(format!("|smelt_value: SmeltUnknown| {}", value.delimited()))
         };
         Ok((read(yield_ty)?, read(return_ty)?))

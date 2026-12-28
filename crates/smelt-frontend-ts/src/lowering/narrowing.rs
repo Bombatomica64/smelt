@@ -6,6 +6,7 @@
 //! their own submodules.
 
 mod instanceof_guards;
+pub(in crate::lowering) mod joins;
 mod member_guards;
 mod typeof_guards;
 
@@ -162,9 +163,11 @@ impl ModuleBuilder<'_> {
         let (admits_undefined, admits_null) = self.admitted_absences(known);
         let Some(Type::Union(arms)) = self.ctx.krate.types.get(base).cloned() else {
             // `x !== undefined && x !== null`: each test leaves the absence the
-            // other rules out. An erased value holds its own absence.
+            // other rules out, also where the earlier one left more arms
+            // (`x === null || typeof x === "function"` fails). An erased value
+            // holds its own absence.
             let erased = matches!(self.ctx.krate.types.get(base), Some(Type::Unknown));
-            return if !erased && self.optional_receiver_inner_type(known) == base {
+            return if !erased && self.present_arms(known).contains(&base) {
                 smelt_hir::type_normalize::rebuild_optional(
                     &mut self.ctx.krate.types,
                     base,
@@ -352,6 +355,34 @@ impl ModuleBuilder<'_> {
             (Some(Type::Class { .. }), Some(Type::Function(_))) => Some(right),
             _ => None,
         }
+    }
+
+    /// The one of two callables that takes the other's arguments and more, where
+    /// they agree on those and on what they give: `(i: number) => T` for
+    /// `c ? (i: number) => T : () => T`. A function that reads fewer arguments
+    /// can stand where more are given, so TypeScript joins the two to it.
+    pub(in crate::lowering) fn callable_taking_more(
+        &self,
+        left: smelt_hir::TypeId,
+        right: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        let types = &self.ctx.krate.types;
+        let (Some(Type::Function(left_fn)), Some(Type::Function(right_fn))) =
+            (types.get(left), types.get(right))
+        else {
+            return None;
+        };
+        let (longer_ty, longer, shorter) = if left_fn.params.len() > right_fn.params.len() {
+            (left, left_fn, right_fn)
+        } else {
+            (right, right_fn, left_fn)
+        };
+        let agree = longer.params.starts_with(&shorter.params)
+            && longer.return_ty == shorter.return_ty
+            && longer.is_async == shorter.is_async
+            && longer.rest.is_none()
+            && shorter.rest.is_none();
+        agree.then_some(longer_ty)
     }
 
     /// Recognize `value === undefined/null` guards whose true branch exits.

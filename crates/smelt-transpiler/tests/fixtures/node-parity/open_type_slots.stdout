@@ -1,0 +1,26 @@
+[ 1, 'b', Impl { n: 1 }, { tag: 't' } ]
+true q
+w {"tag":"w"}
+3
+4
+ie
+{ a: 1, b: 's', c: { d: 1 }, e: [ 1 ] } 4
+one 2 3 3
+3 true true
+[ 1, 'x' ] true
+undefined
+0 false true
+true
+n
+1|a|true|1,2
+1 neg
+{ slot: 's', maybe: [ 0 ] } {"slot":"s","maybe":[0]}
+3
+n2 s2 date other
+{ later: 1 } {"later":1}
+1 c
+true false
+4
+6 { early: 5 }
+3 Shape { side: 2 }
+later 5

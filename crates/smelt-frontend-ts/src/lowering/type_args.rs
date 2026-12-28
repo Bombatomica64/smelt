@@ -12,24 +12,31 @@ mod checker_parts;
 use std::collections::HashMap;
 
 use smelt_hir::{
-    Item, ItemId, Span, Symbol, Type, TypeArgument, TypeArgumentValue, TypeArguments, TypeId,
-    UnresolvedTypeArgument,
+    Item, ItemId, ParameterList, Span, Symbol, Type, TypeArgument, TypeArgumentValue,
+    TypeArguments, TypeId, UnresolvedTypeArgument,
 };
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 
-use super::{ModuleBuilder, erasure::NotNewErasure};
+use super::{ModuleBuilder, erasure::NotNewErasure, support};
 use checker_parts::type_param_parts;
 
 impl ModuleBuilder<'_> {
     /// The type arguments of the call or `new` at `span`.
     pub(in crate::lowering) fn source_type_args(&mut self, span: oxc::span::Span) -> TypeArguments {
+        self.type_args_at(span, false)
+    }
+
+    /// [`Self::source_type_args`]. An overload's arguments are those of its own
+    /// type parameters, which only its own body declares: `own_body` where the
+    /// call reaches that, and not the implementation behind it.
+    fn type_args_at(&mut self, span: oxc::span::Span, own_body: bool) -> TypeArguments {
         let Some(facts) = self.ts_facts else {
             return TypeArguments::NOT_ASKED;
         };
         let Some(instantiation) = facts.instantiation(&self.path, span.start, span.end) else {
             return TypeArguments::Unresolved(UnresolvedTypeArgument::NotInstantiated);
         };
-        if instantiation.overload {
+        if instantiation.overload && !own_body {
             return TypeArguments::Unresolved(UnresolvedTypeArgument::OtherSignature);
         }
         TypeArguments::Each(
@@ -42,6 +49,52 @@ impl ModuleBuilder<'_> {
                 })
                 .collect(),
         )
+    }
+
+    /// The type arguments of `call`, which enters the function `item`: one that a
+    /// source parameter names and no lowered one does is not stated
+    /// ([`UnresolvedTypeArgument::DroppedByLowering`]).
+    pub(in crate::lowering) fn call_type_args(
+        &mut self,
+        item: ItemId,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        own_body: bool,
+    ) -> TypeArguments {
+        let mut stated = self.type_args_at(call.span, own_body);
+        let (TypeArguments::Each(arguments), Item::Function(function)) =
+            (&mut stated, self.item_ref(item))
+        else {
+            return stated;
+        };
+        let lowered: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
+        let declared: Vec<Symbol> = function
+            .type_params
+            .iter()
+            .map(|param| param.name)
+            .collect();
+        let Some(names) = self.checker_callee_parameters_name(call) else {
+            return stated;
+        };
+        for argument in arguments {
+            // The caller may have a parameter of the same name in scope, so the
+            // two are one by what the source calls them.
+            let Some(name) = support::source_spelling(&self.ctx.krate, argument.param) else {
+                continue;
+            };
+            let is_dropped = declared
+                .iter()
+                .find(|own| support::source_spelling(&self.ctx.krate, **own) == Some(name))
+                .is_some_and(|own| {
+                    !lowered
+                        .iter()
+                        .any(|param| self.mentions_type_param_named(*param, *own))
+                });
+            if is_dropped && names(name) {
+                argument.value =
+                    TypeArgumentValue::Unresolved(UnresolvedTypeArgument::DroppedByLowering);
+            }
+        }
+        stated
     }
 
     /// The checker's type argument `id`, in this scope's terms. It names a
@@ -92,13 +145,17 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|param| param.name)
             .collect();
-        let mut declared: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
-        declared.push(function.return_ty);
+        let params: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
+        let declared = ParameterList {
+            types: &params,
+            rest: function.rest,
+        };
+        let result = function.return_ty;
         if names.is_empty() {
             return TypeArguments::Each(Vec::new());
         }
         let before = self.ctx.krate.types.set_mentioning(true);
-        let mut bindings = self.instance_bindings(&declared, function_ty);
+        let mut bindings = self.instance_bindings(declared, result, function_ty);
         let slot = self
             .ts_facts
             .and_then(|facts| facts.generic_value_slot(&self.path, span.start, span.end));
@@ -106,7 +163,7 @@ impl ModuleBuilder<'_> {
             && let Some(slot) = slot
             && let Some(slot_ty) = self.checker_type_spelled(slot)
         {
-            bindings = self.instance_bindings(&declared, slot_ty);
+            bindings = self.instance_bindings(declared, result, slot_ty);
         }
         self.ctx.krate.types.set_mentioning(before);
         // Both `any` and `unknown` lower to the erased type, and only `unknown`
@@ -153,29 +210,22 @@ impl ModuleBuilder<'_> {
         )
     }
 
-    /// What each type parameter in the signature `declared` (its parameters,
-    /// then its result) is in the function type `instance`; none when that is
+    /// What each type parameter in the signature that takes `declared` and
+    /// answers `result` is in the function type `instance`; none when that is
     /// the declared signature itself. An instance may take fewer parameters, as
     /// a callback may be passed more arguments than it declares and the other
     /// way round.
     fn instance_bindings(
         &mut self,
-        declared: &[TypeId],
+        declared: ParameterList<'_>,
+        result: TypeId,
         instance: TypeId,
     ) -> HashMap<Symbol, TypeId> {
         let mut bindings = HashMap::new();
         let Some(Type::Function(value)) = self.ctx.krate.types.get(instance).cloned() else {
             return bindings;
         };
-        let Some((result, params)) = declared.split_last() else {
-            return bindings;
-        };
-        let pairs = params
-            .iter()
-            .copied()
-            .zip(value.params.iter().copied())
-            .chain([(*result, value.return_ty)]);
-        for (own, actual) in pairs {
+        for (own, actual) in self.signature_parts(declared, result, &value) {
             if own != actual {
                 self.collect_instance_bindings(own, actual, &mut bindings);
             }
