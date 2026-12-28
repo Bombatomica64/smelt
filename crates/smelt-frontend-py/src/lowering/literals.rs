@@ -643,20 +643,23 @@ impl ModuleBuilder<'_> {
 
             Expr::Tuple(t) if t.elts.iter().any(Expr::is_starred_expr) => self.unpacked_tuple(t, type_hint, body),
             Expr::Tuple(t) => {
+                // Where the slot is a union, the one tuple of this length in it.
+                let arm = self.tuple_arm(type_hint, t.elts.len());
                 let elts: Vec<_> = t
                     .elts
                     .iter()
                     .enumerate()
-                    .map(|(position, e)| self.display_item(e, self.display_slot(type_hint, position), body))
+                    .map(|(position, e)| self.display_item(e, self.display_slot(arm.or(type_hint), position), body))
                     .collect::<Result<_, _>>()?;
                 let elem_types: Vec<TypeId> =
                     elts.iter().map(|&id| Self::expr_ty(body, id)).collect();
                 let ty = self.intern_type(Type::Tuple(elem_types));
-                Ok(body.push_expr(HirExpr {
-                    kind: ExprKind::TupleLit(elts),
-                    ty,
-                    span: self.span(t.range),
-                }))
+                let span = self.span(t.range);
+                let made = body.push_expr(HirExpr { kind: ExprKind::TupleLit(elts), ty, span });
+                Ok(match arm {
+                    Some(held) if held != ty => body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: made }, ty: held, span }),
+                    _ => made,
+                })
             }
 
             Expr::Set(s) => {
@@ -738,8 +741,9 @@ impl ModuleBuilder<'_> {
                 self.yield_from_expression(yield_from, body)
             }
 
-            Expr::Named(_)
-            | Expr::TString(_)
+            Expr::Named(named) => self.named_expression(named, body),
+
+            Expr::TString(_)
             | Expr::BytesLiteral(_)
             | Expr::EllipsisLiteral(_)
             | Expr::Starred(_)
@@ -824,6 +828,18 @@ impl ModuleBuilder<'_> {
         type_hint.filter(|_| is_own(present) || !matches!(present, Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::Tuple(_)))
     }
 
+    /// The tuple of `len` items that the union `slot` has among its members, when it
+    /// has one alone.
+    fn tuple_arm(&self, slot: Option<TypeId>, len: usize) -> Option<TypeId> {
+        let types = &self.ctx.krate.types;
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(types, slot?);
+        let Type::Union(members) = types.get(present)? else {
+            return None;
+        };
+        let mut arms = members.iter().filter(|member| matches!(types.get(**member), Some(Type::Tuple(items)) if items.len() == len));
+        arms.next().filter(|_| arms.next().is_none()).copied()
+    }
+
     /// The type a display's context gives its item at `position`: a tuple's own
     /// item, a dict's key (0) or value (1), or the one item type of the others.
     fn display_slot(&self, type_hint: Option<TypeId>, position: usize) -> Option<TypeId> {
@@ -847,7 +863,7 @@ impl ModuleBuilder<'_> {
         let displays = matches!(
             item,
             Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
-        );
+        ) || self.empty_container(item).is_some();
         let calls = slot.is_some_and(|wanted| self.takes_functions(wanted));
         self.note_item_use(item, slot);
         let value = if displays {
@@ -2628,6 +2644,26 @@ impl ModuleBuilder<'_> {
         (Some(block), first, second)
     }
 
+    /// `(name := value)`: the assignment, and then what the name holds.
+    fn named_expression(&mut self, named: &ruff_python_ast::ExprNamed, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let block = body.push_block(self.span(named.range));
+        let assigned = Stmt::Assign(StmtAssign {
+            node_index: ruff_python_ast::AtomicNodeIndex::default(),
+            range: named.range,
+            targets: vec![(*named.target).clone()],
+            value: named.value.clone(),
+        });
+        self.statement_in_block(&assigned, body, block)?;
+        // In a comprehension it is a name of the function around it.
+        if let Some(name) = expr_simple_name(&named.target)
+            && let Some(&local) = self.scope.locals.get(name)
+        {
+            self.scope.named.insert(name.to_owned(), local);
+        }
+        let held = self.expression(&named.target, body)?;
+        Self::block_result(Some(block), held, body)
+    }
+
     /// `value`, as the value of `block` when [`Self::read_twice`] made one.
     pub(crate) fn block_result(block: Option<smelt_hir::BlockId>, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let Some(bound) = block else {
@@ -2926,6 +2962,17 @@ impl ModuleBuilder<'_> {
                 return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: contains }, ty, span }));
             }
             return Ok(contains);
+        }
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, searched)), Some(Type::Union(_))) {
+            // Each container the value may be answers for itself.
+            let block = body.push_block(span);
+            let held = self.bind_temporary(asked, span, body, block);
+            let held_ty = Self::local_ty(body, held);
+            let found = self.union_member_dispatch(searched, span, body, |this, member, inner| {
+                let item = inner.push_expr(HirExpr { kind: ExprKind::Local(held), ty: held_ty, span });
+                this.contains_compare(item, member, span, inner, op)
+            })?;
+            return Self::block_result(Some(block), found, body);
         }
         let text = self.member_text(searched, body);
         let is_text = self.ctx.krate.types.get(Self::expr_ty(body, text)) == Some(&Type::PyStr);

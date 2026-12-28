@@ -325,6 +325,7 @@ mod collections_reject_a_tests;
 mod collections_reject_b_tests;
 mod context_manager_tests;
 mod distinct_classes_tests;
+mod every_error_tests;
 mod exception_class_tests;
 mod fn_scope_tests;
 mod functools_tests;

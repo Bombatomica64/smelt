@@ -147,8 +147,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Where the module asks whether an answer is `NotImplemented`, or gives one on
     /// (`lowering/declined_operators.rs`).
     reads_declined: Vec<TextRange>,
-    /// The names of the methods of the program that may answer `NotImplemented`.
-    declining_names: HashSet<String>,
     /// The call being lowered as one of a function without its overloads.
     undescribed_call: Option<TextRange>,
     /// How a function of each protocol that describes one is called, by name
@@ -311,6 +309,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     deferred_bodies: Vec<DeferredBody>,
     /// The errors of the bodies lowered so far.
     body_errors: Vec<SmeltError>,
+    /// What is found while every error of a failed body is looked for
+    /// (`lowering/every_error.rs`).
+    diagnosis: Option<BodyDiagnosis>,
     /// The store of each `@lru_cache` / `@cache` function of this module, by
     /// the hidden name its wrapper's template passes to the `PyMemo*`
     /// operations (`lowering/functools.rs`).
@@ -347,10 +348,12 @@ impl FnKind {
 /// statement lowered after it -- a module-level `print(x)` after
 /// `def f(x: int, y: <bad>)` resolved `x` to the dead function's local and
 /// panicked indexing the module body.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct FnScope {
     /// In-scope locals by source name.
     locals: HashMap<String, smelt_hir::LocalId>,
+    /// Those of them that a `:=` gave a value.
+    named: HashMap<String, smelt_hir::LocalId>,
     /// The kind of body being lowered.
     kind: FnKind,
     /// Call-packing metadata of callable locals, by name.
@@ -370,6 +373,8 @@ struct FnScope {
     /// The names only this function's own statements store to: a test of one
     /// holds until the next store to it.
     own_names: HashSet<String>,
+    /// What its statements put in each container.
+    puts: Puts,
     /// The facts that held at the end of the block lowered last, for the
     /// statements after an `if` to join (`ModuleBuilder::join_branches`).
     block_end: Facts,
@@ -645,7 +650,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_slot: 0,
             overloads: HashMap::new(),
             reads_declined: Vec::new(),
-            declining_names: HashSet::new(),
             undescribed_call: None,
             callable_protocols: HashMap::new(),
             conforming: Vec::new(),
@@ -702,6 +706,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             defer_bodies: BodyLowering::Eager,
             deferred_bodies: Vec::new(),
             body_errors: Vec::new(),
+            diagnosis: None,
             memo_stores: HashMap::new(),
         }
     }
@@ -726,11 +731,17 @@ impl<'ctx> ModuleBuilder<'ctx> {
 
     /// Lower a nested block whose bindings must not outlive it (an `except`
     /// handler, a comprehension): the visible locals are restored when `lower`
-    /// returns, whatever it returns.
+    /// returns, whatever it returns. A name that `:=` gives a value stays.
     fn with_block_scope<T>(&mut self, lower: impl FnOnce(&mut Self) -> T) -> T {
         let enclosing = self.scope.locals.clone();
         let result = lower(self);
         self.scope.locals = enclosing;
+        self.scope.locals.extend(
+            self.scope
+                .named
+                .iter()
+                .map(|(name, local)| (name.clone(), *local)),
+        );
         result
     }
 
@@ -1073,6 +1084,8 @@ include!("lowering/int_enums.rs");
 include!("lowering/function.rs");
 // Function and method bodies lowered after every module-level declaration.
 include!("lowering/deferred_bodies.rs");
+include!("lowering/every_error.rs");
+include!("lowering/empty_containers.rs");
 // Pytest-specific lowering helpers.
 include!("lowering/pytest.rs");
 // Type annotation lowering helpers.

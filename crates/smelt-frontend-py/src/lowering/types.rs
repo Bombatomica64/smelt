@@ -271,8 +271,8 @@ impl ModuleBuilder<'_> {
 
     /// Lower a Python type annotation expression to a HIR [`TypeId`].
     fn annotation_to_hir(&mut self, annotation: &Expr) -> Result<TypeId, SmeltError> {
-        if let Some(error) = self.bare_py_collection_annotation(annotation) {
-            return Err(error);
+        if let Some(container) = self.bare_py_collection_annotation(annotation) {
+            return Ok(container);
         }
         if let Some(container) = self.abstract_collection_annotation(annotation)? {
             return Ok(container);
@@ -653,8 +653,8 @@ impl ModuleBuilder<'_> {
             "LiteralString" if !self.items.contains_key(name) => Ok(self.intern_type(Type::PyStr)),
             "bool" => Ok(self.intern_type(Type::Bool)),
             "None" | "NoneType" => Ok(self.intern_type(Type::UNDEFINED)),
-            NOT_IMPLEMENTED_TYPE => Ok(self.intern_type(Type::NULL)),
-            "NotImplementedType" if !self.items.contains_key(name) => Ok(self.intern_type(Type::NULL)),
+            NOT_IMPLEMENTED_TYPE => Ok(self.intern_type(Type::DECLINED)),
+            "NotImplementedType" if !self.items.contains_key(name) => Ok(self.intern_type(Type::DECLINED)),
             "Never" | "NoReturn" if !self.items.contains_key(name) => Ok(self.intern_type(Type::Never)),
             // Any value at all. `object` says so; `Any` says nothing.
             "object" if !self.items.contains_key(name) => {
@@ -664,8 +664,18 @@ impl ModuleBuilder<'_> {
                 Ok(self.python_value(smelt_hir::ErasureReason::ExplicitAny, span, name))
             }
             "TracebackType" if !self.items.contains_key(name) => Ok(self.py_traceback_type()),
+            // Without its arguments a container is one of any values.
+            "list" | "List" | "dict" | "Dict" | "set" | "Set" | "tuple" | "Tuple" if !self.items.contains_key(name) => {
+                let any = self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, name);
+                Ok(match name {
+                    "list" | "List" => self.intern_type(Type::List(any)),
+                    "dict" | "Dict" => self.intern_type(Type::Dict(any, any)),
+                    "set" | "Set" => self.intern_type(Type::Set(any)),
+                    _ => self.any_length_tuple(any),
+                })
+            }
             // Bare generic names without args are an error.
-            "Optional" | "Union" | "List" | "Dict" | "Set" | "Tuple" | "Callable" | "Awaitable" => {
+            "Optional" | "Union" | "Callable" | "Awaitable" => {
                 Err(SmeltError::unsupported(
                     span,
                     format!("'{name}' requires type arguments, e.g. {name}[T]"),
