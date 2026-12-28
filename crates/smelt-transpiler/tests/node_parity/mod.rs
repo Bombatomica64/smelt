@@ -97,6 +97,7 @@ mod module_values;
 mod mutating_calls;
 mod narrowed_optionals;
 mod narrowed_places;
+mod null_dictionary_entries;
 mod null_type_arguments;
 mod nullable_instances;
 mod number_text;

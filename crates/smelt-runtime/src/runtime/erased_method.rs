@@ -708,6 +708,8 @@ fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
 fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown, reads: bool) -> bool {
     match (value, typed) {
         (SmeltUnknown::Number(_) | SmeltUnknown::Bool(_), SmeltUnknown::String(_)) | (SmeltUnknown::Null, SmeltUnknown::Bool(_)) => reads,
+        //~ An absent `V` erases as `undefined`, whichever absent value its type has.
+        (SmeltUnknown::Null, SmeltUnknown::Undefined) => true,
         (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => smelt_is_linked(value, typed) || { let (items, held) = (array.clone().into_vec(), list.clone().into_vec()); items.len() == held.len() && items.iter().zip(&held).all(|(item, held)| smelt_entry_fits(item, held, false)) },
         (SmeltUnknown::Object(_) | SmeltUnknown::Function(_), _) => matches!(typed, SmeltUnknown::Object(_) | SmeltUnknown::Function(_)),
         _ => smelt_live_same_content(value, typed, 0),
