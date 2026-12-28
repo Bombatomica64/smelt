@@ -144,6 +144,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The `@overload` signatures of each function and method, by the name a
     /// copy of it is made under (`lowering/overloads.rs`).
     overloads: HashMap<String, Vec<StmtFunctionDef>>,
+    /// Where the module asks whether an answer is `NotImplemented`, or gives one on
+    /// (`lowering/declined_operators.rs`).
+    reads_declined: Vec<TextRange>,
     /// The call being lowered as one of a function without its overloads.
     undescribed_call: Option<TextRange>,
     /// How a function of each protocol that describes one is called, by name
@@ -459,6 +462,8 @@ enum PythonArithmetic {
     Shift(PyNumericOp),
     /// `&`, `|` or `^` on two `int`s: infinite two's-complement bitwise ops.
     Bitwise(BinOp),
+    /// `@`, which only a class answers.
+    MatMul,
 }
 
 impl PythonArithmetic {
@@ -478,6 +483,7 @@ impl PythonArithmetic {
             Self::Bitwise(BinOp::BitAnd) => Op::And,
             Self::Bitwise(BinOp::BitOr) => Op::Or,
             Self::Bitwise(BinOp::BitXor) => Op::Xor,
+            Self::MatMul => Op::MatMul,
             Self::Plain(_) | Self::Shift(_) | Self::Bitwise(_) => return None,
         })
     }
@@ -633,6 +639,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             decorators: ModuleDecorators::default(),
             module_slot: 0,
             overloads: HashMap::new(),
+            reads_declined: Vec::new(),
             undescribed_call: None,
             callable_protocols: HashMap::new(),
             conforming: Vec::new(),
@@ -736,7 +743,11 @@ impl<'ctx> ModuleBuilder<'ctx> {
         // `@lru_cache` / `@cache` functions are rewritten before anything is
         // declared (`lowering/functools.rs`).
         let running = without_checker_blocks(parsed);
-        let run = running.as_ref().unwrap_or(parsed);
+        let checked = running.as_ref().unwrap_or(parsed);
+        let aliased = with_methods_written(checked);
+        let methodical = aliased.as_ref().unwrap_or(checked);
+        let declining = self.with_declining_methods(methodical);
+        let run = declining.as_ref().unwrap_or(methodical);
         let described = self.without_overload_forms(run);
         let implemented = described.as_ref().unwrap_or(run);
         let memoized = self.memoized_module(implemented)?;
@@ -1009,6 +1020,14 @@ include!("lowering/method_comparison.rs");
 include!("lowering/dict_views.rs");
 // Which operand of `a < b` or `a != b` Python asks first.
 include!("lowering/operand_order.rs");
+// `a + b` and `a += b` where a class of the program answers them.
+include!("lowering/operator_methods.rs");
+// A method under a second name.
+include!("lowering/method_aliases.rs");
+// The orders of `@total_ordering`.
+include!("lowering/total_ordering.rs");
+// The methods that may answer `NotImplemented`.
+include!("lowering/declined_operators.rs");
 // `type(x) is type(y)` and `type(x) is C`.
 include!("lowering/exact_class_tests.rs");
 // The builtin `hash()`, and how an instance of a class hashes.

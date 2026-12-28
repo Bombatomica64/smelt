@@ -472,7 +472,8 @@ impl ModuleBuilder<'_> {
                 if self.may_run_program_code(call) {
                     self.program_code_ran();
                 }
-                lowered
+                let answer = lowered?;
+                self.called_answer(call, answer, body)
             }
 
             Expr::Await(await_expr) => {
@@ -1670,7 +1671,7 @@ impl ModuleBuilder<'_> {
             Operator::BitOr => Some(PythonArithmetic::Bitwise(BinOp::BitOr)),
             Operator::BitXor => Some(PythonArithmetic::Bitwise(BinOp::BitXor)),
             Operator::BitAnd => Some(PythonArithmetic::Bitwise(BinOp::BitAnd)),
-            Operator::MatMult => None,
+            Operator::MatMult => Some(PythonArithmetic::MatMul),
         }
     }
 
@@ -1727,6 +1728,9 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(answer) = self.operator_by_method(AskedOperator { op, in_place: false }, (one, other), span, body)? {
+            return Ok(answer);
+        }
         if let Some(tuple) = self.tuple_arithmetic(op, one, other, span, body)? {
             return Ok(tuple);
         }
@@ -1784,14 +1788,9 @@ impl ModuleBuilder<'_> {
         let lhs_ty = Self::expr_ty(body, left);
         match op {
             PythonArithmetic::Plain(plain_op) => {
-                let ty = if plain_op == BinOp::Add {
-                    self.python_add_return_ty(lhs_ty).unwrap_or(lhs_ty)
-                } else {
-                    lhs_ty
-                };
                 Ok(body.push_expr(HirExpr {
                     kind: ExprKind::BinOp { op: plain_op, lhs: left, rhs: right },
-                    ty,
+                    ty: lhs_ty,
                     span,
                 }))
             }
@@ -1866,6 +1865,7 @@ impl ModuleBuilder<'_> {
             PythonArithmetic::Shift(_) | PythonArithmetic::Bitwise(_) => Err(
                 SmeltError::unsupported(span, "shift and bitwise operators need two int operands"),
             ),
+            PythonArithmetic::MatMul => Err(SmeltError::unsupported(span, "operator '@' needs an instance whose class answers it")),
         }
     }
 
@@ -2471,24 +2471,6 @@ impl ModuleBuilder<'_> {
             return body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Float(exact)), ty: float_ty, span });
         }
         self.py_numeric_call(PyNumericOp::ToFloat, vec![operand], span, body)
-    }
-
-    /// Return the concrete output type declared by a class's Python `__add__`.
-    fn python_add_return_ty(&self, lhs_ty: TypeId) -> Option<TypeId> {
-        let Type::Class { name, .. } = self.ctx.krate.types.get(lhs_ty)? else {
-            return None;
-        };
-        let class = self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(class) if class.name == *name => Some(class),
-            _ => None,
-        })?;
-        class.protocols.iter().find_map(|protocol| match protocol {
-            ClassProtocol::Add { method } => match self.item_ref(*method) {
-                Item::Function(function) => Some(function.return_ty),
-                _ => None,
-            },
-            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::Eq { .. } | ClassProtocol::Hash { .. } | ClassProtocol::ObjectRepr { .. } | ClassProtocol::PyEnum { .. } | ClassProtocol::PyException { .. } => None,
-        })
     }
 
     /// Lower a boolean operator or Python's value-returning `or` fallback.
@@ -3124,6 +3106,9 @@ impl ModuleBuilder<'_> {
                 if let Some(answer) = self.dynamic_unary(u.op, operand, span, body) {
                     return Ok(answer);
                 }
+                if let Some(answer) = self.unary_by_method(u.op, operand, body)? {
+                    return Ok(answer);
+                }
                 let operand_ty = Self::expr_ty(body, operand);
                 return match (u.op, self.ctx.krate.types.get(operand_ty)) {
                     // `+x` of a number is the number itself.
@@ -3154,6 +3139,9 @@ impl ModuleBuilder<'_> {
         if let Some(answer) = self.dynamic_unary(u.op, operand, span, body) {
             return Ok(answer);
         }
+        if let Some(answer) = self.unary_by_method(u.op, operand, body)? {
+            return Ok(answer);
+        }
         // `-5` is the constant `-5`, not a negation evaluated at run time; a
         // `-9223372036854775808` reads its magnitude as wide digits first.
         if op == UnaryOp::Neg
@@ -3166,6 +3154,9 @@ impl ModuleBuilder<'_> {
         // `-x` of a union (`int | float`) negates the member it holds.
         if op == UnaryOp::Neg && matches!(self.ctx.krate.types.get(Self::expr_ty(body, operand)), Some(Type::Union(_))) {
             return self.union_member_dispatch(operand, span, body, |this, member, inner| {
+                if let Some(answer) = this.unary_by_method(u.op, member, inner)? {
+                    return Ok(answer);
+                }
                 if !matches!(this.ctx.krate.types.get(Self::expr_ty(inner, member)), Some(Type::PyInt | Type::Float)) {
                     return Err(SmeltError::unsupported(span, "unary '-' needs an int or float operand"));
                 }

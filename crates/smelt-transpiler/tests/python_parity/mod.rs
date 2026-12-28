@@ -38,6 +38,7 @@ mod generic_union_containers;
 mod held_borrows;
 mod imported_definitions;
 mod init_on_the_instance;
+mod instance_operators;
 mod instance_tests;
 mod int_enums;
 mod int_in_a_float;

@@ -69,6 +69,8 @@ pub struct ProgramClasses {
     names_equality: bool,
     /// The name by which the program imports each module, by its path.
     module_names: std::collections::BTreeMap<String, String>,
+    /// The methods that may answer `NotImplemented`, each with its class.
+    declining: std::collections::BTreeSet<(String, String)>,
     /// What each module's decorators may name.
     decorators: ProgramDecorators,
     /// The names of classes that several modules declare.
@@ -109,11 +111,14 @@ impl ProgramClasses {
         let mut program = Self::default();
         for source in sources {
             if let Ok(parsed) = ruff_python_parser::parse_module(source) {
-                program.add(ClassAttributeStores::of(parsed.syntax()));
-                program.held_calls.read(parsed.syntax());
+                let aliased = with_methods_written(parsed.syntax());
+                let module = aliased.as_ref().unwrap_or_else(|| parsed.syntax());
+                program.add(ClassAttributeStores::of(module));
+                program.held_calls.read(module);
             }
         }
         program.add_copied_stores();
+        program.mark_declining_methods();
         program
     }
 

@@ -157,6 +157,7 @@ const ARITHMETIC_METHODS: &[&str] = &[
     "__add__", "__radd__", "__iadd__", "__sub__", "__rsub__", "__isub__", "__mul__", "__rmul__", "__imul__", "__truediv__", "__rtruediv__", "__itruediv__",
     "__floordiv__", "__rfloordiv__", "__ifloordiv__", "__mod__", "__rmod__", "__imod__", "__pow__", "__rpow__", "__ipow__", "__lshift__", "__rlshift__", "__ilshift__",
     "__rshift__", "__rrshift__", "__irshift__", "__and__", "__rand__", "__iand__", "__or__", "__ror__", "__ior__", "__xor__", "__rxor__", "__ixor__",
+    "__matmul__", "__rmatmul__", "__imatmul__",
 ];
 
 /// Those of the unary operators.
@@ -1181,9 +1182,17 @@ impl ModuleBuilder<'_> {
         let ([op], [right]) = (compare.ops.as_ref(), compare.comparators()) else {
             return None;
         };
-        let ((tested, Expr::NoneLiteral(_)) | (Expr::NoneLiteral(_), tested)) = (compare.first_operand(), right) else {
-            return None;
+        let is_absent = |side: &Expr| side.is_none_literal_expr() || is_not_implemented(side);
+        let (tested, absent) = match (compare.first_operand(), right) {
+            (tested, absent) if is_absent(absent) => (tested, absent),
+            (absent, tested) if is_absent(absent) => (tested, absent),
+            _ => return None,
         };
+        // The `None` of an answer that may be `NotImplemented` is inside it.
+        let (_, tested_ty) = self.tested_place(tested, body)?;
+        if self.declined_payload(tested_ty).1 != is_not_implemented(absent) {
+            return None;
+        }
         let present = self.present_facts(tested, body)?;
         match op {
             CmpOp::Is => Some(NarrowingFacts { then_facts: Vec::new(), else_facts: present }),

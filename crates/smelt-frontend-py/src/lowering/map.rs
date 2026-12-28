@@ -369,6 +369,9 @@ impl ModuleBuilder<'_> {
             }));
         }
 
+        if name == "NotImplemented" {
+            return Ok(self.not_implemented(span, body));
+        }
         Err(SmeltError::unsupported(
             span,
             format!("unresolved name '{name}'"),

@@ -359,15 +359,16 @@ impl ModuleBuilder<'_> {
         let current = self.subscript_update_read(read, body);
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
-        if let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
+        let in_place = !self.is_reflected_by(aug.op, rhs, body);
+        if in_place && let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(());
         }
-        if let Some(update) = self.dict_in_place_update(aug.op, (current, rhs), span, body)? {
+        if in_place && let Some(update) = self.dict_in_place_update(aug.op, (current, rhs), span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(());
         }
-        if self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
+        if in_place && self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(());
         }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
@@ -380,20 +381,23 @@ impl ModuleBuilder<'_> {
         let target_ty = Self::expr_ty(body, current);
         let compound = match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
             Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body)?,
-            None => self.python_arithmetic(op, current, rhs, span, body)?,
+            None => self.updated_value(op, (current, rhs), span, body)?,
         };
         let compound_ty = Self::expr_ty(body, compound);
-        if matches!(self.ctx.krate.types.get(target_ty), Some(Type::PyInt))
-            && matches!(self.ctx.krate.types.get(compound_ty), Some(Type::Float))
-        {
-            // `x /= 2` rebinds `x` to a `float`. On the straight line of a body a
+        let is_float_of_int = matches!(self.ctx.krate.types.get(target_ty), Some(Type::PyInt)) && matches!(self.ctx.krate.types.get(compound_ty), Some(Type::Float));
+        let is_another = self.class_source_name(target_ty).is_some() && self.read_at_type(compound, target_ty, body)?.is_none();
+        if is_float_of_int || is_another {
+            // `x /= 2` rebinds `x` to a `float`, and a method of `x` may answer
+            // with a value of another type. On the straight line of a body a
             // new binding is exactly that. Under a branch or loop, `x` is an `int`
             // on the paths that skip it, which one Rust type cannot say.
             if block.0 != 0 || !matches!(aug.target.as_ref(), Expr::Name(_)) {
-                return Err(SmeltError::unsupported(
-                    span,
-                    "this augmented assignment makes an `int` variable a `float` only on some paths; declare it `float`",
-                ));
+                let message = if is_another {
+                    "this augmented assignment gives the name a value of another type only on some paths; declare its wider type"
+                } else {
+                    "this augmented assignment makes an `int` variable a `float` only on some paths; declare it `float`"
+                };
+                return Err(SmeltError::unsupported(span, message));
             }
             let pat = self.binding_pattern_from_target(&aug.target, body, Some(compound_ty))?;
             body.push_stmt_to_block(
