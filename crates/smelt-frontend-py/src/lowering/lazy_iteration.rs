@@ -770,7 +770,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(comp.range);
-        let Some((first, rest)) = comp.generators.split_first() else {
+        let Some(first) = comp.generators.first() else {
             return Err(SmeltError::unsupported(
                 span,
                 "comprehension requires at least one `for` clause",
@@ -829,17 +829,7 @@ impl ModuleBuilder<'_> {
                 ty: source_ty,
                 span,
             });
-            let mut levels = Vec::with_capacity(comp.generators.len());
-            levels.push(this.comprehension_level(
-                first,
-                Some(source_read),
-                span,
-                &mut generator,
-            )?);
-            for clause in rest {
-                levels.push(this.comprehension_level(clause, None, span, &mut generator)?);
-            }
-            let facts = this.comprehension_facts(&comp.generators, &generator);
+            let (levels, facts) = this.comprehension_levels(&comp.generators, Some(source_read), span, &mut generator)?;
             let item =
                 this.with_narrowings(&facts, |inner| inner.expression(&comp.elt, &mut generator))?;
             let yield_ty = Self::expr_ty(&generator, item);

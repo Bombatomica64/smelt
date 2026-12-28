@@ -22,3 +22,6 @@ class Shelf:
         before = self.first
         self.first = name
         return before
+
+    def merge(self, other: str) -> str | None:
+        return None if self.first is None else self.first + other

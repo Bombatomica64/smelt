@@ -787,7 +787,7 @@ impl FunctionEmitter<'_> {
     pub(in crate::emitter) const fn absent_tag(absence: smelt_hir::Absence) -> &'static str {
         match absence {
             smelt_hir::Absence::Undefined => "SmeltUnknown::Undefined",
-            smelt_hir::Absence::Null => "SmeltUnknown::Null",
+            smelt_hir::Absence::Null | smelt_hir::Absence::Declined => "SmeltUnknown::Null",
         }
     }
 

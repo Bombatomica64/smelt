@@ -1,0 +1,7 @@
+down 2 1 [2, 1, 9] rest 5 [2, 3] x 1 x 1 no
+same zero 2 0 after 3 4
+['listed', 'listed', 'listed', 'pair 2', 'any a', 'any c', 'minus', 'none']
+['y', 'new'] ['x', 'y'] ['q']
+0 0 5 3
+A none 4 b none none
+[1, 2, 3] 3 (1, 5) 2 pair [4, 5] pair (6, 7) other other
