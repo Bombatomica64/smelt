@@ -1,0 +1,659 @@
+-- How an answer of `Sharing` is checked. The compiler brings two notes for every block: the names whose
+-- value is used from its start on, and where each reference may point there. `settled` walks every block
+-- once: the notes have to follow from each other, and no step may have a clash. Then no path has one
+-- (`settled_valid`). How the notes were found does not matter.
+from Prim.Native.Nat use suc, ℕ
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from smelt.Calls use At, here, there
+from smelt.Forget use same_or_not
+from smelt.Sharing use
+    Answer, Arrives, Block, Cell, Clash, Fills, Live, Pointers, Program, Rerun, Step, Turn, Uses, Valid,
+    at, call, change, fresh, look, outer, point, same_cell, site, slot, temp
+use smelt.Sharing
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- a reference and a cell it may point to
+abbrev pub Reach : Type 0
+Reach = List (ℕ × Cell)
+
+pub record Notes : Type 0 where
+  pub live : ℕ → ℕ → List ℕ  -- by function and block
+  pub may : ℕ → ℕ → Reach
+
+unfoldable pub has : ℕ → List ℕ → Bool
+has z [] = false
+has z (x ∷ xs) = eqb z x || has z xs
+
+unfoldable pub points : Reach → ℕ → Cell → Bool
+points [] z c = false
+points (p ∷ m) z c = (eqb z p.0 && same_cell p.1 c) || points m z c
+
+-- the names used from here on
+unfoldable pub used : Step → List ℕ
+used (fresh s x) = []
+used (change x) = [ x ]
+used (look x) = [ x ]
+used (site s y x) = [ x ]
+used (call g args) = args
+
+unfoldable pub drop : ℕ → List ℕ → List ℕ
+drop x [] = []
+drop x (z ∷ zs) = cond (eqb z x) (drop x zs) (z ∷ drop x zs)
+
+unfoldable pub before : Step → List ℕ → List ℕ
+before (fresh s x) l = drop x l
+before (change x) l = l
+before (look x) l = l
+before (site s y x) l = drop y l
+before (call g args) l = l
+
+unfoldable pub live_next : (ℕ → List ℕ) → List ℕ → List ℕ
+live_next n [] = []
+live_next n (k ∷ ks) = n k ++ live_next n ks
+
+unfoldable pub live_at : (ℕ → List ℕ) → List Step → List ℕ → List ℕ
+live_at n [] next = live_next n next
+live_at n (step ∷ rest) next = used step ++ before step (live_at n rest next)
+
+-- where the references may point after a step
+unfoldable pub clear : ℕ → Reach → Reach
+clear x [] = []
+clear x (p ∷ m) = cond (eqb p.0 x) (clear x m) (p ∷ clear x m)
+
+-- whatever x may point to, y may
+unfoldable pub also : ℕ → ℕ → Reach → Reach
+also y x [] = []
+also y x (p ∷ m) = cond (eqb x p.0) ((y, p.1) ∷ also y x m) (also y x m)
+
+unfoldable pub moved_on : (ℕ → Bool) → (ℕ → Bool) → Step → Reach → Reach
+moved_on own copies (fresh s x) m = cond (own x) m ((x, temp s) ∷ clear x m)
+moved_on own copies (change x) m = m
+moved_on own copies (look x) m = m
+moved_on own copies (site s y x) m =
+    cond (own y) m
+      (cond (copies s) [ (y, temp s) ] (cond (own x) [ (y, slot x) ] (also y x m)) ++ clear y m)
+moved_on own copies (call g args) m = m
+
+-- does no name but x, among those used later, read the cell?
+unfoldable pub reads : (ℕ → Bool) → Reach → ℕ → Cell → Bool
+reads own m z c = cond (own z) (same_cell (slot z) c) (points m z c)
+
+unfoldable pub apart : (ℕ → Bool) → Reach → Cell → ℕ → List ℕ → Bool
+apart own m c x [] = true
+apart own m c x (z ∷ zs) = (eqb z x || not (reads own m z c)) && apart own m c x zs
+
+unfoldable pub unread : (ℕ → Bool) → Reach → Cell → List ℕ → Bool
+unread own m c [] = true
+unread own m c (z ∷ zs) = not (reads own m z c) && unread own m c zs
+
+-- does no argument but the one at position i, counted from j, read the cell?
+unfoldable pub alone : (ℕ → Bool) → Reach → Cell → ℕ → ℕ → List ℕ → Bool
+alone own m c i j [] = true
+alone own m c i j (z ∷ zs) = (eqb j i || not (reads own m z c)) && alone own m c i (suc j) zs
+
+unfoldable pub gives : (ℕ → ℕ → Bool) → ℕ → Reach → ℕ → List ℕ → ℕ → List ℕ → List ℕ → Bool
+gives own f m g args i [] l = true
+gives own f m g args i (x ∷ xs) l =
+    (not (own g i) || (own f x && (unread (own f) m (slot x) l && alone (own f) m (slot x) i 0 args)))
+      && gives own f m g args (suc i) xs l
+
+-- has the step no clash, where the names l are used after it?
+unfoldable pub fine : Answer → ℕ → Reach → Step → List ℕ → Bool
+fine a f m (fresh s x) l = apart (a.own f) m (cond (a.own f x) (slot x) (temp s)) x l
+fine a f m (change x) l = a.own f x && apart (a.own f) m (slot x) x l
+fine a f m (look x) l = true
+fine a f m (site s y x) l =
+    cond (a.own f y)
+      (apart (a.own f) m (slot y) y l
+        && (a.copies s || (a.own f x && apart (a.own f) m (slot x) y l)))
+      (not (a.copies s) || apart (a.own f) m (temp s) y l)
+fine a f m (call g args) l = gives a.own f m g args 0 args l
+
+unfoldable pub within : Reach → Reach → Bool
+within [] m = true
+within (p ∷ ps) m = points m p.0 p.1 && within ps m
+
+unfoldable pub leads : (ℕ → Reach) → Reach → List ℕ → Bool
+leads n m [] = true
+leads n m (k ∷ ks) = within m (n k) && leads n m ks
+
+unfoldable pub walks : Answer → Notes → ℕ → Reach → List Step → List ℕ → Bool
+walks a n f m [] next = leads (n.may f) m next
+walks a n f m (step ∷ rest) next =
+    fine a f m step (live_at (n.live f) rest next)
+      && walks a n f (moved_on (a.own f) a.copies step m) rest next
+
+unfoldable pub includes : List ℕ → List ℕ → Bool
+includes l [] = true
+includes l (z ∷ zs) = has z l && includes l zs
+
+unfoldable pub blocks : Answer → Notes → ℕ → ℕ → List Block → Bool
+blocks a n f k [] = true
+blocks a n f k (b ∷ bs) =
+    (includes (n.live f k) (live_at (n.live f) b.0 b.1) && walks a n f (n.may f k) b.0 b.1)
+      && blocks a n f (suc k) bs
+
+unfoldable pub functions : Answer → Notes → ℕ → Program → Bool
+functions a n f [] = true
+functions a n f (b ∷ bs) = blocks a n f 0 b && functions a n (suc f) bs
+
+unfoldable pub settled : Program → Answer → Notes → Bool
+settled p a n = functions a n 0 p
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+or_left : (a b : Bool) → a ≡ true → (a || b) ≡ true
+or_left true b e = refl
+or_left false b e = absurd (grind_qf e)
+
+or_right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or_right true b e = refl
+or_right false b e = e
+
+either : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true b e = inl refl
+either false b e = inr e
+
+not_true : (a : Bool) → not a ≡ true → a ≡ true → ⊥
+not_true true e h = absurd (grind_qf e)
+not_true false e h = absurd (grind_qf h)
+
+clashing : (a : Bool) → a ≡ true → a ≡ false → ⊥
+clashing true e h = absurd (grind_qf h)
+clashing false e h = absurd (grind_qf e)
+
+itself : (z : ℕ) → eqb z z ≡ true
+itself z = (eqb-eq-true_iff z z).1 refl
+
+-- lists of names
+has_left : (z : ℕ) (xs ys : List ℕ) → has z xs ≡ true → has z (xs ++ ys) ≡ true
+unfolding has
+has_left z [] ys e = absurd (grind_qf e)
+has_left z (x ∷ xs) ys e = go (eqb z x) e (has_left z xs ys)
+  where
+    go : (t : Bool) → (t || has z xs) ≡ true → (has z xs ≡ true → has z (xs ++ ys) ≡ true)
+        → (t || has z (xs ++ ys)) ≡ true
+    go true h more = refl
+    go false h more = more h
+
+has_right : (z : ℕ) (xs ys : List ℕ) → has z ys ≡ true → has z (xs ++ ys) ≡ true
+unfolding has
+has_right z [] ys e = e
+has_right z (x ∷ xs) ys e = or_right (eqb z x) (has z (xs ++ ys)) (has_right z xs ys e)
+
+has_at : (n i z : ℕ) (xs : List ℕ) → At n i xs z → has z xs ≡ true
+unfolding has
+has_at n i z [] t = elim t [ ]
+has_at n i z (x ∷ xs) here = or_left (eqb z z) (has z xs) (itself z)
+has_at n i z (x ∷ xs) (there t) = or_right (eqb z x) (has z xs) (has_at (suc n) i z xs t)
+
+has_drop : (x z : ℕ) (l : List ℕ) → z ≢ x → has z l ≡ true → has z (drop x l) ≡ true
+unfolding has drop
+has_drop x z [] q e = e
+has_drop x z (y ∷ l) q e = go (eqb y x) refl (either (eqb z y) (has z l) e) (has_drop x z l q)
+  where
+    go : (t : Bool) → eqb y x ≡ t → (eqb z y ≡ true) ⊎ (has z l ≡ true)
+        → (has z l ≡ true → has z (drop x l) ≡ true)
+        → has z (cond t (drop x l) (y ∷ drop x l)) ≡ true
+    go true h (inl g) more =
+        absurd (q ((eqb-eq-true_iff z y).0 g ∙ (eqb-eq-true_iff y x).0 h))
+    go true h (inr g) more = more g
+    go false h (inl g) more = or_left (eqb z y) (has z (drop x l)) g
+    go false h (inr g) more = or_right (eqb z y) (has z (drop x l)) (more g)
+
+has_included : (l zs : List ℕ) (z : ℕ) → includes l zs ≡ true → has z zs ≡ true → has z l ≡ true
+unfolding includes has
+has_included l [] z e h = absurd (grind_qf h)
+has_included l (x ∷ zs) z e h =
+    go (either (eqb z x) (has z zs) h) (has_included l zs z (both (has x l) (includes l zs) e).1)
+  where
+    go : (eqb z x ≡ true) ⊎ (has z zs ≡ true) → (has z zs ≡ true → has z l ≡ true) → has z l ≡ true
+    go (inl g) more =
+        subst (λ i. has i l ≡ true) (sym ((eqb-eq-true_iff z x).0 g)) (both (has x l) (includes l zs) e).0
+    go (inr g) more = more g
+
+-- the note of the names that are used later leaves none out
+abbrev pub Kept : Answer → Notes → ℕ → List Block → Type 0
+Kept a n f b = (k : ℕ) (block : Block) → At 0 k b block
+    → (includes (n.live f k) (live_at (n.live f) block.0 block.1) ≡ true)
+      × (walks a n f (n.may f k) block.0 block.1 ≡ true)
+
+next_used : (n : ℕ → List ℕ) (m i k z : ℕ) (next : List ℕ) → At m i next k → has z (n k) ≡ true
+    → has z (live_next n next) ≡ true
+unfolding live_next
+next_used n m i k z [] t h = elim t [ ]
+next_used n m i k z (x ∷ next) here h = has_left z (n k) (live_next n next) h
+next_used n m i k z (x ∷ next) (there t) h =
+    has_right z (n x) (live_next n next) (next_used n (suc m) i k z next t h)
+
+used_now : (step : Step) (z : ℕ) → Uses step z → has z (used step) ≡ true
+unfolding used has
+used_now _ z Sharing.changes = or_left (eqb z z) false (itself z)
+used_now _ z Sharing.looks = or_left (eqb z z) false (itself z)
+used_now _ z Sharing.hands = or_left (eqb z z) false (itself z)
+used_now _ z (Sharing.passes {i = i} {args = args} t) = has_at 0 i z args t
+
+used_later : (step : Step) (z : ℕ) (l : List ℕ) → (Fills step z → ⊥) → has z l ≡ true
+    → has z (before step l) ≡ true
+unfolding before
+used_later (fresh s x) z l q h = has_drop x z l (λ e. q (subst (Fills (fresh s x)) (sym e) Sharing.makes)) h
+used_later (change x) z l q h = h
+used_later (look x) z l q h = h
+used_later (site s y x) z l q h = has_drop y z l (λ e. q (subst (Fills (site s y x)) (sym e) Sharing.sets)) h
+used_later (call g args) z l q h = h
+
+live_noted : (a : Answer) (n : Notes) (f : ℕ) (b : List Block) → Kept a n f b
+    → (rest : List Step) (next : List ℕ) (z : ℕ) → Live b rest next z
+    → has z (live_at (n.live f) rest next) ≡ true
+unfolding live_at
+live_noted a n f b k _ _ z (Sharing.now {step = step} {rest = rest} {next = next} u) =
+    has_left z (used step) (before step (live_at (n.live f) rest next)) (used_now step z u)
+live_noted a n f b k _ _ z (Sharing.later {step = step} {rest = rest} {next = next} q l) =
+    has_right z (used step) (before step (live_at (n.live f) rest next))
+      (used_later step z (live_at (n.live f) rest next) q (live_noted a n f b k rest next z l))
+live_noted a n f b k _ _ z (Sharing.onward {next = next} {i = i} {k = j} {block = block} t u l) =
+    next_used (n.live f) 0 i j z next t
+      (has_included (n.live f j) (live_at (n.live f) block.0 block.1) z (k j block u).0
+        (live_noted a n f b k block.0 block.1 z l))
+
+-- the note of the references leaves out only what the caller lent
+abbrev pub Covers : (ℕ → Bool) → Pointers → Reach → Type 0
+Covers own π m = (z : ℕ) → own z ≡ false → ((i : ℕ) × (π z ≡ outer i)) ⊎ (points m z (π z) ≡ true)
+
+points_head : (y : ℕ) (c : Cell) (m : Reach) → points ((y, c) ∷ m) y c ≡ true
+unfolding points
+points_head y c m =
+    or_left (eqb y y && same_cell c c) (points m y c) (rw (itself y) (Sharing.same_refl c))
+
+points_more : (p : ℕ × Cell) (m : Reach) (z : ℕ) (c : Cell) → points m z c ≡ true
+    → points (p ∷ m) z c ≡ true
+unfolding points
+points_more p m z c e = or_right (eqb z p.0 && same_cell p.1 c) (points m z c) e
+
+points_right : (m k : Reach) (z : ℕ) (c : Cell) → points k z c ≡ true → points (m ++ k) z c ≡ true
+unfolding points
+points_right [] k z c e = e
+points_right (p ∷ m) k z c e =
+    or_right (eqb z p.0 && same_cell p.1 c) (points (m ++ k) z c) (points_right m k z c e)
+
+points_left : (m k : Reach) (z : ℕ) (c : Cell) → points m z c ≡ true → points (m ++ k) z c ≡ true
+unfolding points
+points_left [] k z c e = absurd (grind_qf e)
+points_left (p ∷ m) k z c e =
+    go (either (eqb z p.0 && same_cell p.1 c) (points m z c) e) (points_left m k z c)
+  where
+    go : ((eqb z p.0 && same_cell p.1 c) ≡ true) ⊎ (points m z c ≡ true)
+        → (points m z c ≡ true → points (m ++ k) z c ≡ true)
+        → ((eqb z p.0 && same_cell p.1 c) || points (m ++ k) z c) ≡ true
+    go (inl h) more = or_left (eqb z p.0 && same_cell p.1 c) (points (m ++ k) z c) h
+    go (inr h) more = or_right (eqb z p.0 && same_cell p.1 c) (points (m ++ k) z c) (more h)
+
+points_clear : (x z : ℕ) (m : Reach) (c : Cell) → z ≢ x → points m z c ≡ true
+    → points (clear x m) z c ≡ true
+unfolding points clear
+points_clear x z [] c q e = e
+points_clear x z (p ∷ m) c q e =
+    go (eqb p.0 x) refl (either (eqb z p.0 && same_cell p.1 c) (points m z c) e) (points_clear x z m c q)
+  where
+    go : (t : Bool) → eqb p.0 x ≡ t → ((eqb z p.0 && same_cell p.1 c) ≡ true) ⊎ (points m z c ≡ true)
+        → (points m z c ≡ true → points (clear x m) z c ≡ true)
+        → points (cond t (clear x m) (p ∷ clear x m)) z c ≡ true
+    go true h (inl g) more =
+        absurd (q ((eqb-eq-true_iff z p.0).0 (both (eqb z p.0) (same_cell p.1 c) g).0
+          ∙ (eqb-eq-true_iff p.0 x).0 h))
+    go true h (inr g) more = more g
+    go false h (inl g) more = or_left (eqb z p.0 && same_cell p.1 c) (points (clear x m) z c) g
+    go false h (inr g) more = or_right (eqb z p.0 && same_cell p.1 c) (points (clear x m) z c) (more g)
+
+points_also : (y x : ℕ) (m : Reach) (c : Cell) → points m x c ≡ true → points (also y x m) y c ≡ true
+unfolding points also
+points_also y x [] c e = e
+points_also y x (p ∷ m) c e =
+    go (eqb x p.0) (either (eqb x p.0 && same_cell p.1 c) (points m x c) e) (points_also y x m c)
+  where
+    go : (t : Bool) → ((t && same_cell p.1 c) ≡ true) ⊎ (points m x c ≡ true)
+        → (points m x c ≡ true → points (also y x m) y c ≡ true)
+        → points (cond t ((y, p.1) ∷ also y x m) (also y x m)) y c ≡ true
+    go true (inl g) more =
+        or_left (eqb y y && same_cell p.1 c) (points (also y x m) y c) (rw (itself y) g)
+    go true (inr g) more = or_right (eqb y y && same_cell p.1 c) (points (also y x m) y c) (more g)
+    go false (inl g) more = absurd (grind_qf g)
+    go false (inr g) more = more g
+
+points_within : (m k : Reach) (z : ℕ) (c : Cell) → within m k ≡ true → points m z c ≡ true
+    → points k z c ≡ true
+unfolding points within
+points_within [] k z c w e = absurd (grind_qf e)
+points_within (p ∷ m) k z c w e =
+    go (either (eqb z p.0 && same_cell p.1 c) (points m z c) e)
+      (points_within m k z c (both (points k p.0 p.1) (within m k) w).1)
+  where
+    go : ((eqb z p.0 && same_cell p.1 c) ≡ true) ⊎ (points m z c ≡ true)
+        → (points m z c ≡ true → points k z c ≡ true) → points k z c ≡ true
+    go (inl g) more =
+        let h = both (eqb z p.0) (same_cell p.1 c) g in
+        subst (λ i. points k i c ≡ true) (sym ((eqb-eq-true_iff z p.0).0 h.0))
+          (subst (λ d. points k p.0 d ≡ true) (Sharing.same_true p.1 c h.1)
+            (both (points k p.0 p.1) (within m k) w).0)
+    go (inr g) more = more g
+
+covers_filled : (own : ℕ → Bool) (π : Pointers) (y : ℕ) (c : Cell) (new m : Reach)
+    → ((i : ℕ) × (c ≡ outer i)) ⊎ (points new y c ≡ true)
+    → Covers own π m → Covers own (point π y c) (new ++ clear y m)
+unfolding point
+covers_filled own π y c new m h k z e = go (same_or_not z y)
+  where
+    go : (z ≡ y) ⊎ (z ≢ y)
+        → ((i : ℕ) × (cond (eqb z y) c (π z) ≡ outer i))
+          ⊎ (points (new ++ clear y m) z (cond (eqb z y) c (π z)) ≡ true)
+    go (inl q) = rw ((eqb-eq-true_iff z y).1 q) (first h)
+      where
+        first : ((i : ℕ) × (c ≡ outer i)) ⊎ (points new y c ≡ true)
+            → ((i : ℕ) × (c ≡ outer i)) ⊎ (points (new ++ clear y m) z c ≡ true)
+        first (inl g) = inl g
+        first (inr g) =
+            inr (points_left new (clear y m) z c (subst (λ i. points new i c ≡ true) (sym q) g))
+    go (inr q) = rw ((eqb-eq-false_iff z y).1 q) (kept (k z e))
+      where
+        kept : ((i : ℕ) × (π z ≡ outer i)) ⊎ (points m z (π z) ≡ true)
+            → ((i : ℕ) × (π z ≡ outer i)) ⊎ (points (new ++ clear y m) z (π z) ≡ true)
+        kept (inl g) = inl g
+        kept (inr g) = inr (points_right new (clear y m) z (π z) (points_clear y z m (π z) q g))
+
+covers_turned : (own copies : ℕ → Bool) (step : Step) (π ρ : Pointers) (m : Reach)
+    → Turn own copies step π ρ → Covers own π m → Covers own ρ (moved_on own copies step m)
+unfolding moved_on
+covers_turned own copies _ π ρ m Sharing.changed k = k
+covers_turned own copies _ π ρ m Sharing.looked k = k
+covers_turned own copies _ π ρ m Sharing.called k = k
+covers_turned own copies _ π ρ m (Sharing.fresh_owned e) k = rw e k
+covers_turned own copies _ π ρ m (Sharing.owned e) k = rw e k
+covers_turned own copies _ π ρ m (Sharing.fresh_lent {s = s} {x = x} e) k =
+    rw e (covers_filled own π x (temp s) [ (x, temp s) ] m (inr (points_head x (temp s) [])) k)
+covers_turned own copies _ π ρ m (Sharing.copied {s = s} {y = y} {x = x} e c) k =
+    rw e (rw c (covers_filled own π y (temp s) [ (y, temp s) ] m (inr (points_head y (temp s) [])) k))
+covers_turned own copies _ π ρ m (Sharing.borrowed {s = s} {y = y} {x = x} e c) k =
+    rw e (rw c (covers_filled own π y (at own π x) (cond (own x) [ (y, slot x) ] (also y x m)) m
+      (go (own x) refl) k))
+  where
+    go : (w : Bool) → own x ≡ w
+        → ((i : ℕ) × (cond w (slot x) (π x) ≡ outer i))
+          ⊎ (points (cond w [ (y, slot x) ] (also y x m)) y (cond w (slot x) (π x)) ≡ true)
+    go true h = inr (points_head y (slot x) [])
+    go false h = more (k x h)
+      where
+        more : ((i : ℕ) × (π x ≡ outer i)) ⊎ (points m x (π x) ≡ true)
+            → ((i : ℕ) × (π x ≡ outer i)) ⊎ (points (also y x m) y (π x) ≡ true)
+        more (inl g) = inl g
+        more (inr g) = inr (points_also y x m (π x) g)
+
+-- a cell of this frame, which the notes speak of
+abbrev pub Here : Cell → Type 0
+Here c = (i : ℕ) → c ≡ outer i → ⊥
+
+slot_here : (x : ℕ) → Here (slot x)
+unfolding Sharing.same_cell
+slot_here x i e =
+    absurd (grind_qf (sym (Sharing.same_refl (slot x)) ∙ ap (λ c. same_cell (slot x) c) e))
+
+temp_here : (x : ℕ) → Here (temp x)
+unfolding Sharing.same_cell
+temp_here x i e =
+    absurd (grind_qf (sym (Sharing.same_refl (temp x)) ∙ ap (λ c. same_cell (temp x) c) e))
+
+read_noted : (own : ℕ → Bool) (π : Pointers) (m : Reach) (z : ℕ) (c : Cell) → Covers own π m → Here c
+    → at own π z ≡ c → reads own m z c ≡ true
+unfolding reads
+read_noted own π m z c k h e = go (own z) refl e
+  where
+    go : (w : Bool) → own z ≡ w → cond w (slot z) (π z) ≡ c
+        → cond w (same_cell (slot z) c) (points m z c) ≡ true
+    go true g q = subst (λ d. same_cell (slot z) d ≡ true) q (Sharing.same_refl (slot z))
+    go false g q = more (k z g)
+      where
+        more : ((i : ℕ) × (π z ≡ outer i)) ⊎ (points m z (π z) ≡ true) → points m z c ≡ true
+        more (inl r) = absurd (h r.0 (sym q ∙ r.1))
+        more (inr r) = subst (λ d. points m z d ≡ true) q r
+
+apart_from : (own : ℕ → Bool) (m : Reach) (c : Cell) (x z : ℕ) (l : List ℕ) → apart own m c x l ≡ true
+    → has z l ≡ true → z ≢ x → reads own m z c ≡ true → ⊥
+unfolding apart has
+apart_from own m c x z [] e h q r = absurd (grind_qf h)
+apart_from own m c x z (y ∷ l) e h q r =
+    go (either (eqb z y) (has z l) h)
+      (λ g. apart_from own m c x z l (both (eqb y x || not (reads own m y c)) (apart own m c x l) e).1 g q r)
+  where
+    go : (eqb z y ≡ true) ⊎ (has z l ≡ true) → (has z l ≡ true → ⊥) → ⊥
+    go (inr g) more = more g
+    go (inl g) more =
+        first (either (eqb y x) (not (reads own m y c))
+          (both (eqb y x || not (reads own m y c)) (apart own m c x l) e).0)
+      where
+        same : z ≡ y
+        same = (eqb-eq-true_iff z y).0 g
+        first : (eqb y x ≡ true) ⊎ (not (reads own m y c) ≡ true) → ⊥
+        first (inl k) = q (same ∙ (eqb-eq-true_iff y x).0 k)
+        first (inr k) = not_true (reads own m y c) k (subst (λ i. reads own m i c ≡ true) same r)
+
+unread_by : (own : ℕ → Bool) (m : Reach) (c : Cell) (z : ℕ) (l : List ℕ) → unread own m c l ≡ true
+    → has z l ≡ true → reads own m z c ≡ true → ⊥
+unfolding unread has
+unread_by own m c z [] e h r = absurd (grind_qf h)
+unread_by own m c z (y ∷ l) e h r =
+    go (either (eqb z y) (has z l) h)
+      (λ g. unread_by own m c z l (both (not (reads own m y c)) (unread own m c l) e).1 g r)
+  where
+    go : (eqb z y ≡ true) ⊎ (has z l ≡ true) → (has z l ≡ true → ⊥) → ⊥
+    go (inr g) more = more g
+    go (inl g) more =
+        not_true (reads own m y c) (both (not (reads own m y c)) (unread own m c l) e).0
+          (subst (λ i. reads own m i c ≡ true) ((eqb-eq-true_iff z y).0 g) r)
+
+alone_among : (own : ℕ → Bool) (m : Reach) (c : Cell) (i n j z : ℕ) (args : List ℕ)
+    → alone own m c i n args ≡ true → At n j args z → j ≢ i → reads own m z c ≡ true → ⊥
+unfolding alone
+alone_among own m c i n j z [] e t q r = elim t [ ]
+alone_among own m c i n j z (y ∷ args) e here q r =
+    first (either (eqb n i) (not (reads own m y c))
+      (both (eqb n i || not (reads own m y c)) (alone own m c i (suc n) args) e).0)
+  where
+    first : (eqb n i ≡ true) ⊎ (not (reads own m y c) ≡ true) → ⊥
+    first (inl k) = q ((eqb-eq-true_iff n i).0 k)
+    first (inr k) = not_true (reads own m y c) k r
+alone_among own m c i n j z (y ∷ args) e (there t) q r =
+    alone_among own m c i (suc n) j z args
+      (both (eqb n i || not (reads own m y c)) (alone own m c i (suc n) args) e).1 t q r
+
+given_away : (own : ℕ → ℕ → Bool) (f : ℕ) (m : Reach) (g : ℕ) (args : List ℕ) (n i x : ℕ) (xs l : List ℕ)
+    → gives own f m g args n xs l ≡ true → At n i xs x → own g i ≡ true
+    → (own f x ≡ true) × (unread (own f) m (slot x) l ≡ true) × (alone (own f) m (slot x) i 0 args ≡ true)
+unfolding gives
+given_away own f m g args n i x [] l e t h = elim t [ ]
+given_away own f m g args n i x (y ∷ xs) l e here h =
+    go (either (not (own g n))
+      (own f y && (unread (own f) m (slot y) l && alone (own f) m (slot y) n 0 args))
+      (both (not (own g n) || (own f y && (unread (own f) m (slot y) l && alone (own f) m (slot y) n 0 args)))
+        (gives own f m g args (suc n) xs l) e).0)
+  where
+    go : (not (own g n) ≡ true)
+          ⊎ ((own f y && (unread (own f) m (slot y) l && alone (own f) m (slot y) n 0 args)) ≡ true)
+        → (own f y ≡ true) × (unread (own f) m (slot y) l ≡ true)
+          × (alone (own f) m (slot y) n 0 args ≡ true)
+    go (inl k) = absurd (not_true (own g n) k h)
+    go (inr k) =
+        let u = both (own f y) (unread (own f) m (slot y) l && alone (own f) m (slot y) n 0 args) k in
+        let w = both (unread (own f) m (slot y) l) (alone (own f) m (slot y) n 0 args) u.1 in
+        (u.0, w.0, w.1)
+given_away own f m g args n i x (y ∷ xs) l e (there t) h =
+    given_away own f m g args (suc n) i x xs l
+      (both (not (own g n) || (own f y && (unread (own f) m (slot y) l && alone (own f) m (slot y) n 0 args)))
+        (gives own f m g args (suc n) xs l) e).1 t h
+
+-- what the check of a store says, for every step that stores into a variable of an owner
+stores_apart : (a : Answer) (f : ℕ) (m : Reach) (step : Step) (l : List ℕ) (x : ℕ)
+    → fine a f m step l ≡ true → Sharing.Stores step x → a.own f x ≡ true
+    → apart (a.own f) m (slot x) x l ≡ true
+unfolding fine
+stores_apart a f m _ l x e (Sharing.by_fresh {s = s}) h =
+    subst (λ w. apart (a.own f) m (cond w (slot x) (temp s)) x l ≡ true) h e
+stores_apart a f m _ l x e Sharing.by_change h = (both (a.own f x) (apart (a.own f) m (slot x) x l) e).1
+stores_apart a f m _ l x e (Sharing.by_site {s = s} {x = w}) h =
+    (both (apart (a.own f) m (slot x) x l) (a.copies s || (a.own f w && apart (a.own f) m (slot w) x l))
+      (subst (λ t. cond t (apart (a.own f) m (slot x) x l
+          && (a.copies s || (a.own f w && apart (a.own f) m (slot w) x l)))
+        (not (a.copies s) || apart (a.own f) m (temp s) x l) ≡ true) h e)).0
+
+holds_apart : (a : Answer) (f : ℕ) (m : Reach) (step : Step) (l : List ℕ) (s x : ℕ)
+    → fine a f m step l ≡ true → Sharing.Holds a.copies step s x → a.own f x ≡ false
+    → apart (a.own f) m (temp s) x l ≡ true
+unfolding fine
+holds_apart a f m _ l s x e Sharing.held_fresh h =
+    subst (λ w. apart (a.own f) m (cond w (slot x) (temp s)) x l ≡ true) h e
+holds_apart a f m _ l s x e (Sharing.held_copy {x = w} c) h =
+    go (either (not (a.copies s)) (apart (a.own f) m (temp s) x l)
+      (subst (λ t. cond t (apart (a.own f) m (slot x) x l
+          && (a.copies s || (a.own f w && apart (a.own f) m (slot w) x l)))
+        (not (a.copies s) || apart (a.own f) m (temp s) x l) ≡ true) h e))
+  where
+    go : (not (a.copies s) ≡ true) ⊎ (apart (a.own f) m (temp s) x l ≡ true)
+        → apart (a.own f) m (temp s) x l ≡ true
+    go (inl k) = absurd (not_true (a.copies s) k c)
+    go (inr k) = k
+
+moves_apart : (a : Answer) (f : ℕ) (m : Reach) (s y x : ℕ) (l : List ℕ)
+    → fine a f m (site s y x) l ≡ true → a.copies s ≡ false → a.own f y ≡ true
+    → (a.own f x ≡ true) × (apart (a.own f) m (slot x) y l ≡ true)
+unfolding fine
+moves_apart a f m s y x l e c h =
+    go (either (a.copies s) (a.own f x && apart (a.own f) m (slot x) y l)
+      (both (apart (a.own f) m (slot y) y l) (a.copies s || (a.own f x && apart (a.own f) m (slot x) y l))
+        (subst (λ t. cond t (apart (a.own f) m (slot y) y l
+            && (a.copies s || (a.own f x && apart (a.own f) m (slot x) y l)))
+          (not (a.copies s) || apart (a.own f) m (temp s) y l) ≡ true) h e)).1)
+  where
+    go : (a.copies s ≡ true) ⊎ ((a.own f x && apart (a.own f) m (slot x) y l) ≡ true)
+        → (a.own f x ≡ true) × (apart (a.own f) m (slot x) y l ≡ true)
+    go (inl k) = absurd (clashing (a.copies s) k c)
+    go (inr k) = both (a.own f x) (apart (a.own f) m (slot x) y l) k
+
+changes_own : (a : Answer) (f : ℕ) (m : Reach) (x : ℕ) (l : List ℕ) → fine a f m (change x) l ≡ true
+    → a.own f x ≡ true
+unfolding fine
+changes_own a f m x l e = (both (a.own f x) (apart (a.own f) m (slot x) x l) e).0
+
+calls_give : (a : Answer) (f : ℕ) (m : Reach) (g i x : ℕ) (args l : List ℕ)
+    → fine a f m (call g args) l ≡ true → At 0 i args x → a.own g i ≡ true
+    → (a.own f x ≡ true) × (unread (a.own f) m (slot x) l ≡ true)
+      × (alone (a.own f) m (slot x) i 0 args ≡ true)
+unfolding fine
+calls_give a f m g i x args l e t h = given_away a.own f m g args 0 i x args l e t h
+
+no_clash : (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (m : Reach) (step : Step) (rest : List Step)
+    (next l : List ℕ) → Covers (a.own f) π m → ((z : ℕ) → Live b rest next z → has z l ≡ true)
+    → fine a f m step l ≡ true → Clash a f b π rest next step → ⊥
+no_clash a f b π m step rest next l k n e (Sharing.overwritten {x = x} {z = z} s h q v r) =
+    apart_from (a.own f) m (slot x) x z l (stores_apart a f m step l x e s h) (n z v) q
+      (read_noted (a.own f) π m z (slot x) k (slot_here x) r)
+no_clash a f b π m step rest next l k n e (Sharing.lent_changed {x = x} h) =
+    clashing (a.own f x) (changes_own a f m x l e) h
+no_clash a f b π m step rest next l k n e (Sharing.lent_moved {s = s} {y = y} {x = x} c h g) =
+    clashing (a.own f x) (moves_apart a f m s y x l e c h).0 g
+no_clash a f b π m step rest next l k n e (Sharing.moved_used {s = s} {y = y} {x = x} {z = z} c h g q v r) =
+    apart_from (a.own f) m (slot x) y z l (moves_apart a f m s y x l e c h).1 (n z v) q
+      (read_noted (a.own f) π m z (slot x) k (slot_here x) r)
+no_clash a f b π m step rest next l k n e (Sharing.lent_given {g = g} {i = i} {x = x} {args = args} t h w) =
+    clashing (a.own f x) (calls_give a f m g i x args l e t h).0 w
+no_clash a f b π m step rest next l k n e
+    (Sharing.given_used {g = g} {i = i} {x = x} {z = z} {args = args} t h w v r) =
+    unread_by (a.own f) m (slot x) z l (calls_give a f m g i x args l e t h).1 (n z v)
+      (read_noted (a.own f) π m z (slot x) k (slot_here x) r)
+no_clash a f b π m step rest next l k n e
+    (Sharing.given_twice {g = g} {i = i} {j = j} {x = x} {z = z} {args = args} t u q h w r) =
+    alone_among (a.own f) m (slot x) i 0 j z args (calls_give a f m g i x args l e t h).2 u q
+      (read_noted (a.own f) π m z (slot x) k (slot_here x) r)
+
+no_rerun : (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (m : Reach) (step : Step) (rest : List Step)
+    (next l : List ℕ) → Covers (a.own f) π m → ((z : ℕ) → Live b rest next z → has z l ≡ true)
+    → fine a f m step l ≡ true → Rerun a f b π rest next step → ⊥
+no_rerun a f b π m step rest next l k n e (Sharing.reused {s = s} {x = x} {z = z} h g q v r) =
+    apart_from (a.own f) m (temp s) x z l (holds_apart a f m step l s x e h g) (n z v) q
+      (read_noted (a.own f) π m z (temp s) k (temp_here s) r)
+
+next_led : (n : ℕ → Reach) (m : Reach) (j i k : ℕ) (next : List ℕ) → leads n m next ≡ true
+    → At j i next k → within m (n k) ≡ true
+unfolding leads
+next_led n m j i k [] e t = elim t [ ]
+next_led n m j i k (x ∷ next) e here = (both (within m (n k)) (leads n m next) e).0
+next_led n m j i k (x ∷ next) e (there t) =
+    next_led n m (suc j) i k next (both (within m (n x)) (leads n m next) e).1 t
+
+-- on every path the notes cover the references, and the rest of the block is checked with them
+arrived : (a : Answer) (n : Notes) (f : ℕ) (b : List Block) → Kept a n f b
+    → (rest : List Step) (next : List ℕ) (π : Pointers) → Arrives (a.own f) a.copies b rest next π
+    → (m : Reach) × (walks a n f m rest next ≡ true) × Covers (a.own f) π m
+unfolding walks
+arrived a n f b k _ _ _ (Sharing.enters {block = block} t) =
+    (n.may f 0, (k 0 block t).1, λ z e. inl (z, refl))
+arrived a n f b k rest next ρ (Sharing.steps {step = step} {π = π} r t) =
+    let u = arrived a n f b k (step ∷ rest) next π r in
+    (moved_on (a.own f) a.copies step u.0,
+      (both (fine a f u.0 step (live_at (n.live f) rest next))
+        (walks a n f (moved_on (a.own f) a.copies step u.0) rest next) u.1).1,
+      covers_turned (a.own f) a.copies step π ρ u.0 t u.2)
+arrived a n f b k _ _ π (Sharing.follows {next = next} {i = i} {k = j} {block = block} r t h) =
+    let u = arrived a n f b k [] next π r in
+    (n.may f j, (k j block h).1, λ z e. go z (u.2 z e) (next_led (n.may f) u.0 0 i j next u.1 t))
+  where
+    go : {m : Reach} (z : ℕ) → ((c : ℕ) × (π z ≡ outer c)) ⊎ (points m z (π z) ≡ true)
+        → within m (n.may f j) ≡ true
+        → ((c : ℕ) × (π z ≡ outer c)) ⊎ (points (n.may f j) z (π z) ≡ true)
+    go z (inl g) w = inl g
+    go {m = m} z (inr g) w = inr (points_within m (n.may f j) z (π z) w g)
+
+kept_block : (a : Answer) (n : Notes) (f j k : ℕ) (block : Block) (bs : List Block)
+    → blocks a n f j bs ≡ true → At j k bs block
+    → (includes (n.live f k) (live_at (n.live f) block.0 block.1) ≡ true)
+      × (walks a n f (n.may f k) block.0 block.1 ≡ true)
+unfolding blocks
+kept_block a n f j k block [] e t = elim t [ ]
+kept_block a n f j k block (b ∷ bs) e here =
+    both (includes (n.live f k) (live_at (n.live f) block.0 block.1))
+      (walks a n f (n.may f k) block.0 block.1)
+      (both (includes (n.live f k) (live_at (n.live f) block.0 block.1)
+          && walks a n f (n.may f k) block.0 block.1) (blocks a n f (suc k) bs) e).0
+kept_block a n f j k block (b ∷ bs) e (there t) =
+    kept_block a n f (suc j) k block bs
+      (both (includes (n.live f j) (live_at (n.live f) b.0 b.1) && walks a n f (n.may f j) b.0 b.1)
+        (blocks a n f (suc j) bs) e).1 t
+
+kept_function : (a : Answer) (n : Notes) (j f : ℕ) (b : List Block) (p : Program)
+    → functions a n j p ≡ true → At j f p b → blocks a n f 0 b ≡ true
+unfolding functions
+kept_function a n j f b [] e t = elim t [ ]
+kept_function a n j f b (c ∷ p) e here = (both (blocks a n f 0 b) (functions a n (suc f) p) e).0
+kept_function a n j f b (c ∷ p) e (there t) =
+    kept_function a n (suc j) f b p (both (blocks a n j 0 c) (functions a n (suc j) p) e).1 t
+
+-- an answer that passes the check has no clash, on any path of any function
+pub settled_valid : (p : Program) (a : Answer) (n : Notes) → settled p a n ≡ true → Valid p a
+unfolding settled walks
+settled_valid p a n e f b h step rest next π r =
+    let k : Kept a n f b = λ j block t. kept_block a n f 0 j block b (kept_function a n 0 f b p e h) t in
+    let u = arrived a n f b k (step ∷ rest) next π r in
+    let c = both (fine a f u.0 step (live_at (n.live f) rest next))
+        (walks a n f (moved_on (a.own f) a.copies step u.0) rest next) u.1 in
+    let l : (z : ℕ) → Live b rest next z → has z (live_at (n.live f) rest next) ≡ true =
+        λ z v. live_noted a n f b k rest next z v in
+    (no_clash a f b π u.0 step rest next (live_at (n.live f) rest next) u.2 l c.0,
+      no_rerun a f b π u.0 step rest next (live_at (n.live f) rest next) u.2 l c.0)
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding has points used drop before live_next live_at clear also moved_on reads apart unread alone gives
+    fine within leads walks includes blocks functions settled Sharing.same_cell
+runs = tt

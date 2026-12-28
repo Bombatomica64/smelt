@@ -217,6 +217,8 @@ Inside T {f = f} (Sharing.moved_used {y = y} {x = x} {z = z} c e k q l h) =
 Inside T {f = f} (Sharing.lent_given {g = g} {i = i} {x = x} m e k) = (T g i ≡ true) × (T f x ≡ true)
 Inside T {f = f} (Sharing.given_used {g = g} {i = i} {x = x} {z = z} m e k l h) =
     (T g i ≡ true) × (T f x ≡ true) × (T f z ≡ true)
+Inside T {f = f} (Sharing.given_twice {g = g} {i = i} {x = x} {z = z} m k q e h l) =
+    (T g i ≡ true) × (T f x ≡ true) × (T f z ≡ true)
 
 -- the names of `T` that read a variable of an owner still do
 abbrev pub Follows : (T : ℕ → Bool) (own₁ own₂ : ℕ → Bool) → Pointers → Pointers → Type 0
@@ -381,6 +383,9 @@ clashes_too T a a' f b same more step rest next π ρ g
 clashes_too T a a' f b same more step rest next π ρ g
     (Sharing.given_used {g = h} {i = i} {x = x} {z = z} m e k l j) t =
     Sharing.given_used m (same h i t.0 ∙ e) (same f x t.1 ∙ k) l (g z x t.2 j)
+clashes_too T a a' f b same more step rest next π ρ g
+    (Sharing.given_twice {g = h} {i = i} {x = x} {z = z} m l q e k j) t =
+    Sharing.given_twice m l q (same h i t.0 ∙ e) (same f x t.1 ∙ k) (g z x t.2 j)
 
 -- every other answer that leaves out the same copies has the clash as well
 pub clash_stays : (p : Program) (T : Names) (a a' : Answer) (f : ℕ) (b : List Block) → At 0 f p b

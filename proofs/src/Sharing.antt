@@ -127,6 +127,10 @@ pub data Clash (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (rest : L
   -- an owned parameter takes a value that is still used
   given_used : {g i x z : ℕ} {args : List ℕ} → At 0 i args x → a.own g i ≡ true → a.own f x ≡ true
       → Live b rest next z → at (a.own f) π z ≡ slot x → Clash a f b π rest next (call g args)
+  -- an owned parameter takes a value that another argument of the call reads, itself or through a reference
+  given_twice : {g i j x z : ℕ} {args : List ℕ} → At 0 i args x → At 0 j args z → j ≢ i
+      → a.own g i ≡ true → a.own f x ≡ true → at (a.own f) π z ≡ slot x
+      → Clash a f b π rest next (call g args)
 
 -- A place runs again while something still reads the temporary it filled the last time. It is apart from
 -- `Clash` because a site that does copy can cause it.
@@ -159,7 +163,8 @@ pub data Copying (p : Program) : List Block → List Step → List ℕ → State
       → Copying p b rest next v o → Copying p b (look x ∷ rest) next v (v x ∷ o)
   site : {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {v : State} {o : List ℤ}
       → Copying p b rest next (set v y (v x)) o → Copying p b (site s y x ∷ rest) next v o
-  call : {b : List Block} {g : ℕ} {args : List ℕ} {body : List Block} {block : Block} {rest : List Step} {next : List ℕ}
+  call : {b : List Block} {g : ℕ} {args : List ℕ} {body : List Block} {block : Block} {rest : List Step}
+      {next : List ℕ}
       {v : State} {o r : List ℤ} → At 0 g p body → At 0 0 body block
       → Copying p body block.0 block.1 (given v args) r
       → Copying p b rest next v o → Copying p b (call g args ∷ rest) next v (r ++ o)
@@ -189,43 +194,54 @@ entry v (temp i) = 𝟘
 -- The Rust. What was moved away reads as anything at all (`junk`), and so does what a call has taken.
 pub data Sharing (p : Program) (a : Answer) :
     ℕ → List Block → List Step → List ℕ → Pointers → Store → List ℤ → Type 0 where
-  stop : {f : ℕ} {b : List Block} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store} → Sharing p a f b rest next π σ []
-  fresh_owned : {f : ℕ} {b : List Block} {s x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store} {o : List ℤ} (n : ℤ)
+  stop : {f : ℕ} {b : List Block} {rest : List Step} {next : List ℕ} {π : Pointers}
+      {σ : Store} → Sharing p a f b rest next π σ []
+  fresh_owned : {f : ℕ} {b : List Block} {s x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers}
+      {σ : Store} {o : List ℤ} (n : ℤ)
       → a.own f x ≡ true
       → Sharing p a f b rest next π (put σ (slot x) n) o → Sharing p a f b (fresh s x ∷ rest) next π σ o
-  fresh_lent : {f : ℕ} {b : List Block} {s x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store} {o : List ℤ} (n : ℤ)
+  fresh_lent : {f : ℕ} {b : List Block} {s x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers}
+      {σ : Store} {o : List ℤ} (n : ℤ)
       → a.own f x ≡ false
       → Sharing p a f b rest next (point π x (temp s)) (put σ (temp s) n) o
       → Sharing p a f b (fresh s x ∷ rest) next π σ o
-  change : {f : ℕ} {b : List Block} {x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store} {o : List ℤ} (h : ℤ → ℤ)
+  change : {f : ℕ} {b : List Block} {x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store}
+      {o : List ℤ} (h : ℤ → ℤ)
       → Sharing p a f b rest next π (put σ (at (a.own f) π x) (h (σ (at (a.own f) π x)))) o
       → Sharing p a f b (change x ∷ rest) next π σ o
-  look : {f : ℕ} {b : List Block} {x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store} {o : List ℤ}
+  look : {f : ℕ} {b : List Block} {x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store}
+      {o : List ℤ}
       → Sharing p a f b rest next π σ o
       → Sharing p a f b (look x ∷ rest) next π σ (σ (at (a.own f) π x) ∷ o)
-  copy_owned : {f : ℕ} {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store} {o : List ℤ}
+  copy_owned : {f : ℕ} {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers}
+      {σ : Store} {o : List ℤ}
       → a.copies s ≡ true → a.own f y ≡ true
       → Sharing p a f b rest next π (put σ (slot y) (σ (at (a.own f) π x))) o
       → Sharing p a f b (site s y x ∷ rest) next π σ o
-  copy_lent : {f : ℕ} {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store} {o : List ℤ}
+  copy_lent : {f : ℕ} {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers}
+      {σ : Store} {o : List ℤ}
       → a.copies s ≡ true → a.own f y ≡ false
       → Sharing p a f b rest next (point π y (temp s)) (put σ (temp s) (σ (at (a.own f) π x))) o
       → Sharing p a f b (site s y x ∷ rest) next π σ o
-  move : {f : ℕ} {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store} {o : List ℤ} (junk : ℤ)
+  move : {f : ℕ} {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers}
+      {σ : Store} {o : List ℤ} (junk : ℤ)
       → a.copies s ≡ false → a.own f y ≡ true
       → Sharing p a f b rest next π
           (put (put σ (at (a.own f) π x) junk) (slot y) (σ (at (a.own f) π x))) o
       → Sharing p a f b (site s y x ∷ rest) next π σ o
-  borrow : {f : ℕ} {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store} {o : List ℤ}
+  borrow : {f : ℕ} {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers}
+      {σ : Store} {o : List ℤ}
       → a.copies s ≡ false → a.own f y ≡ false
       → Sharing p a f b rest next (point π y (at (a.own f) π x)) σ o
       → Sharing p a f b (site s y x ∷ rest) next π σ o
-  call : {f : ℕ} {b : List Block} {g : ℕ} {args : List ℕ} {body : List Block} {block : Block} {rest : List Step} {next : List ℕ}
+  call : {f : ℕ} {b : List Block} {g : ℕ} {args : List ℕ} {body : List Block} {block : Block}
+      {rest : List Step} {next : List ℕ}
       {π : Pointers} {σ τ : Store} {o r : List ℤ} → At 0 g p body → At 0 0 body block
       → Sharing p a g body block.0 block.1 outer (entry (given (λ x. σ (at (a.own f) π x)) args)) r
       → ((c : Cell) → ((i x : ℕ) → At 0 i args x → a.own g i ≡ true → c ≢ at (a.own f) π x) → τ c ≡ σ c)
       → Sharing p a f b rest next π τ o → Sharing p a f b (call g args ∷ rest) next π σ (r ++ o)
-  follow : {f : ℕ} {b : List Block} {next : List ℕ} {i k : ℕ} {block : Block} {π : Pointers} {σ : Store} {o : List ℤ}
+  follow : {f : ℕ} {b : List Block} {next : List ℕ} {i k : ℕ} {block : Block} {π : Pointers} {σ : Store}
+      {o : List ℤ}
       → At 0 i next k → At 0 k b block → Sharing p a f b block.0 block.1 π σ o → Sharing p a f b [] next π σ o
 
 pub same_refl : (c : Cell) → same_cell c c ≡ true
@@ -234,7 +250,7 @@ same_refl (slot x) = (eqb-eq-true_iff x x).1 refl
 same_refl (temp x) = (eqb-eq-true_iff x x).1 refl
 same_refl (outer x) = (eqb-eq-true_iff x x).1 refl
 
-same_true : (c d : Cell) → same_cell c d ≡ true → c ≡ d
+pub same_true : (c d : Cell) → same_cell c d ≡ true → c ≡ d
 unfolding same_cell
 same_true (slot x) (slot y) e = ap slot ((eqb-eq-true_iff x y).0 e)
 same_true (temp x) (temp y) e = ap temp ((eqb-eq-true_iff x y).0 e)
