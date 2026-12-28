@@ -3229,7 +3229,9 @@ pub(crate) fn emit_union_definitions(
         // The adapter a generic bound asks for.
         let _python_crossing = emitter.python_adapter_crossing();
         for (member_index, member) in members.iter().enumerate() {
-            let erased = emitter.erase_rendered(&RustExpr::path("value"), *member)?;
+            // The union is taken, and its arm with it.
+            let held = RustExpr::path("value").given_up();
+            let erased = emitter.erase_rendered(&held, *member)?;
             output.push_str(&format!(
                 "            Self::M{member_index}(value) => {erased},\n",
                 erased = erased.delimited()

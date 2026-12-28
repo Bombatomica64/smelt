@@ -1482,13 +1482,18 @@ impl<'mir> FunctionEmitter<'mir> {
                 ))
                 .owned());
             }
+            // The property chain runs a proxy's trap where an object has one.
+            let own_object = if self.context.demand().has(Need::Construct) {
+                String::new()
+            } else {
+                format!(
+                    "SmeltUnknown::Object(smelt_values) => smelt_get_object_field(smelt_values, {}), ",
+                    key_text.looked_at().delimited()
+                )
+            };
             return Ok(RustExpr::atom(format!(
-                r"match {base_text} {{
-                    SmeltUnknown::Array(smelt_values) => smelt_get_array_field(&smelt_values, {key_text}),
-                    {object_arm}
-                    smelt_receiver => smelt_get_unknown_field(&smelt_receiver, {key_text}),
-                }}",
-                base_text = base_text.delimited(),
+                "match {base} {{ SmeltUnknown::Array(smelt_values) => smelt_get_array_field(smelt_values, {key_text}), {own_object}smelt_receiver => smelt_get_unknown_field(smelt_receiver, {key_text}) }}",
+                base = borrowed_base.looked_at().delimited(),
                 key_text = key_text.looked_at().delimited(),
             )).owned());
         }

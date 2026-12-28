@@ -336,7 +336,7 @@ impl RustExpr {
         };
         Self {
             fact: ExprFact::JsLiteral(literal.into()),
-            ..Self::chain(text)
+            ..Self::chain(text).owned()
         }
     }
 
