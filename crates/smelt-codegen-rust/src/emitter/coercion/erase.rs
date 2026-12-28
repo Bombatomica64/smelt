@@ -1165,10 +1165,9 @@ impl FunctionEmitter<'_> {
                         // must be cloned out rather than moved.
                         self.erase_rendered(&optional_read, field.ty)?
                     } else {
-                        self.erase_rendered(
-                            &RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight())),
-                            field.ty,
-                        )?
+                        let own = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
+                        let own = if gives_fields_up { own.owned() } else { own };
+                        self.erase_rendered(&own, field.ty)?
                     };
                     Ok(FieldEntry::always(own_key, field_value))
                 })()
