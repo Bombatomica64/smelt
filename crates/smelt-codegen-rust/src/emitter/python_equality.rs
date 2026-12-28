@@ -11,6 +11,7 @@ use smelt_mir::{MirClassProtocol, Operand};
 
 use super::operators::Side;
 use super::{EmitError, FunctionEmitter};
+use crate::deep_equality::Scope;
 use crate::rust::RustExpr;
 
 /// How two containers of different Python types compare, item by item.
@@ -24,6 +25,12 @@ pub(super) enum ContainerEquality {
     Never,
     /// Two values of one type, by its `PartialEq`.
     Native,
+    /// Two values of this type inside a container, or two containers of it, with
+    /// a `float` in it: Python takes one object to equal itself, `nan` too.
+    Contents(TypeId),
+    /// Two values of this union with a `float` arm, outside any container: a
+    /// `nan` equals nothing, though the `PartialEq` that containers use says so.
+    BareUnion(TypeId),
     /// Two numbers, or two texts, of different types.
     Numbers(Number, Number),
     /// The member that the union on this side holds, with the other value. The
@@ -58,6 +65,16 @@ pub(super) enum ContainerEquality {
         /// Whether each dict lends its entries or gives a copy of each.
         gives_copies: [bool; 2],
     },
+}
+
+/// Where two compared values are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// They are the operands themselves, or what those hold as an optional or a
+    /// union.
+    Bare,
+    /// They are items of two containers.
+    Inside,
 }
 
 /// A number, or a text, beside one of another type.
@@ -101,12 +118,34 @@ impl FunctionEmitter<'_> {
         if left == right {
             return self
                 .compares_unions_by_member(left)
-                .then_some(ContainerEquality::Native);
+                .then(|| self.same_type_equality(left, Place::Bare));
         }
         if !self.may_be_container(left) || !self.may_be_container(right) {
             return None;
         }
-        self.python_equality(left, right)
+        self.python_equality(left, right, Place::Bare)
+    }
+
+    /// How two values of the one type `ty` compare.
+    fn same_type_equality(&self, ty: TypeId, place: Place) -> ContainerEquality {
+        let is_float = |item: TypeId| matches!(self.mir.types.get(item), Some(Type::Float));
+        match self.mir.types.get(ty) {
+            Some(Type::Union(_))
+                if place == Place::Bare
+                    && self
+                        .concrete_union_members(ty)
+                        .is_some_and(|members| members.iter().any(|member| is_float(*member))) =>
+            {
+                ContainerEquality::BareUnion(ty)
+            }
+            Some(Type::Optional(held, _)) if place == Place::Bare => {
+                ContainerEquality::BothPresent(Box::new(self.same_type_equality(*held, place)))
+            }
+            _ if self.has_js_equality_leaf(ty) || place == Place::Inside && is_float(ty) => {
+                ContainerEquality::Contents(ty)
+            }
+            _ => ContainerEquality::Native,
+        }
     }
 
     /// Whether `ty` holds a union and `==` of two values of it is that of the
@@ -190,7 +229,9 @@ impl FunctionEmitter<'_> {
                     one,
                     &mut Vec::new(),
                 );
-        has_own.then(|| self.python_equality(one, other)).flatten()
+        has_own
+            .then(|| self.python_equality(one, other, Place::Inside))
+            .flatten()
     }
 
     /// Whether `ty` is that of a function.
@@ -212,9 +253,15 @@ impl FunctionEmitter<'_> {
 
     /// How a value of type `left` compares with one of type `right`; `None` where
     /// only a class knows.
-    fn python_equality(&self, left: TypeId, right: TypeId) -> Option<ContainerEquality> {
+    fn python_equality(
+        &self,
+        left: TypeId,
+        right: TypeId,
+        place: Place,
+    ) -> Option<ContainerEquality> {
         if left == right {
-            return (!self.holds_lifted_type_param(left)).then_some(ContainerEquality::Native);
+            return (!self.holds_lifted_type_param(left))
+                .then(|| self.same_type_equality(left, place));
         }
         if let (Some(one), Some(other)) = (self.number_of(left), self.number_of(right)) {
             return Some(if one.is_text() == other.is_text() {
@@ -224,21 +271,25 @@ impl FunctionEmitter<'_> {
             });
         }
         match (self.mir.types.get(left)?, self.mir.types.get(right)?) {
-            (Type::Union(_), _) => self.union_member_equality(Side::Left, left, right),
-            (_, Type::Union(_)) => self.union_member_equality(Side::Right, right, left),
+            (Type::Union(_), _) => self.union_member_equality((Side::Left, left), right, place),
+            (_, Type::Union(_)) => self.union_member_equality((Side::Right, right), left, place),
             (Type::Optional(one, _), Type::Optional(other, _)) => {
-                let present = self.python_equality(*one, *other)?;
+                let present = self.python_equality(*one, *other, place)?;
                 Some(ContainerEquality::BothPresent(Box::new(present)))
             }
-            (Type::Optional(held, _), _) => self.present_equality_of(Side::Left, *held, right),
-            (_, Type::Optional(held, _)) => self.present_equality_of(Side::Right, *held, left),
+            (Type::Optional(held, _), _) => {
+                self.present_equality_of((Side::Left, *held), right, place)
+            }
+            (_, Type::Optional(held, _)) => {
+                self.present_equality_of((Side::Right, *held), left, place)
+            }
             (Type::List(one), Type::List(other)) => {
-                let items = self.python_equality(*one, *other)?;
+                let items = self.python_equality(*one, *other, Place::Inside)?;
                 Some(ContainerEquality::Lists(Box::new(items)))
             }
             (Type::Tuple(ones), Type::Tuple(others)) => self.tuple_equality(ones, others),
             (Type::Set(one), Type::Set(other)) => {
-                let items = self.python_equality(*one, *other)?;
+                let items = self.python_equality(*one, *other, Place::Inside)?;
                 Some(ContainerEquality::Sets(Box::new(items)))
             }
             (Type::Dict(left_key, left_value), Type::Dict(right_key, right_value)) => {
@@ -307,14 +358,14 @@ impl FunctionEmitter<'_> {
     /// of type `other`, which may not be absent unless it is `None` itself.
     fn present_equality_of(
         &self,
-        side: Side,
-        held: TypeId,
+        (side, held): (Side, TypeId),
         other: TypeId,
+        place: Place,
     ) -> Option<ContainerEquality> {
         if self.is_bare_absent(other) {
             return Some(ContainerEquality::IsNone(side));
         }
-        let present = self.python_equality(held, other)?;
+        let present = self.python_equality(held, other, place)?;
         Some(if matches!(present, ContainerEquality::Never) {
             present
         } else {
@@ -326,14 +377,14 @@ impl FunctionEmitter<'_> {
     /// type `other`.
     fn union_member_equality(
         &self,
-        side: Side,
-        union: TypeId,
+        (side, union): (Side, TypeId),
         other: TypeId,
+        place: Place,
     ) -> Option<ContainerEquality> {
         let members = self
             .concrete_union_members(union)?
             .iter()
-            .map(|member| self.python_equality(*member, other))
+            .map(|member| self.python_equality(*member, other, place))
             .collect::<Option<Vec<_>>>()?;
         let is_never = members
             .iter()
@@ -354,7 +405,7 @@ impl FunctionEmitter<'_> {
         let items = ones
             .iter()
             .zip(others)
-            .map(|(one, other)| self.python_equality(*one, *other))
+            .map(|(one, other)| self.python_equality(*one, *other, Place::Inside))
             .collect::<Option<Vec<_>>>()?;
         let is_never = ones.len() != others.len() || items.contains(&ContainerEquality::Never);
         Some(if is_never {
@@ -371,11 +422,15 @@ impl FunctionEmitter<'_> {
         (right_key, right_value): (TypeId, TypeId),
     ) -> Option<ContainerEquality> {
         let gives_copies = |key| self.dict_uses_js_key_map(key) || self.dict_uses_smelt_record(key);
-        let values = self.python_equality(left_value, right_value)?;
+        let values = self.python_equality(left_value, right_value, Place::Inside)?;
         let keys = if left_key == right_key {
             None
         } else {
-            Some(Box::new(self.python_equality(left_key, right_key)?))
+            Some(Box::new(self.python_equality(
+                left_key,
+                right_key,
+                Place::Inside,
+            )?))
         };
         Some(ContainerEquality::Dicts {
             keys,
@@ -422,6 +477,27 @@ impl FunctionEmitter<'_> {
         Ok(match rule {
             ContainerEquality::Never => "false".to_owned(),
             ContainerEquality::Native => format!("{left} == {right}"),
+            ContainerEquality::Contents(ty) => self
+                .structural_leaf_equality_in(
+                    &RustExpr::path(left),
+                    &RustExpr::path(right),
+                    *ty,
+                    Scope::Body,
+                )?
+                .as_binary_operand(),
+            ContainerEquality::BareUnion(union) => {
+                let name = self.union_name(*union);
+                let is_nan = self
+                    .concrete_union_members(*union)
+                    .unwrap_or_default()
+                    .iter()
+                    .position(|member| matches!(self.mir.types.get(*member), Some(Type::Float)))
+                    .map(|index| {
+                        format!("matches!({left}, {name}::M{index}({held}) if {held}.is_nan())")
+                    })
+                    .ok_or_else(|| EmitError::new("a union compared for `nan` has no float"))?;
+                format!("({left} == {right} && !{is_nan})")
+            }
             ContainerEquality::Numbers(one_number, other_number) => {
                 self.write_number_equality((*one_number, left), (*other_number, right))?
             }

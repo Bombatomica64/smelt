@@ -1,0 +1,11 @@
+True True False False True True
+True 0 1
+True True True 2 0
+True False True
+True False
+True False True True
+False True True False
+(False, True) (True, False) (False, True) (True, False)
+True False
+True False True
+True True False

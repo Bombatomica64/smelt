@@ -40,3 +40,10 @@ fn dictionary_views_are_sets() -> TestResult {
 fn exceptions_and_functions_are_themselves() -> TestResult {
     verified_program("exceptions_compared_by_identity").map(drop)
 }
+
+/// Behaviour, against `CPython`: a `nan` held as a union equals itself as an item
+/// of a list, set, dictionary or tuple, and equals nothing when compared alone.
+#[test]
+fn a_nan_in_a_union_equals_itself_inside_a_container() -> TestResult {
+    verified_program("nan_held_in_unions").map(drop)
+}
