@@ -865,6 +865,7 @@ impl DictProjectionOp {
             Self::FromEntries => "from_entries",
             Self::Keys => "keys",
             Self::OwnKeys => "own_keys",
+            Self::OwnNames => "own_names",
             Self::ForInKeys => "for_in_keys",
             Self::Symbols => "symbols",
             Self::Values => "values",

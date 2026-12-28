@@ -5,3 +5,5 @@ abab
 3
 2
 {"a":"list of 4"}
+"s" [null,null,1,"s",true]
+"s" 1 null "object"

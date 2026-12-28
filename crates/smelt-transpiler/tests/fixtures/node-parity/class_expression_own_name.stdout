@@ -1,0 +1,7 @@
+Own 2 true 3
+Different 10 Bound 100
+Inner 1 2 true false
+a local of the method, Own
+Named { value: 4 } true Named
+true false 3 Shared
+[ true, 2, true ] true 1 9

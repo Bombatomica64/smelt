@@ -2362,7 +2362,6 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let span = self.span(start, end);
-        let index_ty = self.ctx.krate.types.intern(Type::Int);
         let mut closure_body = Body::new(None, span);
         let mut closure_params = Vec::new();
         let mut locals = Vec::new();
@@ -2398,22 +2397,12 @@ impl ModuleBuilder<'_> {
                 let Some(&(rest_local, _)) = locals.get(rest_index) else {
                     return Ok(None);
                 };
-                let receiver = closure_body.push_expr(Expr {
-                    kind: ExprKind::Local(rest_local),
-                    ty: rest_ty,
+                self.list_element(
+                    (rest_local, rest_ty, element_ty),
+                    position - rest_index,
                     span,
-                });
-                let offset = i64::try_from(position - rest_index).unwrap_or(i64::MAX);
-                let index = closure_body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::Int(offset)),
-                    ty: index_ty,
-                    span,
-                });
-                closure_body.push_expr(Expr {
-                    kind: ExprKind::Index { receiver, index },
-                    ty: element_ty,
-                    span,
-                })
+                    &mut closure_body,
+                )
             };
             call_args.push(arg);
         }

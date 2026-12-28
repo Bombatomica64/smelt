@@ -92,9 +92,8 @@ fn members_kept_by_another_module() -> TestResult {
 #[test]
 fn literal_cases_take_equal_values() -> TestResult {
     let program = verified_program("literal_cases_match_by_value")?;
-    assert!(
+    ensure(
         program.contains(".as_small() {") && !program.contains("SmeltPyInt::Small(1) =>"),
-        "an int is matched by its number"
-    );
-    Ok(())
+        "an int is matched by its number",
+    )
 }

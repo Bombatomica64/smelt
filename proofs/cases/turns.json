@@ -1,0 +1,13 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "written_in_the_call", "body": [["makes", "f"], ["walks", "f"]], "asked": "f", "answer": "position"},
+    {"name": "through_a_constant", "body": [["makes", "t"], ["moves", "f", "t"], ["walks", "f"]], "asked": "f", "answer": "position"},
+    {"name": "through_two_constants", "body": [["makes", "t"], ["moves", "g", "t"], ["moves", "f", "g"], ["walks", "f"]], "asked": "f", "answer": "position"},
+    {"name": "called_as_well", "body": [["makes", "f"], ["walks", "f"], ["uses", "f"]], "asked": "f", "answer": "any"},
+    {"name": "used_before", "body": [["makes", "f"], ["uses", "f"], ["walks", "f"]], "asked": "f", "answer": "any"},
+    {"name": "used_under_its_first_name", "body": [["makes", "t"], ["moves", "f", "t"], ["walks", "f"], ["uses", "t"]], "asked": "f", "answer": "any"},
+    {"name": "handed_to_another_local", "body": [["makes", "f"], ["moves", "g", "f"], ["walks", "f"], ["uses", "g"]], "asked": "f", "answer": "any"},
+    {"name": "another_local_is_used", "body": [["makes", "f"], ["walks", "f"], ["uses", "g"]], "asked": "f", "answer": "position"}
+  ]
+}

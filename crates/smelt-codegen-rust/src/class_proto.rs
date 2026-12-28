@@ -846,6 +846,8 @@ fn constructor_adapter(
     if !program_constructs_like(mir, context)
         || !class.type_params.is_empty()
         || matches!(class.kind, smelt_hir::ClassKind::Abstract)
+        // The class value of its evaluation builds it, with that frame.
+        || !crate::emitter::statics_frame::owner_frame_entries(mir, context, class).is_empty()
     {
         return Ok(None);
     }
@@ -1241,6 +1243,11 @@ pub(crate) fn class_proto_entries_method(
             value.delimited()
         ));
     }
+    for (key, value) in crate::emitter::statics_frame::owner_frame_entries(mir, context, class) {
+        pushes.push(format!(
+            "        smelt_proto_entries.push(({key:?}.to_owned(), {value}));\n"
+        ));
+    }
     if let Some(adapter) = constructor_adapter(mir, context, class)? {
         pushes.push(format!(
             "        smelt_proto_entries.push(({CONSTRUCTOR_KEY:?}.to_owned(), {adapter}));\n",
@@ -1615,6 +1622,65 @@ pub(crate) fn class_static_entries(
         entries.push((source_name, adapter));
     }
     Ok(joined_accessors(entries))
+}
+
+/// The names `class` owns as JavaScript lists them: those of the class value, its static
+/// methods and accessors before its static fields, and those of its prototype.
+pub(crate) fn class_own_names<'mir>(
+    mir: &'mir Mir,
+    class: &MirClass,
+) -> (Vec<&'mir str>, Vec<&'mir str>) {
+    let text = |name| mir.names.get(name).or_else(|| mir.symbols.get(name));
+    let mut own = vec!["length", "name", "prototype"];
+    let mut prototype = vec!["constructor"];
+    let add = |names: &mut Vec<&'mir str>, name: Option<&'mir str>| {
+        // A private member is no property.
+        names.extend(name.filter(|new| !new.starts_with('#') && !names.contains(new)));
+    };
+    let member = |symbol| text(symbol).map(|name| accessor_property(name).unwrap_or(name));
+    // How a class reaches a static it inherits is no member of its own.
+    let reaches_inherited = |function: FuncId| {
+        class.static_fields.iter().any(|field| {
+            field
+                .inherited
+                .is_some_and(|access| [access.getter, access.setter].contains(&function))
+        })
+    };
+    for function in &mir.functions {
+        match function.origin {
+            HirOrigin::ClassStaticMethod {
+                class: owner,
+                method,
+                ..
+            } if owner == class.name && !reaches_inherited(function.id) => {
+                add(&mut own, member(method));
+            }
+            // An arrow function in a field is the instance's own.
+            HirOrigin::ClassMethod {
+                class: owner,
+                method,
+                ..
+            } if owner == class.name
+                && !class.own_methods.iter().any(|held| held.name == method) =>
+            {
+                add(&mut prototype, member(method));
+            }
+            HirOrigin::Body(_)
+            | HirOrigin::ClassConstructor { .. }
+            | HirOrigin::ClassMethod { .. }
+            | HirOrigin::ClassStaticMethod { .. } => {}
+        }
+    }
+    for field in &class.static_fields {
+        if field.inherited.is_none() && !matches!(field.visibility, smelt_hir::Visibility::Hidden) {
+            add(&mut own, text(field.name));
+        }
+    }
+    // A name that is an index comes first, in order.
+    for names in [&mut own, &mut prototype] {
+        names.sort_by_key(|name| crate::json_typed::array_index_key(name).unwrap_or(u32::MAX));
+    }
+    (own, prototype)
 }
 
 /// The property whose getter or setter the method `name` is.

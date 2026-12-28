@@ -476,8 +476,9 @@ fn computed_base_class_through_an_import_cycle() -> TestResult {
     verify("computed-base", &["build"], |_| Ok(()))
 }
 
-/// The statics of a class whose base class a call computes are refused with
-/// that reason, with and without an import cycle.
+/// A class whose base class a call computes is refused with that reason where
+/// it cannot be lowered: its statics through an import cycle, and a function
+/// that returns a class it does not declare.
 #[test]
 fn computed_base_class_statics_are_refused_by_reason() -> TestResult {
     for (file, text, message) in [
@@ -488,7 +489,7 @@ fn computed_base_class_statics_are_refused_by_reason() -> TestResult {
         ),
         (
             "src/main.ts",
-            "function mk() { class B { size(): number { return 4; } } return B; }\nclass Tree extends mk() {}\nconsole.log(new Tree().size());\n",
+            "class B { size(): number { return 4; } }\nfunction mk() { return B; }\nclass Tree extends mk() {}\nconsole.log(new Tree().size());\n",
             "a class whose base class is computed by a call is not supported yet",
         ),
     ] {

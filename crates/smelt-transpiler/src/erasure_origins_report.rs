@@ -295,7 +295,12 @@ fn trace(source: &Source<'_>, packages: &[ResolvedPackage]) -> CliResult<(Intake
         return Ok((intake, None));
     };
     reconcile(&view, &counted)?;
-    let written = intake::guarded(|| Ok(smelt_codegen_rust::emit_source(&emittable.mir)?));
+    let written = intake::guarded(|| {
+        Ok(smelt_codegen_rust::emit_program_source(
+            &emittable.mir,
+            krate,
+        )?)
+    });
     let emitted = intake
         .reached(Stage::Emit, written)
         .map(|text| Emitted::of(&text, &view.signatures));

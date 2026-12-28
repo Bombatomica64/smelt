@@ -95,6 +95,5 @@ interned types
   t8 = Bool
   t9 = Unknown
   t10 = Dict<String, Unknown>
-  t11 = Int
-  t12 = fn(String, Int, List<String>) -> String
-  t13 = List<Unknown>
+  t11 = fn(String, Float, List<String>) -> String
+  t12 = List<Unknown>
