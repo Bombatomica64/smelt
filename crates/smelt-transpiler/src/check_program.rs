@@ -367,7 +367,7 @@ pub(crate) fn typescript_program(
         .with_declarations(declarations)
         .with_module_paths(module_paths);
     match config {
-        Some(config) => program.with_project_config(config.display().to_string()),
+        Some(file) => program.with_project_config(file.display().to_string()),
         None => program,
     }
 }

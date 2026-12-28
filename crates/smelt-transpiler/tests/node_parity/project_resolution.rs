@@ -19,8 +19,8 @@ const MANIFEST: &str = "[project]\nname = \"node-parity\"\nversion = \"0.1.0\"\n
 /// Copies the directory `from` to `to`, with all that is in it.
 fn copy_directory(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
+    for found in fs::read_dir(from)? {
+        let entry = found?;
         let target = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
             copy_directory(&entry.path(), &target)?;

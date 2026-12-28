@@ -935,7 +935,7 @@ impl UseReader<'_, '_, '_> {
         let exported = nodes
             .ancestor_kinds(declarator.node_id.get())
             .take(3)
-            .any(|kind| matches!(kind, AstKind::ExportDeclaration(_)));
+            .any(|around| matches!(around, AstKind::ExportDeclaration(_)));
         if unneeded && !exported {
             self.uses.second_names.insert(name.span.start);
         }
@@ -1782,8 +1782,8 @@ impl<'a> VisitMut<'a> for ExportReads<'_, 'a> {
             let value = self.export(*module, crate::module_graph::DEFAULT_EXPORT, span);
             let mut evaluated = std::mem::replace(expression, value);
             only_evaluate(&mut evaluated);
-            let value = self.take(expression);
-            *expression = self.after(Some(evaluated), value);
+            let given = self.take(expression);
+            *expression = self.after(Some(evaluated), given);
             return;
         }
         let evaluated = match expression {

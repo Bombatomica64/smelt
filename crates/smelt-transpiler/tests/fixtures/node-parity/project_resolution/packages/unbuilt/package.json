@@ -1,1 +1,1 @@
-{ "name": "unbuilt", "type": "module", "exports": { "types": "./src/index.ts", "default": "./built/index.js" } }
+{ "name": "unbuilt", "type": "module", "exports": { "types": "./src/values.ts", "default": "./built/index.js" } }

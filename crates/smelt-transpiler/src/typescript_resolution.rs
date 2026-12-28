@@ -148,8 +148,8 @@ impl TypeScriptResolver {
             AskedBy::Require => &self.requires,
         };
         let named = |resolvers: &Resolvers| {
-            let path = resolvers.resolve(importer, module)?;
-            Some(self.overlay.redirect(path)).filter(|path| self.is_source(path))
+            let named = resolvers.resolve(importer, module)?;
+            Some(self.overlay.redirect(named)).filter(|path| self.is_source(path))
         };
         if let Some(path) = named(&conditional.runtime) {
             return Some(path);
@@ -172,8 +172,8 @@ impl TypeScriptResolver {
                 .find_tsconfig(importer)
                 .ok()
                 .flatten();
-            config.map_or_else(Vec::new, |config| {
-                config.resolve_path_alias_or_base_url(module)
+            config.map_or_else(Vec::new, |found| {
+                found.resolve_path_alias_or_base_url(module)
             })
         };
         bases
@@ -200,8 +200,8 @@ impl TypeScriptResolver {
         module: &str,
         by: AskedBy,
     ) -> Option<PathBuf> {
-        let subpath = module.strip_prefix(&package.name)?;
-        let Some(subpath) = subpath.strip_prefix('/') else {
+        let rest = module.strip_prefix(&package.name)?;
+        let Some(subpath) = rest.strip_prefix('/') else {
             return package.entry.clone();
         };
         // The package says by `exports` what its own name leads to.

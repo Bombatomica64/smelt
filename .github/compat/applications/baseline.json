@@ -26,31 +26,21 @@
   },
   "labeler": {
     "src/main.ts": {
-      "checker": {
-        "TS7053": 6,
-        "TS7006": 5
-      },
+      "checker": {},
       "lowering": {
         "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 5
       }
     },
     "src/branch.ts": {
-      "checker": {
-        "TS7053": 3
-      },
-      "lowering": {}
+      "compiled": true
     }
   },
   "changesets": {
     "packages/cli/src/index.ts": {
-      "checker": {
-        "TS1192": 2,
-        "TS2307": 1
-      },
+      "checker": {},
       "lowering": {
         "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 95,
         "missing-stdlib: `X` is not modeled": 10,
-        "missing-stdlib: `X` has no export named `X`": 3,
         "unsupported-lowering: `X` of a specifier that is not a literal": 2,
         "unsupported-lowering: array forEach statement receiver must be an array": 1,
         "unsupported-lowering: array push argument must match the array element type": 1,
@@ -61,9 +51,7 @@
       }
     },
     "packages/cli/src/commands/status/index.ts": {
-      "checker": {
-        "TS2307": 1
-      },
+      "checker": {},
       "lowering": {
         "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 40,
         "missing-stdlib: `X` is not modeled": 2,
@@ -81,21 +69,28 @@
   },
   "rsshub": {
     "lib/index.ts": {
-      "checker": {},
+      "checker": {
+        "TS2307": 1
+      },
       "lowering": {
-        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 7,
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 40,
+        "unresolved-reference: unresolved identifier `X`": 4,
+        "unsupported-lowering: the module binding `X` is read where Smelt has neither a slot nor an item for its value": 3,
+        "missing-stdlib: `X` from `X` is declared but not implemented: import {…} from 'X' rather than the default export": 2,
         "missing-stdlib: `X` from `X` is declared but not implemented: only `X` of a fetch-server adapter is modeled": 1,
-        "unresolved-reference: unresolved identifier `X`": 1
+        "unresolved-reference: unresolved class `X`": 1
       }
     },
     "lib/routes/github/issue.ts": {
-      "checker": {
-        "TS2709": 1,
-        "TS7006": 4
-      },
+      "checker": {},
       "lowering": {
-        "unsupported-lowering: function parameters must have explicit type annotations or default initializers": 2,
-        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 2
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 14,
+        "unsupported-lowering: array/string at requires exactly one numeric index": 4,
+        "unsupported-lowering: the module binding `X` is read where Smelt has neither a slot nor an item for its value": 3,
+        "unresolved-reference: unresolved identifier `X`": 2,
+        "missing-stdlib: `X` is not modeled": 1,
+        "missing-stdlib: modeled host module `X` does not model the export `X`": 1,
+        "unsupported-lowering: number.toString radix argument must be numeric": 1
       }
     }
   },
