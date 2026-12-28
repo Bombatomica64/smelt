@@ -1081,18 +1081,21 @@ impl FunctionEmitter<'_> {
                     "<{target_text} as SmeltFromUnknown>::smelt_from_unknown(({text}).into_smelt_unknown())", text = text.delimited()
                 ))))
             }
-            // A live record with no field to read out (an empty object
-            // literal's record) is still the object the erased value is: its
-            // own `SmeltFromUnknown` hands back the record it is a view of,
-            // or adopts the object with every key it holds
-            // (`crate::reference_origin`). A default dropped them: es-toolkit's
-            // `merge` writes an array's indices into such a record and
-            // assigns it back through `{} | number[]`.
+            // A record or class of the program with no field to read out is
+            // still the object the erased value is: its own
+            // `SmeltFromUnknown` hands back the instance the value is an
+            // erasure of, as it does for one with fields, and takes an object
+            // that is none as a new one (a live record adopts it with every
+            // key it holds, `crate::reference_origin`: es-toolkit's `merge`
+            // writes an array's indices into such a record and assigns it
+            // back through `{} | number[]`). A default was another object.
             Some(Type::Class { name, .. })
-                if live_view::is_live_record(self.mir, self.context, *name) =>
+                if self.mir.has_class(*name) || self.mir.has_interface(*name) =>
             {
                 self.generated_record_from_unknown_expr(text, target)
             }
+            // Only the runtime's own Python types come here
+            // (`__SmeltPyException`, its arguments, `tuple`).
             Some(Type::Class { .. }) => {
                 Ok(RustExpr::atom("Default::default()"))
             }

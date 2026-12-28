@@ -5968,7 +5968,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> IntoSme
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltUnion6<T> {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         if matches!(value, SmeltUnknown::Object(_)) && (matches!(&value, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key("value"))) { return Self::M0(<Some_<T> as SmeltFromUnknown>::smelt_from_unknown(value)); }
-        Self::M1(Default::default())
+        Self::M1(<None_ as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown()))
     }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> PartialEq for SmeltUnion6<T> {
@@ -6054,7 +6054,7 @@ impl IntoSmeltUnknown for SmeltUnion10 {
 impl SmeltUnion10 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         if matches!(value, SmeltUnknown::Object(_)) && (matches!(&value, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key("value"))) { return Self::M1(__smelt_from_unknown_record_0((value).into_smelt_unknown())); }
-        Self::M0(Default::default())
+        Self::M0(<None_ as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown()))
     }
 }
 impl PartialEq for SmeltUnion10 {
