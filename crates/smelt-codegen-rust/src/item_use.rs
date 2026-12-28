@@ -299,6 +299,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::GlobalSet { .. }
             | Rvalue::Await(_)
             | Rvalue::UnknownCast { .. }
+            | Rvalue::PropertyReadAt { .. }
             | Rvalue::BoxPrimitive { .. }
             | Rvalue::PresentValue { .. }
             | Rvalue::OptionalCoalesce { .. }

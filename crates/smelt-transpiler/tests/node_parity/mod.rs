@@ -80,6 +80,7 @@ mod interface_accessors;
 mod iterable_unions;
 mod joined_kinds;
 mod json_records;
+mod kept_properties;
 mod keyof_records;
 mod list_arguments;
 mod list_copies;

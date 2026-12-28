@@ -1,0 +1,62 @@
+//! Properties that hold a value their declared type does not have.
+
+use crate::common::TestResult;
+use crate::{build_fixture, run_in_zone, verify_node_parity};
+
+/// Rule (#714, #846): a use that takes any value reads what the property holds;
+/// one that takes a wider type reads it at that type.
+///
+/// Behaviour, against Node, for an object with an index signature and for a plain
+/// record written through a wider interface: text, `typeof`, comparisons, truth,
+/// `??`, `?:`, wider locals, arguments and list elements, and JSON.
+#[test]
+fn a_use_of_any_value_reads_what_is_held() -> TestResult {
+    verify_node_parity("kept_property_uses")?;
+    verify_node_parity("kept_property_texts")
+}
+
+/// Rule (#714, #846): the same uses in an optional chain, a predicate, a method, an
+/// `async` function, a generator and a `try`.
+///
+/// Behaviour, against Node. `filter((o) => o.count)` folded the truth of what it
+/// returns into the declared type.
+#[test]
+fn a_use_of_any_value_may_be_anywhere() -> TestResult {
+    verify_node_parity("kept_property_chains")?;
+    verify_node_parity("kept_property_predicates")?;
+    verify_node_parity("kept_property_in_try")?;
+    verify_node_parity("kept_property_in_blocks")
+}
+
+/// On purpose not what Node prints. Arithmetic, and a local, an argument, a list
+/// or a member read of the declared type, throw a catchable `TypeError` where the
+/// property holds another value, as does a wider type that has no such value either.
+/// Only the uses that take any value answer it.
+#[test]
+fn a_use_of_the_declared_type_throws() -> TestResult {
+    let name = "kept_property_typed_uses";
+    let (_, project) = build_fixture(name, &[])?;
+    let refused = |used: &str, property: &str, held: &str| {
+        format!("{used} property '{property}' holds {held}, which its declared type does not allow")
+    };
+    let lines = [
+        refused("arithmetic", "count", "a string"),
+        refused("local", "count", "a string"),
+        refused("argument", "count", "a string"),
+        refused("list", "count", "a string"),
+        "any use five".to_owned(),
+        refused("deleted", "count", "undefined"),
+        "any use undefined".to_owned(),
+        "written again 5".to_owned(),
+        refused("plain", "count", "a string"),
+        refused("length", "tag", "an array"),
+        refused("narrower", "count", "a string"),
+        "any use six".to_owned(),
+    ];
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &format!("{}\n", lines.join("\n")),
+    )
+}

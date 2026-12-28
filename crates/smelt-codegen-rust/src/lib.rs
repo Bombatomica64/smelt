@@ -201,7 +201,7 @@ pub use options::{
     CrateKind, EmitOptions, GeneratedAllocator, PackageMetadata, ReleaseProfile, RustEdition,
 };
 
-pub use prepared::{PreparedProgram, SettledProgram};
+pub use prepared::{PreparedProgram, SettledProgram, asking_kept_properties};
 
 /// Measure how much of optimized MIR reaches Rust typed.
 ///

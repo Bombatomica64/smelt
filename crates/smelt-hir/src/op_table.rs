@@ -3219,6 +3219,24 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@property_read_check".to_owned())
                 => (format!("property_read_check {read}"));
+            /// The value an object holds under a property, at a type wider than the
+            /// property's own. A value that type does not have either throws a
+            /// `TypeError`.
+            ///
+            /// The property is read through an erased view of the object. MIR
+            /// passes write it (`lower::passes::kept_reads`) where the slot the
+            /// value goes to is that wide.
+            PropertyReadAt {
+                /// What was read, of no static type.
+                read: one @ERASED,
+                /// The property.
+                field: (sym "field"),
+                /// The type of the slot.
+                target: (ty),
+            }
+                fallible(true)
+                call("@property_read_at".to_owned())
+                => (format!("property_read_at {field} {read} as {target}"));
             /// A check that an erased value has the method an operation stands
             /// for: an absent value, and one without it, throw a `TypeError`.
             /// It answers nothing.

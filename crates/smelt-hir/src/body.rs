@@ -1,13 +1,14 @@
 //! Body and statement representation for HIR.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::expr::{Expr, ExprKind, Literal};
+use crate::expr::{BinOp, Expr, ExprKind, Literal, PrimitiveCastOp, UnaryOp, UnknownKind};
 use crate::ids::{
     BlockId, BodyId, ExprId, ItemId, LocalId, PatternId, Span, StmtId, Symbol, TypeId, id_index,
 };
+use crate::ty::{Type, TypeInterner};
 
 /// A function or constant body containing expressions, statements, blocks, and local variables.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,7 +53,151 @@ pub struct Body {
     /// element type's missing value. So has each assertion (`m.get(k)!`) that
     /// unwraps an optional nothing proves present.
     #[serde(default)]
-    pub required_elements: std::collections::BTreeMap<u32, String>,
+    pub required_elements: BTreeMap<u32, String>,
+    /// What the declared type of a property answered, by the expression that is the
+    /// answer. See [`Body::note_typed_answer`].
+    #[serde(default)]
+    typed_answers: BTreeMap<ExprId, TypedAnswer>,
+}
+
+/// A question about a value that its type can answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ValueQuestion {
+    /// `typeof v`.
+    Typeof,
+    /// Whether `typeof v` is this text.
+    TypeofIs(String),
+    /// Whether `v` is of this kind: `undefined`, `null`, an array.
+    Is(UnknownKind),
+    /// Whether `v` is `undefined` or `null`.
+    IsNullish,
+    /// Whether `v` is an instance of this class.
+    IsInstance(Symbol),
+    /// What this operator answers of `v` and another value.
+    Compares(BinOp, ExprId),
+    /// Whether `v` is true.
+    Truth,
+}
+
+/// Where a question about a value is written.
+struct QuestionAt<'own> {
+    /// The body it joins.
+    body: &'own mut Body,
+    /// The program's types.
+    types: &'own mut TypeInterner,
+    /// The source of the answer it replaces.
+    span: Span,
+}
+
+impl QuestionAt<'_> {
+    /// The expression that puts `question` to `value`.
+    fn asking(&mut self, value: ExprId, question: ValueQuestion) -> ExprKind {
+        match question {
+            ValueQuestion::Typeof => ExprKind::TypeofValue { value },
+            ValueQuestion::TypeofIs(kind) => {
+                let lhs = self.text(ExprKind::TypeofValue { value });
+                let rhs = self.text(ExprKind::Literal(Literal::String(kind)));
+                ExprKind::BinOp {
+                    op: BinOp::JsStrictEq,
+                    lhs,
+                    rhs,
+                }
+            }
+            ValueQuestion::Is(kind) => ExprKind::UnknownIs { value, kind },
+            ValueQuestion::IsNullish => {
+                let mut is = |kind| self.boolean(ExprKind::UnknownIs { value, kind });
+                let (lhs, rhs) = (is(UnknownKind::Undefined), is(UnknownKind::Null));
+                ExprKind::BinOp {
+                    op: BinOp::Or,
+                    lhs,
+                    rhs,
+                }
+            }
+            ValueQuestion::IsInstance(class) => ExprKind::InstanceOf {
+                value,
+                class,
+                rebound: false,
+            },
+            ValueQuestion::Compares(op, rhs) => ExprKind::BinOp {
+                op,
+                lhs: value,
+                rhs,
+            },
+            ValueQuestion::Truth => ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToBool,
+                operand: value,
+            },
+        }
+    }
+
+    /// A string expression of this `kind`.
+    fn text(&mut self, kind: ExprKind) -> ExprId {
+        let ty = self.types.intern(Type::String);
+        let span = self.span;
+        self.body.push_expr(Expr { kind, ty, span })
+    }
+
+    /// A boolean expression of this `kind`.
+    fn boolean(&mut self, kind: ExprKind) -> ExprId {
+        let ty = self.types.intern(Type::Bool);
+        let span = self.span;
+        self.body.push_expr(Expr { kind, ty, span })
+    }
+}
+
+/// An answer the declared type of a property gave about its value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypedAnswer {
+    /// The value asked about.
+    value: ExprId,
+    /// What was asked.
+    question: ValueQuestion,
+    /// Whether the answer is the opposite.
+    negated: bool,
+    /// The read `value` was bound to, for a value read once and used twice.
+    bound: Option<ExprId>,
+}
+
+impl TypedAnswer {
+    /// The answer to `question` about `value`.
+    #[must_use]
+    pub const fn new(value: ExprId, question: ValueQuestion) -> Self {
+        Self {
+            value,
+            question,
+            negated: false,
+            bound: None,
+        }
+    }
+
+    /// The same about a value that is the name of what `read` found.
+    #[must_use]
+    pub fn bound_to(self, read: ExprId) -> Self {
+        Self {
+            bound: Some(read),
+            ..self
+        }
+    }
+
+    /// The same, or the opposite when `negated`.
+    #[must_use]
+    pub fn negated_if(self, negated: bool) -> Self {
+        Self { negated, ..self }
+    }
+
+    /// The values the question is about, and the read one of them names.
+    pub fn values(&self) -> impl Iterator<Item = ExprId> {
+        let other = match self.question {
+            ValueQuestion::Compares(_, other) => Some(other),
+            ValueQuestion::Typeof
+            | ValueQuestion::TypeofIs(_)
+            | ValueQuestion::Is(_)
+            | ValueQuestion::IsNullish
+            | ValueQuestion::IsInstance(_)
+            | ValueQuestion::Truth => None,
+        };
+        std::iter::once(self.value).chain(other).chain(self.bound)
+    }
 }
 
 impl Body {
@@ -76,7 +221,8 @@ impl Body {
             root: BlockId(0),
             unassigned_lets: Vec::new(),
             flow_narrowings: BTreeSet::new(),
-            required_elements: std::collections::BTreeMap::new(),
+            required_elements: BTreeMap::new(),
+            typed_answers: BTreeMap::new(),
         }
     }
 
@@ -137,6 +283,80 @@ impl Body {
             .into_iter()
             .take_while(|id| (id.0 as usize) < count)
             .collect();
+        self.typed_answers.retain(|answer, own| {
+            own.values()
+                .chain([*answer])
+                .all(|id| (id.0 as usize) < count)
+        });
+    }
+
+    /// Notes that `answer` is what the type of a value says to a question about it.
+    /// Does nothing where no such value is read from a property.
+    ///
+    /// The property can hold a value its type does not have, stored through a wider
+    /// view of the object. Lowering, which knows where the program may do that,
+    /// then asks the value ([`Self::ask_values`]).
+    pub fn note_typed_answer(&mut self, answer: ExprId, asked: TypedAnswer) {
+        let of_property = asked.values().any(|value| {
+            matches!(
+                self.expression(value).map(|expr| &expr.kind),
+                Some(ExprKind::Field { .. } | ExprKind::OptionalField { .. })
+            )
+        });
+        if of_property {
+            self.typed_answers.insert(answer, asked);
+        }
+    }
+
+    /// The expression `id` names.
+    #[must_use]
+    pub fn expression(&self, id: ExprId) -> Option<&Expr> {
+        self.exprs.get(id.0 as usize)
+    }
+
+    /// The answers a declared type gave ([`Self::note_typed_answer`]).
+    pub fn typed_answers(&self) -> impl Iterator<Item = (ExprId, &TypedAnswer)> {
+        self.typed_answers.iter().map(|(at, own)| (*at, own))
+    }
+
+    /// Asks the value itself in each of `answers`.
+    pub fn ask_values(&mut self, answers: &[ExprId], types: &mut TypeInterner) {
+        for answer in answers {
+            let Some(noted) = self.typed_answers.remove(answer) else {
+                continue;
+            };
+            let (Some(own), Some(asked)) = (self.expression(*answer), self.expression(noted.value))
+            else {
+                continue;
+            };
+            let (span, asked) = (own.span, asked.clone());
+            // A boolean property is its own truth, and a predicate answers with
+            // any value: the read becomes the question, about a read of its own.
+            let value = if noted.value == *answer {
+                self.push_expr(asked)
+            } else {
+                noted.value
+            };
+            let mut at = QuestionAt {
+                body: self,
+                types,
+                span,
+            };
+            let mut kind = at.asking(value, noted.question);
+            if noted.negated {
+                let operand = at.boolean(kind);
+                kind = ExprKind::UnaryOp {
+                    op: UnaryOp::Not,
+                    operand,
+                };
+            }
+            // Only the truth of a value is asked in the value's own place.
+            let truth = (noted.value == *answer).then(|| types.intern(Type::Bool));
+            if let Some(own) = self.exprs.get_mut(answer.0 as usize) {
+                own.kind = kind;
+                own.ty = truth.unwrap_or(own.ty);
+            }
+        }
     }
 
     /// The read that `expr` narrows, when flow analysis alone narrowed it

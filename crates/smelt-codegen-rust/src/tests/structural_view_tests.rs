@@ -777,9 +777,12 @@ fn an_absent_property_strays_when_an_erased_value_reaches_its_record() {
     }
 }
 
-/// Rule: a use of a property that may hold what its type cannot reads it, so that
-/// it throws, also where the type alone answers the question; and a value written
-/// to it through an erased view is refused by the field and kept on the object.
+/// Rule: a use of a property that may hold what its type cannot reads it, also
+/// where the type alone answers the question; and a value written to it through an
+/// erased view is refused by the field and kept on the object.
+///
+/// Expectation corrected 2026-12 (#714): it pinned the typed read, which throws.
+/// Any value is true or false, so the test reads what is held, as Node does.
 #[test]
 fn a_stray_absence_is_read_by_a_test_and_refused_by_the_field() {
     let source = source_for(
@@ -788,7 +791,7 @@ fn a_stray_absence_is_read_by_a_test_and_refused_by_the_field() {
     );
     let test = rust_fn(&source, "test");
     assert!(
-        test.contains("smelt_typed_read(&d.0, \"v\", false)"),
+        test.contains("smelt_get_unknown_field(") && test.contains("\"v\""),
         "{test}"
     );
     assert!(
@@ -799,6 +802,9 @@ fn a_stray_absence_is_read_by_a_test_and_refused_by_the_field() {
 
 /// The same rule for `===` and `??`: the types answer them, so the read is there
 /// only for a property that may hold what its type cannot.
+///
+/// Expectation corrected 2026-12 (#714): `===` takes any value, so it reads what is
+/// held instead of throwing. What `??` answers needs the declared type.
 #[test]
 fn an_equality_and_a_fallback_read_a_stray_absence() {
     let program = |setup: &str| {
@@ -815,7 +821,9 @@ fn an_equality_and_a_fallback_read_a_stray_absence() {
             .map(|name| rust_fn(source, name).contains("smelt_typed_read("))
     };
     let stray = program("function open(u: any): Done { const d: Done = u; return d; }");
-    assert_eq!(reads(&stray), [true; 4], "{stray}");
+    assert_eq!(reads(&stray), [false, true, true, true], "{stray}");
+    let strict = rust_fn(&stray, "strict");
+    assert!(strict.contains("smelt_get_unknown_field("), "{strict}");
     let typed = program("function open(n: number): Done { return { n, w: null }; }");
     assert_eq!(reads(&typed), [false; 4], "{typed}");
     assert!(
@@ -1006,4 +1014,37 @@ fn a_view_that_erases_nothing_carries_no_erased_runtime() {
             "{slot}: {source}"
         );
     }
+}
+
+/// Only a property that a wider view of its object writes is read as it is held:
+/// where the views have the same type, or there is none, the type answers `typeof`
+/// and the object is never erased.
+#[test]
+fn a_record_no_wider_view_writes_is_read_by_its_type() {
+    let reader = |views: &str| {
+        let source = source_for(&format!(
+            "interface Own {{ count: number; tag: string }}\n{views}\
+             export function read(o: Own): string {{ const any: unknown = o.count; return `${{o.count}} ${{typeof o.count}} ${{o.count === 1}} ${{String(any)}}` + (o.tag ? 1 : 2); }}\n\
+             export const own: Own = {{ count: 1, tag: \"a\" }};\n",
+        ));
+        let start = source.find("fn read(").unwrap_or_default();
+        let rest = source.get(start..).unwrap_or_default();
+        rest.get(..rest.find("\n}").unwrap_or(rest.len()))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let writes = |view: &str, value: &str| {
+        format!(
+            "interface Seen {view}\n\
+             export function write(s: Seen): void {{ s.count = {value}; }}\n\
+             export function pass(o: Own): void {{ write(o); }}\n"
+        )
+    };
+    for narrow in [reader(""), reader(&writes("{ count: number }", "2"))] {
+        assert!(narrow.contains("\"number\""), "{narrow}");
+        assert!(!narrow.contains("smelt_get_unknown_field("), "{narrow}");
+    }
+    let written = reader(&writes("{ count: number | string }", "\"two\""));
+    assert!(!written.contains("\"number\""), "{written}");
+    assert!(written.contains("smelt_get_unknown_field("), "{written}");
 }

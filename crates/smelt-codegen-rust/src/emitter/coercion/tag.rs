@@ -304,7 +304,12 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
         let Some(&Type::Optional(inner, absence)) = self.mir.types.get(ty) else {
-            return self.union_typeof_expr(reference, ty);
+            let fixed = crate::classify::fixed_typeof(self.mir, ty)
+                .map(|kind| RustExpr::atom(format!("{kind:?}")));
+            return fixed.map_or_else(
+                || self.union_typeof_expr(reference, ty),
+                |kind| Ok(Some(kind)),
+            );
         };
         let absent = absence.unknown_kind().typeof_name();
         if let Some(kind) = crate::classify::fixed_typeof(self.mir, inner) {

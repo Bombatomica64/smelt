@@ -872,6 +872,13 @@ impl TypeInterner {
         self.lookup(rewritten)
     }
 
+    /// Drop the late types: a consumer that asked about them holds none any more,
+    /// and [`Self::all`] stays what the program spells when the next type is
+    /// interned.
+    pub fn forget_late(&mut self) {
+        self.late = LateTypes::default();
+    }
+
     /// Move the late tail into `types`, keeping every late id's meaning.
     fn absorb_late(&mut self) {
         if self.late.0.is_empty() {
@@ -1027,6 +1034,17 @@ mod tests {
         assert_eq!(types.get(late), Some(&Type::Float));
         assert_eq!(types.all(), [Type::String].as_slice());
         assert_eq!(types.lookup(&Type::Float), None);
+    }
+
+    #[test]
+    fn a_forgotten_late_type_is_never_spelled() {
+        let mut types = TypeInterner::default();
+        types.intern(Type::String);
+        let late = types.intern_late(Type::Float);
+        types.forget_late();
+        assert_eq!(types.get(late), None);
+        types.intern(Type::Bool);
+        assert_eq!(types.all(), [Type::String, Type::Bool]);
     }
 
     /// Interning after a late type keeps the late id's meaning and gives the

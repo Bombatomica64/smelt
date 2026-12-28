@@ -499,6 +499,29 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// `read`, what an object holds under its property `field`, at the type `target`: a value `target` does not have throws
+    /// ([`smelt_mir::Rvalue::PropertyReadAt`]).
+    pub(in crate::emitter) fn property_read_at(
+        &self,
+        read: &Operand,
+        field: Symbol,
+        target: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let held = self.operand_expr(read)?;
+        if self.renders_erased(target)? {
+            return Ok(held);
+        }
+        let present = RustExpr::path("smelt_present");
+        let taken = self.extract_rendered(&present, target, &self.render_scope())?;
+        Ok(RustExpr::atom(crate::stray_storage::held_text(
+            self.mir,
+            field,
+            held.delimited(),
+            target,
+            taken.as_str(),
+        )))
+    }
+
     /// An asserted cast of an erased value to `target`, then to the destination.
     pub(in crate::emitter) fn unknown_cast_expr(
         &self,

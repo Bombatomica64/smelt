@@ -342,11 +342,13 @@ impl ModuleBuilder<'_> {
                 if let Some(call) = self.bigint_fallible_binary(op, lhs, rhs, span, body) {
                     return Ok(call);
                 }
-                Ok(body.push_expr(Expr {
+                let answer = body.push_expr(Expr {
                     kind: ExprKind::BinOp { op, lhs, rhs },
                     ty,
                     span,
-                }))
+                });
+                Self::note_equality(answer, binary.operator, (lhs, rhs), body);
+                Ok(answer)
             }
             Expression::LogicalExpression(logical) => {
                 // Fold the `(typeof X === 'object' && X) || ...` global-detection
@@ -476,9 +478,11 @@ impl ModuleBuilder<'_> {
                 {
                     return Ok(absent);
                 }
+                let mut tested = None;
                 let operand = if matches!(op, UnaryOp::Not) {
                     let operand = body.unnarrowed(operand);
                     let operand = self.inspected_value(body, operand);
+                    tested = Some(operand);
                     let span = self.expression_span(&unary.argument);
                     self.optional_known_date_presence_condition(operand, span, body)
                         .or_else(|| self.keyed_read_presence_condition(operand, span, body))
@@ -491,11 +495,15 @@ impl ModuleBuilder<'_> {
                 } else {
                     Self::expr_ty(body, operand)
                 };
-                Ok(body.push_expr(Expr {
+                let answer = body.push_expr(Expr {
                     kind: ExprKind::UnaryOp { op, operand },
                     ty,
                     span: self.span(unary.span.start, unary.span.end),
-                }))
+                });
+                if let Some(value) = tested {
+                    Self::note_falsehood(answer, value, body);
+                }
+                Ok(answer)
             }
             Expression::AwaitExpression(await_expr) => {
                 self.await_expression(await_expr, type_hint, body)

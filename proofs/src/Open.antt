@@ -94,6 +94,63 @@ direct_sound fits opened wide p (typed v r f) = (v, refl, refl, f)
 direct_sound fits opened wide p (keyed v r o) = let s = shut (opened || wide) p in absurd (grind_qf (s, o))
 direct_sound fits opened wide p (deleted r o) = let s = shut (opened || wide) p in absurd (grind_qf (s, o))
 
+-- How a use takes the property: `taken_whole` in crates/smelt-mir/src/lower/passes/kept_reads.rs. One
+-- that needs the declared type reads by `asks`. `whole` takes any value. `wider` is a slot of a type with more
+-- values, which `admits` tells.
+
+-- what a use that is no declared read finds: the object's own answer, an absence where nothing is held
+pub data Found : Type 0 where
+  found : Option ℕ → Found
+  refused : Found
+
+-- the absence passes the test `none_too` of the slot's type, a value the test `admits`
+unfoldable pub admitted : (ℕ → Bool) → Bool → Option ℕ → Bool
+admitted admits none_too none = none_too
+admitted admits none_too (some v) = admits v
+
+unfoldable pub takes_whole : Place → Found
+takes_whole p = found (holds p)
+
+unfoldable pub takes_wider : (ℕ → Bool) → Bool → Place → Found
+takes_wider admits none_too p = cond (admitted admits none_too (holds p)) (found (holds p)) refused
+
+-- A use that takes any value gets what JavaScript's object holds. It never throws.
+pub whole_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ} {at : Place}
+    → Run fits opened wide held at → takes_whole at ≡ found held
+unfolding takes_whole
+whole_sound fits opened wide r = let p = place_sound fits opened wide r in grind_qf p
+
+taken : (b : Bool) (h g : Option ℕ) → cond b (found h) refused ≡ found g → (h ≡ g) × (b ≡ true)
+taken true h g e = grind_qf e
+taken false h g e = absurd (grind_qf e)
+
+-- A slot of a wider type gets what the object holds, and only where its type has that value.
+pub wider_sound : (fits admits : ℕ → Bool) (none_too opened wide : Bool) {held g : Option ℕ} {at : Place}
+    → Run fits opened wide held at → takes_wider admits none_too at ≡ found g
+    → (held ≡ g) × (admitted admits none_too g ≡ true)
+unfolding takes_wider
+wider_sound fits admits none_too opened wide {held} {g} {at} r e =
+  let p = place_sound fits opened wide r in
+  let t = taken (admitted admits none_too (holds at)) (holds at) g e in
+  grind_qf (p, t.0, t.1)
+
+-- An answer the declared type gives (`typeof o.v` is "number"): `answers_to_ask` in crates/smelt-mir/src/lower/mod.rs
+-- keeps `by_type` where a read is `direct`, and asks the value elsewhere.
+unfoldable pub answer : Answer → ℕ → ℕ → ℕ
+answer direct by_type by_value = by_type
+answer checked by_type by_value = by_value
+
+-- The answer is the value's, when the type gives the one that all its values give.
+pub answer_sound : (fits : ℕ → Bool) (opened wide : Bool) (asked : ℕ → ℕ) (by_type : ℕ) {v : ℕ} {at : Place}
+    → ((u : ℕ) → fits u ≡ true → asked u ≡ by_type)
+    → (a : Answer) → plan opened wide ≡ a → Run fits opened wide (some v) at
+    → answer a by_type (asked v) ≡ asked v
+unfolding answer
+answer_sound fits opened wide asked by_type {v} all checked p r = refl
+answer_sound fits opened wide asked by_type {v} all direct p r =
+  let d = direct_sound fits opened wide p r in
+  grind_qf (d.2, all d.0 d.3)
+
 -- Where a key lives (`SmeltKeyed` in crates/smelt-runtime/src/runtime/keyed_record.rs). An operation on one key asks
 -- the open part first: the dictionary of the properties the type does not name. `beside` are the values kept beside
 -- the record, `named` the names the type declares, and `fields` what those hold.

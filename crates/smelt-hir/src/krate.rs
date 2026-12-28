@@ -219,6 +219,47 @@ pub struct PlannedTest {
 }
 
 impl Crate {
+    /// This crate with the questions that only the declared type of a property
+    /// answered ([`crate::Body::note_typed_answer`]) put to the value the property
+    /// holds, where `kept` says that it can hold another: by the type of the
+    /// object and the property. `None` where it changes
+    /// nothing.
+    #[must_use]
+    pub fn asking_values(&self, kept: &dyn Fn(crate::TypeId, Symbol) -> bool) -> Option<Self> {
+        let is_kept = |body: &crate::Body, value| {
+            let Some(
+                crate::ExprKind::Field { receiver, field }
+                | crate::ExprKind::OptionalField { receiver, field },
+            ) = body.expression(value).map(|expr| &expr.kind)
+            else {
+                return false;
+            };
+            body.expression(*receiver)
+                .is_some_and(|object| kept(object.ty, *field))
+        };
+        let mut asked = Vec::new();
+        for (index, body) in self.bodies.iter().enumerate() {
+            let answers: Vec<_> = body
+                .typed_answers()
+                .filter(|(_, own)| own.values().any(|value| is_kept(body, value)))
+                .map(|(answer, _)| answer)
+                .collect();
+            if !answers.is_empty() {
+                asked.push((index, answers));
+            }
+        }
+        if asked.is_empty() {
+            return None;
+        }
+        let mut asking = self.clone();
+        for (body, answers) in asked {
+            if let Some(own) = asking.bodies.get_mut(body) {
+                own.ask_values(&answers, &mut asking.types);
+            }
+        }
+        Some(asking)
+    }
+
     /// Creates a new empty crate.
     #[must_use]
     pub fn new() -> Self {

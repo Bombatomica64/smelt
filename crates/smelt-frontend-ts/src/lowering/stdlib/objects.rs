@@ -1712,7 +1712,10 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             })));
         };
-        Ok(Some(self.settled_test(value, is_array, call.span, body)))
+        let question = smelt_hir::ValueQuestion::Is(UnknownKind::Array);
+        Ok(Some(self.settled_by_type(
+            value, question, is_array, call.span, body,
+        )))
     }
 
     /// Lower direct TypeScript `ArrayBuffer.isView` calls.

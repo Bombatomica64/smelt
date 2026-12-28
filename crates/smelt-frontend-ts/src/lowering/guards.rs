@@ -135,7 +135,8 @@ impl ModuleBuilder<'_> {
                     span: self.span(span.start, span.end),
                 }));
             };
-            return Ok(self.settled_test(value, result, span, body));
+            let question = smelt_hir::ValueQuestion::Is(UnknownKind::Array);
+            return Ok(self.settled_by_type(value, question, result, span, body));
         }
         // An optional value can be absent, and `undefined instanceof Date` is `false`,
         // so only a value that is always present folds.
@@ -143,7 +144,9 @@ impl ModuleBuilder<'_> {
             && !matches!(self.ctx.krate.types.get(value_ty), Some(Type::Optional(..)))
             && self.expression_is_known_date_value(value, body)
         {
-            return Ok(self.settled_test(value, true, span, body));
+            let class = self.resolve_type_reference_symbol(class_text);
+            let question = smelt_hir::ValueQuestion::IsInstance(class);
+            return Ok(self.settled_by_type(value, question, true, span, body));
         }
         // `Date` and `RegExp` are typed classes, and an erased one keeps a marker,
         // so `instance_of_expr` answers for any operand that may hold one. An
@@ -162,7 +165,9 @@ impl ModuleBuilder<'_> {
             && !may_hold_class_value
             && !self.instanceof_concrete_class(value_ty)
         {
-            return Ok(self.settled_test(value, false, span, body));
+            let class = self.resolve_type_reference_symbol(class_text);
+            let question = smelt_hir::ValueQuestion::IsInstance(class);
+            return Ok(self.settled_by_type(value, question, false, span, body));
         }
         let builtin_target = Self::instanceof_builtin_target(class_text);
         if !builtin_target
@@ -287,6 +292,21 @@ impl ModuleBuilder<'_> {
         self.evaluated_in_place(body, at, [Stmt::Expr(value)], literal)
     }
 
+    /// [`Self::settled_test`] of a `question` that another value than one of its
+    /// type would answer otherwise.
+    pub(in crate::lowering) fn settled_by_type(
+        &mut self,
+        value: smelt_hir::ExprId,
+        question: smelt_hir::ValueQuestion,
+        answer: bool,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let settled = self.settled_test(value, answer, span, body);
+        body.note_typed_answer(settled, smelt_hir::TypedAnswer::new(value, question));
+        settled
+    }
+
     /// Whether `value` is a plain read of a variable, narrowed or not, or of
     /// fields from one.
     fn only_reads(value: smelt_hir::ExprId, body: &Body) -> bool {
@@ -353,6 +373,25 @@ impl ModuleBuilder<'_> {
         } else {
             check
         }
+    }
+
+    /// Notes that `answer` is what the type of the property `value` says to the
+    /// comparison `binary` of its `typeof` with a literal.
+    fn note_typeof_comparison(
+        answer: smelt_hir::ExprId,
+        value: smelt_hir::ExprId,
+        binary: &oxc::ast::ast::BinaryExpression<'_>,
+        body: &mut Body,
+    ) {
+        let Expression::StringLiteral(literal) = &binary.right else {
+            return;
+        };
+        let question = smelt_hir::ValueQuestion::TypeofIs(js_str_text(literal.value).into_owned());
+        let asked = smelt_hir::TypedAnswer::new(value, question).negated_if(matches!(
+            binary.operator,
+            BinaryOperator::StrictInequality | BinaryOperator::Inequality
+        ));
+        body.note_typed_answer(answer, asked);
     }
 
     /// Return true for builtin targets represented by non-class HIR values today.
@@ -547,12 +586,9 @@ impl ModuleBuilder<'_> {
                 ty: bool_ty,
                 span: self.span(binary.span.start, binary.span.end),
             });
-            return Ok(Some(Self::after_named_operand(
-                value,
-                &unary.argument,
-                answer,
-                body,
-            )));
+            let folded = Self::after_named_operand(value, &unary.argument, answer, body);
+            Self::note_typeof_comparison(folded, value, binary, body);
+            return Ok(Some(folded));
         }
         let expected = js_str_text(kind_lit.value);
         let Some(kind) = unknown_kind_from_typeof(&expected) else {
@@ -640,12 +676,9 @@ impl ModuleBuilder<'_> {
                 ty: bool_ty,
                 span: self.span(binary.span.start, binary.span.end),
             });
-            return Ok(Some(Self::after_named_operand(
-                value,
-                &unary.argument,
-                answer,
-                body,
-            )));
+            let folded = Self::after_named_operand(value, &unary.argument, answer, body);
+            Self::note_typeof_comparison(folded, value, binary, body);
+            return Ok(Some(folded));
         }
         let check = body.push_expr(Expr {
             kind: ExprKind::UnknownIs { value, kind },
@@ -1013,6 +1046,18 @@ impl ModuleBuilder<'_> {
             }
             _ => self.inspected_value(body, value),
         };
+        let asked = smelt_hir::TypedAnswer::new(
+            value,
+            match (is_strict, is_undefined_comparison) {
+                (false, _) => smelt_hir::ValueQuestion::IsNullish,
+                (true, true) => smelt_hir::ValueQuestion::Is(UnknownKind::Undefined),
+                (true, false) => smelt_hir::ValueQuestion::Is(UnknownKind::Null),
+            },
+        )
+        .negated_if(matches!(
+            binary.operator,
+            BinaryOperator::StrictInequality | BinaryOperator::Inequality
+        ));
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         // An optional whose type admits only `null` is never `undefined`, so a
         // strict test against `undefined` is decided by the type, as it is in
@@ -1031,13 +1076,15 @@ impl ModuleBuilder<'_> {
                 value_expr.span().end,
             )
         {
-            return Ok(Some(body.push_expr(Expr {
+            let answer = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(
                     binary.operator == BinaryOperator::StrictInequality,
                 )),
                 ty: bool_ty,
                 span: self.span(binary.span.start, binary.span.end),
-            })));
+            });
+            body.note_typed_answer(answer, asked);
+            return Ok(Some(answer));
         }
         // A missing entry of a record whose values are never `null` is
         // `undefined`, which is never `=== null`, and so is a member an
@@ -1056,13 +1103,15 @@ impl ModuleBuilder<'_> {
             && (self.record_read_may_miss(body, value)
                 || self.lacks_a_declared_property(body, value))
         {
-            return Ok(Some(body.push_expr(Expr {
+            let answer = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(
                     binary.operator == BinaryOperator::StrictInequality,
                 )),
                 ty: bool_ty,
                 span: self.span(binary.span.start, binary.span.end),
-            })));
+            });
+            body.note_typed_answer(answer, asked);
+            return Ok(Some(answer));
         }
         if self.ctx.krate.types.get(Self::expr_ty(body, value)) != Some(&Type::Unknown) {
             let none = body.push_expr(Expr {
@@ -1086,13 +1135,9 @@ impl ModuleBuilder<'_> {
                     ));
                 }
             };
-            return Ok(Some(self.comparison_expr(
-                op,
-                value,
-                none,
-                binary.span,
-                body,
-            )));
+            let answer = self.comparison_expr(op, value, none, binary.span, body);
+            body.note_typed_answer(answer, asked);
+            return Ok(Some(answer));
         }
         let check = if is_strict {
             body.push_expr(Expr {

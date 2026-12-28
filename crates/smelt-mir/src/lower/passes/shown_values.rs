@@ -57,7 +57,7 @@ pub(in crate::lower) fn keep_strays(mir: &mut Mir) {
             continue;
         };
         let reads = item_reads(body, &mir.types, &fields, dynamic);
-        let kept = accepted_reads(mir, &Records::of(mir), owner, reads);
+        let kept = accepted_reads(mir, &Records::of(mir), owner, reads, &|_, _| false);
         if let Some((locals, _)) = body_mut(mir, owner) {
             for local in kept.keys() {
                 if let Some(decl) = locals.get_mut(local.index()) {
