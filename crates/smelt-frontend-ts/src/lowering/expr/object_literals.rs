@@ -638,7 +638,10 @@ impl ModuleBuilder<'_> {
             let literal = self.object_expression_with_spread(object, body, Some(stored))?;
             return Ok(self.accessor_literal_at(literal, declared, type_hint, body));
         }
-        let mut record_ty = self.dict_type_from_hint(type_hint);
+        let mut record_ty = self.dict_type_from_hint(type_hint).or_else(|| {
+            let slot = self.optional_receiver_inner_type(type_hint?);
+            self.whole_dictionary(slot)
+        });
         // Without a contextual record type the result's type is the join of
         // ALL its pieces, not the first piece's: `{ path: '/', ...opt, secure:
         // true }` has string AND boolean values. Pieces that disagree make the
@@ -1421,6 +1424,9 @@ impl ModuleBuilder<'_> {
         if let Some(ty) = type_hint
             && matches!(self.ctx.krate.types.get(ty), Some(Type::Dict(_, _)))
         {
+            return ty;
+        }
+        if let Some(ty) = type_hint.and_then(|ty| self.open_literal_type(ty, entries, body)) {
             return ty;
         }
         if let Some(ty) =

@@ -2042,7 +2042,7 @@ impl FunctionEmitter<'_> {
         let union_enum_name = self.union_name(base_ty);
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
-            if self.class_index_store_types(*member).is_some() {
+            if self.has_open_part(*member) {
                 return Ok(None);
             }
             let keyed = if let Some((key_ty, item_ty)) = self.shared_dictionary_arm(*member) {
@@ -2099,7 +2099,7 @@ impl FunctionEmitter<'_> {
             let Some(Type::Class { name, .. }) = self.mir.types.get(*member) else {
                 return Ok(None);
             };
-            if self.class_index_store_types(*member).is_some() {
+            if self.has_open_part(*member) {
                 return Ok(None);
             }
             arms.push(match self.deletable_field(*name, key)? {

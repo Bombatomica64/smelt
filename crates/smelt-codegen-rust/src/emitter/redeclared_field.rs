@@ -32,15 +32,38 @@ impl FunctionEmitter<'_> {
         record_ty: TypeId,
         field: Symbol,
     ) -> Option<TypeId> {
-        let smelt_hir::Type::Class { name, .. } = self.mir.types.get(record_ty)? else {
+        let smelt_hir::Type::Class { name, args } = self.mir.types.get(record_ty)? else {
             return None;
         };
-        crate::class_polymorphism::redeclared_field_storage(
-            self.mir,
-            self.context.polymorphic_classes(),
-            *name,
-            field,
-        )
+        crate::class_polymorphism::redeclared_field_storage(self.mir, self.context, *name, field)
+            .or_else(|| {
+                crate::class_polymorphism::erased_dictionary_storage(
+                    self.mir,
+                    self.context,
+                    *name,
+                    args,
+                    field,
+                )
+            })
+    }
+
+    /// `read`, a field at the type `stored` it is stored at
+    /// ([`Self::redeclared_field_storage`]), at the type `own` the record has it
+    /// at. A dictionary is the one object at both types.
+    pub(super) fn stored_field_at_own_type(
+        &self,
+        read: &RustExpr,
+        stored: TypeId,
+        own: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let scope = self.render_scope();
+        if self.is_erased_dictionary_of(stored, own) {
+            return self.erased_dict_view(read, own, &scope);
+        }
+        if self.are_one_erased_dictionary(stored, own) {
+            return Ok(read.clone());
+        }
+        self.rendered_at_type(read, stored, own, &scope)
     }
 
     /// The record type of the class the function being emitted belongs to,
@@ -66,8 +89,55 @@ impl FunctionEmitter<'_> {
         field: &MirField,
     ) -> Result<RustExpr, EmitError> {
         match self.redeclared_field_storage(record_ty, field.name) {
-            Some(stored) => self.rendered_at_type(&value, field.ty, stored, &self.render_scope()),
+            Some(stored) => self.own_value_at_stored_type(&value, field.ty, stored),
             None => Ok(value),
         }
+    }
+
+    /// Whether both types are dictionaries of erased values over the same keys: one
+    /// Rust type, whatever union the values are declared with.
+    fn are_one_erased_dictionary(&self, stored: TypeId, own: TypeId) -> bool {
+        let held = |ty| match self.mir.types.get(ty) {
+            Some(smelt_hir::Type::Dict(key, value))
+                if self.mir.types.get(*value) == Some(&smelt_hir::Type::Unknown)
+                    || self.is_erased_union(*value) =>
+            {
+                Some(*key)
+            }
+            _ => None,
+        };
+        held(stored).is_some_and(|key| held(own) == Some(key))
+    }
+
+    /// `value`, of the type `own` a record has a field at, at the type `stored` it
+    /// is stored at: the inverse of [`Self::stored_field_at_own_type`].
+    pub(super) fn own_value_at_stored_type(
+        &self,
+        value: &RustExpr,
+        own: TypeId,
+        stored: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let scope = self.render_scope();
+        if self.is_erased_dictionary_of(stored, own) {
+            return self.erased_dict_storage(value, own, &scope);
+        }
+        if self.are_one_erased_dictionary(stored, own) {
+            return Ok(value.clone());
+        }
+        self.rendered_at_type(value, own, stored, &scope)
+    }
+
+    /// The type a new `record_ty` holds the absent `field` at: that of its storage
+    /// for a dictionary, which is then built there and not converted.
+    pub(super) fn default_field_type(&self, record_ty: TypeId, field: &MirField) -> TypeId {
+        self.redeclared_field_storage(record_ty, field.name)
+            .filter(|stored| {
+                matches!(
+                    self.mir.types.get(*stored),
+                    Some(smelt_hir::Type::Dict(_, held))
+                        if self.mir.types.get(*held) == Some(&smelt_hir::Type::Unknown)
+                )
+            })
+            .unwrap_or(field.ty)
     }
 }

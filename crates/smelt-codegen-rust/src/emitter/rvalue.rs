@@ -684,6 +684,15 @@ impl FunctionEmitter<'_> {
                     Ok(call)
                 }
             }
+            Rvalue::PropertyKept { object, field } => self.property_kept(object, *field),
+            Rvalue::PropertyReadAt {
+                read,
+                field,
+                target,
+            } => {
+                let taken = self.property_read_at(read, *field, *target)?;
+                self.rendered_at_type(&taken, *target, dest_ty, &self.render_scope())
+            }
             Rvalue::UnknownCast {
                 value: unknown_value,
                 target,

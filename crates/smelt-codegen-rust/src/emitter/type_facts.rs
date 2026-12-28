@@ -182,30 +182,6 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Return the key/value types of a class's index-signature store field.
-    ///
-    /// A class declaring `[key: string]: T` carries a synthesized
-    /// private `Dict` field (named [`smelt_hir::CLASS_INDEX_STORE_FIELD`]) that
-    /// backs dynamic keyed reads/writes at runtime. When `ty` is such a class,
-    /// this returns the store `Dict`'s `(key_ty, value_ty)` so keyed access can
-    /// be routed to `base.__smelt_index_store` instead of erased to a stub.
-    /// Named fields are unaffected; only genuinely dynamic keyed access uses it.
-    pub(super) fn class_index_store_types(&self, ty: TypeId) -> Option<(TypeId, TypeId)> {
-        let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
-            return None;
-        };
-        let class = crate::classes::find_class(self.mir, *name)?;
-        let layout = self.class_layout(class);
-        let store_field = layout.fields().iter().find(|field| {
-            self.symbol_source_name(field.name)
-                .is_ok_and(|source| source == smelt_hir::CLASS_INDEX_STORE_FIELD)
-        })?;
-        match self.mir.types.get(store_field.ty) {
-            Some(Type::Dict(key_ty, value_ty)) => Some((*key_ty, *value_ty)),
-            _ => None,
-        }
-    }
-
     /// Return whether a class type declares a named struct field.
     ///
     /// Used to distinguish a declared field access (`x.size`, concrete struct
@@ -345,7 +321,6 @@ impl FunctionEmitter<'_> {
                 matches!(self.mir.types.get(*inner), Some(Type::List(_)))
             }
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_)) => true,
-            Some(Type::Class { .. }) => self.class_index_store_types(base_ty).is_some(),
             _ => false,
         }
     }

@@ -267,6 +267,9 @@ impl FunctionEmitter<'_> {
         if self.host_value_reads_erased(source, target) {
             return Ok(Conversion::Host(HostStep::ErasedObject));
         }
+        if crate::emitter::keyed_record::is_own_dictionary(self.mir, self.context, source, target) {
+            return Ok(Conversion::Record(RecordStep::OwnDictionary));
+        }
         if self.record_reads_as_dict(source, target) {
             // Which properties a dictionary shows, and in which order, the erased
             // object of the record knows.

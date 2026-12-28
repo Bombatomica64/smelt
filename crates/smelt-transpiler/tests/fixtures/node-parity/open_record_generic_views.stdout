@@ -1,0 +1,7 @@
+one 6 2 size,own,a {"size":2,"own":6,"a":"one"}
+p+q 4 2 size,mid,leaf,x,y
+10 8
+t true 3 {"size":0,"tag":3,"s":"t","b":true}
+z 2,6,one,z
+10 10 6 {"size":10,"own":6,"late":"z"} {"size":10,"own":6,"late":"z"}
+10 10 6 {"size":10,"own":6,"late":"z"} {"size":10,"own":6,"late":"z"}

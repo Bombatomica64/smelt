@@ -205,6 +205,8 @@ pub(crate) struct ProgramFacts {
     pub(crate) callback_containers: bool,
     /// Some record type is a live record (see `emitter::live_view`).
     pub(crate) live_records: bool,
+    /// Some record type has an index signature.
+    pub(crate) keyed_records: bool,
     /// Some generic class is widened (see `crate::class_widening`), or some
     /// structural view converts a property: either answers field guards.
     pub(crate) widened_classes: bool,
@@ -236,13 +238,16 @@ impl ProgramFacts {
     pub(crate) fn of(context: &EmitContext) -> Self {
         // An accessor may answer a stand-in, which is not lent either.
         let stand_ins = context.strays().any_stands_in();
-        let converted_views = context.structural_views().has_converted_fields() || stand_ins;
+        let converted_views = context.structural_views().has_converted_fields()
+            || context.structural_views().has_retargets()
+            || stand_ins;
         Self {
             reference_classes: context.has_reference_classes(),
             erased_view_write_through: context.erased_view_write_through(),
             reads_this: context.program_reads_this(),
             callback_containers: context.untyped_reads().callback_containers,
             live_records: context.has_live_records(),
+            keyed_records: context.has_open_records(),
             widened_classes: !context.widened_classes().is_empty() || converted_views,
             converted_views,
             function_tokens: context.has_function_tokens(),
@@ -359,6 +364,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && demand.has(Need::Unknown)
                 && demand.has(Need::JsString),
         ),
+        // A record reached by a key its type does not declare
+        // (`emitter::keyed_record`).
+        "keyed_records" => {
+            Some(facts.keyed_records && flag_for(demand, facts, "live_views") == Some(true))
+        }
         // A record's store may be a view: of a typed object, or of a record of
         // another value type (`smelt-runtime/src/runtime/record_view.rs`).
         "linked_stores" => Some(

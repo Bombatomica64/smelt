@@ -759,11 +759,7 @@ pub(crate) fn emit_reference_record_storage(
         );
     }
 
-    if needs_unknown
-        && (context.is_map_viewed_class(*declared_name)
-            || context.is_live_class(*declared_name)
-            || context.is_live_record(*declared_name))
-    {
+    if needs_unknown && context.has_live_object(*declared_name) {
         let host = mir
             .functions
             .first()
@@ -1247,7 +1243,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     // read here, at its declaring level's type.
                     let stored_ty = crate::class_polymorphism::redeclared_field_storage(
                         mir,
-                        context.polymorphic_classes(),
+                        context,
                         class,
                         field.name,
                     )
