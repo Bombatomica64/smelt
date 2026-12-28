@@ -495,6 +495,14 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.enum_member_read(member, body)? {
             return Ok(expr);
         }
+        if let Some(read) = self.statics_frame_function_member(member, body)? {
+            return Ok(self.checker_narrowed_read(
+                member.span,
+                Some(MemberRead::of_static(member)),
+                read,
+                body,
+            ));
+        }
         match self.static_member_with_absent_fallback(member, body, true, true, false) {
             Ok(read) => {
                 let read = self.checker_narrowed_read(

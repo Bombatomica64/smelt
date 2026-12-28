@@ -846,6 +846,8 @@ fn constructor_adapter(
     if !program_constructs_like(mir, context)
         || !class.type_params.is_empty()
         || matches!(class.kind, smelt_hir::ClassKind::Abstract)
+        // The class value of its evaluation builds it, with that frame.
+        || !crate::emitter::statics_frame::owner_frame_entries(mir, context, class).is_empty()
     {
         return Ok(None);
     }
@@ -1239,6 +1241,11 @@ pub(crate) fn class_proto_entries_method(
             "        smelt_proto_entries.push(({:?}.to_owned(), {}));\n",
             crate::container_classes::CONTENTS_KEY,
             value.delimited()
+        ));
+    }
+    for (key, value) in crate::emitter::statics_frame::owner_frame_entries(mir, context, class) {
+        pushes.push(format!(
+            "        smelt_proto_entries.push(({key:?}.to_owned(), {value}));\n"
         ));
     }
     if let Some(adapter) = constructor_adapter(mir, context, class)? {

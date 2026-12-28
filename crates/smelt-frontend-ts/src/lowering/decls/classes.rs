@@ -1401,20 +1401,13 @@ impl ModuleBuilder<'_> {
         Ok(item)
     }
 
-    /// Lower a class *expression* used in value position into a class value.
-    ///
-    /// A class expression (`class Foo {}` or anonymous `class {}` used as an
-    /// operand, e.g. an array element `[class {}]`) evaluates to the class
-    /// constructor. We lower it through the same [`Self::class_declaration`]
-    /// pipeline so the class is registered (fields, methods, constructor, and a
-    /// `Type::Class` symbol) exactly like a declared class, then materialize the
-    /// class value the same way a bare class-name identifier does
-    /// ([`Self::class_value_expression`]).
-    pub(in crate::lowering) fn class_expression_value(
+    /// Declare a class expression and evaluate it: its item, and its statics
+    /// frame when each evaluation is another class.
+    pub(in crate::lowering) fn evaluated_class_expression(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
         body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
+    ) -> Result<(smelt_hir::ItemId, Option<smelt_hir::ExprId>), SmeltError> {
         let item = self.class_declaration_in(class, body)?;
         // A per-evaluation class expression evaluates to this evaluation's
         // statics frame, which is the class value (`decls::evaluation_statics`).
@@ -1433,11 +1426,33 @@ impl ModuleBuilder<'_> {
                 }
             }
             let ty = Self::local_ty(body, frame);
-            return Ok(body.push_expr(Expr {
+            let value = body.push_expr(Expr {
                 kind: ExprKind::Local(frame),
                 ty,
                 span: self.span(class.span.start, class.span.end),
-            }));
+            });
+            return Ok((item, Some(value)));
+        }
+        Ok((item, None))
+    }
+
+    /// Lower a class *expression* used in value position into a class value.
+    ///
+    /// A class expression (`class Foo {}` or anonymous `class {}` used as an
+    /// operand, e.g. an array element `[class {}]`) evaluates to the class
+    /// constructor. We lower it through the same [`Self::class_declaration`]
+    /// pipeline so the class is registered (fields, methods, constructor, and a
+    /// `Type::Class` symbol) exactly like a declared class, then materialize the
+    /// class value the same way a bare class-name identifier does
+    /// ([`Self::class_value_expression`]).
+    pub(in crate::lowering) fn class_expression_value(
+        &mut self,
+        class: &oxc::ast::ast::Class<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (item, frame) = self.evaluated_class_expression(class, body)?;
+        if let Some(frame) = frame {
+            return Ok(frame);
         }
         if !matches!(self.item_ref(item), Item::Class(_)) {
             return Err(SmeltError::unsupported(
@@ -1499,7 +1514,7 @@ impl ModuleBuilder<'_> {
             Expression::CallExpression(_) => {
                 return Err(SmeltError::unsupported(
                     self.span(super_class.span().start, super_class.span().end),
-                    "a class whose base class is computed by a call is not supported yet, unless the returned class is made per call (it declares statics, or its members read the variables of the called function)",
+                    "a class whose base class is computed by a call is not supported yet, unless the called function declares the class it returns",
                 ));
             }
             _ => {
