@@ -6064,7 +6064,7 @@ impl Boom {
     fn new(status: Option<f64>, options: Option<BoomOptions>) -> Self {
     let mut this: Self = Boom { res: None::<SmeltResponse>, status: 0.0, message: JsString::new() };
     let status_1: f64 = status.unwrap_or(500.0);
-    let _smelt_tmp_5: Option<JsString> = options.clone().as_ref().and_then(|_smelt_value| _smelt_value.message.clone());
+    let _smelt_tmp_5: Option<JsString> = options.as_ref().and_then(|_smelt_value| _smelt_value.message.clone());
     let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(JsString::new());
     this.message = _smelt_tmp_6;
     let _smelt_tmp_7: Option<SmeltResponse> = options.as_ref().and_then(|_smelt_value| _smelt_value.res.clone());

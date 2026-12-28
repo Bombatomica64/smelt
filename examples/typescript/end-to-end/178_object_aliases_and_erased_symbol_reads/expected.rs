@@ -6090,7 +6090,7 @@ impl Request {
 use super::*;
 
 pub(crate) fn configure(options: Option<Options>) -> JsString {
-    let _smelt_tmp_1: Option<JsString> = options.clone().as_ref().and_then(|_smelt_value| _smelt_value.label.clone());
+    let _smelt_tmp_1: Option<JsString> = options.as_ref().and_then(|_smelt_value| _smelt_value.label.clone());
     let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(JsString::from("default"));
     let _smelt_tmp_3: JsString = JsString::new() + &_smelt_tmp_2;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from("/");
@@ -6117,7 +6117,7 @@ pub(crate) fn paths(req: Request) -> JsString {
     let _smelt_tmp_4: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, JsString), _arg0: f64, _arg1: &SmeltList<(JsString, JsString)>| {
     let path: JsString = closure_arg_0.1.clone();
     path
-    }); let smelt_array = _smelt_tmp_2; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = &_smelt_tmp_2; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     let _smelt_tmp_5: JsString = JsString::join(_smelt_tmp_4.borrow().iter(), &JsString::from(","));
     return _smelt_tmp_5;
 }

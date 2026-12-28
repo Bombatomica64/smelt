@@ -6612,9 +6612,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_70 = !buffer.clone().is_shared();
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_70, false)); };
     let _ = { smelt_console_log(format_args!("{} {}", true, true)); };
-    _smelt_tmp_73 = JsString::from(smelt_object_to_string_tag(&(from_elements.clone().into_smelt_unknown())));
+    _smelt_tmp_73 = JsString::from(smelt_object_to_string_tag(&from_elements.clone().into_smelt_unknown()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_73)); };
-    _smelt_tmp_75 = JsString::from(smelt_object_to_string_tag(&(wide.clone().into_smelt_unknown())));
+    _smelt_tmp_75 = JsString::from(smelt_object_to_string_tag(&wide.clone().into_smelt_unknown()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_75)); };
     _smelt_tmp_77 = JsString::from(from_elements.clone().to_js_string());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_77)); };
@@ -6665,7 +6665,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from("=");
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(value));
     _smelt_tmp_7
-    }); let smelt_array = _smelt_tmp_105; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = &_smelt_tmp_105; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_108 = JsString::join(_smelt_tmp_107.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_108)); };
     _smelt_tmp_110 = SmeltList::new((0..wide.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
@@ -6697,7 +6697,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_136 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![9.0]; smelt_list_items });
     _smelt_tmp_137 = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint8, &_smelt_tmp_136.to_vec());
     _smelt_tmp_138 = SmeltRecord::from([(JsString::from("payload"), _smelt_tmp_137)]);
-    _smelt_tmp_139 = JsString::from(smelt_json_stringify(&_smelt_tmp_138.into_smelt_unknown_with(|smelt_value| smelt_value.clone().into_smelt_unknown())).expect("JSON serialization failed"));
+    _smelt_tmp_139 = JsString::from(smelt_json_stringify(&_smelt_tmp_138.into_smelt_unknown_with(|smelt_value| smelt_value.into_smelt_unknown())).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_139)); };
     encoder = SmeltTextEncoder::new();
     encoded = encoder.encode(&JsString::from("hi"));
@@ -6705,7 +6705,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_144 = encoded.clone().length();
     _smelt_tmp_145 = encoded.clone().byte_length();
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_143, smelt_console_number(_smelt_tmp_144), smelt_console_number(_smelt_tmp_145))); };
-    _smelt_tmp_147 = JsString::from(smelt_object_to_string_tag(&(encoded.clone().into_smelt_unknown())));
+    _smelt_tmp_147 = JsString::from(smelt_object_to_string_tag(&encoded.clone().into_smelt_unknown()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_147)); };
     _smelt_tmp_149 = JsString::from(smelt_json_stringify(&encoded.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_149)); };

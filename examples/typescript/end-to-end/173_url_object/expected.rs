@@ -7230,7 +7230,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     _smelt_tmp_65 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
     if _smelt_tmp_65 {
-    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error.clone(), "message").clone()))); };
+    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error, "message")))); };
     }
     }
     let error_1;

@@ -6583,7 +6583,7 @@ impl SmeltLiveObject for Counter {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "total" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; self.0.borrow_mut().total = smelt_field_value; return Ok(()); }
+        if key == "total" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match &value { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; self.0.borrow_mut().total = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -6626,14 +6626,14 @@ impl IntoSmeltUnknown for SmeltUnion3 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
             Self::M0(value) => value.clone().into_smelt_unknown(),
-            Self::M1(value) => { let smelt_future = value; SmeltUnknown::Promise(smelt_future.smelt_promise_with(move |smelt_value| smelt_value.clone().into_smelt_unknown())) },
+            Self::M1(value) => { let smelt_future = value; SmeltUnknown::Promise(smelt_future.smelt_promise_with(move |smelt_value| smelt_value.into_smelt_unknown())) },
         }
     }
 }
 impl SmeltUnion3 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M0(<SmeltResponse as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        Self::M1({ let smelt_erased_future = (value).into_smelt_unknown(); SmeltFuture::from_erased(smelt_erased_future, move |smelt_awaited| Ok::<_, Box<dyn std::error::Error>>(<SmeltResponse as SmeltFromUnknown>::smelt_from_unknown(smelt_awaited.clone()))) })
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M0(<SmeltResponse as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        Self::M1({ let smelt_erased_future = (value).into_smelt_unknown(); SmeltFuture::from_erased(smelt_erased_future, move |smelt_awaited| Ok::<_, Box<dyn std::error::Error>>(<SmeltResponse as SmeltFromUnknown>::smelt_from_unknown(smelt_awaited))) })
     }
 }
 impl PartialEq for SmeltUnion3 {

@@ -6408,7 +6408,7 @@ pub(crate) fn counts(keys: SmeltList<JsString>) -> SmeltPropKeyRecord<f64> {
     if !(_smelt_tmp_6) { break; }
     key = keys.borrow()[_smelt_tmp_4].clone();
     _smelt_tmp_7 = key.len() as f64;
-    out.insert(SmeltToPropKey::smelt_to_prop_key(&(key)), _smelt_tmp_7);
+    out.insert(SmeltToPropKey::smelt_to_prop_key(&key), _smelt_tmp_7);
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }
     return out;
@@ -6451,6 +6451,6 @@ pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_1));
     _smelt_tmp_4
     }
-}); let smelt_array = items; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = &items; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
 }

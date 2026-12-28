@@ -6958,8 +6958,8 @@ impl IntoSmeltUnknown for SmeltUnion6 {
 }
 impl SmeltUnion6 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
-        if matches!(value, SmeltUnknown::String(_)) { return Self::M0(match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); }
-        Self::M1(<SmeltBlob as SmeltFromUnknown>::smelt_from_unknown(value.clone()))
+        if matches!(value, SmeltUnknown::String(_)) { return Self::M0(match value { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); }
+        Self::M1(<SmeltBlob as SmeltFromUnknown>::smelt_from_unknown(value))
     }
 }
 impl PartialEq for SmeltUnion6 {
@@ -7033,18 +7033,18 @@ impl SmeltUnion30 {
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltTypedArray>() { return Self::M9(smelt_origin); } }
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltTypedArray>() { return Self::M10(smelt_origin); } }
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltDataView>() { return Self::M11(smelt_origin); } }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M0(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M1(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M2(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M3(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M4(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M5(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M6(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M7(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M8(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M9(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M10(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        Self::M11(<SmeltDataView as SmeltFromUnknown>::smelt_from_unknown(value.clone()))
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M0(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M1(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M2(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M3(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M4(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M5(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M6(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M7(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M8(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M9(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M10(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        Self::M11(<SmeltDataView as SmeltFromUnknown>::smelt_from_unknown(value))
     }
 }
 impl PartialEq for SmeltUnion30 {
@@ -7123,20 +7123,20 @@ impl SmeltUnion31 {
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltTypedArray>() { return Self::M11(smelt_origin); } }
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltTypedArray>() { return Self::M12(smelt_origin); } }
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltDataView>() { return Self::M13(smelt_origin); } }
-        if matches!(value, SmeltUnknown::String(_)) { return Self::M0(match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M1(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M2(<SmeltArrayBuffer as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M3(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M4(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M5(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M6(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M7(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M8(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M9(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M10(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M11(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M12(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        Self::M13(<SmeltDataView as SmeltFromUnknown>::smelt_from_unknown(value.clone()))
+        if matches!(value, SmeltUnknown::String(_)) { return Self::M0(match value { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M1(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M2(<SmeltArrayBuffer as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M3(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M4(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M5(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M6(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M7(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M8(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M9(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M10(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M11(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M12(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        Self::M13(<SmeltDataView as SmeltFromUnknown>::smelt_from_unknown(value))
     }
 }
 impl PartialEq for SmeltUnion31 {
@@ -7213,19 +7213,19 @@ impl SmeltUnion40 {
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltTypedArray>() { return Self::M10(smelt_origin); } }
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltTypedArray>() { return Self::M11(smelt_origin); } }
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltDataView>() { return Self::M12(smelt_origin); } }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M0(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M1(<SmeltArrayBuffer as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M2(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M3(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M4(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M5(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M6(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M7(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M8(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M9(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M10(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        if matches!(value, SmeltUnknown::Object(_)) { return Self::M11(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value.clone())); }
-        Self::M12(<SmeltDataView as SmeltFromUnknown>::smelt_from_unknown(value.clone()))
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M0(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M1(<SmeltArrayBuffer as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M2(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M3(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M4(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M5(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M6(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M7(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M8(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M9(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M10(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        if matches!(value, SmeltUnknown::Object(_)) { return Self::M11(<SmeltTypedArray as SmeltFromUnknown>::smelt_from_unknown(value)); }
+        Self::M12(<SmeltDataView as SmeltFromUnknown>::smelt_from_unknown(value))
     }
 }
 impl PartialEq for SmeltUnion40 {
@@ -7362,7 +7362,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_59 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string_radix(closure_arg_0, 16.0 as u32));
     _smelt_tmp_1
-    }); let smelt_array = _smelt_tmp_57; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = &_smelt_tmp_57; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_60 = JsString::join(_smelt_tmp_59.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_60)); };
     _smelt_tmp_62 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });

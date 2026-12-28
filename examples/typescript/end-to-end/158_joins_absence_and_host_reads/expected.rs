@@ -6416,9 +6416,9 @@ pub(crate) async fn response_facts() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(201.0, JsString::from("Made"), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("hi")));
     let maybe: Option<SmeltResponse> = Some(_smelt_tmp_3);
     let missing: Option<SmeltResponse> = None::<SmeltResponse>;
-    let status: Option<f64> = maybe.clone().as_ref().map(|_smelt_value| _smelt_value.status());
-    let _smelt_tmp_6: Option<bool> = maybe.clone().as_ref().map(|_smelt_value| _smelt_value.ok());
-    let _smelt_tmp_7: Option<JsString> = maybe.clone().as_ref().map(|_smelt_value| JsString::from(_smelt_value.status_text()));
+    let status: Option<f64> = maybe.as_ref().map(|_smelt_value| _smelt_value.status());
+    let _smelt_tmp_6: Option<bool> = maybe.as_ref().map(|_smelt_value| _smelt_value.ok());
+    let _smelt_tmp_7: Option<JsString> = maybe.as_ref().map(|_smelt_value| JsString::from(_smelt_value.status_text()));
     let _smelt_tmp_8: Option<f64> = missing.as_ref().map(|_smelt_value| _smelt_value.status());
     let _ = { smelt_console_log(format_args!("{} {} {} {}", match &status { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_6 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_7 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_8 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_10 = !(maybe.is_none());

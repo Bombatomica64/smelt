@@ -6797,8 +6797,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_79 = Vec::new();
     _smelt_tmp_80 = _smelt_tmp_79.len() as f64;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_78), SmeltFormatArg::Number(_smelt_tmp_80)]); };
-    _smelt_tmp_82 = JsString::from(smelt_object_to_string_tag(&(view.clone().into_smelt_unknown())));
-    _smelt_tmp_83 = JsString::from(smelt_object_to_string_tag(&(shared.into_smelt_unknown())));
+    _smelt_tmp_82 = JsString::from(smelt_object_to_string_tag(&view.clone().into_smelt_unknown()));
+    _smelt_tmp_83 = JsString::from(smelt_object_to_string_tag(&shared.into_smelt_unknown()));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_82), SmeltFormatArg::Text(&_smelt_tmp_83)]); };
     _smelt_tmp_85 = true;
     let _smelt_tmp_86: f64 = if _smelt_tmp_85 { view.byte_length() } else { -1.0 };

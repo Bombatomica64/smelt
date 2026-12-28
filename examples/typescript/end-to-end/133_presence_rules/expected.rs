@@ -7118,7 +7118,7 @@ impl SmeltLiveObject for Wrapper {
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
         if key == "raw" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = <SmeltRequest as SmeltFromUnknown>::smelt_from_unknown(value.clone()); self.0.borrow_mut().raw = smelt_field_value; return Ok(()); }
-        if key == "count" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; self.0.borrow_mut().count = smelt_field_value; return Ok(()); }
+        if key == "count" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match &value { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; self.0.borrow_mut().count = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7170,7 +7170,7 @@ impl SmeltUnion5 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltRequest>() { return Self::M0(smelt_origin); } }
         if matches!(value, SmeltUnknown::Object(_)) && (matches!(&value, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key("raw")) && matches!(&value, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key("count"))) { return Self::M1(<Wrapper as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown())); }
-        Self::M0(<SmeltRequest as SmeltFromUnknown>::smelt_from_unknown(value.clone()))
+        Self::M0(<SmeltRequest as SmeltFromUnknown>::smelt_from_unknown(value))
     }
 }
 impl PartialEq for SmeltUnion5 {
@@ -7212,8 +7212,8 @@ impl IntoSmeltUnknown for SmeltUnion16 {
 }
 impl SmeltUnion16 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
-        if matches!(value, SmeltUnknown::Bool(_)) { return Self::M0(match value.clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true }); }
-        Self::M1(<SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(value.clone()))
+        if matches!(value, SmeltUnknown::Bool(_)) { return Self::M0(match &value { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true }); }
+        Self::M1(<SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(value))
     }
 }
 impl PartialEq for SmeltUnion16 {
@@ -7374,7 +7374,7 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
 }
 
 pub(crate) fn pick(node_params: SmeltRecord<JsString, JsString>, params: Option<SmeltRecord<JsString, JsString>>, key: JsString) -> JsString {
-    let _smelt_tmp_3: Option<JsString> = params.as_ref().and_then(|_smelt_value| _smelt_value.get(&key.clone()));
+    let _smelt_tmp_3: Option<JsString> = params.as_ref().and_then(|_smelt_value| _smelt_value.get(&key));
     let _smelt_tmp_4: Option<JsString> = match node_params.get(&key) { Some(smelt_value) => Some(smelt_value), None => _smelt_tmp_3 };
     let _smelt_tmp_5: JsString = _smelt_tmp_4.unwrap_or(JsString::from("undefined"));
     return _smelt_tmp_5;
