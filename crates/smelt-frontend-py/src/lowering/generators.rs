@@ -328,14 +328,16 @@ impl ModuleBuilder<'_> {
         let block = body.push_block(span);
         // next(it, fallback) evaluates both arguments before it resumes it,
         // even on the path that never uses the fallback.
-        let (generator, default, result_ty) = if let Some(value) = default {
+        let (iterator, on_exhaustion, result_ty) = if let Some(value) = default {
             let fallback_ty = Self::expr_ty(body, value);
             let result_ty = self.either_type((yield_ty, fallback_ty), span)?;
             let handle = self.bind_synthetic(block, "__smelt_generator", generator, generator_ty, span, body);
             let fallback = self.bind_synthetic(block, "__smelt_default", value, fallback_ty, span, body);
-            let generator = Self::held_read(handle, span, body);
-            let default = Self::held_read(fallback, span, body);
-            (generator, Some(default), result_ty)
+            (
+                Self::held_read(handle, span, body),
+                Some(Self::held_read(fallback, span, body)),
+                result_ty,
+            )
         } else {
             (generator, None, yield_ty)
         };
@@ -347,7 +349,7 @@ impl ModuleBuilder<'_> {
         });
         let next = body.push_expr(HirExpr {
             kind: ExprKind::GeneratorNext {
-                generator,
+                generator: iterator,
                 value: sent,
                 kind,
                 builtin: false,
@@ -386,7 +388,7 @@ impl ModuleBuilder<'_> {
             span,
         });
         let exhausted = body.push_block(span);
-        if let Some(fallback) = default {
+        if let Some(fallback) = on_exhaustion {
             let target = body.push_expr(HirExpr {
                 kind: ExprKind::Local(result),
                 ty: result_ty,
