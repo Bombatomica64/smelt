@@ -401,17 +401,14 @@ impl FunctionEmitter<'_> {
     /// that only compares or inspects the value (`==` takes both sides by
     /// reference), where an owned copy would be dropped right after.
     ///
-    /// Unlike [`Self::operand_borrow_expr`], a parameter spelled `name: &T` is
-    /// dereferenced, so the text has type `T` and compares against a `T`.
+    /// Unlike [`Self::operand_borrow_expr`], a binding that refers to its value
+    /// (`name: &T`, `name: &mut T`, a method's `self`) is dereferenced, so the
+    /// text has type `T` and compares against a `T`.
     pub(super) fn operand_value_place_expr(
         &self,
         operand: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let place = self.operand_borrow_expr(operand)?;
-        if self.operand_renders_as_shared_reference(operand) {
-            return Ok(RustExpr::atom(format!("(*{})", place.tight())));
-        }
-        Ok(place)
+        Ok(self.operand_borrow_expr(operand)?.referent())
     }
 
     /// Converts an operand to Rust text for a read whose every use is a `&self`

@@ -22,9 +22,11 @@ fn an_absent_value_is_an_instance_of_nothing() -> TestResult {
             format!("no `instanceof` is written `{test}`:\n{program}"),
         )?;
     }
+    let erased = ["&value", "value", "value.clone()", "&value.clone()"]
+        .iter()
+        .any(|read| program.contains(&format!("matches!({read}, Some(SmeltUnknown::")));
     ensure(
-        !program.contains("matches!(value.clone(), Some(SmeltUnknown::")
-            && !program.contains("matches!(value, Some(SmeltUnknown::"),
+        !erased,
         format!("an `instanceof` asks an erased value:\n{program}"),
     )
 }
