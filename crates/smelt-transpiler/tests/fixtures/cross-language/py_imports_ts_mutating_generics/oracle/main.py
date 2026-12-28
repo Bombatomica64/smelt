@@ -2,7 +2,7 @@
 
 from typing import TypeVar
 
-from keeping import keepLater, keepPair
+from keeping import Shelf, keepLater, keepPair
 
 T = TypeVar("T")
 
@@ -10,6 +10,11 @@ T = TypeVar("T")
 class Shape:
     def __init__(self, sides: int) -> None:
         self.sides = sides
+
+    def __add__(self, other: object) -> "Shape":
+        if not isinstance(other, Shape):
+            return NotImplemented
+        return Shape(self.sides + other.sides)
 
 
 def keep_some(value: T, seen: list[T]) -> T | None:
@@ -35,7 +40,12 @@ def main() -> None:
     print(square.sides, len(seen))
 
     names: list[str] = []
-    print(keep_some("a", names) is None, keep_some("b", names), keep_named("c", names), names)
+    print(
+        keep_some("a", names) is None,
+        keep_some("b", names),
+        keep_named("c", names),
+        names,
+    )
 
     texts: list[str] = []
     print(keepLater("a", texts) is None)
@@ -43,6 +53,14 @@ def main() -> None:
     if later is not None:
         print(later.upper())
     print(keepPair("c", texts), texts)
+
+    # `null` of TypeScript beside a method that answers `NotImplemented`.
+    print((square + Shape(2)).sides, square.__add__(square).sides)
+    shelf = Shelf()
+    print(shelf.first is None, shelf.keep("a"), shelf.keep("b"))
+    before = shelf.keep("c")
+    if before is not None and shelf.first is not None:
+        print(before.upper(), shelf.first.upper())
 
 
 main()
