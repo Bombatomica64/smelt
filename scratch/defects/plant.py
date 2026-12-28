@@ -26,14 +26,14 @@ DEFECTS = {
  'dn-count': ('crates/smelt-frontend-ts/src/lowering/stmt/control_flow.rs', 'let count_ty = types.intern(Type::Float);', 'let count_ty = types.intern(Type::Int);'),
  # a closure that also is stored, called, given to a second operation, erased or captured passes as a callback
  'cb-stored': (CB, 'for statement in &block.statements {', 'for statement in &block.statements { if matches!(statement.value(), Some(Rvalue::Dict(_))) { continue; }'),
- 'cb-called': (CB, 'terminator.read_locals(&mut read);', 'if !matches!(terminator, Terminator::Call { callee: Callee::Indirect(..), .. }) { terminator.read_locals(&mut read); }'),
+ 'cb-called': (CB, 'for statement in &block.statements {', 'for statement in &block.statements { if matches!(statement.value(), Some(Rvalue::ClosureCall { .. })) { continue; }'),
  'cb-second': (CB, 'self.mentions.get(&local) == Some(&(1, 1))', 'self.mentions.get(&local).is_some_and(|count| count.1 == 1)'),
  'cb-captured': (CB, 'for statement in &block.statements {', 'for statement in &block.statements { if matches!(statement.value(), Some(Rvalue::Closure { .. })) { continue; }'),
  # the accumulator, an index from 1 on, an index that is always inside the list
  'cb-reduce': (CB, '(callback, 2)', '(callback, 0)'),
  'cb-from-one': (CB, 'lo: 0,', 'lo: 1,'),
  # a value given to code without types passes as a callback; the read at an index drops its bounds check
- 'cb-untyped': (CB, 'for statement in &block.statements {', 'for statement in &block.statements { if matches!(statement.value(), Some(Rvalue::UnknownCast { .. })) { continue; }'),
+ 'cb-untyped': (CB, 'for statement in &block.statements {', 'for statement in &block.statements { if matches!(statement.value(), Some(Rvalue::Use(crate::Operand::Copy(_)))) { continue; }'),
  'cb-bounds': ('crates/smelt-mir/src/opt/integer_range.rs', 'Place::Index { base, index, .. } => {\n                let base_is_list = self.base_is_list(*base);', 'Place::Index { base, index, bounds, .. } => {\n                let base_is_list = self.base_is_list(*base);\n                if base_is_list && index.local().is_some_and(|local| self.is_retyped(local)) { *bounds = crate::IndexBounds::ProvenInBounds; }'),
  # a pair with another use is not built
  'tp-whole': ('crates/smelt-mir/src/opt/tuple_parts.rs', 'statement.read_locals(|local| {\n                    parts.remove(&local);\n                });', ''),
