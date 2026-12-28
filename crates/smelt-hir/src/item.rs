@@ -259,11 +259,6 @@ pub enum PyEnumData {
 /// A source-language class protocol selected for typed backend lowering.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum ClassProtocol {
-    /// Python `__add__`, lowered through a concrete Rust `Add<Rhs>` impl.
-    Add {
-        /// Method implementing the protocol.
-        method: ItemId,
-    },
     /// Python `__str__`: `str(x)`, `print(x)` and `f"{x}"`.
     Str {
         /// Method implementing the protocol.

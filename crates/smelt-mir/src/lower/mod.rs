@@ -829,10 +829,6 @@ fn lower_class_table_entry(
             .protocols
             .iter()
             .filter_map(|protocol| match protocol {
-                smelt_hir::ClassProtocol::Add { method } => item_functions
-                    .get(method)
-                    .copied()
-                    .map(|method| crate::MirClassProtocol::Add { method }),
                 smelt_hir::ClassProtocol::Str { method } => item_functions
                     .get(method)
                     .copied()

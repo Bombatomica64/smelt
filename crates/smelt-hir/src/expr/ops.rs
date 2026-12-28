@@ -395,11 +395,13 @@ pub enum PyArithmeticOp {
     Or,
     /// `a ^ b`.
     Xor,
+    /// `a @ b`, which no builtin type answers.
+    MatMul,
 }
 
 impl PyArithmeticOp {
     /// Every operator.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Add,
         Self::Sub,
         Self::Mul,
@@ -412,6 +414,7 @@ impl PyArithmeticOp {
         Self::And,
         Self::Or,
         Self::Xor,
+        Self::MatMul,
     ];
 
     /// The Python spelling of `a <op> b` and of `a <op>= b`.
@@ -430,6 +433,7 @@ impl PyArithmeticOp {
             Self::And => ("&", "&="),
             Self::Or => ("|", "|="),
             Self::Xor => ("^", "^="),
+            Self::MatMul => ("@", "@="),
         }
     }
 
@@ -450,6 +454,7 @@ impl PyArithmeticOp {
             Self::And => ["__and__", "__rand__", "__iand__"],
             Self::Or => ["__or__", "__ror__", "__ior__"],
             Self::Xor => ["__xor__", "__rxor__", "__ixor__"],
+            Self::MatMul => ["__matmul__", "__rmatmul__", "__imatmul__"],
         }
     }
 }

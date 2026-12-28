@@ -524,17 +524,6 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                             getter,
                         )?);
                     }
-                    MirClassProtocol::Add { method } => {
-                        let function = mir
-                            .functions
-                            .get(id_index(
-                                method.0,
-                                "add protocol method index does not fit usize",
-                            )?)
-                            .ok_or_else(|| EmitError::new("add protocol method is missing"))?;
-                        let mut emitter = FunctionEmitter::new(mir, context, function)?;
-                        emitter.emit_python_add_impl(out, &name, &impl_generics, &type_args)?;
-                    }
                 }
             }
             // The statics trait a static method's `this` is bounded by, and

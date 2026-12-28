@@ -927,8 +927,7 @@ pub(crate) fn python_typed_class_impl_text(
     let has_repr = super::py_text_protocol::class_has_python_repr(mir, context, class.name);
     let str_method = class.protocols.iter().find_map(|protocol| match protocol {
         MirClassProtocol::Str { method } => mir.functions.get(usize::try_from(method.0).ok()?),
-        MirClassProtocol::Add { .. }
-        | MirClassProtocol::Repr { .. }
+        MirClassProtocol::Repr { .. }
         | MirClassProtocol::Eq { .. }
         | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
@@ -1119,8 +1118,7 @@ fn class_names_text(
 fn exception_base(class: &smelt_mir::MirClass) -> Option<Symbol> {
     class.protocols.iter().find_map(|protocol| match protocol {
         MirClassProtocol::PyException { builtin_base, .. } => Some(*builtin_base),
-        MirClassProtocol::Add { .. }
-        | MirClassProtocol::Str { .. }
+        MirClassProtocol::Str { .. }
         | MirClassProtocol::Repr { .. }
         | MirClassProtocol::Eq { .. }
         | MirClassProtocol::Hash { .. }

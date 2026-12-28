@@ -84,7 +84,26 @@ impl ClassOperators {
             })
         };
         for (name, own, reflected, chosen) in ORDERS {
-            if let Some((function, param)) = order(own) {
+            if let Some((function, params, ret)) = method_named(mir, class, own)
+                && params.len() == 1
+                && let Some(Type::Optional(answer, smelt_hir::Absence::Null)) = mir.types.get(ret)
+                && matches!(mir.types.get(*answer), Some(Type::Bool))
+            {
+                // One that may answer `NotImplemented`.
+                let method = rust_name(mir, context, function)?;
+                found.dynamic_orders.push(format!(
+                    "SmeltPyOrder::{name} => {}",
+                    declining_answer(function, &method, "smelt_told")
+                ));
+                if let Some((asked, operand)) = order(chosen) {
+                    let asked_name = rust_name(mir, context, asked)?;
+                    let other = argument(mir, context, (class, operand), "other")?;
+                    let typed = as_result(asked, &format!("self.{asked_name}({other})"));
+                    found
+                        .typed_orders
+                        .push(format!("SmeltPyOrder::{name} => {typed}"));
+                }
+            } else if let Some((function, param)) = order(own) {
                 let (asked, operand) = order(chosen).unwrap_or((function, param));
                 let asked_name = rust_name(mir, context, asked)?;
                 let other = argument(mir, context, (class, operand), "other")?;
@@ -188,7 +207,8 @@ impl ClassOperators {
 }
 
 /// How `class` answers the arithmetic operators beside a value of no static
-/// type: `None` for an operand the method does not take.
+/// type: `None` for an operand the method does not take, or answers
+/// `NotImplemented` for.
 fn arithmetic(
     mir: &Mir,
     context: &EmitContext,
@@ -197,21 +217,16 @@ fn arithmetic(
     let mut answers = Vec::new();
     for op in PyArithmeticOp::ALL {
         for (method, side) in op.methods().into_iter().zip(SIDES) {
-            let Some((function, params, _)) = method_named(mir, class, method) else {
+            let Some((function, params, ret)) = method_named(mir, class, method) else {
                 continue;
             };
             if params.len() != 1 {
                 continue;
             }
             let name = rust_name(mir, context, function)?;
-            let call = format!("smelt_value.{name}(SmeltPyTyped::from_py_value(smelt_other)?)");
-            let answer = if function.can_throw {
-                format!("{call}.map(SmeltPyTyped::into_py_value)")
-            } else {
-                format!("Ok(SmeltPyTyped::into_py_value({call}))")
-            };
+            let answer = dynamic_answer(mir, function, (&name, ret));
             let asked = format!("SmeltPyArithmetic::{op:?}, SmeltPySide");
-            answers.push(format!("({asked}::{side}) => Some({answer})"));
+            answers.push(format!("({asked}::{side}) => {answer}"));
             if side == "Right"
                 && let Some(replaced) = classes_with_another(mir, class, method)
             {
@@ -219,12 +234,47 @@ fn arithmetic(
                     FunctionEmitter::new(mir, context, function)?.py_class_tags_literal(&replaced);
                 let above = above.trim_start_matches('&');
                 answers.push(format!(
-                    "({asked}::Below) if smelt_other.class_names().first().is_some_and(|smelt_class| {above}.contains(smelt_class)) => Some({answer})"
+                    "({asked}::Below) if smelt_other.class_names().first().is_some_and(|smelt_class| {above}.contains(smelt_class)) => {answer}"
                 ));
             }
         }
     }
     Ok(answers)
+}
+
+/// What the arithmetic method `name` of an instance, of return type `ret`, answers
+/// for an operand of no static type: `None` where it declines.
+fn dynamic_answer(mir: &Mir, function: &MirFunction, (name, ret): (&str, TypeId)) -> String {
+    // The method's own type parameters stand for any value.
+    let own = vec!["SmeltPyValue"; function.type_params.len()].join(", ");
+    let asked = if own.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name}::<{own}>")
+    };
+    if matches!(
+        mir.types.get(ret),
+        Some(Type::Optional(_, smelt_hir::Absence::Null))
+    ) {
+        return declining_answer(function, &asked, "SmeltPyTyped::into_py_value(smelt_told)");
+    }
+    let call = format!("smelt_value.{asked}(SmeltPyTyped::from_py_value(smelt_other)?)");
+    if function.can_throw {
+        format!("Some({call}.map(SmeltPyTyped::into_py_value))")
+    } else {
+        format!("Some(Ok(SmeltPyTyped::into_py_value({call})))")
+    }
+}
+
+/// The answer of a method that may return `NotImplemented`, as `told` makes it from
+/// `smelt_told`.
+fn declining_answer(function: &MirFunction, method: &str, told: &str) -> String {
+    let call = format!("smelt_value.{method}(SmeltPyTyped::from_py_value(smelt_other)?)");
+    if function.can_throw {
+        format!("{call}.transpose().map(|smelt_answer| smelt_answer.map(|smelt_told| {told}))")
+    } else {
+        format!("{call}.map(|smelt_told| Ok({told}))")
+    }
 }
 
 /// The classes above `class` that `method` is another function of, or none.
