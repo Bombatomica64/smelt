@@ -188,7 +188,7 @@ fn a_widened_handle_is_the_same_object() -> TestResult {
         "the upcast retargets the same object",
     )?;
     ensure(
-        all.contains("Parser::<SmeltUnknown>::smelt_retarget(Parser(n.clone().0.clone()))"),
+        all.contains("Parser::<SmeltUnknown>::smelt_retarget(Parser(n.0.clone()))"),
         "a subclass instance is upcast, then retargeted",
     )?;
     // The handle at known, unchanged arguments keeps the direct record path.
