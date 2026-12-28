@@ -1865,6 +1865,7 @@ fn callback_param_escapes_locally(
         || bound_to_erased_handle
         || retained_by_async_body
         || rebound_locally
+        || held_at_another_type(mir, function, local)
         || escapes_into_timer
         || escapes_into_promise_chain
         || erased_or_dynamic_escape
@@ -1881,6 +1882,28 @@ fn callback_param_escapes_locally(
                     .iter()
                     .any(|capture| capture.source_local == local)
         }))
+}
+
+/// Whether the callback parameter `param` is given to a local whose type is not
+/// a function's: an optional, or the union `pick ?? (() => true)` has when the
+/// two signatures differ. Such a value owns the function it holds.
+fn held_at_another_type(mir: &Mir, function: &MirFunction, param: LocalId) -> bool {
+    let is_function = |local: LocalId| {
+        function
+            .locals
+            .get(local.index())
+            .is_some_and(|held| matches!(mir.types.get(held.ty), Some(Type::Function(_))))
+    };
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .any(|statement| {
+            matches!(statement, Statement::Assign { dest, value } if !is_function(*dest)
+                && smelt_mir::list_escape::rvalue_passed_through_operands(value)
+                    .into_iter()
+                    .any(|operand| operand.local() == Some(param)))
+        })
 }
 
 /// Every rvalue a function computes: its assignments, and the operation a call

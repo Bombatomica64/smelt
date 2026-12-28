@@ -489,9 +489,9 @@ impl ModuleBuilder<'_> {
     /// Follows codegen's `union_member_is_concrete`, more strictly: primitives
     /// are; a container, function or future is when everything it holds is; a
     /// class or interface is when it is declared (or a stdlib class with a
-    /// concrete runtime type), since an undeclared one renders erased;
-    /// `unknown`, `never`, a type parameter, and a nullish
-    /// or optional arm are not. A class or interface declared later than this
+    /// concrete runtime type), since an undeclared one renders erased; a type
+    /// parameter is an arm of a generic enum (`SmeltUnionN<T>`); `unknown`,
+    /// `never`, and a nullish or optional arm are not. A class or interface declared later than this
     /// annotation is declared, and so is the interface the annotation is in.
     pub(in crate::lowering) fn union_arm_has_concrete_storage(
         &self,
@@ -511,7 +511,8 @@ impl ModuleBuilder<'_> {
                 | Type::PyInt
                 | Type::PyValue
                 | Type::Symbol
-                | Type::PropKey,
+                | Type::PropKey
+                | Type::TypeParam { .. },
             ) => true,
             Some(
                 container @ (Type::List(_)
@@ -552,7 +553,6 @@ impl ModuleBuilder<'_> {
             Some(
                 Type::Unknown
                 | Type::Never
-                | Type::TypeParam { .. }
                 // A deferred `T[K]` is settled per call, like the type
                 // parameter it reads: no storage of its own here.
                 | Type::IndexedAccess { .. }

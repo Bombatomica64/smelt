@@ -1182,8 +1182,8 @@ return _smelt_tmp_3;
 
 #[test]
 fn lifted_caller_of_a_demoted_callee_stays_generic() {
-    // `inner`'s body needs the erased carrier (a `Map` keyed by `T`), so it demotes; `outer`'s
-    // `SmeltList<T>` is linked to the `SmeltList<SmeltUnknown>` that `inner` takes and answers.
+    // `inner` keys a `Map` by `T`, which one call gives a record without key equality, so it
+    // demotes; `outer`'s `SmeltList<T>` is linked to the `SmeltList<SmeltUnknown>` that `inner` takes and answers.
     let source = source_for(
         r"
 export function inner<T>(xs: T[]): T[] {
@@ -1196,6 +1196,11 @@ export function inner<T>(xs: T[]): T[] {
 
 export function outer<T>(xs: T[]): T[] {
   return inner(xs);
+}
+
+interface Key { n: number }
+export function run(keys: Key[]): Key[] {
+  return inner(keys);
 }
 ",
     );
@@ -1210,6 +1215,26 @@ fn outer<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs:
     assert!(
         outer.contains("into_linked_unknown_list(<T as SmeltFromUnknown>::LIST_ITEM_KIND"),
         "the callee takes the caller's own list: {outer}"
+    );
+}
+
+#[test]
+fn a_parameter_keying_an_own_map_stays_generic_where_every_call_gives_a_primitive() {
+    let source = source_for(
+        r"
+export function distinct<T>(xs: T[]): number {
+  const seen = new Map<T, number>();
+  for (const x of xs) seen.set(x, 1);
+  return seen.size;
+}
+export function run(words: string[], digits: number[]): number {
+  return distinct(words) + distinct(digits);
+}
+",
+    );
+    assert_eq!(
+        rust_items(&source, &["sig distinct"]),
+        "fn distinct<T: SmeltJsKeyEq + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>) -> f64"
     );
 }
 

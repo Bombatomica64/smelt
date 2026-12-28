@@ -24,6 +24,7 @@ pub mod Integers
 pub mod Interval
 pub mod Keys
 pub mod Plain
+pub mod Presence
 pub mod Point
 pub mod Promised
 pub mod Seen

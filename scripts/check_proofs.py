@@ -43,7 +43,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "called",
-              "installed")
+              "installed", "presence")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -57,6 +57,14 @@ TUPLE_ANSWERS = ("value", "shared")
 # How many steps into a value a path names (`NAMED_STEPS` in shared_tuples.rs).
 NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
+PRESENCE_ABSENT = {"null": "(Presence.only Presence.null)", "undefined": "(Presence.only Presence.undefined)",
+                   "both": "Presence.both"}
+PRESENCE_ANSWERS = {"present": "true", "unproved": "false"}
+PRESENCE_TESTS = {
+    "instance": "(Presence.kind 0)", "array": "(Presence.kind 1)", "function": "(Presence.kind 2)",
+    "object": "(Presence.object 3)", "truth": "Presence.truth",
+    "is_null": "(Presence.equals true Presence.null)", "loosely_null": "(Presence.equals false Presence.null)",
+}
 SEEN_ANSWERS = ("viewed", "copied")
 PLAIN_ANSWERS = ("printed", "formatted")
 GENERIC_ANSWERS = ("generic", "erased")
@@ -588,6 +596,25 @@ def render_installed(case):
             f"≡ Installed.{case['answer']}")
 
 
+def presence_test(test):
+    """A test of presence.json as a `Presence.Test`."""
+    if isinstance(test, list):
+        negation, inner = test
+        if negation != "not":
+            raise CaseError(f"unknown test {test!r}")
+        return f"(Presence.negated {presence_test(inner)})"
+    return PRESENCE_TESTS[test]
+
+
+def render_presence(case):
+    """The AnTT type of one case of presence.json."""
+    only_keys(case, ("name", "absent", "test", "outcome", "answer"))
+    if case["absent"] not in PRESENCE_ABSENT or type(case["outcome"]) is not bool:
+        raise CaseError("the absent value or the outcome is unknown")
+    return (f"Presence.proves {PRESENCE_ABSENT[case['absent']]} {presence_test(case['test'])} "
+            f"{str(case['outcome']).lower()} ≡ {PRESENCE_ANSWERS[case['answer']]}")
+
+
 def render_tuple(case):
     """The AnTT type of one case of tuples.json."""
     only_keys(case, ("name", "places", "flows", "writes", "ask", "answer"))
@@ -742,6 +769,7 @@ use smelt.Interval
 from smelt.Keys use lacked
 use smelt.Keys
 use smelt.Plain
+use smelt.Presence
 use smelt.Seen
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
@@ -757,12 +785,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Presence.runs Seen.runs Tuples.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           called, installed):
+           called, installed, presence):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -772,7 +800,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
              ("generic", generics, render_generic), ("called", called, render_called),
-             ("installed", installed, render_installed))
+             ("installed", installed, render_installed), ("presence", presence, render_presence))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -813,6 +841,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(CALL_CHECKS) - {case["answer"] for case in installed}
     if missing:
         raise CaseError(f"no installed case expects {sorted(missing)}")
+    missing = set(PRESENCE_ANSWERS) - {case["answer"] for case in presence}
+    if missing:
+        raise CaseError(f"no presence case expects {sorted(missing)}")
     missing = set(GENERIC_ANSWERS) - {case["answer"] for case in generics}
     if missing:
         raise CaseError(f"no generic case expects {sorted(missing)}")

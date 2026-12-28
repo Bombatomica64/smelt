@@ -566,10 +566,9 @@ impl ModuleBuilder<'_> {
         // the payload is the arm projection.
         //
         // An operator, a predicate (`Number.isInteger(v)`) and an inherent
-        // method call (`v.trim()`) all read the arm's own type, so the value
-        // has to already BE the arm. A container arm is left to the operation
-        // that reads it: a list method takes its receiver as it stands, and
-        // asks for the arm itself ([`Self::narrowed_receiver`]).
+        // method call (`v.trim()`) all read the arm's own type, and so do a
+        // spread, a destructuring and a callback, so the value has to already BE
+        // the arm.
         if present_ty != base_ty
             && ty != present_ty
             && ty != base_ty
@@ -648,24 +647,14 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a read narrowed to `ty`, some arm or arms of the optional
-    /// `union`, is projected where it is read: a class, a primitive, a record
-    /// (whose handle is the object), or the union of the arms that are left. A
-    /// union stored erased is read as it stands, and converted where it is used.
+    /// `union`, is projected where it is read. A list, a record or an instance
+    /// is a handle, so the projection is the same object. A union stored erased
+    /// is read as it stands, and converted where it is used.
     fn reads_as_projected_arm(&self, ty: smelt_hir::TypeId, union: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Class { .. }) => true,
-            Some(
-                Type::Float
-                | Type::Int
-                | Type::String
-                | Type::Bool
-                | Type::BigInt
-                | Type::Symbol
-                | Type::PropKey
-                | Type::Dict(..)
-                | Type::Union(_),
-            ) => self.union_payload_is_concrete(union),
-            _ => false,
+            Some(Type::Optional(..) | Type::None(_) | Type::Never | Type::Unknown) | None => false,
+            Some(_) => self.union_payload_is_concrete(union),
         }
     }
 
@@ -838,15 +827,14 @@ impl ModuleBuilder<'_> {
     /// Whether every part of the union payload `ty` has a statically known
     /// shape, so the backend carries the union as its own enum and the
     /// projected arm is a concrete value. This is the structural half of the
-    /// backend's `union_member_is_concrete`: a part that is `unknown`, a type
-    /// parameter, a mapped or indexed-access type, `never` or nullish answers
-    /// `false` here, even where the backend could still lift it to a generic
-    /// (the projection is then left out and the read keeps its erased reader).
+    /// backend's `union_member_is_concrete`, for which a type parameter is an
+    /// arm of a generic enum: a part that is `unknown`, a mapped or
+    /// indexed-access type, `never` or nullish answers `false` here (the
+    /// projection is then left out and the read keeps its erased reader).
     fn union_payload_is_concrete(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(
                 Type::Unknown
-                | Type::TypeParam { .. }
                 | Type::Mapped(_)
                 | Type::IndexedAccess { .. }
                 | Type::Never

@@ -855,6 +855,9 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         let Some(slot) = crate::place_types::place_ty(self.types.mir, locals, place) else {
             return;
         };
+        if let Rvalue::Use(operand) = value {
+            self.absences(operand, slot, at);
+        }
         if reads_in_place(value) {
             return;
         }

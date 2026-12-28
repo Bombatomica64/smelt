@@ -69,6 +69,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
+| `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
@@ -160,6 +161,8 @@ The proofs do not show that the Rust is correct. Trusted are:
   and global write that gives a variable a text is among its definitions, and which operand the characters of a result
   come from (`slice`, `trim`, `repeat`, `toUpperCase`, `join`, NFC and NFD add no `%` of their own; NFKC can, so it
   counts as a text from elsewhere, and so does everything that is not listed);
+- for `Presence`: that `null` and `undefined` pass no test for a class or for a runtime kind other than `typeof`'s `"object"`, which the
+  generated test must answer so too, and which types have no absent value (`has_no_absence`);
 - for `Called`, the facts: that `scan_body` and `scan_literals` see every statement that names the slot it stores into,
   that `untyped_records.rs` finds every record a value without a type can hold, and `for_each_value_flow_into_parts`
   every conversion of a record. The set of a member asks for no order and no class, so nothing is trusted about either.
@@ -437,6 +440,20 @@ covers both operands: the model takes it, and the Rust has to find it.
   says `"erased"` is a **wrong value**.
 
 `a_function_is_generic_as_its_proof_says` in `generic_decision_tests.rs` writes each case as a TypeScript program.
+
+### `presence.json`
+
+```json
+{"name": "object_may_be_null", "absent": "null", "test": "object", "outcome": true, "answer": "unproved"}
+```
+
+- `absent`: the absent value of the optional's type, or `"both"`.
+- `test`: `"instance"` (`v instanceof Map`), `"array"`, `"function"`, `"object"` (`typeof`), `"truth"`, `"is_null"` (`===`),
+  `"loosely_null"` (`==`), or `["not", test]`. `outcome` is how it came out.
+- `answer`: `"present"` if the value is there then, `"unproved"` if it may be absent. `"present"` where the file says
+  `"unproved"` is a **panic in the program**.
+
+The Rust test is `the_rule_answers_the_shared_cases` in `narrowing/tests.rs`.
 
 ### `installed.json`
 

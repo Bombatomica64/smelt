@@ -790,6 +790,8 @@ impl FunctionEmitter<'_> {
             let pinned = self.call_monomorphization(call)?;
             let lifted = self.callee_free_function_type_params(call.function);
             let given = self.given_types(call, pinned.as_ref())?;
+            // A result converted into an erased place is read there.
+            let is_erased_after = call.dest.is_some_and(|dest| self.holds_unknown(dest));
             for (param, given_ty) in call.function.type_params.iter().zip(given) {
                 let name = &param.name;
                 if !lifted.contains(name) {
@@ -808,6 +810,11 @@ impl FunctionEmitter<'_> {
                     }
                     if self.can_be_absent(ty) {
                         given_absent.insert(target);
+                    }
+                    if is_erased_after
+                        && type_param_occurs(self.mir, call.function.return_ty, *name)
+                    {
+                        observe(Some(ty));
                     }
                     handed.extend(
                         mentions(ty)
