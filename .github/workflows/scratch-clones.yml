@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   count:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -26,6 +27,7 @@ jobs:
           [ $(md5sum *.exe | cut -d' ' -f1 | sort -u | wc -l) = $(ls *.exe | wc -l) ] || { echo 'two variants are the same program'; exit 1; }
           for v in *.exe; do n=$(valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null ./$v 2>&1 >/dev/null | grep "I *refs" | tr -d ', ' | sed 's/.*://'); echo "RESULT $v $n"; done
   compile:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +46,6 @@ jobs:
           touch $d/src/main.rs; TIMEFORMAT="COMPILE ${{ matrix.lib }}-$v wall %R user %U"; time cargo build -q --release --manifest-path $d/Cargo.toml 2>/dev/null
           done; done
   functions:
-    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -55,8 +56,8 @@ jobs:
           save-if: false
       - run: sudo apt-get update -q && sudo apt-get install -yq valgrind
       - run: |
-          mkdir -p ~/c && cp -r scratch/clones/hono-{r1,l5} ~/c/ && cd ~/c
+          mkdir -p ~/c && cp -r scratch/clones/app-{m14,r14} ~/c/ && cd ~/c
           for v in *; do (cd $v && CARGO_TARGET_DIR=~/t/$v CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_PROFILE_RELEASE_STRIP=none cargo build -q --release 2>/dev/null; mv ~/t/$v/release/cbx ~/c/$v.exe) & done; wait
-          for v in r1 l5; do valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=$v.out ./hono-$v.exe > /dev/null 2>&1 & done; wait
-          cg_annotate --diff --no-annotate --threshold=0.0001 --mod-filename='s/hono-(r1|l5)//' r1.out l5.out > d.txt || cg_annotate --help | tail -30
+          for v in m14 r14; do valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=$v.out ./app-$v.exe > /dev/null 2>&1 & done; wait
+          cg_annotate --diff --no-annotate --threshold=0.0001 --mod-filename='s/app-(m14|r14)//' m14.out r14.out > d.txt || cg_annotate --help | tail -30
           wc -l d.txt; cut -c1-220 d.txt | head -150
