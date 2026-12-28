@@ -21,7 +21,7 @@ jobs:
           save-if: false
       - run: sudo apt-get update -q && sudo apt-get install -yq valgrind
       - run: |
-          mkdir -p ~/c && cp -r scratch/clones/${{ matrix.lib }}-{base,c1,c2,all} ~/c/ && cd ~/c
+          mkdir -p ~/c && cp -r scratch/clones/${{ matrix.lib }}-{base,c2,c3,all} ~/c/ && cd ~/c
           for v in *; do (cd $v && CARGO_TARGET_DIR=~/t/$v CARGO_PROFILE_RELEASE_DEBUG=false cargo build -q --release 2>/dev/null; mv ~/t/$v/release/cbx ~/c/$v.exe) & done; wait
           [ $(md5sum *.exe | cut -d' ' -f1 | sort -u | wc -l) = $(ls *.exe | wc -l) ] || { echo 'two variants are the same program'; exit 1; }
           for v in *.exe; do n=$(valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null ./$v 2>&1 >/dev/null | grep "I *refs" | tr -d ', ' | sed 's/.*://'); echo "RESULT $v $n"; done
