@@ -127,3 +127,7 @@ wide 8
 none none 1
 wide none
 wide none
+any 1 1 1
+any none none none
+any t none t
+1 none t

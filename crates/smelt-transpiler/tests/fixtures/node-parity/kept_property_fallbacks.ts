@@ -84,3 +84,13 @@ function guarded(m: Maybe, there: boolean): void {
 guarded(maker("kept"), yes);
 guarded({ v: 8 }, yes);
 guarded(maker(null), yes);
+
+// Another kind of value is no `T` that a program can tell, so a `T` is only read
+// where the object keeps nothing; a use of any value needs none.
+interface Slot<T> { [key: string]: unknown; v?: T }
+function either<T>(slot: Slot<T>, there: boolean): T | string {
+  const seen: Slot<T> | undefined = there ? slot : undefined;
+  console.log("any", slot.v ?? "none", seen?.v ?? "none", slot.v || "none");
+  return slot.v ?? "none";
+}
+console.log(either({ v: 1 }, yes), either<number>({}, yes), either({ v: "t" }, !yes));

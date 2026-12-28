@@ -785,25 +785,32 @@ impl Uses<'_> {
 
     /// The slots of `optional ?? fallback`, which answers a `dest`: either is the
     /// answer, and an `optional` that is one of the `replaced` absences never is.
+    ///
+    /// Where the answer is a `T | string` no slot has a type to read a value at: the
+    /// running program cannot tell whether one is a `T`.
     fn fallback_slots<'use_>(
         &self,
         optional: &'use_ Operand,
         fallback: &'use_ Operand,
         (dest, replaced): (TypeId, &[Absence]),
     ) -> Vec<(&'use_ Operand, Slot)> {
-        let Slot::Arms(answer) = self.slot(dest, None) else {
+        let Slot::Arms(mut answer) = self.slot(dest, None) else {
             return [optional, fallback]
                 .into_iter()
                 .filter(|operand| self.is_held(operand))
                 .map(|operand| (operand, Slot::Any))
                 .collect();
         };
+        answer.ty = answer
+            .ty
+            .filter(|ty| !crate::stray_properties::mentions_param(&self.mir.types, *ty));
         let tested = Arms {
-            ty: self
-                .tested_absences(dest, replaced)
-                .try_fold(self.present(dest), |inner, own| {
-                    self.mir.types.lookup(&Type::Optional(inner, own))
-                }),
+            ty: answer.ty.and_then(|_| {
+                self.tested_absences(dest, replaced)
+                    .try_fold(self.present(dest), |inner, own| {
+                        self.mir.types.lookup(&Type::Optional(inner, own))
+                    })
+            }),
             present: answer.present.clone(),
             undefined: true,
             null: answer.null || replaced.contains(&Absence::Null),
