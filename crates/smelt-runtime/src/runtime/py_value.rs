@@ -1078,6 +1078,26 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
 }
 // @smelt:end
 
+// @smelt:if py_path
+//~ An Any slot keeps the path itself, so reading it back needs no text round trip.
+impl SmeltPyObject for ::std::path::PathBuf {
+    // @smelt:if unknown
+    fn js_value(&self) -> SmeltUnknown { SmeltUnknown::String(self.object_str().into()) }
+    // @smelt:end
+    fn stored(&self) -> &dyn ::std::any::Any { self }
+    fn type_name(&self) -> &'static str { if cfg!(windows) { "WindowsPath" } else { "PosixPath" } }
+    fn object_repr(&self) -> String { format!("{}({})", self.type_name(), self.object_str().py_repr()) }
+    fn object_str(&self) -> String { smelt_py_path::text(self) }
+    fn identity(&self) -> Option<usize> { None }
+    fn object_eq(&self, other: &dyn SmeltPyObject) -> bool { other.stored().downcast_ref::<Self>() == Some(self) }
+}
+impl SmeltPyTyped for ::std::path::PathBuf {
+    fn py_type_name() -> &'static str { "Path" }
+    fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Object(::std::rc::Rc::new(self)) }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
+}
+// @smelt:end
+
 //~ An exception is one object under every name bound to it.
 impl SmeltPyObject for SmeltPyException {
     // @smelt:if unknown

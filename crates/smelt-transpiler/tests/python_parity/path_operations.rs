@@ -82,3 +82,24 @@ report(Path({:?}))
     crate::verified_source("managed_text_streams", &source, "2\nfirst ñ📦\nTrue\n")?;
     Ok(())
 }
+
+/// A dictionary crossing an Any boundary still contains paths.
+#[test]
+fn paths_in_dynamic_mappings() -> crate::common::TestResult {
+    crate::verified_source(
+        "paths_in_dynamic_mappings",
+        r#"from pathlib import Path
+from typing import Any
+
+def directory(values: dict[str, Any]) -> Path:
+    return values["root"]
+
+def show(path: Path) -> None:
+    print(directory({"root": path}).name)
+
+show(Path("src/tools"))
+"#,
+        "tools\n",
+    )?;
+    Ok(())
+}
