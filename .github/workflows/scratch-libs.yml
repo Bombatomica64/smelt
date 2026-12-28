@@ -1,0 +1,32 @@
+name: Scratch libraries
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-libs.yml' ]
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  compile:
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [ remeda, hono, es-toolkit ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/look-only
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: false
+      - run: gh run download 52399404908 -n bin-lo -D target/debug && chmod +x target/debug/smelt
+      - uses: ./.github/actions/corpus-checkout
+        with:
+          name: ${{ matrix.name }}
+      - run: python3 scripts/ci_corpus.py generate ${{ matrix.name }}
+      - run: CARGO_TERM_COLOR=never RUSTFLAGS=-Awarnings cargo check --tests --keep-going --message-format short --manifest-path target/compat-repos/${{ matrix.name }}/dist-smelt/Cargo.toml
+# libs 1
