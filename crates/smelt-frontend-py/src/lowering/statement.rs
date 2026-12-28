@@ -106,7 +106,7 @@ impl ModuleBuilder<'_> {
                 {
                     let given = self.expression(&s.value, body)?;
                     let value = self.whole_tuple(given, body);
-                    let value_ty = Self::expr_ty(body, value);
+                    let value_ty = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(

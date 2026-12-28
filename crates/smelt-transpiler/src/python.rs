@@ -104,6 +104,7 @@ pub(crate) fn read_program_classes(
             .with_distinct_classes(distinct)
             .with_module_names(module_names(sources))
             .with_decorators(decorators)
+            .with_kept_members(&texts)
             .with_types_of(texts),
     )
 }

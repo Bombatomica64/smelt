@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 82198,
+      "concrete": 83900,
       "generic": 2726,
-      "erased": 4737
+      "erased": 4749
     },
     "reads": {
-      "concrete": 6265,
+      "concrete": 6437,
       "generic": 444,
       "erased": 122
     },
     "calls": {
-      "concrete": 20964,
+      "concrete": 21267,
       "generic": 425,
-      "erased": 1061
+      "erased": 1062
     }
   },
   "test_files": [],
@@ -3965,7 +3965,7 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/int_in_a_float_slot.py": {
       "values": {
-        "concrete": 293,
+        "concrete": 299,
         "generic": 3,
         "erased": 0
       },
@@ -3975,7 +3975,7 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 92,
+        "concrete": 94,
         "generic": 0,
         "erased": 0
       }
@@ -8697,6 +8697,125 @@
       },
       "reads": {
         "concrete": 3,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 26,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/enum_member_in_every_slot.py": {
+      "values": {
+        "concrete": 303,
+        "generic": 0,
+        "erased": 4
+      },
+      "reads": {
+        "concrete": 33,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 57,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/enum_member_in_int_slot.py": {
+      "values": {
+        "concrete": 230,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 13,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 55,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/enum_member_in_str_slot.py": {
+      "values": {
+        "concrete": 352,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 56,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 25,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/enum_members_in_classes.py": {
+      "values": {
+        "concrete": 203,
+        "generic": 0,
+        "erased": 5
+      },
+      "reads": {
+        "concrete": 47,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 28,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/int_in_float_slot.py": {
+      "values": {
+        "concrete": 365,
+        "generic": 0,
+        "erased": 3
+      },
+      "reads": {
+        "concrete": 4,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 71,
+        "generic": 0,
+        "erased": 1
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/enum_member_asked_once.py": {
+      "values": {
+        "concrete": 136,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 11,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 39,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/enum_member_in_a_container.py": {
+      "values": {
+        "concrete": 107,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 8,
         "generic": 0,
         "erased": 0
       },

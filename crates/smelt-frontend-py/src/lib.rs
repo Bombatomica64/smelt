@@ -514,6 +514,7 @@ pub(crate) mod attribute_accessors;
 pub(crate) mod distinct_classes;
 pub(crate) mod enum_class;
 pub(crate) mod helpers;
+pub(crate) mod kept_members;
 pub(crate) mod lowering;
 pub(crate) mod name_resolution;
 pub(crate) mod package_shims;

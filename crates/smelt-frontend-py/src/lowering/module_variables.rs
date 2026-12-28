@@ -143,7 +143,13 @@ impl ModuleBuilder<'_> {
                     Err(_) => continue,
                 },
                 None => match self.literal_value_type(value).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)) {
-                    Some(ty) => self.with_none_bound_later(ty, stores.plain.get(name)),
+                    Some(ty) => {
+                        let kept = match stmt {
+                            Stmt::Assign(assign) => assign.targets.first().and_then(|target| self.kept_binding(target.range(), ty).ok()),
+                            _ => None,
+                        };
+                        self.with_none_bound_later(kept.unwrap_or(ty), stores.plain.get(name))
+                    }
                     None => continue,
                 },
             };

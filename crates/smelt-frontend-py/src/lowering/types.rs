@@ -59,6 +59,10 @@ impl ModuleBuilder<'_> {
             None => inferred,
             Some(ann) => {
                 let declared = self.annotation_to_hir(ann).ok()?;
+                // `ty` says `int` of a member the function answers.
+                if self.program_classes.kept_members.keeps_within(&self.path, ann.range()) {
+                    return Some(declared);
+                }
                 Some(match inferred {
                     // A genuine refinement: `ty` inferred a strictly narrower
                     // type than the annotation, so the annotation is not a valid
@@ -557,6 +561,65 @@ impl ModuleBuilder<'_> {
         self.instantiate(alias.ty, &instantiation)
     }
 
+    /// The type named `name` at `range` with the classes beside it whose instances
+    /// the slot keeps (`kept_members.rs`); `None` for one that keeps nothing.
+    fn kept_annotation(&mut self, name: &str, range: TextRange) -> Result<Option<TypeId>, SmeltError> {
+        let beside = self.program_classes.kept_members.beside(&self.path, range).to_vec();
+        let own = match name {
+            "int" => Type::PyInt,
+            "str" => Type::PyStr,
+            "float" => Type::Float,
+            _ => return Ok(None),
+        };
+        let mut types = Vec::new();
+        for class in beside {
+            types.extend(self.kept_class(&class));
+        }
+        if types.is_empty() {
+            return Ok(None);
+        }
+        types.insert(0, self.intern_type(own));
+        self.union_from_types(types, self.span(range)).map(Some)
+    }
+
+    /// The type of the instances of `class`, an `Enum` class or `int`, where this
+    /// module knows it: the module that uses it lowers after the one that declares it.
+    fn kept_class(&mut self, class: &str) -> Option<TypeId> {
+        if class == "int" {
+            return Some(self.intern_type(Type::PyInt));
+        }
+        if !self.ctx.enum_classes.contains_key(class) && !self.program_classes.kept_members.declares(&self.path, class) {
+            return None;
+        }
+        let name = self.intern_name(class);
+        Some(self.intern_type(Type::Class { name, args: Vec::new() }))
+    }
+
+    /// The type of the variable that `target` first stores a value of type `given`
+    /// in: with the classes beside it whose instances it keeps.
+    fn kept_binding(&mut self, target: TextRange, given: TypeId) -> Result<TypeId, SmeltError> {
+        let beside = self.program_classes.kept_members.beside(&self.path, target).to_vec();
+        if beside.is_empty() {
+            return Ok(given);
+        }
+        let stored = self.ctx.krate.types.get(given).and_then(|ty| self.union_like_members(ty)).unwrap_or_else(|| vec![given]);
+        let [text, float, int] = [Type::PyStr, Type::Float, Type::PyInt].map(|ty| self.intern_type(ty));
+        let mut types = vec![given];
+        for class in beside {
+            // An `int` holds the members of an `IntEnum`.
+            let kept = match self.program_classes.kept_members.base(&class) {
+                Some("str") if stored.contains(&text) => self.kept_class(&class),
+                Some("int") if stored.contains(&float) => Some(int),
+                _ => None,
+            };
+            types.extend(kept.filter(|ty| !stored.contains(ty)));
+        }
+        if types.len() == 1 {
+            return Ok(given);
+        }
+        self.union_from_types(types, self.span(target))
+    }
+
     /// Lower a bare name in annotation position (e.g. `int`, `str`, `MyClass`).
     fn name_annotation(&mut self, name: &str, range: TextRange) -> Result<TypeId, SmeltError> {
         let span = self.span(range);
@@ -577,6 +640,9 @@ impl ModuleBuilder<'_> {
         // `py_exception_type`); a user exception class is an ordinary class.
         if self.exception_class_chain(name).is_some() && !self.exception_classes.contains_key(name) {
             return Ok(self.py_exception_type());
+        }
+        if let Some(kept) = self.kept_annotation(name, range)? {
+            return Ok(kept);
         }
         match name {
             "int" => Ok(self.intern_type(Type::PyInt)),

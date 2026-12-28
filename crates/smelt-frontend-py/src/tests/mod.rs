@@ -329,6 +329,7 @@ mod exception_class_tests;
 mod fn_scope_tests;
 mod functools_tests;
 mod itertools_tests;
+mod kept_members_tests;
 mod lang_features_tests;
 mod name_resolution_tests;
 mod packages_tests;
