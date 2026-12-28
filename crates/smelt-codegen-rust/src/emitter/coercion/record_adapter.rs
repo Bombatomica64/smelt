@@ -741,7 +741,7 @@ impl FunctionEmitter<'_> {
         let key = self.symbol_source_name(field.name)?;
         let entry = || RustExpr::atom(entries.read(key, property.is_hidden));
         let converted = |ty: TypeId| {
-            let item = RustExpr::path("smelt_value");
+            let item = RustExpr::path("smelt_value").given_up();
             self.rendered_at_type(&item, entries.value, ty, scope)
         };
         let framed =
