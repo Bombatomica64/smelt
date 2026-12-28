@@ -192,6 +192,9 @@ impl ModuleBuilder<'_> {
         if let Some(total) = self.dynamic_sum(items, start_ast, body)? {
             return Ok(Some(total));
         }
+        if let Some(total) = self.added_up(items, start_ast, call.range(), body)? {
+            return Ok(Some(total));
+        }
         let mut list = self.numbers_of_members(items, call.arguments.args[0].range(), body)?;
         if let Some(start_expr) = start_ast {
             let list_ty = Self::expr_ty(body, list);

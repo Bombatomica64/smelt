@@ -129,6 +129,14 @@ fn emit_slot(
             }
             Ok(())
         }
+        "class_own_names" => {
+            for class in &mir.classes {
+                let (own, prototype) = crate::class_proto::class_own_names(mir, class);
+                let tag = crate::class_identity::class_tag(mir, class.name);
+                writer.line(format!("    ({tag:?}, &{own:?}, &{prototype:?}),"));
+            }
+            Ok(())
+        }
         "class_value_builders" => {
             for line in class_value_builders(mir, context)? {
                 writer.line(line);
@@ -192,7 +200,7 @@ fn program_class_arms(mir: &Mir, context: &EmitContext) -> Result<Vec<String>, E
 #[derive(Debug, Clone, Copy, Default)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "five independent facts about a program, each answered to one runtime flag; no state machine relates them"
+    reason = "independent facts about a program, each answered to one runtime flag; no state machine relates them"
 )]
 pub(crate) struct ProgramFacts {
     /// Some record type is emitted as a reference class.
@@ -228,6 +236,9 @@ pub(crate) struct ProgramFacts {
     pub(crate) stand_ins: bool,
     /// Two classes have one name (`crate::class_identity::tag_form`).
     pub(crate) shared_class_names: bool,
+    /// Every function is Python's, whose `None` converts to a type without one
+    /// (`docs/null-and-undefined.md`: an unchecked `null` throws).
+    pub(crate) python: bool,
 }
 
 impl ProgramFacts {
@@ -253,6 +264,7 @@ impl ProgramFacts {
             self_holding_records: context.has_self_holding_records(),
             stand_ins,
             shared_class_names: context.has_shared_class_names(),
+            python: context.is_python(),
         }
     }
 }
@@ -289,6 +301,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // The error of a typed read that its value does not fit.
         "refuses_held_values" => Some(
             demand.has(Need::Strays)
+                || demand.has(Need::MixedEntries)
                 || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
         ),
         // Timers and `Date.now()` share one clock.
@@ -321,6 +334,12 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && (demand.has(Need::SharedContainers) || demand.has(Need::ArgumentAliases))
                 && demand.has(Need::Unknown),
         ),
+        "class_own_names" => Some(
+            demand.has(Need::OwnNames)
+                && (demand.has(Need::ClassValue) || demand.has(Need::ClassPrototypeMethods)),
+        ),
+        // An erased object can stay the store behind a typed dictionary.
+        "viewed_objects" => Some(demand.has(Need::AccessorDicts) || demand.has(Need::MixedEntries)),
         // The items of a wide tuple, one by one.
         "tuple_positions" => Some(
             flag_for(demand, facts, "py_tuple_keys") == Some(true)
@@ -370,6 +389,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // The conversions of erased objects that are still running.
         "open_records" => Some(facts.self_holding_records && demand.has(Need::Unknown)),
         "stand_ins" => Some(facts.stand_ins),
+        "python" => Some(facts.python),
         "shared_class_names" => Some(facts.shared_class_names),
         "reads_this" => Some(facts.reads_this),
         "callback_containers" => Some(facts.callback_containers),
@@ -447,6 +467,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "nullish_test" => Need::NullishTest,
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
+        "int_members" => Need::IntMembers,
         "py_hash" => Need::PyHash,
         "py_hash_value" => Need::PyHashValue,
         "py_object_eq" => Need::PyObjectEq,
@@ -581,6 +602,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "instance_of_value" => Need::InstanceOfValue,
         "instance_of_object" => Need::InstanceOfObject,
         "class_value" => Need::ClassValue,
+        "evaluation_classes" => Need::EvaluationClasses,
         "own_methods" => Need::OwnMethods,
         "host_override" => Need::HostOverride,
         "host_origins" => Need::HostOrigins,
@@ -595,6 +617,9 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "json_extras" => Need::JsonExtras,
         "strays" => Need::Strays,
         "accessor_dicts" => Need::AccessorDicts,
+        "shared_dictionaries" => Need::SharedDictionaries,
+        "mixed_entries" => Need::MixedEntries,
+        "own_names" => Need::OwnNames,
         "stored_getters" => Need::StoredGetters,
         "int32_values" => Need::Int32Values,
         "python_number_format" => Need::PythonNumberFormat,

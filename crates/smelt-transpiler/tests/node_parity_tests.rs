@@ -569,6 +569,13 @@ fn keyed_view_write_and_shape_overloads() -> TestResult {
     verify_node_parity("keyed_view_write_and_shape_overloads")
 }
 
+/// A closure in a declaration's initializer reads and writes the binding
+/// declared, in a module, a function, a block and each run of a loop.
+#[test]
+fn own_initializer() -> TestResult {
+    verified_program("own_initializer", &[]).map(drop)
+}
+
 /// A Proxy answers through its handler's traps on object, function and callable
 /// object targets, and `f(x)(...args)` spreads into the returned function.
 #[test]
@@ -4312,6 +4319,13 @@ fn static_call_constant_slots() -> TestResult {
     Ok(())
 }
 
+/// A callback that changes the list it walks through its last argument, also
+/// when the list has no other name (`[1, 2].map((x, i, all) => all.pop())`).
+#[test]
+fn walked_list_changes() -> TestResult {
+    verified_program("walked_list_changes", &[]).map(drop)
+}
+
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
 /// keys compare which array, so an alias, a value read back from a container
 /// and one round-tripped through `unknown`/`any`/a generic is the same array,
@@ -6425,6 +6439,62 @@ fn object_function_values() -> TestResult {
     verified_program("object_function_values", &[]).map(drop)
 }
 
+/// An untyped object read as a typed dictionary is that object.
+#[test]
+fn untyped_objects_as_dictionaries() -> TestResult {
+    verified_program("untyped_objects_as_dictionaries", &[]).map(drop)
+}
+
+/// Objects with a getter, proxies, frozen objects, and dictionaries of lists and
+/// maps; a conversion that throws half way changes nothing.
+#[test]
+fn untyped_objects_of_each_kind_as_dictionaries() -> TestResult {
+    verified_program("untyped_objects_of_each_kind_as_dictionaries", &[]).map(drop)
+}
+
+/// A value of another type written into a typed dictionary through an untyped name: both
+/// names have it.
+#[test]
+fn dictionary_write_of_another_type() -> TestResult {
+    verified_program("dictionary_write_of_another_type", &[]).map(drop)
+}
+
+/// A value of another type converts at a typed read where that prints what Node prints.
+#[test]
+fn dictionary_reads_that_print_the_same() -> TestResult {
+    verified_program("dictionary_reads_that_print_the_same", &[]).map(drop)
+}
+
+/// `undefined` under a key reads at the dictionary's type as a missing key does.
+#[test]
+fn undefined_under_a_dictionary_key() -> TestResult {
+    verified_program("undefined_under_a_dictionary_key", &[]).map(drop)
+}
+
+/// A spread, an `Object.assign`, a rest and a `structuredClone` copy such a value too.
+#[test]
+fn copies_of_a_dictionary_with_another_type() -> TestResult {
+    verified_program("copies_of_a_dictionary_with_another_type", &[]).map(drop)
+}
+
+/// Such a value read at the dictionary's type throws a `TypeError` that `catch` gets.
+#[test]
+fn typed_read_of_another_type_in_a_dictionary() -> TestResult {
+    verify_decided_difference("typed_read_of_another_type_in_a_dictionary")
+}
+
+/// A class has no JSON text, nested or behind an interface, and is printed as a class.
+#[test]
+fn class_values_in_json_and_console() -> TestResult {
+    verified_program("class_values_in_json_and_console", &[]).map(drop)
+}
+
+/// A class behind an interface, printed in a program that has no untyped value.
+#[test]
+fn typed_class_seen_as_an_object_printed() -> TestResult {
+    verified_program("typed_class_seen_as_an_object_printed", &[]).map(drop)
+}
+
 /// A value a typed list cannot hold, written through an untyped name: the untyped
 /// name keeps it, whatever the write.
 #[test]
@@ -6436,6 +6506,25 @@ fn list_writes_of_another_type() -> TestResult {
 #[test]
 fn list_writes_of_another_type_with_live_records() -> TestResult {
     verified_program("list_writes_of_another_type_with_live_records", &[]).map(drop)
+}
+
+/// `Date.now()` and `Date.UTC()` divide and scale as numbers, and hold fractions.
+#[test]
+fn date_numbers() -> TestResult {
+    verified_program("date_numbers", &[]).map(drop)
+}
+
+/// So does the index a callback or an iterator gives.
+#[test]
+fn index_numbers() -> TestResult {
+    verified_program("index_numbers", &[]).map(drop)
+}
+
+/// The index of a callback is a position, whatever the callback does with it or
+/// with the list, and whoever else calls it.
+#[test]
+fn callback_positions() -> TestResult {
+    verified_program("callback_positions", &[]).map(drop)
 }
 
 /// Which text names an element, and what `for...in` over a typed array visits.
@@ -6454,4 +6543,30 @@ fn own_class_name_as_value() -> TestResult {
 #[test]
 fn frozen_write_order() -> TestResult {
     verified_program("frozen_write_order", &[]).map(drop)
+}
+
+/// The keys a value owns: the ones its kind hides, statics, prototypes, and one list
+/// behind `getOwnPropertyNames`, `Reflect.ownKeys` and `hasOwn`.
+#[test]
+fn own_property_names() -> TestResult {
+    verified_program("own_property_names", &[]).map(drop)
+}
+
+/// `Object.hasOwn`, `in` and `getOwnPropertyNames` agree on what a function owns:
+/// only a `function` or a class has a `prototype`, not an arrow, a method or a builtin.
+#[test]
+fn function_own_names() -> TestResult {
+    verified_program("function_own_names", &[]).map(drop)
+}
+
+/// The functions of `Object`, `Reflect`, `Promise` and the prototypes read as values.
+#[test]
+fn builtin_functions_as_values() -> TestResult {
+    verified_program("builtin_functions_as_values", &[]).map(drop)
+}
+
+/// A class expression bound to a name in a function, and classes that share a name.
+#[test]
+fn class_expression_own_name() -> TestResult {
+    verified_program("class_expression_own_name", &[]).map(drop)
 }

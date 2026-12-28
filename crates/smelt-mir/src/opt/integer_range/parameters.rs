@@ -3,8 +3,9 @@
 //! A parameter is known only where every call is. That takes a function that its
 //! module exports under no name, and direct calls ([`Callee::Static`]) from
 //! bodies this pass analyzes. A function used as a value (a callback, an object
-//! member) is called by a closure whose own parameters may be anything, so the
-//! calls it gets that way are unknown by themselves. Methods and constructors
+//! member) is called by a closure whose own parameters may be anything, except the
+//! index of a [`super::callbacks`] callback, so the calls it gets that way are
+//! known only then. Methods and constructors
 //! are left out: an interface or a subclass can call them.
 //!
 //! A call is an edge from the caller to the entry of the callee, so the ranges
@@ -121,6 +122,8 @@ pub(super) fn known<'body>(
 pub(super) struct Body<'body> {
     /// The function, if the body is not a closure's.
     pub(super) function: Option<FuncId>,
+    /// The parameter that is a list operation's index.
+    pub(super) index: Option<LocalId>,
     /// The body's blocks.
     pub(super) blocks: &'body [BasicBlock],
     /// Its candidates and definitions.
@@ -224,7 +227,7 @@ pub(super) fn solve(bodies: &[Body<'_>], known: &Known) -> Vec<Solution> {
 
 /// Solves one body for the present `entries`.
 fn solve_body(body: &Body<'_>, known: &Known, entries: &Entries) -> Solution {
-    let entry: Entry = body
+    let mut entry: Entry = body
         .function
         .and_then(|function| known.get(&function).zip(entries.get(&function)))
         .map_or_default(|(parameters, values)| {
@@ -234,6 +237,10 @@ fn solve_body(body: &Body<'_>, known: &Known, entries: &Entries) -> Solution {
                 .filter_map(|((_, local), value)| Some((*local, (*value)?)))
                 .collect()
         });
+    entry.extend(
+        body.index
+            .map(|local| (local, super::callbacks::index_value())),
+    );
     let states = body.prepared.analysis(body.blocks, &entry).solve();
     Solution { states, entry }
 }

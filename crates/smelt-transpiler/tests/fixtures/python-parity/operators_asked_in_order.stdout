@@ -1,0 +1,43 @@
+A.add
+A A 10
+B.radd
+A B 2
+A.add
+A C 7
+B.radd
+A D 1
+A.add
+B A 8
+A.add
+B B 6
+A.add
+B C 5
+A.add
+B D 7
+A.add
+C A 7
+A.add
+C B 5
+A.add
+C C 4
+A.add
+C D 6
+D.add
+D A 20
+D.add
+D B 12
+D.add
+D C 8
+D.add
+D D 16
+B.radd
+-1 B
+A.add
+3 A
+7 100 -3 0
+[1, 3] True
+[4] False [1, 3]
+[5, 6]
+[9, 10]
+[1, 3, 0, 1, 2]
+20

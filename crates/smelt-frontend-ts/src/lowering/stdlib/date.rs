@@ -93,7 +93,7 @@ impl ModuleBuilder<'_> {
                     "Date.now() does not accept arguments",
                 ));
             }
-            let ty = self.ctx.krate.types.intern(Type::Int);
+            let ty = self.ctx.krate.types.intern(Type::Float);
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::DateNow,
                 ty,
@@ -170,7 +170,7 @@ impl ModuleBuilder<'_> {
             }
             parts.push(part);
         }
-        let ty = self.ctx.krate.types.intern(Type::Int);
+        let ty = self.ctx.krate.types.intern(Type::Float);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::DateFromParts {
                 zone: DateZone::Utc,
@@ -319,7 +319,7 @@ impl ModuleBuilder<'_> {
                 }
                 parts.push(part);
             }
-            let ty = self.ctx.krate.types.intern(Type::Int);
+            let ty = self.ctx.krate.types.intern(Type::Float);
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::DateFromParts {
                     zone: DateZone::Local,
@@ -330,7 +330,7 @@ impl ModuleBuilder<'_> {
             }));
         }
         let [timestamp_arg] = new_expr.arguments.as_slice() else {
-            let ty = self.ctx.krate.types.intern(Type::Int);
+            let ty = self.ctx.krate.types.intern(Type::Float);
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::DateNow,
                 ty,
@@ -777,7 +777,7 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let span = self.span(member.span.start, member.span.end);
-        let ty = self.ctx.krate.types.intern(Type::Int);
+        let ty = self.ctx.krate.types.intern(Type::Float);
         Some(self.builtin_nullary_closure_expression(ty, span, outer_body, ExprKind::DateNow))
     }
 }

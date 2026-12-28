@@ -89,6 +89,15 @@ The daily Library Probes workflow writes
 date-fns; valibot, neverthrow, immer and rxjs still stop on lowering or stdlib
 blockers.
 
+### Application regressions
+
+[Application checks](.github/compat/applications/README.md) track strict type
+checking and lowering separately for Smelt's CI scripts, Actions Labeler,
+Changesets, RSSHub and a private Python dashboard. Full CI runs the four
+public targets. It also checks the Changesets package-selection helper against
+five expected answers in Node and generated Rust and requires zero erased
+values, reads and calls. The complete applications still have known blockers.
+
 ### Type preservation
 
 `smelt typedness-report` counts, on optimized MIR and through the Rust
@@ -374,28 +383,34 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 84.85% |
-| Lines | 87.74% |
-| Regions | 81.92% |
-| Branches | 78.33% |
+| Functions | 84.67% |
+| Lines | 87.79% |
+| Regions | 81.95% |
+| Branches | 78.39% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.26% | 91.30% | 82.28% |
-| `smelt-frontend-py` | 93.82% | 89.36% | 79.63% |
-| `smelt-frontend-ts` | 94.53% | 89.99% | 79.51% |
-| `smelt-hir` | 90.80% | 85.21% | 77.39% |
-| `smelt-mir` | 95.94% | 95.03% | 85.07% |
-| `smelt-py-types` | 85.19% | 94.59% | 84.09% |
-| `smelt-runtime` | 34.53% | 40.82% | 43.63% |
-| `smelt-specialize` | 71.88% | 79.64% | 62.12% |
-| `smelt-stdlib` | 89.20% | 86.18% | 94.38% |
-| `smelt-transpiler` | 84.28% | 81.89% | 71.98% |
-| `smelt-ts-model` | 96.61% | 96.27% | 84.62% |
-| `smelt-ts-types` | 95.29% | 96.11% | 91.04% |
+| `smelt-codegen-rust` | 94.36% | 91.54% | 82.64% |
+| `smelt-frontend-py` | 93.57% | 89.96% | 80.82% |
+| `smelt-frontend-ts` | 94.66% | 90.17% | 79.71% |
+| `smelt-hir` | 91.35% | 85.43% | 78.08% |
+| `smelt-mir` | 96.02% | 95.15% | 85.34% |
+| `smelt-py-types` | 86.05% | 94.94% | 84.78% |
+| `smelt-runtime` | 34.04% | 39.42% | 41.54% |
+| `smelt-specialize` | 71.82% | 79.54% | 60.25% |
+| `smelt-stdlib` | 89.62% | 87.14% | 94.27% |
+| `smelt-transpiler` | 84.65% | 82.19% | 72.50% |
+| `smelt-ts-model` | 96.88% | 95.29% | 84.62% |
+| `smelt-ts-types` | 95.32% | 96.15% | 90.77% |
 <!-- COVERAGE:END -->
+
+
+
+
+
+
 
 
 

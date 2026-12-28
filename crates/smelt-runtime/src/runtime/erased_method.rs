@@ -112,7 +112,7 @@ fn smelt_erased_to_js_string(value: &SmeltUnknown) -> JsString {
         SmeltUnknown::String(text) => text.clone(),
         SmeltUnknown::Array(values) => JsString::join(values.iter().map(|item| match item { SmeltUnknown::Null | SmeltUnknown::Undefined => JsString::new(), other => smelt_erased_to_js_string(&other) }), JsString::from(",")),
         SmeltUnknown::Object(object) => JsString::from(smelt_erased_object_to_string(object)),
-        other => JsString::from(smelt_builtin_receiver_text(other)),
+        other => JsString::from(other.to_string()),
     }
 }
 
@@ -313,6 +313,7 @@ fn smelt_unbound_prototype_method(family: SmeltPrototypeFamily, receiver: &Smelt
         smelt_prototype_method_apply(family, name, receiver, args)
     });
     smelt_register_function_length(&method, smelt_prototype_method_length(family, name));
+    smelt_register_function_name_once(&method, name);
     let method = SmeltUnknown::Function(method);
     SMELT_UNBOUND_METHODS.with(|methods| methods.borrow_mut().insert((family, name), method.clone()));
     Some(method)
@@ -654,7 +655,17 @@ thread_local! {
 //~ store, and the untyped value a view of it, as a typed container handed to
 //~ `any` is. Every handle on the untyped value shares the cell that says so.
 struct SmeltAdopts(Option<(&'static str, usize, bool)>);
-impl Drop for SmeltAdopts { fn drop(&mut self) { SMELT_ADOPTS.with(|adopts| adopts.set(self.0)); } }
+impl Drop for SmeltAdopts {
+    fn drop(&mut self) {
+        SMELT_ADOPTS.with(|adopts| adopts.set(self.0));
+    }
+}
+// @smelt:if mixed_entries
+/// Make the untyped object being converted to a typed dictionary, and the containers in
+/// it, views of their typed forms until the answer is dropped.
+//~ Within the conversion of an argument it is that one's.
+fn smelt_share_containers() -> SmeltAdopts { SmeltAdopts(SMELT_ADOPTS.with(|adopts| { let outer = adopts.get(); adopts.set(outer.or(Some(("", 0, true)))); outer })) }
+// @smelt:end
 /// Adopt the containers of argument `argument` of `method` until the answer is dropped.
 fn smelt_adopt_containers(method: &'static str, argument: usize, copies: bool) -> SmeltAdopts { SmeltAdopts(SMELT_ADOPTS.with(|adopts| adopts.replace(Some((method, argument, copies))))) }
 /// A container the typed one cannot stand for: the method would write a copy
@@ -680,6 +691,67 @@ fn smelt_adopts_whole(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
         _ => smelt_live_same_content(value, typed, 0),
     }
 }
+/// Whether `typed`, the erased form of what `value` was converted to, is `value` itself
+/// and not another object that says the same.
+fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
+    match (value, typed) {
+        (SmeltUnknown::Object(object), _) => object.store.is_live() || object.store.origin().is_some() || object.contains_key(SMELT_LIVE_HOOK),
+        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => array.live_view().is_some() || ::std::rc::Rc::ptr_eq(&array.values, &list.values),
+        _ => true,
+    }
+}
+// @smelt:if mixed_entries
+/// Whether `typed`, the erased form of what `value` was converted to, is what `value` is.
+/// Where typed code `reads` it, the text of a number or a boolean will do, which prints the
+/// same, and `false` for `null`, which a condition takes the same way.
+//~ An object says so itself: its conversion throws, or it is the typed one's view.
+//~ A list with a converted element would be another list, and a typed write to it be lost.
+fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown, reads: bool) -> bool {
+    match (value, typed) {
+        (SmeltUnknown::Number(_) | SmeltUnknown::Bool(_), SmeltUnknown::String(_)) | (SmeltUnknown::Null, SmeltUnknown::Bool(_)) => reads,
+        //~ An absent `V` erases as `undefined`, whichever absent value its type has.
+        (SmeltUnknown::Null, SmeltUnknown::Undefined) => true,
+        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => smelt_is_linked(value, typed) || { let (items, held) = (array.clone().into_vec(), list.clone().into_vec()); items.len() == held.len() && items.iter().zip(&held).all(|(item, held)| smelt_entry_fits(item, held, false)) },
+        (SmeltUnknown::Object(_) | SmeltUnknown::Function(_), _) => matches!(typed, SmeltUnknown::Object(_) | SmeltUnknown::Function(_)),
+        _ => smelt_live_same_content(value, typed, 0),
+    }
+}
+/// `value`, an entry of an untyped object, as the dictionary of `V`s that sees the object
+/// reads it by `convert`: a `TypeError` where it is none. `undefined` is converted: a list
+/// of every value has a place for it (`smelt_entry_seen` is the read of one key).
+fn smelt_entry_as<V>(value: &SmeltUnknown, convert: impl Fn(SmeltUnknown) -> V, erase: impl Fn(&V) -> SmeltUnknown) -> V {
+    //~ The typed form of a container is that container from its first read on.
+    let _shares = matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_)).then(smelt_share_containers);
+    let refused = || -> ! { smelt_throw_builtin_error("TypeError", format!("an entry of this dictionary holds {}, which its declared type does not allow", smelt_held_text(Some(value)))) };
+    //~ `null` is refused by the conversion itself, which does not know of the dictionary.
+    let typed = if matches!(value, SmeltUnknown::Null) { smelt_converted(|| convert(SmeltUnknown::Null)).unwrap_or_else(|_| refused()) } else { convert(value.clone()) };
+    //~ As text it is the empty one, falsy as `undefined` is, and not its name.
+    if matches!(value, SmeltUnknown::Undefined) { return if matches!(erase(&typed), SmeltUnknown::String(_)) { convert(SmeltUnknown::String(JsString::new())) } else { typed }; }
+    if !smelt_entry_fits(value, &erase(&typed), true) { refused() }
+    typed
+}
+/// `value`, just read from `object`, as `wrap` gives it to a view. `undefined`, where the
+/// type of a dictionary has none, reads as a key that is not there.
+fn smelt_entry_seen<V>(object: &::std::rc::Rc<dyn SmeltLiveObject>, wrap: &dyn Fn(SmeltUnknown) -> V, unwrap: &dyn Fn(&V) -> SmeltUnknown, value: SmeltUnknown) -> Option<V> {
+    if !matches!(value, SmeltUnknown::Undefined) || !object.smelt_field_names().is_empty() { return Some(wrap(value)); }
+    smelt_converted(|| wrap(value)).ok().filter(|typed| matches!(unwrap(typed), SmeltUnknown::Undefined))
+}
+impl<V: SmeltFromUnknown + Clone + 'static> SmeltRecord<JsString, V> {
+    /// Copy the entries of `source` into this dictionary, a value of another type as it
+    /// is; `admit` is asked first, with each key.
+    fn smelt_assign(&self, source: &Self, admit: impl Fn(JsString)) {
+        let seen = source.store.live.borrow().as_ref().filter(|link| link.object.smelt_field_names().is_empty()).map(|link| (::std::rc::Rc::clone(&link.object), ::std::rc::Rc::clone(&link.unwrap)));
+        let Some((object, unwrap)) = seen else {
+            for (key, value) in source.iter() { admit(key.clone()); self.insert(key, value); }
+            return;
+        };
+        let target = self.clone().smelt_live_object(move |value| unwrap(value));
+        for (key, value) in smelt_live_entries(&object) { admit(key.clone()); target.insert(key, value); }
+    }
+    /// A new dictionary with the same entries.
+    fn smelt_copy(&self) -> Self { let copy = Self::new(); copy.smelt_assign(self, |_| ()); copy }
+}
+// @smelt:end
 impl SmeltArray {
     /// `list`, just converted from this array, which becomes a view of it.
     fn smelt_adopt_list<T: SmeltFromUnknown + SmeltSharedErasure + Clone + 'static>(&self, list: SmeltList<T>) -> SmeltList<T> {
@@ -701,15 +773,48 @@ impl SmeltArray {
 }
 impl SmeltObject {
     /// `dictionary`, just converted from this object, which becomes a view of it.
+    //~
+    //~ An object with a value `dictionary` does not hold as it is stays the store, and
+    //~ the dictionary is the view: each read converts what the object holds then.
     fn smelt_adopt_dictionary<V: SmeltFromUnknown + SmeltSharedErasure + Clone + 'static>(&self, dictionary: SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
-        if SMELT_ADOPTS.with(::std::cell::Cell::get).is_none() { return dictionary; }
-        if self.store.is_live() || self.store.origin().is_some() || self.store.borrow().has_internal_keys() { smelt_refuse_copied_argument(); return dictionary; }
-        let whole = self.iter().count() == dictionary.iter().count() && self.iter().zip(dictionary.iter()).all(|((_, value), (_, item))| smelt_adopts_whole(&value, &item.smelt_shared_erasure()));
-        if !whole { smelt_refuse_copied_argument(); return dictionary; }
+        let Some((_, _, copies)) = SMELT_ADOPTS.with(::std::cell::Cell::get) else { return dictionary };
+        if self.store.is_live() || self.store.origin().is_some() { smelt_refuse_copied_argument(); return dictionary; }
+        let same = self.iter().count() == dictionary.iter().count();
+        let held = self.iter().zip(dictionary.iter()).map(|((_, value), (_, item))| { let typed = item.smelt_shared_erasure(); smelt_adopts_whole(&value, &typed).then(|| smelt_is_linked(&value, &typed)) }).collect::<Vec<_>>();
+// @smelt:if mixed_entries
+        if copies && (self.store.borrow().has_internal_keys() || held.iter().any(|linked| *linked != Some(true))) {
+            //~ A typed list, `Map` or `Set` is one object: a view that converted it at
+            //~ each read would answer another one each time.
+            let apart = self.iter().zip(dictionary.iter()).zip(&held).any(|(((_, value), (_, item)), linked)| *linked != Some(true) && match (&value, item.smelt_shared_erasure()) { (SmeltUnknown::Array(_), SmeltUnknown::Array(_)) => true, (SmeltUnknown::Object(object), SmeltUnknown::Object(_)) => object.store.borrow().has_internal_keys(), _ => false });
+            return if apart { dictionary } else { self.smelt_dictionary_view(V::smelt_from_unknown, |value: &V| value.clone().smelt_shared_erasure()) };
+        }
+// @smelt:end
+        if self.store.borrow().has_internal_keys() || !same || held.iter().any(Option::is_none) { smelt_refuse_copied_argument(); return dictionary; }
         let object = SmeltLiveDict { record: dictionary.clone(), erase: ::std::rc::Rc::new(|value: &V| value.clone().smelt_shared_erasure()) };
         *self.store.live.borrow_mut() = Some(SmeltLiveLink::erased(::std::rc::Rc::new(object)));
         dictionary
     }
+// @smelt:if mixed_entries
+    /// This untyped object as a typed dictionary, which is the same object: `convert`
+    /// gives each value its type.
+    fn smelt_as_dictionary<V: SmeltFromUnknown + SmeltSharedErasure + Clone + 'static>(self, convert: impl FnMut(SmeltUnknown) -> V) -> SmeltRecord<JsString, V> {
+        let erase = |value: &V| value.clone().smelt_shared_erasure();
+        if let Some(view) = self.smelt_typed_view(V::smelt_from_unknown, erase)/*@if accessor_dicts*/.or_else(|| self.smelt_accessor_view(V::smelt_from_unknown, erase))/*@end*/ { return view; }
+        //~ `undefined` under a key is no value of most types, and no reason to throw here.
+        if self.store.borrow().entries().any(|entry| matches!(entry.value, SmeltUnknown::Undefined)) && !matches!(smelt_converted(|| erase(&V::smelt_from_unknown(SmeltUnknown::Undefined))), Ok(SmeltUnknown::Undefined)) { return self.smelt_dictionary_view(V::smelt_from_unknown, erase); }
+        let mut convert = convert;
+        let _shares = smelt_share_containers();
+        let mut fits = true;
+        let dictionary = SmeltRecord::with_id_from_entries(self.id, self.iter().map(|(key, value)| {
+            let typed = convert(value.clone());
+            if !matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_)) { fits &= smelt_entry_fits(&value, &erase(&typed), false); }
+            (key, typed)
+        }));
+        //~ With no other holder, no untyped name is left that could see the two apart.
+        if fits && ::std::rc::Rc::strong_count(&self.store) == 1 { return dictionary; }
+        self.smelt_adopt_dictionary(dictionary)
+    }
+// @smelt:end
     /// Make this untyped `Map` or `Set` a view of the typed one just converted
     /// from it, whose live erased form is `typed`.
     //~

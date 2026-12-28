@@ -176,7 +176,7 @@ pub use contract::{
     PYTHON_VALUE_STORE_FN, PYTHON_VALUE_TYPE, RECORD_ADAPTER_HELPER_PREFIX,
     RECORD_CONVERSION_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX, WIDENED_VIEW_MARKERS,
 };
-pub use crate_builder::{emit_source, emit_source_with_allocator};
+pub use crate_builder::{emit_program_source, emit_source, emit_source_with_allocator};
 pub use crate_writer::{emit_crate, emit_crate_with_modules, emit_crate_with_modules_reporting};
 pub use destination_instances::settle_destination_instances;
 pub use emitter::call_attribution::{

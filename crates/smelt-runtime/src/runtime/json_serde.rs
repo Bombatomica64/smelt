@@ -175,7 +175,9 @@ impl SmeltJsonReplacer {
 fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key: SmeltJsonKey<'_>, value: SmeltUnknown) -> SmeltUnknown {
     let mut value = value;
 // @smelt:if prototype_to_json
-    let added = smelt_added_member(&value, "toJSON").or_else(|| if smelt_has_own_property(&value, "toJSON") { None } else { smelt_prototype_own_member("Object", "toJSON") });
+    //~ Only an object and a bigint are asked for a `toJSON`.
+    let is_asked = !matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) | SmeltUnknown::Symbol(_));
+    let added = if is_asked { smelt_added_member(&value, "toJSON").or_else(|| if smelt_has_own_property(&value, "toJSON") { None } else { smelt_prototype_own_member("Object", "toJSON") }) } else { None };
     if let Some(SmeltUnknown::Function(to_json)) = added {
         let _smelt_this_guard = smelt_push_this(value);
         value = to_json(Vec::from([SmeltUnknown::String(key.text().into())])).unwrap_or_else(|error| smelt_panic_throw(error));
@@ -206,6 +208,9 @@ fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key:
 // @smelt:if boxed_primitives
     if let SmeltUnknown::Object(object) = &value && let Some(primitive) = smelt_boxed_primitive(object) { return primitive; }
 // @smelt:end
+    //~ A function with properties of its own and a class are functions, which have no
+    //~ JSON text.
+    if matches!(&value, SmeltUnknown::Object(object) if object.contains_key("__smelt_call")) { return SmeltUnknown::Undefined; }
     value
 }
 // @smelt:item-end
@@ -396,8 +401,6 @@ fn smelt_json_write_erased(key: SmeltJsonKey<'_>, value: SmeltUnknown, out: &mut
     let value = if matches!(value, SmeltUnknown::Object(_)) { smelt_json_property(&SmeltJsonReplacer::None, &SmeltUnknown::Undefined, key, value) } else { value };
     match &value {
         SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => Ok(false),
-        //~ A callable object at the top is a function, as in `smelt_json_stringify_value`.
-        SmeltUnknown::Object(object) if matches!(key, SmeltJsonKey::Top) && object.contains_key("__smelt_call") => Ok(false),
         _ => { smelt_json_write(&value, &SmeltJsonReplacer::None, &mut Vec::new(), out)?; Ok(true) }
     }
 }
@@ -484,7 +487,6 @@ fn smelt_json_stringify_value_with(value: &SmeltUnknown, replacer: &SmeltUnknown
     let answered = smelt_json_property(&reader, &holder, SmeltJsonKey::Top, value.clone());
     match &answered {
         SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => Ok(None),
-        SmeltUnknown::Object(object) if object.contains_key("__smelt_call") => Ok(None),
         _ => { let mut out = String::new(); smelt_json_write(&answered, &reader, &mut Vec::new(), &mut out)?; Ok(Some(out)) }
     }
 }

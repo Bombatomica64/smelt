@@ -37,6 +37,26 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
     decode_facts: &[smelt_hir::FieldDecodeFacts],
     identity: Option<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
+    if let Some(class) = identity
+        && let Some(erased) = error_instance_erasure(mir, context, scoped_type_params, class)?
+    {
+        writer.block(
+            format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
+            |impl_writer| {
+                impl_writer.block("fn into_smelt_unknown(self) -> SmeltUnknown", |fn_writer| {
+                    fn_writer.line(erased);
+                });
+                if let Some(method) =
+                    json_write_method(mir, context, identity, accessor_owner, impl_generics)
+                {
+                    for line in method.lines() {
+                        impl_writer.line(line);
+                    }
+                }
+            },
+        );
+        return Ok(());
+    }
     let accessors = accessor_conversions(mir, context, scoped_type_params, accessor_owner, fields)?;
     // Genuine dynamic boundary: this impl IS the typed-to-erased crossing, so
     // `smelt-unknown-report` counts its body as a boundary, not as erasure.
@@ -257,6 +277,34 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
         },
     );
     Ok(())
+}
+
+/// The erased form of `self`, an instance of a class derived from `Error`, or
+/// `None` for any other class.
+///
+/// Such an object says what `Error` makes of it: its `message` and `stack` are
+/// not enumerable, and it is `instanceof` `Error`. The inline erasure states
+/// both, so every way of erasing the instance uses that one.
+fn error_instance_erasure(
+    mir: &Mir,
+    context: &EmitContext,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
+    class: smelt_hir::Symbol,
+) -> Result<Option<RustExpr>, EmitError> {
+    let (Some(host), Some(ty)) = (
+        mir.functions.first(),
+        crate::classes::class_self_type(mir, class),
+    ) else {
+        return Ok(None);
+    };
+    let emitter =
+        FunctionEmitter::for_generated_item(mir, context, host, scoped_type_params.clone())?;
+    if emitter.error_base_name(class).is_none() {
+        return Ok(None);
+    }
+    emitter
+        .concrete_class_unknown_object_expr(&RustExpr::path("self"), ty)
+        .map(Some)
 }
 
 /// The typed `smelt_json_write` override of the non-generic record `owner`,
@@ -1151,9 +1199,9 @@ pub(crate) fn record_field_from_unknown_expr(
 /// so `===` and a deep comparison through the view find them equal.
 ///
 /// A parameter the rendered signature borrows (`&T`) gets a reference to the
-/// converted value. Declined: rest, async and mutable-parameter signatures, an
-/// `impl` or `&mut` in the rendered type, and a parameter type that cannot be
-/// produced from an erased value.
+/// converted value, one it writes to (`&mut T`) the converted value itself.
+/// Declined: rest and async signatures, an `impl` in the rendered type, and a
+/// parameter type that cannot be produced from an erased value.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: only `Type::Optional` wraps the function type"
@@ -1177,7 +1225,7 @@ pub(crate) fn erased_function_field_expr(
     let Type::Function(function) = mir.types.get(function_ty)? else {
         return None;
     };
-    if function.rest.is_some() || function.is_async || !function.mutable_params.is_empty() {
+    if function.rest.is_some() || function.is_async {
         return None;
     }
     let rendered = FunctionEmitter::rust_type_with_scoped_type_params(
@@ -1198,17 +1246,18 @@ pub(crate) fn erased_function_field_expr(
         return None;
     }
     let emitter = FunctionEmitter::type_renderer(mir, context, function_ty).ok()?;
-    let borrowed = function
+    let args = function
         .params
         .iter()
         .enumerate()
-        .map(|(index, param)| emitter.callback_param_is_shared_reference(function, index, *param))
-        .collect::<Vec<_>>();
-    let args = borrowed
-        .iter()
-        .enumerate()
-        .map(|(index, borrowed)| {
-            let reference = if *borrowed { "&" } else { "" };
+        .map(|(index, param)| {
+            let reference = if emitter.param_passed_by_mut_ref(function, index) {
+                "&mut "
+            } else if emitter.callback_param_is_shared_reference(function, index, *param) {
+                "&"
+            } else {
+                ""
+            };
             format!(
                 "{reference}SmeltFromUnknown::smelt_from_unknown(smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined))"
             )
@@ -1422,6 +1471,11 @@ pub(crate) fn record_field_unknown_expr(
             "({value_text}).into_smelt_unknown()",
             value_text = value_text.delimited()
         )),
+        // A function no adapter crosses the boundary for: the field is still
+        // there, and a call through the erased object fails.
+        Some(Type::Function(_)) if !crate::stdlib::is_python(mir) => {
+            RustExpr::atom("smelt_unbridged_member(\"this function\")")
+        }
         Some(Type::Function(_)) => RustExpr::atom("SmeltUnknown::Null"),
     })
 }

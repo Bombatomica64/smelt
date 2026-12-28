@@ -13,7 +13,7 @@ module examples/typescript/end-to-end/204_self_recursive_arrow_in_a_block/input.
     #5: None = call #4(#3)
     #6: fn() -> List<fn(Float) -> Float> = @1(kept)
     #7: List<fn(Float) -> Float> = call #6()
-    #8: fn(fn(Float) -> Float, Int, List<fn(Float) -> Float>) -> Float = closure BodyId(6) captures 0 -> Float
+    #8: fn(fn(Float) -> Float, Float, List<fn(Float) -> Float>) -> Float = closure BodyId(6) captures 0 -> Float
     #9: List<Float> = list_map #7, #8
     #10: String = ","
     #11: String = string_join #9, #10
@@ -45,7 +45,6 @@ interned types
   t9 = String
   t10 = None
   t11 = fn() -> List<fn(Float) -> Float>
-  t12 = Int
-  t13 = Unknown
-  t14 = fn(fn(Float) -> Float, Int, List<fn(Float) -> Float>) -> Float
-  t15 = fn(Bool) -> Float
+  t12 = Unknown
+  t13 = fn(fn(Float) -> Float, Float, List<fn(Float) -> Float>) -> Float
+  t14 = fn(Bool) -> Float

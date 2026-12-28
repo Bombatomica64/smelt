@@ -338,28 +338,99 @@ pub(crate) fn program_reads_stored_getters_typed(mir: &Mir) -> bool {
     })
 }
 
+/// Whether an untyped object read as a typed dictionary can change afterwards,
+/// through either name: the program writes an untyped object, or a dictionary one
+/// becomes ([`typed_dictionary_flows`]). In a program that does not, a dictionary of
+/// converted entries cannot be told from the object.
+pub(crate) fn program_shares_dictionaries(mir: &Mir) -> bool {
+    let untyped = |ty: TypeId| is_untyped_object(mir, ty);
+    let flows = typed_dictionary_flows(mir);
+    let mut shared: std::collections::HashSet<TypeId> = flows
+        .iter()
+        .filter(|(from, _)| untyped(*from))
+        .map(|(_, slot)| *slot)
+        .collect();
+    if shared.is_empty() {
+        return false;
+    }
+    // Such a dictionary goes on to slots of other dictionary types, and holds others.
+    loop {
+        let further = flows
+            .iter()
+            .filter(|(from, _)| shared.contains(from))
+            .map(|(_, slot)| *slot)
+            .chain(shared.iter().filter_map(|ty| match mir.types.get(*ty) {
+                Some(Type::Dict(_, value)) => Some(peeled(mir, *value)),
+                _ => None,
+            }))
+            .filter(|ty| !shared.contains(ty))
+            .collect::<Vec<_>>();
+        if further.is_empty() {
+            break;
+        }
+        shared.extend(further);
+    }
+    smelt_mir::stray_properties::property_writes(mir)
+        .into_iter()
+        .any(|(written, _)| untyped(written) || shared.contains(&written))
+}
+
+/// Whether the program can write a value of another type into a typed dictionary, through
+/// an untyped name of it: one flows into an untyped slot, and an untyped object is written.
+pub(crate) fn program_mixes_entries(mir: &Mir) -> bool {
+    let mut lent = false;
+    crate::classify::for_each_value_flow_into_parts(mir, |from, slot| {
+        lent |= is_property_dictionary(mir, peeled(mir, from))
+            && is_untyped_object(mir, peeled(mir, slot));
+    });
+    lent && smelt_mir::stray_properties::property_writes(mir)
+        .into_iter()
+        .any(|(written, _)| is_untyped_object(mir, written))
+}
+
+/// Whether an object of any type can be seen as `ty`, which says nothing of its values.
+fn is_untyped_object(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Unknown | Type::TypeParam { .. }) => true,
+        Some(Type::Dict(_, value)) => mir.types.get(*value) == Some(&Type::Unknown),
+        _ => false,
+    }
+}
+
+/// Whether `ty` is a JavaScript dictionary of typed values, with text or property keys.
+fn is_property_dictionary(mir: &Mir, ty: TypeId) -> bool {
+    matches!(
+        mir.types.get(ty),
+        Some(Type::Dict(key, value))
+            if matches!(mir.types.get(*key), Some(Type::String | Type::PropKey))
+                && mir.types.get(*value) != Some(&Type::Unknown)
+    )
+}
+
+/// `ty` without its absences.
+fn peeled(mir: &Mir, ty: TypeId) -> TypeId {
+    smelt_hir::type_normalize::peel_optional(&mir.types, ty).0
+}
+
+/// Each value flow into a slot of a typed JavaScript dictionary: the type of the value
+/// and that of the slot, without their absences.
+fn typed_dictionary_flows(mir: &Mir) -> Vec<(TypeId, TypeId)> {
+    let mut flows = Vec::new();
+    crate::classify::for_each_value_flow_into_parts(mir, |from, slot| {
+        let ends = (peeled(mir, from), peeled(mir, slot));
+        if is_property_dictionary(mir, ends.1) {
+            flows.push(ends);
+        }
+    });
+    flows
+}
+
 /// Whether a value of a type `source` picks flows into a slot of a typed
 /// JavaScript dictionary.
 fn reads_as_typed_dicts(mir: &Mir, source: impl Fn(&Type) -> bool) -> bool {
-    let strip = |mut ty: TypeId| {
-        while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
-            ty = *inner;
-        }
-        ty
-    };
-    let typed_dict = |ty: TypeId| {
-        matches!(
-            mir.types.get(strip(ty)),
-            Some(Type::Dict(key, value))
-                if matches!(mir.types.get(*key), Some(Type::String | Type::PropKey))
-                    && mir.types.get(*value) != Some(&Type::Unknown)
-        )
-    };
-    let mut found = false;
-    crate::classify::for_each_value_flow_into_parts(mir, |from, slot| {
-        found |= typed_dict(slot) && mir.types.get(strip(from)).is_some_and(&source);
-    });
-    found
+    typed_dictionary_flows(mir)
+        .into_iter()
+        .any(|(from, _)| mir.types.get(from).is_some_and(&source))
 }
 
 /// Whether the record named `name` is a live record (see the module docs).

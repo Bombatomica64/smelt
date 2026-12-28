@@ -606,12 +606,15 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("dict set receiver must be a place operand"));
         };
         let dict_text = self.assignment_place_expr(dict_place)?;
-        let early_key = Self::argument_before_guard(
-            dict_place,
-            key,
-            self.dict_key_operand_expr(key, *key_ty)?,
-            "smelt_key",
-        );
+        // A record is keyed by the text of any value, `"null"` included. A `Map`
+        // holds the key itself.
+        let is_map = matches!(self.mir.types.get(dict_ty), Some(Type::JsMap(..)));
+        let key_text = if is_map && self.renders_erased(self.operand_ty(key)?)? {
+            self.value_at_type(key, *key_ty)?
+        } else {
+            self.dict_key_operand_expr(key, *key_ty)?
+        };
+        let early_key = Self::argument_before_guard(dict_place, key, key_text, "smelt_key");
         let early_value = Self::argument_before_guard(
             dict_place,
             value,
@@ -1221,6 +1224,23 @@ impl FunctionEmitter<'_> {
             && self.dict_holds_erased_values(target_ty);
         for (position, source) in sources.iter().enumerate() {
             let source_ty = self.operand_ty(source)?;
+            if source_ty == target_ty && self.may_mix_entries(target_ty) {
+                let refusal = if *merge == RecordMerge::Assign {
+                    self.refused_copy_text(&accumulator, target_ty)?
+                } else {
+                    None
+                };
+                let admit = refusal.map_or_else(
+                    || "|_| ()".to_owned(),
+                    |check| format!("|smelt_key| {{ {check} }}"),
+                );
+                let source_text = self.operand_expr(source)?;
+                steps.push(format!(
+                    "{accumulator}.smelt_assign(&{source}, {admit});",
+                    source = source_text.tight()
+                ));
+                continue;
+            }
             let own_properties =
                 matches!(merge, RecordMerge::Literal { own } if own.contains(&position));
             // The pairs to copy, as an iterator.
@@ -1564,6 +1584,9 @@ impl FunctionEmitter<'_> {
         // object rest `const { [k]: v, ...rest } = record` that cloned the
         // handle then deleted `k` from the source it was destructured from.
         if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(dict_ty) {
+            if self.may_mix_entries(dict_ty) {
+                return Ok(self.operand_borrow_expr(dict)?.postfix(".smelt_copy()"));
+            }
             if self.dict_uses_smelt_record(*key_ty) {
                 let receiver = self.operand_borrow_expr(dict)?;
                 // `...rest` reads the properties it copies.
@@ -1801,15 +1824,14 @@ impl FunctionEmitter<'_> {
                     "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => {index_keys}(&SmeltUnknown::Object(smelt_map.clone())).unwrap_or_else(|| smelt_for_in_object_keys(&smelt_map)), SmeltUnknown::Array(smelt_values) => smelt_values.own_keys().into_iter().map(Into::into).collect(), _ => Vec::new() }}",
                     index_keys = smelt_stdlib::runtime_symbols::byte_buffer::INDEX_KEYS, dict_text = dict_text.delimited(),
                 )))),
-                // `Reflect.ownKeys` reports the string keys AND the symbol keys,
-                // so unlike `Keys` above it cannot filter `__smelt_symbol:` out;
-                // the projection maps those storage keys back to symbol values.
-                // An array's own keys are its indices and named properties, all
-                // strings.
-                smelt_hir::DictProjectionOp::OwnKeys => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => {index_keys}(&SmeltUnknown::Object(smelt_map.clone())).map_or_else(|| smelt_own_object_keys(&smelt_map), |smelt_keys| smelt_keys.into_iter().map(|smelt_key| SmeltUnknown::String(smelt_key.clone().into())).collect()), SmeltUnknown::Array(smelt_values) => smelt_values.own_keys().into_iter().map(|smelt_key| SmeltUnknown::String(smelt_key.clone().into())).collect(), _ => Vec::new() }}",
-                    index_keys = smelt_stdlib::runtime_symbols::byte_buffer::INDEX_KEYS, dict_text = dict_text.delimited(),
-                )))),
+                // The keys a value owns without listing them are its kind's: an
+                // array's `length`, a class's statics.
+                smelt_hir::DictProjectionOp::OwnKeys => Ok(RustExpr::chain(format!(
+                    "smelt_reflect_own_keys(&{})", self.operand_borrow_expr(dict)?.tight()
+                ))),
+                smelt_hir::DictProjectionOp::OwnNames => Ok(RustExpr::chain(format!(
+                    "smelt_own_property_names(&{})", self.operand_borrow_expr(dict)?.tight()
+                ))),
                 // `Object.getOwnPropertySymbols` yields symbol VALUES. The stored
                 // key is `__smelt_symbol:<description>`; handing back the bare
                 // description (a `String`) made the caller lose the symbol tag, so
@@ -1818,7 +1840,7 @@ impl FunctionEmitter<'_> {
                 // description as `SmeltUnknown::Symbol` keeps the round trip: the
                 // property-key mapping turns that tag back into the prefixed key.
                 smelt_hir::DictProjectionOp::Symbols => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => smelt_map.keys().into_iter().filter_map(|smelt_key| smelt_own_symbol_key_value(&smelt_key)).collect(), _ => Vec::new() }}", dict_text = dict_text.delimited()
+                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => smelt_map.keys().into_iter().filter_map(smelt_key_symbol_value).collect(), _ => Vec::new() }}", dict_text = dict_text.delimited()
                 )))),
                 // `Object.values`/`Object.entries` of a byte-backed view are its
                 // decoded elements, paired with their index keys — the same own-key
@@ -1864,6 +1886,7 @@ impl FunctionEmitter<'_> {
                 // general path below.
                 smelt_hir::DictProjectionOp::FromEntries
                 | smelt_hir::DictProjectionOp::OwnKeys
+                | smelt_hir::DictProjectionOp::OwnNames
                 | smelt_hir::DictProjectionOp::Symbols => None,
             };
             if let Some(method) = projection {
@@ -1877,8 +1900,10 @@ impl FunctionEmitter<'_> {
             }
         }
         match op {
-            smelt_hir::DictProjectionOp::FromEntries => {
-                Err(EmitError::new("fromEntries receiver must be erased"))
+            smelt_hir::DictProjectionOp::FromEntries | smelt_hir::DictProjectionOp::OwnNames => {
+                Err(EmitError::new(format!(
+                    "the receiver of {op} must be erased"
+                )))
             }
             smelt_hir::DictProjectionOp::Keys => {
                 let Some(Type::Dict(key_ty, _) | Type::JsMap(key_ty, _)) =
@@ -2299,8 +2324,10 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let receiver = dict_ref.parenthesized_if_needed();
         let text = match op {
-            smelt_hir::DictProjectionOp::FromEntries => {
-                return Err(EmitError::new("fromEntries receiver must be erased"));
+            smelt_hir::DictProjectionOp::FromEntries | smelt_hir::DictProjectionOp::OwnNames => {
+                return Err(EmitError::new(format!(
+                    "the receiver of {op} must be erased"
+                )));
             }
             // The keys read no value: a getter does not run, and an entry of
             // another type is not converted.
@@ -2355,6 +2382,7 @@ impl FunctionEmitter<'_> {
             | smelt_hir::DictProjectionOp::ForInKeys
             | smelt_hir::DictProjectionOp::Symbols
             | smelt_hir::DictProjectionOp::OwnKeys
+            | smelt_hir::DictProjectionOp::OwnNames
             | smelt_hir::DictProjectionOp::FromEntries => return Ok(projected),
         };
         Ok(projected.postfix(self.carrier_format(

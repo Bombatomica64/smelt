@@ -777,6 +777,30 @@ jobs:
           mkdir -p corpus-diff
           python3 scripts/ci_corpus.py report corpus-diff --labelled "${LABELLED:-false}" --comment "${skip[@]}"
 
+  application-regression:
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.full == 'true' && needs.build.outputs.smelt == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        application: [smelt, labeler, changesets, rsshub]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: false
+      - uses: ./.github/actions/smelt-artifact
+      # RSSHub's route generator uses Temporal, available on its supported Node 26.
+      - uses: ./.github/actions/setup-test-tools
+        with:
+          node-pin: ${{ matrix.application == 'rsshub' && 'node-rsshub' || 'node' }}
+      - name: Check application diagnostics and generated Rust
+        run: python3 scripts/application_regressions.py "${{ matrix.application }}"
+
   # Regression gate: transpile the Remeda library at the ref pinned in
   # .github/compat/libraries.json with the smelt
   # built from THIS commit, then compile and run its generated Rust test suite.

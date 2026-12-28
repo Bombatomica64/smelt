@@ -17,6 +17,7 @@ pub(super) mod generic_records;
 pub(super) mod inherited_types;
 mod kept_reads;
 pub(super) mod list_checks;
+pub(super) mod null_checks;
 pub(super) mod shown_values;
 pub(super) mod throwing;
 pub(super) mod unbound_bindings;

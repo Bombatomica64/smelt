@@ -250,7 +250,7 @@ mod set;
 mod sqlite;
 mod static_call_args;
 mod static_dispatch;
-mod statics_frame;
+pub(crate) mod statics_frame;
 mod string_units;
 mod strings;
 mod strings_io;
@@ -449,6 +449,9 @@ pub(crate) struct EmitContext {
     /// What the tags of the program's classes are
     /// ([`crate::class_identity::tag_form`]).
     class_tag_form: crate::class_identity::TagForm,
+    /// The language whose `null` the runtime follows: Python's where every
+    /// function is Python's ([`crate::stdlib::is_python`]).
+    runtime_language: smelt_hir::Language,
     /// Classes whose instances carry the hidden runtime class tag, computed
     /// once by [`crate::class_identity::identity_classes`].
     identity_classes: HashSet<Symbol>,
@@ -797,6 +800,11 @@ impl EmitContext {
             weak_receivers,
             function_token_records: crate::function_identity::token_records(mir),
             class_tag_form: crate::class_identity::tag_form(mir),
+            runtime_language: if crate::stdlib::is_python(mir) {
+                smelt_hir::Language::Python
+            } else {
+                smelt_hir::Language::TypeScript
+            },
             identity_classes: crate::class_identity::identity_classes(mir)
                 .into_iter()
                 .filter(|class| !polymorphic_classes.contains(class))
@@ -1136,6 +1144,11 @@ impl EmitContext {
     /// ([`crate::class_identity::tag_form`]).
     pub(crate) fn has_shared_class_names(&self) -> bool {
         self.class_tag_form == crate::class_identity::TagForm::Declaration
+    }
+
+    /// Whether the program is Python's alone.
+    pub(crate) fn is_python(&self) -> bool {
+        self.runtime_language == smelt_hir::Language::Python
     }
 
     /// Whether some record carries a function-identity token, so the program

@@ -156,6 +156,7 @@ pub(super) fn split_lengths(body: &mut BodyMut<'_>, types: &TypeInterner, float:
     rewrite(&mut locals, &mut blocks, &uses, &allocations, float);
     let trial = BodyMut {
         function: body.function,
+        callback: body.callback,
         excluded: body.excluded.clone(),
         shared: body.shared.clone(),
         locals: &mut locals,
@@ -178,6 +179,7 @@ fn own_integers(body: &BodyMut<'_>, types: &TypeInterner, float: TypeId) -> Loca
     let prepared = Prepared::new(body, float);
     let view = parameters::Body {
         function: body.function,
+        index: body.callback.map(|(_, local)| local),
         blocks: body.blocks.as_slice(),
         prepared: &prepared,
     };

@@ -147,6 +147,7 @@ impl IntoSmeltUnknown for SmeltUrl {
 /// `href` a hand-built record or a string carries.
 impl SmeltFromUnknown for SmeltUrl {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "URL");
         if let Some(origin) = smelt_restore_host_origin::<Self>(&value) { return origin; }
         let href = match &value { SmeltUnknown::String(text) => text.to_string(), SmeltUnknown::Object(map) => match map.get("href") { Some(SmeltUnknown::String(text)) => text.to_string(), _ => String::new() }, _ => String::new() };
         //~ A value with no URL in it was never a `URL`, so reaching here is

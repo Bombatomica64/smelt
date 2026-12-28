@@ -104,7 +104,7 @@ module examples/typescript/end-to-end/73_set_insertion_order/input.ts (ModuleId(
     #89: Set<Bool> = set{#86, #87, #88}
     #90: Set<Bool> = %8
     #91: List<Bool> = set_values #90
-    #92: fn(Bool, Int, List<Bool>) -> String = closure BodyId(0) captures 0 -> String
+    #92: fn(Bool, Float, List<Bool>) -> String = closure BodyId(0) captures 0 -> String
     #93: List<String> = list_map #91, #92
     #94: String = "|"
     #95: String = string_join #93, #94
@@ -164,6 +164,5 @@ interned types
   t8 = Generator<String, None, None>
   t9 = List<Float>
   t10 = List<Bool>
-  t11 = Int
-  t12 = Unknown
-  t13 = fn(Bool, Int, List<Bool>) -> String
+  t11 = Unknown
+  t12 = fn(Bool, Float, List<Bool>) -> String

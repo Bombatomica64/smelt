@@ -39,7 +39,7 @@ fn paths (FuncId(2)) -> String
     %0 param req: Request
     %1 temp: (List<(String, String)>)
     %2 temp: List<(String, String)>
-    %3 temp: fn((String, String), Int, List<(String, String)>) -> String
+    %3 temp: fn((String, String), Float, List<(String, String)>) -> String
     %4 temp: List<String>
     %5 temp: String
   bb0:

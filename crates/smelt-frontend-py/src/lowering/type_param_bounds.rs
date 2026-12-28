@@ -382,7 +382,10 @@ impl ModuleBuilder<'_> {
         let is_chosen = |order: &OrderMethods| program.function_giver(class, order.own).is_none() || program.right_asked_first(class, class, order.reflected).is_empty() || answered(order.chosen).is_some();
         let orders = operators.keys().any(|operator| ORDER_OPERATORS.contains(&operator.as_str()));
         operators.keys().all(|operator| match operator.as_str() {
-            order if ORDER_OPERATORS.contains(&order) => answered(order) == Some((1, Some(&Type::Bool))),
+            order if ORDER_OPERATORS.contains(&order) => {
+                let chosen = ORDERS.iter().find(|written| written.own == order).map_or(order, |written| written.chosen);
+                [order, chosen].iter().any(|method| answered(method) == Some((1, Some(&Type::Bool))))
+            }
             "__len__" => answered("__len__") == Some((0, Some(&Type::PyInt))),
             "__abs__" => answered("__abs__").is_some_and(|(params, _)| params == 0),
             "__add__" => program.function_giver(class, "__add__").is_some(),

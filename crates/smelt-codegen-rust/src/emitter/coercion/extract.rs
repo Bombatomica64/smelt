@@ -837,7 +837,7 @@ impl FunctionEmitter<'_> {
             && absence == smelt_hir::Absence::Undefined
         {
             let base_text =
-                self.extract_rendered(&RustExpr::path("smelt_optional_source"), base, scope)?;
+                self.extract_present(&RustExpr::path("smelt_optional_source"), base, scope)?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "match smelt_unknown_absences({text}) {{ None => None, Some(None) => Some(None), Some(Some(smelt_optional_source)) => Some(Some({base_text})) }}",
                 text = text.delimited(),
@@ -853,7 +853,7 @@ impl FunctionEmitter<'_> {
             // `undefined` and nullish siblings below perform, spelled
             // through the same family of prelude helpers.
             let inner_text =
-                self.extract_rendered(&RustExpr::path("smelt_optional_source"), inner, scope)?;
+                self.extract_present(&RustExpr::path("smelt_optional_source"), inner, scope)?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "{{ let smelt_optional_source = {text}; if smelt_unknown_is_null(&smelt_optional_source) {{ None }} else {{ Some({inner_text}) }} }}",
                 text = text.delimited(),
@@ -873,7 +873,7 @@ impl FunctionEmitter<'_> {
             // `Option<JsNull>`) splits the same way: a loose nullish test
             // read an erased `null` as the slot's `undefined`.
             if text.is_trivial_place() {
-                let inner_text = self.extract_rendered(text, inner, scope)?;
+                let inner_text = self.extract_present(text, inner, scope)?;
                 return Ok(RustExpr::loose(format!(
                     "if smelt_unknown_is_undefined({}) {{ None }} else {{ Some({inner_text}) }}",
                     text.borrowed_value().delimited(),
@@ -881,7 +881,7 @@ impl FunctionEmitter<'_> {
                 )));
             }
             let inner_text =
-                self.extract_rendered(&RustExpr::path("smelt_optional_source"), inner, scope)?;
+                self.extract_present(&RustExpr::path("smelt_optional_source"), inner, scope)?;
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_optional_source = {text}; if smelt_unknown_is_undefined(&smelt_optional_source) {{ None }} else {{ Some({inner_text}) }} }}",
                 text = text.delimited(),
@@ -895,7 +895,7 @@ impl FunctionEmitter<'_> {
         // the value is produced exactly once; a bare identifier is cheap
         // to re-read and keeps generated output stable.
         if text.is_trivial_place() {
-            let inner_text = self.extract_rendered(text, inner, scope)?;
+            let inner_text = self.extract_present(text, inner, scope)?;
             return Ok(RustExpr::loose(format!(
                 "if smelt_unknown_is_nullish({}) {{ None }} else {{ Some({inner_text}) }}",
                 text.borrowed_value().delimited(),
@@ -903,7 +903,7 @@ impl FunctionEmitter<'_> {
             )));
         }
         let inner_text =
-            self.extract_rendered(&RustExpr::path("smelt_optional_source"), inner, scope)?;
+            self.extract_present(&RustExpr::path("smelt_optional_source"), inner, scope)?;
         Ok(RustExpr::atom(format!(
             "{{ let smelt_optional_source = {text}; if smelt_unknown_is_nullish(&smelt_optional_source) {{ None }} else {{ Some({inner_text}) }} }}",
             text = text.delimited(),
@@ -1123,7 +1123,7 @@ impl FunctionEmitter<'_> {
                 let value = RustExpr::chain(self.carrier_format(
                     self.carrier()?,
                     format_args!(
-                        "smelt_tuple_values.get({index}).cloned().unwrap_or(SmeltUnknown::Null)"
+                        "smelt_tuple_values.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
                     ),
                 ));
                 self.extract_rendered(&value, *item, scope)

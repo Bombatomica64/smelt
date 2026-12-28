@@ -106,7 +106,7 @@ fn main (FuncId(0)) -> None throws
     %103 temp: String
     %104 temp: None
     %105 temp: List<(String, Float)>
-    %106 temp: fn((String, Float), Int, List<(String, Float)>) -> String
+    %106 temp: fn((String, Float), Float, List<(String, Float)>) -> String
     %107 temp: List<String>
     %108 temp: String
     %109 temp: None

@@ -107,6 +107,9 @@ pub enum PrimitiveCastOp {
     /// prints `True` and is an instance of `bool`, where [`Self::ToInt`]
     /// (`int(flag)`) is the number `0` or `1`.
     BoolAtInt,
+    /// Store a member of an `IntEnum` in an `int` slot. The value stays that
+    /// member: it prints and is an instance as one, and computes as its number.
+    MemberAtInt,
     /// A Python `bool` as the operand of `&`, `|` or `^` beside an `int`: the
     /// `bool` where that `int` may hold one, since two `bool`s answer a `bool`,
     /// and its number in a program where none does. Nothing stores it.
@@ -392,11 +395,13 @@ pub enum PyArithmeticOp {
     Or,
     /// `a ^ b`.
     Xor,
+    /// `a @ b`, which no builtin type answers.
+    MatMul,
 }
 
 impl PyArithmeticOp {
     /// Every operator.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Add,
         Self::Sub,
         Self::Mul,
@@ -409,6 +414,7 @@ impl PyArithmeticOp {
         Self::And,
         Self::Or,
         Self::Xor,
+        Self::MatMul,
     ];
 
     /// The Python spelling of `a <op> b` and of `a <op>= b`.
@@ -427,6 +433,7 @@ impl PyArithmeticOp {
             Self::And => ("&", "&="),
             Self::Or => ("|", "|="),
             Self::Xor => ("^", "^="),
+            Self::MatMul => ("@", "@="),
         }
     }
 
@@ -447,6 +454,7 @@ impl PyArithmeticOp {
             Self::And => ["__and__", "__rand__", "__iand__"],
             Self::Or => ["__or__", "__ror__", "__ior__"],
             Self::Xor => ["__xor__", "__rxor__", "__ixor__"],
+            Self::MatMul => ["__matmul__", "__rmatmul__", "__imatmul__"],
         }
     }
 }
@@ -2175,6 +2183,9 @@ pub enum DictProjectionOp {
     /// [`DictProjectionOp::Keys`] it reports symbol-keyed properties too, so its
     /// element type is the erased carrier rather than `String`.
     OwnKeys,
+    /// The string keys an untyped value has of its own, enumerable or not
+    /// (`Object.getOwnPropertyNames`).
+    OwnNames,
     /// Project keys for JavaScript `for...in` iteration.
     ForInKeys,
     /// Project dictionary symbol keys.

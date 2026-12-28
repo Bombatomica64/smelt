@@ -7,7 +7,7 @@ use std::fs;
 use serde_json::Value;
 
 use crate::common::{TempProject, TestResult, ensure, ensure_eq, generated_fn, smelt_in};
-use crate::verified_program;
+use crate::{verified_program, verify_node_parity};
 
 /// How the functions of `prototype_members` start: with the types their
 /// interfaces declare.
@@ -251,6 +251,13 @@ fn a_member_that_another_entry_does_not_install_is_checked() -> TestResult {
         !one.contains(text),
         format!("`main.ts` always installs it, and the call is checked:\n{one}"),
     )
+}
+
+/// The receiver of an added member is the object it is called on, at every type its
+/// `this` can be declared at, with and without parameters beside it.
+#[test]
+fn an_added_member_gets_the_object_it_is_called_on() -> TestResult {
+    verify_node_parity("prototype_member_receivers")
 }
 
 /// Whether a call asks if its member is installed is what `AnTT` computes with

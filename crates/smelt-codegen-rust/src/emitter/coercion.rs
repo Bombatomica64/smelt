@@ -142,6 +142,9 @@ impl FunctionEmitter<'_> {
             return Ok(upcast);
         }
         let source_ty = self.operand_ty(operand)?;
+        if let Some(empty) = self.written_null_at(operand, target, scope)? {
+            return Ok(empty);
+        }
         // A function at an object type: its `name` and `length` read off the
         // operand itself, where the static name is known.
         if let Some(record) = self.function_record_expr(
@@ -164,7 +167,10 @@ impl FunctionEmitter<'_> {
             return Ok(wrapped);
         }
         let conversion = self.convert(source_ty, target, scope)?;
-        if matches!(conversion, Conversion::Key { .. } | Conversion::PyInt(_)) {
+        if matches!(
+            conversion,
+            Conversion::Key { .. } | Conversion::PyInt(_) | Conversion::Member
+        ) {
             return self.write_conversion(conversion, &operand_expr, (source_ty, target), scope);
         }
         // A function goes into an `Any` as the shared handle its type names.
@@ -433,7 +439,10 @@ impl FunctionEmitter<'_> {
         // A conversion of one value says itself what it moves across the erased
         // runtime; one with parts has a reason for all of them.
         let _python_crossing = match conversion {
-            Conversion::Key { .. } | Conversion::PyInt(_) | Conversion::Python(_) => None,
+            Conversion::Key { .. }
+            | Conversion::PyInt(_)
+            | Conversion::Member
+            | Conversion::Python(_) => None,
             Conversion::Same
             | Conversion::KeyOfUnion
             | Conversion::Truth
@@ -563,6 +572,9 @@ impl FunctionEmitter<'_> {
         // first, so they still accept a non-erased source.) `value_at_type`
         // handles a non-erased `Option` source directly without delegating back
         // to `extract`, so this cannot recurse.
+        if let Some(empty) = self.written_null_at(value, target, scope)? {
+            return Ok(empty);
+        }
         let source_ty = self.operand_ty(value)?;
         let target_is_primitive = matches!(
             self.mir.types.get(target),
@@ -648,7 +660,113 @@ impl FunctionEmitter<'_> {
     /// the same query the coercion path and the container annotation ask — so
     /// the recovered entries cannot carry a `T` the annotation erased, or vice
     /// versa.
+    ///
+    /// An erased `null` is no value of a type without one, and throws
+    /// ([`Self::refuses_null`]).
     pub(in crate::emitter) fn extract_rendered(
+        &self,
+        text: &RustExpr,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        if self.refuses_null(target) {
+            let checked = RustExpr::chain(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "smelt_not_null({}, {:?})",
+                    text.cloned_value().delimited(),
+                    self.js_type_name(target)
+                ),
+            ))
+            .answered();
+            return self.extract_present(&checked, target, scope);
+        }
+        self.extract_present(text, target, scope)
+    }
+
+    /// The value of `target` for the operand `operand`, a `null` the source writes
+    /// itself ([`Self::is_written_null`]); `None` for any other operand, and
+    /// where `target` has no empty value.
+    fn written_null_at(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.is_written_null(operand) || !self.empty_for_written_null(target) {
+            return Ok(None);
+        }
+        let source_ty = self.operand_ty(operand)?;
+        let erased = matches!(self.mir.types.get(source_ty), Some(Type::Unknown));
+        if erased && self.refuses_null(target) {
+            self.extract_present(&self.operand_expr(operand)?, target, scope)
+        } else {
+            self.absent_value_at(target, smelt_hir::Absence::Null)
+        }
+        .map(Some)
+    }
+
+    /// Whether `operand` is a `null` the source writes at an erased type where it
+    /// is used (`null as any`, `null as unknown as T`), as against one a binding
+    /// holds.
+    fn is_written_null(&self, operand: &Operand) -> bool {
+        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
+        else {
+            return false;
+        };
+        self.function.language != smelt_hir::Language::Python
+            && self
+                .local_decl(*local)
+                .is_ok_and(|decl| decl.kind == LocalKind::Temp)
+            && match self.single_assigned_value(*local) {
+                Some(Rvalue::Use(value) | Rvalue::UnknownCast { value, .. }) => {
+                    matches!(value, Operand::Const(Constant::None)) || self.is_written_null(value)
+                }
+                _ => false,
+            }
+    }
+
+    /// Whether `target` has no `null` and an empty value stands for one the
+    /// source writes there, as for a bare `null` (`null!`): a function that
+    /// ignores the argument (`f(null as any)`) still runs. An object of a class
+    /// or a record has no such value.
+    fn empty_for_written_null(&self, target: TypeId) -> bool {
+        self.refuses_null(target)
+            || matches!(
+                self.mir.types.get(target),
+                Some(Type::Set(_) | Type::JsMap(..) | Type::Symbol)
+            )
+            || self.concrete_union_members(target).is_some()
+    }
+
+    /// Whether the extraction at `target` checks for `null` itself: a value of
+    /// the type is never `null`, and its conversion would otherwise answer
+    /// `null` with a value of the type (`""`, `NaN`, `[]`).
+    ///
+    /// The conversion to a record, a union, a `Set` and a class of the runtime
+    /// checks on its own, wherever it is called from. A `boolean` takes `null`
+    /// as `false`: what asks for one (`if`, `!`, a predicate's caller) does so
+    /// in JavaScript too, and never throws. Python's `None` converts as it did.
+    fn refuses_null(&self, target: TypeId) -> bool {
+        self.function.language != smelt_hir::Language::Python
+            && matches!(
+                self.mir.types.get(target),
+                Some(
+                    Type::String
+                        | Type::Float
+                        | Type::Int
+                        | Type::BigInt
+                        | Type::List(_)
+                        | Type::Dict(..)
+                        | Type::Tuple(_)
+                        | Type::Function(_)
+                )
+            )
+    }
+
+    /// [`Self::extract_rendered`] of a value known not to be a `null` that
+    /// `target` lacks.
+    pub(in crate::emitter) fn extract_present(
         &self,
         text: &RustExpr,
         target: TypeId,
@@ -871,7 +989,10 @@ impl FunctionEmitter<'_> {
                     .replace("{item_text}", item_text);
                 // While the argument of an erased call is converted, the object
                 // becomes a view of the dictionary built from it.
+                let same_object = self.shared_dictionary_text("smelt_values", item_text, *item);
+                let is_view = same_object.is_some();
                 let copied = match self.container_adoption(*item) {
+                    _ if let Some(dictionary) = same_object => dictionary,
                     ContainerAdoption::None => entries,
                     ContainerAdoption::View => format!("{{ let smelt_source = smelt_values.clone(); smelt_source.smelt_adopt_dictionary({entries}) }}"),
                     ContainerAdoption::Refused => format!("{{ let smelt_copied = {entries}; smelt_refuse_copied_argument(); smelt_copied }}"),
@@ -882,12 +1003,18 @@ impl FunctionEmitter<'_> {
                 let object_view = if crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
                     && let Ok(erased_item) = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), *item)
                 {
-                    let own_view = format!(
+                    let admitting =
+                        crate::stray_storage::admitting_text(self.mir, self.context, *item);
+                    // `smelt_as_dictionary` looks for the view itself.
+                    let own_view = if is_view && admitting.is_empty() {
+                        copied
+                    } else {
+                        format!(
                         "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view{admitting}, None => {copied} }}",
-                        erased_item = erased_item.delimited(),
-                        admitting = crate::stray_storage::admitting_text(self.mir, self.context, *item)
-                    );
+                        erased_item = erased_item.delimited()
+                    )};
                     let typed_view = match self.accessor_view_text("smelt_values", item_text, *item)? {
+                        _ if is_view => own_view,
                         Some(view) => format!(
                             "match {view} {{ Some(smelt_view) => smelt_view, None => {own_view} }}"
                         ),
@@ -942,6 +1069,12 @@ impl FunctionEmitter<'_> {
                     ))));
                 }
                 let item_text = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;
+                if let Some(dictionary) = self.shared_dictionary_text("smelt_values", item_text.as_str(), *item) {
+                    return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                        "match {smelt_owned_text} {{ SmeltUnknown::Object(smelt_values) => SmeltPropKeyRecord::smelt_of_view({dictionary}), smelt_source => SmeltPropKeyRecord::from_unknown_with(smelt_source, |smelt_value| {item_text}) }}",
+                        smelt_owned_text = smelt_owned_text.delimited(), item_text = item_text.delimited()
+                    ))));
+                }
                 if let Some(view) = self.accessor_view_text("smelt_values", item_text.as_str(), *item)? {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                         "{{ let smelt_source = {smelt_owned_text}; let smelt_view = if let SmeltUnknown::Object(smelt_values) = &smelt_source {{ {view} }} else {{ None }}; match smelt_view {{ Some(smelt_view) => SmeltPropKeyRecord::smelt_of_view(smelt_view), None => SmeltPropKeyRecord::from_unknown_with(smelt_source, |smelt_value| {item_text}) }} }}",
@@ -1076,18 +1209,21 @@ impl FunctionEmitter<'_> {
                     "<{target_text} as SmeltFromUnknown>::smelt_from_unknown(({text}).into_smelt_unknown())", text = text.delimited()
                 ))))
             }
-            // A live record with no field to read out (an empty object
-            // literal's record) is still the object the erased value is: its
-            // own `SmeltFromUnknown` hands back the record it is a view of,
-            // or adopts the object with every key it holds
-            // (`crate::reference_origin`). A default dropped them: es-toolkit's
-            // `merge` writes an array's indices into such a record and
-            // assigns it back through `{} | number[]`.
+            // A record or class of the program with no field to read out is
+            // still the object the erased value is: its own
+            // `SmeltFromUnknown` hands back the instance the value is an
+            // erasure of, as it does for one with fields, and takes an object
+            // that is none as a new one (a live record adopts it with every
+            // key it holds, `crate::reference_origin`: es-toolkit's `merge`
+            // writes an array's indices into such a record and assigns it
+            // back through `{} | number[]`). A default was another object.
             Some(Type::Class { name, .. })
-                if live_view::is_live_record(self.mir, self.context, *name) =>
+                if self.mir.has_class(*name) || self.mir.has_interface(*name) =>
             {
                 self.generated_record_from_unknown_expr(text, target)
             }
+            // Only the runtime's own Python types come here
+            // (`__SmeltPyException`, its arguments, `tuple`).
             Some(Type::Class { .. }) => {
                 Ok(RustExpr::atom("Default::default()"))
             }

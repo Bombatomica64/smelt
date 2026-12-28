@@ -587,6 +587,8 @@ impl ModuleBuilder<'_> {
             "LiteralString" if !self.items.contains_key(name) => Ok(self.intern_type(Type::PyStr)),
             "bool" => Ok(self.intern_type(Type::Bool)),
             "None" | "NoneType" => Ok(self.intern_type(Type::UNDEFINED)),
+            NOT_IMPLEMENTED_TYPE => Ok(self.intern_type(Type::NULL)),
+            "NotImplementedType" if !self.items.contains_key(name) => Ok(self.intern_type(Type::NULL)),
             "Never" | "NoReturn" if !self.items.contains_key(name) => Ok(self.intern_type(Type::Never)),
             // Any value at all. `object` says so; `Any` says nothing.
             "object" if !self.items.contains_key(name) => {

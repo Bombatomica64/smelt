@@ -192,6 +192,9 @@ pub(crate) struct ViewInspect {
     /// cannot name (`StructuralViews::holds_unnamed_cells`): such an object is
     /// drawn from its erased form.
     pub other_cells: Option<String>,
+    /// The test of whether the handle holds a class, which is printed from its erased
+    /// form; `None` where no class is seen as the target.
+    pub class_test: Option<String>,
     /// The accessor of each inspected field, in the fields' order.
     pub getters: Vec<String>,
 }
@@ -363,6 +366,11 @@ pub(crate) fn struct_impl_text(
         for (condition, record) in &found.records {
             text.push_str(&format!(
                 "        if {condition} {{ return SmeltInspect::smelt_inspect(&{record}, ctx, depth); }}\n"
+            ));
+        }
+        if let Some(is_class) = &found.class_test {
+            text.push_str(&format!(
+                "        if {is_class} {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n"
             ));
         }
         if let Some(own) = &found.other_cells {

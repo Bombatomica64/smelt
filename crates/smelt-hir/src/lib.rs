@@ -61,6 +61,8 @@ pub mod op_table;
 pub mod language_view;
 /// C3 method resolution order over class bases.
 pub mod mro;
+/// The spelling of private names shared along a class chain.
+mod private_name;
 pub mod record_views;
 /// The records a value cannot be without.
 mod required_records;
@@ -89,7 +91,7 @@ pub use body::{
     AsyncState, AsyncStateId, AsyncStateMachine, AsyncSuspensionPoint, Block, Body, BodyKind,
     LocalDecl, MatchArm, Pattern, Stmt, TypedAnswer, ValueQuestion,
 };
-pub use bool_at_int::bools_at_ints;
+pub use bool_at_int::{bools_at_ints, parts_at_ints};
 pub use erasure::{
     ERASURE_REASONS, ErasureClass, ErasureReason, ErasureReasonInfo, ErasureRecord,
     ErasureSeverity, line_col, normalize_erasures,
@@ -133,6 +135,7 @@ pub use krate::{
     PANIC_THROW_SYMBOL, PlannedTest, PyMethodParameters, REMOVE_PROTOTYPE_MEMBER_SYMBOL,
     SourceFile, TestPlan, TestScope,
 };
+pub use private_name::{declared_private_name, shared_private_name};
 pub use required_records::{collect_required_records, leads_back_to_itself};
 /// The stdlib element table, re-exported so MIR and codegen name the SAME
 /// type HIR does rather than each reaching for the registry crate.

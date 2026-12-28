@@ -43,6 +43,7 @@ use crate::console_inspect_prelude::{
     self, InspectField, InspectGenerics, InspectedContents, InspectedInstance, InspectedSubclass,
     SubclassParams,
 };
+use crate::structural_views::instance_of::{Tested, test_text};
 
 /// A generated record struct, as the inspect impl needs to see it.
 struct InspectRecord {
@@ -689,6 +690,11 @@ pub(crate) fn emit_console_inspect_support(
             Some(console_inspect_prelude::ViewInspect {
                 records: implementors,
                 other_cells: unnamed.then(|| record.rust_name.clone()),
+                class_test: if context.demand().has(Need::ClassValue) {
+                    test_text(mir, context, ("self", *symbol), Tested::Function)?
+                } else {
+                    None
+                },
                 getters: record
                     .fields
                     .iter()
@@ -898,6 +904,11 @@ impl FunctionEmitter<'_> {
         Some(match self.mir.types.get(ty)? {
             Type::String | Type::PyStr => RustExpr::chain(format!(
                 "smelt_py_str_repr({reference})",
+                reference = reference.delimited()
+            )),
+            // An `int` that may hold a member of an `Enum` has two texts.
+            Type::PyInt if self.context.demand().has(Need::IntMembers) => RustExpr::chain(format!(
+                "SmeltPyRepr::py_repr({reference})",
                 reference = reference.delimited()
             )),
             Type::PyValue => RustExpr::chain(format!(

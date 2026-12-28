@@ -70,7 +70,7 @@ impl IntoSmeltUnknown for &SmeltSymbol { fn into_smelt_unknown(self) -> SmeltUnk
 //~ A checked cast: an erased value that is not a symbol is a type error the
 //~ source's own annotation ruled out, and it keeps the placeholder rather
 //~ than inventing a symbol from a string.
-impl SmeltFromUnknown for SmeltSymbol { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "symbol"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Symbol(spelling) => Self(spelling), _ => Self::default() } } }
+impl SmeltFromUnknown for SmeltSymbol { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "symbol"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "symbol") { SmeltUnknown::Symbol(spelling) => Self(spelling), _ => Self::default() } } }
 impl SmeltJsKeyEq for SmeltSymbol { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsStrictEq for SmeltSymbol { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 
@@ -263,7 +263,14 @@ mod smelt_prop_key {
         //~ That handle of this record.
         pub fn smelt_storage(&self) -> SmeltRecord<JsString, V> { self.record.clone() }
     }
-// @smelt:if accessor_dicts
+// @smelt:if mixed_entries
+    impl<V: SmeltFromUnknown + Clone + 'static> SmeltPropKeyRecord<V> {
+        //~ The copies of its store (`SmeltRecord::smelt_assign`).
+        pub fn smelt_assign(&self, source: &Self, admit: impl Fn(JsString)) { self.record.smelt_assign(&source.record, admit); }
+        pub fn smelt_copy(&self) -> Self { Self::of(self.record.smelt_copy()) }
+    }
+// @smelt:end
+// @smelt:if viewed_objects
     impl<V> SmeltPropKeyRecord<V> {
         //~ The record over `view`, a live view of an object with accessors
         //~ (`SmeltObject::smelt_accessor_view`).

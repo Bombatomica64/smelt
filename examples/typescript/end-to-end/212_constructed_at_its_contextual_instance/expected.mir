@@ -84,7 +84,7 @@ fn main (FuncId(5)) -> None
     %22 temp: String | Float
     %23 temp: Some<String | Float>
     %24 temp: List<None | Some<String | Float>>
-    %25 temp: fn(None | Some<String | Float>, Int, List<None | Some<String | Float>>) -> String
+    %25 temp: fn(None | Some<String | Float>, Float, List<None | Some<String | Float>>) -> String
     %26 temp: List<String>
     %27 temp: String
     %28 temp: None

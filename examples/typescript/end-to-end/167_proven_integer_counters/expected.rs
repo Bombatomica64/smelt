@@ -1162,7 +1162,7 @@ pub(crate) fn halve() -> f64 {
 pub(crate) fn captured(xs: SmeltList<f64>) -> f64 {
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
-    let mut _smelt_tmp_5: ::std::rc::Rc<dyn Fn(f64, i64, &SmeltList<f64>) -> ()>;
+    let mut _smelt_tmp_5: ::std::rc::Rc<dyn Fn(f64, f64, &SmeltList<f64>) -> ()>;
     let mut _smelt_tmp_6: ();
     let smelt_capture_seen: ::std::rc::Rc<::std::cell::RefCell<f64>> = ::std::rc::Rc::new(::std::cell::RefCell::new(0.0));
     let mut i: usize = 0;
@@ -1172,7 +1172,7 @@ pub(crate) fn captured(xs: SmeltList<f64>) -> f64 {
     if !(_smelt_tmp_4) { break; }
     _smelt_tmp_5 = ::std::rc::Rc::new({
     let smelt_capture_seen = smelt_capture_seen.clone();
-    move |_arg0: f64, _arg1: i64, _arg2: &SmeltList<f64>| {
+    move |_arg0: f64, _arg1: f64, _arg2: &SmeltList<f64>| {
     let _smelt_tmp_2: f64 = (*smelt_capture_seen.borrow()) + 1.0;
     (*smelt_capture_seen.borrow_mut()) = _smelt_tmp_2;
     ()
@@ -1180,12 +1180,12 @@ pub(crate) fn captured(xs: SmeltList<f64>) -> f64 {
 });
     _smelt_tmp_6 = { let smelt_callback = ::std::rc::Rc::new({
     let smelt_capture_seen = smelt_capture_seen.clone();
-    move |_arg0: f64, _arg1: i64, _arg2: &SmeltList<f64>| {
+    move |_arg0: f64, _arg1: f64, _arg2: &SmeltList<f64>| {
     let _smelt_tmp_2: f64 = (*smelt_capture_seen.borrow()) + 1.0;
     (*smelt_capture_seen.borrow_mut()) = _smelt_tmp_2;
     ()
     }
-}); let smelt_array = xs.clone(); smelt_array.borrow().iter().enumerate().filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1)).for_each(|(smelt_index, smelt_item)| { let _ = (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array); }); () };
+}); let smelt_array = xs.clone(); smelt_array.borrow().iter().enumerate().filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1)).for_each(|(smelt_index, smelt_item)| { let _ = (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array); }); () };
     i = i + 1;
     }
     return (*smelt_capture_seen.borrow());

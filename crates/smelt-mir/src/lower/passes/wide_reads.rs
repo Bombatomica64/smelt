@@ -46,8 +46,8 @@ use smelt_hir::{
 };
 
 use crate::{
-    BasicBlock, BodyOwner, BuiltinFn, Callee, GlobalProjection, LocalDecl, LocalId, LocalKind, Mir,
-    MirField, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, BuiltinFn, Callee, GlobalProjection, LocalDecl, LocalId,
+    LocalKind, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 use super::super::LoweringFacts;
@@ -288,6 +288,61 @@ impl Carriers {
     }
 }
 
+/// How a position converts an erased value to a type without `null`.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Conversion {
+    /// The operation the position assigns does.
+    Operation,
+    /// The position stores or returns the value at this type.
+    Stored(TypeId),
+}
+
+/// A conversion, and the block and statement index it is at.
+pub(super) type ConversionAt = (BlockId, usize, Conversion);
+
+/// The positions of the body `owner` that convert an erased value to a type
+/// without `null`, in order, except those that are calls.
+pub(super) fn conversions(mir: &Mir, records: &Records<'_>, owner: BodyOwner) -> Vec<ConversionAt> {
+    let (Some(body), Some(result)) = (mir.body(owner), result_type(mir, owner)) else {
+        return Vec::new();
+    };
+    let uses = Uses {
+        mir,
+        records,
+        locals: body.locals,
+        result,
+        reads: DeclaredTypes::new(),
+        kept: &|_, _| false,
+    };
+    let mut found = Vec::new();
+    for block in body.blocks {
+        for (position, statement) in block.statements.iter().enumerate() {
+            let conversion = if let Statement::Assign { dest, value } = statement {
+                let slots = uses.slots(value, uses.local_type(*dest));
+                (uses.refuses_null(&slots) || uses.converts_key(value))
+                    .then_some(Conversion::Operation)
+            } else if let Statement::AssignPlace {
+                place,
+                value: Rvalue::Use(stored),
+            } = statement
+            {
+                uses.place_type(place)
+                    .filter(|ty| uses.refuses_null(&[(stored, uses.slot(*ty, None))]))
+                    .map(Conversion::Stored)
+            } else {
+                None
+            };
+            found.extend(conversion.map(|how| (block.id, position, how)));
+        }
+        if let Some(terminator @ Terminator::Return(_)) = &block.terminator
+            && uses.refuses_null(&uses.terminator_slots(terminator))
+        {
+            found.push((block.id, block.statements.len(), Conversion::Stored(result)));
+        }
+    }
+    found
+}
+
 /// The operand `statement` evaluates to, and the local it assigns it to: a copy,
 /// or a write of a module variable, which answers what it wrote.
 const fn handed_on(statement: &Statement) -> Option<(&Operand, LocalId)> {
@@ -399,6 +454,101 @@ impl Uses<'_> {
     fn read(&self, operand: &Operand) -> Option<(LocalId, TypeId)> {
         let local = operand.local()?;
         self.reads.get(&local).map(|declared| (local, *declared))
+    }
+
+    /// Whether one of `slots` takes an erased value at a type without `null`.
+    ///
+    /// A union with a generic arm (`R | Error`) holds any value, and a `boolean`
+    /// reads a `null` as `false`.
+    fn refuses_null(&self, slots: &[(&Operand, Slot)]) -> bool {
+        let any_value = |arm: &TypeId| {
+            matches!(
+                self.mir.types.get(*arm),
+                None | Some(
+                    Type::TypeParam { .. }
+                        | Type::Unknown
+                        | Type::IndexedAccess { .. }
+                        | Type::None(_)
+                        | Type::Never
+                )
+            )
+        };
+        slots.iter().any(|(operand, slot)| {
+            matches!(slot, Slot::Arms(arms) if !arms.null
+                && !arms.present.is_empty()
+                && !arms.present.iter().any(any_value)
+                && !matches!(*arms.present, [arm] if self.mir.types.get(arm) == Some(&Type::Bool)))
+                && self.is_erased(operand)
+        })
+    }
+
+    /// Whether `computed` stores an entry of a `Map` with typed keys under an
+    /// erased one. A record takes the text of any key.
+    fn converts_key(&self, computed: &Rvalue) -> bool {
+        let Rvalue::DictSet { dict, key, .. } = computed else {
+            return false;
+        };
+        let Some(Type::JsMap(named_by, _)) = self
+            .operand_type(dict)
+            .and_then(|ty| self.mir.types.get(self.present(ty)))
+        else {
+            return false;
+        };
+        self.refuses_null(&[(key, self.slot(*named_by, None))])
+    }
+
+    /// Whether `operand` reads an erased value, or a member of one.
+    fn is_erased(&self, operand: &Operand) -> bool {
+        let erased = |ty: Option<TypeId>| {
+            ty.is_some_and(|own| {
+                matches!(
+                    self.mir.types.get(self.present(own)),
+                    Some(Type::Unknown | Type::TypeParam { .. })
+                )
+            })
+        };
+        erased(self.operand_type(operand))
+            || matches!(
+                operand.place(),
+                Some(Place::Field { base, .. } | Place::Index { base, .. })
+                    if erased(self.local_type(*base))
+            )
+    }
+
+    /// The type of the slot `place` is, where the program names it.
+    fn place_type(&self, place: &Place) -> Option<TypeId> {
+        let element = |collection: TypeId, index: &Operand| match (
+            self.mir.types.get(self.present(collection))?,
+            index,
+        ) {
+            (
+                Type::List(item) | Type::Set(item) | Type::Dict(_, item) | Type::JsMap(_, item),
+                _,
+            ) => Some(*item),
+            (Type::Tuple(items), Operand::Const(crate::Constant::Int(at))) => {
+                items.get(usize::try_from(*at).ok()?).copied()
+            }
+            _ => None,
+        };
+        let property = |record: TypeId, name: Symbol| {
+            if let Some(Type::Dict(_, item)) = self.mir.types.get(self.present(record)) {
+                return Some(*item);
+            }
+            let (ty, binding) = self.field_type(record, |own| own == name)?;
+            self.instance(ty, Some(&binding))
+        };
+        match place {
+            Place::Local(local) => self.local_type(*local),
+            Place::Field { base, field } => property(self.local_type(*base)?, *field),
+            Place::Index { base, index, .. } => element(self.local_type(*base)?, index),
+            Place::Global { base, projection } => {
+                let held = self.mir.global(*base)?.ty;
+                match projection {
+                    GlobalProjection::Field(field) => property(held, *field),
+                    GlobalProjection::Index { index, .. } => element(held, index),
+                }
+            }
+        }
     }
 
     /// Whether the temporary `local` can hold every value of `declared`: it is

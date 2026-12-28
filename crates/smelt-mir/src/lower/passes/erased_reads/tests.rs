@@ -172,7 +172,11 @@ fn only_an_undeclared_object_type_is_guarded() {
         let mir = lower_source(&format!(
             "{declaration}\nfunction f(v: {ty}) {{\n{body}\n}}\n"
         ));
-        assert_eq!(guarded(&mir).len(), expected, "{ty}");
+        // The value read is converted to the result's type, which is guarded too.
+        let reads = guarded(&mir)
+            .into_iter()
+            .filter(|value| !matches!(value, Rvalue::UnknownCast { .. }));
+        assert_eq!(reads.count(), expected, "{ty}");
     }
 }
 
@@ -319,7 +323,7 @@ fn a_write_that_may_meet_an_accessor_is_guarded() {
 fn an_assign_that_may_run_a_setter_is_guarded() {
     let assigned = |declared: &str| {
         let mir = lower_source(&format!(
-            "{declared}\nfunction f(o: Record<string, unknown>) {{ try {{ Object.assign(o, {{ n: 1 }}); }} catch {{ return; }} }}\n"
+            "{declared}\nfunction f(o: Record<string, unknown>, from: any) {{ try {{ Object.assign(o, from); }} catch {{ return; }} }}\n"
         ));
         guarded(&mir)
             .iter()
@@ -328,4 +332,18 @@ fn an_assign_that_may_run_a_setter_is_guarded() {
     };
     assert_eq!(assigned("const s = { set n(v: number) {} };"), 1);
     assert_eq!(assigned("const s = { n: 1 };"), 0);
+}
+
+/// A dictionary of typed values throws for one of another type, which only a program
+/// that writes an untyped object can have given it.
+#[test]
+fn a_dictionary_read_is_guarded_where_entries_may_mix() {
+    let reads = |other: &str| {
+        let mir = lower_source(&format!(
+            "function f(d: Record<string, number>, k: string): number {{ try {{ return d[k]; }} catch {{ return 0; }} }}\n{other}\n"
+        ));
+        guarded(&mir).len()
+    };
+    let plain = reads("function g(o: any): unknown { return o.a; }");
+    assert!(reads("function g(o: any): void { o.a = 1; }") > plain);
 }

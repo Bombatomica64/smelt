@@ -303,6 +303,7 @@ impl IntoSmeltUnknown for SmeltArrayBuffer {
 /// Rebuild byte storage from an erased value.
 impl SmeltFromUnknown for SmeltArrayBuffer {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "ArrayBuffer");
         //~ Any byte-backed record answers here, not only a buffer's:
         //~ every view and every buffer carries its storage under
         //~ `bytes`, so a view crossing into a buffer parameter reads the
@@ -563,6 +564,7 @@ impl SmeltTypedArray {
 /// Rebuild a typed-array view from an erased value.
 impl SmeltFromUnknown for SmeltTypedArray {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "typed array");
         //~ Any byte-backed record answers here, not only a view's: every
         //~ view and every buffer carries its storage under `bytes`, so a
         //~ `DataView` or an `ArrayBuffer` crossing into a byte view
@@ -732,6 +734,7 @@ impl IntoSmeltUnknown for SmeltDataView {
 /// Rebuild a `DataView` from an erased value.
 impl SmeltFromUnknown for SmeltDataView {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "DataView");
         if let Some(origin) = smelt_restore_host_origin::<Self>(&value) { return origin; }
         let SmeltUnknown::Object(map) = value else { return Self::new() };
         let Some(SmeltUnknown::Array(items)) = map.get("bytes") else { return Self::new() };

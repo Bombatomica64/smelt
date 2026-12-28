@@ -68,7 +68,7 @@ fn smelt_added_member(value: &SmeltUnknown, field: &str) -> Option<SmeltUnknown>
     let own = smelt_prototype_chain(Some(&host)).iter().find_map(|host| smelt_prototype_own_member(host, field));
     let member = own.or_else(|| {
         let is_object = matches!(value, SmeltUnknown::Object(_) | SmeltUnknown::Function(_));
-        let has_own = is_object || smelt_built_in_method(&host, field).is_some() || smelt_builtin_member_entry(&host, "prototype", field).is_some();
+        let has_own = is_object || smelt_builtin_prototype_method(&host, field).is_some();
         if has_own { None } else { smelt_prototype_own_member("Object", field) }
     })?;
     if smelt_has_own_property(value, field) { return None; }
@@ -89,18 +89,5 @@ fn smelt_listed_prototype_members<K: SmeltFromUnknown + PartialEq, L: Into<Vec<K
         }
     });
     keys.into()
-}
-
-/// What the prototype object of the built-in `class` has by the name `field`
-/// before the program gives it one: a method that takes its receiver from the
-/// call.
-fn smelt_built_in_method(class: &str, field: &str) -> Option<SmeltUnknown> {
-    let family = match class {
-        "Array" => SmeltPrototypeFamily::Array,
-        "String" => SmeltPrototypeFamily::String,
-        "Number" => SmeltPrototypeFamily::Number,
-        _ => return None,
-    };
-    smelt_unbound_prototype_method(family, &SmeltUnknown::Undefined, field)
 }
 // @smelt:item-end
