@@ -173,7 +173,7 @@ _smelt_tmp_3
 });
 _smelt_tmp_1
 });
-let _smelt_tmp_5 = ((_smelt_tmp_4)()).clone();
+let _smelt_tmp_5 = (_smelt_tmp_4)();
 let via_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = Some(_smelt_tmp_5);
 let mut via_or_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = None::<::std::rc::Rc<dyn Fn(JsString) -> f64>>;
 let _smelt_tmp_6: bool = !(via_or_assign.is_none());
@@ -191,7 +191,7 @@ _smelt_tmp_3
 });
 _smelt_tmp_1
 });
-_smelt_tmp_9 = ((_smelt_tmp_8)()).clone();
+_smelt_tmp_9 = (_smelt_tmp_8)();
 __smelt_logical_value_2 = _smelt_tmp_9;
 via_or_assign = Some(__smelt_logical_value_2);
 }
@@ -207,7 +207,7 @@ _smelt_tmp_3
 });
 _smelt_tmp_1
 });
-_smelt_tmp_11 = ((_smelt_tmp_10)()).clone();
+_smelt_tmp_11 = (_smelt_tmp_10)();
 direct = _smelt_tmp_11;
 return;
 }"
@@ -518,7 +518,7 @@ export function sortKeysLike(keys: string[], compare?: (a: string, b: string) =>
         rust_items(&source, &["fn sort_keys_like"]),
         r"fn sort_keys_like(keys: SmeltList<JsString>, compare: Option<::std::rc::Rc<dyn Fn(JsString, JsString) -> f64>>) -> SmeltList<JsString> {
 let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_slice_skip = 0usize; let smelt_slice_take = keys.len().saturating_sub(0usize); keys.into_owned_range(smelt_slice_skip, smelt_slice_take) });
-let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ match compare { Some(smelt_comparator) => { _smelt_tmp_2.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); } None => { _smelt_tmp_2.borrow_mut().sort_by(|left, right| left.cmp(right)); } }; _smelt_tmp_2.clone() });
+let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ match compare { Some(smelt_comparator) => { _smelt_tmp_2.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); } None => { _smelt_tmp_2.borrow_mut().sort_by(|left, right| left.cmp(right)); } }; _smelt_tmp_2 });
 return _smelt_tmp_3;
 }"
     );

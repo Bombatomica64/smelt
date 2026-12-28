@@ -210,8 +210,8 @@ impl FunctionEmitter<'_> {
                     format!("smelt_prototype_chain(Some({host:?}))")
                 } else {
                     format!(
-                        "smelt_prototype_chain(smelt_prototype_host(&{}).as_deref())",
-                        self.erase(object)?.tight()
+                        "smelt_prototype_chain(smelt_prototype_host({}).as_deref())",
+                        self.erase(object)?.looked_at().delimited()
                     )
                 };
                 let key = match self.mir.types.get(self.operand_ty(keys)?) {

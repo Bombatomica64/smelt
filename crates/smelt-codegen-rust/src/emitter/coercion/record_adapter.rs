@@ -509,7 +509,7 @@ impl FunctionEmitter<'_> {
         };
         if self.is_prop_key_record_key(source_key) {
             let text = self.type_id(Type::String)?;
-            let stored = value_text.postfix(".smelt_storage()");
+            let stored = value_text.read_in_place().postfix(".smelt_storage()");
             return self.record_of_entries(&stored, (text, source_value), target, scope);
         }
         let record = self.entries_record((source_key, source_value), target)?;

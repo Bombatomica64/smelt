@@ -1354,7 +1354,7 @@ let mut _smelt_tmp_6: JsString;
 let mut out: JsString = JsString::new();
 let mut index: f64 = 0.0;
 loop {
-_smelt_tmp_3 = bytes.clone().length();
+_smelt_tmp_3 = bytes.length();
 _smelt_tmp_4 = index < _smelt_tmp_3;
 if !(_smelt_tmp_4) { break; }
 _smelt_tmp_5 = bytes.get(index).unwrap_or_else(smelt_number_hole);

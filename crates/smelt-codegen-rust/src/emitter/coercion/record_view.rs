@@ -104,7 +104,7 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("internal: a view of no record"))?;
         let storage = self.record_storage(held, seen);
         let handle = if self.is_property_keyed(source) {
-            value_text.postfix(".smelt_storage()")
+            value_text.read_in_place().postfix(".smelt_storage()")
         } else {
             value_text.clone()
         };
@@ -113,8 +113,12 @@ impl FunctionEmitter<'_> {
             view = view.postfix(self.view_call("smelt_stored", (held, storage), storage, scope)?);
         }
         if seen != storage {
-            view =
-                view.postfix(self.view_call("smelt_seen_as", (storage, seen), storage, scope)?);
+            view = view.read_in_place().postfix(self.view_call(
+                "smelt_seen_as",
+                (storage, seen),
+                storage,
+                scope,
+            )?);
         }
         self.context.note_emitted_need(Need::RecordViews);
         if self.is_property_keyed(target) {
@@ -201,7 +205,7 @@ impl FunctionEmitter<'_> {
         let handle = if keyed { ".smelt_storage()" } else { "" };
         let view = format!(
             "{}{handle}.{call}, |smelt_value| ::std::clone::Clone::clone(smelt_value))",
-            value_text.tight()
+            value_text.read_in_place().tight()
         );
         RustExpr::chain(if keyed {
             format!("SmeltPropKeyRecord::smelt_over({view})")

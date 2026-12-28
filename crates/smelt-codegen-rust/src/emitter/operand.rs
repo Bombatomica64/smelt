@@ -501,10 +501,10 @@ impl FunctionEmitter<'_> {
             Some(Type::String) => Ok(value_text.cloned_value()),
             // A symbol, or a property key holding one, is stored on an erased
             // object under its reserved spelling; a string key is itself.
-            Some(Type::PropKey) => Ok(value_text.postfix(".storage_key()").owned()),
+            Some(Type::PropKey) => Ok(value_text.read_in_place().postfix(".storage_key()").owned()),
             Some(Type::Symbol) => Ok(RustExpr::chain(format!(
                 "JsString::from({value_text}.storage_key())",
-                value_text = value_text.tight()
+                value_text = value_text.read_in_place().tight()
             ))
             .owned()),
             Some(Type::Optional(inner, _)) => {

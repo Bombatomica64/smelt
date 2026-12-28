@@ -1586,7 +1586,7 @@ return self._value.clone();
 }
 
 fn read(o: Ok_) -> SmeltPyInt {
-let _smelt_tmp_1: SmeltPyInt = o.ok_value().clone();
+let _smelt_tmp_1: SmeltPyInt = o.ok_value();
 return _smelt_tmp_1;
 }"
     );
@@ -1867,7 +1867,7 @@ return Ok(self.inner.clone());
 
 fn spread(&self) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([]);
-let _smelt_tmp_2: SmeltUnknown = SmeltUnknown::String((self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone()).into());
+let _smelt_tmp_2: SmeltUnknown = SmeltUnknown::String((self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error))).into());
 let _smelt_tmp_3: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(smelt_copied_properties(&_smelt_tmp_2).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value))); _smelt_tmp_1 };
 return SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_3));
 }"#

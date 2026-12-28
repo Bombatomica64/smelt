@@ -340,7 +340,7 @@ impl FunctionEmitter<'_> {
                 // awaited it would settle some turns later.
                 RustExpr::chain(format!(
                     "{}.smelt_seen_as(move |smelt_future_value| Ok::<_, {ERROR_BOX}>({}))",
-                    value.tight(),
+                    value.read_in_place().tight(),
                     awaited.delimited()
                 ))
             }

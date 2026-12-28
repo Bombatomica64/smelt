@@ -727,7 +727,7 @@ impl FunctionEmitter<'_> {
         let Some(check) = self.tagged_instance_check(static_class, class) else {
             return Ok(None);
         };
-        Ok(Some(RustExpr::atom(check(value.tight().as_ref()))))
+        Ok(Some(RustExpr::atom(check(&value.read_in_place().tight()))))
     }
 
     /// The test of whether an instance held at `static_class`, given as a place

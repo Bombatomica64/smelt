@@ -1228,7 +1228,7 @@ impl FunctionEmitter<'_> {
             if item.spread {
                 statements.push(format!(
                     "smelt_splice_replacements.extend(({value_text}).borrow().iter().cloned());",
-                    value_text = value_text.delimited()
+                    value_text = value_text.read_in_place().delimited()
                 ));
             } else {
                 statements.push(format!(

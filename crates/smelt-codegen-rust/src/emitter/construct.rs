@@ -429,9 +429,9 @@ impl FunctionEmitter<'_> {
         let value_text = self.erase(value)?;
         let target_text = self.erase(target)?;
         Ok(RustExpr::chain(format!(
-            "smelt_instance_of_value(&{value_text}, &{target_text})",
-            value_text = value_text.tight(),
-            target_text = target_text.tight()
+            "smelt_instance_of_value({value_text}, {target_text})",
+            value_text = value_text.looked_at().delimited(),
+            target_text = target_text.looked_at().delimited()
         )))
     }
 }

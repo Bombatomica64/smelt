@@ -1104,9 +1104,9 @@ impl FunctionEmitter<'_> {
     /// `int`, and rustc has to be told.
     fn at_fixed_type(&self, value: &RustExpr, ty: TypeId) -> Result<String, EmitError> {
         Ok(format!(
-            "<dyn ::std::any::Any>::downcast_ref::<{}>(&{}).cloned().expect(\"the class fixes the type\")",
+            "<dyn ::std::any::Any>::downcast_ref::<{}>({}).cloned().expect(\"the class fixes the type\")",
             self.rendered_type(ty)?,
-            value.tight()
+            value.looked_at().delimited()
         ))
     }
 }

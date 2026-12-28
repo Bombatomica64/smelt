@@ -149,8 +149,8 @@ impl FunctionEmitter<'_> {
             None => "None".to_owned(),
         };
         Ok(RustExpr::atom(format!(
-            "SmeltTypedArray::over_buffer({kind}, &{buffer_text}, {offset_text}, {length_text})",
-            buffer_text = buffer_text.tight()
+            "SmeltTypedArray::over_buffer({kind}, {buffer_text}, {offset_text}, {length_text})",
+            buffer_text = buffer_text.looked_at().delimited()
         )))
     }
 
@@ -183,8 +183,8 @@ impl FunctionEmitter<'_> {
             None => "None".to_owned(),
         };
         Ok(RenderedCall::propagating(RustExpr::atom(format!(
-            "smelt_typed_array_view_throwing({kind}, &{buffer_text}, {offset_text}, {length_text})",
-            buffer_text = buffer_text.tight()
+            "smelt_typed_array_view_throwing({kind}, {buffer_text}, {offset_text}, {length_text})",
+            buffer_text = buffer_text.looked_at().delimited()
         ))))
     }
 
@@ -214,8 +214,8 @@ impl FunctionEmitter<'_> {
             None => "None".to_owned(),
         };
         Ok(RustExpr::atom(format!(
-            "SmeltDataView::over_buffer(&{buffer_text}, {offset_text}, {length_text})",
-            buffer_text = buffer_text.tight()
+            "SmeltDataView::over_buffer({buffer_text}, {offset_text}, {length_text})",
+            buffer_text = buffer_text.looked_at().delimited()
         )))
     }
 
