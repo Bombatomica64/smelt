@@ -162,3 +162,11 @@ fn a_narrowed_local_is_what_any_branch_left() -> TestResult {
         format!("`keeps` counts in numbers alone:\n{keeps}"),
     )
 }
+
+/// Behaviour, against Node: a loop that gives each item, or a part of a
+/// destructured value, to a narrowed local leaves any value of its declared type
+/// there.
+#[test]
+fn a_narrowed_local_is_what_a_loop_visits() -> TestResult {
+    verified_program("reassigned_targets", &[]).map(drop)
+}

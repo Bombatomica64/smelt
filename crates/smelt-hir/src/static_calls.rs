@@ -152,7 +152,7 @@ pub fn specialize_calls_in(
 }
 
 /// The bodies of the closures the statements of `body` make.
-fn closures_of(krate: &Crate, body: BodyId) -> Vec<BodyId> {
+pub(crate) fn closures_of(krate: &Crate, body: BodyId) -> Vec<BodyId> {
     let Some(body) = krate.bodies.get(body.0 as usize) else {
         return Vec::new();
     };

@@ -326,3 +326,48 @@ export function unrelated(n: Named): string { return n instanceof Rock ? n.name 
     ensure_eq!(receivers, ["Cat", "Cat", "Named"]);
     Ok(())
 }
+
+/// A branch that leaves the function reaches nothing after the `if`, and a
+/// block's own variable is another one: neither widens the local.
+///
+/// Planted defects: the branch that leaves counted among the ends of the `if`,
+/// and the inner variable taken for the outer one.
+#[test]
+fn a_branch_that_leaves_and_an_inner_variable_widen_nothing() -> Result<(), String> {
+    for (statement, expected) in [
+        ("if (at > 1) { held = at; return 0; }", "String"),
+        (
+            "if (at > 1) { let held: string | number = \"\"; held = at; }",
+            "String",
+        ),
+        ("if (at > 1) { held = at; }", "<union>"),
+    ] {
+        let mut ctx = HirCtx::new();
+        lower_checked_ok(
+            &format!(
+                "export function use(given: string | number, at: number): string | number {{\n\
+                 let held: string | number = given;\n\
+                 if (typeof held !== \"string\") {{ return 1; }}\n\
+                 {statement}\nreturn held; }}\n"
+            ),
+            &mut ctx,
+        )?;
+        let body = function_body(&ctx, any_function(&ctx, "use")?)?;
+        let returned = body
+            .stmts
+            .iter()
+            .rev()
+            .find_map(|stmt| match stmt {
+                Stmt::Return(Some(value)) => body.exprs.get(value.0 as usize),
+                _ => None,
+            })
+            .ok_or("`use` returns a value")?;
+        let found = match ctx.krate.types.get(returned.ty) {
+            Some(Type::String) => "String",
+            Some(Type::Union(_)) => "<union>",
+            other => return Err(format!("{statement}: {other:?}, {:?}", returned.kind)),
+        };
+        ensure!(found == expected, "{statement}: {found}");
+    }
+    Ok(())
+}

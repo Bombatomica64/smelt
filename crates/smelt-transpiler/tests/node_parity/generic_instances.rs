@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::common::{TestResult, ensure, ensure_eq};
+use crate::common::{TestResult, ensure, ensure_eq, generated_fn};
 use crate::verified_program;
 
 /// What every type parameter of these fixtures is bounded by.
@@ -544,4 +544,39 @@ fn a_never_slot_holds_what_untyped_code_puts_there() -> TestResult {
 #[test]
 fn a_function_given_for_an_untyped_callback_claims_no_instance() -> TestResult {
     verified_program("flow_of_claims", &[]).map(drop)
+}
+
+/// Behaviour, against Node: an element past the end of a list is `undefined`
+/// where a local closure or another function of the program answers it, and so is
+/// a variable no path assigned, which the source reads as `best!`.
+///
+/// Type preservation: a function that never asks keeps its type parameter.
+#[test]
+fn a_missing_answer_and_an_unassigned_variable_are_undefined() -> TestResult {
+    let program = verified_program("missing_answers", &[])?;
+    ensure(
+        program.contains("fn chosen<T: "),
+        format!("`chosen` is not generic in:\n{program}"),
+    )?;
+    let unset = generated_fn(&program, "unset")?;
+    ensure(
+        unset.contains("Option<SmeltList<f64>>"),
+        format!("`row` is no optional list in:\n{unset}"),
+    )
+}
+
+/// Behaviour, against Node: a value of a type parameter is a key, an index, a
+/// separator, and an object whose keys, values and properties are read.
+///
+/// Type preservation: each function keeps its type parameter.
+#[test]
+fn a_value_of_a_kept_parameter_is_read_with() -> TestResult {
+    let program = verified_program("kept_parameter_reads", &[])?;
+    for name in ["keys_of", "values_of", "field", "field_or", "has", "always"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` is not generic in:\n{program}"),
+        )?;
+    }
+    Ok(())
 }

@@ -13,7 +13,8 @@
 //! and its parameters, across calls ([`crate::missing_flow`]). The makers are an
 //! element read that may not find its value, an optional value (a key read's,
 //! `items.pop()`) put where its absence cannot be kept with no presence test
-//! proving it is there ([`smelt_mir::narrowing`]), an operation that sets the
+//! proving it is there ([`smelt_mir::narrowing`]), a variable declared without a
+//! value that some path reads as it is, an operation that sets the
 //! length of a list or deletes a slot, and a call of a function whose body is not
 //! known here. A write past the end of a list fills the slots before it with the
 //! element type's default (`docs/null-and-undefined.md`), so it makes one only
@@ -36,8 +37,8 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{BinOp, IntWidth, Symbol, Type, TypeId};
 use smelt_mir::{
-    BasicBlock, BlockId, BodyOwner, Callee, Constant, FuncId, LocalDecl, LocalId, Mir, MirBody,
-    MirClosure, MirFunction, NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, Constant, FuncId, LocalDecl, LocalId, LocalKind, Mir,
+    MirBody, MirClosure, MirFunction, NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
     narrowing::AssertedOptionals,
 };
 
@@ -589,7 +590,10 @@ impl<'mir> Search<'mir> {
     /// What `statement` does beyond its reads.
     fn statement(&mut self, body: MirBody<'_>, statement: &Statement, own: &HashSet<LocalId>) {
         match statement {
-            Statement::Assign { dest, value } => self.rvalue(body, value, *dest, own),
+            Statement::Assign { dest, value } => {
+                self.leave(body, *dest, self.starts_unset(body, *dest, value));
+                self.rvalue(body, value, *dest, own);
+            }
             Statement::AssignPlace { place, value } => {
                 let (Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. }) =
                     place
@@ -624,6 +628,18 @@ impl<'mir> Search<'mir> {
             }
             Statement::StorageLive(_) => {}
         }
+    }
+
+    /// Whether `value`, stored in `dest`, is the `undefined` a variable of the
+    /// source holds until it is assigned (`let last: T;`). Lowering stores none
+    /// where every path assigns the variable before reading it.
+    fn starts_unset(&self, body: MirBody<'_>, dest: LocalId, value: &Rvalue) -> bool {
+        matches!(value, Rvalue::Use(Operand::Const(Constant::Undefined)))
+            && body.local_decl(dest).is_some_and(|decl| {
+                matches!(decl.kind, LocalKind::UserBinding(_))
+                    && !matches!(self.mir.types.get(decl.ty), Some(Type::Optional(..)))
+                    && may_be_of_param(self.mir, decl.ty)
+            })
     }
 
     /// What evaluating `value` into `dest` does beyond its reads.
