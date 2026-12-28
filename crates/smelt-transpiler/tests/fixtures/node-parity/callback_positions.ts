@@ -11,6 +11,10 @@ const e = [1, 2, 3, 4]; for (const [i, x] of e.entries()) { e.pop(); show("entri
 const f = [1, 2, 3, 4]; for (const i of f.keys()) { f.pop(); show("keys", i, text(f[i])); }
 const h = [1, 2, 3, 4]; show("cut sum", h.reduce((s, x, i) => { h.length = 2; return s + h[i]!; }, 0), h.length); const k = [1, 2, 3, 4]; show("cut filter", k.filter((x, i) => { k.length = 1; return k[i]! + x > 0; }));
 const whole: [number, number][] = []; for (const pair of ys.entries()) { pair[0] += 0.5; whole.push(pair); show("pair", pair[0], pair); } show("whole", whole);
+// A `finally` runs on each way out, with the callbacks it builds.
+function out(xs: number[], n: number): number { let s = 0; try { if (n > 2) return n; if (n > 1) throw new Error("x"); s = 1; } catch { s = 5; } finally { const r = xs.map((x, i) => x + ys[i]!); show("finally", r, xs.map((_, i) => i / 2)); s += r.length; } return s; }
+function around(xs: number[], n: number): number[] { for (const k of [1, 2]) { try { if (n === k) continue; if (n > 5) break; } finally { const h = (x: number, i: number): number => (ys[i] ?? 0) + x; show("around", xs.map(h), h(0, 0.5), xs.reduce((a, x, i) => a + x * ys[i]!, 0)); } } return xs; }
+for (const n of [0, 2, 3]) show("out", out([1, 2, 3], n)); show("around", around([1, 2], 1), around([1, 2], 9));
 show("other", [1, 2, 3, 4, 5].map((_, i) => text(ys[i])), Array.from({ length: 5 }, (_, i) => text(ys[i])));
 // Below zero.
 show("before", ys.map((_, i) => text(ys[i - 1])), ys.map((_, i) => text(ys[i - 5])), ys.map((_, i) => i - 5), ys.map((_, i) => 0 - i));

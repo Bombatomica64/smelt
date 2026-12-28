@@ -178,7 +178,8 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// [`UnreadDescriptions`] runs once, before anything reads the functions it
 /// drops, [`MethodWalkBound`] once, on the loops as lowering builds them,
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
-/// them, [`TupleParts`] once, so that the rest sees the parts as locals, the fixpoint passes until a round changes nothing, then
+/// them, [`TupleParts`] once, so that the rest sees the parts as locals, the
+/// fixpoint passes until a round changes nothing, then
 /// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
 /// [`CapturedOperands`], [`MoveOnLastUse::settled`], [`InBoundsReads`] and
 /// [`EmptyTests`] once each.

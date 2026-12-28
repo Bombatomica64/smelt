@@ -2,15 +2,19 @@
 //!
 //! `xs.map((x, i) => ..)` calls its callback with the positions of the list, and
 //! nobody else can call it: the closure is constructed into a local that this one
-//! operation reads, or that is only moved into such a local. So the index is a whole number from 0 on when the callback
-//! starts, below the largest length a list can have. No more than that is known:
-//! the callback may shorten the list, or read another one, so a read at the index
-//! keeps its bounds check.
+//! operation reads, or that is only moved into such a local. So the index is a
+//! whole number from 0 on when the callback starts, below the largest length a
+//! list can have. No more than that is known: the callback may shorten the list,
+//! or read another one, so a read at the index keeps its bounds check.
+//!
+//! The parameter belongs to the closure, not to one place that constructs it. A
+//! `finally` is copied to each way out of its `try`, with the closures it builds,
+//! so a closure that is constructed at two places is left alone.
 //!
 //! A closure that is stored, called, handed on or captured has another read, and
 //! its parameters may be anything (`proofs/src/Turns.antt`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{IntWidth, Language, Type, TypeId, TypeInterner};
 
@@ -88,9 +92,26 @@ fn mentions(body: MirBody<'_>) -> HashMap<LocalId, (usize, usize)> {
     counts
 }
 
+/// The closures that exactly one statement of the program constructs.
+fn built_once(mir: &Mir) -> HashSet<ClosureId> {
+    let mut built: HashMap<ClosureId, usize> = HashMap::new();
+    for value in mir
+        .bodies()
+        .flat_map(|body| body.blocks)
+        .flat_map(BasicBlock::values)
+    {
+        if let Rvalue::Closure { id, .. } = value {
+            *built.entry(*id).or_default() += 1;
+        }
+    }
+    built.retain(|_, places| *places == 1);
+    built.into_keys().collect()
+}
+
 /// The callbacks whose index is a `number`.
 pub(super) fn callbacks(mir: &Mir, float: TypeId) -> Callbacks {
     let mut found = Callbacks::new();
+    let built = built_once(mir);
     for body in mir.bodies() {
         let calls: Vec<(LocalId, usize)> = body
             .blocks
@@ -104,6 +125,7 @@ pub(super) fn callbacks(mir: &Mir, float: TypeId) -> Callbacks {
         let holders = Holders::of(mir, body, float);
         for (local, position) in calls {
             if let Some((id, held)) = holders.closure(local, position)
+                && built.contains(&id)
                 && let Some(closure) = mir.closure(id)
                 && let Some(index) = number_parameter(closure, position, float)
             {
