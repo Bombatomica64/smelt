@@ -502,9 +502,9 @@ impl ModuleBuilder<'_> {
         self.scope.narrowed.prove(facts);
         let lowered = (|| {
             let read = self.named_condition(test, body, block)?;
-            let test = read.as_ref().unwrap_or(test);
-            let cond = self.python_condition(test, body)?;
-            let proved = self.narrowing_facts(test, body);
+            let condition = read.as_ref().unwrap_or(test);
+            let cond = self.python_condition(condition, body)?;
+            let proved = self.narrowing_facts(condition, body);
             let (then_block, then_end) = self.branch(&proved.then_facts, &first.body, body)?;
             let (else_block, else_end) = self.elif_else_chain(&proved.else_facts, clauses.get(1..).unwrap_or(&[]), body)?;
             body.push_stmt_to_block(block, HirStmt::If { cond, then_block, else_block });

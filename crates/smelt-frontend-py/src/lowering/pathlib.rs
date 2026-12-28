@@ -3,6 +3,7 @@
 use smelt_hir::PyPathOp;
 
 impl ModuleBuilder<'_> {
+    /// Intern the class that the Rust backend represents as `PathBuf`.
     fn path_type(&mut self) -> TypeId {
         let name = self.intern_synthesized_name(smelt_stdlib::PY_PATH_CLASS_NAME);
         self.intern_type(Type::Class {
@@ -11,6 +12,7 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Recognize a native path by its reserved class symbol.
     fn is_path(&self, ty: TypeId) -> bool {
         matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
             if self.ctx.krate.symbols.get(*name) == Some(smelt_stdlib::PY_PATH_CLASS_NAME))
@@ -38,6 +40,7 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Assign the Python result type for a native filesystem operation.
     fn path_operation(
         &mut self,
         op: PyPathOp,
@@ -69,6 +72,7 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Accept a path unchanged or construct one from a string component.
     fn path_part(
         &mut self,
         value: smelt_hir::ExprId,
@@ -82,16 +86,17 @@ impl ModuleBuilder<'_> {
         // A JSON field is dynamically typed. Check the string boundary
         // before passing the component to the native path constructor.
         let text = self.intern_type(Type::PyStr);
-        let value = self.at_dynamic_slot(value, text, body)?;
-        if Self::expr_ty(body, value) != text {
+        let component = self.at_dynamic_slot(value, text, body)?;
+        if Self::expr_ty(body, component) != text {
             return Err(SmeltError::unsupported(
                 span,
                 "a path component must be a string or path",
             ));
         }
-        Ok(self.path_operation(PyPathOp::New, vec![value], span, body))
+        Ok(self.path_operation(PyPathOp::New, vec![component], span, body))
     }
 
+    /// Lower imported path constructors and methods on path instances.
     fn path_call(
         &mut self,
         call: &ruff_python_ast::ExprCall,

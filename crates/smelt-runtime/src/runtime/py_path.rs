@@ -1,5 +1,5 @@
 // @smelt:item smelt_py_path when py_path
-/// pathlib conventions that differ from std::path.
+/// `pathlib` conventions that differ from `std::path`.
 #[allow(dead_code)]
 mod smelt_py_path {
     use ::std::path::{Component, Path, PathBuf};
