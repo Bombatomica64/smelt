@@ -1,0 +1,21 @@
+[project]
+name = "remeda-v2-34-1"
+version = "2.34.1"
+description = "Remeda v2.34.1 full Smelt build probe"
+
+[sources]
+roots = ["packages/remeda/src"]
+test-globs = ["**/*.test.ts"]
+entries = ["packages/remeda/src/bench.ts"]
+
+[output]
+target = "@OUT@"
+crate-name = "cbx"
+build = false
+
+[rust]
+edition = "2024"
+
+[strict]
+typescript = true
+python = true

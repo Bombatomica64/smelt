@@ -1,0 +1,12 @@
+[project]
+name = "app"
+version = "0.1.0"
+
+[sources]
+roots = ["src"]
+entries = ["src/bench.ts"]
+
+[output]
+target = "@OUT@"
+crate-name = "cbx"
+build = false
