@@ -240,3 +240,125 @@ pub(super) fn retype_holders(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! The shared cases of `proofs/cases/turns.json`, which `AnTT` runs on its
+    //! model of the decision.
+
+    use std::collections::HashMap;
+
+    use serde_json::Value;
+    use smelt_hir::{Type, TypeId};
+
+    use super::callbacks;
+    use crate::test_programs::lowered;
+    use crate::{LocalId, Mir, Operand, Place, Rvalue, Statement};
+
+    /// The cases, as `AnTT` reads them.
+    const CASES: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/turns.json"
+    ));
+
+    /// A program that makes a callback and gives it to a list operation.
+    const PROGRAM: &str = "export function f(xs: number[]): number[] { \
+        return xs.map((x: number, i: number): number => i); }";
+
+    /// The text at `key` of a case.
+    fn text<'case>(case: &'case Value, key: &str) -> Result<&'case str, String> {
+        case.get(key)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("{case} has no text `{key}`"))
+    }
+
+    /// The items of an array of a case.
+    fn items(value: &Value) -> Result<&[Value], String> {
+        value
+            .as_array()
+            .map(Vec::as_slice)
+            .ok_or_else(|| format!("{value} is not an array"))
+    }
+
+    /// [`PROGRAM`] with the statements of `case` in place of its own, and one new
+    /// local for each name.
+    fn program(case: &Value) -> Result<(Mir, TypeId), String> {
+        let mut mir = lowered(PROGRAM)?;
+        let float = (0_u32..)
+            .zip(mir.types.all())
+            .find_map(|(id, ty)| (*ty == Type::Float).then_some(TypeId(id)))
+            .ok_or("no number")?;
+        let body = mir
+            .functions
+            .iter_mut()
+            .find(|function| !function.params.is_empty())
+            .ok_or("no function")?;
+        let block = body.blocks.first_mut().ok_or("no block")?;
+        let own = |wanted: fn(&Rvalue) -> bool| {
+            let mut found = block.statements.iter();
+            let statement = found.find(|one| one.value().is_some_and(wanted));
+            statement.cloned().ok_or("the program changed")
+        };
+        let made = own(|value| matches!(value, Rvalue::Closure { .. }))?;
+        let walked = own(|value| matches!(value, Rvalue::ListCallback { .. }))?;
+        let holder = made.defs().ok_or("the closure is held")?;
+        let held = body.locals.get(holder.index()).ok_or("no local")?.clone();
+        let result = walked.defs().ok_or("the list is held")?;
+        let mut locals: HashMap<&str, LocalId> = HashMap::new();
+        let mut statements = Vec::new();
+        for entry in items(case.get("body").ok_or("no body")?)? {
+            let mut words = items(entry)?.iter().filter_map(Value::as_str);
+            let kind = words.next().ok_or("no statement")?;
+            let mut names = Vec::new();
+            for name in words {
+                let next = LocalId(u32::try_from(body.locals.len()).map_err(|e| e.to_string())?);
+                names.push(*locals.entry(name).or_insert_with(|| {
+                    body.locals.push(held.clone());
+                    next
+                }));
+            }
+            let read = |local: LocalId| Operand::Copy(Place::Local(local));
+            let (dest, value) = match (kind, names.as_slice(), &made, &walked) {
+                ("makes", &[local], Statement::Assign { value, .. }, _) => (local, value.clone()),
+                ("moves", &[to, from], ..) => (to, Rvalue::Use(read(from))),
+                (
+                    "walks",
+                    &[local],
+                    _,
+                    Statement::Assign {
+                        value: Rvalue::ListCallback { op, walk, list, .. },
+                        ..
+                    },
+                ) => (
+                    result,
+                    Rvalue::ListCallback {
+                        op: *op,
+                        walk: *walk,
+                        list: list.clone(),
+                        callback: read(local),
+                    },
+                ),
+                ("uses", &[local], ..) => (result, Rvalue::List(vec![read(local)])),
+                _ => return Err(format!("{entry} is not a statement")),
+            };
+            statements.push(Statement::Assign { dest, value });
+        }
+        block.statements = statements;
+        Ok((mir, float))
+    }
+
+    #[test]
+    fn callbacks_answer_the_shared_cases() -> Result<(), String> {
+        let file: Value = serde_json::from_str(CASES).map_err(|error| error.to_string())?;
+        for case in items(file.get("cases").ok_or("no cases")?)? {
+            let (mir, float) = program(case)?;
+            let answer = if callbacks(&mir, float).is_empty() {
+                "any"
+            } else {
+                "position"
+            };
+            assert_eq!(answer, text(case, "answer")?, "{}", text(case, "name")?);
+        }
+        Ok(())
+    }
+}

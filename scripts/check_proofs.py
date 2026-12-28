@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "called")
+              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "called", "turns")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -58,6 +58,9 @@ NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
 SEEN_ANSWERS = ("viewed", "copied")
 PLAIN_ANSWERS = ("printed", "formatted")
+# What the callback of a list operation is given as its index, and the statements of turns.json.
+TURN_ANSWERS = ("position", "any")
+TURN_STATEMENTS = {"makes": 1, "moves": 2, "walks": 1, "uses": 1}
 GENERIC_ANSWERS = ("generic", "erased")
 CALLED_ANSWERS = {"typed": "true", "whole": "false"}
 # The facts of called.json, by what the names after each are.
@@ -385,6 +388,23 @@ def render_plain(case):
     definitions = ", ".join(f"({number(name)}, {made(value)})" for name, value in case["definitions"])
     # Each round before the last takes out at least one variable.
     return f"Plain.plan {len(case['definitions'])} [ {definitions} ] {asked} ≡ Plain.{case['answer']}"
+
+
+def render_turns(case):
+    """The AnTT type of one case of turns.json."""
+    only_keys(case, ("name", "body", "asked", "answer"))
+    if case["answer"] not in TURN_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    numbers = {}
+    statements = []
+    for kind, *names in case["body"]:
+        if TURN_STATEMENTS.get(kind) != len(names):
+            raise CaseError(f"malformed statement `{kind}`")
+        locals_named = " ".join(str(numbers.setdefault(name, len(numbers))) for name in names)
+        statements.append(f"Turns.{kind} {locals_named}")
+    # Each round before the last finds at least one more local.
+    return (f"Turns.argument {len(numbers)} [ {', '.join(statements)} ] {numbers[case['asked']]} "
+            f"≡ Turns.{case['answer']}")
 
 
 def optional(value, one):
@@ -732,6 +752,7 @@ from smelt.View use copy, judge, kept, members, view
 use smelt.View
 from smelt.Tuples use any, at, place, short, tuple
 use smelt.Tuples
+use smelt.Turns
 from native.Int use computes, neg_of_nat, of_nat
 from native.List use get_or
 from std.Bool use cond, false, true
@@ -740,12 +761,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs Turns.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           called):
+           called, turns):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -754,7 +775,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
-             ("generic", generics, render_generic), ("called", called, render_called))
+             ("generic", generics, render_generic), ("called", called, render_called),
+             ("turns", turns, render_turns))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -798,6 +820,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(CALLED_ANSWERS) - {case["answer"] for case in called}
     if missing:
         raise CaseError(f"no called case expects {sorted(missing)}")
+    missing = set(TURN_ANSWERS) - {case["answer"] for case in turns}
+    if missing:
+        raise CaseError(f"no turns case expects {sorted(missing)}")
     return "\n".join(text)
 
 

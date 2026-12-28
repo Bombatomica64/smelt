@@ -1,0 +1,154 @@
+-- What a callback is given as its index when a list operation is all that calls it, and what the
+-- parameter holds then and after the assignments of the body.
+--
+-- `callbacks` in integer_range/callbacks.rs finds the closures, `index_value` is `index`. The Rust asks
+-- that each local which holds the closure is read once; here a local may be read more often, as long as
+-- every read is one of those below. The order of the statements, and how often each runs, is left open.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌
+from native.Bool use eqb
+from native.Int use linear, max, min, of_nat, 𝟘
+from smelt.Called use In, first, later
+from smelt.Int32 use Holds, Number, Proved, Range, exact_whole, join, negative_zero, other, range, whole
+use smelt.Int32
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- what a body does with the locals that may hold the closure
+pub data Statement : Type 0 where
+  makes : ℕ → Statement  -- the closure is constructed into the local
+  moves : ℕ → ℕ → Statement  -- the first local gets what the second holds
+  walks : ℕ → Statement  -- a list operation calls what the local holds, once for each element
+  uses : ℕ → Statement  -- anything else reads the local: a call, a store, a capture
+
+-- MAX_LENGTH, 2^32 - 1: the length of no list is larger
+abbrev pub max_length : ℕ
+max_length = 4294967295
+
+-- the locals that hold the closure at some time
+pub data Held (p : List Statement) : ℕ → Type 0 where
+  made : {x : ℕ} → In (makes x) p → Held p x
+  moved : {x y : ℕ} → In (moves x y) p → Held p y → Held p x
+
+-- what the closure is called with at its index. A list operation reads the length once, at the start: by
+-- the time of the call the list may be shorter, so nothing is said of the length it has then.
+pub data Given (p : List Statement) : Number → Type 0 where
+  turn : {x : ℕ} (k length : ℕ) → In (walks x) p → Held p x → k <ₙ length → length ≤ₙ max_length
+      → Given p (whole (of_nat k))
+  anything : {x : ℕ} (v : Number) → In (uses x) p → Held p x → Given p v
+
+-- ── The decision
+unfoldable pub fine : (ℕ → Bool) → Statement → Bool
+fine h (makes x) = h x
+fine h (moves x y) = not (h y) || h x
+fine h (walks x) = true
+fine h (uses x) = not (h x)
+
+unfoldable pub all_fine : (ℕ → Bool) → List Statement → Bool
+all_fine h [] = true
+all_fine h (s ∷ ss) = fine h s && all_fine h ss
+
+-- the locals that x gets its value from, by rounds
+unfoldable pub hands : (ℕ → Bool) → List Statement → ℕ → Bool
+hands h [] y = false
+hands h (moves x z ∷ ss) y = (h x && eqb z y) || hands h ss y
+hands h (makes x ∷ ss) y = hands h ss y
+hands h (walks x ∷ ss) y = hands h ss y
+hands h (uses x ∷ ss) y = hands h ss y
+
+unfoldable pub sources : ℕ → List Statement → ℕ → ℕ → Bool
+sources zero p x y = eqb x y
+sources (suc n) p x y = sources n p x y || hands (sources n p x) p y
+
+pub data Argument : Type 0 where
+  position : Argument
+  any : Argument
+
+-- what the callback of a list operation that reads x is given, all told
+unfoldable pub argument : ℕ → List Statement → ℕ → Argument
+argument n p x = cond (all_fine (sources n p x) p) position any
+
+-- ── It is right
+both_true : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both_true true b e = (refl, e)
+both_true false b e = absurd (grind_qf e)
+
+each_fine : (h : ℕ → Bool) (s : Statement) (p : List Statement)
+    → all_fine h p ≡ true → In s p → fine h s ≡ true
+unfolding all_fine
+each_fine h s [] e i = elim i [ ]
+each_fine h s (_ ∷ ss) e first = (both_true (fine h s) (all_fine h ss) e).0
+each_fine h s (t ∷ ss) e (later i) = each_fine h s ss (both_true (fine h t) (all_fine h ss) e).1 i
+
+implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+implied true b e h = e
+implied false b e h = absurd (grind_qf h)
+
+held_in : (h : ℕ → Bool) (p : List Statement) → all_fine h p ≡ true → (x : ℕ) → Held p x → h x ≡ true
+unfolding fine
+held_in h p e x (made i) = each_fine h (makes x) p e i
+held_in h p e x (moved {y = y} i r) =
+    implied (h y) (h x) (each_fine h (moves x y) p e i) (held_in h p e y r)
+
+-- `index_value`
+abbrev pub index : Range
+index = range 𝟘 (of_nat 4294967294)
+
+refused : (b : Bool) → not b ≡ true → b ≡ true → ⊥
+refused true e h = grind_qf e
+refused false e h = grind_qf h
+
+pub given_sound : (h : ℕ → Bool) (p : List Statement) → all_fine h p ≡ true
+    → (v : Number) → Given p v → Holds index v
+unfolding fine
+given_sound h p e v (turn k length i r l m) = (omega linear, omega (linear, l, m))
+given_sound h p e v (anything {x = x} w i r) =
+    absurd (refused (h x) (each_fine h (uses x) p e i) (held_in h p e x r))
+
+-- where the answer is `position`, every call of the closure gives it a position of some list: a whole
+-- number, not -0, and not negative
+pub position_sound : (n : ℕ) (p : List Statement) (x : ℕ) → argument n p x ≡ position
+    → (v : Number) → Given p v → Holds index v
+unfolding argument
+position_sound n p x e v g = go (all_fine (sources n p x) p) refl e
+  where
+    go : (b : Bool) → all_fine (sources n p x) p ≡ b → cond b position any ≡ position → Holds index v
+    go false h k = absurd (grind_qf k)
+    go true h k = given_sound (sources n p x) p h v g
+
+-- ── The parameter in the body
+-- what it holds at some time: what the call gave it, or what an assignment of the body did
+pub data Value (p : List Statement) (Assigned : Number → Type 0) : Number → Type 0 where
+  entry : {v : Number} → Given p v → Value p Assigned v
+  assigned : {v : Number} → Assigned v → Value p Assigned v
+
+-- The range of the index joined with what is known of the assigned values holds all of them. An assigned
+-- value of which nothing is known (`i += 0.5`) leaves nothing known of the parameter.
+pub parameter_sound : (n : ℕ) (p : List Statement) (x : ℕ) → argument n p x ≡ position
+    → (Assigned : Number → Type 0) (r : Option Range)
+    → ((v : Number) → Assigned v → Proved r v)
+    → (v : Number) → Value p Assigned v → Proved (join (some index) r) v
+unfolding join Int32.both Int32.hull_ranges
+parameter_sound n p x e A none a v h = tt
+parameter_sound n p x e A (some r) a v (entry g) = left v (position_sound n p x e v g)
+  where
+    left : (v : Number) → Holds index v → Proved (join (some index) (some r)) v
+    left (whole z) h =
+        exact_whole (min 𝟘 r.lo) (max (of_nat 4294967294) r.hi) z (omega (linear, h.0))
+          (omega (linear, h.1))
+    left negative_zero h = absurd h
+    left (other b) h = absurd h
+parameter_sound n p x e A (some r) a v (assigned k) = right v (a v k)
+  where
+    right : (v : Number) → Holds r v → Proved (join (some index) (some r)) v
+    right (whole z) h =
+        exact_whole (min 𝟘 r.lo) (max (of_nat 4294967294) r.hi) z (omega (linear, h.0))
+          (omega (linear, h.1))
+    right negative_zero h = absurd h
+    right (other b) h = absurd h
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding fine all_fine hands sources argument
+runs = tt
