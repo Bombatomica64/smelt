@@ -383,9 +383,9 @@ impl FunctionEmitter<'_> {
             let text = self.operand_borrow_expr(operand)?;
             return Ok(text.postfix(
                 if matches!(self.mir.types.get(operand_ty), Some(Type::Optional(..))) {
-                    ".as_ref().map(|smelt_text| smelt_text.as_js_str().units())"
+                    ".as_ref().map(|smelt_text| smelt_text.units())"
                 } else {
-                    ".as_js_str().units()"
+                    ".units()"
                 },
             ));
         }
