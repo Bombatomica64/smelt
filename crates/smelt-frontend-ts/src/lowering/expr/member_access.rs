@@ -1509,9 +1509,14 @@ impl ModuleBuilder<'_> {
                         span,
                     }))
                 } else {
-                    self.object_has_own_expr(member.span, &mut closure_body, lhs, rhs)
-                        .ok()
-                        .flatten()
+                    self.object_has_own_expr(
+                        (member.span, smelt_hir::PropertyLookup::Own),
+                        &mut closure_body,
+                        lhs,
+                        rhs,
+                    )
+                    .ok()
+                    .flatten()
                 }
             }
             _ => None,

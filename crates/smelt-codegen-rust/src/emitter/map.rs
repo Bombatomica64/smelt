@@ -119,7 +119,13 @@ impl FunctionEmitter<'_> {
                 // A field stored with its presence answers from the key, so
                 // `{ era: undefined }` has it and `{}` does not.
                 if crate::presence_storage::is_presence_field_of_type(self.mir, dict_ty, symbol) {
-                    let storage = self.presence_storage_place(&receiver, dict_ty, symbol, false)?;
+                    let storage = self.presence_storage_place(
+                        &receiver,
+                        crate::missing_elements::whole_local(dict),
+                        dict_ty,
+                        symbol,
+                        false,
+                    )?;
                     return Ok(Self::and_live(
                         crate::presence_storage::is_present_expr(&storage),
                         live,
@@ -177,7 +183,12 @@ impl FunctionEmitter<'_> {
                 // string's `length` and character indices, a byte view's
                 // elements) visible to the presence tests and not only to reads.
                 let helper = match lookup {
-                    PropertyLookup::Own => "smelt_has_own_property",
+                    PropertyLookup::Enumerable
+                        if self.context.demand().has(Need::DefineProperties) =>
+                    {
+                        "smelt_lists_property"
+                    }
+                    PropertyLookup::Own | PropertyLookup::Enumerable => "smelt_has_own_property",
                     PropertyLookup::PrototypeChain => "smelt_has_property",
                 };
                 let present = RustExpr::chain(format!(
@@ -213,6 +224,10 @@ impl FunctionEmitter<'_> {
         // copied the whole map for a membership test; in es-toolkit's `groupBy` that
         // ran once per element (`result.clone().contains_key(..)` inside the loop),
         // making an O(n) pass O(n^2) in the accumulated map.
+        if lookup == PropertyLookup::Enumerable && self.context.demand().has(Need::DefineProperties)
+        {
+            return self.reflect_expr("smelt_listed", &[dict], &[key], "");
+        }
         Ok({
             let receiver = self.operand_borrow_expr(dict)?;
             receiver.postfix(format!(
@@ -793,7 +808,13 @@ impl FunctionEmitter<'_> {
                     self.reference_field_write_text(record_text, held, record_ty, field)
                 }
                 Some(_) | None => self
-                    .presence_storage_place(&RustExpr::path(record_text), record_ty, field, true)?
+                    .presence_storage_place(
+                        &RustExpr::path(record_text),
+                        local,
+                        record_ty,
+                        field,
+                        true,
+                    )?
                     .into_string(),
             };
             return Ok(format!("{storage} = {}", crate::presence_storage::ABSENT));
@@ -1593,6 +1614,14 @@ impl FunctionEmitter<'_> {
                 if self.dict_holds_erased_values(dict_ty) {
                     return Ok(RustExpr::chain(format!(
                         "smelt_copied_entries(&{}.shared_object()).into_iter().collect::<SmeltRecord<_, _>>()",
+                        receiver.tight()
+                    )));
+                }
+                if self.mir.types.get(*key_ty).is_some_and(Type::is_text)
+                    && self.context.demand().has(Need::DefineProperties)
+                {
+                    return Ok(receiver.postfix(format!(
+                        ".iter().filter(|(smelt_key, _)| !smelt_is_hidden_property({}.id, smelt_key.as_js_str())).collect::<SmeltRecord<_, _>>()",
                         receiver.tight()
                     )));
                 }

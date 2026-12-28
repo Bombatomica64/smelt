@@ -455,6 +455,12 @@ declare_needs! {
     ConcatSpread,
     /// `Object.defineProperty`/`defineProperties`.
     DefineProperties,
+    /// `Object.getOwnPropertyDescriptor`.
+    PropertyDescriptor,
+    /// `Reflect.get` with a receiver.
+    ReflectGet,
+    /// `Reflect.set`.
+    ReflectSet,
     /// `Object.setPrototypeOf`.
     SetPrototypeOf,
     /// A host constructor held as a value (`SmeltHostConstructor`).
@@ -912,6 +918,9 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::CloneMemo, Need::Unknown],
     ),
     (Need::DefineProperties, &[Need::Unknown]),
+    (Need::PropertyDescriptor, &[Need::Unknown]),
+    (Need::ReflectGet, &[Need::Unknown]),
+    (Need::ReflectSet, &[Need::Unknown]),
     (Need::SetPrototypeOf, &[Need::Unknown]),
     // It erases to the interned constructor object.
     (Need::HostConstructor, &[Need::Unknown]),

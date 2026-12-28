@@ -47,8 +47,8 @@ pub(crate) const GET_CALLABLE_KEY: &str = "__smelt_method:__smelt_get_callable_f
 /// Name of the generated per-class live callable-field getter method.
 pub(crate) const GET_CALLABLE_METHOD: &str = SMELT_GET_CALLABLE_FIELD;
 
-/// Return whether any function or closure writes or deletes a named property
-/// through an erased (`unknown`, type-parameter, or union) value.
+/// Return whether any function or closure writes, defines or deletes a named
+/// property through an erased (`unknown`, type-parameter, or union) value.
 ///
 /// That is the only statement that can reach [`SET_FIELD_KEY`], so a program
 /// without one needs none of the write-through machinery.
@@ -64,13 +64,18 @@ pub(crate) fn program_writes_erased_fields(mir: &Mir) -> bool {
                 )
             })
     };
-    let deletes = |locals: &[smelt_mir::LocalDecl], value: &Rvalue| {
+    let changes = |locals: &[smelt_mir::LocalDecl], value: &Rvalue| {
         matches!(
             value,
             Rvalue::DictRemoveKey {
                 dict: Operand::Copy(Place::Local(dict)) | Operand::Move(Place::Local(dict)),
                 ..
             } if erased(locals, *dict)
+        ) || matches!(
+            value,
+            Rvalue::ReflectSet { .. }
+                | Rvalue::ReflectDefine { .. }
+                | Rvalue::DefineProperties { .. }
         )
     };
     let writes = |locals: &[smelt_mir::LocalDecl], blocks: &[smelt_mir::BasicBlock]| {
@@ -80,10 +85,10 @@ pub(crate) fn program_writes_erased_fields(mir: &Mir) -> bool {
                     statement,
                     Statement::AssignPlace { place: Place::Field { base, .. } | Place::Index { base, .. }, .. }
                         if erased(locals, *base)
-                ) || statement.value().is_some_and(|value| deletes(locals, value))
+                ) || statement.value().is_some_and(|value| changes(locals, value))
             }) || matches!(
                 &block.terminator,
-                Some(Terminator::Call { callee: Callee::Op(value, _), .. }) if deletes(locals, value)
+                Some(Terminator::Call { callee: Callee::Op(value, _), .. }) if changes(locals, value)
             )
         })
     };

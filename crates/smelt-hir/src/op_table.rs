@@ -3041,7 +3041,62 @@ macro_rules! op_group_transcribed {
                 /// Erased object mapping property key to property descriptor.
                 descriptors: one,
             }
+                mutates(Some(target))
                 => (format!("define_properties {target} {descriptors}"));
+            /// `Reflect.defineProperty(target, key, descriptor)`: what
+            /// `Object.defineProperty` does, answering whether it could be done where
+            /// that throws.
+            ReflectDefine {
+                /// Erased view of the object the property is defined on.
+                target: one,
+                /// The property.
+                key: one,
+                /// Its descriptor.
+                descriptor: one,
+            }
+                mutates(Some(target))
+                => (format!("reflect_define {target} {key} {descriptor}"));
+            /// `Object.getOwnPropertyDescriptor(target, key)`: a record of what the own
+            /// property holds and allows, `undefined` where there is none.
+            PropertyDescriptor {
+                /// Erased view of the object asked.
+                target: one,
+                /// The property.
+                key: one,
+            }
+                => (format!("property_descriptor {target} {key}"));
+            /// `Reflect.get(target, key, receiver)`: the read `target[key]`, whose getter
+            /// runs with `receiver` as its `this`.
+            ReflectGet {
+                /// Erased view of the object read.
+                target: one,
+                /// The property.
+                key: one,
+                /// What a getter of the property reads as `this`.
+                receiver: one,
+            }
+                => (format!("reflect_get {target} {key} {receiver}"));
+            /// `Reflect.set(target, key, value)`: the write `target[key] = value`, which
+            /// answers whether it was made where the assignment throws.
+            ///
+            /// Lowers to the `smelt_reflect_set` runtime helper. A frozen property, a new
+            /// one of an object that takes none, and one with only a getter refuse it.
+            ReflectSet {
+                /// Erased view of the object written to.
+                target: one,
+                /// The property.
+                key: one,
+                /// The value written.
+                value: one,
+                /// The object that takes the value, and is `this` of a setter, where it
+                /// is not the target.
+                receiver: opt,
+            }
+                mutates(Some(target))
+                => (format!(
+                    "reflect_set {target} {key} {value}{}",
+                    receiver.map_or_else(String::new, |object| format!(" {object}"))
+                ));
             /// Set the `[[Prototype]]` of an erased object (`Object.setPrototypeOf`).
             ///
             /// Lowers to the `smelt_set_prototype_of` runtime helper, which records the

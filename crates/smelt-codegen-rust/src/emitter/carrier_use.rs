@@ -507,6 +507,10 @@ impl FunctionEmitter<'_> {
             | Rvalue::DateSetTimezoneOffset { .. }
             | Rvalue::DateTimezoneContext { .. }
             | Rvalue::DefineProperties { .. }
+            | Rvalue::PropertyDescriptor { .. }
+            | Rvalue::ReflectDefine { .. }
+            | Rvalue::ReflectGet { .. }
+            | Rvalue::ReflectSet { .. }
             | Rvalue::DictSet { .. }
             | Rvalue::ErasedArrayLike { .. }
             | Rvalue::ErasedFunctionMethodCall { .. }

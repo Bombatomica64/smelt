@@ -742,11 +742,11 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltRecord<JsString, V> {
     fn smelt_assign(&self, source: &Self, admit: impl Fn(JsString)) {
         let seen = source.store.live.borrow().as_ref().filter(|link| link.object.smelt_field_names().is_empty()).map(|link| (::std::rc::Rc::clone(&link.object), ::std::rc::Rc::clone(&link.unwrap)));
         let Some((object, unwrap)) = seen else {
-            for (key, value) in source.iter() { admit(key.clone()); self.insert(key, value); }
+            for (key, value) in source.iter()/*@if define_properties*/.filter(|(key, _)| !smelt_is_hidden_property(source.id, key.as_js_str()))/*@end*/ { admit(key.clone()); self.insert(key, value); }
             return;
         };
         let target = self.clone().smelt_live_object(move |value| unwrap(value));
-        for (key, value) in smelt_live_entries(&object) { admit(key.clone()); target.insert(key, value); }
+        for (key, value) in smelt_live_entries(&object)/*@if define_properties*/.into_iter().filter(|(key, _)| !smelt_is_hidden_property(source.id, key.as_js_str()))/*@end*/ { admit(key.clone()); target.insert(key, value); }
     }
     /// A new dictionary with the same entries.
     fn smelt_copy(&self) -> Self { let copy = Self::new(); copy.smelt_assign(self, |_| ()); copy }

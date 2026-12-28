@@ -456,8 +456,17 @@ impl RuntimeDemand {
                     self.add(Need::SlotWalk);
                 }
             }
-            Rvalue::DefineProperties { .. } => {
+            Rvalue::DefineProperties { .. } | Rvalue::ReflectDefine { .. } => {
                 self.add(Need::DefineProperties);
+            }
+            Rvalue::PropertyDescriptor { .. } => {
+                self.add(Need::PropertyDescriptor);
+            }
+            Rvalue::ReflectGet { .. } => {
+                self.add(Need::ReflectGet);
+            }
+            Rvalue::ReflectSet { .. } => {
+                self.add(Need::ReflectSet);
             }
             Rvalue::SetPrototypeOf { .. } => {
                 self.add(Need::SetPrototypeOf);

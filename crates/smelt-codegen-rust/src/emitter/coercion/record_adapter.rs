@@ -325,6 +325,7 @@ impl FunctionEmitter<'_> {
         let storage = |own: &MirField| {
             self.presence_storage_place(
                 &RustExpr::path("smelt_struct_value"),
+                None,
                 source,
                 own.name,
                 false,

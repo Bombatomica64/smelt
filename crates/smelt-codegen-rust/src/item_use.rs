@@ -497,6 +497,10 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::FunctionTableLookup { .. }
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::DefineProperties { .. }
+            | Rvalue::PropertyDescriptor { .. }
+            | Rvalue::ReflectDefine { .. }
+            | Rvalue::ReflectGet { .. }
+            | Rvalue::ReflectSet { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedArrayLike { .. }

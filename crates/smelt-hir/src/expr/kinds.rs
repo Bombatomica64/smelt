@@ -57,6 +57,8 @@ pub enum PropertyLookup {
     /// typed-collection membership test (`Map.has`, a `Dict` key probe), whose
     /// keys are all own by construction.
     Own,
+    /// Own properties an enumeration lists — `propertyIsEnumerable`.
+    Enumerable,
     /// Own properties and everything inherited — the `in` operator.
     PrototypeChain,
 }
