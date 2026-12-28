@@ -66,11 +66,23 @@ fn called(value: &Rvalue) -> Option<(LocalId, usize)> {
     Some((callback.local()?, position))
 }
 
-/// How often a body reads each local, and how often it writes it.
-fn mentions(body: MirBody<'_>) -> HashMap<LocalId, (usize, usize)> {
-    let mut counts: HashMap<LocalId, (usize, usize)> = HashMap::new();
+/// How often a body mentions one local.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Mentions {
+    /// How often it reads the local.
+    reads: usize,
+    /// How often it writes the local.
+    writes: usize,
+}
+
+/// How often a body mentions each of its locals.
+fn mentions(body: MirBody<'_>) -> HashMap<LocalId, Mentions> {
+    let mut counts: HashMap<LocalId, Mentions> = HashMap::new();
     for block in body.blocks {
-        let mut read = |local: LocalId| counts.entry(local).or_default().0 += 1;
+        let mut read = |local: LocalId| {
+            let own = counts.entry(local).or_default();
+            own.reads = own.reads.saturating_add(1);
+        };
         for statement in &block.statements {
             statement.read_locals(&mut read);
         }
@@ -86,7 +98,8 @@ fn mentions(body: MirBody<'_>) -> HashMap<LocalId, (usize, usize)> {
         }
         let defined = block.statements.iter().filter_map(Statement::defs);
         for local in defined.chain(block.terminator.iter().filter_map(Terminator::defs)) {
-            counts.entry(local).or_default().1 += 1;
+            let own = counts.entry(local).or_default();
+            own.writes = own.writes.saturating_add(1);
         }
     }
     counts
@@ -94,17 +107,21 @@ fn mentions(body: MirBody<'_>) -> HashMap<LocalId, (usize, usize)> {
 
 /// The closures that exactly one statement of the program constructs.
 fn built_once(mir: &Mir) -> HashSet<ClosureId> {
-    let mut built: HashMap<ClosureId, usize> = HashMap::new();
+    // Whether the statement that was found is the only one.
+    let mut built: HashMap<ClosureId, bool> = HashMap::new();
     for value in mir
         .bodies()
         .flat_map(|body| body.blocks)
         .flat_map(BasicBlock::values)
     {
         if let Rvalue::Closure { id, .. } = value {
-            *built.entry(*id).or_default() += 1;
+            built
+                .entry(*id)
+                .and_modify(|only| *only = false)
+                .or_insert(true);
         }
     }
-    built.retain(|_, places| *places == 1);
+    built.retain(|_, only| *only);
     built.into_keys().collect()
 }
 
@@ -124,16 +141,16 @@ pub(super) fn callbacks(mir: &Mir, float: TypeId) -> Callbacks {
         }
         let holders = Holders::of(mir, body, float);
         for (local, position) in calls {
-            if let Some((id, held)) = holders.closure(local, position)
-                && built.contains(&id)
-                && let Some(closure) = mir.closure(id)
+            if let Some(held) = holders.closure(local, position)
+                && built.contains(&held.closure)
+                && let Some(closure) = mir.closure(held.closure)
                 && let Some(index) = number_parameter(closure, position, float)
             {
                 found.insert(
-                    id,
+                    held.closure,
                     Callback {
                         owner: body.owner,
-                        holders: held,
+                        holders: held.locals,
                         position,
                         index,
                     },
@@ -142,6 +159,14 @@ pub(super) fn callbacks(mir: &Mir, float: TypeId) -> Callbacks {
         }
     }
     found
+}
+
+/// A closure that only the operation at the end of `locals` can call.
+struct Held {
+    /// The closure.
+    closure: ClosureId,
+    /// The locals it goes through, the last one first.
+    locals: Vec<LocalId>,
 }
 
 /// What tells which closure a local of one body holds, and whether nobody else
@@ -153,8 +178,8 @@ struct Holders<'mir> {
     body: MirBody<'mir>,
     /// The type `number`.
     float: TypeId,
-    /// How often each local is read, and how often written.
-    mentions: HashMap<LocalId, (usize, usize)>,
+    /// How often the body mentions each local.
+    mentions: HashMap<LocalId, Mentions>,
     /// What each local is assigned.
     values: HashMap<LocalId, &'mir Rvalue>,
 }
@@ -184,18 +209,23 @@ impl<'mir> Holders<'mir> {
 
     /// The closure that `local`, read by the operation that calls it, holds, and
     /// the locals it went through, if none of them has another use.
-    fn closure(&self, local: LocalId, position: usize) -> Option<(ClosureId, Vec<LocalId>)> {
-        let mut held = Vec::new();
+    fn closure(&self, local: LocalId, position: usize) -> Option<Held> {
+        let mut locals = Vec::new();
         let mut current = local;
         // Each local is read once, by the one before it, so none comes twice.
         while self.is_handed_on_once(current) && self.takes_number(current, position) {
-            held.push(current);
+            locals.push(current);
             #[expect(
                 clippy::wildcard_enum_match_arm,
                 reason = "any other value may be a function that others have"
             )]
             match self.values.get(&current)? {
-                Rvalue::Closure { id, .. } => return Some((*id, held)),
+                Rvalue::Closure { id, .. } => {
+                    return Some(Held {
+                        closure: *id,
+                        locals,
+                    });
+                }
                 Rvalue::Use(operand) => current = operand.local()?,
                 _ => return None,
             }
@@ -206,7 +236,11 @@ impl<'mir> Holders<'mir> {
     /// Whether `local` is written once and read once, both in this body.
     fn is_handed_on_once(&self, local: LocalId) -> bool {
         let is_captured = |capture: &MirClosureCapture| capture.target_local == Some(local);
-        self.mentions.get(&local) == Some(&(1, 1))
+        self.mentions.get(&local)
+            == Some(&Mentions {
+                reads: 1,
+                writes: 1,
+            })
             && !self.body.params.contains(&local)
             && !self.body.captures.iter().any(is_captured)
     }
@@ -227,24 +261,32 @@ fn number_parameter(closure: &MirClosure, position: usize, float: TypeId) -> Opt
         .then_some(local)
 }
 
+/// The integer that the index of a callback became.
+pub(super) struct IndexWidth {
+    /// The callback.
+    pub(super) closure: ClosureId,
+    /// The width of its index.
+    pub(super) width: IntWidth,
+}
+
 /// Says in the type of each callback that its index is the integer it became.
 pub(super) fn retype_holders(
     callbacks: &Callbacks,
-    widths: &[(ClosureId, IntWidth)],
+    widths: &[IndexWidth],
     functions: &mut [MirFunction],
     closures: &mut [MirClosure],
     types: &mut TypeInterner,
 ) {
-    for (closure, width) in widths {
+    for IndexWidth { closure, width } in widths {
         let Some(callback) = callbacks.get(closure) else {
             continue;
         };
-        let locals = match callback.owner {
+        let owned = match callback.owner {
             BodyOwner::Function(id) => functions.get_mut(id.index()).map(|owner| &mut owner.locals),
             BodyOwner::Closure(id) => closures.get_mut(id.index()).map(|owner| &mut owner.locals),
         };
         let index_ty = types.intern(Type::FixedInt(*width));
-        let Some(locals) = locals else {
+        let Some(locals) = owned else {
             continue;
         };
         for local in &callback.holders {
@@ -254,10 +296,10 @@ pub(super) fn retype_holders(
             let Some(Type::Function(function)) = types.get(holder.ty) else {
                 continue;
             };
-            let mut function = function.clone();
-            if let Some(param) = function.params.get_mut(callback.position) {
+            let mut retyped = function.clone();
+            if let Some(param) = retyped.params.get_mut(callback.position) {
                 *param = index_ty;
-                holder.ty = types.intern(Type::Function(function));
+                holder.ty = types.intern(Type::Function(retyped));
             }
         }
     }
@@ -302,9 +344,17 @@ mod tests {
             .ok_or_else(|| format!("{value} is not an array"))
     }
 
+    /// The program of a case.
+    struct Program {
+        /// Its MIR.
+        mir: Mir,
+        /// The type `number`.
+        float: TypeId,
+    }
+
     /// [`PROGRAM`] with the statements of `case` in place of its own, and one new
     /// local for each name.
-    fn program(case: &Value) -> Result<(Mir, TypeId), String> {
+    fn program(case: &Value) -> Result<Program, String> {
         let mut mir = lowered(PROGRAM)?;
         let float = (0_u32..)
             .zip(mir.types.all())
@@ -366,21 +416,28 @@ mod tests {
             statements.push(Statement::Assign { dest, value });
         }
         block.statements = statements;
-        Ok((mir, float))
+        Ok(Program { mir, float })
     }
 
     #[test]
     fn callbacks_answer_the_shared_cases() -> Result<(), String> {
         let file: Value = serde_json::from_str(CASES).map_err(|error| error.to_string())?;
+        let mut wrong = Vec::new();
         for case in items(file.get("cases").ok_or("no cases")?)? {
-            let (mir, float) = program(case)?;
+            let Program { mir, float } = program(case)?;
             let answer = if callbacks(&mir, float).is_empty() {
                 "any"
             } else {
                 "position"
             };
-            assert_eq!(answer, text(case, "answer")?, "{}", text(case, "name")?);
+            if answer != text(case, "answer")? {
+                wrong.push(format!("{}: {answer}", text(case, "name")?));
+            }
         }
-        Ok(())
+        if wrong.is_empty() {
+            Ok(())
+        } else {
+            Err(wrong.join("\n"))
+        }
     }
 }

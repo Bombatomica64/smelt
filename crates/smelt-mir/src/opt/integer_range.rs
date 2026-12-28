@@ -76,6 +76,7 @@ use smelt_hir::{
     BinOp, IntWidth, Language, PrimitiveCastOp, Span, Type, TypeId, TypeInterner, UnaryOp,
 };
 
+use self::callbacks::IndexWidth;
 use crate::flow_graph::FlowGraph;
 use crate::{
     BasicBlock, BlockId, Callee, ClosureId, Constant, FuncId, GlobalProjection, LocalDecl, LocalId,
@@ -268,7 +269,7 @@ fn retype_program(
     known: &KnownParameters,
     float: TypeId,
     types: &mut TypeInterner,
-) -> Option<Vec<(ClosureId, IntWidth)>> {
+) -> Option<Vec<IndexWidth>> {
     for body in &mut bodies {
         allocated::split_lengths(body, types, float);
     }
@@ -316,7 +317,8 @@ fn retype_program(
         .zip(&plans)
         .filter_map(|(body, plan)| {
             let (closure, local) = body.callback?;
-            Some((closure, *plan.widths.get(&local)?))
+            let width = *plan.widths.get(&local)?;
+            Some(IndexWidth { closure, width })
         })
         .collect();
     let mut changed = false;
@@ -3195,18 +3197,15 @@ mod tests {
             .split("\n\n")
             .filter(|chunk| chunk.trim_start().starts_with("closure "))
             .find_map(|chunk| chunk.lines().find(|line| line.contains(&needle)));
-        let line = line.unwrap_or_else(|| panic!("no parameter {name} in:\n{output}"));
-        line.split(&needle)
-            .nth(1)
-            .unwrap_or_default()
-            .trim()
-            .to_owned()
+        // No type is the whole text, which a failed comparison shows.
+        line.and_then(|found| found.split(&needle).nth(1))
+            .map_or_else(|| output.clone(), |ty| ty.trim().to_owned())
     }
 
     /// A position says nothing of the length the callback leaves the list with.
     #[test]
     fn index_of_a_callback_is_not_in_bounds() {
-        let output = format_compact(&crate::opt::testing::optimized(
+        let output = format_compact(&opt::testing::optimized(
             "export function f(xs: number[]): number[] { \
              return xs.map((x, i) => { xs.length = 1; return xs[i]! + x; }); }\n",
         ));

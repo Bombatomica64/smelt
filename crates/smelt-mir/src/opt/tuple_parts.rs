@@ -54,14 +54,25 @@ impl Pass for TupleParts {
     }
 }
 
-/// The tuple a statement builds, and the local it gives it to.
-const fn built(statement: &Statement) -> Option<(LocalId, &Vec<Operand>)> {
+/// A tuple that a statement builds.
+struct Built<'body> {
+    /// The local it goes to.
+    tuple: LocalId,
+    /// Its parts.
+    parts: &'body [Operand],
+}
+
+/// The tuple a statement builds.
+fn built(statement: &Statement) -> Option<Built<'_>> {
     if let Statement::Assign {
         dest,
         value: Rvalue::Tuple(parts),
     } = statement
     {
-        Some((*dest, parts))
+        Some(Built {
+            tuple: *dest,
+            parts,
+        })
     } else {
         None
     }
@@ -76,18 +87,24 @@ fn part_read(value: &Rvalue) -> Option<(LocalId, usize)> {
     }
 }
 
+/// The parts of each tuple that a body reads.
+type ReadParts = HashMap<LocalId, HashSet<usize>>;
+
+/// The local that holds each part of a tuple, if the part is read.
+type PartLocals = Vec<Option<LocalId>>;
+
 /// The locals of a body that are only built and taken apart, with the parts that
 /// are read.
 fn taken_apart(
     locals: &[LocalDecl],
     blocks: &[BasicBlock],
     captured: &HashSet<LocalId>,
-) -> HashMap<LocalId, HashSet<usize>> {
-    let mut parts: HashMap<LocalId, HashSet<usize>> = blocks
+) -> ReadParts {
+    let mut parts: ReadParts = blocks
         .iter()
         .flat_map(|block| &block.statements)
         .filter_map(built)
-        .map(|(local, _)| (local, HashSet::new()))
+        .map(|made| (made.tuple, HashSet::new()))
         .filter(|(local, _)| {
             !captured.contains(local)
                 && locals.get(local.index()).is_some_and(|decl| {
@@ -98,12 +115,13 @@ fn taken_apart(
         .collect();
     for block in blocks {
         for statement in &block.statements {
-            if let Some((tuple, operands)) = built(statement)
-                && !operands
+            if let Some(made) = built(statement)
+                && !made
+                    .parts
                     .iter()
                     .all(|part| matches!(part, Operand::Const(_)) || part.local().is_some())
             {
-                parts.remove(&tuple);
+                parts.remove(&made.tuple);
             }
             if let Some((local, index)) = statement.value().and_then(part_read) {
                 if let Some(read) = parts.get_mut(&local) {
@@ -114,10 +132,12 @@ fn taken_apart(
                     parts.remove(&local);
                 });
             }
-            let other = match statement {
-                Statement::StorageLive(local) => Some(*local),
-                _ if built(statement).is_none() => statement.defs(),
-                _ => None,
+            let other = if let Statement::StorageLive(local) = statement {
+                Some(*local)
+            } else if built(statement).is_none() {
+                statement.defs()
+            } else {
+                None
             };
             if let Some(local) = other {
                 parts.remove(&local);
@@ -149,12 +169,13 @@ fn run_body(
     captured: &HashSet<LocalId>,
     types: &TypeInterner,
 ) -> bool {
-    let mut apart: Vec<(LocalId, HashSet<usize>)> =
-        taken_apart(locals, blocks, captured).into_iter().collect();
-    apart.sort_unstable_by_key(|(local, _)| *local);
-    let mut held: HashMap<LocalId, Vec<Option<LocalId>>> = HashMap::new();
-    for (tuple, read) in apart {
-        let Some(decl) = locals.get(tuple.index()).cloned() else {
+    let apart = taken_apart(locals, blocks, captured);
+    let mut tuples: Vec<LocalId> = apart.keys().copied().collect();
+    tuples.sort_unstable();
+    let mut held: HashMap<LocalId, PartLocals> = HashMap::new();
+    for tuple in tuples {
+        let (Some(read), Some(decl)) = (apart.get(&tuple), locals.get(tuple.index()).cloned())
+        else {
             continue;
         };
         let Some(Type::Tuple(part_types)) = types.get(decl.ty) else {
@@ -183,7 +204,7 @@ fn run_body(
     }
     for block in blocks {
         for mut statement in std::mem::take(&mut block.statements) {
-            if let Some((tuple, parts)) = built(&statement)
+            if let Some(Built { tuple, parts }) = built(&statement)
                 && let Some(own) = held.get(&tuple)
             {
                 let kept = own.iter().zip(parts).filter_map(|(part, operand)| {
