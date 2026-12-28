@@ -132,6 +132,7 @@ mod text_appends;
 mod this_types;
 mod type_parameter_uses;
 mod typed_proxies;
+mod unchecked_nulls;
 mod undeclared_properties;
 mod union_absences;
 mod union_arms;

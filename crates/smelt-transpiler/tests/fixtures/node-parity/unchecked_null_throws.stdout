@@ -1,0 +1,34 @@
+string throws true
+number throws true
+bigint throws true
+symbol throws true
+list throws true
+tuple throws true
+function throws true
+record throws true
+dictionary throws true
+map throws true
+set throws true
+date throws true
+pattern throws true
+url throws true
+headers throws true
+bytes throws true
+union throws true
+argument throws true
+result throws true
+member throws true
+assertion throws true
+element throws true
+pushed throws true
+map value throws true
+map key throws true
+field throws true
+nullable true
+nullable union true
+unknown true
+nullable elements a,none
+default default
+predicate 1
+condition no
+missing item 0,1

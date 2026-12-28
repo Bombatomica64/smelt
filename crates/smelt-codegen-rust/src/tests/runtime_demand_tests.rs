@@ -168,6 +168,7 @@ fn every_need_closes_to_a_self_contained_runtime() {
         self_holding_records: true,
         stand_ins: true,
         shared_class_names: true,
+        python: true,
     };
     let mut failures = Vec::new();
     for need in Need::ALL {

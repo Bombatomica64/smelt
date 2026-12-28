@@ -192,7 +192,7 @@ fn program_class_arms(mir: &Mir, context: &EmitContext) -> Result<Vec<String>, E
 #[derive(Debug, Clone, Copy, Default)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "five independent facts about a program, each answered to one runtime flag; no state machine relates them"
+    reason = "independent facts about a program, each answered to one runtime flag; no state machine relates them"
 )]
 pub(crate) struct ProgramFacts {
     /// Some record type is emitted as a reference class.
@@ -226,6 +226,9 @@ pub(crate) struct ProgramFacts {
     pub(crate) stand_ins: bool,
     /// Two classes have one name (`crate::class_identity::tag_form`).
     pub(crate) shared_class_names: bool,
+    /// Every function is Python's, whose `None` converts to a type without one
+    /// (`docs/null-and-undefined.md`: an unchecked `null` throws).
+    pub(crate) python: bool,
 }
 
 impl ProgramFacts {
@@ -248,6 +251,7 @@ impl ProgramFacts {
             self_holding_records: context.has_self_holding_records(),
             stand_ins,
             shared_class_names: context.has_shared_class_names(),
+            python: context.is_python(),
         }
     }
 }
@@ -360,6 +364,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // The conversions of erased objects that are still running.
         "open_records" => Some(facts.self_holding_records && demand.has(Need::Unknown)),
         "stand_ins" => Some(facts.stand_ins),
+        "python" => Some(facts.python),
         "shared_class_names" => Some(facts.shared_class_names),
         "reads_this" => Some(facts.reads_this),
         "generic_callback_containers" => Some(facts.generic_callback_containers),

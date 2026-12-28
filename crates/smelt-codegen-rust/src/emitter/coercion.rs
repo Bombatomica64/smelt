@@ -141,6 +141,9 @@ impl FunctionEmitter<'_> {
         if let Some(upcast) = self.base_initializer_receiver_upcast_expr(operand, target, scope)? {
             return Ok(upcast);
         }
+        if self.is_written_null(operand) && self.empty_for_written_null(target) {
+            return self.absent_value_at(target, smelt_hir::Absence::Null);
+        }
         let source_ty = self.operand_ty(operand)?;
         // A function at an object type: its `name` and `length` read off the
         // operand itself, where the static name is known.
@@ -647,7 +650,94 @@ impl FunctionEmitter<'_> {
     /// the same query the coercion path and the container annotation ask — so
     /// the recovered entries cannot carry a `T` the annotation erased, or vice
     /// versa.
+    ///
+    /// An erased `null` is no value of a type without one, and throws
+    /// ([`Self::refuses_null`]).
     pub(in crate::emitter) fn extract_rendered(
+        &self,
+        text: &RustExpr,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        if self.refuses_null(target) {
+            let checked = RustExpr::chain(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "smelt_not_null({}, {:?})",
+                    text.cloned_value().delimited(),
+                    self.js_type_name(target)
+                ),
+            ))
+            .answered();
+            return self.extract_present(&checked, target, scope);
+        }
+        self.extract_present(text, target, scope)
+    }
+
+    /// Whether `operand` is a `null` the source writes at an erased type where it
+    /// is used (`null as any`), as against one a binding holds.
+    fn is_written_null(&self, operand: &Operand) -> bool {
+        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
+        else {
+            return false;
+        };
+        self.function.language != smelt_hir::Language::Python
+            && self
+                .local_decl(*local)
+                .is_ok_and(|decl| decl.kind == LocalKind::Temp)
+            && matches!(
+                self.single_assigned_value(*local),
+                Some(
+                    Rvalue::Use(Operand::Const(Constant::None))
+                        | Rvalue::UnknownCast {
+                            value: Operand::Const(Constant::None),
+                            ..
+                        }
+                )
+            )
+    }
+
+    /// Whether `target` has no `null` and an empty value stands for one the
+    /// source writes there, as for a bare `null` (`null!`): a function that
+    /// ignores the argument (`f(null as any)`) still runs. An object of a class
+    /// or a record has no such value.
+    fn empty_for_written_null(&self, target: TypeId) -> bool {
+        self.refuses_null(target)
+            || matches!(
+                self.mir.types.get(target),
+                Some(Type::Set(_) | Type::JsMap(..) | Type::Symbol)
+            )
+            || self.concrete_union_members(target).is_some()
+    }
+
+    /// Whether the extraction at `target` checks for `null` itself: a value of
+    /// the type is never `null`, and its conversion would otherwise answer
+    /// `null` with a value of the type (`""`, `NaN`, `[]`).
+    ///
+    /// The conversion to a record, a union, a `Set` and a class of the runtime
+    /// checks on its own, wherever it is called from. A `boolean` takes `null`
+    /// as `false`: what asks for one (`if`, `!`, a predicate's caller) does so
+    /// in JavaScript too, and never throws. Python's `None` converts as it did.
+    fn refuses_null(&self, target: TypeId) -> bool {
+        self.function.language != smelt_hir::Language::Python
+            && matches!(
+                self.mir.types.get(target),
+                Some(
+                    Type::String
+                        | Type::Float
+                        | Type::Int
+                        | Type::BigInt
+                        | Type::List(_)
+                        | Type::Dict(..)
+                        | Type::Tuple(_)
+                        | Type::Function(_)
+                )
+            )
+    }
+
+    /// [`Self::extract_rendered`] of a value known not to be a `null` that
+    /// `target` lacks.
+    pub(in crate::emitter) fn extract_present(
         &self,
         text: &RustExpr,
         target: TypeId,

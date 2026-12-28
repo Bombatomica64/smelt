@@ -1156,6 +1156,22 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether a value of type `ty` can be `null`: a type parameter's and an
+    /// untyped one can.
+    fn holds_null(&self, ty: TypeId) -> bool {
+        self.renders_erased(ty).unwrap_or(true)
+            || matches!(
+                self.mir.types.get(ty),
+                None | Some(
+                    Type::Optional(_, _)
+                        | Type::None(_)
+                        | Type::TypeParam { .. }
+                        | Type::IndexedAccess { .. }
+                        | Type::Mapped(_)
+                )
+            )
+    }
+
     /// Build the body of a union's `from_smelt_unknown` reconstruction.
     ///
     /// Erased values (object-field reads, erased returns, nullish-coalescing
@@ -1203,6 +1219,16 @@ impl FunctionEmitter<'_> {
         let substitution = &TypeSubstitution::callee_emission(member_scope);
         let order = self.union_recovery_order(members);
         let mut body = String::new();
+        // No arm is `null`, and the last one would take it.
+        if !crate::stdlib::is_python(self.mir)
+            && !members.iter().any(|member| self.holds_null(*member))
+        {
+            let names: Vec<String> = members.iter().map(|arm| self.js_type_name(*arm)).collect();
+            body.push_str(&format!(
+                "        smelt_refuse_null(&value, {:?});\n",
+                names.join(" | ")
+            ));
+        }
         // A modeled host class (a `ReadableStream` body, a `Blob`, a typed
         // array) erases to an object whose ORIGIN slot holds the live value,
         // and all of them share the `Object` tag, so the tag guards below cannot
@@ -1243,7 +1269,7 @@ impl FunctionEmitter<'_> {
             // path does.
             let is_callable = matches!(self.mir.types.get(member), Some(Type::Function(_)));
             let extracted = if is_callable {
-                self.extract_rendered(
+                self.extract_present(
                     &RustExpr::path("value"),
                     member,
                     &RenderScope::lexical(member_scope.clone()),
@@ -1258,7 +1284,7 @@ impl FunctionEmitter<'_> {
                     format_args!("<{member_text} as SmeltFromUnknown>::smelt_from_unknown(value)"),
                 ))
             } else {
-                self.extract_rendered(&RustExpr::path("value"), member, &self.render_scope())?
+                self.extract_present(&RustExpr::path("value"), member, &self.render_scope())?
             };
             if Some(position) == order.len().checked_sub(1) {
                 body.push_str(&format!(

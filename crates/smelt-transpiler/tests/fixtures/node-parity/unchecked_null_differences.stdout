@@ -1,0 +1,8 @@
+stored throws expected string, got null
+computed throws expected number, got null
+union throws expected string | boolean, got null
+ignored argument throws expected string, got null
+result in a try 13
+boolean false
+written null 1
+written null read 0

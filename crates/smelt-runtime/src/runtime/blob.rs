@@ -172,6 +172,7 @@ impl SmeltBlob {
 /// Rebuild a blob from an erased value.
 impl SmeltFromUnknown for SmeltBlob {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "Blob");
         let SmeltUnknown::Object(map) = value else { return Self::new() };
         let bytes = smelt_blob_record_bytes(&map);
         let blob_type = match map.get("type") { Some(SmeltUnknown::String(text)) => text.to_string(), _ => String::new() };
