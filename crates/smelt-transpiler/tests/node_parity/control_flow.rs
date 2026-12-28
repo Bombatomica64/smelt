@@ -92,3 +92,10 @@ fn decided_branches() -> TestResult {
     }
     Ok(())
 }
+
+/// A `switch` whose arms write the value it switches on: a field of a shared
+/// object, through another name or a method, and a captured variable.
+#[test]
+fn switch_writes_scrutinee() -> TestResult {
+    verified_program("switch_writes_scrutinee", &[]).map(drop)
+}
