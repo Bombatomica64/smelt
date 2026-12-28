@@ -67,9 +67,6 @@ pub(in crate::lowering) struct InterfaceRegistry {
     /// Every interface name the module knows: whether it declares it and the
     /// item it resolves to.
     names: HashMap<String, InterfaceName>,
-    /// Where each interface of the module that asks for no member starts
-    /// (see `decls::empty_interfaces`).
-    empty: HashSet<u32>,
     /// Local interface symbols whose declarations have finished lowering.
     lowered_local: HashSet<Symbol>,
     /// Heritage clauses, kept for resolving fields after cyclic type imports
@@ -103,7 +100,6 @@ impl InterfaceRegistry {
     ) -> Self {
         Self {
             names: HashMap::new(),
-            empty: HashSet::new(),
             lowered_local: HashSet::new(),
             extends,
             index_values,
@@ -112,20 +108,8 @@ impl InterfaceRegistry {
         }
     }
 
-    /// Whether the interface of the module that starts at `start` asks for no
-    /// member.
-    pub(in crate::lowering) fn is_empty_at(&self, start: u32) -> bool {
-        self.empty.contains(&start)
-    }
-
-    /// Record the interface names the current module declares, and where those
-    /// that ask for no member start.
-    pub(in crate::lowering) fn declare_module_scope(
-        &mut self,
-        declared: HashSet<String>,
-        empty: HashSet<u32>,
-    ) {
-        self.empty = empty;
+    /// Record the interface names the current module declares.
+    pub(in crate::lowering) fn declare_module_scope(&mut self, declared: HashSet<String>) {
         #[expect(clippy::iter_over_hash_type, reason = "resets a field on every entry")]
         for entry in self.names.values_mut() {
             entry.declared = false;
@@ -269,7 +253,7 @@ mod tests {
     #[test]
     fn pending_names_resolve_locally_but_imports_do_not() {
         let mut interfaces = registry();
-        interfaces.declare_module_scope(HashSet::from(["Later".to_owned()]), HashSet::new());
+        interfaces.declare_module_scope(HashSet::from(["Later".to_owned()]));
 
         assert!(interfaces.resolves_locally("Later", Symbol(1)));
         assert!(!interfaces.is_lowered_locally(Symbol(1)));

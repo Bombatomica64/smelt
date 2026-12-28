@@ -93,3 +93,13 @@ function local(): void {
   console.log(here);
 }
 local();
+interface Before { early: number }
+interface Before {}
+const before: Before = { early: 5 };
+console.log(before.early + 1, before);
+class Shape {
+  side = 2;
+}
+interface Shape {}
+const shape: Shape = new Shape();
+console.log(shape.side + 1, shape);

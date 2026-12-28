@@ -10,6 +10,9 @@
 //! would hold none of the keys: a member of it is no field, and a write to a key
 //! only the running program knows finds nothing to write to.
 //!
+//! An interface without a member or a parent is another name of `{}`, the type of
+//! every value but `null` and `undefined`.
+//!
 //! An interface over `number` keys alone also admits an array
 //! (`ClassRegistry::is_array_like`), which a dictionary is not.
 
@@ -42,7 +45,9 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
-        if self.interfaces.is_empty_at(interface.span.start) {
+        // It asks for nothing. Another declaration of the name, an interface with
+        // members or a class, is found before this alias.
+        if interface.body.body.is_empty() && interface.extends.is_empty() {
             return Some(Ok(self.erase(ErasureReason::OpenLayout)));
         }
         let mut parents = Vec::new();

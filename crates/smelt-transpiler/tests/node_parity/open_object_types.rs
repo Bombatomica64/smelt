@@ -5,7 +5,7 @@
 //! number and a function among them. `object` is that of what is no primitive.
 
 use crate::common::TestResult;
-use crate::verify_node_parity;
+use crate::{verify_node_parity, verify_node_parity_with};
 
 /// Behaviour, against Node, for a value of each kind in a slot of type `{}`: read
 /// for its keys, printed, tested, and used again at its own type.
@@ -46,4 +46,11 @@ fn an_empty_object_literal_is_a_record_of_its_own() -> TestResult {
 #[test]
 fn object_holds_no_primitive_and_its_wrapper_type_does() -> TestResult {
     verify_node_parity("open_type_objects")
+}
+
+/// Behaviour, against Node, for an interface without members that shares its name
+/// with one that has some, or with a class, in either order and across modules.
+#[test]
+fn an_empty_declaration_takes_nothing_from_another_of_its_name() -> TestResult {
+    verify_node_parity_with("open_type_merges", &["open_type_merged.ts"])
 }
