@@ -947,7 +947,8 @@ impl FunctionEmitter<'_> {
             // recovers through the impl of its own type.
             Some(Type::Dict(key, _))
                 if self.dict_uses_js_key_map(*key)
-                    && smelt_mir::shared_storage::holds_python_value(&self.mir.types, *key) =>
+                    && (matches!(self.mir.types.get(*key), Some(Type::Class { .. }))
+                        || smelt_mir::shared_storage::holds_python_value(&self.mir.types, *key)) =>
             {
                 let target_text = self.rendered_type(target)?;
                 Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(

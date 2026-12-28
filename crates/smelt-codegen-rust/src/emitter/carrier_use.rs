@@ -284,6 +284,7 @@ impl FunctionEmitter<'_> {
             }
 
             // A size, a name, a position.
+            Rvalue::PyListStoreAt { .. } => Some(nothing()),
             Rvalue::Len { operand } => (!matches!(
                 self.past_absence(ty(operand)?),
                 Some(
@@ -357,6 +358,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueUnpack { .. }
             | Rvalue::PyValueIterate { .. }
             | Rvalue::PySorted { .. }
+            | Rvalue::PyListSort { .. }
             | Rvalue::PyExtremum { .. }
             | Rvalue::PythonListExtrema { .. }
             | Rvalue::PyCollectionNew { .. }

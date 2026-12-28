@@ -336,7 +336,10 @@ impl FunctionEmitter<'_> {
             Rvalue::PythonDivision { op, lhs, rhs, .. } => self.python_division_expr(*op, lhs, rhs),
             Rvalue::PyExceptionNew { classes, args } => self.py_exception_new_expr(classes, args),
             Rvalue::PyStr { value: text_of } => self.py_text_expr(text_of, false),
-            Rvalue::PyValueTypeName { value: named } => self.python_type_name(named),
+            Rvalue::PyValueTypeName {
+                value: named,
+                qualified,
+            } => self.python_type_name(named, *qualified),
             Rvalue::PyValueInstance {
                 value: tested,
                 targets,
@@ -356,9 +359,14 @@ impl FunctionEmitter<'_> {
                 let exception_text = self.operand_expr(exception)?;
                 Ok(exception_text.postfix(".args()"))
             }
-            Rvalue::PyExceptionTypeName { exception } => Ok(self
-                .operand_expr(exception)?
-                .postfix(".type_name().to_owned()")),
+            Rvalue::PyExceptionTypeName {
+                exception,
+                qualified,
+            } => Ok(self.operand_expr(exception)?.postfix(if *qualified {
+                ".qualified_type_name().to_owned()"
+            } else {
+                ".type_name().to_owned()"
+            })),
             Rvalue::PyWrite {
                 text,
                 stderr,
@@ -452,6 +460,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueIterate { .. }
             | Rvalue::PyValueUnpack { .. }
             | Rvalue::PySorted { .. }
+            | Rvalue::PyListSort { .. }
             | Rvalue::PyExtremum { .. }
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
@@ -481,6 +490,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::UrlNew { .. }
             | Rvalue::PyListPopAt { .. }
             | Rvalue::PyListDeleteAt { .. }
+            | Rvalue::PyListStoreAt { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
             | Rvalue::JsonParse { .. } => Err(EmitError::new(

@@ -690,11 +690,12 @@ impl FunctionEmitter<'_> {
             {
                 // The key can look at the list being sorted: `CPython` shows
                 // it an empty list and refuses one it changed.
-                let target = PySortTarget::List(format!("&{}", list_text.tight()));
+                let target = PySortTarget::Raising("smelt_items".to_owned());
                 let (prefix, call) = self.py_sort_call(&target, key, reverse, element_ty)?;
                 self.context.note_emitted_need(Need::PyListSort);
                 return Ok(RustExpr::atom(format!(
-                    "{{ {prefix}if {call} {{ smelt_panic_throw(smelt_py_value_error(\"list modified during sort\")) }} {result_text} }}",
+                    "{{ {prefix}smelt_py_sort_held(&{list}, |smelt_items| {call}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); {result_text} }}",
+                    list = list_text.tight(),
                     result_text = result_text.delimited()
                 )));
             }

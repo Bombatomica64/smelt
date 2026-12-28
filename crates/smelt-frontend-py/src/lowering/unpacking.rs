@@ -276,10 +276,12 @@ impl ModuleBuilder<'_> {
             let ty = self.intern_type(Type::Tuple(vec![value_ty; count]));
             return Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueUnpack { value, count }, ty, span }));
         }
+        let steps = self.stepped_through(value, TextRange::new(span.start.into(), span.end.into()), body)?;
+        let steps_ty = Self::expr_ty(body, steps);
         // Python says how many items a `list` or a `dict` has too many.
-        let counted = matches!(self.ctx.krate.types.get(value_ty), Some(Type::List(_) | Type::Dict(..)));
-        let is_generator = matches!(self.ctx.krate.types.get(value_ty), Some(Type::Generator { is_async: false, .. }));
-        let items = if is_generator { value } else { self.iterable_as_list(value, body) };
+        let counted = matches!(self.ctx.krate.types.get(steps_ty), Some(Type::List(_) | Type::Dict(..)));
+        let is_generator = matches!(self.ctx.krate.types.get(steps_ty), Some(Type::Generator { is_async: false, .. }));
+        let items = if is_generator { steps } else { self.iterable_as_list(steps, body) };
         let Some(&(Type::List(item) | Type::Generator { yield_ty: item, .. })) = self.ctx.krate.types.get(Self::expr_ty(body, items)) else {
             return Err(SmeltError::unsupported(span, "only an iterable can be unpacked"));
         };

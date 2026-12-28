@@ -544,8 +544,8 @@ pub enum MirClassProtocol {
     },
     /// A Python `Enum` (`smelt_hir::ClassProtocol::PyEnum`).
     PyEnum {
-        /// Whether each constant is also the `int` in its field `value`.
-        is_int: bool,
+        /// What each constant also is, by the value in its field `value`.
+        also: Option<smelt_hir::PyEnumData>,
     },
     /// A Python exception class (`smelt_hir::ClassProtocol::PyException`).
     PyException {

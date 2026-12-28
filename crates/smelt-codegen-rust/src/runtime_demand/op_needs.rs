@@ -283,7 +283,11 @@ impl RuntimeDemand {
                     self.add(Need::PythonDictRead);
                 }
             }
-            Rvalue::DictPopItem { .. } => {
+            Rvalue::SetRemove {
+                op: smelt_hir::SetRemoveOp::Remove,
+                ..
+            }
+            | Rvalue::DictPopItem { .. } => {
                 self.add(Need::PythonDictRead);
             }
             Rvalue::ListPop { raises_when_empty: true, .. } => {
@@ -529,12 +533,35 @@ impl RuntimeDemand {
             Rvalue::PythonDictRead { .. } => {
                 self.add(Need::PythonDictRead);
             }
-            Rvalue::PyValueRead { .. }
-            | Rvalue::PyValueTypeName { .. }
-            | Rvalue::PyValueInstance { .. } => {
+            Rvalue::PyValueRead { .. } | Rvalue::PyValueInstance { .. } => {
                 self.add(Need::PyValue);
             }
-            Rvalue::PyValueCall { .. } | Rvalue::PyValueMeasured { .. } => {
+            Rvalue::PyValueTypeName { qualified, .. } => {
+                self.add(Need::PyValue);
+                if *qualified {
+                    self.add(Need::PyQualifiedName);
+                }
+            }
+            Rvalue::PyValueCall { op, .. } => {
+                use smelt_hir::{PyArithmeticOp as Op, PyValueOp};
+                self.add(Need::PyValueOps);
+                // `text % values` formats them.
+                if matches!(
+                    op,
+                    PyValueOp::Arithmetic(Op::Mod) | PyValueOp::InPlace(Op::Mod)
+                ) {
+                    self.add(Need::PyPercent);
+                }
+                // `s |= t` is the method of the set or the dictionary.
+                if matches!(op, PyValueOp::InPlace(Op::And | Op::Or | Op::Xor)) {
+                    self.add(Need::PyValueMethods);
+                }
+                // `d | e` is a new dictionary of any keys and values.
+                if matches!(op, PyValueOp::Arithmetic(Op::Or)) {
+                    self.add(Need::JsKeyed);
+                }
+            }
+            Rvalue::PyValueMeasured { .. } => {
                 self.add(Need::PyValueOps);
             }
             Rvalue::PyValueMethod { .. } | Rvalue::PyValueContains { .. } => {
@@ -547,6 +574,12 @@ impl RuntimeDemand {
             Rvalue::PySorted { .. } => {
                 self.add(Need::PyValueOps);
                 self.add(Need::PySort);
+            }
+            Rvalue::PyListSort { .. } => {
+                self.add(Need::PyValueOps);
+                self.add(Need::PyListSort);
+                self.add(Need::PySort);
+                self.add(Need::SmeltList);
             }
             Rvalue::PyExtremum { .. } => {
                 self.add(Need::PyValueOps);
@@ -609,9 +642,7 @@ impl RuntimeDemand {
             Rvalue::PyJsonLoads { .. } => {
                 self.add(Need::PyJsonLoads);
             }
-            Rvalue::PyExceptionArgs { .. }
-            | Rvalue::PyExceptionTypeName { .. }
-            | Rvalue::PyExceptionValue { .. } => {
+            Rvalue::PyExceptionArgs { .. } | Rvalue::PyExceptionValue { .. } => {
                 self.add(Need::PyException);
             }
             Rvalue::PyExceptionContext { .. } | Rvalue::PyExceptionHandling { .. } => {
@@ -623,6 +654,12 @@ impl RuntimeDemand {
             | Rvalue::PyExceptionClassName { .. }
             | Rvalue::PyExceptionTraceback { .. } => {
                 self.add(Need::PyExceptionClass);
+            }
+            Rvalue::PyExceptionTypeName { qualified, .. } => {
+                self.add(Need::PyException);
+                if *qualified {
+                    self.add(Need::PyQualifiedName);
+                }
             }
             Rvalue::PyExceptionCaughtBy { .. }
             | Rvalue::PyExceptionArgsNew { .. }
@@ -690,6 +727,9 @@ impl RuntimeDemand {
             }
             Rvalue::PyFormat { .. } | Rvalue::PyFormatDynamic { .. } => {
                 self.add(Need::PyFormat);
+            }
+            Rvalue::PyListStoreAt { .. } => {
+                self.add(Need::PyListStore);
             }
             Rvalue::PyListPopAt { .. } | Rvalue::PyListDeleteAt { .. } => {
                 self.add(Need::PyException);

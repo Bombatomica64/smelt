@@ -330,7 +330,15 @@ declare_needs! {
     /// A Python value of no static type is a dict key or a set member, and
     /// hashes as the object it holds does.
     PyObjectHash,
-    /// A Python value of no static type may be an `IntEnum` member, which is
+    /// A Python dict key or set member may be of a type that cannot be hashed.
+    PyUnhashable,
+    /// A Python program stores to an item of a list.
+    PyListStore,
+    /// A Python exception class is nested in another class.
+    PyNestedException,
+    /// A Python program reads the `__qualname__` of a class known when it runs.
+    PyQualifiedName,
+    /// A Python value of no static type may be a member of an `IntEnum` or a `StrEnum`, which is
     /// also an `int` (`crate::int_enums`).
     PyIntEnum,
     /// Python's `hash()` of a number, a `str` and a tuple.
@@ -344,6 +352,8 @@ declare_needs! {
     PyStrPositions,
     /// Python's format-spec mini-language (`py_format.rs`).
     PyFormat,
+    /// `text % values` of a value of no static type.
+    PyPercent,
     /// `CPython`'s `list.sort` algorithm (`py_sort.rs`).
     PySort,
     /// Python's `collections` containers (`py_collections.rs`).
@@ -705,10 +715,9 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::PyHashValue,
         &[Need::PyHash, Need::PyValue, Need::PyObjectHash],
     ),
-    (
-        Need::PyObjectHash,
-        &[Need::PyInt, Need::PyException, Need::PanicRoute],
-    ),
+    (Need::PyObjectHash, &[Need::PyInt, Need::PyUnhashable]),
+    (Need::PyUnhashable, &[Need::PyException, Need::PanicRoute]),
+    (Need::PyListStore, &[Need::PyException]),
     (
         Need::PyStrMethods,
         &[Need::PyException, Need::PyStrPositions],
@@ -724,7 +733,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     // `a - b` of two sets makes a set whatever member types the two hold.
-    (Need::PyValueOps, &[Need::PyValue, Need::PrimSet]),
+    (
+        Need::PyValueOps,
+        &[Need::PyValue, Need::PrimSet, Need::PythonDivision],
+    ),
     (
         Need::PyCallBinding,
         &[Need::PyException, Need::PyInt, Need::SmeltList],
@@ -734,6 +746,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[
             Need::PyCallBinding,
             Need::PyValueOps,
+            Need::PyListSort,
             Need::PySort,
             Need::PyStrMethods,
             Need::PyStrPositions,
@@ -780,6 +793,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::PyFormat,
         &[Need::PyException, Need::PyInt, Need::PythonNumberFormat],
+    ),
+    (
+        Need::PyPercent,
+        &[Need::PyFormat, Need::PyValueOps, Need::PyStrMethods],
     ),
     (Need::PythonDictRead, &[Need::PyException]),
     (Need::PyWalk, &[Need::PyException]),
@@ -1155,6 +1172,7 @@ fn asks_python_class(blocks: &[BasicBlock]) -> bool {
                 | Rvalue::PyValueUnpack { .. }
                 | Rvalue::PyValueRead { .. }
                 | Rvalue::PySorted { .. }
+                | Rvalue::PyListSort { .. }
                 | Rvalue::PyExtremum { .. }
         )
     })
@@ -1433,7 +1451,7 @@ impl RuntimeDemand {
                 demand.add(Need::StringToNumber);
             }
         }
-        if crate::int_enums::has_int_enum(mir) {
+        if crate::int_enums::has_data_enum(mir) {
             demand.add(Need::PyIntEnum);
         }
         // A union writes the text of the member it holds.
@@ -1479,12 +1497,28 @@ impl RuntimeDemand {
                 }
             }
         }
+        // `json.loads` at `Any` makes the lists and dictionaries of any value
+        // that the document asks for, which no type of the program says.
+        if mir.types.all().contains(&Type::PyValue)
+            && mir.bodies().flat_map(|body| body.blocks).any(|block| {
+                matches!(
+                    &block.terminator,
+                    Some(Terminator::Call { callee: Callee::Op(value, _), .. })
+                        if matches!(**value, Rvalue::PyJsonLoads { .. })
+                )
+            })
+        {
+            demand.add(Need::JsKeyed);
+            demand.add(Need::SmeltList);
+        }
         if crate::class_keys::hashes_dynamic_values(mir) {
             demand.add(Need::PyObjectHash);
         }
         if crate::class_keys::hashing_can_raise(mir) {
-            demand.add(Need::PyException);
-            demand.add(Need::PanicRoute);
+            demand.add(Need::PyUnhashable);
+        }
+        if crate::class_identity::nests_an_exception(mir) {
+            demand.add(Need::PyNestedException);
         }
         for closure in &mir.closures {
             demand.scan_body_in(
@@ -2916,12 +2950,15 @@ fn python_sort_follows_cpython(
 
 /// Whether Python's `<` orders values of type `ty` only partially: a `float`
 /// (every comparison with a NaN is false), an `IntEnum`, whose members have no
-/// Rust `Ord`, or a tuple holding one.
+/// Rust `Ord`, a union with one of them, or a tuple holding one.
 pub(crate) fn py_order_is_partial(types: &smelt_hir::TypeInterner, ty: smelt_hir::TypeId) -> bool {
     if let Some(Type::Tuple(items)) = types.get(ty) {
         items.iter().any(|item| py_order_is_partial(types, *item))
     } else {
-        matches!(types.get(ty), Some(Type::Float | Type::Class { .. }))
+        matches!(
+            types.get(ty),
+            Some(Type::Float | Type::Class { .. } | Type::Union(_))
+        )
     }
 }
 

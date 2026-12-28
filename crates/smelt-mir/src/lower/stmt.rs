@@ -538,7 +538,7 @@ impl LoweringCtx<'_> {
         if early_value.is_none() && self.lower_late_checked_assign(target, value)? {
             return Ok(());
         }
-        let (place, writebacks) = self.lower_place(target)?;
+        let (written, writebacks) = self.lower_place(target)?;
         // The store itself says that the function is the property's getter or
         // setter, not a value written to it.
         let stored = if let ExprKind::AccessorFunction {
@@ -558,6 +558,7 @@ impl LoweringCtx<'_> {
                 None => self.lower_assigned_value(target, value)?,
             })
         };
+        let place = self.checked_list_store(written, target_span)?;
         if !self.store_keyed_entry(&place, &stored, target_span)? {
             self.block_mut()?.statements.push(Statement::AssignPlace {
                 place: place.clone(),
@@ -568,6 +569,42 @@ impl LoweringCtx<'_> {
         // temporary to root the place; commit it back or the write is
         // lost for every value representation. See `PlaceWritebacks`.
         self.commit_assignment(&place, writebacks)
+    }
+
+    /// The `place` a store writes, checked first when it is an item of a Python
+    /// list: Python stores to no item that is not there, where JavaScript makes
+    /// the array longer. The value was evaluated before, as Python does.
+    pub(super) fn checked_list_store(
+        &mut self,
+        place: Place,
+        span: Span,
+    ) -> Result<Place, LowerError> {
+        let Place::Index { base, index, .. } = &place else {
+            return Ok(place);
+        };
+        let base_ty = self.mir_local(*base)?.ty;
+        if self.source_language(span) != smelt_hir::Language::Python
+            || !matches!(
+                self.krate.types.get(base_ty),
+                Some(smelt_hir::Type::List(_))
+            )
+        {
+            return Ok(place);
+        }
+        let position = self.finish_fallible_op(
+            self.loop_usize_ty,
+            span,
+            Rvalue::PyListStoreAt {
+                list: Operand::Copy(Place::Local(*base)),
+                index: (**index).clone(),
+            },
+        )?;
+        Ok(Place::Index {
+            base: *base,
+            index: Box::new(position),
+            negative: NegativeIndex::OutOfRange,
+            bounds: crate::IndexBounds::ProvenInBounds,
+        })
     }
 
     /// Lower a store to a property of a type parameter's bound: a call of its setter,

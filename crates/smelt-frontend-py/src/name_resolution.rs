@@ -71,6 +71,8 @@ pub(crate) enum StdlibName {
     Protocol,
     /// `enum.IntEnum`, the integer enumeration base class.
     IntEnum,
+    /// `enum.StrEnum`, the text enumeration base class.
+    StrEnum,
     /// `enum.Enum`, the enumeration base class.
     Enum,
     /// `enum.auto`, the automatic member value.
@@ -81,7 +83,7 @@ pub(crate) enum StdlibName {
 
 impl StdlibName {
     /// Every modeled definition, for reverse lookup by qualified name.
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Object,
         Self::Abc,
         Self::AbcMeta,
@@ -90,6 +92,7 @@ impl StdlibName {
         Self::Generic,
         Self::Protocol,
         Self::IntEnum,
+        Self::StrEnum,
         Self::Enum,
         Self::Auto,
         Self::NamedTuple,
@@ -106,6 +109,7 @@ impl StdlibName {
             Self::Generic => "typing.Generic",
             Self::Protocol => "typing.Protocol",
             Self::IntEnum => "enum.IntEnum",
+            Self::StrEnum => "enum.StrEnum",
             Self::Enum => "enum.Enum",
             Self::Auto => "enum.auto",
             Self::NamedTuple => "typing.NamedTuple",

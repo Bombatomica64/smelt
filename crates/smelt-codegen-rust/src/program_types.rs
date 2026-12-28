@@ -45,6 +45,7 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
         match decl {
             crate::names::TypeDecl::Interface(interface) => {
                 emit_interface_type(&mut writer, mir, context, interface)?;
+                emit_protocol_value(&mut writer, mir, context, interface)?;
             }
             crate::names::TypeDecl::Class(class) => {
                 emit_class_type(&mut writer, mir, context, class)?;
@@ -106,6 +107,27 @@ fn nests_type_param_in_nominal(mir: &Mir, ty: smelt_hir::TypeId, inside_nominal:
             .any(|child| nests_type_param_in_nominal(mir, child, inside_nominal)),
         None => false,
     }
+}
+
+/// Emit how a value held at the Python protocol `interface` says which object it is.
+fn emit_protocol_value(
+    writer: &mut CodeWriter,
+    mir: &Mir,
+    context: &EmitContext,
+    interface: &smelt_mir::MirInterface,
+) -> Result<(), EmitError> {
+    let handle = format!(
+        "{}{}",
+        context.names().type_name(interface.name)?.as_str(),
+        interface_type_params_text(mir, context, interface)?
+    );
+    let generics = interface_impl_generics_text(mir, context, interface)?;
+    let text =
+        emitter::protocol_value::typed_impl_text(mir, context, interface, (&handle, &generics))?;
+    for line in text.lines() {
+        writer.line(line);
+    }
+    Ok(())
 }
 
 /// Emit one interface's storage: a reference record when its fields are written

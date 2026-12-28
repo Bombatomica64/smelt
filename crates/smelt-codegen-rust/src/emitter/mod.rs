@@ -219,6 +219,7 @@ mod polymorphic_cast;
 mod post_dominance;
 mod present_value;
 mod primitive_cast;
+pub(crate) mod protocol_value;
 mod py_call_binding;
 mod py_collections;
 mod py_exception;

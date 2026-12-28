@@ -18,7 +18,7 @@ impl ModuleBuilder<'_> {
         };
         let ty = *list_element_ty;
         if let [index_arg] = call.arguments.args.as_ref() {
-            let index = self.expression(index_arg, body)?;
+            let index = self.number_operand(index_arg, body)?;
             if !matches!(self.ctx.krate.types.get(Self::expr_ty(body, index)), Some(Type::PyInt)) {
                 return Err(SmeltError::unsupported(self.span(call.range()), "list.pop() index must be an int"));
             }
@@ -119,11 +119,23 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let receiver = self.expression(&sub.value, body)?;
-        let sliced = self.sequence_slice(sub, receiver, body)?;
-        if self.whole_tuple(receiver, body) == receiver {
+        self.slice_of(sub, receiver, body).map(Some)
+    }
+
+    /// The slice `sub` of `receiver`, for a union that of the member it holds.
+    fn slice_of(&mut self, sub: &ExprSubscript, receiver: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, receiver)), Some(Type::Union(_))) {
+            return self.union_member_dispatch(receiver, self.span(sub.range), body, |this, member, inner| this.slice_of(sub, member, inner));
+        }
+        // The slice of a tuple of any length is that of its items.
+        let items = self.items_view(receiver, None, body);
+        let Some(sliced) = self.sequence_slice(sub, items, body)? else {
+            return Err(SmeltError::unsupported(self.span(sub.range), "internal error: a slice has a slice for its index"));
+        };
+        if self.whole_tuple(items, body) == items {
             return Ok(sliced);
         }
-        Ok(sliced.map(|items| self.tuple_of_items(items, body)))
+        Ok(self.tuple_of_items(sliced, body))
     }
 
     /// Lower Python list and string slicing with Python-style clamped bounds.

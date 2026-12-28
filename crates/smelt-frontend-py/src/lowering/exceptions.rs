@@ -44,6 +44,19 @@ fn own_init(class: &StmtClassDef) -> Option<&StmtFunctionDef> {
     })
 }
 
+/// The classes `body` declares with those in their bodies, each by its
+/// qualified name and in the order Python makes them: `Outer.Inner` before
+/// `Outer`. `outer` is the name of the class whose body it is.
+fn classes_by_path<'a>(body: &'a [Stmt], outer: &str) -> Vec<(String, &'a StmtClassDef)> {
+    let mut found = Vec::new();
+    for class in body.iter().filter_map(Stmt::as_class_def_stmt) {
+        let name = if outer.is_empty() { class.name.to_string() } else { format!("{outer}.{}", class.name) };
+        found.extend(classes_by_path(&class.body, &name));
+        found.push((name, class));
+    }
+    found
+}
+
 /// Whether `stmt` is the expression statement `super().__init__(...)`.
 fn is_super_init_statement(stmt: &Stmt) -> bool {
     matches!(stmt, Stmt::Expr(expr) if matches!(
@@ -100,27 +113,25 @@ impl ModuleBuilder<'_> {
             })
             .collect();
         let mut statements: HashMap<String, &StmtClassDef> = HashMap::new();
-        for stmt in &module.body {
-            let Stmt::ClassDef(class) = stmt else {
+        for (name, class) in classes_by_path(&module.body, "") {
+            let [base_expr] = class.arguments.as_deref().map_or_else(<&[Expr]>::default, |arguments| arguments.args.as_ref()) else {
                 continue;
             };
-            let Some(arguments) = class.arguments.as_deref() else {
+            let Some(base) = dotted_name(base_expr) else {
                 continue;
             };
-            let [Expr::Name(base_expr)] = arguments.args.as_ref() else {
-                continue;
-            };
-            let base = base_expr.id.as_str();
-            let found = self.exception_classes.get(base).cloned().or_else(|| {
-                (!module_names.contains(base) && !self.import_aliases.contains_key(base))
-                    .then(|| builtin_exception_chain(base))
+            // A bare name in a class body is one of that body first.
+            let sibling = name.rsplit_once('.').and_then(|(outer, _)| self.exception_classes.get(&format!("{outer}.{base}")));
+            let found = sibling.or_else(|| self.exception_classes.get(&base)).cloned().or_else(|| {
+                (!module_names.contains(base.as_str()) && !self.import_aliases.contains_key(&base))
+                    .then(|| builtin_exception_chain(&base))
                     .flatten()
             });
             if let Some(base_chain) = found {
-                let mut chain = vec![class.name.as_str().to_owned()];
+                let mut chain = vec![name.clone()];
                 chain.extend(base_chain);
-                self.exception_classes.insert(class.name.as_str().to_owned(), chain);
-                statements.insert(class.name.as_str().to_owned(), class);
+                self.exception_classes.insert(name.clone(), chain);
+                statements.insert(name, class);
             }
         }
         let names: Vec<String> = statements.keys().cloned().collect();
@@ -559,6 +570,15 @@ impl ModuleBuilder<'_> {
         builtin_exception_chain(name)
     }
 
+    /// The chain of the exception class an expression names: `NotFound`,
+    /// `Outer.Broken`, `shop.NotFound`.
+    fn exception_class_denoted(&self, expr: &Expr) -> Option<Vec<String>> {
+        match expr {
+            Expr::Name(name) => self.exception_class_chain(name.id.as_str()),
+            other => self.exception_classes.get(&self.attribute_class(other)?).cloned(),
+        }
+    }
+
     /// The one HIR type of every Python exception value.
     fn py_exception_type(&mut self) -> TypeId {
         let name = self.intern_synthesized_name(smelt_stdlib::PY_EXCEPTION_CLASS_NAME);
@@ -611,6 +631,8 @@ impl ModuleBuilder<'_> {
                 items.iter().all(|arg| self.has_python_text(*arg))
             }
             Some(Type::Class { name, .. }) if self.repr_being_written == Some(*name) => true,
+            // The object held at a protocol writes it.
+            Some(Type::Class { .. }) if self.is_protocol_value(ty) => true,
             Some(Type::Class { .. }) if self.class_text_method(ty, true).is_some() || self.has_object_text(ty) => true,
             Some(Type::Class { name, .. }) => matches!(
                 self.ctx.krate.symbols.get(*name),
@@ -629,6 +651,7 @@ impl ModuleBuilder<'_> {
     /// `collections`, and a value that is, or holds, one of a type parameter.
     fn prints_through_text(&self, ty: TypeId) -> bool {
         self.class_text_method(ty, false).is_some()
+            || self.holds_protocol_value(ty)
             || self.has_object_text(ty)
             || self.py_collection_item_type(ty).is_some()
             || self.any_length_item(ty).is_some()
@@ -691,7 +714,8 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let value = self.held(given, body);
+        let shown = self.held(given, body);
+        let value = self.whole_object(shown, body);
         let value_ty = Self::expr_ty(body, value);
         let str_ty = self.intern_type(Type::PyStr);
         if !repr && value_ty == str_ty {
@@ -757,10 +781,7 @@ impl ModuleBuilder<'_> {
         call: &ruff_python_ast::ExprCall,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Expr::Name(name) = call.func.as_ref() else {
-            return Ok(None);
-        };
-        let Some(chain) = self.exception_class_chain(name.id.as_str()) else {
+        let Some(chain) = self.exception_class_denoted(&call.func) else {
             return Ok(None);
         };
         self.exception_new_expr(&chain, Some(call), self.span(call.range()), body)
@@ -810,7 +831,7 @@ impl ModuleBuilder<'_> {
                 let ty = self.py_exception_type();
                 body.push_expr(HirExpr { kind: ExprKind::Local(caught), ty, span })
             }
-            Some(Expr::Name(name)) if let Some(chain) = self.exception_class_chain(name.id.as_str()) => {
+            Some(class) if let Some(chain) = self.exception_class_denoted(class) => {
                 let value = self.exception_new_expr(&chain, None, span, body)?;
                 self.raised_exception(value, span, body)
                     .ok_or_else(|| SmeltError::unsupported(span, "`raise` needs an exception class or instance"))?

@@ -142,6 +142,7 @@ impl FunctionEmitter<'_> {
                 | Type::Bool
                 | Type::PyStr
                 | Type::String
+                | Type::PyValue
                 | Type::None(_),
             ) => true,
             Some(Type::Optional(inner, _) | Type::List(inner)) => self.type_has_py_json(*inner),
@@ -150,14 +151,14 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Union(_)) => self.union_has_py_json(ty),
             Some(Type::Class { .. }) => {
-                self.is_int_enum_type(ty)
+                self.is_data_enum_type(ty)
                     || self
                         .py_tuple_item(ty)
                         .is_some_and(|item| self.type_has_py_json(item))
             }
             Some(Type::Dict(key, value)) => {
                 let writes_key = if self.dict_uses_js_key_map(*key) {
-                    self.is_int_enum_type(*key)
+                    self.is_data_enum_type(*key)
                 } else {
                     matches!(
                         self.mir.types.get(*key),
@@ -177,10 +178,11 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Whether `ty` is an `IntEnum`, whose members are written as their number.
-    fn is_int_enum_type(&self, ty: TypeId) -> bool {
+    /// Whether `ty` is an `IntEnum` or a `StrEnum`, whose members are written as
+    /// their value.
+    fn is_data_enum_type(&self, ty: TypeId) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::Class { name, .. })
-            if self.mir.class_named(*name).is_some_and(crate::int_enums::is_int_enum))
+            if self.mir.class_named(*name).is_some_and(|class| crate::int_enums::enum_data(class).is_some()))
     }
 
     /// Whether `ty` is a Python exception, rendered as `SmeltPyException`.

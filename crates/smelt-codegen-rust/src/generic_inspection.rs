@@ -365,7 +365,7 @@ pub(crate) fn is_scalar_inspection(
     }
     // Python's class tests are methods of a bound the parameter carries
     // (`SmeltPyTyped`), so the type argument answers them.
-    if let Rvalue::PyValueInstance { value, .. } | Rvalue::PyValueTypeName { value } = rvalue {
+    if let Rvalue::PyValueInstance { value, .. } | Rvalue::PyValueTypeName { value, .. } = rvalue {
         return bare(value) || tells_union_arm(mir, locals, value);
     }
     if let Rvalue::PrimitiveCast {

@@ -224,6 +224,7 @@ impl FunctionEmitter<'_> {
             | PyCollectionMethod::Set
             | PyCollectionMethod::CounterDelete
             | PyCollectionMethod::MappingDelete
+            | PyCollectionMethod::SetEntries
             | PyCollectionMethod::Update
             | PyCollectionMethod::UpdateCounts
             | PyCollectionMethod::Subtract

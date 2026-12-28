@@ -669,6 +669,20 @@ impl LoweringCtx<'_> {
                 self.write_back_mutation_receiver(writeback)?;
                 removed
             }
+            ExprKind::PyListSort { list, key, reverse } => {
+                let (list_operand, writeback) = self.lower_mutation_receiver(*list)?;
+                let key_operand = key.map(|key_expr| self.lower_expr(key_expr)).transpose()?;
+                let sorted = self.finish_op(
+                    &expr,
+                    Rvalue::PyListSort {
+                        list: list_operand,
+                        key: key_operand,
+                        reverse: *reverse,
+                    },
+                )?;
+                self.write_back_mutation_receiver(writeback)?;
+                sorted
+            }
             ExprKind::ListSort {
                 list,
                 comparator,

@@ -8,17 +8,24 @@
 /// A binary operator of a dynamic value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
-pub enum SmeltPyArithmetic { Add, Sub, Mul, Div }
+pub enum SmeltPyArithmetic { Add, Sub, Mul, Div, FloorDiv, Mod, Pow, Shl, Shr, And, Or, Xor }
+
+/// Which operand of an operator a class answers it for: the left one
+/// (`__sub__`), the right one (`__rsub__`), or the left one of the augmented
+/// assignment (`__isub__`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum SmeltPySide { Left, Right, InPlace }
 
 /// An ordering comparison of a dynamic value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum SmeltPyOrder { Lt, Lte, Gt, Gte }
 
-/// What a builtin asks of one dynamic value: `len(x)` or `abs(x)`.
+/// What is asked of one dynamic value: `len(x)`, `abs(x)`, `-x`, `+x`, `~x`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
-pub enum SmeltPyMeasure { Len, Abs }
+pub enum SmeltPyMeasure { Len, Abs, Neg, Pos, Invert }
 
 /// The number an operand is; a `bool` is the `int` it counts as.
 enum SmeltPyNumber { Int(SmeltPyInt), Float(f64) }
@@ -51,79 +58,82 @@ fn smelt_py_operand_name(value: &SmeltPyValue) -> String {
 
 impl SmeltPyArithmetic {
     const fn text(self) -> &'static str {
-        match self { Self::Add => "+", Self::Sub => "-", Self::Mul => "*", Self::Div => "/" }
+        match self {
+            Self::Add => "+", Self::Sub => "-", Self::Mul => "*", Self::Div => "/", Self::FloorDiv => "//", Self::Mod => "%",
+            Self::Pow => "**", Self::Shl => "<<", Self::Shr => ">>", Self::And => "&", Self::Or => "|", Self::Xor => "^",
+        }
     }
-    fn numbers(self, left: &SmeltPyNumber, right: &SmeltPyNumber) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+    //~ The operator as a message names it: `**` is `pow()` too.
+    fn named(self, suffix: &str) -> String {
+        if self == Self::Pow && suffix.is_empty() { "** or pow()".to_owned() } else { format!("{}{suffix}", self.text()) }
+    }
+    //~ `None` where the operator is not one of two numbers of these types.
+    fn numbers(self, left: &SmeltPyNumber, right: &SmeltPyNumber) -> Result<Option<SmeltPyValue>, Box<dyn ::std::error::Error>> {
         if let (SmeltPyNumber::Int(left), SmeltPyNumber::Int(right)) = (left, right) {
-            return Ok(match self {
+            return Ok(Some(match self {
                 Self::Add => SmeltPyValue::Int(left + right),
                 Self::Sub => SmeltPyValue::Int(left - right),
                 Self::Mul => SmeltPyValue::Int(left * right),
                 Self::Div => SmeltPyValue::Float(left.true_div(right)?),
-            });
+                Self::FloorDiv => SmeltPyValue::Int(left.floor_div(right)?),
+                Self::Mod => SmeltPyValue::Int(left.modulo(right)?),
+                Self::Pow if right.is_negative() => SmeltPyValue::Float(left.pow_float(right)?),
+                Self::Pow => SmeltPyValue::Int(left.pow(right)?),
+                Self::Shl => SmeltPyValue::Int(left.shl(right)?),
+                Self::Shr => SmeltPyValue::Int(left.shr(right)?),
+                Self::And => SmeltPyValue::Int(left & right),
+                Self::Or => SmeltPyValue::Int(left | right),
+                Self::Xor => SmeltPyValue::Int(left ^ right),
+            }));
         }
+        if matches!(self, Self::Shl | Self::Shr | Self::And | Self::Or | Self::Xor) { return Ok(None); }
         let (left, right) = (left.to_float()?, right.to_float()?);
-        Ok(SmeltPyValue::Float(match self {
+        Ok(Some(SmeltPyValue::Float(match self {
             Self::Add => left + right,
             Self::Sub => left - right,
             Self::Mul => left * right,
-            Self::Div if right == 0.0 => return Err(smelt_py_zero_division("division by zero")),
-            Self::Div => left / right,
-        }))
+            Self::Pow => smelt_py_float_pow(left, right)?,
+            _ if right == 0.0 => return Err(smelt_py_zero_division("division by zero")),
+            Self::FloorDiv => smelt_py_floor_div_float(left, right),
+            Self::Mod => smelt_py_mod_float(left, right),
+            _ => left / right,
+        })))
     }
 }
 
 /// `left <op> right`; `suffix` is `=` for the in-place operator's messages.
 #[allow(dead_code)]
 fn smelt_py_operate(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyValue, suffix: &str) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
-    if let (Some(left), Some(right)) = (SmeltPyNumber::of(left), SmeltPyNumber::of(right)) {
-        return op.numbers(&left, &right);
+    if let (SmeltPyValue::Bool(one), SmeltPyValue::Bool(other)) = (left, right) && matches!(op, SmeltPyArithmetic::And | SmeltPyArithmetic::Or | SmeltPyArithmetic::Xor) {
+        return Ok(SmeltPyValue::Bool(match op { SmeltPyArithmetic::And => *one && *other, SmeltPyArithmetic::Or => *one || *other, _ => one != other }));
     }
+    if let (Some(left), Some(right)) = (SmeltPyNumber::of(left), SmeltPyNumber::of(right)) && let Some(result) = op.numbers(&left, &right)? {
+        return Ok(result);
+    }
+    if let SmeltPyValue::Object(object) = left && let Some(result) = object.object_operate(op, SmeltPySide::Left, right) {
+        return result;
+    }
+    if let SmeltPyValue::Object(object) = right && let Some(result) = object.object_operate(op, SmeltPySide::Right, left) {
+        return result;
+    }
+    // @smelt:if py_int_enum
+    //~ A member whose class does not answer is the number or the text it stands for.
+    if let (Some(_), _) | (_, Some(_)) = (left.member_value(), right.member_value()) {
+        return smelt_py_operate(op, &left.member_value().unwrap_or_else(|| left.clone()), &right.member_value().unwrap_or_else(|| right.clone()), suffix);
+    }
+    // @smelt:end
+    // @smelt:if prim_set & py_value_methods
+    //~ The keys or the items of a dictionary are a set to these, beside any iterable.
+    if matches!(op, SmeltPyArithmetic::Sub | SmeltPyArithmetic::And | SmeltPyArithmetic::Or | SmeltPyArithmetic::Xor) && [left, right].into_iter().any(smelt_py_is_set_view) {
+        return smelt_py_operate(op, &smelt_py_members_of(left)?, &smelt_py_members_of(right)?, suffix);
+    }
+    // @smelt:end
     match op {
         SmeltPyArithmetic::Add => {
-            if let (SmeltPyValue::Str(left), SmeltPyValue::Str(right)) = (left, right) {
-                return Ok(SmeltPyValue::Str(format!("{left}{right}")));
-            }
-            if let SmeltPyValue::Object(object) = left && let Some(result) = object.object_add(right) {
-                return result;
-            }
-            match (left.parts(), right.parts()) {
-                // @smelt:if smelt_list
-                (Some(SmeltPyParts::List(mut items)), Some(SmeltPyParts::List(more))) => { items.extend(more); return Ok(SmeltList::from(items).into_py_value()); }
-                // @smelt:end
-                // @smelt:if py_collections
-                (Some(SmeltPyParts::Deque(mut items, maxlen)), Some(SmeltPyParts::Deque(more, _))) => { items.extend(more); return Ok(SmeltPyDeque::bounded(items.into(), maxlen).into_py_value()); }
-                // @smelt:end
-                (Some(SmeltPyParts::Tuple(mut items)), Some(SmeltPyParts::Tuple(more))) => { items.extend(more); return Ok(smelt_py_tuple_value(items)); }
-                _ => {}
-            }
-            // @smelt:if py_collections
-            if let (Some(left), Some(right)) = (smelt_py_counts(left), smelt_py_counts(right)) { return Ok(left.plus(&right).into_py_value()); }
-            // @smelt:end
-            if matches!(left.type_name(), "str" | "list" | "tuple" | "deque") {
-                return Err(smelt_py_type_error(&format!("can only concatenate {0} (not \"{1}\") to {0}", left.type_name(), smelt_py_operand_name(right))));
-            }
+            if let Some(result) = smelt_py_added(left, right)? { return Ok(result); }
         }
         SmeltPyArithmetic::Mul => {
-            let (sequence, count) = if SmeltPyNumber::of(left).is_some() { (right, left) } else { (left, right) };
-            let is_sequence = matches!(sequence, SmeltPyValue::Str(_)) || matches!(sequence.parts(), Some(SmeltPyParts::List(_) | SmeltPyParts::Tuple(_) /*@if py_collections*/| SmeltPyParts::Deque(..)/*@end*/));
-            if is_sequence {
-                let Some(SmeltPyNumber::Int(count)) = SmeltPyNumber::of(count) else {
-                    return Err(smelt_py_type_error(&format!("can't multiply sequence by non-int of type '{}'", count.type_name())));
-                };
-                let times = usize::try_from(count.to_size()?.max(0)).unwrap_or(0);
-                match (sequence, sequence.parts()) {
-                    (SmeltPyValue::Str(text), _) => return Ok(SmeltPyValue::Str(text.repeat(times))),
-                    // @smelt:if smelt_list
-                    (_, Some(SmeltPyParts::List(items))) => return Ok(SmeltList::from(smelt_py_repeated(&items, times)).into_py_value()),
-                    // @smelt:end
-                    // @smelt:if py_collections
-                    (_, Some(SmeltPyParts::Deque(items, maxlen))) => return Ok(SmeltPyDeque::bounded(smelt_py_repeated(&items, times).into(), maxlen).into_py_value()),
-                    // @smelt:end
-                    (_, Some(SmeltPyParts::Tuple(items))) => return Ok(smelt_py_tuple_value(smelt_py_repeated(&items, times))),
-                    _ => {}
-                }
-            }
+            if let Some(result) = smelt_py_multiplied(left, right)? { return Ok(result); }
         }
         SmeltPyArithmetic::Sub => {
             // @smelt:if py_collections
@@ -136,9 +146,107 @@ fn smelt_py_operate(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyV
             }
             // @smelt:end
         }
-        SmeltPyArithmetic::Div => {}
+        SmeltPyArithmetic::And | SmeltPyArithmetic::Or | SmeltPyArithmetic::Xor => {
+            if let Some(result) = smelt_py_combined(op, left, right) { return Ok(result); }
+        }
+        SmeltPyArithmetic::Mod => {
+            // @smelt:if py_percent
+            if let SmeltPyValue::Str(template) = left { return smelt_py_percent(template, right).map(SmeltPyValue::Str); }
+            // @smelt:end
+        }
+        SmeltPyArithmetic::Div | SmeltPyArithmetic::FloorDiv | SmeltPyArithmetic::Pow | SmeltPyArithmetic::Shl | SmeltPyArithmetic::Shr => {}
     }
-    Err(smelt_py_type_error(&format!("unsupported operand type(s) for {}{suffix}: '{}' and '{}'", op.text(), smelt_py_operand_name(left), smelt_py_operand_name(right))))
+    Err(smelt_py_type_error(&format!("unsupported operand type(s) for {}: '{}' and '{}'", op.named(suffix), smelt_py_operand_name(left), smelt_py_operand_name(right))))
+}
+
+/// `left + right` of two values that are not numbers; `None` where Python has no such sum.
+#[allow(dead_code)]
+fn smelt_py_added(left: &SmeltPyValue, right: &SmeltPyValue) -> Result<Option<SmeltPyValue>, Box<dyn ::std::error::Error>> {
+    if let (SmeltPyValue::Str(left), SmeltPyValue::Str(right)) = (left, right) {
+        return Ok(Some(SmeltPyValue::Str(format!("{left}{right}"))));
+    }
+    match (left.parts(), right.parts()) {
+        // @smelt:if smelt_list
+        (Some(SmeltPyParts::List(mut items)), Some(SmeltPyParts::List(more))) => { items.extend(more); return Ok(Some(SmeltList::from(items).into_py_value())); }
+        // @smelt:end
+        // @smelt:if py_collections
+        (Some(SmeltPyParts::Deque(mut items, maxlen)), Some(SmeltPyParts::Deque(more, _))) => { items.extend(more); return Ok(Some(SmeltPyDeque::bounded(items.into(), maxlen).into_py_value())); }
+        // @smelt:end
+        (Some(SmeltPyParts::Tuple(mut items)), Some(SmeltPyParts::Tuple(more))) => { items.extend(more); return Ok(Some(smelt_py_tuple_value(items))); }
+        _ => {}
+    }
+    // @smelt:if py_collections
+    if let (Some(left), Some(right)) = (smelt_py_counts(left), smelt_py_counts(right)) { return Ok(Some(left.plus(&right).into_py_value())); }
+    // @smelt:end
+    if matches!(left.type_name(), "str" | "list" | "tuple" | "deque") {
+        return Err(smelt_py_type_error(&format!("can only concatenate {0} (not \"{1}\") to {0}", left.type_name(), smelt_py_operand_name(right))));
+    }
+    Ok(None)
+}
+
+/// `left * right` of a sequence and a count; `None` where neither is a sequence.
+#[allow(dead_code)]
+fn smelt_py_multiplied(left: &SmeltPyValue, right: &SmeltPyValue) -> Result<Option<SmeltPyValue>, Box<dyn ::std::error::Error>> {
+    let (sequence, count) = if SmeltPyNumber::of(left).is_some() { (right, left) } else { (left, right) };
+    let is_sequence = matches!(sequence, SmeltPyValue::Str(_)) || matches!(sequence.parts(), Some(SmeltPyParts::List(_) | SmeltPyParts::Tuple(_) /*@if py_collections*/| SmeltPyParts::Deque(..)/*@end*/));
+    if is_sequence {
+        let Some(SmeltPyNumber::Int(count)) = SmeltPyNumber::of(count) else {
+            return Err(smelt_py_type_error(&format!("can't multiply sequence by non-int of type '{}'", count.type_name())));
+        };
+        let times = usize::try_from(count.to_size()?.max(0)).unwrap_or(0);
+        match (sequence, sequence.parts()) {
+            (SmeltPyValue::Str(text), _) => return Ok(Some(SmeltPyValue::Str(text.repeat(times)))),
+            // @smelt:if smelt_list
+            (_, Some(SmeltPyParts::List(items))) => return Ok(Some(SmeltList::from(smelt_py_repeated(&items, times)).into_py_value())),
+            // @smelt:end
+            // @smelt:if py_collections
+            (_, Some(SmeltPyParts::Deque(items, maxlen))) => return Ok(Some(SmeltPyDeque::bounded(smelt_py_repeated(&items, times).into(), maxlen).into_py_value())),
+            // @smelt:end
+            (_, Some(SmeltPyParts::Tuple(items))) => return Ok(Some(smelt_py_tuple_value(smelt_py_repeated(&items, times)))),
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
+// @smelt:if prim_set & py_value_methods
+/// Whether `value` is the `keys()` or the `items()` of a dictionary.
+fn smelt_py_is_set_view(value: &SmeltPyValue) -> bool {
+    matches!(value.parts(), Some(SmeltPyParts::View(SmeltPyViewed::Keys | SmeltPyViewed::Items, _)))
+}
+
+/// The set of the items of `value`.
+fn smelt_py_members_of(value: &SmeltPyValue) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+    if let Some(SmeltPyParts::Set(_)) = value.parts() { return Ok(value.clone()); }
+    let items = smelt_py_iterated(value)?;
+    for item in &items { item.check_hash("a set element"); }
+    Ok(items.into_iter().collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value())
+}
+
+// @smelt:end
+/// `left & right`, `left | right` or `left ^ right` of two sets, and
+/// `left | right` of two dictionaries.
+fn smelt_py_combined(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyValue) -> Option<SmeltPyValue> {
+    // @smelt:if py_collections
+    //~ The larger of two counts, or the smaller; only the positive ones stay.
+    if let (Some(left), Some(right)) = (smelt_py_counts(left), smelt_py_counts(right)) && op != SmeltPyArithmetic::Xor {
+        return Some(if op == SmeltPyArithmetic::Or { left.plus(&right.minus(&left)) } else { left.minus(&left.minus(&right)) }.into_py_value());
+    }
+    // @smelt:end
+    match (left.parts()?, right.parts()?) {
+        // @smelt:if prim_set
+        (SmeltPyParts::Set(own), SmeltPyParts::Set(other)) => {
+            let (mine, theirs) = (own.iter().collect::<::std::collections::HashSet<_>>(), other.iter().collect::<::std::collections::HashSet<_>>());
+            let kept = own.iter().filter(|member| op == SmeltPyArithmetic::Or || theirs.contains(member) == (op == SmeltPyArithmetic::And));
+            let added = other.iter().filter(|member| op != SmeltPyArithmetic::And && !mine.contains(member));
+            Some(kept.chain(added).cloned().collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value())
+        }
+        // @smelt:end
+        // @smelt:if js_keyed
+        (SmeltPyParts::Dict(entries), SmeltPyParts::Dict(more)) if op == SmeltPyArithmetic::Or => Some(entries.into_iter().chain(more).collect::<SmeltJsMap<SmeltPyValue, SmeltPyValue>>().into_py_value()),
+        // @smelt:end
+        _ => None,
+    }
 }
 
 /// `left <op> right` of two dynamic values.
@@ -152,6 +260,23 @@ fn smelt_py_arithmetic_in_place(op: SmeltPyArithmetic, left: &SmeltPyValue, righ
     if let SmeltPyValue::Object(object) = left && let Some(changed) = object.change_in_place(op, right) {
         return if changed? { Ok(left.clone()) } else { Err(smelt_py_type_error(&format!("this {} is typed and cannot hold the new items", left.type_name()))) };
     }
+    if let SmeltPyValue::Object(object) = left && let Some(changed) = object.object_operate(op, SmeltPySide::InPlace, right) {
+        return changed;
+    }
+    // @smelt:if py_value_methods
+    //~ `s |= t`, `s &= t`, `s ^= t` and `d |= e` are the methods that change it.
+    let method = match (op, left.parts(), right.parts()) {
+        (SmeltPyArithmetic::Or, Some(SmeltPyParts::Dict(_)), _) if left.type_name() != "Counter" => Some("update"),
+        (SmeltPyArithmetic::Or, Some(SmeltPyParts::Set(_)), Some(SmeltPyParts::Set(_))) => Some("update"),
+        (SmeltPyArithmetic::And, Some(SmeltPyParts::Set(_)), Some(SmeltPyParts::Set(_))) => Some("intersection_update"),
+        (SmeltPyArithmetic::Xor, Some(SmeltPyParts::Set(_)), Some(SmeltPyParts::Set(_))) => Some("symmetric_difference_update"),
+        _ => None,
+    };
+    if let Some(method) = method {
+        smelt_py_call_method(left, method, ::std::slice::from_ref(right), &[])?;
+        return Ok(left.clone());
+    }
+    // @smelt:end
     smelt_py_operate(op, left, right, "=")
 }
 
@@ -167,6 +292,9 @@ fn smelt_py_iterated(value: &SmeltPyValue) -> Result<Vec<SmeltPyValue>, Box<dyn 
     if let SmeltPyValue::Str(text) = value {
         return Ok(text.chars().map(|character| SmeltPyValue::Str(character.to_string())).collect());
     }
+    // @smelt:if py_int_enum
+    if let Some(text) = smelt_py_member_text(value) { return smelt_py_iterated(&SmeltPyValue::Str(text)); }
+    // @smelt:end
     value.parts().map_or_else(|| Err(smelt_py_type_error(&format!("'{}' object is not iterable", smelt_py_operand_name(value)))), |parts| Ok(parts.into_items()))
 }
 
@@ -197,7 +325,7 @@ fn smelt_py_change_list<T: SmeltPyTyped>(list: &SmeltList<T>, op: SmeltPyArithme
             *list.clone().borrow_mut() = items;
             true
         })),
-        SmeltPyArithmetic::Sub | SmeltPyArithmetic::Div => None,
+        _ => None,
     }
 }
 // @smelt:end
@@ -244,7 +372,7 @@ fn smelt_py_change_deque<T: SmeltPyTyped + PartialEq>(deque: &SmeltPyDeque<T>, o
             for item in smelt_py_repeated(&items, times) { deque.append(item); }
             true
         })),
-        SmeltPyArithmetic::Sub | SmeltPyArithmetic::Div => None,
+        _ => None,
     }
 }
 
@@ -345,14 +473,12 @@ fn smelt_py_order(order: SmeltPyOrder, left: &SmeltPyValue, right: &SmeltPyValue
     if let Some(answer) = answer {
         return answer;
     }
+    // @smelt:if py_int_enum
+    if let (Some(_), _) | (_, Some(_)) = (left.member_value(), right.member_value()) {
+        return smelt_py_order(order, &left.member_value().unwrap_or_else(|| left.clone()), &right.member_value().unwrap_or_else(|| right.clone()));
+    }
+    // @smelt:end
     Err(smelt_py_type_error(&format!("'{}' not supported between instances of '{}' and '{}'", order.text(), smelt_py_operand_name(left), smelt_py_operand_name(right))))
-}
-
-/// `left < right` in a sort, where the values answer it. What it raises is kept
-/// in `raised`, after which nothing more is compared.
-#[allow(dead_code)]
-fn smelt_py_less<T: SmeltPyTyped>(raised: &mut Option<Box<dyn ::std::error::Error>>, left: &T, right: &T) -> bool {
-    raised.is_none() && left.smelt_order(SmeltPyOrder::Lt, right).unwrap_or_else(|error| { *raised = Some(error); false })
 }
 
 /// `min(..)` or `max(..)`, which `name` says, of `candidates`, each with the value it is compared by:
@@ -380,6 +506,9 @@ fn smelt_py_len(value: &SmeltPyValue) -> Result<SmeltPyInt, Box<dyn ::std::error
     if let SmeltPyValue::Object(object) = value && let Some(count) = object.object_method(&SmeltPyArguments::bare(value, "__len__"))? { return smelt_py_value_read(&count); }
     // @smelt:end
     if let Some(parts) = value.parts() { return Ok(SmeltPyInt::from(parts.len())); }
+    // @smelt:if py_int_enum
+    if let Some(text) = smelt_py_member_text(value) { return Ok(SmeltPyInt::from(text.chars().count())); }
+    // @smelt:end
     match value {
         SmeltPyValue::Object(object) => object.object_measure(SmeltPyMeasure::Len),
         _ => None,
@@ -392,16 +521,33 @@ fn smelt_py_len(value: &SmeltPyValue) -> Result<SmeltPyInt, Box<dyn ::std::error
 
 /// `abs(value)` of a dynamic value.
 #[allow(dead_code)]
-fn smelt_py_abs(value: &SmeltPyValue) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
-    match SmeltPyNumber::of(value) {
-        Some(SmeltPyNumber::Int(int)) => return Ok(SmeltPyValue::Int(int.abs())),
-        Some(SmeltPyNumber::Float(float)) => return Ok(SmeltPyValue::Float(float.abs())),
-        None => {}
+fn smelt_py_abs(value: &SmeltPyValue) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> { smelt_py_unary(SmeltPyMeasure::Abs, value) }
+
+/// `abs(value)`, `-value`, `+value` or `~value` of a dynamic value.
+#[allow(dead_code)]
+fn smelt_py_unary(measure: SmeltPyMeasure, value: &SmeltPyValue) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+    match (measure, SmeltPyNumber::of(value)) {
+        (SmeltPyMeasure::Abs, Some(SmeltPyNumber::Int(int))) => return Ok(SmeltPyValue::Int(int.abs())),
+        (SmeltPyMeasure::Neg, Some(SmeltPyNumber::Int(int))) => return Ok(SmeltPyValue::Int(-&int)),
+        (SmeltPyMeasure::Pos, Some(SmeltPyNumber::Int(int))) => return Ok(SmeltPyValue::Int(&int + &SmeltPyInt::from(0_i64))),
+        (SmeltPyMeasure::Invert, Some(SmeltPyNumber::Int(int))) => return Ok(SmeltPyValue::Int(!&int)),
+        (SmeltPyMeasure::Abs, Some(SmeltPyNumber::Float(float))) => return Ok(SmeltPyValue::Float(float.abs())),
+        (SmeltPyMeasure::Neg, Some(SmeltPyNumber::Float(float))) => return Ok(SmeltPyValue::Float(-float)),
+        (SmeltPyMeasure::Pos, Some(SmeltPyNumber::Float(float))) => return Ok(SmeltPyValue::Float(float)),
+        _ => {}
     }
-    match value {
-        SmeltPyValue::Object(object) => object.object_measure(SmeltPyMeasure::Abs),
-        _ => None,
+    if let SmeltPyValue::Object(object) = value && let Some(answer) = object.object_measure(measure) { return answer; }
+    // @smelt:if py_collections
+    if let Some(counts) = smelt_py_counts(value) {
+        let none = SmeltPyCounter::default();
+        match measure {
+            SmeltPyMeasure::Pos => return Ok(counts.plus(&none).into_py_value()),
+            SmeltPyMeasure::Neg => return Ok(none.minus(&counts).into_py_value()),
+            _ => {}
+        }
     }
-    .unwrap_or_else(|| Err(smelt_py_type_error(&format!("bad operand type for abs(): '{}'", smelt_py_operand_name(value)))))
+    // @smelt:end
+    let operator = match measure { SmeltPyMeasure::Neg => "unary -", SmeltPyMeasure::Pos => "unary +", SmeltPyMeasure::Invert => "unary ~", _ => "abs()" };
+    Err(smelt_py_type_error(&format!("bad operand type for {operator}: '{}'", smelt_py_operand_name(value))))
 }
 // @smelt:item-end

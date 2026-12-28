@@ -151,6 +151,8 @@ pub enum PyCollectionMethod {
     PopOr,
     /// `d.setdefault(k, v)`: `[key, value]`.
     SetDefault,
+    /// `d.update(entries)` on a mapping: `[list of pairs]`.
+    SetEntries,
     /// `c.update(xs)`: `[list]`, one more per item.
     Update,
     /// `c.update(other_counter)`: `[counter]`, by reference.
@@ -217,6 +219,7 @@ impl PyCollectionMethod {
             Self::CounterDelete | Self::MappingDelete => "delete",
             Self::PopOr => "pop_or",
             Self::SetDefault => "setdefault",
+            Self::SetEntries => "set_entries",
             Self::Update => "update",
             Self::UpdateCounts => "update_counts",
             Self::Subtract => "subtract",

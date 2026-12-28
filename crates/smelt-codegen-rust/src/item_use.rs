@@ -199,6 +199,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::ListPop { list, .. }
             | Rvalue::PyListPopAt { list, .. }
             | Rvalue::PyListDeleteAt { list, .. }
+            | Rvalue::PyListStoreAt { list, .. }
             | Rvalue::ListShift { list }
             | Rvalue::ListResize { list, .. }
             | Rvalue::ListVacate { list, .. }
@@ -286,6 +287,7 @@ impl<'mir> ItemUse<'mir> {
             Rvalue::ListSorted { list, key, .. }
             | Rvalue::PythonListExtrema { list, key, .. }
             | Rvalue::PySorted { list, key, .. }
+            | Rvalue::PyListSort { list, key, .. }
             | Rvalue::PyExtremum { list, key, .. } => {
                 Self::new(Answer::Orders(key.as_ref())).on(list)
             }
@@ -603,7 +605,7 @@ impl<'mir> ItemUse<'mir> {
             | PyCollectionMethod::Reversed
             | PyCollectionMethod::Total => Self::new(Answer::Moves),
             PyCollectionMethod::Set | PyCollectionMethod::SetDefault => keyed().stores(args.get(1)),
-            PyCollectionMethod::Update => keyed().merges(args),
+            PyCollectionMethod::Update | PyCollectionMethod::SetEntries => keyed().merges(args),
             PyCollectionMethod::UpdateCounts
             | PyCollectionMethod::Subtract
             | PyCollectionMethod::SubtractCounts
