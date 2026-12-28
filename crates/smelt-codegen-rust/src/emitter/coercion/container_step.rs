@@ -732,7 +732,7 @@ fn read_items_once(
     if value.is_trivial_place() {
         return write(value);
     }
-    let written = write(&RustExpr::path("smelt_tuple_src"))?;
+    let written = write(&RustExpr::bound("smelt_tuple_src"))?;
     Ok(RustExpr::atom(format!(
         "{{ let smelt_tuple_src = {}; {} }}",
         value.delimited(),

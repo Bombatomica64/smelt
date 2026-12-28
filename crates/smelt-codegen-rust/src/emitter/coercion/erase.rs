@@ -694,15 +694,22 @@ impl FunctionEmitter<'_> {
                     value.expr().cloned_value().tight()
                 ))))
             }
+            // Each position reads the tuple, and what makes it runs once.
+            Some(Type::Tuple(_)) if !value_text.read_in_place().is_trivial_place() => {
+                let erased = self.erase_rendered(&RustExpr::bound("smelt_tuple"), ty)?;
+                Ok(RustExpr::atom(format!(
+                    "{{ let smelt_tuple = {}; {} }}",
+                    smelt_owned_value.delimited(),
+                    erased.delimited()
+                )))
+            }
             Some(Type::Tuple(items)) => {
+                let tuple = value_text.read_in_place();
                 let values = items
                     .iter()
                     .enumerate()
                     .map(|(index, item)| {
-                        self.erase_rendered(
-                            &value.expr().postfix(format!(".{index}")).cloned_value(),
-                            *item,
-                        )
+                        self.erase_rendered(&RustExpr::tuple_field(&tuple, index).cloned_value(), *item)
                     })
                     .collect::<Result<Vec<_>, _>>()?
                     .join(", ");

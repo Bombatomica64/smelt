@@ -385,7 +385,8 @@ impl FunctionEmitter<'_> {
             callee.postfix(format!(".call({arguments})"))
         } else {
             RustExpr::atom(format!("({})({arguments})", callee.delimited()))
-        };
+        }
+        .owned();
         self.write_adapter_answer(plan, &call, scope)
     }
 
@@ -520,17 +521,19 @@ impl FunctionEmitter<'_> {
             CallErrors::None => self.write_answer_value(plan.answer, call, scope)?,
             CallErrors::Propagated => self.write_answer_value(
                 plan.answer,
-                &RustExpr::atom(format!("{}?", call.tight())),
+                &RustExpr::atom(format!("{}?", call.tight())).owned(),
                 scope,
             )?,
             CallErrors::Thrown => self.write_answer_value(
                 plan.answer,
-                &call.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))"),
+                &call
+                    .postfix(".unwrap_or_else(|error| smelt_panic_throw(error))")
+                    .owned(),
                 scope,
             )?,
             CallErrors::Rejected => {
                 let settled =
-                    self.write_answer_value(plan.answer, &RustExpr::path("smelt_value"), scope)?;
+                    self.write_answer_value(plan.answer, &RustExpr::bound("smelt_value"), scope)?;
                 RustExpr::atom(format!(
                     "match {} {{ Ok(smelt_value) => {}, Err(smelt_error) => SmeltFuture::rejected(smelt_error.as_ref()) }}",
                     call.delimited(),
