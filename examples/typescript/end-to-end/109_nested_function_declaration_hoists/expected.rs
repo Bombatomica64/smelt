@@ -846,11 +846,11 @@ pub(crate) fn count_up(base: f64) -> f64 {
     let _smelt_tmp_5: f64;
     let _smelt_tmp_3: bool = closure_arg_0 >= limit;
     if _smelt_tmp_3 {
-    closure_arg_0
+    return closure_arg_0;
     } else {
     _smelt_tmp_4 = closure_arg_0 + 1.0;
     _smelt_tmp_5 = ((*(*smelt_capture_walk.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_4);
-    _smelt_tmp_5
+    return _smelt_tmp_5;
     }
     }
 });
@@ -870,11 +870,11 @@ pub(crate) fn count_up_hoisted(base: f64) -> f64 {
     let _smelt_tmp_5: f64;
     let _smelt_tmp_3: bool = closure_arg_0 >= limit;
     if _smelt_tmp_3 {
-    closure_arg_0
+    return closure_arg_0;
     } else {
     _smelt_tmp_4 = closure_arg_0 + 1.0;
     _smelt_tmp_5 = ((*(*smelt_capture_climb.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_4);
-    _smelt_tmp_5
+    return _smelt_tmp_5;
     }
     }
 });
