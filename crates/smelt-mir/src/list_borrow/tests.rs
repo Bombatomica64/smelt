@@ -379,9 +379,10 @@ fn only_a_for_each_that_can_write_its_list_keeps_the_starting_length() {
     assert_eq!(walk("for (const x of xs) { xs.push(x); }"), Ok(0));
 }
 
-/// How the array methods of `run` borrow the lists they walk, in order.
+/// How the array methods of `run` borrow the lists they walk, in order, in the
+/// optimized program: lowering copies a list that the optimizer then moves.
 fn walks_of(body: &str) -> Result<Vec<ElementBorrow>, String> {
-    let mir = lowered(&format!(
+    let mir = mir_of(&format!(
         "export function run(): void {{ {body} }}\nexport function keep(all: number[]): number {{ return all.length; }}"
     ))?;
     let facts = ListBorrowFacts::compute(&mir);
