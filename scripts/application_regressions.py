@@ -88,10 +88,12 @@ def prepare(name, target, directory, dashboard):
         run("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")
         run("node_modules/.bin/tsc", "--noEmit")
     else:
-        pnpm = json.loads((directory / "package.json").read_text())["packageManager"]
-        run("npm", "exec", "--yes", "--package=" + pnpm, "--", "pnpm", "install",
-            "--frozen-lockfile", "--ignore-scripts")
-        run("npm", "run", "build:routes" if name == "rsshub" else "build")
+        # Changesets also spawns pnpm during packaging. Keep the pinned binary
+        # on PATH for the build and its children, even on a clean runner.
+        manager = json.loads((directory / "package.json").read_text())["packageManager"]
+        pnpm = ("npm", "exec", "--yes", "--package=" + manager, "--", "pnpm")
+        run(*pnpm, "install", "--frozen-lockfile", "--ignore-scripts")
+        run(*pnpm, "run", "build:routes" if name == "rsshub" else "build")
 
 
 def changesets_control(smelt, directory):
