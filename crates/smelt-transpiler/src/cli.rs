@@ -284,7 +284,7 @@ pub fn run() -> CliResult<()> {
         }
         Command::DumpMir { file } => {
             let lowering = match file {
-                Some(file) => ManifestLowering::for_file(&file)?,
+                Some(path) => ManifestLowering::for_file(&path)?,
                 None => {
                     ManifestLowering::for_manifest(&load_config(&manifest_path)?, &manifest_path)?
                 }
