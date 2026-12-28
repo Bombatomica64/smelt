@@ -755,7 +755,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.is_entry = as_entry;
         self.module_doc = parsed.body.first().and_then(|stmt| {
             let Stmt::Expr(first) = stmt else { return None };
-            let Expr::StringLiteral(text) = first.value.as_ref() else { return None };
+            let Expr::StringLiteral(text) = first.value.as_ref() else {
+                return None;
+            };
             Some(text.value.to_str().to_owned())
         });
         self.enter_program(std::rc::Rc::clone(&self.ctx.program_classes));

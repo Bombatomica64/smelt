@@ -1259,31 +1259,33 @@ impl FunctionEmitter<'_> {
         }
         let mut fields = String::new();
         for arg in &parser.arguments {
-            let id = &arg.destination;
-            let _ = write!(command, ".arg(::clap::Arg::new({id:?})");
+            let id = format!("{:?}", arg.destination);
+            let _ = write!(command, ".arg(::clap::Arg::new({id})");
             if let Some(option) = arg.spelling.strip_prefix("--") {
-                let _ = write!(command, ".long({option:?})");
+                let long = format!("{option:?}");
+                let _ = write!(command, ".long({long})");
             }
             if let Some(help) = &arg.help {
                 let _ = write!(command, ".help({})", value(*help)?);
             }
             if let Some(name) = &arg.metavar {
-                let _ = write!(command, ".value_name({name:?})");
+                let metavar = format!("{name:?}");
+                let _ = write!(command, ".value_name({metavar})");
             }
             match arg.kind {
                 Kind::Flag => {
                     command.push_str(".action(::clap::ArgAction::SetTrue)");
-                    let _ = write!(fields, "smelt_matches.get_flag({id:?})");
+                    let _ = write!(fields, "smelt_matches.get_flag({id})");
                 }
                 Kind::Many => {
                     command.push_str(".num_args(0..)");
                     let _ = write!(
                         fields,
-                        "SmeltList::from(smelt_matches.remove_many::<String>({id:?}).into_iter().flatten().collect::<Vec<_>>())"
+                        "SmeltList::from(smelt_matches.remove_many::<String>({id}).into_iter().flatten().collect::<Vec<_>>())"
                     );
                 }
                 Kind::Text | Kind::Path => {
-                    let _ = write!(fields, "smelt_matches.remove_one::<String>({id:?})");
+                    let _ = write!(fields, "smelt_matches.remove_one::<String>({id})");
                     if arg.kind == Kind::Path {
                         fields.push_str(".map(|smelt_path| smelt_py_path::path(&smelt_path))");
                     }
@@ -1298,19 +1300,19 @@ impl FunctionEmitter<'_> {
             fields.push(',');
         }
         let words = if let Some(given) = argv {
-            let value = self.operand_borrow_expr(given)?;
+            let words_expr = self.operand_borrow_expr(given)?;
             format!(
                 "smelt_py_argv().to_vec().into_iter().take(1).chain({}.to_vec())",
-                value.tight()
+                words_expr.tight()
             )
         } else {
             "smelt_py_argv().to_vec()".to_owned()
         };
         let result = if let Some(message) = error {
-            let message = self.operand_expr(message)?;
+            let diagnostic = self.operand_expr(message)?;
             format!(
                 "Err::<(), _>({command}.error(::clap::error::ErrorKind::ValueValidation, {}))",
-                message.tight()
+                diagnostic.tight()
             )
         } else {
             format!("{command}.try_get_matches_from({words}).map(|mut smelt_matches| ({fields}))")

@@ -19,8 +19,7 @@ impl ModuleBuilder<'_> {
         owner: &str,
         expr: &Expr,
         expected: TypeId,
-        body: &mut Body,
-        block: smelt_hir::BlockId,
+        (body, block): (&mut Body, smelt_hir::BlockId),
     ) -> Result<usize, SmeltError> {
         let value = self.expression_with_hint(expr, body, Some(expected))?;
         let span = self.span(expr.range());
@@ -46,10 +45,12 @@ impl ModuleBuilder<'_> {
             .parser_values
             .entry(owner.to_owned())
             .or_default();
+        let index = values.len();
         values.push((local, expected));
-        Ok(values.len() - 1)
+        Ok(index)
     }
 
+    /// Read the configuration locals in the same order as their declarations.
     fn parser_operands(&self, owner: &str, body: &mut Body, span: Span) -> Vec<smelt_hir::ExprId> {
         self.scope
             .parser_values
@@ -66,6 +67,7 @@ impl ModuleBuilder<'_> {
             .collect()
     }
 
+    /// Record an argument declaration or emit an explicit usage error.
     fn parser_statement(
         &mut self,
         call: &ruff_python_ast::ExprCall,
@@ -76,10 +78,10 @@ impl ModuleBuilder<'_> {
         let Expr::Attribute(method) = call.func.as_ref() else {
             return Ok(false);
         };
-        let Expr::Name(name) = method.value.as_ref() else {
+        let Expr::Name(receiver) = method.value.as_ref() else {
             return Ok(false);
         };
-        let owner = name.id.as_str();
+        let owner = receiver.id.as_str();
         let Some(mut parser) = self.scope.parsers.get(owner).cloned() else {
             return Ok(false);
         };
@@ -133,12 +135,12 @@ impl ModuleBuilder<'_> {
                 (Some("type"), value)
                     if self.qualified_reference(value).as_deref() == Some("pathlib.Path") =>
                 {
-                    arg.kind = Kind::Path
+                    arg.kind = Kind::Path;
                 }
                 (Some("action"), Expr::StringLiteral(s))
                     if s.value.to_str() == "store_true" && option.is_some() =>
                 {
-                    arg.kind = Kind::Flag
+                    arg.kind = Kind::Flag;
                 }
                 (Some("nargs"), Expr::StringLiteral(s))
                     if s.value.to_str() == "*" && option.is_none() =>
@@ -147,13 +149,13 @@ impl ModuleBuilder<'_> {
                     arg.required = false;
                 }
                 (Some("metavar"), Expr::StringLiteral(s)) => {
-                    arg.metavar = Some(s.value.to_str().to_owned())
+                    arg.metavar = Some(s.value.to_str().to_owned());
                 }
                 (Some("required"), Expr::BooleanLiteral(b)) if option.is_some() => {
-                    arg.required = b.value
+                    arg.required = b.value;
                 }
                 (Some("dest"), Expr::StringLiteral(s)) if option.is_some() => {
-                    arg.destination = s.value.to_str().to_owned()
+                    s.value.to_str().clone_into(&mut arg.destination);
                 }
                 (Some("help" | "default"), _) => {}
                 _ => return Ok(false),
@@ -169,7 +171,7 @@ impl ModuleBuilder<'_> {
         for kw in &call.arguments.keywords {
             match kw.arg.as_ref().map(ruff_python_ast::Identifier::as_str) {
                 Some("help") => {
-                    arg.help = Some(self.parser_value(owner, &kw.value, text, body, block)?)
+                    arg.help = Some(self.parser_value(owner, &kw.value, text, (body, block))?);
                 }
                 Some("default") if matches!(arg.kind, Kind::Path | Kind::Text) => {
                     let ty = if arg.kind == Kind::Path {
@@ -177,7 +179,7 @@ impl ModuleBuilder<'_> {
                     } else {
                         text
                     };
-                    arg.default = Some(self.parser_value(owner, &kw.value, ty, body, block)?);
+                    arg.default = Some(self.parser_value(owner, &kw.value, ty, (body, block))?);
                 }
                 Some("default") => return Ok(false),
                 _ => {}
@@ -217,7 +219,7 @@ impl ModuleBuilder<'_> {
                 match kw.arg.as_ref().map(ruff_python_ast::Identifier::as_str) {
                     Some("description") => {
                         declaration.description =
-                            Some(self.parser_value(name, &kw.value, text, body, block)?)
+                            Some(self.parser_value(name, &kw.value, text, (body, block))?);
                     }
                     Some("formatter_class")
                         if self.qualified_reference(&kw.value).as_deref()

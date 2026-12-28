@@ -46,7 +46,7 @@ pub enum PyArgumentKind {
     Text,
     /// A pathlib path.
     Path,
-    /// A store_true switch.
+    /// A `store_true` switch.
     Flag,
     /// Zero or more positional strings.
     Many,
