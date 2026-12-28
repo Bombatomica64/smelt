@@ -1,6 +1,6 @@
 """forced.py <smelt> <tree> <shard> <shards>: takes every copy rustc does not ask for out of the parity programs
 of one file, runs them, and names the copies without which a program prints something else."""
-import concurrent.futures, contextlib, io, json, os, shutil, subprocess, sys
+import concurrent.futures, contextlib, io, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 smelt, tree, shard, shards = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), int(sys.argv[3]), int(sys.argv[4])
@@ -29,13 +29,16 @@ def output(crate, slot):
 
 def where(copies, site):
     name, at = copies.sites[site]; text = copies.texts[name]
-    return {"file": name, "line": text.count(b"\n", 0, at) + 1, "before": text[max(0, at - 90):at].decode(errors="replace").splitlines()[-1], "after": text[at:at+60].decode(errors="replace").splitlines()[0]}
+    inside = re.findall(rb"\bfn (\w+)", text[:at])
+    return {"fn": inside[-1].decode() if inside else "", "file": name, "line": text.count(b"\n", 0, at) + 1, "before": text[max(0, at - 90):at].decode(errors="replace").splitlines()[-1], "after": text[at:at+60].decode(errors="replace").splitlines()[0]}
 
 def one(name, slot):
     top = WORK / f"w{slot}"; shutil.rmtree(top, ignore_errors=True); (top / "src").mkdir(parents=True)
     shutil.copy(FIX / f"{name}.ts", top / "src/main.ts"); (top / "Smelt.toml").write_text(MANIFEST)
     g = subprocess.run([str(smelt), "build"], cwd=top, capture_output=True, text=True)
     if g.returncode: return {"name": name, "skip": "generate " + g.stderr[-200:]}
+    table = json.loads(subprocess.run([str(smelt), "sharing-report", "Smelt.toml"], cwd=top, capture_output=True, text=True).stdout or "{}")
+    kept = [{"fn": k["body"], "of": k["variable"], "why": k["witness"]["obstacle"], "does": k["does"][:160], "meets": k["meets"][:160], "runs": k["runs"]} for t in table.get("tried", [])[:1] for k in t["kept"]]
     crate = top / "dist"; want = (FIX / f"{name}.stdout").read_text()
     before = output(crate, slot)
     if before != want: return {"name": name, "skip": "differs as it is: " + before[-200:]}
@@ -59,7 +62,7 @@ def one(name, slot):
             if same(good[:mid]): low = mid
             else: high = mid
         c = good.pop(high - 1); culprits.append(where(copies, c))
-    return {"name": name, "copies": total, "left": [where(copies, s) for s in good], "culprits": culprits, "rounds": rounds}
+    return {"name": name, "copies": total, "left": [where(copies, s) for s in good], "culprits": culprits, "rounds": rounds, "kept": kept}
 
 names = sorted(p.stem for p in FIX.glob("*.stdout") if (FIX / f"{p.stem}.ts").exists() and not (FIX / p.stem).is_dir() and not p.stem.endswith(".node"))
 names = [n for i, n in enumerate(names) if i % shards == shard]
@@ -68,7 +71,7 @@ def worker(slot):
     for n in names[slot::4]:
         try: r = one(n, slot)
         except BaseException as e: r = {"name": n, "skip": f"{type(e).__name__} {e}"[:400]}
-        results.append(r); print(json.dumps({**r, "left": len(r.get("left", []))})[:700], flush=True)
+        results.append(r); print(json.dumps({**r, "left": len(r.get("left", [])), "kept": len(r.get("kept", []))})[:700], flush=True)
 with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(worker, range(4)))
 Path("forced.json").write_text(json.dumps(results))
 done = [r for r in results if "skip" not in r]
