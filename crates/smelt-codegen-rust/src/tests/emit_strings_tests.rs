@@ -347,7 +347,7 @@ export function run(): unknown[] {
         r#"fn run() -> SmeltList<SmeltUnknown> {
 let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aa"), JsString::from("b")]; smelt_list_items });
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
-(match closure_arg_0 { SmeltUnknown::String(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number(smelt_function_length(smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(smelt_map, "length") { SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key("__smelt_call") => SmeltUnknown::Number(smelt_function_length(&SmeltUnknown::Object(smelt_map.clone()))), smelt_value => smelt_value }, smelt_value => smelt_get_unknown_field(smelt_value, "length") }).clone()
+match closure_arg_0 { SmeltUnknown::String(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number(smelt_function_length(smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(smelt_map, "length") { SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key("__smelt_call") => SmeltUnknown::Number(smelt_function_length(&SmeltUnknown::Object(smelt_map.clone()))), smelt_value => smelt_value }, smelt_value => smelt_get_unknown_field(smelt_value, "length") }
 });
 let _smelt_tmp_2: SmeltList<SmeltUnknown> = project(&_smelt_tmp_0, &*_smelt_tmp_1);
 return _smelt_tmp_2;

@@ -744,8 +744,9 @@ impl FunctionEmitter<'_> {
             let stored_ty = self
                 .redeclared_field_storage(target, field.name)
                 .unwrap_or(field.ty);
+            // Every arm returns, so the value is the field's to take.
             let Ok(typed) = self.rendered_at_type(
-                &RustExpr::path("value"),
+                &RustExpr::path("value").given_up(),
                 unknown_ty,
                 stored_ty,
                 &self.render_scope(),

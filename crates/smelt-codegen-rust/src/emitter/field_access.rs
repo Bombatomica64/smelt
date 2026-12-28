@@ -280,7 +280,8 @@ impl FunctionEmitter<'_> {
                 format_args!(
                     "smelt_get_unknown_field(::std::borrow::Borrow::borrow(&{scrutinee}), {field_name:?})"
                 ),
-            )));
+            ))
+            .owned());
         }
         if matches!(
             self.mir.types.get(receiver_ty),

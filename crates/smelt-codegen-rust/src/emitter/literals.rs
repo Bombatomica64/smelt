@@ -37,7 +37,7 @@ pub(crate) fn constant_expr(constant: &Constant, js_text: bool) -> RustExpr {
         // A symbol constant is a typed `symbol`; an erased slot takes it
         // through the coercion seam like any other typed value.
         Constant::Symbol(value) => {
-            RustExpr::chain(format!("SmeltSymbol::from_spelling({value:?})"))
+            RustExpr::chain(format!("SmeltSymbol::from_spelling({value:?})")).owned()
         }
         Constant::Undefined => RustExpr::unit(),
         Constant::None if js_text => RustExpr::js_null(),

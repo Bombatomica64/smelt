@@ -495,7 +495,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                     // A value that is not an object is one of these records only when
                     // it has the members (`builtin_member_keys`).
                     let keys = builtin_member_keys(mir, fields);
-                    let head = if keys.is_some() { "" } else { "if let SmeltUnknown::Object(object) = value.clone()" };
+                    let head = if keys.is_some() { "" } else { "if let SmeltUnknown::Object(object) = &value" };
                     fn_writer.block(head, |body| {
                         if let Some(members) = &keys {
                             // No program name is in scope here for `object` to hide.
