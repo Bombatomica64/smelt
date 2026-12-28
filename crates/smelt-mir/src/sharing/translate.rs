@@ -57,6 +57,9 @@ pub(super) struct Spot {
     pub copies: bool,
 }
 
+/// Where the steps of a body are: by block, as the steps are.
+pub(super) type Places = Vec<Vec<Spot>>;
+
 /// A choice between an owner and a reference. The names of an argument and of
 /// the parameter it fills share one: a signature says it for both.
 pub(super) type Kind = usize;
@@ -75,7 +78,7 @@ pub(super) struct Model {
     /// Where each site is.
     pub sites: Vec<Spot>,
     /// Where each step is: by body and block, as the steps are.
-    pub places: Vec<Vec<Vec<Spot>>>,
+    pub places: Vec<Places>,
     /// The copies the answer does not decide.
     pub outside: Vec<(Spot, Outside)>,
     /// The body in each row.
@@ -205,7 +208,7 @@ struct Translation<'mir, 'model> {
     /// The blocks made so far.
     blocks: Vec<Block>,
     /// Where each of their steps is.
-    places: Vec<Vec<Spot>>,
+    places: Places,
     /// The block that is written.
     at: usize,
     /// Where the program is.
@@ -248,7 +251,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
 
     /// Writes every block, and says where its steps are. The first only leads to
     /// the entry.
-    fn run(mut self) -> (Body, Vec<Vec<Spot>>) {
+    fn run(mut self) -> (Body, Places) {
         let entry = self.block(self.body.entry);
         self.leads_to(entry);
         for block in self.body.blocks {
