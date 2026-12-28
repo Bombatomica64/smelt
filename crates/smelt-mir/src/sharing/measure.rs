@@ -80,16 +80,16 @@ pub struct Measured {
 /// is called from outside.
 #[must_use]
 pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: bool) -> Measured {
-    let shared = &shared.iter().copied().collect();
+    let handles = &shared.iter().copied().collect();
     let exports = if library {
         Exports::Outside
     } else {
         Exports::Inside
     };
-    let signatures = Signatures::of(mir, shared, exports);
+    let signatures = Signatures::of(mir, handles, exports);
     let model = Model::of(Source {
         mir,
-        shared,
+        shared: handles,
         signatures: &signatures,
     });
     let mut outside: BTreeMap<String, usize> = BTreeMap::new();
@@ -149,12 +149,14 @@ fn attempt(
         .iter()
         .flat_map(|it| it.answer.copies.iter().zip(runs))
         .filter(|(copies, _)| **copies)
-        .map(|(_, runs)| *runs)
+        .map(|(_, times)| *times)
         .collect();
-    let free = model.settled.iter().take(model.parameters);
-    let free = free.zip(0..).filter(|(settled, _)| settled.is_none());
     let owned: HashSet<usize> = decision.iter().flat_map(|it| it.owned(model)).collect();
-    let free: Vec<usize> = free.map(|(_, kind)| kind).collect();
+    let parameters = model.settled.iter().take(model.parameters).zip(0..);
+    let free: Vec<usize> = parameters
+        .filter(|(settled, _)| settled.is_none())
+        .map(|(_, kind)| kind)
+        .collect();
     Tried {
         least,
         method: name,

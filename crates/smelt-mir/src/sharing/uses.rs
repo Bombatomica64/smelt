@@ -28,17 +28,17 @@ impl<'mir> Held<'mir> {
         match self {
             Self::None => false,
             Self::All => true,
-            Self::These(held) => held.iter().any(|held| std::ptr::eq(*held, operand)),
+            Self::These(held) => held.iter().any(|one| std::ptr::eq(*one, operand)),
         }
     }
 
-    /// The operands `value` holds on to.
+    /// The operands `operation` holds on to.
     #[expect(
         clippy::too_many_lines,
         reason = "one arm for each answer; every operation is named in one"
     )]
-    pub(super) fn by(value: &'mir Rvalue) -> Self {
-        match value {
+    pub(super) fn by(operation: &'mir Rvalue) -> Self {
+        match operation {
             // It stores them, hands them on, or its result is one of them.
             Rvalue::Use(_)
             | Rvalue::StoreBack(_)

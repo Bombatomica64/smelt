@@ -97,7 +97,7 @@ impl Model {
         for (row, body) in bodies.iter().enumerate() {
             let taken = source.signatures.parameters(row);
             let first = model.settled.len();
-            model.settled.extend(taken.iter().map(|taken| match taken {
+            model.settled.extend(taken.iter().map(|how| match how {
                 Taken::Free => None,
                 Taken::Owned | Taken::Written => Some(true),
                 Taken::Lent => Some(false),
@@ -131,6 +131,10 @@ impl Model {
 
 /// What reading a local gives.
 #[derive(Clone, Copy)]
+#[expect(
+    variant_size_differences,
+    reason = "one is made for each read and none is stored"
+)]
 enum Content {
     /// A value that Rust copies for nothing.
     Plain,
@@ -373,11 +377,13 @@ impl<'mir, 'model> Translation<'mir, 'model> {
 
     /// The local whose variable `value` may write into, through a name.
     const fn written(value: &Rvalue) -> Option<&Operand> {
-        match value {
-            Rvalue::UnionMethod { receiver, .. }
-            | Rvalue::BoundMethod { receiver, .. }
-            | Rvalue::OptionalMethod { receiver, .. } => Some(receiver),
-            _ => value.mutated_receiver(),
+        if let Rvalue::UnionMethod { receiver, .. }
+        | Rvalue::BoundMethod { receiver, .. }
+        | Rvalue::OptionalMethod { receiver, .. } = value
+        {
+            Some(receiver)
+        } else {
+            value.mutated_receiver()
         }
     }
 
@@ -455,13 +461,13 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         let Rvalue::Use(operand) = value else {
             return false;
         };
-        let Some(from) = operand
+        let Some(source) = operand
             .local()
-            .filter(|from| self.is_same_type(dest, *from))
+            .filter(|local| self.is_same_type(dest, *local))
         else {
             return false;
         };
-        let (Some(to), Some(from)) = (self.named(dest), self.named(from)) else {
+        let (Some(to), Some(from)) = (self.named(dest), self.named(source)) else {
             return false;
         };
         self.spot.operand = 1;
@@ -472,7 +478,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     /// Whether two locals hold the same type.
     fn is_same_type(&self, left: LocalId, right: LocalId) -> bool {
         match (self.body.local_decl(left), self.body.local_decl(right)) {
-            (Some(left), Some(right)) => left.ty == right.ty,
+            (Some(one), Some(other)) => one.ty == other.ty,
             _ => false,
         }
     }
@@ -484,8 +490,8 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         let mut keys = Vec::new();
         let value = statement.value();
         let mut parts = 0_usize;
-        if let Some(value) = value {
-            value.reads(|_| parts = parts.saturating_add(1));
+        if let Some(stored) = value {
+            stored.reads(|_| parts = parts.saturating_add(1));
         }
         let mut read = 0_usize;
         statement.reads(|_| read = read.saturating_add(1));
@@ -503,8 +509,8 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         for key in &keys {
             self.operand(key, true, &mut looks);
         }
-        if let Some(value) = value {
-            self.operands(value, &mut looks);
+        if let Some(stored) = value {
+            self.operands(stored, &mut looks);
         }
         for base in bases {
             self.write_through(base, &mut looks);
@@ -586,7 +592,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         }
         let mut given = Vec::with_capacity(taken.len());
         let mut written = Vec::new();
-        for (index, taken) in taken.iter().enumerate() {
+        for (index, how) in taken.iter().enumerate() {
             let kind = self
                 .model
                 .kind
@@ -602,7 +608,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 .filter(|local| self.is_parameter_type(callee, index, *local))
                 .and_then(|local| Some((local, self.named(local)?)));
             match (direct, arg) {
-                (Some((_, from)), _) if *taken != Taken::Written => {
+                (Some((_, from)), _) if *how != Taken::Written => {
                     self.spot.operand = self.spot.operand.saturating_add(1);
                     self.site(name, from);
                 }
@@ -611,8 +617,8 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                     written.push(local);
                     self.fresh(name);
                 }
-                (None, Some(arg)) => {
-                    self.operand(arg, matches!(taken, Taken::Free | Taken::Owned), looks);
+                (None, Some(other)) => {
+                    self.operand(other, matches!(how, Taken::Free | Taken::Owned), looks);
                     self.fresh(name);
                 }
                 (None, None) => self.fresh(name),
@@ -662,7 +668,7 @@ fn closed_locals(source: Source<'_>, row: usize, body: MirBody<'_>) -> Vec<Optio
         body.params
             .iter()
             .zip(taken)
-            .any(|(param, taken)| *param == local && *taken == Taken::Written)
+            .any(|(param, how)| *param == local && *how == Taken::Written)
     };
     body.locals
         .iter()

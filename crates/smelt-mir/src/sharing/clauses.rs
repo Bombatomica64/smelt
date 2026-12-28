@@ -162,15 +162,15 @@ impl Judged<'_> {
                         Vec::new()
                     };
                 }
-                let cell = Cell::Variable(*to);
-                let mut clauses = self.clash(at.points, cell, others(*to), &[filled]);
+                let old = Cell::Variable(*to);
+                let mut clauses = self.clash(at.points, old, others(*to), &[filled]);
                 if copies.1 {
                     return clauses;
                 }
                 let needs = [filled, copies, self.owning(*from, self.has(*from))];
                 if self.has(*from) {
-                    let cell = Cell::Variable(*from);
-                    clauses.extend(self.clash(at.points, cell, others(*to), &needs));
+                    let given = Cell::Variable(*from);
+                    clauses.extend(self.clash(at.points, given, others(*to), &needs));
                 } else {
                     clauses.push(refuted(needs));
                 }
@@ -196,8 +196,8 @@ impl Judged<'_> {
                 clauses.push(refuted(needs));
                 continue;
             }
-            let others = args.iter().enumerate();
-            let others = others
+            let others = (0..)
+                .zip(args)
                 .filter(|(other, _)| *other != index)
                 .map(|(_, name)| *name);
             let readers = at.later.iter().copied().chain(others);

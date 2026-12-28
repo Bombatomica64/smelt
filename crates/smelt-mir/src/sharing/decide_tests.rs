@@ -1,5 +1,11 @@
 //! The cheapest answer against every answer, on small programs.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "every number is small, and a body has at least one block"
+)]
+
 use super::check::settled;
 use super::decide::{Search, decide};
 use super::search::Method;
@@ -46,12 +52,12 @@ fn least(model: &Model, weight: &[u64]) -> Option<u64> {
             .iter()
             .zip(0..)
             .filter(|(_, site)| bit(copying, *site));
-        let cost = paid.map(|(weight, _)| *weight).sum();
-        if found.is_some_and(|found| found <= cost) {
+        let cost = paid.map(|(price, _)| *price).sum();
+        if found.is_some_and(|known| known <= cost) {
             continue;
         }
         let is_right = (0..1_usize << kinds).any(|owning| {
-            let owns = |kinds: &Vec<usize>| kinds.iter().map(|kind| bit(owning, *kind)).collect();
+            let owns = |names: &Vec<usize>| names.iter().map(|kind| bit(owning, *kind)).collect();
             let answer = Answer {
                 owns: model.kind.iter().map(owns).collect(),
                 copies: (0..sites).map(|site| bit(copying, site)).collect(),
@@ -75,11 +81,11 @@ pub(super) fn compare(model: &Model, weight: &[u64]) -> Result<Option<u64>, Stri
             weight,
         };
         let decided = decide(model, search);
-        let cost = decided.as_ref().map(|decided| {
-            let copies = decided.answer.copies.iter().zip(weight);
+        let cost = decided.as_ref().map(|it| {
+            let copies = it.answer.copies.iter().zip(weight);
             copies
-                .filter(|(copies, _)| **copies)
-                .map(|(_, weight)| *weight)
+                .filter(|(is_copy, _)| **is_copy)
+                .map(|(_, price)| *price)
                 .sum::<u64>()
         });
         if cost != expected {
@@ -87,7 +93,7 @@ pub(super) fn compare(model: &Model, weight: &[u64]) -> Result<Option<u64>, Stri
                 "{method:?} finds {cost:?}, the least is {expected:?}"
             ));
         }
-        for group in decided.into_iter().flat_map(|decided| decided.groups) {
+        for group in decided.into_iter().flat_map(|it| it.groups) {
             if group.found.bound > group.found.cost {
                 return Err(format!("{method:?} has a bound above the cost: {group:?}"));
             }
@@ -100,6 +106,11 @@ pub(super) fn compare(model: &Model, weight: &[u64]) -> Result<Option<u64>, Stri
 struct Numbers(u64);
 
 impl Numbers {
+    /// A price from 1 to 3.
+    fn price(&mut self) -> u64 {
+        [1, 2, 3][self.below(3)]
+    }
+
     /// The next number below `end`.
     fn below(&mut self, end: usize) -> usize {
         self.0 = self
@@ -171,7 +182,7 @@ fn compare_programs(seed: u64) -> Result<(), String> {
             body(&mut numbers, 4, 1, &mut sites, Some(1)),
             body(&mut numbers, 3, 2, &mut sites, None),
         ];
-        let weight: Vec<u64> = (0..sites).map(|_| 1 + numbers.below(3) as u64).collect();
+        let weight: Vec<u64> = (0..sites).map(|_| numbers.price()).collect();
         let model = open_model(program, &[4, 3], sites);
         let least = compare(&model, &weight).map_err(|problem| {
             format!("program {run}: {problem}\n{:#?}\n{weight:?}", model.program)

@@ -57,7 +57,7 @@ impl Decision {
         let owns = self.answer.owns.iter().flatten();
         names
             .zip(owns)
-            .filter(|(_, owns)| **owns)
+            .filter(|(_, is_owner)| **is_owner)
             .map(|(kind, _)| *kind)
             .collect()
     }
@@ -93,8 +93,8 @@ impl<'a> Standing<'a> {
             for step in body.blocks.iter().flat_map(|block| &block.steps) {
                 match step {
                     Step::Site { site, .. } => {
-                        if let Some(home) = home.get_mut(*site) {
-                            *home = function;
+                        if let Some(known) = home.get_mut(*site) {
+                            *known = function;
                         }
                     }
                     // How a callee takes its arguments matters to the caller.
@@ -151,7 +151,7 @@ impl<'a> Standing<'a> {
             kinds: &self.model.kind,
         };
         let is_open = |(choice, _): &(Choice, bool)| match choice {
-            Choice::Owns(kind) => self.model.settled.get(*kind).is_some_and(Option::is_none),
+            Choice::Owns(names) => self.model.settled.get(*names).is_some_and(Option::is_none),
             Choice::Copies(_) => true,
         };
         let clauses = judged.clauses(body).into_iter();
@@ -167,7 +167,7 @@ impl<'a> Standing<'a> {
             Choice::Copies(site) => self.copies.get_mut(site),
         };
         match slot {
-            Some(slot) if *slot != value => *slot = value,
+            Some(known) if *known != value => *known = value,
             _ => return Vec::new(),
         }
         match choice {

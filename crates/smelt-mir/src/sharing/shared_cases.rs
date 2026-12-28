@@ -25,9 +25,9 @@ struct Numbers(BTreeMap<String, usize>);
 impl Numbers {
     /// The number of `text`.
     fn of(&mut self, text: &Value) -> Result<usize, String> {
-        let text = text.as_str().ok_or_else(|| format!("{text} is no name"))?;
+        let known = text.as_str().ok_or_else(|| format!("{text} is no name"))?;
         let next = self.0.len();
-        Ok(*self.0.entry(text.to_owned()).or_insert(next))
+        Ok(*self.0.entry(known.to_owned()).or_insert(next))
     }
 
     /// The numbers of a list of texts.
@@ -71,12 +71,12 @@ fn step(
     sites: &mut Numbers,
     places: &mut usize,
 ) -> Result<Step, String> {
-    let entry = items(entry)?;
-    match (entry.first().and_then(Value::as_str), entry.get(1..)) {
+    let parts = items(entry)?;
+    match (parts.first().and_then(Value::as_str), parts.get(1..)) {
         (Some("fresh"), Some([name])) => {
-            *places += 1;
+            *places = places.saturating_add(1);
             Ok(Step::Fresh {
-                place: FIRST_PLACE + *places,
+                place: FIRST_PLACE.saturating_add(*places),
                 name: names.of(name)?,
             })
         }
@@ -197,7 +197,10 @@ fn fewest(case: &mut Case, entry: &Value) -> Result<(), String> {
         return Err(format!("the least cost is {least:?}"));
     }
     let model = open_model(case.program.clone(), &case.names, weights.len());
-    let weight: Vec<u64> = weights.iter().map(|weight| *weight as u64).collect();
+    let prices = weights.iter().map(|count| u64::try_from(*count));
+    let weight: Vec<u64> = prices
+        .collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())?;
     compare(&model, &weight).map(|_| ())?;
     for conflict in items(&entry["conflicts"])? {
         let sites = case.sites.all(&conflict[0])?;
@@ -215,7 +218,8 @@ fn fewest(case: &mut Case, entry: &Value) -> Result<(), String> {
 fn the_check_answers_the_shared_cases() -> Result<(), String> {
     let cases: Value = serde_json::from_str(CASES).map_err(|error| error.to_string())?;
     let mut wrong = Vec::new();
-    for entry in items(&cases["cases"])? {
+    let entries = cases.get("cases").ok_or("the file has no cases")?;
+    for entry in items(entries)? {
         let mut case = Case::read(&entry["functions"])?;
         let copies = case.sites.all(&entry["copies"])?.into_iter().collect();
         let answer = case.answer(&case.owners, &copies);

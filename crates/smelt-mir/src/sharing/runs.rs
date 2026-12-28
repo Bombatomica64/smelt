@@ -38,8 +38,8 @@ fn blocks(body: &Body) -> Vec<u64> {
     }
     for (head, mut work) in loops {
         let mut within = vec![false; body.blocks.len()];
-        if let Some(head) = within.get_mut(head) {
-            *head = true;
+        if let Some(known) = within.get_mut(head) {
+            *known = true;
         }
         while let Some(block) = work.pop() {
             if let Some(known) = within.get_mut(block)
@@ -48,8 +48,8 @@ fn blocks(body: &Body) -> Vec<u64> {
                 work.extend(before.get(block).into_iter().flatten());
             }
         }
-        for (runs, _) in runs.iter_mut().zip(within).filter(|(_, within)| *within) {
-            *runs = runs.saturating_mul(TURNS).min(MOST);
+        for (times, _) in runs.iter_mut().zip(within).filter(|(_, is_in)| *is_in) {
+            *times = times.saturating_mul(TURNS).min(MOST);
         }
     }
     runs
@@ -60,20 +60,20 @@ pub(super) fn estimate(model: &Model) -> Vec<u64> {
     let blocks: Vec<Vec<u64>> = model.program.iter().map(blocks).collect();
     // Who calls each function, and how often in one run.
     let mut calls: Vec<Vec<Caller>> = vec![Vec::new(); model.program.len()];
-    for (caller, (body, runs)) in model.program.iter().zip(&blocks).enumerate() {
-        for (block, runs) in body.blocks.iter().zip(runs) {
+    for (caller, (body, times)) in model.program.iter().zip(&blocks).enumerate() {
+        for (block, runs) in body.blocks.iter().zip(times) {
             for step in &block.steps {
                 if let Step::Call { function, .. } = step
-                    && let Some(calls) = calls.get_mut(*function)
+                    && let Some(known) = calls.get_mut(*function)
                 {
-                    calls.push((caller, *runs));
+                    known.push((caller, *runs));
                 }
             }
         }
     }
     let callers = |function: usize| -> Vec<usize> {
-        let calls = calls.get(function).into_iter().flatten();
-        calls.map(|(caller, _)| *caller).collect()
+        let known = calls.get(function).into_iter().flatten();
+        known.map(|(caller, _)| *caller).collect()
     };
     let circle = strong_components(0..model.program.len(), callers);
     // A caller comes first.
@@ -91,8 +91,8 @@ pub(super) fn estimate(model: &Model) -> Vec<u64> {
             if members.contains(caller) {
                 goes_round = true;
             } else {
-                let caller = functions.get(*caller).copied().unwrap_or(1);
-                runs = runs.saturating_add(caller.saturating_mul(*times)).min(MOST);
+                let outer = functions.get(*caller).copied().unwrap_or(1);
+                runs = runs.saturating_add(outer.saturating_mul(*times)).min(MOST);
             }
         }
         let turns = if goes_round { TURNS } else { 1 };
@@ -103,8 +103,8 @@ pub(super) fn estimate(model: &Model) -> Vec<u64> {
         }
     }
     let mut sites = vec![1; model.sites.len()];
-    for ((body, blocks), function) in model.program.iter().zip(&blocks).zip(functions) {
-        for (block, runs) in body.blocks.iter().zip(blocks) {
+    for ((body, times), function) in model.program.iter().zip(&blocks).zip(functions) {
+        for (block, runs) in body.blocks.iter().zip(times) {
             for step in &block.steps {
                 if let Step::Site { site, .. } = step
                     && let Some(known) = sites.get_mut(*site)

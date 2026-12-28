@@ -218,7 +218,7 @@ impl<'a> State<'a> {
             for choice in 0..self.values.len() {
                 let is_assumed = self.price(choice) > 0
                     && self.value(choice).is_none()
-                    && !named.get(choice).is_some_and(|named| *named);
+                    && !named.get(choice).is_some_and(|is_named| *is_named);
                 if !is_assumed {
                     continue;
                 }
@@ -230,9 +230,9 @@ impl<'a> State<'a> {
                     if due.is_empty() {
                         return None;
                     }
-                    for choice in &due {
-                        if let Some(named) = named.get_mut(*choice) {
-                            *named = true;
+                    for paid in &due {
+                        if let Some(known) = named.get_mut(*paid) {
+                            *known = true;
                         }
                     }
                     dues.push(due);
@@ -296,7 +296,7 @@ impl<'a> State<'a> {
         self.values
             .iter()
             .zip(usual)
-            .map(|(value, usual)| value.unwrap_or(*usual))
+            .map(|(value, other)| value.unwrap_or(*other))
             .collect()
     }
 
@@ -335,7 +335,7 @@ pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option
         Method::AStar => best_first(&mut state, most),
     };
     let ((cost, values), looked, held) = found?;
-    let bound = if bound < cost {
+    let certain = if bound < cost {
         let sure = conflicts(problem, most).unwrap_or_default();
         bound.max(sure.iter().map(|(_, amount)| *amount).sum())
     } else {
@@ -344,11 +344,14 @@ pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option
     Some(Found {
         values,
         cost,
-        bound,
+        bound: certain,
         looked,
         held,
     })
 }
+
+/// Choices of which one has to be paid for, with an amount.
+type Conflict = (Vec<usize>, u64);
 
 /// Conflicts of `problem`, each the choices of which one has to be paid for, with
 /// an amount. No choice is in conflicts that come to more than it costs, so no
@@ -358,7 +361,7 @@ pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option
 /// unpaid is answered exactly, so a conflict may need both cases of a choice that
 /// costs nothing. `None` if that takes looking at more than `most` partial
 /// answers.
-fn conflicts(problem: &Problem, most: usize) -> Option<Vec<(Vec<usize>, u64)>> {
+fn conflicts(problem: &Problem, most: usize) -> Option<Vec<Conflict>> {
     let mut left = problem.cost.clone();
     let mut found = Vec::new();
     loop {
@@ -435,7 +438,7 @@ impl DepthFirst {
             return;
         }
         let is_worse =
-            |cost: u64, best: &Option<(u64, _)>| best.as_ref().is_some_and(|best| cost >= best.0);
+            |cost: u64, best: &Option<Priced>| best.as_ref().is_some_and(|known| cost >= known.0);
         if is_worse(state.cost, &self.best) {
             return;
         }
@@ -490,20 +493,22 @@ fn best_first(state: &mut State<'_>, most: usize) -> Option<Searched> {
             }
             Look::Done => waiting.push((Reverse(state.cost), looked, path)),
             Look::Open { bound, next } => {
-                let bound = state.cost.saturating_add(bound);
-                if bound > least {
-                    waiting.push((Reverse(bound), looked, path));
+                let total = state.cost.saturating_add(bound);
+                if total > least {
+                    waiting.push((Reverse(total), looked, path));
                     continue;
                 }
                 let length = state.trail.len();
                 for (value, order) in [(!next.1, 0), (next.1, 1)] {
                     state.set(next.0, value, None);
                     if state.follow(length).is_none() {
-                        let least = state.cost.max(bound);
-                        let mut path = path.clone();
-                        path.push((next.0, value));
-                        let order = looked.saturating_mul(2).saturating_add(order);
-                        waiting.push((Reverse(least), order, path));
+                        let mut longer = path.clone();
+                        longer.push((next.0, value));
+                        waiting.push((
+                            Reverse(state.cost.max(total)),
+                            looked.saturating_mul(2).saturating_add(order),
+                            longer,
+                        ));
                     }
                     state.undo(length);
                 }

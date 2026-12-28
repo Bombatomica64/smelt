@@ -234,24 +234,22 @@ fn protocol_methods(protocol: &MirClassProtocol) -> Vec<FuncId> {
 /// The members called by their name, and the classes made through a value.
 fn names_called(mir: &Mir) -> HashSet<Symbol> {
     let mut names = HashSet::new();
-    let mut note = |value: &Rvalue| match value {
-        Rvalue::UnionMethod { method, .. }
+    let mut note = |value: &Rvalue| {
+        if let Rvalue::UnionMethod { method, .. }
         | Rvalue::BoundMethod { method, .. }
-        | Rvalue::OptionalMethod { method, .. } => {
+        | Rvalue::OptionalMethod { method, .. } = value
+        {
             names.insert(*method);
         }
-        Rvalue::StaticDispatch { class, member, .. } => match member {
-            StaticMember::Call(method) | StaticMember::Super(method) => {
-                names.insert(*method);
-            }
-            StaticMember::Construct
-            | StaticMember::Get(_)
-            | StaticMember::Set(_)
-            | StaticMember::ClassValue => {
-                names.insert(*class);
-            }
-        },
-        _ => {}
+        if let Rvalue::StaticDispatch { class, member, .. } = value {
+            names.insert(match member {
+                StaticMember::Call(method) | StaticMember::Super(method) => *method,
+                StaticMember::Construct
+                | StaticMember::Get(_)
+                | StaticMember::Set(_)
+                | StaticMember::ClassValue => *class,
+            });
+        }
     };
     for block in mir.bodies().flat_map(|body| body.blocks) {
         for statement in &block.statements {
