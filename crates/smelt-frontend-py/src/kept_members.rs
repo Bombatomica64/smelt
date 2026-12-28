@@ -30,6 +30,11 @@
 //! A variable with no annotation has the type of the first value put in it, so what
 //! it keeps is said of each name it is stored by.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the lowering reads what this module finds"
+)]
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
@@ -430,7 +435,7 @@ impl Slots {
             };
             let qualified = match outer {
                 "" => class.name.to_string(),
-                outer => format!("{outer}.{}", class.name),
+                around => format!("{around}.{}", class.name),
             };
             if let Some(data) = data {
                 self.enums.insert(qualified.clone(), data);
@@ -454,12 +459,12 @@ impl Slots {
     /// class that declares it: those of its bases come first.
     fn constructors(&self, class: &str, depth: usize) -> Vec<Vec<(String, String)>> {
         // A class of the program is not its own base, but a program may write it.
-        let made = self
+        let named = self
             .classes
             .get(class)
             .filter(|_| depth <= self.classes.len());
         let mut found = Vec::new();
-        for made in made.into_iter().flatten() {
+        for made in named.into_iter().flatten() {
             let mut inherited: Vec<Vec<(String, String)>> = vec![Vec::new()];
             for base in made.bases.iter().filter(|_| !made.has_init) {
                 let of_base = self.constructors(base, depth.saturating_add(1));
@@ -479,7 +484,7 @@ impl Slots {
                 for param in &made.params {
                     let own = (class.to_owned(), param.clone());
                     match params.iter_mut().find(|(_, name)| name == param) {
-                        Some(inherited) => *inherited = own,
+                        Some(replaced) => *replaced = own,
                         None => params.push(own),
                     }
                 }
@@ -492,11 +497,10 @@ impl Slots {
     /// Put what makes an instance of each class in the parameters of its constructor,
     /// which may be those of a base.
     fn construct(&mut self) {
-        let names = self.classes.keys().cloned().collect::<Vec<_>>();
-        for class in names {
-            let params = self.constructors(&class, 0).into_iter();
-            for (index, (owner, param)) in params.flat_map(|params| params.into_iter().enumerate())
-            {
+        let classes = self.classes.keys().cloned().collect::<Vec<_>>();
+        for class in classes {
+            let makers = self.constructors(&class, 0).into_iter();
+            for (index, (owner, param)) in makers.flat_map(|taken| taken.into_iter().enumerate()) {
                 let place = Origin::Slot(Slot::Position(class.clone(), index));
                 let named = Origin::Slot(Slot::Param(class.clone(), param.clone()));
                 let slot = Slot::Param(owner.clone(), param);
@@ -967,7 +971,7 @@ impl Reader<'_> {
                 .into_iter()
                 .collect(),
             Expr::Attribute(attribute) => match self.enums_named(&attribute.value) {
-                classes if !classes.is_empty() => classes.into_iter().map(Origin::Class).collect(),
+                members if !members.is_empty() => members.into_iter().map(Origin::Class).collect(),
                 _ if matches!(attribute.attr.as_str(), "name" | "value")
                     && !self
                         .slots
@@ -1302,7 +1306,7 @@ impl Reader<'_> {
             .filter(|_| name == "__init__")
             .and_then(|class| self.slots.classes.get(class))
             .and_then(|made| made.last());
-        for base in bases.map(|made| made.bases.clone()).unwrap_or_default() {
+        for base in bases.map_or_else(Vec::new, |made| made.bases.clone()) {
             self.given_to(&base, call);
         }
         self.given_to(&name, call);
@@ -1471,15 +1475,13 @@ impl<'a> Visitor<'a> for Reader<'_> {
                     }
                     _ => None,
                 });
-                let params = match init {
-                    Some(function) => function
-                        .parameters
-                        .iter_non_variadic_params()
-                        .skip(1)
-                        .map(|param| param.name().to_string())
-                        .collect(),
-                    None => class.body.iter().filter_map(annotated_field).collect(),
-                };
+                let params = init.map_or_else(
+                    || class.body.iter().filter_map(annotated_field).collect(),
+                    |function| {
+                        let taken = function.parameters.iter_non_variadic_params().skip(1);
+                        taken.map(|param| param.name().to_string()).collect()
+                    },
+                );
                 let made = Constructed {
                     bases,
                     params,

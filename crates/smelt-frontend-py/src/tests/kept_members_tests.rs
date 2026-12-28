@@ -9,7 +9,7 @@ fn kept(source: &str) -> Vec<(usize, String, Vec<String>)> {
     let mut found = Vec::new();
     for (range, classes) in members.of_module("main.py") {
         let start = usize::from(range.start());
-        let line = source[..start].matches('\n').count() + 1;
+        let line = source[..=start].lines().count();
         found.push((
             line,
             source[start..usize::from(range.end())].to_owned(),
