@@ -92,6 +92,7 @@ trait SmeltPyExceptionObject: ::std::fmt::Debug {
 fn smelt_py_exception_name(classes: &'static [&'static str]) -> &'static str {
     let name = classes.first().copied().unwrap_or("Exception");
     /*@if shared_class_names*/let name = smelt_class_display_name(name);/*@end*/
+    /*@if py_nested_exception*/let name = name.rsplit('.').next().unwrap_or(name);/*@end*/
     name
 }
 
@@ -280,6 +281,14 @@ impl SmeltPyException {
     fn is(&self, other: &Self) -> bool {
         self.object_id() == other.object_id()
     }
+
+    // @smelt:if py_qualified_name
+    //~ `type(e).__qualname__`.
+    fn qualified_type_name(&self) -> &'static str {
+        smelt_py_qualified_name(self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes()), "Exception")
+    }
+
+    // @smelt:end
 
     //~ `e.args`.
     fn args(&self) -> SmeltPyExceptionArgs {

@@ -121,6 +121,11 @@ impl ProgramClasses {
         program
     }
 
+    /// Whether the program declares the class `name`, a qualified name.
+    fn declares(&self, name: &str) -> bool {
+        self.sketches.contains_key(name)
+    }
+
     /// The same program, whose module at each path is imported by the name
     /// beside it (see [`imported_module_name`]).
     #[must_use]
@@ -535,12 +540,10 @@ impl ModuleBuilder<'_> {
         {
             return Some((*class_sym, true));
         }
-        let nested = self.nested_class_path(&attr.value);
-        let class_name = match &nested {
-            Some(path) => path.as_str(),
-            None => self.class_member_path(attr)?.0,
+        let item = match attr.value.as_ref() {
+            Expr::Attribute(class) => self.module_member_item(class)?,
+            _ => self.items.get(self.class_member_path(attr)?.0).copied()?,
         };
-        let item = self.items.get(class_name).copied()?;
         match self.item_ref(item) {
             Item::Class(class) => Some((class.name, false)),
             _ => None,

@@ -330,16 +330,15 @@ impl FunctionEmitter<'_> {
             target_inner,
             scope,
         )?;
-        if self.inner_holds_erased_nullish(source_inner)
-            && !self.optional_inner_preserves_erased_singletons(target_inner)
-        {
-            // `T | null | undefined`: the inner layer is the one that holds
-            // `null`, so only `undefined` is the outer absence.
-            if matches!(self.mir.types.get(target_inner), Some(Type::Optional(..))) {
-                return Ok(value_text.postfix(self.carrier_format(self.carrier()?, format_args!(
-                    ".and_then(|smelt_value| match smelt_value {{ SmeltUnknown::Undefined => None, smelt_value => Some({mapped_value}) }})", mapped_value = mapped_value.delimited()
-                ))));
-            }
+        let is_erased = self.inner_holds_erased_nullish(source_inner);
+        // `T | null | undefined`: the inner layer is the one that holds `null`,
+        // so only `undefined` is the outer absence.
+        if is_erased && matches!(self.mir.types.get(target_inner), Some(Type::Optional(..))) {
+            return Ok(value_text.postfix(self.carrier_format(self.carrier()?, format_args!(
+                ".and_then(|smelt_value| match smelt_value {{ SmeltUnknown::Undefined => None, smelt_value => Some({mapped_value}) }})", mapped_value = mapped_value.delimited()
+            ))));
+        }
+        if is_erased && !self.optional_inner_preserves_erased_singletons(target_inner) {
             return Ok(value_text.postfix(self.carrier_format(self.carrier()?, format_args!(
                 ".and_then(|smelt_value| match smelt_value {{ SmeltUnknown::Null | SmeltUnknown::Undefined => None, smelt_value => Some({mapped_value}) }})", mapped_value = mapped_value.delimited()
             ))));
@@ -563,8 +562,9 @@ impl FunctionEmitter<'_> {
     }
 }
 
-/// The closure name a container extraction binds its item conversion to.
-pub(super) const SHARED_ITEM: &str = "smelt_item";
+/// The closure name a container extraction binds its item conversion to. The
+/// value it reads can be the `smelt_item` of a walk over a list.
+pub(super) const SHARED_ITEM: &str = "smelt_to_item";
 
 /// An item conversion that a container extraction spells in several arms.
 ///
@@ -573,7 +573,7 @@ pub(super) const SHARED_ITEM: &str = "smelt_item";
 /// three, so a nested container spelled inline costs `arms^depth` text: a
 /// record type nested eight levels deep (ts-pattern's `nesting` test) grew
 /// past 12 GB while rendering. A large conversion is therefore bound once as
-/// a closure, `let smelt_item = |value: SmeltUnknown| ..;`, and each arm calls
+/// a closure, `let smelt_to_item = |value: SmeltUnknown| ..;`, and each arm calls
 /// it, which keeps the text linear in the depth. A small one stays inline,
 /// where it costs less than the binding and keeps the common output as it was.
 pub(super) struct SharedItemConversion {
@@ -607,7 +607,7 @@ impl SharedItemConversion {
     /// of the bound closure.
     pub(super) fn use_text(&self) -> &str {
         if self.bound {
-            "smelt_item(smelt_value)"
+            "smelt_to_item(smelt_value)"
         } else {
             self.item.as_str()
         }

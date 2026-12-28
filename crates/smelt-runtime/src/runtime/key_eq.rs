@@ -139,6 +139,53 @@ impl<T: SmeltJsKeyEq> SmeltJsKeyEq for Option<T> {
 }
 // @smelt:item-end
 
+// @smelt:item smelt_py_tuple_member_hash when py_unhashable & js_keyed & unknown
+/// The hash of a typed tuple whose items have `hashes`, by the rule of
+/// `smelt_member_hash_key`.
+fn smelt_py_tuple_member_hash<const N: usize>(hashes: [Result<Option<u64>, [&'static str; 2]>; N]) -> Result<Option<u64>, [&'static str; 2]> {
+    let mut held = [0_u64; N];
+    for (slot, hash) in held.iter_mut().zip(hashes) {
+        let Some(hash) = hash.map_err(|[_, part]| ["tuple", part])? else { return Ok(None) };
+        *slot = hash;
+    }
+    Ok(Some(smelt_js_hash_one(&held)))
+}
+// @smelt:item-end
+
+// @smelt:item smelt_py_store_at when py_list_store
+/// The position that `xs[index] = value` stores at in a list of `len` items.
+fn smelt_py_store_at(len: usize, index: i64) -> Result<usize, Box<dyn ::std::error::Error>> {
+    let from_start = if index < 0 { index.saturating_add(i64::try_from(len).unwrap_or(i64::MAX)) } else { index };
+    usize::try_from(from_start).ok().filter(|at| *at < len).ok_or_else(|| smelt_py_index_error("list assignment index out of range"))
+}
+// @smelt:item-end
+
+// @smelt:item smelt_py_qualified_name when py_qualified_name
+/// The `__qualname__` of the class whose name and those of the classes above
+/// it are `classes`; `builtin` for a class of Python's own.
+fn smelt_py_qualified_name(classes: &'static [&'static str], builtin: &'static str) -> &'static str {
+    let name = classes.first().copied().unwrap_or(builtin);
+    /*@if shared_class_names*/let name = smelt_class_display_name(name);/*@end*/
+    name
+}
+// @smelt:item-end
+
+// @smelt:item smelt_py_unhashable when py_unhashable
+/// The `TypeError` of hashing a value of the type named `name`.
+fn smelt_py_unhashable(name: &str) -> Box<dyn ::std::error::Error> {
+    SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("unhashable type: '{name}'"))]).into_error()
+}
+// @smelt:item-end
+
+// @smelt:item smelt_py_unusable when py_unhashable
+/// The `TypeError` of a value of the type named `name` used as a dictionary's
+/// key or a set's member, where the type named `part` cannot be hashed: its
+/// own, or that of a value it holds.
+fn smelt_py_unusable(name: &str, used: &str, part: &str) -> Box<dyn ::std::error::Error> {
+    SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("cannot use '{name}' as {used} (unhashable type: '{part}')"))]).into_error()
+}
+// @smelt:item-end
+
 // A Python tuple that is no `SmeltRecord` key (it holds a `float`, a union or an
 // `Any`) keys a `SmeltJsMap` by the rule it is a set member by.
 // @smelt:item impl_SmeltJsKeyEq_for_tuples when unknown & js_keyed & py_tuple_keys
@@ -146,7 +193,11 @@ macro_rules! smelt_tuple_js_key {
     ($($name:ident),+) => {
         impl<$($name: IntoSmeltUnknown + Clone),+> SmeltJsKeyEq for ($($name,)+) {
             fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }
-            fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }
+            // @smelt:if py_unhashable
+            fn js_key_hash(&self) -> Option<u64> { self.py_key_hash() }
+            // @smelt:else
+//=             fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }
+            // @smelt:end
         }
     };
 }

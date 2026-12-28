@@ -173,6 +173,11 @@ impl FunctionEmitter<'_> {
             } else {
                 self.at_the_callers_generics(&ordered, instance, bindings)
             };
+            // The object was built at the arguments its type has. One that is
+            // the erased value (`Emitter<unknown>`, or an emitter of functions)
+            // is what the class's parameter is there, whatever the argument's
+            // own type would make of it.
+            let stated = stated.or_else(|| self.as_the_receiver_was_built(&ordered, instance));
             let Some(mut at_receiver) = stated else {
                 return Ok(None);
             };
@@ -233,6 +238,25 @@ impl FunctionEmitter<'_> {
             }
         }
         bindings.all_concrete().then_some(bindings)
+    }
+
+    /// The type parameters `ordered` of a class at its instance `instance`,
+    /// each the instance holds erased being the erased value: `Pair<unknown,
+    /// string>` gives `swap(): Pair<B, A>` a `Pair<string, unknown>`. `None`
+    /// where `instance` is no instance of the class.
+    fn as_the_receiver_was_built(
+        &self,
+        ordered: &[Symbol],
+        instance: TypeId,
+    ) -> Option<CalleeTypeParamBindings> {
+        let held = match self.mir.types.get(instance) {
+            Some(Type::Class { args, .. }) => args.len(),
+            _ => return None,
+        };
+        let carrier = self.mir.types.intern_late(Type::Unknown);
+        (held == ordered.len()).then(|| {
+            bind_class_type_params(self.mir, ordered, instance, self).erased_pinned_to(carrier)
+        })
     }
 
     /// Return whether `ty` mentions any of `names` anywhere in its structure,
@@ -1804,7 +1828,10 @@ impl FunctionEmitter<'_> {
             &self.current_function_type_params(),
             self,
         );
-        Ok(bindings.all_concrete().then_some(bindings))
+        if bindings.all_concrete() {
+            return Ok(Some(bindings));
+        }
+        Ok(self.as_the_receiver_was_built(&ordered, receiver_ty))
     }
 
     /// Return a generic class method's return type with the receiver's class

@@ -115,6 +115,16 @@ fn smelt_py_method_owner(type_name: &'static str, method: &str) -> &'static str 
 #[allow(dead_code)]
 fn smelt_py_call_method(value: &SmeltPyValue, method: &str, values: &[SmeltPyValue], names: &[&str]) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
     let call = SmeltPyArguments { owner: smelt_py_method_owner(value.type_name(), method), method, values, names };
+    // @smelt:if py_int_enum
+    //~ A `str` takes the text of a member, and a member answers the methods of its text.
+    if matches!(value, SmeltPyValue::Str(_)) && values.iter().any(|given| given.member_value().is_some()) {
+        let texts = values.iter().map(|given| given.member_value().unwrap_or_else(|| given.clone())).collect::<Vec<_>>();
+        return smelt_py_call_method(value, method, &texts, names);
+    }
+    if let SmeltPyValue::Object(object) = value && let Some(text) = value.member_value() && object.object_method(&call)?.is_none() {
+        return smelt_py_call_method(&text, method, values, names);
+    }
+    // @smelt:end
     let answer = match value {
         SmeltPyValue::Str(text) => smelt_py_text_method(text, &call)?,
         SmeltPyValue::Object(object) => match object.object_method(&call)? {
@@ -124,6 +134,9 @@ fn smelt_py_call_method(value: &SmeltPyValue, method: &str, values: &[SmeltPyVal
         },
         _ => None,
     };
+    if answer.is_none() && method == "__reversed__" && !matches!(value.parts(), Some(SmeltPyParts::Set(_))) && let Ok(items) = smelt_py_iterated(value) {
+        return Ok(SmeltList::from(items.into_iter().rev().collect::<Vec<_>>()).into_py_value());
+    }
     answer.map_or_else(|| Err(smelt_py_no_method(value, method)), Ok)
 }
 
@@ -134,15 +147,37 @@ fn smelt_py_no_method(value: &SmeltPyValue, method: &str) -> Box<dyn ::std::erro
         "__getitem__" => smelt_py_type_error(&format!("'{name}' object is not subscriptable")),
         "__setitem__" => smelt_py_type_error(&format!("'{name}' object does not support item assignment")),
         "__delitem__" => smelt_py_type_error(&if matches!(value, SmeltPyValue::Str(_)) || name == "tuple" { format!("'{name}' object doesn't support item deletion") } else { format!("'{name}' object does not support item deletion") }),
+        "__reversed__" => smelt_py_type_error(&format!("'{name}' object is not reversible")),
         "__contains__" => smelt_py_type_error(&format!("argument of type '{name}' is not a container or iterable")),
         _ => SmeltPyException::new(&["AttributeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("'{name}' object has no attribute '{method}'"))]).into_error(),
+    }
+}
+
+/// `item in value` of an object that says what is in it by its `__iter__` alone: its
+/// items up to the first one that is `item`.
+fn smelt_py_walk_contains(value: &SmeltPyValue, item: &SmeltPyValue) -> Result<bool, Box<dyn ::std::error::Error>> {
+    let SmeltPyValue::Object(object) = value else { return Ok(false) };
+    let Some(iterator) = object.object_method(&SmeltPyArguments::bare(value, "__iter__"))? else { return Err(smelt_py_no_method(value, "__contains__")) };
+    loop {
+        match smelt_py_call_method(&iterator, "__next__", &[], &[]) {
+            Ok(found) if found == *item => return Ok(true),
+            Ok(_) => {}
+            Err(error) if SmeltPyException::from_error(&*error).caught_by(&["StopIteration"], false) => return Ok(false),
+            Err(error) => return Err(error),
+        }
     }
 }
 
 /// `item in value` of a dynamic value.
 #[allow(dead_code)]
 fn smelt_py_contains(value: &SmeltPyValue, item: &SmeltPyValue) -> Result<bool, Box<dyn ::std::error::Error>> {
+    // @smelt:if py_int_enum
+    if let Some(text) = smelt_py_member_text(value) { return smelt_py_contains(&SmeltPyValue::Str(text), item); }
+    // @smelt:end
     if let SmeltPyValue::Str(text) = value {
+        // @smelt:if py_int_enum
+        if let Some(part) = smelt_py_member_text(item) { return Ok(text.contains(part.as_str())); }
+        // @smelt:end
         return match item {
             SmeltPyValue::Str(part) => Ok(text.contains(part.as_str())),
             _ => Err(smelt_py_type_error(&format!("'in <string>' requires string as left operand, not {}", item.type_name()))),
@@ -156,6 +191,7 @@ fn smelt_py_contains(value: &SmeltPyValue, item: &SmeltPyValue) -> Result<bool, 
     match value.parts() {
         Some(SmeltPyParts::Dict(entries)) => Ok(entries.iter().any(|(key, _)| key == item)),
         Some(_) => Ok(smelt_py_iterated(value)?.contains(item)),
+        None if matches!(value, SmeltPyValue::Object(_)) => smelt_py_walk_contains(value, item),
         None => Err(smelt_py_no_method(value, "__contains__")),
     }
 }
@@ -319,25 +355,29 @@ fn smelt_py_list_method<T: SmeltPyTyped>(list: &SmeltList<T>, call: &SmeltPyArgu
             call.takes_named(&[("key", true), ("reverse", true)], 0, 0)?;
             let keys = call.given(0, "key");
             let reverse = call.at(1, "reverse").is_some_and(SmeltPyValue::truthy);
-            //~ The list is empty while its keys and orders are asked.
-            let items = ::std::mem::take(&mut *list.clone().borrow_mut());
-            let sorted = smelt_py_sorted_items(items.clone(), keys, reverse);
-            *list.clone().borrow_mut() = sorted.as_ref().map_or(items, Clone::clone);
-            sorted.map(|_| SmeltPyValue::None)?
+            smelt_py_sort_held(&list.clone(), |items| smelt_py_sort_items(items, keys, reverse))?;
+            SmeltPyValue::None
         }
         _ => return Ok(None),
     }))
 }
 
-/// `items` in the order of the values, or of what `key` answers for each.
-fn smelt_py_sorted_items<T: SmeltPyTyped>(items: Vec<T>, key: Option<&SmeltPyValue>, reverse: bool) -> Result<Vec<T>, Box<dyn ::std::error::Error>> {
-    let mut keyed = items.into_iter().map(|item| {
+/// Puts `items` in the order of the values, or of what `key` answers for each.
+fn smelt_py_sort_items<T: SmeltPyTyped>(items: &mut Vec<T>, key: Option<&SmeltPyValue>, reverse: bool) -> Result<(), Box<dyn ::std::error::Error>> {
+    let mut keys = items.iter().map(|item| {
         let value = item.clone().into_py_value();
-        Ok((match key { None => value, Some(key) => smelt_py_call_value(key, vec![value])? }, item))
-    }).collect::<Result<Vec<_>, Box<dyn ::std::error::Error>>>()?;
-    let mut raised = None;
-    smelt_py_sort(&mut keyed, reverse, |left, right| smelt_py_less(&mut raised, &left.0, &right.0));
-    raised.map_or_else(|| Ok(keyed.into_iter().map(|(_, item)| item).collect()), Err)
+        match key { None => Ok(value), Some(key) => smelt_py_call_value(key, vec![value]) }
+    }).collect::<Result<Vec<_>, _>>()?.into_iter();
+    smelt_py_try_sort_by_key(items, reverse, |_| keys.next().unwrap_or(SmeltPyValue::None), |left, right| left.smelt_order(SmeltPyOrder::Lt, right))
+}
+// @smelt:end
+
+// @smelt:if py_wide
+/// `sorted(value, reverse=reverse)`.
+fn smelt_py_sorted(value: &SmeltPyValue, reverse: bool) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+    let mut items = smelt_py_iterated(value)?;
+    smelt_py_sort_items(&mut items, None, reverse)?;
+    Ok(SmeltList::from(items).into_py_value())
 }
 // @smelt:end
 
@@ -406,7 +446,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyMapping<K
 fn smelt_py_update_entries(source: &SmeltPyValue) -> Result<Vec<(SmeltPyValue, SmeltPyValue)>, Box<dyn ::std::error::Error>> {
     if let Some(SmeltPyParts::Dict(entries)) = source.parts() { return Ok(entries); }
     smelt_py_iterated(source)?.iter().enumerate().map(|(place, pair)| {
-        let items = smelt_py_iterated(pair).map_err(|_error| smelt_py_type_error(&format!("cannot convert dictionary update sequence element #{place} to a sequence")))?;
+        let items = smelt_py_iterated(pair).map_err(|_error| smelt_py_type_error("object is not iterable"))?;
         <[SmeltPyValue; 2]>::try_from(items).map(Into::into).map_err(|items| smelt_py_value_error(&format!("dictionary update sequence element #{place} has length {}; 2 is required", items.len())))
     }).collect()
 }
@@ -482,11 +522,11 @@ fn smelt_py_view_method(view: &SmeltPyDictView, call: &SmeltPyArguments<'_>) -> 
 /// The method of a dictionary, which reads a missing key with `missing` and is
 /// copied by `copy`.
 fn smelt_py_dict_method<K: SmeltPyTyped, V: SmeltPyTyped, D: SmeltPyMapping<K, V>>(dict: &D, call: &SmeltPyArguments<'_>, missing: impl FnOnce(&SmeltPyValue) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>>, copy: impl FnOnce() -> SmeltPyValue) -> SmeltPyAnswer {
-    let read = |key: &SmeltPyValue| key.as_key::<K>().and_then(|key| dict.read(&key)).map(SmeltPyTyped::into_py_value);
-    let take = |key: &SmeltPyValue| key.as_key::<K>().and_then(|key| dict.take(&key)).map(SmeltPyTyped::into_py_value);
+    let read = |key: &SmeltPyValue| key.as_key::<K>("a dict key").and_then(|key| dict.read(&key)).map(SmeltPyTyped::into_py_value);
+    let take = |key: &SmeltPyValue| key.as_key::<K>("a dict key").and_then(|key| dict.take(&key)).map(SmeltPyTyped::into_py_value);
     let put = |key: &SmeltPyValue, value: &SmeltPyValue| -> Result<(), Box<dyn ::std::error::Error>> {
         //~ A key that is there keeps its place and its own value.
-        let key = key.as_key::<K>().map_or_else(|| smelt_py_stored_item(key, "dict"), Ok)?;
+        let key = key.as_key::<K>("a dict key").map_or_else(|| smelt_py_stored_item(key, "dict"), Ok)?;
         dict.put(key, smelt_py_stored_item(value, "dict")?);
         Ok(())
     };
@@ -561,7 +601,7 @@ fn smelt_py_counter_method<K: SmeltPyTyped + Eq + ::std::hash::Hash>(counter: &S
     };
     counts.extend(call.names.iter().map(|name| SmeltPyValue::Str((*name).to_owned())).zip(named.iter().cloned()));
     for (key, count) in counts {
-        let key: K = key.as_key().map_or_else(|| smelt_py_stored_item(&key, "Counter"), Ok)?;
+        let key: K = key.as_key("a dict key").map_or_else(|| smelt_py_stored_item(&key, "Counter"), Ok)?;
         let held = counter.store.borrow().get(&key).cloned().unwrap_or(SmeltPyInt::Small(0));
         let total = smelt_py_arithmetic(SmeltPyArithmetic::Add, &count, &SmeltPyValue::Int(held))?;
         counter.store.borrow_mut().insert(key, smelt_py_stored_item(&total, "Counter")?);
@@ -602,10 +642,10 @@ impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyMembers<T> for SmeltJsSet<T> {
 
 fn smelt_py_set_method<T: SmeltPyTyped, S: SmeltPyMembers<T> + SmeltPyTyped>(set: &S, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
     let shown = || set.members().into_iter().map(SmeltPyTyped::into_py_value).collect::<Vec<_>>();
-    let held = |item: &SmeltPyValue| item.as_key::<T>().filter(|member| set.holds(member));
+    let held = |item: &SmeltPyValue| item.as_member::<T>().filter(|member| set.holds(member));
     //~ What the arguments hold, one after the other.
     let others = || call.takes(0, usize::MAX).and_then(|()| call.values.iter().map(smelt_py_iterated).collect::<Result<Vec<_>, _>>());
-    let made = |members: Vec<SmeltPyValue>| members.into_iter().collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value();
+    let made = |members: Vec<SmeltPyValue>| members.into_iter().inspect(|member| member.check_hash("a set element")).collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value();
     //~ A set of this one's own members keeps its type.
     let kept = |keep: &dyn Fn(&SmeltPyValue) -> bool| S::of(set.members().into_iter().filter(|member| keep(&member.clone().into_py_value())).collect()).into_py_value();
     Ok(Some(match call.method {
@@ -613,6 +653,7 @@ fn smelt_py_set_method<T: SmeltPyTyped, S: SmeltPyMembers<T> + SmeltPyTyped>(set
         "__len__" => SmeltPyValue::Int(SmeltPyInt::from(set.member_count())),
         "add" => {
             let item = call.only()?;
+            item.check_hash("a set element");
             if held(item).is_none() { set.put(smelt_py_stored_item(item, "set")?); }
             SmeltPyValue::None
         }
@@ -817,7 +858,7 @@ fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswe
 #[allow(dead_code)]
 fn smelt_py_is_iterable(value: &SmeltPyValue) -> bool {
     let asked = SmeltPyArguments::bare(value, "__iter__");
-    matches!(value, SmeltPyValue::Str(_)) || value.parts().is_some() || matches!(value, SmeltPyValue::Object(object) if !matches!(object.object_method(&asked), Ok(None)))
+    matches!(value, SmeltPyValue::Str(_)) || smelt_py_member_text(value).is_some() || value.parts().is_some() || matches!(value, SmeltPyValue::Object(object) if !matches!(object.object_method(&asked), Ok(None)))
 }
 
 /// The `N` items of `a, b = value` of a dynamic value.

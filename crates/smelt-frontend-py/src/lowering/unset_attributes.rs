@@ -352,7 +352,7 @@ impl ModuleBuilder<'_> {
             let shown = self.program_classes.distinct_classes().shown_name(&class_name).to_owned();
             return self.builtin_exception_with_message(error, &format!("{before}{shown}{after}"), span, body);
         }
-        let class = self.runtime_class_name(owner, &class_name, span, body);
+        let class = self.runtime_class_name((owner, false), &class_name, span, body);
         let mut push = |kind: ExprKind| body.push_expr(HirExpr { kind, ty: str_ty, span });
         let opening = push(ExprKind::Literal(Literal::String(before.to_owned())));
         let rest = push(ExprKind::Literal(Literal::String(after.to_owned())));

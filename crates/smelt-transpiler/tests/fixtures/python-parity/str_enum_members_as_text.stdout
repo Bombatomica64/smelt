@@ -1,0 +1,9 @@
+level HIGH 2 number 2
+19 19
+2 <Level.HIGH: 2> 2 002 <Level.HIGH: 2> Level [<Level.HIGH: 2>] True 2
+2 2 2 002 2 int [2] True 2
+color RED text red
+red <Color.RED: 'red'> RED red! xred 3 True True   red [<Color.RED: 'red'>] r ['a', <Color.RED: 'red'>]
+red 'red' RED red! xred 3 True True   red ['red'] r ['a', 'red']
+0
+1

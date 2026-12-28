@@ -1,4 +1,4 @@
-//! The orders, `len` and `abs` of a program class whose instance a type
+//! The operators, `len` and `abs` of a program class whose instance a type
 //! parameter or a slot of no static type holds.
 //!
 //! ```python
@@ -12,7 +12,7 @@
 //! `oldest` stays generic and asks its `T` (`SmeltPyTyped::smelt_order`). The
 //! class answers with its own methods, and Python's reflected ones.
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{PyArithmeticOp, Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClass, MirFunction};
 
 use super::{EmitContext, EmitError, FunctionEmitter};
@@ -28,11 +28,19 @@ const ORDERS: [(&str, &str, &str, &str); 4] = [
     ("Gte", "__ge__", "__le__", "__smelt_ge"),
 ];
 
-/// Each measure: its Rust name, its method and the trait's.
-const MEASURES: [(&str, &str, &str); 2] = [
-    ("Len", "__len__", "smelt_len"),
-    ("Abs", "__abs__", "smelt_abs"),
+/// Each measure: its Rust name, its method, and the trait's where a type
+/// parameter asks it.
+const MEASURES: [(&str, &str, Option<&str>); 5] = [
+    ("Len", "__len__", Some("smelt_len")),
+    ("Abs", "__abs__", Some("smelt_abs")),
+    ("Neg", "__neg__", None),
+    ("Pos", "__pos__", None),
+    ("Invert", "__invert__", None),
 ];
+
+/// Whose method answers an arithmetic operator, in the order of
+/// [`PyArithmeticOp::methods`].
+const SIDES: [&str; 3] = ["Left", "Right", "InPlace"];
 
 /// How the methods of a class answer the operators, as Rust match arms.
 #[derive(Debug, Default)]
@@ -43,8 +51,11 @@ pub(super) struct ClassOperators {
     dynamic_orders: Vec<String>,
     /// The trait's `smelt_len` and `smelt_abs`.
     typed_measures: Vec<String>,
-    /// `len` and `abs` of an instance in a slot of no static type.
+    /// `len`, `abs` and the unary operators of an instance in a slot of no
+    /// static type.
     dynamic_measures: Vec<String>,
+    /// The arithmetic of an instance and a value of no static type.
+    arithmetic: Vec<String>,
 }
 
 /// `call`, of a method that may raise or not, as a `Result`.
@@ -118,15 +129,18 @@ impl ClassOperators {
             } else {
                 "SmeltPyValue"
             };
-            found.typed_measures.push(format!(
-                "    fn {trait_method}(&self) -> Result<{output}, Box<dyn ::std::error::Error>> {{ {} }}\n",
+            if let Some(typed) = trait_method {
+                found.typed_measures.push(format!(
+                "    fn {typed}(&self) -> Result<{output}, Box<dyn ::std::error::Error>> {{ {} }}\n",
                 answer("self", name != "Len")
             ));
+            }
             found.dynamic_measures.push(format!(
                 "SmeltPyMeasure::{name} => Some({})",
                 answer("smelt_value", true)
             ));
         }
+        found.arithmetic = arithmetic(mir, context, class)?;
         Ok(found)
     }
 
@@ -148,7 +162,15 @@ impl ClassOperators {
                 arms(&self.dynamic_measures, MEASURES.len(), "None")
             )
         };
-        format!(", order: {order}, measure: {measure}")
+        let operate = if self.arithmetic.is_empty() {
+            "|_, _, _, _| None".to_owned()
+        } else {
+            format!(
+                "|smelt_value, smelt_op, smelt_side, smelt_other| match (smelt_op, smelt_side) {{ {}, _ => None }}",
+                self.arithmetic.join(", ")
+            )
+        };
+        format!(", operate: {operate}, order: {order}, measure: {measure}")
     }
 
     /// The methods of the class's `impl SmeltPyTyped`.
@@ -163,6 +185,37 @@ impl ClassOperators {
         }
         text
     }
+}
+
+/// How `class` answers the arithmetic operators beside a value of no static
+/// type: `None` for an operand the method does not take.
+fn arithmetic(
+    mir: &Mir,
+    context: &EmitContext,
+    class: &MirClass,
+) -> Result<Vec<String>, EmitError> {
+    let mut answers = Vec::new();
+    for op in PyArithmeticOp::ALL {
+        for (method, side) in op.methods().into_iter().zip(SIDES) {
+            let Some((function, params, _)) = method_named(mir, class, method) else {
+                continue;
+            };
+            if params.len() != 1 {
+                continue;
+            }
+            let name = rust_name(mir, context, function)?;
+            let call = format!("smelt_value.{name}(SmeltPyTyped::from_py_value(smelt_other)?)");
+            let answer = if function.can_throw {
+                format!("{call}.map(SmeltPyTyped::into_py_value)")
+            } else {
+                format!("Ok(SmeltPyTyped::into_py_value({call}))")
+            };
+            answers.push(format!(
+                "(SmeltPyArithmetic::{op:?}, SmeltPySide::{side}) => Some({answer})"
+            ));
+        }
+    }
+    Ok(answers)
 }
 
 /// The arms `written`, and `rest` for the cases of `all` that have none.

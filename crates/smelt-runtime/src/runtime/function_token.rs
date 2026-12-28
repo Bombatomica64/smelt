@@ -23,7 +23,7 @@
 /// The function a record built from a function value stands for: its identity
 /// key, and a weak handle that pins the key's allocation.
 #[derive(Default)]
-struct SmeltFunctionToken(Option<(usize, Box<dyn SmeltFunctionAllocation>)>);
+struct SmeltFunctionToken(Option<(usize, Box<dyn SmeltFunctionAllocation>)>/*@if py_value*/, Option<SmeltPyValue>/*@end*/);
 /// A weak handle on a function allocation of any signature, clonable behind a box.
 trait SmeltFunctionAllocation {
     fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation>;
@@ -41,9 +41,17 @@ impl<F: ?Sized + 'static> SmeltFunctionAllocation for ::std::rc::Weak<F> {
 #[allow(dead_code)]
 impl SmeltFunctionToken {
     /// The token of the function `function`.
-    fn of<F: ?Sized + 'static>(function: &::std::rc::Rc<F>) -> Self { Self(Some((::std::rc::Rc::as_ptr(function).cast::<()>() as usize, Box::new(::std::rc::Rc::downgrade(function))))) }
+    fn of<F: ?Sized + 'static>(function: &::std::rc::Rc<F>) -> Self { Self(Some((::std::rc::Rc::as_ptr(function).cast::<()>() as usize, Box::new(::std::rc::Rc::downgrade(function))))/*@if py_value*/, None/*@end*/) }
     /// The token of a borrowed function, keyed by its address alone (no handle to pin).
-    fn of_borrowed<F: ?Sized>(function: &F) -> Self { Self(Some((::std::ptr::from_ref(function).cast::<()>() as usize, Box::new(::std::rc::Weak::<()>::new())))) }
+    fn of_borrowed<F: ?Sized>(function: &F) -> Self { Self(Some((::std::ptr::from_ref(function).cast::<()>() as usize, Box::new(::std::rc::Weak::<()>::new())))/*@if py_value*/, None/*@end*/) }
+// @smelt:if py_value
+    /// The token of the Python object `object`, whose cell is `cell`.
+    fn of_object<F: ?Sized + 'static>(cell: &::std::rc::Rc<F>, object: impl SmeltPyTyped) -> Self { Self(Self::of(cell).0, Some(object.into_py_value())) }
+    /// The token of a Python object that is a value, with no cell of its own.
+    fn of_value(object: impl SmeltPyTyped) -> Self { Self(None, Some(object.into_py_value())) }
+    /// The Python object the record was built from.
+    fn object(&self) -> SmeltPyValue { self.1.clone().unwrap_or(SmeltPyValue::None) }
+// @smelt:end
     /// The identity key of the function, or `None` for a record no function built.
     fn key(&self) -> Option<usize> { self.0.as_ref().map(|(key, _)| *key) }
 // @smelt:if unknown
@@ -52,7 +60,7 @@ impl SmeltFunctionToken {
     fn object_id_or<T: ?Sized + 'static>(&self, cell: &::std::rc::Rc<T>) -> usize { self.0.as_ref().and_then(|(_, allocation)| allocation.object_id()).unwrap_or_else(|| smelt_reference_object_identity(cell)) }
 // @smelt:end
 }
-impl Clone for SmeltFunctionToken { fn clone(&self) -> Self { Self(self.0.as_ref().map(|(key, allocation)| (*key, allocation.clone_box()))) } }
+impl Clone for SmeltFunctionToken { fn clone(&self) -> Self { Self(self.0.as_ref().map(|(key, allocation)| (*key, allocation.clone_box()))/*@if py_value*/, self.1.clone()/*@end*/) } }
 impl ::std::fmt::Debug for SmeltFunctionToken { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("[Function]") } }
 impl PartialEq for SmeltFunctionToken { fn eq(&self, _other: &Self) -> bool { true } }
 // @smelt:item-end

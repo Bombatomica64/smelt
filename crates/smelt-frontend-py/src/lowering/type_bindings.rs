@@ -107,6 +107,15 @@ impl EvidencePosition {
     }
 }
 
+/// Whose type parameters the members a protocol and a class share are asked about.
+#[derive(Clone, Copy)]
+enum Sought {
+    /// Those of the protocol an instance is given for.
+    Protocol,
+    /// Those of the class a value held at the protocol was found to be of.
+    Class,
+}
+
 impl ModuleBuilder<'_> {
     /// `ty`, a type written in the instantiated declaration, with each bound
     /// parameter replaced by its binding.
@@ -313,6 +322,12 @@ impl ModuleBuilder<'_> {
     /// Record what the members of `supplied`, an instance given where the
     /// protocol `declared` is asked for, say about the parameters.
     fn collect_protocol_evidence(&mut self, declared: TypeId, supplied: TypeId, instantiation: &mut Instantiation) {
+        self.collect_member_evidence((declared, supplied), Sought::Protocol, instantiation);
+    }
+
+    /// Record what the members that the types `protocol` and `class` have in common
+    /// say about the parameters of the one that is `sought`.
+    fn collect_member_evidence(&mut self, (declared, supplied): (TypeId, TypeId), sought: Sought, instantiation: &mut Instantiation) {
         let types = &self.ctx.krate.types;
         let (Some(&Type::Class { name: protocol, .. }), Some(&Type::Class { name: value, .. })) = (types.get(declared), types.get(supplied)) else {
             return;
@@ -321,21 +336,26 @@ impl ModuleBuilder<'_> {
             return;
         };
         let own = self.member_signatures(value);
+        let mut pairs = Vec::new();
         for (owner, wanted) in &methods {
             let Some((writer, found)) = own.iter().find(|(_, signature)| signature.name == wanted.name && signature.params.len() == wanted.params.len()) else {
                 continue;
             };
             for (wanted_param, given) in wanted.params.iter().zip(&found.params) {
-                let (asked, taken) = (self.member_type(declared, *owner, wanted_param.ty), self.member_type(supplied, *writer, *given));
-                self.collect_type_evidence(asked, taken, EvidencePosition::Upper, instantiation);
+                pairs.push((self.member_type(declared, *owner, wanted_param.ty), self.member_type(supplied, *writer, *given), EvidencePosition::Upper));
             }
-            let (read, returned) = (self.member_type(declared, *owner, wanted.return_ty), self.member_type(supplied, *writer, found.return_ty));
-            self.collect_type_evidence(read, returned, EvidencePosition::Lower, instantiation);
+            pairs.push((self.member_type(declared, *owner, wanted.return_ty), self.member_type(supplied, *writer, found.return_ty), EvidencePosition::Lower));
         }
         for (owner, field) in &attributes {
             let read = self.member_type(declared, *owner, field.ty);
             if let Ok(stored) = self.field_type(supplied, field.name) {
-                self.collect_type_evidence(read, stored, EvidencePosition::Lower, instantiation);
+                pairs.push((read, stored, EvidencePosition::Lower));
+            }
+        }
+        for (asked, answered, position) in pairs {
+            match sought {
+                Sought::Protocol => self.collect_type_evidence(asked, answered, position, instantiation),
+                Sought::Class => self.collect_type_evidence(answered, asked, EvidencePosition::Exact, instantiation),
             }
         }
     }
@@ -453,8 +473,10 @@ impl ModuleBuilder<'_> {
             // A `bool` is an `int`, and either one goes where a `float` is
             // declared, as the `float` it equals ([`Self::number_at_slot`]).
             (Type::PyInt, Type::Bool) | (Type::Float, Type::Bool | Type::PyInt) => true,
-            // So is an `IntEnum` member, as its number.
-            (Type::PyInt | Type::Float, Type::Class { .. }) => self.int_enum_of(value).is_some(),
+            // So is a member of an `IntEnum`, as its number, and one of a `StrEnum`
+            // where a `str` is.
+            (Type::PyInt | Type::Float | Type::PyStr, Type::Class { .. }) => self.number_part(target, value).is_some(),
+            (_, Type::Union(_)) if self.is_member_at_value(value, target) => true,
             (Type::Optional(inner, _), _) => {
                 value_ty.is_bare_absent()
                     || self.is_value_of(value, *inner)
@@ -490,7 +512,7 @@ impl ModuleBuilder<'_> {
             // The builtin exceptions are of one type, which an instance of a
             // user's exception class enters as the exception it is.
             (Type::Class { .. }, Type::Class { .. }) if target == self.py_exception_type() => self.user_exception_class_of(value).is_some(),
-            (Type::Class { name: base, args }, Type::Class { .. }) => self.arguments_at(value, *base).as_ref() == Some(args),
+            (Type::Class { name: base, args }, Type::Class { .. }) => self.arguments_at(value, *base).as_ref() == Some(args) || self.structurally_conforms(target, value),
             _ => false,
         }
     }
@@ -499,7 +521,7 @@ impl ModuleBuilder<'_> {
     /// object it was: a number in a `float` slot and an `IntEnum` member in an
     /// `int` one are stored as another. An `int` keeps the `bool` it is given.
     fn is_kept_at(&mut self, value: TypeId, target: TypeId) -> bool {
-        self.is_same_item(value, target) && !self.is_member_at_number(value, target)
+        self.is_same_item(value, target) && !self.is_member_at_value(value, target)
     }
 
     /// Whether a value of type `value` equals an item of type `item` exactly
@@ -529,11 +551,73 @@ impl ModuleBuilder<'_> {
         self.float_at_slot(value, target, body)
     }
 
+    /// `value` at the type `target` it is a value of, or whose items its items are;
+    /// `None` when it is neither. A container is one the caller only reads.
+    fn read_at_type(&mut self, value: smelt_hir::ExprId, target: TypeId, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let given = Self::expr_ty(body, value);
+        if given == target {
+            return Ok(Some(value));
+        }
+        let kinds = (self.ctx.krate.types.get(given).cloned(), self.ctx.krate.types.get(target).cloned());
+        let is_read = match kinds {
+            (Some(Type::List(item)), Some(Type::List(wanted))) | (Some(Type::Set(item)), Some(Type::Set(wanted))) => self.is_value_of(item, wanted),
+            (Some(Type::Dict(key, item)), Some(Type::Dict(wanted_key, wanted))) => self.is_value_of(key, wanted_key) && self.is_value_of(item, wanted),
+            _ => self.is_value_of(given, target),
+        };
+        if !is_read {
+            return Ok(None);
+        }
+        let held = self.float_at_slot(value, target, body)?;
+        if Self::expr_ty(body, held) == target {
+            return Ok(Some(held));
+        }
+        let span = Self::expr_span(body, held);
+        Ok(Some(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: held }, ty: target, span })))
+    }
+
+    /// Whether a slot of type `slot` holds a value of type `given` as another one: an
+    /// `int` as a `float`, a `bool` or the member of an `Enum` as the number it is.
+    fn is_converted_at(&mut self, given: TypeId, slot: TypeId) -> bool {
+        given != slot && (self.number_part(slot, given).is_some() || self.has_int_at_float(given, slot))
+    }
+
+    /// Two containers of one kind at one type, that of either or the one with the
+    /// items of both; `None` where neither can be read so.
+    fn read_together(&mut self, left: smelt_hir::ExprId, right: smelt_hir::ExprId, body: &mut Body) -> Result<Option<(smelt_hir::ExprId, smelt_hir::ExprId)>, SmeltError> {
+        let (left_ty, right_ty) = (Self::expr_ty(body, left), Self::expr_ty(body, right));
+        let kinds = &self.ctx.krate.types;
+        let items = match (kinds.get(left_ty), kinds.get(right_ty)) {
+            (Some(&Type::List(one)), Some(&Type::List(other))) => Some(([one, other], true)),
+            (Some(&Type::Set(one)), Some(&Type::Set(other))) => Some(([one, other], false)),
+            _ => None,
+        };
+        // A number that the items of the other would make another one stays what it is
+        // beside them: `[1.5] + [2]` holds an `int`, `[True] + [2]` a `bool`.
+        let converts = items.is_some_and(|([one, other], _)| self.is_converted_at(one, other) || self.is_converted_at(other, one));
+        if !converts {
+            // Items of no static type may be anything: the others go beside them.
+            let is_dynamic = items.is_some_and(|([_, other], _)| self.is_python_value(other));
+            if !is_dynamic && let Some(other) = self.read_at_type(right, left_ty, body)? {
+                return Ok(Some((left, other)));
+            }
+            if let Some(one) = self.read_at_type(left, right_ty, body)? {
+                return Ok(Some((one, right)));
+            }
+        }
+        let Some((both, is_list)) = items else {
+            return Ok(None);
+        };
+        let item = self.union_from_types(both.to_vec(), Self::expr_span(body, left))?;
+        let joined = self.intern_type(if is_list { Type::List(item) } else { Type::Set(item) });
+        let one = self.read_at_type(left, joined, body)?;
+        Ok(one.zip(self.read_at_type(right, joined, body)?))
+    }
+
     /// `given`, with each `int` and `bool` of it as the `float` a slot of type
     /// `slot` declares, and an `IntEnum` member as the number it does; the code generator converts everything else.
     pub(crate) fn float_at_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let is_member = self.is_member_at_number(Self::expr_ty(body, given), slot);
-        let value = if is_member { self.member_number(given, body) } else { given };
+        let is_member = self.is_member_at_value(Self::expr_ty(body, given), slot);
+        let value = if is_member { self.member_value(given, body) } else { given };
         if self.has_int_at_float(Self::expr_ty(body, value), slot) {
             return self.numbers_at_slot(value, slot, body);
         }

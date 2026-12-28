@@ -207,17 +207,11 @@ impl ModuleBuilder<'_> {
     /// lands on an annotation form the frontend cannot lower, letting the caller
     /// fall back to its explicit-annotation requirement (an explicit boundary,
     /// never a silent widening).
-    ///
-    /// `ty` spells a class by its `__name__`, which does not identify a class
-    /// hoisted from a class body (`Outer.Inner` displays as `Inner`). A
-    /// spelling that names a nested class's short name is therefore ambiguous
-    /// and is dropped, so the source annotation (or the explicit-annotation
-    /// requirement) decides instead of a guess.
     fn resolved_spelling_to_hir(&mut self, spelling: &str) -> Option<TypeId> {
         let written = with_parameter_lists_written(spelling);
         let parsed = ruff_python_parser::parse_expression(written.as_deref().unwrap_or(spelling)).ok()?;
         let expr = parsed.syntax().body.as_ref();
-        if self.mentions_nested_class_short_name(expr) || self.mentions_builtin_iterator_class(expr) {
+        if self.mentions_builtin_iterator_class(expr) {
             return None;
         }
         let mut spelled = expr.clone();
@@ -271,29 +265,6 @@ impl ModuleBuilder<'_> {
         finder.1
     }
 
-    /// Whether any bare name in a `ty` type spelling is the short name of a
-    /// hoisted nested class (see [`Self::resolved_spelling_to_hir`]).
-    fn mentions_nested_class_short_name(&self, expr: &Expr) -> bool {
-        /// Collects every `Name` identifier of an expression.
-        struct Names<'a>(Vec<&'a str>);
-        impl<'a> ruff_python_ast::visitor::Visitor<'a> for Names<'a> {
-            fn visit_expr(&mut self, expr: &'a Expr) {
-                if let Expr::Name(name) = expr {
-                    self.0.push(name.id.as_str());
-                }
-                ruff_python_ast::visitor::walk_expr(self, expr);
-            }
-        }
-        let mut names = Names(Vec::new());
-        ruff_python_ast::visitor::Visitor::visit_expr(&mut names, expr);
-        names.0.iter().any(|name| {
-            self.items.iter().any(|(path, item_id)| {
-                path.rsplit_once('.').is_some_and(|(_, short)| short == *name)
-                    && matches!(self.item_ref(*item_id), Item::Class(_))
-            })
-        })
-    }
-
     /// Lower a Python type annotation expression to a HIR [`TypeId`].
     fn annotation_to_hir(&mut self, annotation: &Expr) -> Result<TypeId, SmeltError> {
         if let Some(error) = self.bare_py_collection_annotation(annotation) {
@@ -323,7 +294,7 @@ impl ModuleBuilder<'_> {
         } else if let Expr::Attribute(attr) = annotation {
             // A hoisted nested class keeps its qualified name (`Outer.Inner`);
             // any other chain is a module member (`typing.Optional[T]`).
-            match self.nested_class_path(annotation) {
+            match self.annotated_nested_class(annotation) {
                 Some(nested) => self.name_annotation(&nested, attr.range),
                 None => self.name_annotation(attr.attr.as_str(), attr.range),
             }
@@ -746,8 +717,9 @@ impl ModuleBuilder<'_> {
                 Ok(self.intern_type(Type::Future(inner)))
             }
             _ => {
-                // Generic class: `Foo[T, U]`
-                let sym = self.intern_name(type_name);
+                // Generic class: `Foo[T, U]`, `Outer.Foo[T]`
+                let nested = self.annotated_nested_class(&sub.value);
+                let sym = self.intern_name(nested.as_deref().unwrap_or(type_name));
                 let given = self.type_arguments(&sub.slice)?;
                 let args = if given.len() < self.class_params(sym).len() { self.completed_arguments(sym, given, span) } else { given };
                 Ok(self.intern_type(Type::Class { name: sym, args }))

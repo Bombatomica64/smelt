@@ -424,11 +424,10 @@ impl FunctionEmitter<'_> {
             }
             // `undefined` stays the outer `None`; a present payload is converted
             // to the inner `T | null`, so an erased one that holds `null` lands
-            // on `Some(None)`.
-            OptionalStep::IntoOuter => owned.postfix(format!(
-                ".map(|smelt_value| {})",
-                mapped(held, inner(target))?.delimited()
-            )),
+            // on `Some(None)`, and one that holds `undefined` on `None`.
+            OptionalStep::IntoOuter => {
+                self.optional_value_map_expr(owned, held, inner(target), scope)?
+            }
             OptionalStep::IntoInner => RustExpr::atom(format!(
                 "Some({}.map(|smelt_value| {}))",
                 owned.tight(),

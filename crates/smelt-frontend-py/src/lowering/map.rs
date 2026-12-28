@@ -105,7 +105,9 @@ impl ModuleBuilder<'_> {
 
     /// `len(operand)`, of the member it holds where that is a union.
     fn len_of(&mut self, measured: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let operand = self.at_value_bound(measured, body);
+        let bound = self.at_value_bound(measured, body);
+        let has_own = self.class_method_dispatch(Self::expr_ty(body, bound), "__len__").is_some();
+        let operand = if has_own { bound } else { self.member_text(bound, body) };
         if let Some(count) = self.measured_by_argument(smelt_hir::PyValueMeasure::Len, operand, span, body) {
             return Ok(count);
         }
@@ -129,6 +131,10 @@ impl ModuleBuilder<'_> {
         }
         if self.class_method_dispatch(operand_ty, "__len__").is_some() {
             return self.protocol_method_expr(ProtocolMethodCall { receiver: operand, method: "__len__".to_owned(), args: Vec::new() }, body);
+        }
+        if self.is_protocol_value(operand_ty) {
+            let object = self.whole_object(operand, body);
+            return self.len_of(object, span, body);
         }
         if !self.supports_stdlib_len(operand_ty) {
             return Err(SmeltError::unsupported(

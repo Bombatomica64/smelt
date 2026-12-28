@@ -15,6 +15,13 @@ pub trait IntoSmeltUnknown {
     fn smelt_member_hash_key(&self) -> Option<u64> where Self: Clone + Sized {
         smelt_js_member_hash_key(&self.clone().into_smelt_unknown())
     }
+// @smelt:if py_unhashable
+    //~ The same of a Python value, or the names of its type and of the one that
+    //~ keeps it from being hashed.
+    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> where Self: Clone + Sized { Ok(self.smelt_member_hash_key()) }
+    //~ The hash of this value as a dictionary's key, or its `TypeError`.
+    fn py_key_hash(&self) -> Option<u64> where Self: Clone + Sized { self.py_member_hash().unwrap_or_else(|[name, part]| smelt_panic_throw(smelt_py_unusable(name, "a dict key", part))) }
+// @smelt:end
     //~ A lossless integer key for Set membership, only for representations
     //~ where equal keys imply SameValueZero and no other value equals one.
     //~ Opt out by default: discovering keys must never invoke user code.
@@ -652,6 +659,9 @@ impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknow
     fn smelt_member_hash_key(&self) -> Option<u64> {
         self.as_ref().map_or_else(|| smelt_js_member_hash_key(&SmeltUnknown::Undefined), T::smelt_member_hash_key)
     }
+// @smelt:if py_unhashable
+    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { self.as_ref().map_or_else(|| Ok(self.smelt_member_hash_key()), T::py_member_hash) }
+// @smelt:end
 // @smelt:end
 // @smelt:if nested_absence
     fn smelt_is_undefined(&self) -> bool {
@@ -733,6 +743,9 @@ impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/> IntoSmeltUnk
 // @smelt:if py_tuple_keys
     fn smelt_same_member(&self, other: &Self) -> bool { self.0.smelt_same_member(&other.0) }
     fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&[self.0.smelt_member_hash_key()?])) }
+// @smelt:if py_unhashable
+    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { smelt_py_tuple_member_hash([self.0.py_member_hash()]) }
+// @smelt:end
 // @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
@@ -754,6 +767,9 @@ impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/, B: IntoSmelt
 // @smelt:if py_tuple_keys
     fn smelt_same_member(&self, other: &Self) -> bool { self.0.smelt_same_member(&other.0) && self.1.smelt_same_member(&other.1) }
     fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&[self.0.smelt_member_hash_key()?, self.1.smelt_member_hash_key()?])) }
+// @smelt:if py_unhashable
+    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { smelt_py_tuple_member_hash([self.0.py_member_hash(), self.1.py_member_hash()]) }
+// @smelt:end
 // @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
@@ -834,6 +850,9 @@ macro_rules! smelt_unknown_tuple {
             fn smelt_member_hash_key(&self) -> Option<u64> {
                 Some(smelt_js_hash_one(&[$(self.$index.smelt_member_hash_key()?),+]))
             }
+            // @smelt:if py_unhashable
+            fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { smelt_py_tuple_member_hash([$(self.$index.py_member_hash()),+]) }
+            // @smelt:end
             // @smelt:end
         }
         impl<$($name: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*//*@if nested_containers*/ + 'static/*@end*/),+> SmeltFromUnknown for ($($name,)+) {

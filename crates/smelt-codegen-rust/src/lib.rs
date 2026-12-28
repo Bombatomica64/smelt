@@ -101,6 +101,7 @@ pub(crate) mod dict_adoption;
 mod emitter;
 mod erased_list_alias;
 mod error;
+mod function_arguments;
 pub(crate) mod function_identity;
 mod gates;
 pub(crate) mod generic_bindings;
@@ -130,6 +131,7 @@ pub(crate) mod place_types;
 mod prepared;
 mod presence_storage;
 mod program_types;
+pub(crate) mod protocol_objects;
 mod py_int;
 mod python_callables;
 pub(crate) mod reachable_types;
@@ -194,6 +196,7 @@ pub use emitter::typedness::{KindCounts, Typedness, TypednessCounts, TypednessMe
 pub use erased_list_alias::{ERASED_GENERIC_ARRAY_ALIAS_FN, ERASED_GENERIC_LIST_ALIAS_FN};
 pub use error::EmitError;
 pub(crate) use error::{compact_index, id_index};
+pub use function_arguments::settle_function_arguments;
 pub use implicit_generics::settle_implicit_generics;
 pub use names::reserved::is_rust_keyword;
 pub use options::{

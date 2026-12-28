@@ -226,7 +226,7 @@ fn an_input_that_stops_is_reported_beside_the_others() -> TestResult {
         ),
         (
             "rejected.py",
-            "import json\n\n\ndef use() -> None:\n    print(json.loads(\"[1]\"))\n",
+            "import json\n\n\ndef use() -> None:\n    print(json.dumps(1), 2j)\n",
         ),
         (
             "missing.ts",

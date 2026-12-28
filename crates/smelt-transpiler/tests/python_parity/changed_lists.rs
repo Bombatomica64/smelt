@@ -30,3 +30,23 @@ fn callbacks_change_captured_variables() -> TestResult {
 fn text_of_changed_parameters() -> TestResult {
     verified_program("text_of_changed_parameters").map(drop)
 }
+
+/// Behaviour, against `CPython`: a comparison that raises ends a sort with the
+/// items in the order they had reached, in short lists, long ones and in the
+/// middle of a merge; the list is empty while it is sorted, and one that got
+/// items by then raises `ValueError`.
+#[test]
+fn sorts_that_raise() -> TestResult {
+    verified_program("sorts_that_raise")?;
+    verified_program("sorts_that_raise_in_place").map(drop)
+}
+
+/// Behaviour, against `CPython`: a store to an item a list does not have raises
+/// `IndexError` and changes nothing, after the value and the index are
+/// evaluated: in every place that holds the list, `+=`, an unpacking and a
+/// `for` target included. It used to fill the list with zeros up to the item,
+/// as JavaScript fills an array, and to stop the program below the first one.
+#[test]
+fn list_stores_out_of_range() -> TestResult {
+    verified_program("list_stores_out_of_range").map(drop)
+}

@@ -755,6 +755,7 @@ impl Body<'_> {
             }
             Rvalue::Dict(entries) => self.entries(entries, dest, upcasts),
             Rvalue::PySorted { .. }
+            | Rvalue::PyListSort { .. }
             | Rvalue::PyExtremum { .. }
             | Rvalue::PyValueCall {
                 op: PyValueOp::Lt | PyValueOp::Lte | PyValueOp::Gt | PyValueOp::Gte,
