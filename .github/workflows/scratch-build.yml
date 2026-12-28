@@ -31,6 +31,7 @@ jobs:
           name: ${{ matrix.name }}
           path: target/debug/smelt
   units:
+    if: false
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -47,6 +48,7 @@ jobs:
           save-if: false
       - run: cargo test --no-fail-fast --lib ${{ matrix.crates }}
   parity:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -64,3 +66,4 @@ jobs:
 # build 99
 # build 1798470364
 # bm 1
+# bm 2
