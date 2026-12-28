@@ -376,7 +376,10 @@ impl FunctionEmitter<'_> {
     /// Whether a value of `ty` can be `null` or `undefined`.
     pub(super) fn can_be_absent(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
-            Some(Type::Optional(..) | Type::None(_) | Type::Unknown) | None => true,
+            Some(
+                Type::Optional(..) | Type::None(_) | Type::Unknown | Type::IndexedAccess { .. },
+            )
+            | None => true,
             Some(Type::Union(arms)) => arms.iter().any(|arm| self.can_be_absent(*arm)),
             Some(&Type::Mapped(base)) => self.can_be_absent(base),
             Some(_) => false,

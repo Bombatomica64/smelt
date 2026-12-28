@@ -5,7 +5,9 @@
 )]
 
 use smelt_hir::{Absence, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
-use smelt_mir::{Callee, FuncId, LocalDecl, Mir, MirBody, Operand, Rvalue, Statement, Terminator};
+use smelt_mir::{
+    Callee, FuncId, HirOrigin, LocalDecl, Mir, MirBody, Operand, Rvalue, Statement, Terminator,
+};
 
 /// The type of the items `value` orders by their text, as a JavaScript sort
 /// whose comparator is, or may be, absent does.
@@ -70,11 +72,12 @@ fn gives_undefined(mir: &Mir, body: MirBody<'_>) -> bool {
         crate::place_types::operand_ty(mir, body.locals, operand)
             .is_some_and(|ty| holds_undefined(&mir.types, ty))
     };
-    let dispatched = |value: &Rvalue| match value {
-        Rvalue::UnionMethod { args, .. } | Rvalue::BoundMethod { args, .. } => {
+    let dispatched = |value: &Rvalue| {
+        if let Rvalue::UnionMethod { args, .. } | Rvalue::BoundMethod { args, .. } = value {
             args.iter().any(holds)
+        } else {
+            false
         }
-        _ => false,
     };
     body.blocks.iter().any(|block| {
         let called = match &block.terminator {
@@ -93,6 +96,16 @@ fn gives_undefined(mir: &Mir, body: MirBody<'_>) -> bool {
                 matches!(statement, Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }
                     if dispatched(value))
             })
+    })
+}
+
+/// Whether a class of the program has a method with type parameters of its own.
+/// An instance runs one by its key, through a union, a bound or an erased value,
+/// so what its type parameters are given is not always said by a call of it
+/// (`AbsencePolicies`), nor what it hands on.
+pub(crate) fn a_method_has_type_parameters(mir: &Mir) -> bool {
+    mir.functions.iter().any(|function| {
+        matches!(function.origin, HirOrigin::ClassMethod { .. }) && !function.type_params.is_empty()
     })
 }
 

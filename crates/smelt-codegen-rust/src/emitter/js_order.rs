@@ -2,7 +2,7 @@
 //! where it puts `undefined` with one.
 
 use super::*;
-use crate::js_order::a_parameter_may_be_undefined;
+use crate::js_order::{a_method_has_type_parameters, a_parameter_may_be_undefined};
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
@@ -69,7 +69,7 @@ impl FunctionEmitter<'_> {
                     format_args!("matches!({side}, SmeltUnknown::Undefined)"),
                 ));
             }
-            if !self.is_generic_undefined(element_ty) {
+            if !self.may_order_undefined(element_ty) {
                 return Ok(String::new());
             }
             // Most type arguments are never absent, which needs no copy to say.
@@ -105,8 +105,16 @@ impl FunctionEmitter<'_> {
                 || matches!(item, Some(Type::List(own)) if self.is_generic_undefined(*own)))
     }
 
-    /// Whether `element_ty` is a type parameter that the program may give an
+    /// Whether `element_ty` is a type parameter here that some call may give an
     /// `undefined`.
+    fn may_order_undefined(&self, element_ty: TypeId) -> bool {
+        self.is_generic_undefined(element_ty)
+            && (self.may_hold_absent(element_ty) || a_method_has_type_parameters(self.mir))
+    }
+
+    /// Whether `element_ty` is a type parameter of a program that gives one of
+    /// them, whichever it is, an `undefined`. Asked while the policies are being
+    /// decided, so it cannot ask them which.
     fn is_generic_undefined(&self, element_ty: TypeId) -> bool {
         matches!(self.mir.types.get(element_ty), Some(Type::TypeParam { .. }))
             && a_parameter_may_be_undefined(self.mir)
