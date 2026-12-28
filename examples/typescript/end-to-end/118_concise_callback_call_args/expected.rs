@@ -819,12 +819,12 @@ fn main() {
     let _smelt_tmp_1: () = (closure_arg_0)(5.0);
     ()
     });
-    let apply = _smelt_tmp_2.clone();
+    let apply = _smelt_tmp_2;
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: f64| {
     let _smelt_tmp_1: () = { smelt_console_log(format_args!("{} {}", JsString::from("value"), smelt_console_number(closure_arg_0))); };
     ()
     });
-    let _smelt_tmp_4: () = (apply)(_smelt_tmp_3.clone());
+    let _smelt_tmp_4: () = (apply)(_smelt_tmp_3);
     let _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>, closure_arg_1: ::std::rc::Rc<dyn Fn(JsString, f64) -> ()>| {
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
@@ -841,12 +841,12 @@ fn main() {
     }
     ()
     });
-    let each = _smelt_tmp_5.clone();
+    let each = _smelt_tmp_5;
     let _smelt_tmp_6: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64| {
     let _smelt_tmp_2: () = { smelt_console_log(format_args!("{} {}", smelt_console_number(closure_arg_1), closure_arg_0)); };
     ()
     });
-    let _smelt_tmp_8: () = (each)(&_smelt_tmp_6, _smelt_tmp_7.clone());
+    let _smelt_tmp_8: () = (each)(&_smelt_tmp_6, _smelt_tmp_7);
     return;
 }

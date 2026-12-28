@@ -831,7 +831,7 @@ pub(crate) fn block_nested(n: f64) -> f64 {
     let _smelt_tmp_6: f64 = a_1 + b_1;
     _smelt_tmp_6
     });
-    inner = _smelt_tmp_3.clone();
+    inner = _smelt_tmp_3;
     _smelt_tmp_4 = (inner)(Some(n), None);
     return _smelt_tmp_4;
     } else {
@@ -848,7 +848,7 @@ pub(crate) fn body_level(n: f64) -> f64 {
     let _smelt_tmp_9: f64 = _smelt_tmp_8 + c_1;
     _smelt_tmp_9
     });
-    let inner = _smelt_tmp_2.clone();
+    let inner = _smelt_tmp_2;
     let _smelt_tmp_3: f64 = (inner)(n, None, None);
     let _smelt_tmp_4: f64 = _smelt_tmp_3 * 100.0;
     let _smelt_tmp_5: f64 = (inner)(n, Some(1.0), None);
@@ -871,7 +871,7 @@ pub(crate) fn hoisted_call(n: f64) -> f64 {
     _smelt_tmp_9 = _smelt_tmp_6 + _smelt_tmp_8;
     _smelt_tmp_9
     });
-    let combine = _smelt_tmp_3.clone();
+    let combine = _smelt_tmp_3;
     let early: f64 = (combine)(n, None, None);
     let _smelt_tmp_5: f64 = (combine)(n, Some(JsString::from("abc")), Some(true));
     let _smelt_tmp_6: f64 = early + _smelt_tmp_5;
@@ -898,7 +898,7 @@ pub(crate) fn recursive(n: f64) -> f64 {
     _smelt_tmp_6
     }
 });
-    { let smelt_next_value = _smelt_tmp_2.clone(); (*smelt_capture_count.borrow_mut()).bind(smelt_next_value); }
+    { let smelt_next_value = _smelt_tmp_2; (*smelt_capture_count.borrow_mut()).bind(smelt_next_value); }
     let _smelt_tmp_3: f64 = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_count.borrow()).bound())); (smelt_callable)(n, None) };
     return _smelt_tmp_3;
 }

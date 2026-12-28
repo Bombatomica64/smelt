@@ -836,7 +836,7 @@ pub(crate) fn total_down(start: f64) -> f64 {
     }
     }
 });
-    { let smelt_next_value = _smelt_tmp_2.clone(); (*smelt_capture_sum_down.borrow_mut()).bind(smelt_next_value); }
+    { let smelt_next_value = _smelt_tmp_2; (*smelt_capture_sum_down.borrow_mut()).bind(smelt_next_value); }
     let _smelt_tmp_3: f64 = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_sum_down.borrow()).bound())); (smelt_callable)(start) };
     return _smelt_tmp_3;
 }
@@ -861,7 +861,7 @@ pub(crate) fn banner(text: JsString, times: f64) -> JsString {
     }
     }
 });
-    { let smelt_next_value = _smelt_tmp_3.clone(); (*smelt_capture_repeat.borrow_mut()).bind(smelt_next_value); }
+    { let smelt_next_value = _smelt_tmp_3; (*smelt_capture_repeat.borrow_mut()).bind(smelt_next_value); }
     let _smelt_tmp_4: JsString = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_repeat.borrow()).bound())); (smelt_callable)(times, JsString::new()) };
     return _smelt_tmp_4;
 }
@@ -877,7 +877,7 @@ pub(crate) fn trim(label: JsString) -> JsString {
     let _smelt_tmp_8: f64;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: JsString;
-    let _smelt_tmp_5: bool = closure_arg_0.clone().ends_with(&suffix);
+    let _smelt_tmp_5: bool = closure_arg_0.ends_with(&suffix);
     let _smelt_tmp_6: bool = !(_smelt_tmp_5);
     if _smelt_tmp_6 {
     return closure_arg_0;
@@ -890,7 +890,7 @@ pub(crate) fn trim(label: JsString) -> JsString {
     }
     }
 });
-    { let smelt_next_value = _smelt_tmp_3.clone(); (*smelt_capture_strip.borrow_mut()).bind(smelt_next_value); }
+    { let smelt_next_value = _smelt_tmp_3; (*smelt_capture_strip.borrow_mut()).bind(smelt_next_value); }
     let _smelt_tmp_4: JsString = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_strip.borrow()).bound())); (smelt_callable)(label) };
     return _smelt_tmp_4;
 }

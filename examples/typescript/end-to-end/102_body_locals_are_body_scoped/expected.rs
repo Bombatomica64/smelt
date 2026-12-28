@@ -828,7 +828,7 @@ fn main() {
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4;
     _smelt_tmp_5
     });
-    let run = _smelt_tmp_1.clone();
+    let run = _smelt_tmp_1;
     let _smelt_tmp_2 = ::std::rc::Rc::new(|| {
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: f64| -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
@@ -838,16 +838,16 @@ fn main() {
     _smelt_tmp_2
     }
 });
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     });
-    let make = _smelt_tmp_3.clone();
+    let make = _smelt_tmp_3;
     let _smelt_tmp_4 = ((make)(5.0)).clone();
-    let add_five = _smelt_tmp_4.clone();
+    let add_five = _smelt_tmp_4;
     let _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: f64| {
     let _smelt_tmp_1: f64 = closure_arg_0 * 2.0;
     _smelt_tmp_1
     });
-    let twice = _smelt_tmp_5.clone();
+    let twice = _smelt_tmp_5;
     let _smelt_tmp_6 = ((make)(1.0)).clone();
     let _smelt_tmp_7: f64 = (_smelt_tmp_6)(0.0);
     let _smelt_tmp_8: f64 = (add_five)(_smelt_tmp_7);
@@ -855,7 +855,7 @@ fn main() {
     let _smelt_tmp_10: JsString = JsString::from(smelt_number_to_string(_smelt_tmp_9));
     _smelt_tmp_10
     });
-    let _smelt_tmp_3: JsString = (run)(JsString::from("first"), _smelt_tmp_2.clone());
+    let _smelt_tmp_3: JsString = (run)(JsString::from("first"), _smelt_tmp_2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     _smelt_tmp_5 = ::std::rc::Rc::new(|| {
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: f64| -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
@@ -866,21 +866,21 @@ fn main() {
     _smelt_tmp_2
     }
 });
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     });
-    let make = _smelt_tmp_4.clone();
+    let make = _smelt_tmp_4;
     let _smelt_tmp_5 = ((make)(5.0)).clone();
-    let add_five = _smelt_tmp_5.clone();
+    let add_five = _smelt_tmp_5;
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: f64| {
     let _smelt_tmp_1: f64 = closure_arg_0 * 2.0;
     _smelt_tmp_1
     });
-    let twice = _smelt_tmp_6.clone();
+    let twice = _smelt_tmp_6;
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: f64| {
     let _smelt_tmp_1: JsString = smelt_string_repeat(&JsString::from("x"), closure_arg_0);
     _smelt_tmp_1
     });
-    let repeat = _smelt_tmp_7.clone();
+    let repeat = _smelt_tmp_7;
     let _smelt_tmp_8 = ((make)(2.0)).clone();
     let _smelt_tmp_9: f64 = (_smelt_tmp_8)(0.0);
     let _smelt_tmp_10: f64 = (add_five)(_smelt_tmp_9);
@@ -888,12 +888,12 @@ fn main() {
     let _smelt_tmp_12: JsString = (repeat)(_smelt_tmp_11);
     _smelt_tmp_12
     });
-    _smelt_tmp_6 = (run)(JsString::from("second"), _smelt_tmp_5.clone());
+    _smelt_tmp_6 = (run)(JsString::from("second"), _smelt_tmp_5);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     _smelt_tmp_8 = ::std::rc::Rc::new(|| {
     JsString::from("plain")
     });
-    _smelt_tmp_9 = (run)(JsString::from("third"), _smelt_tmp_8.clone());
+    _smelt_tmp_9 = (run)(JsString::from("third"), _smelt_tmp_8);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     return;
 }

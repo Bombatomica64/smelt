@@ -3894,8 +3894,8 @@ fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<S
             ("string", text.to_string())
         }
         SmeltUnknown::Symbol(symbol) => ("symbol", smelt_symbol_to_string(symbol)),
-        SmeltUnknown::Bool(_) => ("boolean", smelt_property_key(target.clone())),
-        SmeltUnknown::Number(_) => ("number", smelt_property_key(target.clone())),
+        SmeltUnknown::Bool(_) => ("boolean", smelt_property_key(target)),
+        SmeltUnknown::Number(_) => ("number", smelt_property_key(target)),
         
         _ => return None,
     };
@@ -3941,7 +3941,7 @@ fn smelt_symbol_to_string(spelling: &str) -> String { format!("Symbol({})", smel
 /// The symbol value a program-written symbol key denotes.
 fn smelt_own_symbol_key_value(key: &str) -> Option<SmeltUnknown> { if let Some(description) = key.strip_prefix("__smelt_symbol:") { return Some(SmeltUnknown::Symbol(description.into())); } smelt_folded_symbol_key_spelling(key).map(|spelling| SmeltUnknown::Symbol(spelling.into())) }
 
-fn smelt_property_key(value: SmeltUnknown) -> String { match value { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(values) => values.into_vec().into_iter().map(|value| if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { String::new() } else { smelt_property_key(value) }).collect::<Vec<_>>().join(","), SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } }
+fn smelt_property_key(value: &SmeltUnknown) -> String { match value { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(value), SmeltUnknown::Number(value) => smelt_number_to_string(*value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(values) => values.clone().into_vec().iter().map(|value| if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { String::new() } else { smelt_property_key(value) }).collect::<Vec<_>>().join(","), SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } }
 
 /// Whether an erased Map entry (a `[key, value]` pair) is keyed by `key`.
 fn smelt_map_entry_key_is(entry: &SmeltUnknown, key: &SmeltUnknown) -> bool {
@@ -4145,7 +4145,7 @@ fn smelt_object_prototype_apply(key: &str, args: Vec<SmeltUnknown>) -> SmeltUnkn
     match key {
         "Object.prototype.toString" | "Object.prototype.toLocaleString" => SmeltUnknown::String(smelt_object_to_string_tag(&receiver).into()),
         "Object.prototype.valueOf" => smelt_unbox_primitive(receiver),
-        "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)) }
+        "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(&args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)) }
         "Object.prototype.isPrototypeOf" => {
             let mut current = args.next().unwrap_or(SmeltUnknown::Undefined);
             let mut steps = 0_u32;
@@ -4695,9 +4695,9 @@ fn smelt_index_number(value: &SmeltUnknown, index: f64) -> SmeltUnknown {
 }
 
 /// Read the property `key` of an erased value (JS `value[key]`, `key` of any type).
-fn smelt_index_key(value: &SmeltUnknown, key: SmeltUnknown) -> SmeltUnknown {
+fn smelt_index_key(value: &SmeltUnknown, key: &SmeltUnknown) -> SmeltUnknown {
     match key {
-        SmeltUnknown::Number(index) => smelt_index_number(value, index),
+        SmeltUnknown::Number(index) => smelt_index_number(value, *index),
         key => smelt_get_unknown_field(value, &smelt_property_key(key)),
     }
 }
@@ -6654,7 +6654,7 @@ impl IntoSmeltUnknown for SmeltTextEncoder { fn into_smelt_unknown(self) -> Smel
 impl SmeltFromUnknown for SmeltTextEncoder { fn smelt_from_unknown(value: SmeltUnknown) -> Self { smelt_restore_host_origin::<Self>(&value).unwrap_or_else(|| Self::new()) } }
 
 /// The modeled member of an erased `TextEncoder` record, resolved at run time.
-fn smelt_text_encoder_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_textencoder") || name != "encode" { return None; } let encoder = <SmeltTextEncoder as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let input = args.first().cloned().map_or_else(String::new, smelt_property_key); Ok(encoder.encode(&input).into_smelt_unknown()) }))) }
+fn smelt_text_encoder_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_textencoder") || name != "encode" { return None; } let encoder = <SmeltTextEncoder as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let input = args.first().map_or_else(String::new, smelt_property_key); Ok(encoder.encode(&input).into_smelt_unknown()) }))) }
 
 /// A WebCrypto `CryptoKey`: an imported `raw` HMAC key.
 #[derive(Clone, Debug, Default)]
@@ -6826,9 +6826,9 @@ pub enum SmeltUnion6 {
 impl IntoSmeltUnknown for SmeltUnion6 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
-            Self::M0(value) => value.clone().into_smelt_unknown(),
-            Self::M1(value) => value.clone().into_smelt_unknown(),
-            Self::M2(value) => value.clone().into_smelt_unknown(),
+            Self::M0(value) => value.into_smelt_unknown(),
+            Self::M1(value) => value.into_smelt_unknown(),
+            Self::M2(value) => value.into_smelt_unknown(),
         }
     }
 }
@@ -6877,9 +6877,9 @@ impl IntoSmeltUnknown for SmeltUnion7 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
             Self::M0(value) => SmeltUnknown::String(value.into()),
-            Self::M1(value) => value.clone().into_smelt_unknown(),
-            Self::M2(value) => value.clone().into_smelt_unknown(),
-            Self::M3(value) => value.clone().into_smelt_unknown(),
+            Self::M1(value) => value.into_smelt_unknown(),
+            Self::M2(value) => value.into_smelt_unknown(),
+            Self::M3(value) => value.into_smelt_unknown(),
         }
     }
 }
@@ -7018,7 +7018,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_28 = JsString::from(smelt_json_indent(&_smelt_tmp_27, &(JsString::from("--")).slice(0, 10).to_string_lossy()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
     _smelt_tmp_30 = __smelt_fn_typed_6_0();
-    let _smelt_tmp_31 = SmeltFuture::from_future_primed(Box::pin(cleanup_after__module_main(_smelt_tmp_30.clone())));
+    let _smelt_tmp_31 = SmeltFuture::from_future_primed(Box::pin(cleanup_after__module_main(_smelt_tmp_30)));
     _smelt_tmp_32 = _smelt_tmp_31.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_32)); };
     _smelt_tmp_34 = ::std::rc::Rc::new(move || { SmeltFuture::from_future_primed(Box::pin(async move {
@@ -7027,7 +7027,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
         };
         Ok::<(), Box<dyn std::error::Error>>(smelt_async_value)
     }) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<(), Box<dyn std::error::Error>>>>>) });
-    let _smelt_tmp_35 = SmeltFuture::from_future_primed(Box::pin(cleanup_after__module_main(_smelt_tmp_34.clone())));
+    let _smelt_tmp_35 = SmeltFuture::from_future_primed(Box::pin(cleanup_after__module_main(_smelt_tmp_34)));
     _smelt_tmp_36 = _smelt_tmp_35.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_36)); };
     let _smelt_tmp_38: JsString = rethrow_through__module_main(0.0);
@@ -7045,7 +7045,7 @@ pub(crate) async fn get_key__module_main(secret: SmeltUnion7) -> Result<SmeltCry
     let _smelt_tmp_8: SmeltRecord<JsString, JsString>;
     let _smelt_tmp_9: SmeltList<JsString>;
     let _smelt_tmp_11: SmeltCryptoKey;
-    let _smelt_tmp_2: bool = matches!(secret, SmeltUnion7::M0(_));
+    let _smelt_tmp_2: bool = matches!(&secret, SmeltUnion7::M0(_));
     if _smelt_tmp_2 {
     _smelt_tmp_4 = SmeltTextEncoder::new();
     _smelt_tmp_5 = match secret { SmeltUnion7::M0(value) => value, smelt_excluded => smelt_throw_union_arm("string", smelt_excluded.type_name()) };
@@ -7056,7 +7056,7 @@ pub(crate) async fn get_key__module_main(secret: SmeltUnion7) -> Result<SmeltCry
     }
     _smelt_tmp_8 = SMELT_GLOBAL_ALGORITHM_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("sign"), JsString::from("verify")]; smelt_list_items });
-    let _smelt_tmp_10: SmeltFuture<SmeltCryptoKey> = { let smelt_format = JsString::from("raw").clone(); let smelt_key = match &(bytes) { SmeltUnion6::M0(value) => value.to_bytes(), SmeltUnion6::M1(value) => value.to_bytes(), SmeltUnion6::M2(value) => value.to_bytes() }; let smelt_name = _smelt_tmp_8.get(&JsString::from("name")).expect("missing field").clone(); let smelt_hash = _smelt_tmp_8.get(&JsString::from("hash")).expect("missing field").clone(); let smelt_extractable = false; let smelt_usages = _smelt_tmp_9.borrow().clone(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_import_key(&smelt_format, smelt_key, &smelt_name, &smelt_hash, smelt_extractable, smelt_usages) })) };
+    let _smelt_tmp_10: SmeltFuture<SmeltCryptoKey> = { let smelt_format = JsString::from("raw"); let smelt_key = match &(bytes) { SmeltUnion6::M0(value) => value.to_bytes(), SmeltUnion6::M1(value) => value.to_bytes(), SmeltUnion6::M2(value) => value.to_bytes() }; let smelt_name = _smelt_tmp_8.get(&JsString::from("name")).expect("missing field").clone(); let smelt_hash = _smelt_tmp_8.get(&JsString::from("hash")).expect("missing field").clone(); let smelt_extractable = false; let smelt_usages = _smelt_tmp_9.borrow().clone(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_import_key(&smelt_format, smelt_key, &smelt_name, &smelt_hash, smelt_extractable, smelt_usages) })) };
     _smelt_tmp_11 = _smelt_tmp_10.await?;
     return Ok(_smelt_tmp_11);
 }

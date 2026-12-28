@@ -875,7 +875,7 @@ pub(crate) fn shadowed() -> f64 {
     _smelt_tmp_4
     }
 });
-    let macro_ = _smelt_tmp_3.clone();
+    let macro_ = _smelt_tmp_3;
     let _smelt_tmp_4: f64 = (macro_)(4.0);
     return _smelt_tmp_4;
 }

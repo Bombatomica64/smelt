@@ -834,14 +834,14 @@ fn main() {
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &closure_arg_0;
     _smelt_tmp_6
     });
-    let greet = _smelt_tmp_2.clone();
+    let greet = _smelt_tmp_2;
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: Option<f64>| {
     let _smelt_tmp_3: f64 = closure_arg_0 * 2.0;
     let factor_1: f64 = closure_arg_1.unwrap_or(_smelt_tmp_3);
     let _smelt_tmp_5: f64 = closure_arg_0 * factor_1;
     _smelt_tmp_5
     });
-    let scaled = _smelt_tmp_3.clone();
+    let scaled = _smelt_tmp_3;
     let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items });
     let _smelt_tmp_5: Vec<SmeltList<f64>> = Into::<Vec<_>>::into(cluster(_smelt_tmp_4, None::<f64>));
     _smelt_tmp_6 = _smelt_tmp_5.len() as f64;
