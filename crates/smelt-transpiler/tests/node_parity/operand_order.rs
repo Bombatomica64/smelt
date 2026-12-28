@@ -135,7 +135,7 @@ fn getter_order() -> TestResult {
     )?;
     let same_whenever = generated_fn(&program, "same_whenever")?;
     ensure(
-        !same_whenever.contains("= smelt_record_property(&rec,"),
+        !same_whenever.contains("= smelt_record_property("),
         format!("a read is held ahead of a sibling no getter can change:\n{same_whenever}"),
     )?;
     let unrelated = generated_fn(&program, "unrelated")?;
