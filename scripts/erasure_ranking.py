@@ -208,7 +208,7 @@ class Ranking:
         return sorted(self.uses, key=lambda cause: (-self.library_code[cause], cause))
 
 
-def second_losses(trace: dict[str, Any]) -> dict[int, tuple[int, int]]:
+def second_losses(trace: dict[str, Any]) -> defaultdict[int, tuple[int, int]]:
     """Per origin, how many of its counted uses another loss reaches too: in
     all code and in library code."""
     found: defaultdict[int, tuple[int, int]] = defaultdict(lambda: (0, 0))
@@ -222,8 +222,10 @@ def second_losses(trace: dict[str, Any]) -> dict[int, tuple[int, int]]:
 def table(head: list[str], rows: Iterable[Iterable[object]], numbers: int) -> list[str]:
     """A Markdown table whose last `numbers` columns are numbers."""
     align = ["---"] * (len(head) - numbers) + ["---:"] * numbers
-    lines = [head, align, *rows]
-    return ["| " + " | ".join(str(cell) for cell in line) + " |" for line in lines] + [""]
+    lines = ["| " + " | ".join(head) + " |", "| " + " | ".join(align) + " |"]
+    for row in rows:
+        lines.append("| " + " | ".join(str(cell) for cell in row) + " |")
+    return lines + [""]
 
 
 def share(part: int, whole: int) -> str:
@@ -253,14 +255,15 @@ def render(ranking: Ranking) -> str:
     ]
     for library, stop in ranking.stopped.items():
         out += [f"**{library} stopped at `{stop['stage']}`**: {stop['message'].splitlines()[0]}", ""]
-    out += table(
-        ["Library", "Erased", "Genuine boundary", "Explicit any", "Avoidable"],
-        [[name, totals.total(), totals["boundary"], totals["any"], totals["avoidable"]]
-         for name, totals in ranking.totals.items()]
-        + [["**Total**", *(sum(totals[group] if group else totals.total() for totals in ranking.totals.values())
-                           for group in ("", "boundary", "any", "avoidable"))]],
-        4,
-    )
+    summary: list[list[object]] = [
+        [name, totals.total(), totals["boundary"], totals["any"], totals["avoidable"]]
+        for name, totals in ranking.totals.items()
+    ]
+    total: list[object] = ["**Total**"]
+    for group in ("", "boundary", "any", "avoidable"):
+        total.append(sum(totals[group] if group else totals.total() for totals in ranking.totals.values()))
+    summary.append(total)
+    out += table(["Library", "Erased", "Genuine boundary", "Explicit any", "Avoidable"], summary, 4)
     out += ["## Library code", "", "A test suite repeats one loss at every call, so this order is the one for typed libraries.", ""]
     out += table(
         ["#", "Cause", "Owner", "Uses", "Share", "Another loss too"],
@@ -310,12 +313,12 @@ def render_changes(before: Ranking, after: Ranking) -> str:
     def uses(run: Ranking, cause: str) -> int:
         return sum(run.uses[cause][name] for name in shared) if cause in run.uses else 0
 
-    out += table(
-        ["Library", "Avoidable before", "Avoidable after", "Change"],
-        [[name, (was := before.totals[name]["avoidable"]), (now := after.totals[name]["avoidable"]), f"{now - was:+}"]
-         for name in shared],
-        3,
-    )
+    changes: list[list[object]] = []
+    for name in shared:
+        was = before.totals[name]["avoidable"]
+        now = after.totals[name]["avoidable"]
+        changes.append([name, was, now, f"{now - was:+}"])
+    out += table(["Library", "Avoidable before", "Avoidable after", "Change"], changes, 3)
     owners = before.owner | after.owner
     rows = [(cause, uses(before, cause), uses(after, cause)) for cause in owners]
     rows = sorted((row for row in rows if row[1] != row[2]), key=lambda row: (-abs(row[2] - row[1]), row[0]))
@@ -344,11 +347,12 @@ def trace(smelt: Path, repos: Path, library: str, out: Path) -> None:
 
 def load(directory: Path, libraries: Iterable[str]) -> dict[str, dict[str, Any]]:
     """The traces `directory` holds."""
-    return {
-        library: json.loads(path.read_text())
-        for library in libraries
-        if (path := directory / f"{library}.json").is_file()
-    }
+    traces: dict[str, dict[str, Any]] = {}
+    for library in libraries:
+        path = directory / f"{library}.json"
+        if path.is_file():
+            traces[library] = json.loads(path.read_text())
+    return traces
 
 
 def main(argv: list[str]) -> int:

@@ -510,7 +510,12 @@ impl RuntimeDemand {
             Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
             Rvalue::PyPath { .. } => self.add(Need::PyPath),
             Rvalue::PyArgv => self.add(Need::PyArgv),
-            Rvalue::PyParseArgs { .. } => self.add(Need::PyParseArgs),
+            Rvalue::PyParseArgs { parser, .. } => {
+                self.add(Need::PyParseArgs);
+                if parser.arguments.iter().any(|arg| arg.kind == smelt_hir::PyArgumentKind::Path) {
+                    self.add(Need::PyPath);
+                }
+            }
             Rvalue::PyProcessRun { .. } => self.add(Need::PyProcessRun),
             Rvalue::PyStdinRead => self.add(Need::PyStdinRead),
             Rvalue::PyEnviron => self.add(Need::PyEnviron),

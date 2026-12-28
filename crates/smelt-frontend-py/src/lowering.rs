@@ -353,6 +353,8 @@ impl FnKind {
 struct FnScope {
     /// Declarations of local argument parsers up to this statement.
     parsers: HashMap<String, smelt_hir::PyParser>,
+    /// Evaluated parser configuration, indexed by the declaration.
+    parser_values: HashMap<String, Vec<(smelt_hir::LocalId, TypeId)>>,
     /// In-scope locals by source name.
     locals: HashMap<String, smelt_hir::LocalId>,
     /// The kind of body being lowered.

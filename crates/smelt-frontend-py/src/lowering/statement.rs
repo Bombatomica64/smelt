@@ -240,7 +240,7 @@ impl ModuleBuilder<'_> {
 
             // Standalone expression statement (e.g. a function call).
             Stmt::Expr(s) => {
-                if let Expr::Call(call) = s.value.as_ref() && self.add_parser_argument(call) {
+                if let Expr::Call(call) = s.value.as_ref() && self.parser_statement(call, body, block)? {
                     return Ok(());
                 }
                 if let Expr::Call(call) = s.value.as_ref()

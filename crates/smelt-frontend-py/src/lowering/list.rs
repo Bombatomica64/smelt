@@ -164,7 +164,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let constructor = name.id.as_str();
-        if !matches!(constructor, "list" | "set" | "dict" | "tuple") {
+        if !matches!(constructor, "list" | "set" | "frozenset" | "dict" | "tuple") {
             return Ok(None);
         }
         let span = self.span(call.range());
@@ -180,7 +180,7 @@ impl ModuleBuilder<'_> {
         // `list()` is `[]`: in a slot of no static type its items have none.
         let type_hint = match (expected.and_then(|hint| self.dynamic_slot(hint)), constructor) {
             (Some(slot), "list") => Some(self.intern_type(Type::List(slot))),
-            (Some(slot), "set") => Some(self.intern_type(Type::Set(slot))),
+            (Some(slot), "set" | "frozenset") => Some(self.intern_type(Type::Set(slot))),
             (Some(slot), "dict") => Some(self.intern_type(Type::Dict(slot, slot))),
             (Some(_), _) => None,
             (None, _) => expected.map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0),
@@ -205,7 +205,7 @@ impl ModuleBuilder<'_> {
                     span,
                 })))
             }
-            ("set", []) => {
+            ("set" | "frozenset", []) => {
                 let Some(ty) = type_hint else {
                     return Err(SmeltError::unsupported(
                         span,
@@ -263,7 +263,7 @@ impl ModuleBuilder<'_> {
                 })))
             }
             ("list", [arg]) => self.list_constructor_from_arg(arg, body, span),
-            ("set", [arg]) => self.set_constructor_from_arg(arg, body, span),
+            ("set" | "frozenset", [arg]) => self.set_constructor_from_arg(arg, body, span),
             ("dict", [arg]) => self.dict_constructor_from_arg(arg, body, span),
             ("tuple", [arg]) => self.tuple_constructor_from_arg(arg, body, span, type_hint),
             _ => Err(SmeltError::unsupported(
@@ -668,7 +668,7 @@ impl ModuleBuilder<'_> {
         })?;
 
         // Declare the mutable accumulator and seed it with an empty collection.
-        let acc_name = self.intern_synthesized_name("__smelt_comp_acc");
+        let acc_name = self.intern_synthesized_name(&format!("__smelt_comp_acc_{}", span.start));
         let acc_local = body.push_local(LocalDecl {
             name: Some(acc_name),
             ty: acc_ty,

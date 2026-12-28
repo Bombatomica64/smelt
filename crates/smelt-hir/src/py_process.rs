@@ -15,12 +15,12 @@ pub enum PyProcessOutput {
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PyParser {
     /// Description printed by help.
-    pub description: Option<String>,
+    pub description: Option<usize>,
     /// Fields in declaration order.
     pub arguments: Vec<PyArgument>,
 }
 
-/// One text argument accepted by an argument parser.
+/// One argument accepted by an argument parser.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PyArgument {
     /// Positional name or option spelling including the dashes.
@@ -28,7 +28,26 @@ pub struct PyArgument {
     /// Attribute in the resulting namespace.
     pub destination: String,
     /// Help for this input.
-    pub help: Option<String>,
+    pub help: Option<usize>,
+    /// Operand holding the default value, evaluated at declaration time.
+    pub default: Option<usize>,
+    /// Display name in usage messages.
+    pub metavar: Option<String>,
+    /// Conversion and cardinality.
+    pub kind: PyArgumentKind,
     /// Whether absence is a usage error.
     pub required: bool,
+}
+
+/// Value extracted from a parsed command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PyArgumentKind {
+    /// A single string.
+    Text,
+    /// A pathlib path.
+    Path,
+    /// A store_true switch.
+    Flag,
+    /// Zero or more positional strings.
+    Many,
 }

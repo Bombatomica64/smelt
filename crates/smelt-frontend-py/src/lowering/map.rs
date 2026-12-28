@@ -309,6 +309,7 @@ impl ModuleBuilder<'_> {
     fn module_dunder_value(&self, name: &str) -> Option<String> {
         match name {
             "__file__" => Some(self.path.clone()),
+            "__doc__" => self.module_doc.clone(),
             "__name__" => Some(self.module_name()),
             _ => None,
         }

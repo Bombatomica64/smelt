@@ -1446,13 +1446,17 @@ macro_rules! op_group_transcribed {
             PyParseArgs {
                 /// Statically declared options and positional arguments.
                 parser: [$crate::PyParser],
+                /// Description, help strings and defaults in evaluation order.
+                values: many,
+                /// An explicit parser.error message instead of a parse.
+                error: opt,
                 /// Explicit words, or the shared Python command line.
                 argv: opt,
             }
                 side_effect(true)
                 fallible(true)
                 call("@py_parse_args".to_owned())
-                => (format!("py_parse_args {parser:?} {argv:?}"));
+                => (format!("py_parse_args {parser:?} {values:?} {error:?} {argv:?}"));
             /// Run a Python command without shell interpretation.
             PyProcessRun {
                 /// Program followed by its arguments.

@@ -681,7 +681,7 @@ impl ModuleBuilder<'_> {
             {
                 return Ok(Some(class));
             }
-            if matches!(name.id.as_str(), "list" | "set" | "dict" | "tuple")
+            if matches!(name.id.as_str(), "list" | "set" | "frozenset" | "dict" | "tuple")
                 && let Some(expr) =
                     self.container_constructor_call_expression(call, body, type_hint)?
             {

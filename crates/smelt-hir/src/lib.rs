@@ -139,7 +139,7 @@ pub use krate::{
 };
 pub use private_name::{declared_private_name, shared_private_name};
 pub use py_path::PyPathOp;
-pub use py_process::{PyArgument, PyParser, PyProcessOutput};
+pub use py_process::{PyArgument, PyArgumentKind, PyParser, PyProcessOutput};
 pub use required_records::{collect_required_records, leads_back_to_itself};
 /// The stdlib element table, re-exported so MIR and codegen name the SAME
 /// type HIR does rather than each reaching for the registry crate.

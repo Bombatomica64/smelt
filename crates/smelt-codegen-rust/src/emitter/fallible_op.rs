@@ -851,8 +851,18 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
                 self.py_call_binding_answer(step, bound_args)?,
             ),
-            Rvalue::PyParseArgs { parser, argv } => (
-                RenderedCall::propagating(self.py_parse_args_expr(parser, argv.as_ref())?),
+            Rvalue::PyParseArgs {
+                parser,
+                argv,
+                values,
+                error,
+            } => (
+                RenderedCall::propagating(self.py_parse_args_expr(
+                    parser,
+                    argv.as_ref(),
+                    values,
+                    error.as_ref(),
+                )?),
                 dest_ty.ok_or_else(|| EmitError::new("parsed arguments need a destination"))?,
             ),
             Rvalue::PyProcessRun {
@@ -1230,12 +1240,22 @@ impl FunctionEmitter<'_> {
         &self,
         parser: &smelt_hir::PyParser,
         argv: Option<&Operand>,
+        values: &[Operand],
+        error: Option<&Operand>,
     ) -> Result<RustExpr, EmitError> {
+        use smelt_hir::PyArgumentKind as Kind;
         use std::fmt::Write as _;
+        let value = |index: usize| {
+            let operand = values
+                .get(index)
+                .ok_or_else(|| EmitError::new("missing parser configuration"))?;
+            self.operand_expr(operand)
+                .map(|expr| expr.tight().into_owned())
+        };
         let mut command =
             String::from("::clap::Command::new(\"program\").disable_version_flag(true)");
         if let Some(description) = &parser.description {
-            let _ = write!(command, ".about({description:?})");
+            let _ = write!(command, ".about({})", value(*description)?);
         }
         let mut fields = String::new();
         for arg in &parser.arguments {
@@ -1245,13 +1265,36 @@ impl FunctionEmitter<'_> {
                 let _ = write!(command, ".long({option:?})");
             }
             if let Some(help) = &arg.help {
-                let _ = write!(command, ".help({help:?})");
+                let _ = write!(command, ".help({})", value(*help)?);
+            }
+            if let Some(name) = &arg.metavar {
+                let _ = write!(command, ".value_name({name:?})");
+            }
+            match arg.kind {
+                Kind::Flag => {
+                    command.push_str(".action(::clap::ArgAction::SetTrue)");
+                    let _ = write!(fields, "smelt_matches.get_flag({id:?})");
+                }
+                Kind::Many => {
+                    command.push_str(".num_args(0..)");
+                    let _ = write!(
+                        fields,
+                        "SmeltList::from(smelt_matches.remove_many::<String>({id:?}).into_iter().flatten().collect::<Vec<_>>())"
+                    );
+                }
+                Kind::Text | Kind::Path => {
+                    let _ = write!(fields, "smelt_matches.remove_one::<String>({id:?})");
+                    if arg.kind == Kind::Path {
+                        fields.push_str(".map(|smelt_path| smelt_py_path::path(&smelt_path))");
+                    }
+                    if arg.required {
+                        fields.push_str(".expect(\"clap validated required argument\")");
+                    } else if let Some(index) = arg.default {
+                        let _ = write!(fields, ".unwrap_or({})", value(index)?);
+                    }
+                }
             }
             let _ = write!(command, ".required({}))", arg.required);
-            let _ = write!(fields, "smelt_matches.remove_one::<String>({id:?})");
-            if arg.required {
-                fields.push_str(".expect(\"clap validated required argument\")");
-            }
             fields.push(',');
         }
         let words = if let Some(given) = argv {
@@ -1263,8 +1306,17 @@ impl FunctionEmitter<'_> {
         } else {
             "smelt_py_argv().to_vec()".to_owned()
         };
+        let result = if let Some(message) = error {
+            let message = self.operand_expr(message)?;
+            format!(
+                "Err::<(), _>({command}.error(::clap::error::ErrorKind::ValueValidation, {}))",
+                message.tight()
+            )
+        } else {
+            format!("{command}.try_get_matches_from({words}).map(|mut smelt_matches| ({fields}))")
+        };
         Ok(RustExpr::atom(format!(
-            "{command}.try_get_matches_from({words}).map(|mut smelt_matches| ({fields})).map_err(|smelt_error| {{ let smelt_status = smelt_error.exit_code() as u8; let _ = smelt_error.print(); SmeltPyException::new(&[\"SystemExit\", \"BaseException\"], vec![SmeltPyException::arg(&i64::from(smelt_status))]).with_status(smelt_status).into_error() }})"
+            "{result}.map_err(|smelt_error| {{ let smelt_status = smelt_error.exit_code() as u8; let _ = smelt_error.print(); SmeltPyException::new(&[\"SystemExit\", \"BaseException\"], vec![SmeltPyException::arg(&i64::from(smelt_status))]).with_status(smelt_status).into_error() }})"
         )))
     }
 }

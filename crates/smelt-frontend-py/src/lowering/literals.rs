@@ -1281,7 +1281,7 @@ impl ModuleBuilder<'_> {
                 self.ctx.krate.types.get(expr_ty),
                 Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)
             ) && !formats_itself
-                && (self.has_python_text(expr_ty)
+                && (self.is_path(expr_ty) || self.has_python_text(expr_ty)
                 || self.class_text_method(expr_ty, false).is_some())
         {
             self.python_text_expr(interpolated, false, interp_span, body)?
