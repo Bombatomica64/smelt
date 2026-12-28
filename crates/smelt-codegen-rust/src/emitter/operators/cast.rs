@@ -118,6 +118,8 @@ pub(in crate::emitter) enum PythonIntegerOf {
     FlagNumber,
     /// The `bool`, which stays one in the `int`.
     Flag,
+    /// The member of an `IntEnum`, which stays one in the `int`.
+    Member,
     /// An `int`, whose `bool` becomes its number.
     Plain,
     /// A copy of the `int`.
@@ -266,6 +268,7 @@ impl FunctionEmitter<'_> {
             },
             PrimitiveCastOp::ToInt
             | PrimitiveCastOp::BoolAtInt
+            | PrimitiveCastOp::MemberAtInt
             | PrimitiveCastOp::BoolBesideInt => self.integer_cast(op, ty, dest),
             PrimitiveCastOp::ToString => is_text.then(|| self.text_cast(ty, dest)),
             PrimitiveCastOp::ParseFloat => {
@@ -313,6 +316,7 @@ impl FunctionEmitter<'_> {
         if *dest == Type::PyInt {
             return Some(Cast::PythonInteger(match (op, from) {
                 (PrimitiveCastOp::BoolAtInt, Type::Bool) => PythonIntegerOf::Flag,
+                (PrimitiveCastOp::MemberAtInt, Type::Class { .. }) => PythonIntegerOf::Member,
                 (PrimitiveCastOp::BoolBesideInt, Type::Bool) if keeps_flags => {
                     PythonIntegerOf::Flag
                 }
@@ -505,6 +509,9 @@ impl FunctionEmitter<'_> {
                     }
                     PythonIntegerOf::Flag => {
                         RustExpr::chain(format!("{int}::Bool({})", value.delimited()))
+                    }
+                    PythonIntegerOf::Member => {
+                        self.member_at_value(&value, self.operand_ty(operand)?, dest_ty)?
                     }
                     PythonIntegerOf::Plain => {
                         RustExpr::chain(format!("({}).plain()", value.delimited()))

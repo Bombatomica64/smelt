@@ -833,10 +833,6 @@ fn lower_class_table_entry(
             .protocols
             .iter()
             .filter_map(|protocol| match protocol {
-                smelt_hir::ClassProtocol::Add { method } => item_functions
-                    .get(method)
-                    .copied()
-                    .map(|method| crate::MirClassProtocol::Add { method }),
                 smelt_hir::ClassProtocol::Str { method } => item_functions
                     .get(method)
                     .copied()
@@ -892,8 +888,21 @@ fn lower_interface_table_entry(
     interface: &smelt_hir::Interface,
     flattening: &mut InterfaceFlattening,
 ) {
-    let fields =
+    let mut fields =
         lower_effective_interface_fields(krate, mir, interface, &HashMap::new(), flattening);
+    fields.extend(interface.index.map(|ty| {
+        smelt_hir::Field {
+            name: mir
+                .symbols
+                .intern_synthesized(&smelt_hir::SynthesizedName::new(
+                    smelt_hir::CLASS_INDEX_STORE_FIELD,
+                )),
+            ty,
+            visibility: smelt_hir::Visibility::Hidden,
+            optional: false,
+            span: interface.span,
+        }
+    }));
     mir.interfaces.push(crate::MirInterface {
         name: interface.name,
         type_params: interface.type_params.clone(),

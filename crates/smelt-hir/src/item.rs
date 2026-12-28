@@ -259,11 +259,6 @@ pub enum PyEnumData {
 /// A source-language class protocol selected for typed backend lowering.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum ClassProtocol {
-    /// Python `__add__`, lowered through a concrete Rust `Add<Rhs>` impl.
-    Add {
-        /// Method implementing the protocol.
-        method: ItemId,
-    },
     /// Python `__str__`: `str(x)`, `print(x)` and `f"{x}"`.
     Str {
         /// Method implementing the protocol.
@@ -370,6 +365,10 @@ pub struct Interface {
     pub fields: Vec<Field>,
     /// Method signatures of the interface.
     pub methods: Vec<MethodSig>,
+    /// The dictionary the index signatures of the interface describe, its own or
+    /// inherited: what holds the properties that are none of its `fields`.
+    #[serde(default)]
+    pub index: Option<TypeId>,
     /// Source facts a strict JSON entry decoder checks per property beyond its
     /// storage type (see [`FieldDecodeFacts`]). Empty when the interface was
     /// synthesized rather than declared, in which case the decoder falls back

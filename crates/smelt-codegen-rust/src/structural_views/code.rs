@@ -201,7 +201,7 @@ pub(super) fn answered_type(
 ) -> Option<TypeId> {
     if field.code == Some(Code::Accessor) {
         let shape = super::is_viewable_shape(mir, source)?;
-        return crate::classes::effective_interface_fields(mir, shape)
+        return super::viewed_properties(mir, shape)
             .into_iter()
             .find(|own| own.name == field.name)
             .map(|own| own.ty);

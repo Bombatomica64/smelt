@@ -601,6 +601,7 @@ impl RuntimeDemand {
             Rvalue::PropertyWriteCheck { .. } => {}
             // What keeps the other value is asked for by the stray plan.
             Rvalue::PropertyReadCheck { .. } => {}
+            Rvalue::PropertyKept { .. } | Rvalue::PropertyReadAt { .. } => self.add(Need::Strays),
             Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);

@@ -12,13 +12,13 @@ function fresh(): Point { const made: Point = { x: 1, tag: "p" }; widen(made); r
 
 // Read as a statement, an argument, a condition and an operand.
 function added(p: Point): string { try { const n = p.x + 1; return `${n}`; } catch (e) { return kindOf(e); } }
-function returned(p: Point): number | string { try { return p.x; } catch (e) { return kindOf(e); } }
+function returned(p: Point): number | string { try { return p.x * 1; } catch (e) { return kindOf(e); } }
 function tested(p: Point): string { try { if (p.x > 0) return "yes"; return "no"; } catch (e) { return kindOf(e); } }
-function logged(p: Point): void { try { console.log("read", p.x); } catch (e) { console.log("logged", kindOf(e)); } }
+function logged(p: Point): void { try { console.log("read", p.x * 1); } catch (e) { console.log("logged", kindOf(e)); } }
 function stored(p: Point): string {
   const q: Point = { x: 0, tag: "q" };
-  try { q.x = p.x; } catch (e) { return `${kindOf(e)} ${q.x}`; }
-  return `${q.x}`;
+  try { q.x = p.x; } catch (e) { return `${kindOf(e)} ${q.x * 1}`; }
+  return `${q.x * 1}`;
 }
 function counted(p: Point): string {
   let n = 0;
@@ -30,17 +30,17 @@ function tagged(p: Point): string { try { return p.tag; } catch (e) { return kin
 // Through another view, a list, a nested record, a closure, an optional.
 function narrow(p: Narrow): string { try { return `${p.x * 2}`; } catch (e) { return kindOf(e); } }
 function listed(ps: Point[]): string { try { return `${ps[0].x - 1}`; } catch (e) { return kindOf(e); } }
-function nested(row: Row): string { try { return `${row.at.x}`; } catch (e) { return kindOf(e); } }
+function nested(row: Row): string { try { return `${row.at.x * 1}`; } catch (e) { return kindOf(e); } }
 function optional(p?: Point): string { try { const x = p?.x; return x === undefined ? "none" : `${x + 1}`; } catch (e) { return kindOf(e); } }
-function captured(p: Point): string { const read = (): string => { try { return `${p.x}`; } catch (e) { return kindOf(e); } }; return read(); }
+function captured(p: Point): string { const read = (): string => { try { return `${p.x * 1}`; } catch (e) { return kindOf(e); } }; return read(); }
 function taken(p: Point): string { try { const { x } = p; return `${x}`; } catch (e) { return kindOf(e); } }
 // `finally`, a rethrow, and an outer `try`.
-function finished(p: Point): string { try { return `${p.x}`; } catch (e) { return kindOf(e); } finally { console.log("finally"); } }
+function finished(p: Point): string { try { return `${p.x * 1}`; } catch (e) { return kindOf(e); } finally { console.log("finally"); } }
 function passed(p: Point): string {
-  try { try { return `${p.x}`; } finally { console.log("inner"); } } catch (e) { return `outer ${kindOf(e)}`; }
+  try { try { return `${p.x * 1}`; } finally { console.log("inner"); } } catch (e) { return `outer ${kindOf(e)}`; }
 }
-function* each(p: Point): Generator<string> { try { yield `${p.x}`; } catch (e) { yield kindOf(e); } }
-async function later(p: Point): Promise<string> { try { await Promise.resolve(); return `${p.x}`; } catch (e) { return kindOf(e); } }
+function* each(p: Point): Generator<string> { try { yield `${p.x * 1}`; } catch (e) { yield kindOf(e); } }
+async function later(p: Point): Promise<string> { try { await Promise.resolve(); return `${p.x * 1}`; } catch (e) { return kindOf(e); } }
 
 for (const make of [(): Point => ({ x: 3, tag: "plain" }), fresh]) {
   console.log(added(make()), returned(make()), tested(make()), stored(make()), counted(make()));

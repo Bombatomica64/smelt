@@ -69,6 +69,7 @@ use smelt_mir::int_bools::operand_ty;
 use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
 
 use super::field_entry::FieldEntry;
+use super::keyed_record::NamedArms;
 use super::{EmitContext, EmitError, FunctionEmitter, helper_reservation};
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
@@ -92,7 +93,9 @@ pub(crate) fn live_records(
     mir.interfaces
         .iter()
         .filter(|interface| {
-            (interface.type_params.is_empty() || dictionaries.contains(&interface.name))
+            (interface.type_params.is_empty()
+                || dictionaries.contains(&interface.name)
+                || crate::classify::class_has_index_store(mir, interface.name))
                 && reference_classes.contains(&interface.name)
                 && crate::classes::find_class(mir, interface.name).is_none()
                 && !crate::classify::is_callable_shape(mir, interface)
@@ -499,6 +502,34 @@ pub(crate) fn erased_value_is(mir: &Mir, value: &str, ty: TypeId) -> Option<Stri
     })
 }
 
+/// The text of a live object for the properties its index signature describes
+/// ([`FunctionEmitter::open_part_text`]).
+struct OpenPartText {
+    /// What the single-key read does for a name that is not declared.
+    read: String,
+    /// The last statement of the single-key write.
+    write: String,
+    /// The last statement of the removal.
+    remove: String,
+    /// The method that lists them.
+    entries: String,
+    /// The dictionary that holds them.
+    part: String,
+}
+
+impl Default for OpenPartText {
+    /// The text for a type without a signature.
+    fn default() -> Self {
+        Self {
+            read: String::new(),
+            write: "        Err(value)\n".to_owned(),
+            remove: "false".to_owned(),
+            entries: String::new(),
+            part: String::new(),
+        }
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// Whether `source` is a map-viewed class ([`map_viewed_classes`]) and
     /// `target` a typed dictionary, which reads and writes its instance.
@@ -509,12 +540,24 @@ impl FunctionEmitter<'_> {
         ) && crate::classify::is_typed_dictionary(self.mir, target)
     }
 
-    /// The instance `value` of a map-viewed class, as the object a typed
+    /// The instance `value` of the map-viewed record `name`, as the object a typed
     /// dictionary reads and writes ([`Self::is_map_viewed`]).
+    ///
+    /// A record seen as `name` (`crate::structural_views`) is that other record: it
+    /// has properties `name` does not declare.
     pub(in crate::emitter) fn map_view_of_instance(
         &self,
         value: &RustExpr,
+        name: Symbol,
     ) -> Result<RustExpr, EmitError> {
+        if self.context.structural_views().is_target(name)
+            || self.context.is_polymorphic_class(name)
+        {
+            return Ok(RustExpr::chain(format!(
+                "IntoSmeltUnknown::into_smelt_unknown({})",
+                value.cloned_value().delimited()
+            )));
+        }
         Ok(RustExpr::atom(self.carrier_format(
             self.carrier()?,
             format_args!(
@@ -643,6 +686,94 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
+    /// What the live object of the record `name` answers for its open part: the
+    /// typed dictionary of the properties its index signature describes. `None`
+    /// for one without a signature.
+    fn open_part_text(
+        &self,
+        target: TypeId,
+        (name, rust_name): (Symbol, &str),
+    ) -> Result<Option<OpenPartText>, EmitError> {
+        let Some(store) = self
+            .class_or_interface_fields(name)
+            .into_iter()
+            .find(|field| self.mir.is_index_store(field))
+        else {
+            return Ok(None);
+        };
+        // A generic base may store it at another type than the record reads it.
+        let stored = self
+            .redeclared_field_storage(target, store.name)
+            .unwrap_or(store.ty);
+        let (Some(&Type::Dict(_, own_ty)), Some(&Type::Dict(key_ty, value_ty))) =
+            (self.mir.types.get(store.ty), self.mir.types.get(stored))
+        else {
+            return Ok(None);
+        };
+        let unknown = self.type_id(Type::Unknown)?;
+        let scope = self.render_scope();
+        let erased =
+            self.rendered_at_type(&RustExpr::path("smelt_held"), value_ty, unknown, &scope)?;
+        let typed = self.rendered_at_type(&RustExpr::path("value"), unknown, value_ty, &scope)?;
+        let guard = erased_value_is(self.mir, "value", own_ty)
+            .map_or_default(|fits| format!("if !{fits} {{ return Err(value); }} "));
+        // The dictionary is a handle, so a copy of it is the object's own.
+        let held = if self.context.structural_views().is_target(name) {
+            // The object itself, not a record seen as one: that one has none.
+            format!(
+                "{}.smelt_any().downcast::<::std::cell::RefCell<{rust_name}Inner{}>>().map_or_else(|_| ::std::default::Default::default(), |smelt_own| smelt_own.borrow().{}.clone())",
+                cases::cloned_handle(self.context, name),
+                crate::structural_views::own_generics_text(self.mir, self.context, name)?,
+                self.context.names().field_text(self.mir, store.name)
+            )
+        } else {
+            RustExpr::chain(self.reference_field_read_place("self", target, store.name)?)
+                .cloned_value()
+                .into_string()
+        };
+        let open = format!(
+            "let mut smelt_open: {} = {held};",
+            self.rendered_type(stored)?.as_str()
+        );
+        let part = if stored == store.ty {
+            RustExpr::opaque(held)
+        } else {
+            self.stored_field_at_own_type(&RustExpr::atom(held), stored, store.ty)?
+        };
+        let symbols = self.mir.types.get(key_ty) == Some(&Type::PropKey);
+        let (lent, owned, spelled) = if symbols {
+            (
+                "&SmeltToPropKey::smelt_to_prop_key(&key.to_js_string())",
+                "SmeltToPropKey::smelt_to_prop_key(&key.to_js_string())",
+                "smelt_key.storage_key()",
+            )
+        } else {
+            ("key.units()", "key.to_js_string()", "smelt_key")
+        };
+        // The symbols among the properties are the object's, not a view's.
+        let owned_symbols = if symbols {
+            "    fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix(\"__smelt_symbol\") }\n"
+        } else {
+            ""
+        };
+        Ok(Some(OpenPartText {
+            read: format!(
+                "{{ {open} let smelt_held = smelt_open.get({lent}); if let Some(smelt_held) = smelt_held {{ smelt_object_entries.push((\"\", {})); }} }}",
+                erased.delimited()
+            ),
+            write: format!(
+                "        {{ {guard}let smelt_open_value = {}; {open} smelt_open.insert({owned}, smelt_open_value); Ok(()) }}\n",
+                typed.delimited()
+            ),
+            remove: format!("{open} smelt_open.remove({lent}).is_some()"),
+            part: part.into_string(),
+            entries: format!(
+                "    #[allow(unused_mut)]\n    fn smelt_open_entries(&self) -> Vec<(JsString, SmeltUnknown)> {{ {open} smelt_open.iter().into_iter().map(|(smelt_key, smelt_held)| ({spelled}, {})).collect() }}\n    fn smelt_has_open_part(&self) -> bool {{ true }}\n{owned_symbols}",
+                erased.delimited()
+            ),
+        }))
+    }
+
     /// Render `impl SmeltLiveObject` for the live record `name`, whose Rust
     /// type is `rust_name`.
     ///
@@ -734,6 +865,7 @@ impl FunctionEmitter<'_> {
             .join(" ");
         let mut set_arms = String::new();
         let mut remove_arms = String::new();
+        let mut arms = NamedArms::default();
         for field in self.class_or_interface_fields(name) {
             if !field.visibility.is_own_property() {
                 continue;
@@ -760,8 +892,11 @@ impl FunctionEmitter<'_> {
             };
             let key = self.symbol_source_name(field.name)?;
             let place = self.reference_field_write_place("self", target, field.name)?;
+            // A field that can be empty loses the property itself: the typed code that
+            // reads it asks nothing else.
+            let is_stray = stray.iter().any(|own| own == key);
             if crate::presence_storage::is_presence_field(self.mir, name, field.name)
-                && !stray.iter().any(|own| own == key)
+                || is_stray && crate::presence_storage::omits_empty(self.mir, name, &field)
             {
                 let removal = self.record_property_removal("self", None, target, field.name)?;
                 remove_arms.push_str(&format!("if key == {key:?} {{ {removal}; return true; }} "));
@@ -789,6 +924,17 @@ impl FunctionEmitter<'_> {
             } else {
                 String::new()
             };
+            if stored_ty == field.ty
+                && pin.is_empty()
+                && self.is_signature_type(name, field.ty)
+                && entries
+                    .iter()
+                    .any(|entry| entry.key == key && entry.is_always_present())
+            {
+                let held =
+                    self.reference_field_read_expr(&RustExpr::path("self"), target, field.name)?;
+                arms.push(key, &held.cloned_value(), &place);
+            }
             // The slot of an overridable method is the typed callers' side of
             // the write; the object gets an own property that hides the method.
             let (written, taken) = if entries.iter().any(|entry| entry.key == key) {
@@ -808,17 +954,33 @@ impl FunctionEmitter<'_> {
         // keys are its declared names and a view lists them without reading a
         // value (`smelt_live_keys` in the runtime). A property that may be
         // missing (an optional one) leaves the default, which asks.
-        let always_present = stray.is_empty() && entries.iter().all(FieldEntry::is_always_present);
+        let open = self.open_part_text(target, (name, rust_name))?;
+        let is_open = open.is_some();
+        let always_present =
+            !is_open && stray.is_empty() && entries.iter().all(FieldEntry::is_always_present);
         let always_present_method = if always_present {
             "    fn smelt_fields_always_present(&self) -> bool { true }\n"
         } else {
             ""
         };
-        let remove_method = if remove_arms.is_empty() {
+        let OpenPartText {
+            read,
+            write,
+            remove,
+            entries: open_entries,
+            part,
+        } = open.unwrap_or_default();
+        // The declared names come first.
+        let otherwise = if read.is_empty() || get_arms.is_empty() {
+            read
+        } else {
+            format!(" else {read}")
+        };
+        let remove_method = if remove_arms.is_empty() && !is_open {
             String::new()
         } else {
             format!(
-                "    fn smelt_field_remove(&self, key: JsStr<'_>) -> bool {{ {remove_arms}false }}\n"
+                "    fn smelt_field_remove(&self, key: JsStr<'_>) -> bool {{ {remove_arms}{remove} }}\n"
             )
         };
         // The cell the object is: a view target's handle, and one of a
@@ -831,6 +993,7 @@ impl FunctionEmitter<'_> {
                 "self.0.clone()"
             };
         let live_address = cases::address_text(self.context, name, "self");
+        let keyed = self.keyed_record_impl_text((name, rust_name), &part, &arms)?;
         // The whole impl is the typed-to-erased crossing of this record, which
         // `smelt-unknown-report` classifies by the `impl SmeltLiveObject for`
         // marker.
@@ -845,13 +1008,12 @@ impl FunctionEmitter<'_> {
                  \x20       let smelt_object_value = self;\n\
                  \x20       let smelt_struct_value = self;\n\
                  \x20       let mut smelt_object_entries = SmeltLiveSlot(None);\n\
-                 \x20       {get_arms}\n\
+                 \x20       {get_arms}{otherwise}\n\
                  \x20       smelt_object_entries.0\n\
                  \x20   }}\n\
                  \x20   #[allow(unused_variables)]\n\
                  \x20   fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {{\n\
-                 {set_arms}\
-                 \x20       Err(value)\n\
+                 {set_arms}{write}\
                  \x20   }}\n\
                  \x20   #[allow(unused_mut, unused_variables)]\n\
                  \x20   fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> {{\n\
@@ -864,8 +1026,8 @@ impl FunctionEmitter<'_> {
                  \x20   fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> {{ {live_cell} }}\n\
                  \x20   fn smelt_live_address(&self) -> usize {{ {live_address} }}\n\
                  \x20   fn smelt_live_handle(&self) -> &dyn ::std::any::Any {{ self }}\n\
-                 {always_present_method}{remove_method}\
-                 }}\n"
+                 {always_present_method}{open_entries}{remove_method}\
+                 }}\n{keyed}"
             ),
         ))
     }

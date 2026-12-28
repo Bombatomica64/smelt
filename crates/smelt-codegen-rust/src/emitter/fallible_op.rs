@@ -785,6 +785,14 @@ impl FunctionEmitter<'_> {
                 ))),
                 self.none_ty,
             ),
+            Rvalue::PropertyReadAt {
+                read,
+                field,
+                target,
+            } => (
+                RenderedCall::plain(self.property_read_at(read, *field, *target)?),
+                *target,
+            ),
             Rvalue::PythonUnpack {
                 items,
                 count,

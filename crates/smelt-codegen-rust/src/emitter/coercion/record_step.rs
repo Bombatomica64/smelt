@@ -51,6 +51,9 @@ pub(in crate::emitter) enum RecordStep {
         /// there: the property then keeps the default of its type.
         hoisted: bool,
     },
+    /// A record as the dictionary its own index signature describes
+    /// (`crate::emitter::keyed_record`).
+    OwnDictionary,
     /// An instance as the live view a typed dictionary reads and writes.
     MapView,
     /// A dictionary at another value type, as the one it is
@@ -261,8 +264,12 @@ impl FunctionEmitter<'_> {
             // The place has the record's type already, so the record itself, of
             // another type, would not do.
             RecordStep::Reentered { hoisted: false } => self.default_value(target),
+            RecordStep::OwnDictionary => Ok(Self::own_dictionary(value)),
             RecordStep::MapView => {
-                let view = self.map_view_of_instance(value)?;
+                let Some(Type::Class { name, .. }) = self.mir.types.get(source) else {
+                    return Err(EmitError::new("internal: a map view of no record"));
+                };
+                let view = self.map_view_of_instance(value, *name)?;
                 let unknown = self.type_id(Type::Unknown)?;
                 self.rendered_at_type(&view, unknown, target, scope)
             }

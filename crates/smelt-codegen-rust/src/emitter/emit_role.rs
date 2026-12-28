@@ -143,8 +143,7 @@ fn empty_substitution() -> &'static HashMap<Symbol, TypeId> {
 /// A free function (`HirOrigin::Body`) outside the set
 /// `EmitContext::decide_generics` computed renders erased; anything
 /// else keeps [`OwnGenerics::Declared`]. The emission entry points
-/// ([`FunctionEmitter::emit`], [`FunctionEmitter::emit_method`],
-/// [`FunctionEmitter::emit_python_add_impl`]) and the typedness measurement all
+/// ([`FunctionEmitter::emit`], [`FunctionEmitter::emit_method`]) and the typedness measurement all
 /// apply THIS function, so what is measured and what is emitted cannot drift.
 pub(crate) fn crate_generic_decision(context: &EmitContext, function: &MirFunction) -> OwnGenerics {
     // A free function, or a method declaring its own type parameters, keeps

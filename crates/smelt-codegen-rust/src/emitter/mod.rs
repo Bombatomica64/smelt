@@ -194,6 +194,7 @@ mod instance_absence;
 mod instance_of;
 mod instance_view;
 mod json_decode;
+mod keyed_record;
 mod list;
 mod list_link;
 mod list_mutation;
@@ -434,6 +435,8 @@ pub(crate) struct EmitContext {
     /// The reference records whose erased and map views read and write the
     /// record itself (see [`live_view`]), computed once from the set above.
     live_records: HashSet<Symbol>,
+    /// The record types with an index signature ([`keyed_record`]).
+    open_records: HashSet<Symbol>,
     /// See [`live_view::map_viewed_classes`].
     map_viewed_classes: HashSet<Symbol>,
     /// See [`live_view::live_classes`].
@@ -823,6 +826,7 @@ impl EmitContext {
             structural_views,
             strays,
             cycle_plan,
+            open_records: crate::classify::open_records(mir).collect(),
             live_records: live_view::live_records(mir, &reference_classes, &demand),
             map_viewed_classes,
             live_classes: live_view::live_classes(mir, &reference_classes, &demand),
@@ -946,6 +950,19 @@ impl EmitContext {
     /// Whether `symbol` is a live record (see [`live_view`]).
     pub(crate) fn is_live_record(&self, symbol: Symbol) -> bool {
         self.live_records.contains(&symbol)
+    }
+
+    /// Whether a record of the type `symbol` is an object its erased and map
+    /// views read and write (`SmeltLiveObject`).
+    pub(crate) fn has_live_object(&self, symbol: Symbol) -> bool {
+        self.is_live_record(symbol)
+            || self.is_live_class(symbol)
+            || self.is_map_viewed_class(symbol)
+    }
+
+    /// Whether some record type has an index signature.
+    pub(crate) fn has_open_records(&self) -> bool {
+        !self.open_records.is_empty()
     }
 
     /// Whether `symbol` is a class read as a typed dictionary (see
@@ -2286,6 +2303,9 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// List locals emitted as a plain `Vec<T>` rather than a `SmeltList<T>`;
     /// see [`vec_list_locals`].
     vec_list_locals: HashSet<LocalId>,
+    /// The temporaries that hold a record in place of the dictionary of its
+    /// properties; see [`keyed_record::keyed_locals`].
+    keyed_locals: HashMap<LocalId, TypeId>,
     /// The MIR body this emitter renders, as [`smelt_mir::list_borrow`] keys
     /// it: the function, or the closure an inline closure emitter renders.
     /// `None` for synthetic emitters, whose element reads keep the copying

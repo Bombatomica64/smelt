@@ -1,0 +1,8 @@
+['level', 'number'] ['1', '2'] ['level', 'number']
+[<Level.LOW: 1>] [2, <Level.LOW: 1>]
+level number 2
+level number
+level 2
+['level', '2', 'Level'] ['number', '5', 'int']
+number level
+7 1

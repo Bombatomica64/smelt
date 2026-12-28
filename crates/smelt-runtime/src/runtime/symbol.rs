@@ -256,7 +256,6 @@ mod smelt_prop_key {
         pub fn from_shared_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => Self::of(object.smelt_shared_record()), other => Self::from_unknown_with(other, |value| value) } }
     }
 
-// @smelt:if record_views
     impl<V> SmeltPropKeyRecord<V> {
         //~ The record over `store`, a string-keyed handle on the one object
         //~ (`record_view.rs`).
@@ -264,7 +263,6 @@ mod smelt_prop_key {
         //~ That handle of this record.
         pub fn smelt_storage(&self) -> SmeltRecord<JsString, V> { self.record.clone() }
     }
-// @smelt:end
 // @smelt:if mixed_entries
     impl<V: SmeltFromUnknown + Clone + 'static> SmeltPropKeyRecord<V> {
         //~ The copies of its store (`SmeltRecord::smelt_assign`).

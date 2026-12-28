@@ -423,7 +423,13 @@ impl FunctionEmitter<'_> {
                 || self.holds_python_value(right)
                 || (self.function.language == Language::Python
                     && instantiates_one_class_twice(self.mir, left, right)));
-        Ok(if !is_python && !is_mixed && !of_argument {
+        // Two `int`s that may hold members of an `Enum` are told apart as objects.
+        let is_member = matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq)
+            && [left, right]
+                .iter()
+                .all(|ty| self.mir.types.get(*ty) == Some(&Type::PyInt))
+            && self.context.demand().has(Need::IntMembers);
+        Ok(if !is_python && !is_mixed && !of_argument && !is_member {
             None
         } else if is_contents {
             Some(PythonValueEquality::Contents)
@@ -691,7 +697,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// A typed value stored as a Python value of no static type.
-    fn into_python_value(value_text: &RustExpr) -> RustExpr {
+    pub(in crate::emitter) fn into_python_value(value_text: &RustExpr) -> RustExpr {
         Self::owned_python_value(&value_text.cloned_value())
     }
 
@@ -921,8 +927,7 @@ pub(crate) fn python_typed_class_impl_text(
     let has_repr = super::py_text_protocol::class_has_python_repr(mir, context, class.name);
     let str_method = class.protocols.iter().find_map(|protocol| match protocol {
         MirClassProtocol::Str { method } => mir.functions.get(usize::try_from(method.0).ok()?),
-        MirClassProtocol::Add { .. }
-        | MirClassProtocol::Repr { .. }
+        MirClassProtocol::Repr { .. }
         | MirClassProtocol::Eq { .. }
         | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
@@ -1113,8 +1118,7 @@ fn class_names_text(
 fn exception_base(class: &smelt_mir::MirClass) -> Option<Symbol> {
     class.protocols.iter().find_map(|protocol| match protocol {
         MirClassProtocol::PyException { builtin_base, .. } => Some(*builtin_base),
-        MirClassProtocol::Add { .. }
-        | MirClassProtocol::Str { .. }
+        MirClassProtocol::Str { .. }
         | MirClassProtocol::Repr { .. }
         | MirClassProtocol::Eq { .. }
         | MirClassProtocol::Hash { .. }

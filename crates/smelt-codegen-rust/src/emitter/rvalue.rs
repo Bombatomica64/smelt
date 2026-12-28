@@ -346,7 +346,8 @@ impl FunctionEmitter<'_> {
             } => self.python_value_instance(tested, targets),
             // `repr(n)` of an `int` is `str(n)`, its decimal digits.
             Rvalue::PyRepr { value: number }
-                if self.mir.types.get(self.operand_ty(number)?) == Some(&Type::PyInt) =>
+                if self.mir.types.get(self.operand_ty(number)?) == Some(&Type::PyInt)
+                    && !self.context.demand().has(Need::IntMembers) =>
             {
                 self.primitive_cast_expr(smelt_hir::PrimitiveCastOp::ToString, number, dest_ty)
             }
@@ -683,6 +684,15 @@ impl FunctionEmitter<'_> {
                 } else {
                     Ok(call)
                 }
+            }
+            Rvalue::PropertyKept { object, field } => self.property_kept(object, *field),
+            Rvalue::PropertyReadAt {
+                read,
+                field,
+                target,
+            } => {
+                let taken = self.property_read_at(read, *field, *target)?;
+                self.rendered_at_type(&taken, *target, dest_ty, &self.render_scope())
             }
             Rvalue::UnknownCast {
                 value: unknown_value,

@@ -238,6 +238,21 @@ impl ModuleBuilder<'_> {
         let cond = body.unnarrowed(cond);
         let cond = self.inspected_value(body, cond);
         self.unset_read_as_optional(cond, body);
+        let truth = self.truth_by_type(cond, span, body)?;
+        body.note_typed_answer(
+            truth,
+            smelt_hir::TypedAnswer::new(cond, smelt_hir::ValueQuestion::Truth),
+        );
+        Ok(truth)
+    }
+
+    /// Whether `cond` is true, by what its type says of its values.
+    fn truth_by_type(
+        &mut self,
+        cond: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let cond_ty = Self::expr_ty(body, cond);
         if self.ctx.krate.types.get(cond_ty) == Some(&Type::Bool) {
             return Ok(cond);
