@@ -47,3 +47,10 @@ fn exceptions_and_functions_are_themselves() -> TestResult {
 fn a_nan_in_a_union_equals_itself_inside_a_container() -> TestResult {
     verified_program("nan_held_in_unions").map(drop)
 }
+
+/// Behaviour, against `CPython`: `d.values()` equals nothing and is evaluated,
+/// keys and items equal sets and not lists, and no view just made is another one.
+#[test]
+fn dictionary_views_compared_with_other_values() -> TestResult {
+    verified_program("dict_views_compared_with_others").map(drop)
+}

@@ -2719,8 +2719,12 @@ impl ModuleBuilder<'_> {
         let mut chained: Option<smelt_hir::ExprId> = None;
         for (op, comparator) in c.ops.iter().zip(c.comparators()) {
             let rhs = self.expression(comparator, body)?;
-            let (one, other) = self.compared_views(*op, (written, lhs), (comparator, rhs), body);
-            let comparison = self.compare_pair(*op, one, other, span, body)?;
+            let comparison = if let Some(told) = self.fresh_view_compared(*op, (written, lhs), (comparator, rhs), body)? {
+                told
+            } else {
+                let (one, other) = self.compared_views(*op, (written, lhs), (comparator, rhs), body);
+                self.compare_pair(*op, one, other, span, body)?
+            };
             chained = Some(chained.map_or(comparison, |previous| {
                 self.short_circuit(BinOp::And, previous, comparison, span, body)
             }));
