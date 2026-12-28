@@ -39,3 +39,40 @@ for (let i = 0; i < 3; i++) {
   kept.push(() => (item === null ? "gone" : `item ${item.id}`));
 }
 console.log(kept.map((f) => f()).join());
+
+// A function in a `let` names the binding, not itself.
+let depth = 0;
+while (depth < 2) {
+  let count: (n: number) => number = (n) => (n > 0 ? count(n - 1) : depth);
+  console.log(count(2));
+  depth++;
+}
+function replaced(): string {
+  let arrow: (n: number) => number = (n) => (n > 0 ? arrow(n - 1) : 5);
+  let written: (n: number) => number = function (n) { return n > 0 ? written(n - 1) : 5; };
+  const first = arrow;
+  const second = written;
+  const before = `${first(3)} ${second(3)}`;
+  arrow = () => 9;
+  written = () => 8;
+  return `${before} ${first(3)} ${first(0)} ${second(3)} ${second(0)}`;
+}
+console.log(replaced());
+
+// Two that name each other, an instance, an async arrow, and one run too early.
+class Store { size = 3; constructor(public read: () => number) {} }
+const store = new Store(() => store.size);
+store.size = 4;
+function together(): string {
+  const left = { n: 1, other: () => right.n };
+  const right = { n: 2, other: () => left.n };
+  let own = new Store(() => own.size + 1);
+  own.size = 10;
+  return `${left.other()} ${right.other()} ${own.read()}`;
+}
+console.log(store.read(), together());
+function run<T>(f: () => T): T { return f(); }
+function early(): number { const x: number = run(() => x); return x; }
+try { early(); } catch (error) { console.log((error as Error).name, (error as Error).message); }
+const again = async (n: number): Promise<string> => { await null; return n === 0 ? "done" : again(n - 1); };
+again(2).then((text) => console.log(text));

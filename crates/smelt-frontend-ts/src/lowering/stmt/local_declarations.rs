@@ -59,18 +59,22 @@ impl ModuleBuilder<'_> {
     /// `const recursive = wrap(() => recursive())`. Temporarily making that
     /// binding visible lets the existing capture walk identify this case
     /// without assigning premature types to unrelated factory results.
+    ///
+    /// A function held by a `const` names that same function for good, which its
+    /// own declaration path binds. One held by a `let` names the binding, which
+    /// may hold another function by the time it is called.
     pub(in crate::lowering) fn initializer_needs_deferred_self_binding(
         &mut self,
         initializer: &Expression<'_>,
         name: &str,
+        is_const: bool,
     ) -> bool {
-        if matches!(
-            initializer,
-            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
-        ) {
-            return false;
-        }
-        self.initializer_captures_own_binding(initializer, name)
+        let names_its_value = is_const
+            && matches!(
+                initializer,
+                Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+            );
+        !names_its_value && self.initializer_captures_own_binding(initializer, name)
     }
 
     /// Whether `initializer` reads the binding `name` it initializes from a
@@ -194,8 +198,11 @@ impl ModuleBuilder<'_> {
                 }
                 // An initializer whose closure names the binding, as in `let t =
                 // { stop() { t = null; } }`.
-                let is_deferred_self_binding = self
-                    .initializer_needs_deferred_self_binding(initializer, binding.name.as_str());
+                let is_deferred_self_binding = self.initializer_needs_deferred_self_binding(
+                    initializer,
+                    binding.name.as_str(),
+                    is_const,
+                );
                 // In a nested block (a loop body, a block statement) only a
                 // SELF-RECURSIVE arrow is reserved: `const g = (x) => x <= 0 ?
                 // 0 : g(x - 1)` names its own binding from its body, which does
@@ -820,6 +827,7 @@ impl ModuleBuilder<'_> {
                         self.initializer_needs_deferred_self_binding(
                             initializer,
                             binding.name.as_str(),
+                            decl.kind == oxc::ast::ast::VariableDeclarationKind::Const,
                         )
                     })) {
                 self.local_arrow_existing_body_local(binding.name.as_str(), body)
@@ -829,6 +837,7 @@ impl ModuleBuilder<'_> {
             let mut provisional_self = None;
             let predeclared_self = if let BindingPattern::BindingIdentifier(binding) =
                 &declarator.id
+                && deferred_self_local.is_none()
                 && matches!(declarator.init, Some(Expression::FunctionExpression(_)))
             {
                 // not a new erasure: provisional self-binding while the initializer lowers
