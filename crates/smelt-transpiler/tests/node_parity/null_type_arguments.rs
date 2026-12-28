@@ -18,8 +18,8 @@ fn a_generic_function_tells_null_from_undefined() -> TestResult {
     let program = verified_program("null_type_argument", &[])?;
     // The value keeps its one layer, and the caller names the absent value.
     ensure(
-        program.contains("typed::<_, SmeltNullAbsence<SmeltOwnAbsence>>(n.clone())")
-            && program.contains("typed::<_, SmeltOwnAbsence>(u.clone())"),
+        program.contains("typed::<_, SmeltNullAbsence<SmeltOwnAbsence>>(n)")
+            && program.contains("typed::<_, SmeltOwnAbsence>(u)"),
         "a call does not say which absent value its argument is",
     )?;
     // One type parameter for each `T`, on the functions that ask.

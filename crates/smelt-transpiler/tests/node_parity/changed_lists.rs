@@ -87,7 +87,7 @@ fn aliased_record_reads() -> TestResult {
     let program = verified_program("aliased_record_reads", &[])?;
     for expected in [
         "{ let smelt_field = w.0.borrow().n; smelt_field }",
-        "+ v.0.borrow().n.clone();",
+        "+ v.0.borrow().n;",
     ] {
         ensure(
             program.contains(expected),
