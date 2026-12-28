@@ -408,7 +408,7 @@ impl FunctionEmitter<'_> {
         // A JS Set can choose its membership index from the whole slice.
         // Keep the original element type and first-appearance order for
         // both representations, including generics instantiated at numbers.
-        let read = list_read_expr(&self.operand_expr(list)?);
+        let read = list_read_expr(&self.operand_expr(list)?.read_in_place());
         if self.type_is_hash_set_key_safe(set_item_ty) {
             return Ok(RustExpr::opaque(format!(
                 "{}.iter().cloned().collect::<SmeltPrimSet<_>>()",
@@ -1537,7 +1537,7 @@ impl FunctionEmitter<'_> {
             let depth_text = self.flat_depth_expr(depth)?;
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_flat_depth = (({depth_text}) as f64).max(0.0).floor() as i64; smelt_flat_erased(&{}.borrow(), smelt_flat_depth) }}",
-                self.operand_expr(list)?.tight(),
+                self.operand_expr(list)?.read_in_place().tight(),
                 depth_text = depth_text.delimited()
             )));
         }

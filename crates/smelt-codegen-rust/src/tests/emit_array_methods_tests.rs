@@ -597,7 +597,7 @@ function compare(left?: Record<string, unknown>, right?: Record<string, unknown>
         rust_items(&source, &["fn compare"]),
         r#"fn compare(left: Option<SmeltRecord<JsString, SmeltUnknown>>, right: Option<SmeltRecord<JsString, SmeltUnknown>>) -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_3: bool;
-let _smelt_tmp_2: bool = !(match (left.clone().as_ref(), right.clone().as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false });
+let _smelt_tmp_2: bool = !(match (left.as_ref(), right.as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false });
 if _smelt_tmp_2 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(left).toBe(right) (<memory>:5:3)".into())));
 }

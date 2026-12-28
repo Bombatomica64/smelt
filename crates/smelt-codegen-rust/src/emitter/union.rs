@@ -1107,7 +1107,7 @@ impl FunctionEmitter<'_> {
             } else {
                 format!(
                     "matches!({}, {})",
-                    payload.delimited(),
+                    payload.looked_at().delimited(),
                     patterns.join(" | ")
                 )
             })

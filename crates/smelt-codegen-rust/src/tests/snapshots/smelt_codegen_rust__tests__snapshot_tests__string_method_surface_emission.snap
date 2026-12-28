@@ -9,16 +9,16 @@ expression: emitted
 
 fn main() {
     let word: JsString = JsString::from("Smelt");
-    let lower: JsString = word.clone().to_lower_case();
-    let upper: JsString = word.clone().to_upper_case();
-    let trimmed: JsString = word.clone().trim().to_js_string();
+    let lower: JsString = word.to_lower_case();
+    let upper: JsString = word.to_upper_case();
+    let trimmed: JsString = word.trim().to_js_string();
     let _smelt_tmp_17: JsString = JsString::from("Sm");
-    let starts: bool = word.clone().starts_with(&_smelt_tmp_17);
+    let starts: bool = word.starts_with(&_smelt_tmp_17);
     let _smelt_tmp_20: JsString = JsString::from("lt");
-    let ends: bool = word.clone().ends_with(&_smelt_tmp_20);
+    let ends: bool = word.ends_with(&_smelt_tmp_20);
     let first: f64 = word.index_of(&JsString::from("m"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
     let last: f64 = word.last_index_of(&JsString::from("t"), usize::MAX).map_or(-1.0, |smelt_index| smelt_index as f64);
-    let replaced: JsString = word.clone().replace_first(&JsString::from("Sm"), &JsString::from("sm"));
+    let replaced: JsString = word.replace_first(&JsString::from("Sm"), &JsString::from("sm"));
     let repeated: JsString = word.clone().repeat(3.0 as usize);
     let padded_start: JsString = { let smelt_value = &word; let smelt_target_len = 8.0 as usize; let smelt_pad = &JsString::from("0"); let smelt_current_len = smelt_value.len(); if smelt_current_len >= smelt_target_len || smelt_pad.is_empty() { smelt_value.to_owned() } else { let smelt_needed = smelt_target_len - smelt_current_len; let smelt_padding: JsString = smelt_pad.repeat(smelt_needed.div_ceil(smelt_pad.len())).slice(0, smelt_needed); smelt_padding + smelt_value } };
     let ch: JsString = { let smelt_index = 1.0 as f64; if smelt_index < 0.0 { None } else { word.char_at(smelt_index as usize) } }.unwrap_or_default();

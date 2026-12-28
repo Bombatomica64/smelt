@@ -59,7 +59,7 @@ _smelt_tmp_5 = items.len();
 _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
 if !(_smelt_tmp_6) { break; }
 item = items.borrow()[_smelt_tmp_4].clone();
-_smelt_tmp_7 = match (item.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
+_smelt_tmp_7 = match &(item.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
 if _smelt_tmp_7 {
 _smelt_tmp_8 = { let smelt_push_item = item; out.push(smelt_push_item); out.len() as f64 };
 } else {
@@ -111,11 +111,11 @@ export function firstDisabled(rows: Record<string, unknown>[]): number {
         rust_fn(&source, "first_disabled"),
         r#"fn first_disabled(rows: SmeltList<SmeltRecord<JsString, SmeltUnknown>>) -> f64 {
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: SmeltRecord<JsString, SmeltUnknown>, _arg0: f64, _arg1: &SmeltList<SmeltRecord<JsString, SmeltUnknown>>| {
-let _smelt_tmp_1: bool = !(match smelt_record_property(&closure_arg_0, &JsString::from("enabled")).clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true });
+let _smelt_tmp_1: bool = !(match &smelt_record_property(&closure_arg_0, &JsString::from("enabled")).clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true });
 _smelt_tmp_1
 });
 let _smelt_tmp_2: f64 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltRecord<JsString, SmeltUnknown>, _arg0: f64, _arg1: &SmeltList<SmeltRecord<JsString, SmeltUnknown>>| {
-let _smelt_tmp_1: bool = !(match smelt_record_property(&closure_arg_0, &JsString::from("enabled")).clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true });
+let _smelt_tmp_1: bool = !(match &smelt_record_property(&closure_arg_0, &JsString::from("enabled")).clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true });
 _smelt_tmp_1
 }); let smelt_array = &rows; let smelt_value = smelt_array.borrow().iter().enumerate().find_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) { Some(smelt_index as f64) } else { None }).unwrap_or(-1.0); smelt_value };
 return _smelt_tmp_2;

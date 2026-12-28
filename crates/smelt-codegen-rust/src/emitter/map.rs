@@ -1858,6 +1858,8 @@ impl FunctionEmitter<'_> {
         ) {
             return Err(EmitError::new("dict projection receiver must be a dict"));
         }
+        // Every projection below only reads the dictionary.
+        let dict_text = dict_text.read_in_place();
         // A property-key record enumerates in JavaScript's own-key order
         // (array indices ascending, then strings, then symbols, each in
         // insertion order), which its insertion-ordered backing does not keep.
