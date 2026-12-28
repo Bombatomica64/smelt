@@ -84,3 +84,10 @@ fn text_of_members() -> TestResult {
 fn members_across_modules() -> TestResult {
     verified_modules("enum_members_across_modules")
 }
+
+/// Behaviour, against `CPython`: members that `:=`, a chained assignment or a
+/// container filled later holds, and members matched beside sequence patterns.
+#[test]
+fn members_in_patterns() -> TestResult {
+    verified_program("enum_members_in_patterns").map(drop)
+}
