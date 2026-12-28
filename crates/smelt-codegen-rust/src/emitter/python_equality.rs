@@ -86,23 +86,111 @@ impl Number {
 
 impl FunctionEmitter<'_> {
     /// How `lhs == rhs`, or `!=`, compares two Python containers of different
-    /// types. `None` for any other pair, and for one whose items have an equality
-    /// of their own that only the class knows.
+    /// types, or two values of one type that holds a union. `None` for any other
+    /// pair, and for one whose items have an equality of their own that only the
+    /// class knows.
     pub(super) fn python_container_rule(
         &self,
         op: BinOp,
         left: TypeId,
         right: TypeId,
     ) -> Option<ContainerEquality> {
-        if !matches!(op, BinOp::Eq | BinOp::NotEq)
-            || self.function.language != Language::Python
-            || left == right
-            || !self.may_be_container(left)
-            || !self.may_be_container(right)
-        {
+        if !matches!(op, BinOp::Eq | BinOp::NotEq) || self.function.language != Language::Python {
+            return None;
+        }
+        if left == right {
+            return self
+                .compares_unions_by_member(left)
+                .then_some(ContainerEquality::Native);
+        }
+        if !self.may_be_container(left) || !self.may_be_container(right) {
             return None;
         }
         self.python_equality(left, right)
+    }
+
+    /// Whether `ty` holds a union and `==` of two values of it is that of the
+    /// type: a Python union compares the members it holds
+    /// ([`Self::python_union_equality`]).
+    fn compares_unions_by_member(&self, ty: TypeId) -> bool {
+        crate::stdlib::is_python(self.mir) && self.holds_union(ty) && self.is_compared_typed(ty)
+    }
+
+    /// Whether `ty` is a union or a container of one.
+    fn holds_union(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Union(_)) => true,
+            None | Some(Type::Function(_) | Type::Class { .. }) => false,
+            Some(kind) => kind.children().any(|child| self.holds_union(child)),
+        }
+    }
+
+    /// Whether every part of `ty` that `==` reads has a type of its own.
+    fn is_compared_typed(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            None | Some(Type::Unknown | Type::TypeParam { .. }) => false,
+            Some(Type::Union(_)) => self
+                .concrete_union_members(ty)
+                .is_some_and(|members| members.iter().all(|item| self.is_compared_typed(*item))),
+            // A callable and a class carry their own storage.
+            Some(Type::Function(_) | Type::Class { .. }) => true,
+            Some(kind) => kind.children().all(|child| self.is_compared_typed(child)),
+        }
+    }
+
+    /// The body of `eq` of the enum of a Python union of `members`: the two held
+    /// are equal by the rule of their types. A pair whose equality only a class
+    /// knows is compared erased.
+    ///
+    /// `None` for the union of another language, whose `==` is not Python's.
+    pub(super) fn python_union_equality(
+        &self,
+        members: &[TypeId],
+    ) -> Result<Option<String>, EmitError> {
+        let is_enum = |member: &TypeId| matches!(self.mir.types.get(*member), Some(Type::Class { name, .. }) if self.is_data_enum(*name));
+        if !crate::stdlib::is_python(self.mir) && !members.iter().any(is_enum) {
+            return Ok(None);
+        }
+        let mut arms = String::new();
+        for (left, one) in members.iter().enumerate() {
+            for (right, other) in members.iter().enumerate() {
+                let (held, beside) = ("smelt_left", "smelt_right");
+                let equal = match self.member_pair_equality(*one, *other) {
+                    Some(ContainerEquality::Never) => continue,
+                    Some(rule) => self.write_container_equality(&rule, held, beside, 0)?,
+                    None if one == other && self.is_callable(*one) => {
+                        format!("::std::rc::Rc::ptr_eq({held}, {beside})")
+                    }
+                    None => format!(
+                        "{held}.clone().into_smelt_unknown() == {beside}.clone().into_smelt_unknown()"
+                    ),
+                };
+                arms.push_str(&format!(
+                    "            (Self::M{left}({held}), Self::M{right}({beside})) => {equal},\n"
+                ));
+            }
+        }
+        Ok(Some(format!(
+            "        match (self, other) {{\n{arms}            #[allow(unreachable_patterns)]\n            _ => false,\n        }}\n"
+        )))
+    }
+
+    /// How two members of one union, of the types `one` and `other`, compare.
+    fn member_pair_equality(&self, one: TypeId, other: TypeId) -> Option<ContainerEquality> {
+        let has_own = one != other
+            || self.is_compared_typed(one)
+                && crate::derive_impls::type_supports_partial_eq(
+                    self.mir,
+                    self.context,
+                    one,
+                    &mut Vec::new(),
+                );
+        has_own.then(|| self.python_equality(one, other)).flatten()
+    }
+
+    /// Whether `ty` is that of a function.
+    fn is_callable(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::Function(_)))
     }
 
     /// Whether a value of type `ty` is, or may be, a container.

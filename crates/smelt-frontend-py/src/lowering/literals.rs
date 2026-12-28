@@ -1495,8 +1495,10 @@ impl ModuleBuilder<'_> {
         {
             return Ok(text);
         }
-        let lhs = self.expression(&b.left, body)?;
-        let rhs = self.expression(&b.right, body)?;
+        let left = self.expression(&b.left, body)?;
+        let right = self.expression(&b.right, body)?;
+        let is_set_operator = matches!(b.op, Operator::BitOr | Operator::BitAnd | Operator::BitXor | Operator::Sub);
+        let (lhs, rhs) = if is_set_operator { (self.view_as_set(&b.left, left, body), self.view_as_set(&b.right, right, body)) } else { (left, right) };
         if let Some(expr) = self.set_operator_expression(b.op, lhs, rhs, span, body)? {
             return Ok(expr);
         }
@@ -2731,14 +2733,16 @@ impl ModuleBuilder<'_> {
         // only when `a < b` holds: each comparison reads the operand the one
         // before it lowered, and the conjunction short-circuits.
         let mut lhs = self.expression(c.first_operand(), body)?;
+        let mut written = c.first_operand();
         let mut chained: Option<smelt_hir::ExprId> = None;
         for (op, comparator) in c.ops.iter().zip(c.comparators()) {
             let rhs = self.expression(comparator, body)?;
-            let comparison = self.compare_pair(*op, lhs, rhs, span, body)?;
+            let (one, other) = self.compared_views(*op, (written, lhs), (comparator, rhs), body);
+            let comparison = self.compare_pair(*op, one, other, span, body)?;
             chained = Some(chained.map_or(comparison, |previous| {
                 self.short_circuit(BinOp::And, previous, comparison, span, body)
             }));
-            lhs = rhs;
+            (written, lhs) = (comparator, rhs);
         }
         chained.ok_or_else(|| SmeltError::unsupported(span, "a comparison needs an operator"))
     }

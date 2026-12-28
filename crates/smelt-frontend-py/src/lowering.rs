@@ -1005,6 +1005,8 @@ include!("lowering/class_comparison.rs");
 include!("lowering/equality_methods.rs");
 // `==` of instances whose classes answer it with a method.
 include!("lowering/method_comparison.rs");
+// `d.keys()` and `d.items()` where Python uses them as sets.
+include!("lowering/dict_views.rs");
 // Which operand of `a < b` or `a != b` Python asks first.
 include!("lowering/operand_order.rs");
 // `type(x) is type(y)` and `type(x) is C`.

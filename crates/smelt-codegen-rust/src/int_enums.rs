@@ -121,50 +121,6 @@ pub(crate) fn held_value_text(
     value_text(mir, context, mir.class_named(*name)?, member)
 }
 
-/// The body of `eq` of the Python union of `arms` where a member of one is a number
-/// or a text beside another that is: `Level.LOW == 1`. `None` for any other union.
-pub(crate) fn union_equality_text(
-    mir: &Mir,
-    context: &EmitContext,
-    arms: &[TypeId],
-) -> Option<String> {
-    let is_enum = |arm: &TypeId| held_value_text(mir, context, *arm, "left").is_some();
-    if !arms.iter().any(is_enum) {
-        return None;
-    }
-    let value = |arm: TypeId, name: &str| {
-        held_value_text(mir, context, arm, name)
-            .map_or_else(|| name.to_owned(), |text| format!("(&{text})"))
-    };
-    let mut text = "        match (self, other) {\n".to_owned();
-    for (left, arm) in arms.iter().enumerate() {
-        text.push_str(&format!(
-            "            (Self::M{left}(left), Self::M{left}(right)) => left == right,\n"
-        ));
-        let Some(kind) = member_data(mir, *arm) else {
-            continue;
-        };
-        for (right, other) in arms.iter().enumerate() {
-            if left == right || member_data(mir, *other) != Some(kind) {
-                continue;
-            }
-            let read = match kind {
-                PyEnumData::Int => ".number_key()",
-                PyEnumData::Str => ".as_str()",
-            };
-            text.push_str(&format!(
-                "            (Self::M{left}(left), Self::M{right}(right)) => {}{read} == {}{read},\n",
-                value(*arm, "left"),
-                value(*other, "right")
-            ));
-        }
-    }
-    text.push_str(
-        "            #[allow(unreachable_patterns)]\n            _ => false,\n        }\n",
-    );
-    Some(text)
-}
-
 /// The arms of the `match` that hashes a value of the Python union of `arms` by the
 /// number or text it is, as two that are equal have to be. `None` for a union of
 /// anything else.

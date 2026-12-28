@@ -1,0 +1,35 @@
+//! `==` of unions, of what holds them, and of the views of a dictionary.
+//!
+//! A union was compared through an untyped value, where a set and a dictionary are
+//! sequences: `{1, "a"} == {"a", 1}` was `False`. It compares the member it holds
+//! now. `d.keys()` and `d.items()` were compared as lists.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Behaviour, against `CPython`: sets and dictionaries of a union, filled in one
+/// order and in another, in every comparison and set operation.
+///
+/// Type preservation: nothing is compared as an untyped value.
+#[test]
+fn containers_of_a_union_in_another_order() -> TestResult {
+    let program = verified_program("union_containers_in_another_order")?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        "a union is compared as an untyped value",
+    )
+}
+
+/// Behaviour, against `CPython`: unions that hold sets, dictionaries, instances,
+/// lists and numbers, compared, searched, counted and removed.
+#[test]
+fn unions_are_equal_when_what_they_hold_is() -> TestResult {
+    verified_program("unions_compared_by_what_they_hold").map(drop)
+}
+
+/// Behaviour, against `CPython`: the keys and the items of each kind of mapping,
+/// compared with each other, with a set and with a list, and combined.
+#[test]
+fn dictionary_views_are_sets() -> TestResult {
+    verified_program("dict_views_compared_as_sets").map(drop)
+}
