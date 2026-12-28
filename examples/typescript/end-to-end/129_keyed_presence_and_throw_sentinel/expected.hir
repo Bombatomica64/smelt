@@ -79,11 +79,10 @@ interned types
   t16 = Unknown
   t17 = Optional<TrieNode>
   t18 = Optional<fn(List<String>) -> None>
-  t19 = Int
-  t20 = fn(String, Int, List<String>) -> Bool
+  t19 = Float
+  t20 = fn(String, Float, List<String>) -> Bool
   t21 = Optional<None>
   t22 = Optional<Dict<String, List<String>>>
   t23 = Optional<List<String>>
   t24 = RegExp
-  t25 = Float
-  t26 = fn(Router, String, String) -> None
+  t25 = fn(Router, String, String) -> None

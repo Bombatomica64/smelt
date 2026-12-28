@@ -569,6 +569,13 @@ fn keyed_view_write_and_shape_overloads() -> TestResult {
     verify_node_parity("keyed_view_write_and_shape_overloads")
 }
 
+/// A closure in a declaration's initializer reads and writes the binding
+/// declared, in a module, a function, a block and each run of a loop.
+#[test]
+fn own_initializer() -> TestResult {
+    verified_program("own_initializer", &[]).map(drop)
+}
+
 /// A Proxy answers through its handler's traps on object, function and callable
 /// object targets, and `f(x)(...args)` spreads into the returned function.
 #[test]
@@ -3876,8 +3883,8 @@ fn any_slot_identity() -> TestResult {
         .collect::<Result<Vec<_>, _>>()?
         .join("\n");
     for typed in [
-        "replace_first(SmeltList::clone(&pts.clone()).into_live_smelt_unknown())",
-        "erased = SmeltList::clone(&classes.clone()).into_live_smelt_unknown()",
+        "replace_first(SmeltList::clone(&pts).into_live_smelt_unknown())",
+        "erased = SmeltList::clone(&classes).into_live_smelt_unknown()",
         "smelt_live_has(&k.0, \"label\", true)",
         "smelt_live_has(&k.0, \"extra\", false)",
     ] {
@@ -4310,6 +4317,28 @@ fn static_call_constant_slots() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// A callback that changes the list it walks through its last argument, also
+/// when the list has no other name (`[1, 2].map((x, i, all) => all.pop())`).
+#[test]
+fn walked_list_changes() -> TestResult {
+    verified_program("walked_list_changes", &[]).map(drop)
+}
+
+/// A getter, a conversion or a callback writes the place the value it runs for
+/// was read from: no borrow of that place may still be held.
+#[test]
+fn looked_at_while_written() -> TestResult {
+    verified_program("looked_at_while_written", &[]).map(drop)
+}
+
+/// A generic function lends a callback its elements. One that only reads them
+/// takes the reference; one that assigns, keeps, returns or hands on what it was
+/// given has its own copy.
+#[test]
+fn callback_lent_values() -> TestResult {
+    verified_program("callback_lent_values", &[]).map(drop)
 }
 
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
@@ -6494,6 +6523,25 @@ fn list_writes_of_another_type_with_live_records() -> TestResult {
     verified_program("list_writes_of_another_type_with_live_records", &[]).map(drop)
 }
 
+/// `Date.now()` and `Date.UTC()` divide and scale as numbers, and hold fractions.
+#[test]
+fn date_numbers() -> TestResult {
+    verified_program("date_numbers", &[]).map(drop)
+}
+
+/// So does the index a callback or an iterator gives.
+#[test]
+fn index_numbers() -> TestResult {
+    verified_program("index_numbers", &[]).map(drop)
+}
+
+/// The index of a callback is a position, whatever the callback does with it or
+/// with the list, and whoever else calls it.
+#[test]
+fn callback_positions() -> TestResult {
+    verified_program("callback_positions", &[]).map(drop)
+}
+
 /// Which text names an element, and what `for...in` over a typed array visits.
 #[test]
 fn canonical_element_keys() -> TestResult {
@@ -6510,4 +6558,30 @@ fn own_class_name_as_value() -> TestResult {
 #[test]
 fn frozen_write_order() -> TestResult {
     verified_program("frozen_write_order", &[]).map(drop)
+}
+
+/// The keys a value owns: the ones its kind hides, statics, prototypes, and one list
+/// behind `getOwnPropertyNames`, `Reflect.ownKeys` and `hasOwn`.
+#[test]
+fn own_property_names() -> TestResult {
+    verified_program("own_property_names", &[]).map(drop)
+}
+
+/// `Object.hasOwn`, `in` and `getOwnPropertyNames` agree on what a function owns:
+/// only a `function` or a class has a `prototype`, not an arrow, a method or a builtin.
+#[test]
+fn function_own_names() -> TestResult {
+    verified_program("function_own_names", &[]).map(drop)
+}
+
+/// The functions of `Object`, `Reflect`, `Promise` and the prototypes read as values.
+#[test]
+fn builtin_functions_as_values() -> TestResult {
+    verified_program("builtin_functions_as_values", &[]).map(drop)
+}
+
+/// A class expression bound to a name in a function, and classes that share a name.
+#[test]
+fn class_expression_own_name() -> TestResult {
+    verified_program("class_expression_own_name", &[]).map(drop)
 }

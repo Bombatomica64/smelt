@@ -139,7 +139,7 @@ module examples/typescript/end-to-end/134_absence_and_host_boundaries/input.ts (
     #120: Float = 10.0
     #121: Float = 255.0
     #122: List<Float> = [#120, #121]
-    #123: fn(Float, Int, List<Float>) -> String = closure BodyId(6) captures 0 -> String
+    #123: fn(Float, Float, List<Float>) -> String = closure BodyId(6) captures 0 -> String
     #124: List<String> = list_map #122, #123
     #125: String = ","
     #126: String = string_join #124, #125
@@ -242,5 +242,4 @@ interned types
   t49 = Optional<String | File>
   t50 = RegExp
   t51 = async fn() -> Future<None>
-  t52 = Int
-  t53 = fn(Float, Int, List<Float>) -> String
+  t52 = fn(Float, Float, List<Float>) -> String

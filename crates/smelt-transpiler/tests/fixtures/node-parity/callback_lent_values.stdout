@@ -1,0 +1,25 @@
+2 1
+2 2 0
+[ 'a1', 'b2', 'a3' ] [ 3, 5, 9 ]
+[ 'a', 'b', 'old' ]
+[ 'new2', 'new3', 'new4' ] a,b,a
+[ 2, 3 ] [ 's!' ]
+[ 11, 12, 13 ] 11 [ 'a', 't' ]
+true true 3
+[ 'changed11', 'b12', 'a13' ]
+[ 'changed/11changed/11', 'b/12b/12', 'a/13a/13' ]
+1 1 1 true
+[ 'p3', 'q2' ] 2
+[ 'u1', 'z8' ]
+[ 4n, 11n, -3n ] [ 9n, 100n, 16n ] [ -3n, -10n, 4n ] [ true, true, false ] [ false, true, false ] [ 0n, 1n, -1n ]
+[ 13n, 6n ] [ true, false ] [ false, false ] [ 2n, 8n ] [ false, false ]
+[ '3', '10', '-4' ] [ 3.5, 10.5, -3.5 ] [ 'y', 'y', 'y' ] [ 'bigint', 'bigint', 'bigint' ] [ 12n, 40n, -16n ]
+[ false, true ] [ false, false ] [ 'ba', 'acc' ] [ true, false ] [ 'b!', 'a', 'cc!' ] [ 1, 1, 1 ]
+[ false ] [ 2 ] [ 8 ] [ false ]
+[ false ] [ [ 1, 2, 3 ] ] [ 3 ] [ '1,2', '3' ]
+[ 1, 7 ] [ false ] [ false, true ]
+[ false, false ] [ 2, 'as', 2 ] [ false, false ]
+[ 3 ] [ true ] [ false ] [ { x: 1, s: 'q' }, { x: 2, s: 'r' } ] [ { x: 1, s: 'q' }, { x: 2, s: 'r' } ]
+n4 xy-x b34
+[ 2, 3 ] [ 'cc' ] [ 'cc' ] [ 10n ]
+[ 'cc' ] [ 'cc' ] b { x: 2, s: 'r' }

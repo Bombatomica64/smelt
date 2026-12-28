@@ -174,3 +174,25 @@ pub(crate) fn substitute_and_intern(
     };
     types.intern(substituted)
 }
+
+/// [`substitute_and_intern`] through a shared reference.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared with the index of the program, and with no other crate"
+)]
+pub(crate) fn substitute_late(
+    types: &TypeInterner,
+    ty: TypeId,
+    substitutions: &HashMap<Symbol, TypeId>,
+) -> TypeId {
+    let Some(kind) = types.get(ty) else {
+        return ty;
+    };
+    if let Type::TypeParam { name } = kind {
+        return substitutions.get(name).copied().unwrap_or(ty);
+    }
+    match kind.try_map_children(|child| Some(substitute_late(types, child, substitutions))) {
+        Some(stated) if stated != *kind => types.intern_late(stated),
+        _ => ty,
+    }
+}

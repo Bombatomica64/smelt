@@ -43,11 +43,12 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "called",
-              "installed")
+              "installed", "open", "turns")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
 STORAGES = ("plain", "option")
+OPEN_ANSWERS = ("direct", "checked")
 REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
 MEMBERS = ("string", "number", "boolean")
@@ -59,6 +60,9 @@ NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
 SEEN_ANSWERS = ("viewed", "copied")
 PLAIN_ANSWERS = ("printed", "formatted")
+# What the callback of a list operation is given as its index, and the statements of turns.json.
+TURN_ANSWERS = ("position", "any")
+TURN_STATEMENTS = {"makes": 1, "moves": 2, "walks": 1, "uses": 1}
 GENERIC_ANSWERS = ("generic", "erased")
 CALL_CHECKS = ("direct", "checked")
 CALLED_ANSWERS = {"typed": "true", "whole": "false"}
@@ -389,6 +393,23 @@ def render_plain(case):
     return f"Plain.plan {len(case['definitions'])} [ {definitions} ] {asked} ≡ Plain.{case['answer']}"
 
 
+def render_turns(case):
+    """The AnTT type of one case of turns.json."""
+    only_keys(case, ("name", "body", "asked", "answer"))
+    if case["answer"] not in TURN_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    numbers = {}
+    statements = []
+    for kind, *names in case["body"]:
+        if TURN_STATEMENTS.get(kind) != len(names):
+            raise CaseError(f"malformed statement `{kind}`")
+        locals_named = " ".join(str(numbers.setdefault(name, len(numbers))) for name in names)
+        statements.append(f"Turns.{kind} {locals_named}")
+    # Each round before the last finds at least one more local.
+    return (f"Turns.argument {len(numbers)} [ {', '.join(statements)} ] {numbers[case['asked']]} "
+            f"≡ Turns.{case['answer']}")
+
+
 def optional(value, one):
     """An AnTT option: `none` for null, or what `one` makes of the value."""
     return "none" if value is None else f"(some ({one(value)}))"
@@ -684,6 +705,16 @@ def render_keys(case):
     return f"{answers} ≡ {wanted}"
 
 
+def render_open(case):
+    """The AnTT type of one case of open.json: may a read of a named property take what its field holds?"""
+    only_keys(case, ("name", "open", "wide", "answer"))
+    if not isinstance(case["open"], bool) or not isinstance(case["wide"], bool):
+        raise CaseError("whether a type has a signature or a wider view is `true` or `false`")
+    if case["answer"] not in OPEN_ANSWERS:
+        raise CaseError(f"`{case['answer']}` is no answer")
+    return f"Open.plan {str(case['open']).lower()} {str(case['wide']).lower()} ≡ Open.{case['answer']}"
+
+
 def render_called(case):
     """The AnTT type of one case of called.json: do all the functions the value can be take what a call gives?"""
     only_keys(case, ("name", "facts", "counting", "ask", "answer"))
@@ -741,6 +772,7 @@ from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Keys use lacked
 use smelt.Keys
+use smelt.Open
 use smelt.Plain
 use smelt.Seen
 from smelt.Point use assign, assume, havoc
@@ -749,6 +781,7 @@ from smelt.View use copy, judge, kept, members, view
 use smelt.View
 from smelt.Tuples use any, at, place, short, tuple
 use smelt.Tuples
+use smelt.Turns
 from native.Int use computes, neg_of_nat, of_nat
 from native.List use get_or
 from std.Bool use cond, false, true
@@ -757,12 +790,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Open.runs Plain.runs Seen.runs Tuples.runs Turns.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           called, installed):
+           called, installed, opened, turns):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -772,7 +805,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
              ("generic", generics, render_generic), ("called", called, render_called),
-             ("installed", installed, render_installed))
+             ("installed", installed, render_installed), ("open", opened, render_open),
+             ("turns", turns, render_turns))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -819,6 +853,12 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(CALLED_ANSWERS) - {case["answer"] for case in called}
     if missing:
         raise CaseError(f"no called case expects {sorted(missing)}")
+    missing = set(OPEN_ANSWERS) - {case["answer"] for case in opened}
+    if missing:
+        raise CaseError(f"no open case expects {sorted(missing)}")
+    missing = set(TURN_ANSWERS) - {case["answer"] for case in turns}
+    if missing:
+        raise CaseError(f"no turns case expects {sorted(missing)}")
     return "\n".join(text)
 
 

@@ -12,3 +12,13 @@ def keepPair(value: T, seen: list[T]) -> tuple[T, bool]:
     seen.append(value)
     later = value if len(seen) > 1 else None
     return (value, later is not None)
+
+
+class Shelf:
+    def __init__(self) -> None:
+        self.first: str | None = None
+
+    def keep(self, name: str) -> str | None:
+        before = self.first
+        self.first = name
+        return before

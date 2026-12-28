@@ -1,0 +1,3 @@
+{'a': <Level.LOW: 1>} {<Level.LOW: 1>: <Level.HIGH: 3>}
+{<Level.HIGH: 3>} (<Level.HIGH: 3>,) [<Level.HIGH: 3>] [<Level.LOW: 1>, 9]
+red ['a']

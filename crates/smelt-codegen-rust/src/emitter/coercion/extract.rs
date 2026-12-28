@@ -35,7 +35,7 @@ impl FunctionEmitter<'_> {
             .can_extract_unknown_object_record(target)
             .then(|| {
                 self.record_of_entries(
-                    &RustExpr::path("smelt_record_map"),
+                    &RustExpr::bound("smelt_record_map"),
                     (string_ty, unknown_ty),
                     target,
                     scope,
@@ -208,7 +208,7 @@ impl FunctionEmitter<'_> {
                 ) {
                     "smelt_value".to_owned()
                 } else {
-                    self.erase_rendered(&RustExpr::path("smelt_value"), *item_ty)?
+                    self.erase_rendered(&RustExpr::bound("smelt_value"), *item_ty)?
                         .into_string()
                 };
                 statements.push(format!(
@@ -325,7 +325,7 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         let mapped_value = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             source_inner,
             target_inner,
             scope,
@@ -409,7 +409,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let held = if absent {
-            RustExpr::path("smelt_value")
+            RustExpr::bound("smelt_value")
         } else {
             value.clone()
         };
@@ -497,6 +497,29 @@ impl FunctionEmitter<'_> {
             }
             _ => false,
         }
+    }
+
+    /// `read`, what an object holds under its property `field`, at the type `target`: a value `target` does not have throws
+    /// ([`smelt_mir::Rvalue::PropertyReadAt`]).
+    pub(in crate::emitter) fn property_read_at(
+        &self,
+        read: &Operand,
+        field: Symbol,
+        target: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let held = self.operand_expr(read)?;
+        if self.renders_erased(target)? {
+            return Ok(held);
+        }
+        let present = RustExpr::path("smelt_present");
+        let taken = self.extract_rendered(&present, target, &self.render_scope())?;
+        Ok(RustExpr::atom(crate::stray_storage::held_text(
+            self.mir,
+            field,
+            held.delimited(),
+            target,
+            taken.as_str(),
+        )))
     }
 
     /// An asserted cast of an erased value to `target`, then to the destination.
@@ -814,7 +837,7 @@ impl FunctionEmitter<'_> {
             && absence == smelt_hir::Absence::Undefined
         {
             let base_text =
-                self.extract_rendered(&RustExpr::path("smelt_optional_source"), base, scope)?;
+                self.extract_present(&RustExpr::bound("smelt_optional_source"), base, scope)?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "match smelt_unknown_absences({text}) {{ None => None, Some(None) => Some(None), Some(Some(smelt_optional_source)) => Some(Some({base_text})) }}",
                 text = text.delimited(),
@@ -830,7 +853,7 @@ impl FunctionEmitter<'_> {
             // `undefined` and nullish siblings below perform, spelled
             // through the same family of prelude helpers.
             let inner_text =
-                self.extract_rendered(&RustExpr::path("smelt_optional_source"), inner, scope)?;
+                self.extract_present(&RustExpr::bound("smelt_optional_source"), inner, scope)?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "{{ let smelt_optional_source = {text}; if smelt_unknown_is_null(&smelt_optional_source) {{ None }} else {{ Some({inner_text}) }} }}",
                 text = text.delimited(),
@@ -850,7 +873,7 @@ impl FunctionEmitter<'_> {
             // `Option<JsNull>`) splits the same way: a loose nullish test
             // read an erased `null` as the slot's `undefined`.
             if text.is_trivial_place() {
-                let inner_text = self.extract_rendered(text, inner, scope)?;
+                let inner_text = self.extract_present(text, inner, scope)?;
                 return Ok(RustExpr::loose(format!(
                     "if smelt_unknown_is_undefined({}) {{ None }} else {{ Some({inner_text}) }}",
                     text.borrowed_value().delimited(),
@@ -858,7 +881,7 @@ impl FunctionEmitter<'_> {
                 )));
             }
             let inner_text =
-                self.extract_rendered(&RustExpr::path("smelt_optional_source"), inner, scope)?;
+                self.extract_present(&RustExpr::bound("smelt_optional_source"), inner, scope)?;
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_optional_source = {text}; if smelt_unknown_is_undefined(&smelt_optional_source) {{ None }} else {{ Some({inner_text}) }} }}",
                 text = text.delimited(),
@@ -872,7 +895,7 @@ impl FunctionEmitter<'_> {
         // the value is produced exactly once; a bare identifier is cheap
         // to re-read and keeps generated output stable.
         if text.is_trivial_place() {
-            let inner_text = self.extract_rendered(text, inner, scope)?;
+            let inner_text = self.extract_present(text, inner, scope)?;
             return Ok(RustExpr::loose(format!(
                 "if smelt_unknown_is_nullish({}) {{ None }} else {{ Some({inner_text}) }}",
                 text.borrowed_value().delimited(),
@@ -880,7 +903,7 @@ impl FunctionEmitter<'_> {
             )));
         }
         let inner_text =
-            self.extract_rendered(&RustExpr::path("smelt_optional_source"), inner, scope)?;
+            self.extract_present(&RustExpr::bound("smelt_optional_source"), inner, scope)?;
         Ok(RustExpr::atom(format!(
             "{{ let smelt_optional_source = {text}; if smelt_unknown_is_nullish(&smelt_optional_source) {{ None }} else {{ Some({inner_text}) }} }}",
             text = text.delimited(),
@@ -986,7 +1009,7 @@ impl FunctionEmitter<'_> {
             // it throws, so the adapter answers a callable that does.
             let default_callback = "SmeltErasedFunction { callback: ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| smelt_value_not_callable()), length: 0.0, object: None }";
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_value = {smelt_owned_text}; let smelt_function = match smelt_value.clone() {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_erased_callback: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| (smelt_function)(smelt_args).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))); smelt_link_function_identity_key(&smelt_erased_callback, smelt_origin_identity); SmeltErasedFunction {{ callback: smelt_erased_callback, length: smelt_function_length_or(&smelt_value, {length}.0), object: match smelt_value {{ SmeltUnknown::Object(smelt_object) => Some(smelt_object), _ => None }} }} }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
+                "{{ let smelt_value = {smelt_owned_text}; let smelt_function = match &smelt_value {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function.clone()), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_erased_callback: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| (smelt_function)(smelt_args).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))); smelt_link_function_identity_key(&smelt_erased_callback, smelt_origin_identity); SmeltErasedFunction {{ callback: smelt_erased_callback, length: smelt_function_length_or(&smelt_value, {length}.0), object: match smelt_value {{ SmeltUnknown::Object(smelt_object) => Some(smelt_object), _ => None }} }} }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
             ))));
         }
         // The callback slot and its return type render in `scope`, the
@@ -1030,14 +1053,14 @@ impl FunctionEmitter<'_> {
             // callable's own promise gives them, and a promise already
             // fulfilled with any other value.
             let converted_item =
-                self.extract_rendered(&RustExpr::path("smelt_flattened"), *item, scope)?;
+                self.extract_rendered(&RustExpr::bound("smelt_flattened"), *item, scope)?;
             self.carrier_format(self.carrier()?, format_args!(
                 "SmeltFuture::from_erased((smelt_result).into_smelt_unknown(), move |smelt_flattened| Ok::<_, {ERROR_BOX}>({converted_item}))", converted_item = converted_item.delimited()
             ))
         } else if rendered_return.shape() == RustShape::Erased {
             "smelt_result".to_owned()
         } else {
-            self.extract_rendered(&RustExpr::path("smelt_result"), return_target, scope)?
+            self.extract_rendered(&RustExpr::bound("smelt_result"), return_target, scope)?
                 .into_string()
         };
         let return_text = if function.may_throw {
@@ -1075,14 +1098,14 @@ impl FunctionEmitter<'_> {
             .collect::<Vec<_>>()
             .join(", ");
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_source_value = {smelt_owned_text}; let smelt_function = match smelt_source_value.clone() {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: {target_text} = if let Some(smelt_original) = smelt_restore_function_origin::<{target_text}>(&smelt_function) {{ if matches!(smelt_source_value, SmeltUnknown::Object(_)) {{ ::std::rc::Rc::new(move |{params}| (smelt_original)({forwarded_args})) }} else {{ smelt_original }} }} else {{ let smelt_adapter: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let smelt_result = {call_text}; {return_text} }}); if matches!(smelt_source_value, SmeltUnknown::Function(_)) {{ smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); }} smelt_adapter }}; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
+            "{{ let smelt_source_value = {smelt_owned_text}; let smelt_function = match &smelt_source_value {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function.clone()), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: {target_text} = if let Some(smelt_original) = smelt_restore_function_origin::<{target_text}>(&smelt_function) {{ if matches!(smelt_source_value, SmeltUnknown::Object(_)) {{ ::std::rc::Rc::new(move |{params}| (smelt_original)({forwarded_args})) }} else {{ smelt_original }} }} else {{ let smelt_adapter: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let smelt_result = {call_text}; {return_text} }}); if matches!(smelt_source_value, SmeltUnknown::Function(_)) {{ smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); }} smelt_adapter }}; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
         ))))
     }
 
     /// Extraction at an integer.
     pub(super) fn extract_int(&self, smelt_owned_text: &RustExpr) -> Result<RustExpr, EmitError> {
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "match {smelt_owned_text} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => smelt_value as i64, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value as i64, _ => 0_i64 }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value) as i64, SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1_i64 }} else {{ 0_i64 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => 0_i64 }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Integer), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Integer), smelt_owned_text = smelt_owned_text.delimited()
+            "match {looked_at} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => *smelt_value as i64, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value as i64, _ => 0_i64 }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value) as i64, SmeltUnknown::Bool(smelt_value) => if *smelt_value {{ 1_i64 }} else {{ 0_i64 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => 0_i64 }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Integer), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Integer), looked_at = smelt_owned_text.looked_at().delimited()
         ))))
     }
 
@@ -1100,9 +1123,10 @@ impl FunctionEmitter<'_> {
                 let value = RustExpr::chain(self.carrier_format(
                     self.carrier()?,
                     format_args!(
-                        "smelt_tuple_values.get({index}).cloned().unwrap_or(SmeltUnknown::Null)"
+                        "smelt_tuple_values.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
                     ),
-                ));
+                ))
+                .owned();
                 self.extract_rendered(&value, *item, scope)
             })
             .collect::<Result<Vec<_>, _>>()?

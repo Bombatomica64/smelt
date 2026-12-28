@@ -243,11 +243,10 @@ interned types
   t48 = fn() -> Pair<T>
   t49 = fn(T, T) -> Pair<T>
   t50 = Lists
-  t51 = Int
-  t52 = fn(List<String>, Int, List<List<String>>) -> String
-  t53 = List<Unknown>
-  t54 = fn(String) -> Float
+  t51 = fn(List<String>, Float, List<List<String>>) -> String
+  t52 = List<Unknown>
+  t53 = fn(String) -> Float
+  t54 = fn() -> Pair<Float>
   t55 = fn() -> Pair<Float>
-  t56 = fn() -> Pair<Float>
-  t57 = fn(fn(List<String>) -> String) -> String
-  t58 = fn(PartialOptions) -> Options
+  t56 = fn(fn(List<String>) -> String) -> String
+  t57 = fn(PartialOptions) -> Options

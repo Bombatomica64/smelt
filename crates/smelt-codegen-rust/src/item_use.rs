@@ -224,6 +224,7 @@ impl<'mir> ItemUse<'mir> {
             // Whether an erased view left it with a value of another type.
             Rvalue::ListCheck { list } => moves(list),
             Rvalue::PropertyReadCheck { .. } => Self::new(Answer::Moves),
+            Rvalue::PropertyKept { object, .. } => moves(object),
             Rvalue::TupleIndex { tuple, .. }
             | Rvalue::TupleSlice { tuple, .. }
             | Rvalue::TupleToList { tuple } => moves(tuple),
@@ -303,6 +304,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::GlobalSet { .. }
             | Rvalue::Await(_)
             | Rvalue::UnknownCast { .. }
+            | Rvalue::PropertyReadAt { .. }
             | Rvalue::BoxPrimitive { .. }
             | Rvalue::PresentValue { .. }
             | Rvalue::OptionalCoalesce { .. }
@@ -318,6 +320,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::StaticDispatch { .. }
             | Rvalue::ExternalClassInstance { .. }
             | Rvalue::Construct { .. }
+            | Rvalue::ConstructSpread { .. }
             | Rvalue::ConstructLike { .. }
             | Rvalue::HostConstruct { .. }
             | Rvalue::ClassValue { .. }

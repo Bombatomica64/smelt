@@ -57,10 +57,7 @@ impl FunctionEmitter<'_> {
             && !self.place_is_reference_class_field(place)
             && !self.index_place_read_is_owned(place)
         {
-            return Ok(RustExpr::loose(format!(
-                "&{}",
-                self.place_expr(place)?.tight()
-            )));
+            return self.place_reference(place);
         }
         Ok(RustExpr::loose(format!(
             "&{}",

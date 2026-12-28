@@ -341,6 +341,11 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
         let Some(&Type::Optional(inner, absence)) = self.mir.types.get(ty) else {
+            if self.viewed_class_test("", ty)?.is_none()
+                && let Some(kind) = crate::classify::fixed_typeof(self.mir, ty)
+            {
+                return Ok(Some(RustExpr::atom(format!("{kind:?}"))));
+            }
             return match self.union_typeof_expr(reference, ty)? {
                 Some(named) => Ok(Some(named)),
                 None => self.viewed_typeof_expr(reference, ty),
@@ -512,8 +517,8 @@ impl FunctionEmitter<'_> {
             "smelt_prototype_sentinel"
         };
         Ok(RustExpr::chain(format!(
-            "{helper}(&({text}))",
-            text = text.delimited()
+            "{helper}({text})",
+            text = text.looked_at().delimited()
         )))
     }
 
@@ -620,8 +625,8 @@ impl FunctionEmitter<'_> {
         let unknown_ty = self.type_id(Type::Unknown)?;
         let text = self.value_at_type(value, unknown_ty)?;
         Ok(RustExpr::chain(format!(
-            "smelt_object_to_string_tag(&({text}))",
-            text = text.delimited()
+            "smelt_object_to_string_tag({text})",
+            text = text.looked_at().delimited()
         )))
     }
 
@@ -689,6 +694,7 @@ impl FunctionEmitter<'_> {
         text: &RustExpr,
         kind: smelt_hir::UnknownKind,
     ) -> Result<String, EmitError> {
+        let text = &text.inspected();
         let pattern = match kind {
             smelt_hir::UnknownKind::Null => "SmeltUnknown::Null",
             smelt_hir::UnknownKind::Undefined => "SmeltUnknown::Undefined",

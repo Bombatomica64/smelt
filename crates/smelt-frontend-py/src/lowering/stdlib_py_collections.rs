@@ -911,7 +911,7 @@ impl ModuleBuilder<'_> {
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))
         })?;
-        let result = self.python_arithmetic(op, current, rhs, span, body)?;
+        let result = self.updated_value(op, (current, rhs), span, body)?;
         let updated = self
             .read_at_type(result, container.value, body)?
             .ok_or_else(|| SmeltError::unsupported(span, "the updated value must keep the container's declared value type"))?;

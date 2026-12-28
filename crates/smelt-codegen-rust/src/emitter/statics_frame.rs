@@ -22,9 +22,11 @@
 //! An erased owner INSTANCE carries `__smelt_class_frame` too (the identity
 //! of the frame it was constructed by), and `smelt_instance_of_value` requires
 //! the two to match: an instance of one evaluation is not an instance of
-//! another evaluation's class, though both are the same Rust struct.
+//! another evaluation's class, though both are the same Rust struct. It also
+//! carries that class value, as what `x.constructor` answers.
 
 use smelt_hir::{Symbol, Type};
+use smelt_mir::{Mir, MirClass};
 use smelt_stdlib::runtime_symbols::markers::{
     SMELT_CLASS_FIELDS, SMELT_CLASS_FRAME, SMELT_CLASS_METHODS, SMELT_METHOD,
 };
@@ -32,53 +34,40 @@ use smelt_stdlib::runtime_symbols::markers::{
 use crate::class_identity::class_tag;
 use crate::rust::RustExpr;
 
-use super::{EmitError, FunctionEmitter};
+use super::{EmitContext, EmitError, FunctionEmitter};
 
 impl FunctionEmitter<'_> {
-    /// The marker pushes an erased object of class `class` carries for
-    /// per-evaluation statics, spelled against the handle `smelt_struct_value`:
-    /// the class-value markers when `class` is a statics frame, the frame
-    /// identity when it is the owner of one, nothing otherwise.
-    pub(super) fn statics_frame_markers(
-        &self,
-        class: Symbol,
-        reference: bool,
-    ) -> Result<String, EmitError> {
-        if let Some(owner) =
-            crate::classes::find_class(self.mir, class).and_then(|found| found.statics_of)
-        {
-            return self.statics_frame_class_value_markers(class, owner);
-        }
-        let frame_fields = self.owner_frame_fields(class);
-        if frame_fields.is_empty() {
-            return Ok(String::new());
-        }
-        let identities = frame_fields
-            .iter()
-            .map(|frame_field| {
-                let field_name = self.context.names().field_text(self.mir, *frame_field);
-                let frame = if reference {
-                    format!("smelt_struct_value.0.borrow().{field_name}")
-                } else {
-                    format!("smelt_struct_value.{field_name}")
-                };
-                format!("SmeltUnknown::Number(smelt_reference_object_identity(&{frame}.0) as f64)")
-            })
-            .collect::<Vec<_>>();
-        // One frame (a class with no per-evaluation base) is its identity;
-        // a subclass instance is an instance of every class in its chain, so
-        // it carries the frame of each level (`smelt_instance_of_value`).
-        let identity = if let [only] = identities.as_slice() {
-            only.clone()
-        } else {
-            format!(
-                "SmeltUnknown::Array(::std::vec::Vec::<SmeltUnknown>::from([{}]).into())",
-                identities.join(", ")
+    /// The class-value markers an erased object of class `class` carries when
+    /// `class` is a statics frame, spelled against the handle
+    /// `smelt_struct_value`; nothing otherwise. An owner's instances list
+    /// theirs with their prototype members ([`owner_frame_entries`]).
+    pub(super) fn statics_frame_markers(&self, class: Symbol) -> Result<String, EmitError> {
+        crate::classes::find_class(self.mir, class)
+            .and_then(|found| found.statics_of)
+            .map_or_else(
+                || Ok(String::new()),
+                |owner| self.statics_frame_class_value_markers(class, owner),
             )
-        };
-        Ok(self.carrier_format(self.carrier()?, format_args!(
-            "smelt_object_entries.push((\"{SMELT_METHOD}:{SMELT_CLASS_FRAME}\".to_owned(), {identity})); "
-        )))
+    }
+
+    /// The statements of a frame's own `into_smelt_unknown`: the class value,
+    /// as the coercion seam renders it. A frame held in a container or a field
+    /// erases through its trait, and is the same class there.
+    pub(crate) fn frame_erasure_text(
+        mir: &Mir,
+        context: &EmitContext,
+        frame: Symbol,
+    ) -> Result<String, EmitError> {
+        let host = mir
+            .functions
+            .first()
+            .ok_or_else(|| EmitError::new("a class value in a program without functions"))?;
+        let frame_ty = crate::classes::class_self_type(mir, frame)
+            .ok_or_else(|| EmitError::new("statics frame class has no type"))?;
+        let emitter = FunctionEmitter::new(mir, context, host)?;
+        Ok(emitter
+            .erase_rendered(&RustExpr::path("self"), frame_ty)?
+            .into_string())
     }
 
     /// `value` (of type `ty`) erased through the coercion seam, for an
@@ -116,28 +105,6 @@ impl FunctionEmitter<'_> {
         crate::classes::find_class(self.mir, class).is_some_and(|found| found.statics_of.is_some())
     }
 
-    /// The hidden fields of owner class `class` holding the statics frames of
-    /// its per-evaluation chain: its own frame and, flattened in from each
-    /// per-evaluation base, that base's frame. Empty for a class with
-    /// module-global statics.
-    fn owner_frame_fields(&self, class: Symbol) -> Vec<Symbol> {
-        let Some(found) = crate::classes::find_class(self.mir, class) else {
-            return Vec::new();
-        };
-        self.class_fields(found)
-            .iter()
-            .filter(|field| {
-                matches!(
-                    self.mir.types.get(field.ty),
-                    Some(Type::Class { name, .. })
-                        if crate::classes::find_class(self.mir, *name)
-                            .is_some_and(|frame| frame.statics_of.is_some())
-                )
-            })
-            .map(|field| field.name)
-            .collect()
-    }
-
     /// The tags of `owner` and of every per-evaluation class whose
     /// frame descends from `frame`: what the class value of `frame` covers
     /// for `instanceof` (an instance of a subclass is an instance of its
@@ -168,9 +135,11 @@ impl FunctionEmitter<'_> {
     ) -> Result<String, EmitError> {
         let carrier = self.carrier()?;
         // An anonymous class expression (`return class { .. }`) has the empty
-        // name in JavaScript; its symbol is minted.
-        let display_name = if self.mir.symbols.origin(owner) == smelt_hir::SymbolOrigin::Synthesized
-        {
+        // name in JavaScript; its symbol is minted. A minted symbol of a class
+        // the source names has that name recorded.
+        let anonymous = self.mir.names.get(owner) == self.mir.symbols.get(owner)
+            && self.mir.symbols.origin(owner) == smelt_hir::SymbolOrigin::Synthesized;
+        let display_name = if anonymous {
             String::new()
         } else {
             self.symbol_source_name(owner)?.to_owned()
@@ -238,6 +207,15 @@ impl FunctionEmitter<'_> {
                 "smelt_object_entries.push((\"__smelt_call\".to_owned(), {constructor})); ",
                 constructor = constructor.delimited()
             ));
+        } else {
+            // The function above answers `length`; a class without one (an
+            // abstract class) states it.
+            let length = crate::classes::find_class(self.mir, owner)
+                .and_then(|class| self.function_by_id(class.constructor?))
+                .map_or(0, crate::class_proto::method_length);
+            markers.push_str(&self.carrier_format(carrier, format_args!(
+                "smelt_object_entries.push((\"{SMELT_METHOD}:length\".to_owned(), SmeltUnknown::Number({length}.0))); "
+            )));
         }
         Ok(markers)
     }
@@ -248,7 +226,7 @@ impl FunctionEmitter<'_> {
     /// through the erased class value sees every write, through it or
     /// through the typed frame, as the module-global hooks do for a class
     /// evaluated once (`FunctionEmitter::class_value_static_hooks`).
-    fn statics_frame_hooks(&self, frame_class: &smelt_mir::MirClass) -> Result<String, EmitError> {
+    fn statics_frame_hooks(&self, frame_class: &MirClass) -> Result<String, EmitError> {
         let carrier = self.carrier()?;
         let mut get_arms = String::new();
         let mut set_arms = String::new();
@@ -328,7 +306,7 @@ impl FunctionEmitter<'_> {
     /// own value (`crate::classes::inherited_static_slots`).
     fn inherited_static_descriptors<'class>(
         &self,
-        frame_class: &'class smelt_mir::MirClass,
+        frame_class: &'class MirClass,
     ) -> Vec<(&'class smelt_mir::MirDescriptor, Option<Symbol>)> {
         let slots = crate::classes::inherited_static_slots(self.mir, frame_class);
         frame_class
@@ -396,7 +374,7 @@ impl FunctionEmitter<'_> {
         let Some(self_ty) = constructed_ty else {
             return Ok(None);
         };
-        if function.rest.is_some() || function.is_async {
+        if function.is_async {
             return Ok(None);
         }
         let mut args = vec!["smelt_frame.clone()".to_owned()];
@@ -415,12 +393,18 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(None);
             }
+            // `index` leaves out the hidden frame, `rest` counts it.
+            let argument = if function.rest.and_then(|rest| rest.checked_sub(1)) == Some(index) {
+                format!(
+                    "SmeltUnknown::Array(smelt_args.iter().skip({index}).cloned().collect::<Vec<_>>().into())"
+                )
+            } else {
+                format!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)")
+            };
             args.push(
                 super::record_coercion::record_field_from_unknown_expr(
                     self.mir,
-                    &RustExpr::chain(format!(
-                        "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
-                    )),
+                    &RustExpr::chain(argument).owned(),
                     param_ty,
                 )?
                 .into_string(),
@@ -434,9 +418,65 @@ impl FunctionEmitter<'_> {
         let try_operator = if function.can_throw { "?" } else { "" };
         let built = self.erase_rendered(&RustExpr::path("smelt_built"), self_ty)?;
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_frame = smelt_struct_value.clone(); SmeltUnknown::Function(::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; let smelt_built = {rust_class}::new({args}){try_operator}; Ok({built}) }})) }}",
+            "{{ let smelt_frame = smelt_struct_value.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; let smelt_built = {rust_class}::new({args}){try_operator}; Ok({built}) }}); {register}(&smelt_method, {length}.0); SmeltUnknown::Function(smelt_method) }}",
+            register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
+            length = crate::class_proto::method_length(function),
             args = args.join(", "),
             built = built.delimited()
         )))))
     }
+}
+
+/// The entries an erased instance of `class` carries for the statics frames it
+/// was constructed by, as `(key, value)` texts read off `self`: the identity of
+/// each, which `instanceof` compares, and the class value of its own, which
+/// `constructor` answers. Empty for a class evaluated once.
+pub(crate) fn owner_frame_entries(
+    mir: &Mir,
+    context: &EmitContext,
+    class: &MirClass,
+) -> Vec<(String, String)> {
+    let base = if context.is_reference_class(class.name) {
+        "self.0.borrow()"
+    } else {
+        "self"
+    };
+    // Its own frame and, flattened in from each per-evaluation base, that
+    // base's frame.
+    let frames = crate::classes::effective_class_fields(mir, class)
+        .iter()
+        .filter_map(|field| {
+            let Some(Type::Class { name, .. }) = mir.types.get(field.ty) else {
+                return None;
+            };
+            let owner = crate::classes::find_class(mir, *name)?.statics_of?;
+            let place = format!("{base}.{}", context.names().field_text(mir, field.name));
+            Some((owner, place))
+        })
+        .collect::<Vec<_>>();
+    let identities = frames
+        .iter()
+        .map(|(_, place)| {
+            format!("SmeltUnknown::Number(smelt_reference_object_identity(&{place}.0) as f64)")
+        })
+        .collect::<Vec<_>>();
+    // One frame (a class with no per-evaluation base) is its identity; a
+    // subclass instance is an instance of every class in its chain, so it
+    // carries the frame of each level (`smelt_instance_of_value`).
+    let identity = match identities.as_slice() {
+        [] => return Vec::new(),
+        [only] => only.clone(),
+        chain => format!(
+            "SmeltUnknown::Array(::std::vec::Vec::<SmeltUnknown>::from([{}]).into())",
+            chain.join(", ")
+        ),
+    };
+    let mut entries = vec![(format!("{SMELT_METHOD}:{SMELT_CLASS_FRAME}"), identity)];
+    if let Some((_, own)) = frames.iter().find(|(owner, _)| *owner == class.name) {
+        entries.push((
+            crate::class_proto::CONSTRUCTOR_KEY.to_owned(),
+            format!("{own}.clone().into_smelt_unknown()"),
+        ));
+    }
+    entries
 }

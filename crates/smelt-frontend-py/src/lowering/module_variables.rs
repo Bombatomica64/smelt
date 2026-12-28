@@ -424,6 +424,9 @@ impl ModuleBuilder<'_> {
                     || given.is_some_and(|class| is_instance && self.takes_store(held, class))
             }
             Stmt::AugAssign(aug) => {
+                if let Some(class) = self.class_source_name(ty) {
+                    return self.program_classes.updates_to_itself(&class, aug.op);
+                }
                 let operand = match aug.value.as_ref() {
                     Expr::NumberLiteral(number) => match number.value {
                         Number::Int(_) => Some(Type::PyInt),
@@ -646,15 +649,16 @@ impl ModuleBuilder<'_> {
         let ty = Self::expr_ty(body, current);
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
-        if let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
+        let in_place = !self.is_reflected_by(aug.op, rhs, body);
+        if in_place && let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(None);
         }
-        if let Some(update) = self.dict_in_place_update(aug.op, (current, rhs), span, body)? {
+        if in_place && let Some(update) = self.dict_in_place_update(aug.op, (current, rhs), span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(None);
         }
-        if self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
+        if in_place && self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(None);
         }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
@@ -662,7 +666,7 @@ impl ModuleBuilder<'_> {
         })?;
         let compound = match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
             Some(dynamic) => self.at_dynamic_slot(dynamic, ty, body)?,
-            None => self.python_arithmetic(op, current, rhs, span, body)?,
+            None => self.updated_value(op, (current, rhs), span, body)?,
         };
         let held = self.read_at_type(compound, ty, body)?;
         let refused = || SmeltError::unsupported(span, format!("this augmented assignment changes the type of a {what}; declare its wider type"));

@@ -495,6 +495,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ConsoleText { .. }
             | Rvalue::ConsoleValue
             | Rvalue::Construct { .. }
+            | Rvalue::ConstructSpread { .. }
             | Rvalue::ConstructLike { .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::DataViewAccess { .. }
@@ -598,6 +599,8 @@ impl FunctionEmitter<'_> {
             | Rvalue::ProcessEnv
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessStream { .. }
+            | Rvalue::PropertyKept { .. }
+            | Rvalue::PropertyReadAt { .. }
             | Rvalue::PropertyReadCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }
             | Rvalue::PrototypeSentinel { .. }
@@ -955,6 +958,7 @@ impl FunctionEmitter<'_> {
             Conversion::Same
             | Conversion::Present { .. }
             | Conversion::PyInt(_)
+            | Conversion::Member
             | Conversion::Number(_)
             | Conversion::Text(_)
             | Conversion::Exception

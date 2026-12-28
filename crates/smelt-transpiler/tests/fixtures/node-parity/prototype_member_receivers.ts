@@ -19,3 +19,11 @@ console.log(box.own());
 console.log((new Map([[1, 2], [3, 4]]) as any).total());
 (Array.prototype as any).toJSON = function (this: unknown[]) { return `list of ${this.length}`; };
 console.log(JSON.stringify({ a }));
+
+// `JSON.stringify` asks only objects and bigints for a `toJSON`.
+delete (Array.prototype as any).toJSON;
+(String.prototype as any).toJSON = function () { return "text"; };
+const mixed: any = [null, undefined, 1, "s", true];
+console.log(JSON.stringify("s"), JSON.stringify(mixed));
+(Object.prototype as any).toJSON = function () { return "object"; };
+console.log(JSON.stringify("s"), JSON.stringify(1), JSON.stringify(null as any), JSON.stringify(mixed));

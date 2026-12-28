@@ -936,11 +936,26 @@ impl ModuleBuilder<'_> {
                     Self::formal_parameters_function_length(&function.params),
                 )),
                 function_item: None,
-                this_binding: smelt_hir::ClosureThis::Own,
+                this_binding: function_this_binding(function),
                 span: self.span(function.span.start, function.span.end),
             }),
             ty: function_ty,
             span: self.span(span.start, span.end),
         }))
+    }
+}
+
+/// Where the `this` of `function`'s closure comes from. The syntax tree gives
+/// an object literal's method (`{ run() {} }`) as a function that starts at its
+/// parameters, having no `function` before them; `new` does not take it.
+fn function_this_binding(function: &oxc::ast::ast::Function<'_>) -> smelt_hir::ClosureThis {
+    let signature = function
+        .type_parameters
+        .as_ref()
+        .map_or(function.params.span.start, |declared| declared.span.start);
+    if function.span.start == signature {
+        smelt_hir::ClosureThis::Own
+    } else {
+        smelt_hir::ClosureThis::Constructor
     }
 }

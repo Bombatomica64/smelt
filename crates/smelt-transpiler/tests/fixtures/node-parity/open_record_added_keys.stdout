@@ -1,0 +1,9 @@
+{"2":4,"10":3,"first":1,"second":5,"b":0,"a":2} 2,10,first,second,b,a 1 5 undefined 0
+{"2":4,"10":3,"first":1,"second":5,"a":2,"c":1,"b":2} 2,10,first,second,a,c,b true false
+{"z":1,"second":2,"first":3,"y":4} z,second,first,y
+{"2":9,"10":8,"first":6,"second":10,"z":3,"y":4,"b":5,"a":7} 2,10,first,second,z,y,b,a 6
+{"first":1,"x":2,"later":3,"w":4} first,x,later,w
+{"first":1,"x":3,"w":4,"later":5} first,x,w,later 5 3
+{"size":9,"n":112,"m":115,"last":7} size,n,m,last 9 7 undefined
+{"size":9,"n":1,"m":115,"last":7,"odd":"text","fresh":2} size,n,m,last,odd,fresh 1 2
+{"size":0,"n":6} size,n 6 undefined {"size":9,"n":1,"m":115,"last":7,"odd":"text","fresh":2} size,n,m,last,odd,fresh

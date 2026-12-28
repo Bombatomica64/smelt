@@ -39,7 +39,7 @@ impl RuntimeDemand {
             | Rvalue::ErasedFunctionMethodCall { .. } => {
                 self.add(Need::ThisChannel);
             }
-            Rvalue::Construct { .. } => {
+            Rvalue::Construct { .. } | Rvalue::ConstructSpread { .. } => {
                 self.add(Need::Construct);
             }
             Rvalue::ConstructLike { .. } => {
@@ -606,6 +606,7 @@ impl RuntimeDemand {
             Rvalue::PropertyWriteCheck { .. } => {}
             // What keeps the other value is asked for by the stray plan.
             Rvalue::PropertyReadCheck { .. } => {}
+            Rvalue::PropertyKept { .. } | Rvalue::PropertyReadAt { .. } => self.add(Need::Strays),
             Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);

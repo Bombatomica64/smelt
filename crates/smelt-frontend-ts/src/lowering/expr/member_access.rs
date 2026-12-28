@@ -495,6 +495,14 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.enum_member_read(member, body)? {
             return Ok(expr);
         }
+        if let Some(read) = self.statics_frame_function_member(member, body)? {
+            return Ok(self.checker_narrowed_read(
+                member.span,
+                Some(MemberRead::of_static(member)),
+                read,
+                body,
+            ));
+        }
         match self.static_member_with_absent_fallback(member, body, true, true, false) {
             Ok(read) => {
                 let read = self.checker_narrowed_read(
@@ -956,6 +964,8 @@ impl ModuleBuilder<'_> {
         } else {
             self.erased_receiver(&member.object, receiver, body)
         };
+        let field = self.intern_source_name(member.property.name.as_str());
+        let receiver = self.keyed_receiver(receiver, Some(field), body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
         let optional_access = member.optional
             || matches!(
@@ -963,7 +973,6 @@ impl ModuleBuilder<'_> {
                 Some(Type::Optional(..))
             );
         let access_receiver_ty = self.optional_receiver_inner_type(receiver_ty);
-        let field = self.intern_source_name(member.property.name.as_str());
         // The text-codec and `Blob`/`File` data properties. Placed AFTER the
         // receiver is lowered, and reusing that receiver, because `length`,
         // `size`, `type` and `name` are members of almost every value: a
@@ -1423,14 +1432,6 @@ impl ModuleBuilder<'_> {
         let Expression::Identifier(object) = &member.object else {
             return None;
         };
-        // `Reflect.ownKeys` is the own-key projection `Object.keys` is, with
-        // symbol keys included, so its value form is the same adapter; its
-        // `(string | symbol)[]` answer keeps erased elements, as the call's does.
-        if self.names_host(object.name.as_str(), "Reflect") && member.property.name == "ownKeys" {
-            let own_key_ty = self.erase_with(ErasureReason::UnmodeledType, "Reflect.ownKeys key");
-            let own_keys_list_ty = self.ctx.krate.types.intern(Type::List(own_key_ty));
-            return Some(self.object_static_closure(member, 1, own_keys_list_ty, outer_body));
-        }
         if !self.names_host(object.name.as_str(), "Object") {
             return None;
         }
@@ -1482,7 +1483,6 @@ impl ModuleBuilder<'_> {
             "keys" if arity == 1 => Some(DictProjectionOp::Keys),
             "values" if arity == 1 => Some(DictProjectionOp::Values),
             "entries" if arity == 1 => Some(DictProjectionOp::Entries),
-            "ownKeys" if arity == 1 => Some(DictProjectionOp::OwnKeys),
             _ => None,
         };
         // `Object.is` and `Object.hasOwn` run their direct calls' ops over
@@ -1537,12 +1537,7 @@ impl ModuleBuilder<'_> {
                 ty: unknown,
                 span,
             });
-            // `Reflect.ownKeys` reads the erased receiver itself, as its call
-            // does: a record view of it could not ask a proxy's `ownKeys` trap.
-            let dict = if matches!(
-                op,
-                DictProjectionOp::FromEntries | DictProjectionOp::OwnKeys
-            ) {
+            let dict = if op == DictProjectionOp::FromEntries {
                 argument
             } else {
                 closure_body.push_expr(Expr {
@@ -1559,15 +1554,11 @@ impl ModuleBuilder<'_> {
                 DictProjectionOp::Keys | DictProjectionOp::ForInKeys => {
                     self.ctx.krate.types.intern(Type::List(string_ty))
                 }
-                // `Reflect.ownKeys` answers `(string | symbol)[]`, so its
-                // element type is the erased carrier -- see
-                // `object_projection_call`.
-                DictProjectionOp::OwnKeys => self.ctx.krate.types.intern(Type::List(unknown)),
-                // Symbol keys come back as erased symbol VALUES, not descriptions,
-                // so re-indexing the receiver with one still resolves to the
-                // internal `__smelt_symbol:` key. See `object_projection_call`.
-                DictProjectionOp::Symbols => self.ctx.krate.types.intern(Type::List(unknown)),
-                DictProjectionOp::Values => self.ctx.krate.types.intern(Type::List(unknown)),
+                // Symbols are among the own keys, so their list holds tagged values.
+                DictProjectionOp::Values
+                | DictProjectionOp::Symbols
+                | DictProjectionOp::OwnKeys
+                | DictProjectionOp::OwnNames => self.ctx.krate.types.intern(Type::List(unknown)),
                 DictProjectionOp::Entries => {
                     let entry_ty = self
                         .ctx
@@ -2143,6 +2134,7 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.static_computed_member_read(member, receiver, body)? {
             return Ok(expr);
         }
+        let receiver = self.keyed_receiver(receiver, None, body)?;
         let index = self.expression(&member.expression, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
         let optional_access = member.optional
@@ -2401,6 +2393,9 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let field = self.intern_symbol_key(&name);
+        if self.keyed_receiver(receiver, Some(field), body)? != receiver {
+            return Ok(None);
+        }
         let access_receiver_ty = self.optional_receiver_inner_type(receiver_ty);
         let Ok(field_ty) = self.class_field_type(access_receiver_ty, field) else {
             return Ok(None);

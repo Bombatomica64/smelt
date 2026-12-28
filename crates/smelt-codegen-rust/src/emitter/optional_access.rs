@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::rust::RustExpr;
-use smelt_hir::CLASS_INDEX_STORE_FIELD;
 
 impl FunctionEmitter<'_> {
     /// Emits Rust for an optional-chain field read coerced to a destination type.
@@ -34,7 +33,7 @@ impl FunctionEmitter<'_> {
                     && field_absence == dest_absence
                 {
                     let mapped = self.optional_inner_map_expr(&value, field_inner, dest_inner)?;
-                    return Ok(receiver_text.postfix(format!(
+                    return Ok(receiver_text.read_in_place().postfix(format!(
                         ".as_ref().and_then(|_smelt_value| {mapped})",
                         mapped = mapped.delimited()
                     )));
@@ -42,14 +41,14 @@ impl FunctionEmitter<'_> {
                 if let Some(erased) =
                     self.erased_field_optional_map_expr(&value, field_ty, dest_inner)?
                 {
-                    return Ok(receiver_text.postfix(format!(
+                    return Ok(receiver_text.read_in_place().postfix(format!(
                         ".as_ref().and_then(|_smelt_value| {erased})",
                         erased = erased.delimited()
                     )));
                 }
                 let mapped =
                     self.rendered_at_type(&value, field_ty, dest_inner, &self.render_scope())?;
-                return Ok(receiver_text.postfix(format!(
+                return Ok(receiver_text.read_in_place().postfix(format!(
                     ".as_ref().map(|_smelt_value| {mapped})",
                     mapped = mapped.delimited()
                 )));
@@ -60,7 +59,7 @@ impl FunctionEmitter<'_> {
             } else {
                 self.default_value(dest_ty)?
             };
-            Ok(receiver_text.postfix(format!(
+            Ok(receiver_text.read_in_place().postfix(format!(
                 ".as_ref().map_or({}, |_smelt_value| {mapped})",
                 absent.delimited(),
                 mapped = mapped.delimited()
@@ -112,11 +111,15 @@ impl FunctionEmitter<'_> {
             field,
         )?;
         // A slot a subclass redeclares is stored, and read, at its base's type.
-        let read_ty = match self.redeclared_field_storage(receiver_ty, field) {
-            Some(stored) => stored,
-            None => self.field_access_type(receiver_ty, field)?,
-        };
-        self.settled_read(read, read_ty)
+        let own_ty = self.field_access_type(receiver_ty, field)?;
+        match self.redeclared_field_storage(receiver_ty, field) {
+            Some(stored) if self.is_erased_dictionary_of(stored, own_ty) => Ok((
+                self.stored_field_at_own_type(&read, stored, own_ty)?,
+                own_ty,
+            )),
+            Some(stored) => self.settled_read(read, stored),
+            None => self.settled_read(read, own_ty),
+        }
     }
 
     /// The type a read of `field` answers when a getter of `receiver_ty` runs.
@@ -228,7 +231,7 @@ impl FunctionEmitter<'_> {
                 from_end,
                 result_ty,
             )?;
-            Ok(receiver_text.postfix(format!(
+            Ok(receiver_text.read_in_place().postfix(format!(
                 ".as_ref().and_then(|_smelt_value| {value})",
                 value = value.delimited()
             )))
@@ -272,7 +275,7 @@ impl FunctionEmitter<'_> {
                 }
             };
             if is_optional {
-                return Ok(receiver_text.postfix(format!(
+                return Ok(receiver_text.read_in_place().postfix(format!(
                     ".as_ref().map(|_smelt_value| _smelt_value.{rust_method_name}())"
                 )));
             }
@@ -320,11 +323,11 @@ impl FunctionEmitter<'_> {
         }
         if is_optional {
             if flattens {
-                return Ok(receiver_text.postfix(format!(
+                return Ok(receiver_text.read_in_place().postfix(format!(
                     ".as_ref().and_then(|_smelt_value| _smelt_value.{method_name}({args_text}))"
                 )));
             }
-            Ok(receiver_text.postfix(format!(
+            Ok(receiver_text.read_in_place().postfix(format!(
                 ".as_ref().map(|_smelt_value| _smelt_value.{method_name}({args_text}))"
             )))
         } else if flattens {
@@ -932,25 +935,6 @@ impl FunctionEmitter<'_> {
             && self.is_match_class_symbol(*name)?
         {
             return self.match_index_expr(receiver_text, index);
-        }
-        // A class with an index signature backs keyed reads with a real store
-        // field. A dynamic `bag[key]` read returns the store value
-        // for the key or `None` (missing key -> `undefined`), giving the honest
-        // `Option<T>` round-trip result rather than a stub.
-        if let Some((key_ty, value_ty)) = self.class_index_store_types(receiver_ty) {
-            let store_text = RustExpr::field_on(
-                &receiver_text,
-                format!(
-                    "{receiver_text}.{CLASS_INDEX_STORE_FIELD}",
-                    receiver_text = receiver_text.tight()
-                ),
-            );
-            return self.dict_index_optional_read_expr(
-                &store_text,
-                (key_ty, value_ty),
-                index,
-                result_ty,
-            );
         }
         match self.mir.types.get(receiver_ty) {
             Some(Type::List(item_ty)) => {

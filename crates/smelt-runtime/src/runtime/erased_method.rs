@@ -112,7 +112,7 @@ fn smelt_erased_to_js_string(value: &SmeltUnknown) -> JsString {
         SmeltUnknown::String(text) => text.clone(),
         SmeltUnknown::Array(values) => JsString::join(values.iter().map(|item| match item { SmeltUnknown::Null | SmeltUnknown::Undefined => JsString::new(), other => smelt_erased_to_js_string(&other) }), JsString::from(",")),
         SmeltUnknown::Object(object) => JsString::from(smelt_erased_object_to_string(object)),
-        other => JsString::from(smelt_builtin_receiver_text(other)),
+        other => JsString::from(other.to_string()),
     }
 }
 
@@ -313,6 +313,7 @@ fn smelt_unbound_prototype_method(family: SmeltPrototypeFamily, receiver: &Smelt
         smelt_prototype_method_apply(family, name, receiver, args)
     });
     smelt_register_function_length(&method, smelt_prototype_method_length(family, name));
+    smelt_register_function_name_once(&method, name);
     let method = SmeltUnknown::Function(method);
     SMELT_UNBOUND_METHODS.with(|methods| methods.borrow_mut().insert((family, name), method.clone()));
     Some(method)
@@ -708,6 +709,8 @@ fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
 fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown, reads: bool) -> bool {
     match (value, typed) {
         (SmeltUnknown::Number(_) | SmeltUnknown::Bool(_), SmeltUnknown::String(_)) | (SmeltUnknown::Null, SmeltUnknown::Bool(_)) => reads,
+        //~ An absent `V` erases as `undefined`, whichever absent value its type has.
+        (SmeltUnknown::Null, SmeltUnknown::Undefined) => true,
         (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => smelt_is_linked(value, typed) || { let (items, held) = (array.clone().into_vec(), list.clone().into_vec()); items.len() == held.len() && items.iter().zip(&held).all(|(item, held)| smelt_entry_fits(item, held, false)) },
         (SmeltUnknown::Object(_) | SmeltUnknown::Function(_), _) => matches!(typed, SmeltUnknown::Object(_) | SmeltUnknown::Function(_)),
         _ => smelt_live_same_content(value, typed, 0),
@@ -719,10 +722,12 @@ fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown, reads: bool) -> 
 fn smelt_entry_as<V>(value: &SmeltUnknown, convert: impl Fn(SmeltUnknown) -> V, erase: impl Fn(&V) -> SmeltUnknown) -> V {
     //~ The typed form of a container is that container from its first read on.
     let _shares = matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_)).then(smelt_share_containers);
-    let typed = convert(value.clone());
+    let refused = || -> ! { smelt_throw_builtin_error("TypeError", format!("an entry of this dictionary holds {}, which its declared type does not allow", smelt_held_text(Some(value)))) };
+    //~ `null` is refused by the conversion itself, which does not know of the dictionary.
+    let typed = if matches!(value, SmeltUnknown::Null) { smelt_converted(|| convert(SmeltUnknown::Null)).unwrap_or_else(|_| refused()) } else { convert(value.clone()) };
     //~ As text it is the empty one, falsy as `undefined` is, and not its name.
     if matches!(value, SmeltUnknown::Undefined) { return if matches!(erase(&typed), SmeltUnknown::String(_)) { convert(SmeltUnknown::String(JsString::new())) } else { typed }; }
-    if !smelt_entry_fits(value, &erase(&typed), true) { smelt_throw_builtin_error("TypeError", format!("an entry of this dictionary holds {}, which its declared type does not allow", smelt_held_text(Some(value)))); }
+    if !smelt_entry_fits(value, &erase(&typed), true) { refused() }
     typed
 }
 /// `value`, just read from `object`, as `wrap` gives it to a view. `undefined`, where the

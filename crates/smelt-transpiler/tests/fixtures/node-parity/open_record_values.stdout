@@ -1,0 +1,21 @@
+1:h:port,host 2:-:port,zone 3:a:zone,host,port
+marked {"port":1,"host":"marked","seen":1} true 1
+6:-:2,b,port,a,c {"2":2,"b":1,"port":6,"a":"t","c":3} 1 2
+{"2":2,"b":100,"port":6,"c":3} {"2":2,"b":1,"port":6,"a":"t","c":3}
+{"2":2,"port":6,"b":1,"a":"t","c":3,"d":4}
+w 5 2,b,port,a,c,host,e
+{"2":2,"port":9,"b":1,"a":"t","c":3,"host":"w","e":5}
+true 9
+2 1 two 1 true false count,a,b {"count":2,"a":1,"b":"two"}
+8
+2 f s size,first,second
+5 undefined
+6 3
+one 6:w:2,b,port,a,c,host,e
+two 8:-:port,extra
+1
+l undefined 2
+2 8 undefined 6 click,key
+6 true
+6 2,b,a,c,host,e,f
+23 4

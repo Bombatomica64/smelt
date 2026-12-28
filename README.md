@@ -284,7 +284,7 @@ JSON Schema in [`smelt-schema.json`](smelt-schema.json)). Every command takes
 | `smelt smelt-unknown-report <src>` | Classify `SmeltUnknown` in generated Rust; same flags. |
 | `smelt ts7-parity-report <path>...` | Compare Smelt's TypeScript types with the TypeScript 7 checker's. Method: [`blocker-logs/ts7-parity.md`](blocker-logs/ts7-parity.md). |
 | `smelt list-escape-report <Smelt.toml>` | Classify list-typed MIR locals as escaping, aliased or frame-local. |
-| `smelt dump-ast` / `dump-hir` / `dump-mir <file>` | Print an intermediate form of one file. |
+| `smelt dump-ast` / `dump-hir` / `dump-mir <file>` | Print an intermediate form of one file. `dump-mir` without a file prints the manifest's project. |
 | `smelt dump-schema` | Print the JSON Schema for `Smelt.toml`. |
 | `smelt clean` | Remove the output directory. |
 
@@ -383,28 +383,32 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 84.95% |
-| Lines | 87.82% |
-| Regions | 81.99% |
-| Branches | 78.41% |
+| Functions | 84.84% |
+| Lines | 87.92% |
+| Regions | 82.14% |
+| Branches | 78.67% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.34% | 91.40% | 82.48% |
-| `smelt-frontend-py` | 93.82% | 89.36% | 79.63% |
-| `smelt-frontend-ts` | 94.59% | 90.11% | 79.72% |
-| `smelt-hir` | 90.83% | 85.26% | 77.39% |
-| `smelt-mir` | 96.04% | 95.14% | 85.22% |
-| `smelt-py-types` | 85.19% | 94.59% | 84.09% |
-| `smelt-runtime` | 35.12% | 41.04% | 43.51% |
-| `smelt-specialize` | 71.88% | 79.64% | 62.12% |
-| `smelt-stdlib` | 89.29% | 86.87% | 94.57% |
-| `smelt-transpiler` | 84.28% | 81.89% | 71.98% |
-| `smelt-ts-model` | 96.61% | 96.27% | 84.62% |
-| `smelt-ts-types` | 95.29% | 96.11% | 91.04% |
+| `smelt-codegen-rust` | 94.40% | 91.63% | 82.82% |
+| `smelt-frontend-py` | 93.68% | 90.13% | 81.17% |
+| `smelt-frontend-ts` | 94.79% | 90.27% | 79.94% |
+| `smelt-hir` | 91.88% | 86.01% | 78.11% |
+| `smelt-mir` | 96.06% | 95.25% | 85.51% |
+| `smelt-py-types` | 86.05% | 94.94% | 84.78% |
+| `smelt-runtime` | 33.92% | 39.28% | 41.82% |
+| `smelt-specialize` | 71.82% | 79.56% | 60.43% |
+| `smelt-stdlib` | 90.44% | 88.05% | 94.15% |
+| `smelt-transpiler` | 84.66% | 82.22% | 72.50% |
+| `smelt-ts-model` | 96.88% | 95.29% | 84.62% |
+| `smelt-ts-types` | 95.50% | 96.17% | 90.86% |
 <!-- COVERAGE:END -->
+
+
+
+
 
 
 

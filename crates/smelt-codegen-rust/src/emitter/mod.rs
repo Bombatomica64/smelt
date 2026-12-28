@@ -109,7 +109,7 @@ mod backend_erasure;
 mod bigint;
 mod binding_storage;
 mod body_analyses;
-mod borrowed_selector;
+mod borrowed_callback;
 pub(crate) mod bound_dispatch;
 mod bound_functions;
 mod call;
@@ -194,6 +194,7 @@ mod instance_absence;
 mod instance_of;
 mod instance_view;
 mod json_decode;
+mod keyed_record;
 mod list;
 mod list_link;
 mod list_mutation;
@@ -249,7 +250,7 @@ mod set;
 mod sqlite;
 mod static_call_args;
 mod static_dispatch;
-mod statics_frame;
+pub(crate) mod statics_frame;
 mod string_units;
 mod strings;
 mod strings_io;
@@ -434,6 +435,8 @@ pub(crate) struct EmitContext {
     /// The reference records whose erased and map views read and write the
     /// record itself (see [`live_view`]), computed once from the set above.
     live_records: HashSet<Symbol>,
+    /// The record types with an index signature ([`keyed_record`]).
+    open_records: HashSet<Symbol>,
     /// See [`live_view::map_viewed_classes`].
     map_viewed_classes: HashSet<Symbol>,
     /// See [`live_view::live_classes`].
@@ -446,6 +449,9 @@ pub(crate) struct EmitContext {
     /// What the tags of the program's classes are
     /// ([`crate::class_identity::tag_form`]).
     class_tag_form: crate::class_identity::TagForm,
+    /// The language whose `null` the runtime follows: Python's where every
+    /// function is Python's ([`crate::stdlib::is_python`]).
+    runtime_language: smelt_hir::Language,
     /// Classes whose instances carry the hidden runtime class tag, computed
     /// once by [`crate::class_identity::identity_classes`].
     identity_classes: HashSet<Symbol>,
@@ -794,6 +800,11 @@ impl EmitContext {
             weak_receivers,
             function_token_records: crate::function_identity::token_records(mir),
             class_tag_form: crate::class_identity::tag_form(mir),
+            runtime_language: if crate::stdlib::is_python(mir) {
+                smelt_hir::Language::Python
+            } else {
+                smelt_hir::Language::TypeScript
+            },
             identity_classes: crate::class_identity::identity_classes(mir)
                 .into_iter()
                 .filter(|class| !polymorphic_classes.contains(class))
@@ -815,6 +826,7 @@ impl EmitContext {
             structural_views,
             strays,
             cycle_plan,
+            open_records: crate::classify::open_records(mir).collect(),
             live_records: live_view::live_records(mir, &reference_classes, &demand),
             map_viewed_classes,
             live_classes: live_view::live_classes(mir, &reference_classes, &demand),
@@ -938,6 +950,19 @@ impl EmitContext {
     /// Whether `symbol` is a live record (see [`live_view`]).
     pub(crate) fn is_live_record(&self, symbol: Symbol) -> bool {
         self.live_records.contains(&symbol)
+    }
+
+    /// Whether a record of the type `symbol` is an object its erased and map
+    /// views read and write (`SmeltLiveObject`).
+    pub(crate) fn has_live_object(&self, symbol: Symbol) -> bool {
+        self.is_live_record(symbol)
+            || self.is_live_class(symbol)
+            || self.is_map_viewed_class(symbol)
+    }
+
+    /// Whether some record type has an index signature.
+    pub(crate) fn has_open_records(&self) -> bool {
+        !self.open_records.is_empty()
     }
 
     /// Whether `symbol` is a class read as a typed dictionary (see
@@ -1119,6 +1144,11 @@ impl EmitContext {
     /// ([`crate::class_identity::tag_form`]).
     pub(crate) fn has_shared_class_names(&self) -> bool {
         self.class_tag_form == crate::class_identity::TagForm::Declaration
+    }
+
+    /// Whether the program is Python's alone.
+    pub(crate) fn is_python(&self) -> bool {
+        self.runtime_language == smelt_hir::Language::Python
     }
 
     /// Whether some record carries a function-identity token, so the program
@@ -2250,6 +2280,9 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// List locals emitted as a plain `Vec<T>` rather than a `SmeltList<T>`;
     /// see [`vec_list_locals`].
     vec_list_locals: HashSet<LocalId>,
+    /// The temporaries that hold a record in place of the dictionary of its
+    /// properties; see [`keyed_record::keyed_locals`].
+    keyed_locals: HashMap<LocalId, TypeId>,
     /// The MIR body this emitter renders, as [`smelt_mir::list_borrow`] keys
     /// it: the function, or the closure an inline closure emitter renders.
     /// `None` for synthetic emitters, whose element reads keep the copying

@@ -604,7 +604,7 @@ const doubled = mapArr(nums, (x) => x * 2);
         "the call site must stay concrete, with no erasure round-trip:\n{source}"
     );
     assert!(
-        main_body.contains("closure_arg_0: f64"),
+        main_body.contains("|&closure_arg_0: &f64| -> f64"),
         "the arrow parameter must be contextually typed as `f64`:\n{source}"
     );
     assert!(

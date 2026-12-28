@@ -455,6 +455,14 @@ impl GuardedBody<'_> {
             return true;
         }
         match statement.value() {
+            // `null` has no keys to ask for.
+            Some(
+                Rvalue::DictProjection {
+                    op: DictProjectionOp::OwnKeys | DictProjectionOp::OwnNames,
+                    dict,
+                }
+                | Rvalue::DictContainsKey { dict, .. },
+            ) => dict.local().is_some_and(|local| self.is_erased(local)),
             Some(Rvalue::OptionalField { receiver, field }) => receiver
                 .local()
                 .is_some_and(|local| self.has_accessor(local, *field)),

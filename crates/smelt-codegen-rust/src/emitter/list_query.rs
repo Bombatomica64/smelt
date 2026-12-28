@@ -612,7 +612,7 @@ impl FunctionEmitter<'_> {
         let flattened_text = match self.mir.types.get(function_ty.return_ty) {
             Some(Type::List(callback_item_ty)) => {
                 let value_text = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     *callback_item_ty,
                     *dest_item_ty,
                     &self.render_scope(),
@@ -625,7 +625,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_)) => {
                 let unknown_ty = self.type_id(Type::Unknown)?;
                 let value_text = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     unknown_ty,
                     *dest_item_ty,
                     &self.render_scope(),
@@ -824,7 +824,7 @@ impl FunctionEmitter<'_> {
             let array =
                 self.erase_rendered(&RustExpr::path("smelt_array").cloned_value(), list_ty)?;
             return Ok(ListCallbackIterationParts {
-                prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.delimited()),
+                prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.named_for_a_look().delimited()),
                 iter_text: walked_array(borrow),
                 call_args: vec![self.carrier_format(self.carrier()?, format_args!(
                     "SmeltList::from(vec![{item}, SmeltUnknown::Number(smelt_index as f64), {array}])", item = item.delimited(), array = array.delimited()
@@ -872,25 +872,7 @@ impl FunctionEmitter<'_> {
             }
         }
         if let Some(index_param_ty) = function_ty.params.get(1).copied() {
-            let index_source_ty = if self.mir.types.get(index_param_ty) == Some(&Type::Int) {
-                self.type_id(Type::Int)?
-            } else {
-                self.type_id(Type::Float)?
-            };
-            let index_value = if self.mir.types.get(index_param_ty) == Some(&Type::Int) {
-                RustExpr::cast("smelt_index as i64")
-            } else {
-                RustExpr::cast("smelt_index as f64")
-            };
-            call_args.push(
-                self.rendered_at_type(
-                    &index_value,
-                    index_source_ty,
-                    index_param_ty,
-                    &self.render_scope(),
-                )?
-                .into_string(),
-            );
+            call_args.push(self.callback_index_expr(index_param_ty)?.into_string());
         }
         let needs_array_snapshot = function_ty.params.get(2).is_some();
         if needs_array_snapshot {
@@ -935,7 +917,7 @@ impl FunctionEmitter<'_> {
             (
                 format!(
                     "let smelt_array = {owned_list_text}; ",
-                    owned_list_text = owned_list_text.delimited()
+                    owned_list_text = owned_list_text.named_for_a_look().delimited()
                 ),
                 walked_array(borrow),
             )
@@ -953,6 +935,32 @@ impl FunctionEmitter<'_> {
             borrow,
             walk,
         })
+    }
+
+    /// The position `smelt_index` as the index parameter of a callback takes it.
+    ///
+    /// A JavaScript index is a `number`, and an integer where `IntegerRange`
+    /// proved that the callback treats it as one.
+    fn callback_index_expr(&self, param_ty: TypeId) -> Result<RustExpr, EmitError> {
+        let (value, source_ty) = match self.mir.types.get(param_ty) {
+            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => {
+                return Ok(RustExpr::path("smelt_index"));
+            }
+            Some(Type::FixedInt(width)) => {
+                return Ok(RustExpr::cast(format!(
+                    "smelt_index as {}",
+                    width.rust_name()
+                )));
+            }
+            Some(Type::Int) => ("smelt_index as i64", Type::Int),
+            _ => ("smelt_index as f64", Type::Float),
+        };
+        self.rendered_at_type(
+            &RustExpr::cast(value),
+            self.type_id(source_ty)?,
+            param_ty,
+            &self.render_scope(),
+        )
     }
 
     /// Converts `Array.from({ length }, mapper)` into an indexed Rust loop.
@@ -980,39 +988,27 @@ impl FunctionEmitter<'_> {
         }
         let closure_expr = self.closure_operand_expr_for_declared_type(callback)?;
         let unknown_ty = self.type_id(Type::Unknown)?;
-        let float_ty = self.type_id(Type::Float)?;
         let mut call_args = Vec::new();
         if let Some(item_param_ty) = function_ty.params.first().copied() {
-            call_args.push(
-                self.callback_call_arg_expr(
-                    function_ty,
-                    0,
+            call_args.push(self.callback_call_arg_expr(
+                function_ty,
+                0,
+                item_param_ty,
+                &self.rendered_at_type(
+                    &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Undefined")),
+                    unknown_ty,
                     item_param_ty,
-                    self.rendered_at_type(
-                        &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")),
-                        unknown_ty,
-                        item_param_ty,
-                        &self.render_scope(),
-                    )?
-                    .into_string(),
-                ),
-            );
+                    &self.render_scope(),
+                )?,
+            ));
         }
         if let Some(index_param_ty) = function_ty.params.get(1).copied() {
-            call_args.push(
-                self.callback_call_arg_expr(
-                    function_ty,
-                    1,
-                    index_param_ty,
-                    self.rendered_at_type(
-                        &RustExpr::cast("smelt_index as f64"),
-                        float_ty,
-                        index_param_ty,
-                        &self.render_scope(),
-                    )?
-                    .into_string(),
-                ),
-            );
+            call_args.push(self.callback_call_arg_expr(
+                function_ty,
+                1,
+                index_param_ty,
+                &self.callback_index_expr(index_param_ty)?,
+            ));
         }
         let call_text = self.callback_invocation_expr(function_ty, &call_args.join(", "));
         Ok(RustExpr::atom(format!(
@@ -1189,6 +1185,8 @@ impl FunctionEmitter<'_> {
         from_right: bool,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // Index of the position among the arguments a reducer is given.
+        const INDEX_ARG_INDEX: usize = 2;
         // Index of the JS fourth callback argument (the receiver array) inside
         // `candidate_args` below. Named so the by-reference binding and the argument
         // rendering agree on which position is already a reference.
@@ -1206,17 +1204,11 @@ impl FunctionEmitter<'_> {
         // The four values the JS runtime would pass, paired with the source type
         // of the Rust expression that produces each. Only the leading prefix the
         // callback actually declares is forwarded (and coerced) below.
-        let float_ty = self.type_id(Type::Float)?;
-        // `smelt_index` here names the fold body's `let smelt_index = smelt_index as f64;` binding
-        // (see the `fold` closures below), so it is already `f64`. Passing the
-        // bare local — rather than a pre-cast `index as f64` string — lets the
-        // shared coercion seam emit a single, minimal cast to the callback's
-        // declared parameter type instead of stacking a redundant `as f64`
-        // (e.g. `(index.trunc() as i64)` for an `i64` param, `index` for `f64`).
+        // The index is a position, which `callback_index_expr` renders.
         let candidate_args: [(&str, TypeId); 4] = [
             ("smelt_acc", dest_ty),
             ("smelt_item", element_ty),
-            ("smelt_index", float_ty),
+            ("smelt_index", self.type_id(Type::Float)?),
             ("smelt_array", list_ty),
         ];
         // Whether the callback declares the array parameter by shared reference.
@@ -1238,6 +1230,14 @@ impl FunctionEmitter<'_> {
                     "array reduce callback declares more parameters than reduce supplies",
                 ));
             };
+            if index == INDEX_ARG_INDEX {
+                let position = self.callback_index_expr(param_ty)?;
+                call_args.push(
+                    self.callback_call_arg_expr(function_ty, index, param_ty, &position)
+                        .into_string(),
+                );
+                continue;
+            }
             if self.callback_param_is_shared_reference(function_ty, index, param_ty) {
                 // A mapped parameter (`Partial<T>`) is stored as its base.
                 if source_ty != self.mir.types.stored(param_ty) {
@@ -1350,7 +1350,7 @@ impl FunctionEmitter<'_> {
             };
             let direction = if from_right { ".rev()" } else { "" };
             return Ok(RustExpr::atom(format!(
-                "{{ let smelt_callback = {callback_closure}; let smelt_array = {array}; let mut smelt_entries = smelt_array.visit_entries(){direction}; {first}let smelt_value = smelt_entries.fold({seed}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_index = smelt_index as f64; let smelt_array = {array_argument}; {callback_text} }}); smelt_value }}",
+                "{{ let smelt_callback = {callback_closure}; let smelt_array = {array}; let mut smelt_entries = smelt_array.visit_entries(){direction}; {first}let smelt_value = smelt_entries.fold({seed}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_array = {array_argument}; {callback_text} }}); smelt_value }}",
                 array = array.delimited(),
                 seed = seed.delimited()
             )));
@@ -1360,14 +1360,14 @@ impl FunctionEmitter<'_> {
         if let Some(initial_operand) = initial {
             let initial_text = self.operand_expr(initial_operand)?;
             Ok(RustExpr::atom(format!(
-                "{{ let smelt_callback = {callback_closure}; {list_read}.iter().enumerate(){direction}.fold({initial_text}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",
+                "{{ let smelt_callback = {callback_closure}; {list_read}.iter().enumerate(){direction}.fold({initial_text}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_array = {callback_array_text}; {callback_text} }}) }}",
                 list_read = list_read.tight(),
                 initial_text = initial_text.delimited()
             )))
         } else if dest_ty == element_ty {
             let (handle, reduced) = self.list_read_past_statement(list)?;
             Ok(RustExpr::atom(format!(
-                "{{ let smelt_callback = {callback_closure}; {handle}let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",
+                "{{ let smelt_callback = {callback_closure}; {handle}let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_array = {callback_array_text}; {callback_text} }}) }}",
                 list_read = reduced.delimited()
             )))
         } else {

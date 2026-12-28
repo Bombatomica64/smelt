@@ -408,7 +408,7 @@ function run(): unknown {
         "imported filter callback should lower to a filtering closure\n{source}"
     );
     assert!(
-        source.contains("(smelt_callback)(smelt_item.clone(), smelt_index as i64,"),
+        source.contains("(smelt_callback)(smelt_item.clone(), smelt_index as f64,"),
         "the closure body should call the resolved callback value\n{source}"
     );
 }
@@ -634,4 +634,49 @@ export function run(): string {
         !source.contains("SmeltList::from(vec![smelt_arg1])"),
         "the slot's rest list must not be packed as one element: {source}"
     );
+}
+
+/// A closure that only reads what a generic function lends it is written at the
+/// call with those references; one that keeps, assigns, returns or hands on a
+/// parameter, or has a second use, keeps its own type behind an adapter.
+#[test]
+fn a_callback_that_only_reads_takes_what_it_is_lent() {
+    let calls = |callback: &str| {
+        source_for(&format!(
+            "interface P {{ name: string; age: number }}
+function each<T>(xs: T[], f: (x: T, i: number) => string): string[] {{
+  const out: string[] = [];
+  for (let i = 0; i < xs.length; i++) out.push(f(xs[i], i));
+  return out;
+}}
+const kept: P[] = [];
+export function run(ps: P[]): string[] {{ {callback} }}"
+        ))
+    };
+    let lent = [
+        "return each(ps, (p) => p.name + p.age);",
+        "return each(ps, (p, i) => { if (p.age > i) return p.name; return 'young'; });",
+    ];
+    for callback in lent {
+        let source = calls(callback);
+        assert!(
+            source.contains("&|closure_arg_0: &P"),
+            "{callback}\n{source}"
+        );
+        assert!(!source.contains("closure_arg_0.clone()"), "{callback}");
+        assert!(!source.contains("_smelt_adapted_callback"), "{callback}");
+    }
+    let own = [
+        "return each(ps, (p) => { p = { name: 'n', age: 1 }; return p.name; });",
+        "return each(ps, (p) => { kept.push(p); return p.name; });",
+        "const f = (p: P) => p.name; each(ps, f); return each(ps, f);",
+    ];
+    for callback in own {
+        let source = calls(callback);
+        assert!(
+            !source.contains("&|closure_arg_0: &P"),
+            "{callback}\n{source}"
+        );
+        assert!(source.contains("_smelt_adapted_callback"), "{callback}");
+    }
 }

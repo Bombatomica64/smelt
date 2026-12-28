@@ -173,12 +173,12 @@ impl FunctionEmitter<'_> {
         function: &FunctionType,
         index: usize,
         param: TypeId,
-        value_text: String,
+        value: &RustExpr,
     ) -> RustExpr {
         if self.callback_param_is_shared_reference(function, index, param) {
-            RustExpr::loose(format!("&({value_text})"))
+            value.lent()
         } else {
-            RustExpr::from(value_text)
+            value.clone()
         }
     }
 

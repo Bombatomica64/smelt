@@ -11,18 +11,18 @@ function own(p: Pair, key: "a" | "b"): string { try { return `${p[key]}`; } catc
 // Whole-object operations.
 function copied(p: Pair): string { try { const q: Pair = { ...p }; return `${q.b} ${q.a}`; } catch (e) { return kindOf(e); } }
 function rested(p: Pair): string { try { const { b, ...rest } = p; return `${b} ${rest.a}`; } catch (e) { return kindOf(e); } }
-function cloned(p: Pair): string { try { return `${structuredClone(p).a}`; } catch (e) { return kindOf(e); } }
+function cloned(p: Pair): string { try { return `${structuredClone(p).a * 1}`; } catch (e) { return kindOf(e); } }
 function shown(p: Pair): string { try { return JSON.stringify(p); } catch (e) { return kindOf(e); } }
 // A union of records, an update, a compound assignment, a conditional, a default.
 function either(p: Pair | Other): string { try { return `${p.a}`; } catch (e) { return kindOf(e); } }
 function bumped(p: Pair): string { try { p.a += 1; return `${p.b}`; } catch (e) { return kindOf(e); } }
 function stepped(p: Pair): string { try { p.a++; return `${p.b}`; } catch (e) { return kindOf(e); } }
-function picked(p: Pair, on: boolean): string { try { const n = on ? p.a : p.b; return `${n}`; } catch (e) { return kindOf(e); } }
+function picked(p: Pair, on: boolean): string { try { const n = on ? p.a : p.b; return `${n * 1}`; } catch (e) { return kindOf(e); } }
 function both(p: Pair): string { try { return `${p.b > 5 && p.a > 0}`; } catch (e) { return kindOf(e); } }
 function indexed(p: Pair): string { const xs = [7, 8]; try { return `${xs[p.a]}`; } catch (e) { return kindOf(e); } }
 function literal(p: Pair): string { try { const xs = [p.a]; const o = { n: p.a }; return `${xs.length} ${o.n}`; } catch (e) { return kindOf(e); } }
-function thrown(p: Pair): string { try { throw p.a; } catch (e) { return typeof e === "number" ? "number" : kindOf(e); } }
-class Base { a: number = 1; read(): string { try { return `${this.a}`; } catch (e) { return kindOf(e); } } }
+function thrown(p: Pair): string { try { throw p.a * 1; } catch (e) { return typeof e === "number" ? "number" : kindOf(e); } }
+class Base { a: number = 1; read(): string { try { return `${this.a * 1}`; } catch (e) { return kindOf(e); } } }
 class Sub extends Base { again(): string { try { return `${this.a + 1}`; } catch (e) { return kindOf(e); } } }
 
 for (const make of [(): Pair => ({ a: 1, b: 2 }), bad]) {

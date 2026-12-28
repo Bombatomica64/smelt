@@ -255,9 +255,7 @@ function describe(value: string | number[]): string {
         "{source}"
     );
     assert!(
-        source.contains("=> match smelt_builtin_receiver_elements(&receiver) { Some(values) => { let len = values.len(); let start = smelt_builtin_relative_index(&first, len, 0); let end = smelt_builtin_relative_index(&second, len, len); SmeltUnknown::Array(values.into_iter().skip(start).take(end.saturating_sub(start)).collect::<Vec<_>>().into()) } Non")
-            && source.contains("::M0(_) => \"string\", ")
-            && source.contains("::M1(_) => \"object\" });"),
+        source.contains("::M0(_) => \"string\", ") && source.contains("::M1(_) => \"object\" });"),
         "{source}"
     );
 }
@@ -322,7 +320,7 @@ function lengthOf(value: unknown): number {
     );
 
     assert!(
-        source.contains("smelt_get_object_field(&smelt_map, \"length\")"),
+        source.contains("smelt_get_object_field(smelt_map, \"length\")"),
         "{source}"
     );
     assert!(

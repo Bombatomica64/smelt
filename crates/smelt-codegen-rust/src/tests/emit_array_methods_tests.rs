@@ -340,7 +340,7 @@ let _smelt_tmp_12: SmeltList<f64>;
 let _smelt_tmp_13: bool;
 let _smelt_tmp_14: bool;
 let _smelt_tmp_15: bool;
-let _smelt_tmp_16: i64;
+let _smelt_tmp_16: f64;
 let _smelt_tmp_20: bool;
 let _smelt_tmp_21: bool;
 let _smelt_tmp_22: SmeltList<f64>;
@@ -376,7 +376,7 @@ _smelt_tmp_15 = !(_smelt_tmp_14);
 if _smelt_tmp_15 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toContain(...) failed: expect([1, 2, 3]).not.toContain(4) (<memory>:9:3)"))).into());
 }
-_smelt_tmp_16 = smelt_date_now();
+_smelt_tmp_16 = smelt_date_now() as f64;
 user = SmeltRecord::from([(JsString::from("name"), JsString::from("Ada"))]);
 _smelt_tmp_20 = user.contains_key(&JsString::from("name"));
 _smelt_tmp_21 = !(_smelt_tmp_20);
@@ -526,11 +526,11 @@ let _smelt_tmp_6: bool;
 let _smelt_tmp_7: bool;
 let original: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 let copy: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
-let _smelt_tmp_5: bool = !(smelt_js_same_value(&original.clone(), &original));
+let _smelt_tmp_5: bool = !(smelt_js_same_value(&original, &original));
 if _smelt_tmp_5 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(alias).toBe(original) (<memory>:8:3)".into())));
 }
-_smelt_tmp_6 = smelt_js_same_value(&copy.clone(), &original);
+_smelt_tmp_6 = smelt_js_same_value(&copy, &original);
 if _smelt_tmp_6 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(copy).not.toBe(original) (<memory>:9:3)".into())));
 }
@@ -566,7 +566,7 @@ export function same(data: unknown, other: unknown): boolean {
         rust_items(&source, &["fn same"]),
         r"fn same(data: SmeltUnknown, other: SmeltUnknown) -> bool {
 let mut _smelt_tmp_3: bool;
-let _smelt_tmp_2: bool = data.clone().js_strict_eq(&other);
+let _smelt_tmp_2: bool = data.js_strict_eq(&other);
 let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { smelt_js_same_value(&data, &other) };
 return _smelt_tmp_3;
 }"

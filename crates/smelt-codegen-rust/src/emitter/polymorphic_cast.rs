@@ -2,7 +2,7 @@
 //! (`crate::class_polymorphism`): an upcast re-views the same shared cell, a
 //! downcast checks the cell's concrete class.
 
-use super::coercion::{Argument, Held, Wanted, Wrapped};
+use super::coercion::{Argument, Held, Passing, Wanted, Wrapped};
 use super::*;
 use crate::class_polymorphism::{
     asks_more, concrete_classes, descendant_binding, descendant_handles, polymorphic_ancestors,
@@ -996,13 +996,25 @@ impl FunctionEmitter<'_> {
         if let ForwardedArguments::Adapted(adapted) = &forward.arguments {
             for (index, param) in adapted.given.iter().enumerate() {
                 let name = self.local_name(param.local)?;
-                let own = RustExpr::path(name.as_ref()).cloned_value();
+                let own = if self.local_binding_is_borrowed(&Place::Local(param.local))? {
+                    RustExpr::reference(name.as_ref())
+                } else {
+                    RustExpr::path(name.as_ref())
+                }
+                .cloned_value();
                 let value = if param.own == param.crossing {
                     own
                 } else {
                     self.rendered_at_type(&own, param.own, param.crossing, &scope)?
                 };
-                bound.push_str(&format!("let smelt_arg{index} = {}; ", value.delimited()));
+                // The binding stands for the adapter's parameter, so it is what
+                // the adapter would be given.
+                let given = match self.parameter_passed(&adapted.abi, index, param.crossing) {
+                    Passing::Value | Passing::Arguments => value,
+                    Passing::Shared => value.lent(),
+                    Passing::Mutable => RustExpr::loose(format!("&mut {}", value.tight())),
+                };
+                bound.push_str(&format!("let smelt_arg{index} = {}; ", given.delimited()));
             }
             let wanted = adapted_call(&adapted.abi, &adapted.given);
             for argument in &adapted.arguments {

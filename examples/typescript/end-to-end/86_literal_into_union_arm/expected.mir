@@ -6,7 +6,7 @@ fn describe (FuncId(0)) -> String
     %3 temp: String
     %4 temp: String
     %5 temp: List<(String, Float)>
-    %6 temp: fn((String, Float), Int, List<(String, Float)>) -> String
+    %6 temp: fn((String, Float), Float, List<(String, Float)>) -> String
     %7 temp: List<String>
     %8 temp: String
     %9 temp: String

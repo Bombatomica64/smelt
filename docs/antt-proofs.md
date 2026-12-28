@@ -56,6 +56,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
 | `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
 | `Copies` | `integer_range/allocated.rs`: which locals hold the same number, and what `new Array(n)` says of `n` | `copy_sound`, `forget_sound`, `merge_sound_left`, `merge_sound_right`: locals known to be equal are. `allocated_length`: once the allocation has returned, `n` is a whole number up to 2^32 - 1. `sum_same`, `difference_same`: a sum of `n` and a constant other than 0 is that of its length, for `-0` too |
+| `Turns` | `callbacks` in `integer_range/callbacks.rs`: which callbacks get their index from a list operation alone, and what the parameter holds | `position_sound`: where the answer is `position`, every call gives a whole number from 0 to 2^32 - 2, never `-0`, whatever order the statements run in and however often. Nothing is said of the length the list has at the call, which the callback may have changed. `parameter_sound`: that range joined with what is known of the values the body assigns holds every value of the parameter. The Rust asks for more: each local that holds the closure is read once |
 | `Exact` | `integer_range/related.rs`: ranges from bounds between `number`s that are only integers if those bounds hold | `stays_exact`: if every step makes an exact integer wherever the bounds hold, then no step of a machine that computes in doubles makes anything else, and the bounds hold all along |
 | `View` | `absent_edges_refused` in `structural_views.rs`, `keep_undeclared` in `stray_storage.rs`, `read_kept_values` in `wide_reads.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it through a type since is of a type that fits: one of the two widens the other. Where code without a type may have written it, the view keeps the value. `loose_is_read`: a use that takes any value then reads the value the object holds, of whatever type. `narrow_reads_it`, `narrow_throws`: a use that needs the declared type gets such a value, or throws |
 | `Handles` | `viewed_handles` and `built_handles` in `viewed_handles.rs`: which handles of a generic class are read as the object itself | `viewed_sound`: a place whose type no conversion ends at never holds a view. `built_sound`: nor does one that only gets objects built here, or what another such place holds. `record_sound`: so where the answer is `record_itself`, no run leaves a view in the place, whatever the order of its assignments |
@@ -68,6 +69,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
+| `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
 
@@ -131,7 +133,8 @@ The proofs do not show that the Rust is correct. Trusted are:
   `emitter/list_link.rs`). A mistake there loses a write: a **wrong value**. One container stands for all of a function's; the parameters of one function are decided one by one;
 - for `Shrink`: that an operator between `FixedInt`s is Rust's own on integers that hold both operands, and that a
   dividend of `/` and a divisor are what `Integers.quotient_sound` asks for;
-- for `Calls`: which operation writes a list, which names are the same list, and that a call the
+- for `Calls`: which operation writes a list, which names are the same list (a list only one frame names is also
+  the callee's when the statement gives it to the call), and that a call the
   analysis cannot follow counts as one that writes everything (`HazardRoute`);
 - for `Calls`, where `Effect` counts stores into records (`list_borrow/record_stores.rs`): a record's type
   stands for the list, and every call passes each type on unchanged, so `covers_sound` applies as it is.
@@ -164,6 +167,12 @@ The proofs do not show that the Rust is correct. Trusted are:
   that `untyped_records.rs` finds every record a value without a type can hold, and `for_each_value_flow_into_parts`
   every conversion of a record. The set of a member asks for no order and no class, so nothing is trusted about either.
   A store that a runtime function makes on its own counts as one without a type;
+- for `Open`: that every write by a computed key, and every view, goes through the methods `live_view.rs` writes for the
+  record (`smelt_field_set`), which put a declared name in its field and any other key in the open part; and that
+  `keyed_locals` hands the record itself only to operations on one entry; that `Uses::slots` (`wide_reads.rs`) calls a
+  use one of any value only where the operation asks nothing of the type; and that the front end notes every answer it
+  takes from the type of a property (`Body::note_typed_answer`). A mistake there loses a write or reads an old
+  one: a **wrong value**;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -469,6 +478,19 @@ covers both operands: the model takes it, and the Rust has to find it.
 
 `emitter/slot_function_names/cases.rs` writes each case as a TypeScript program.
 
+### `open.json`
+
+```json
+{"name": "a_computed_key_may_be_the_name", "open": true, "wide": false, "answer": "checked"}
+```
+
+- `open`: the type of the object has an index signature beside the named property.
+- `wide`: some other view of the object may write the property at another type, or delete it.
+- `answer`: `"direct"` if a read of the property may take what its field holds, `"checked"` if it asks first whether
+  a value is kept beside the record. `"direct"` where the file says `"checked"` is a **wrong value**.
+
+The Rust test is `a_named_property_of_an_open_record_is_checked` in `stray_properties/tests.rs`.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -672,3 +694,18 @@ In `Called` (2026-12-27). Each was refused by the theorem named.
 | only the first called function's answers count | `all_returned_has` | 1 |
 | yes where the set is not known | `only_sound` | 6 |
 | only the first untyped record opens its group; a group that is the record alone | `in_open`, both | 0: the cases are about one slot, `counted_calls_tests.rs` has the groups |
+
+In `Open` (2026-12-27). Each was refused by the theorem named.
+
+| Planted | Refused at |
+| --- | --- |
+| a plan that forgets the index signature; one that forgets the other views | `direct_sound`, both |
+| a value kept beside the record read as if the field held it | `checked_sound` |
+| a value the field cannot hold that is dropped | `place_sound` |
+| the open part or the fields asked before the values kept beside the record | `entry_sound`, `open_key_sound`, `named_key_sound` |
+| the open part taken for the answer under a declared name too | `open_key_sound` |
+| the field taken for the answer under any key | `named_key_sound` |
+| a declared name written to the open part | `part_stays_open` |
+| a use of any value that asks first | `whole_sound` |
+| a wider slot that takes every value | `wider_sound` |
+| the declared type answering for a value kept beside the record | `answer_sound` |

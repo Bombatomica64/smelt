@@ -671,7 +671,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let element_ty = *list_element_ty;
-        let index_ty = self.ctx.krate.types.intern(Type::Int);
+        let index_ty = self.ctx.krate.types.intern(Type::Float);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         // not a new erasure: an `unknown` return hint means "no hint" to
         // closure-body lowering; a return that stays erased is recorded in
@@ -1056,7 +1056,7 @@ impl ModuleBuilder<'_> {
         };
         let seed_ty = explicit_accumulator_ty
             .unwrap_or_else(|| initial.map_or(element_ty, |initial| Self::expr_ty(body, initial)));
-        let index_ty = self.ctx.krate.types.intern(Type::Int);
+        let index_ty = self.ctx.krate.types.intern(Type::Float);
         // Contextual callback parameter types `(acc, cur, index, array)`. The
         // arrow path lowers its body with `seed_ty` as the return hint; the
         // named path resolves the accumulator type from the callback's own

@@ -339,6 +339,8 @@ declare_needs! {
     PyInt,
     /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
     IntBools,
+    /// A member of an `IntEnum` held by an `int` slot (`smelt_mir::int_bools`).
+    IntMembers,
     /// `==` of a Python value of no static type runs a class's own `__eq__`.
     PyObjectEq,
     /// A Python value of no static type is a dict key or a set member, and
@@ -428,6 +430,9 @@ declare_needs! {
     PyDictOrder,
     /// A class read as a value.
     ClassValue,
+    /// A class declared in a function that is a new class at each evaluation
+    /// (`emitter::statics_frame`): its instances carry their class value.
+    EvaluationClasses,
     /// Arrow-valued fields lowered as methods (`MirClass::own_methods`): the
     /// per-instance identity of a method value read and the splice of the
     /// methods into the erased view's own keys. Both live on the erased side,
@@ -514,6 +519,9 @@ declare_needs! {
     /// (`emitter::live_view::program_mixes_entries`): given a value its type does not
     /// have, the dictionary becomes a view of an untyped object.
     MixedEntries,
+    /// A question about the keys an untyped value has: all of them, or whether one is
+    /// there. A class owns its statics and its prototype its methods by name.
+    OwnNames,
     /// A typed list converted to an erased-element slot (`unknown[]`, or the
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
@@ -732,6 +740,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An `int` raises Python's arithmetic errors and prints through `repr`.
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
     (Need::IntBools, &[Need::PyInt]),
+    (
+        Need::IntMembers,
+        &[Need::IntBools, Need::PyIntEnum, Need::PyValue],
+    ),
     (Need::PyHash, &[Need::PyInt]),
     (Need::PyIntEnum, &[Need::PyInt]),
     (
@@ -930,6 +942,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
     (Need::ClassValue, &[Need::Unknown]),
+    (
+        Need::EvaluationClasses,
+        &[Need::ClassValue, Need::InstanceOfValue],
+    ),
     (Need::ClassSides, &[Need::ClassValue]),
     (Need::SideProperties, &[Need::ClassValue]),
     (Need::VitestMock, &[Need::Unknown]),
@@ -1461,6 +1477,9 @@ impl RuntimeDemand {
         if smelt_mir::int_bools::int_holds_bool(mir) {
             demand.add(Need::IntBools);
         }
+        if smelt_mir::int_bools::int_holds_member(mir) {
+            demand.add(Need::IntMembers);
+        }
         let reachable = ReachableTypes::of(mir);
         demand.scan_declarations(mir);
         demand.scan_types(mir, &reachable);
@@ -1969,8 +1988,7 @@ impl RuntimeDemand {
         // (`emitter::statics_frame`), whose static hooks, enumerable view and
         // `instanceof` need the class-value runtime.
         if mir.classes.iter().any(|class| class.statics_of.is_some()) {
-            self.add(Need::ClassValue);
-            self.add(Need::InstanceOfValue);
+            self.add(Need::EvaluationClasses);
         }
         if mir
             .classes
@@ -2538,6 +2556,19 @@ impl RuntimeDemand {
                     self.add(Need::ThisChannel);
                 }
             });
+        }
+        // The keys an untyped value has, or one of them, include the ones its kind
+        // hides (`smelt_own_property_keys`).
+        if matches!(
+            value,
+            Rvalue::DictProjection {
+                op: smelt_hir::DictProjectionOp::OwnKeys | smelt_hir::DictProjectionOp::OwnNames,
+                ..
+            }
+        ) || matches!(value, Rvalue::DictContainsKey { dict, .. }
+            if operand_is_erased_local(mir, locals, dict))
+        {
+            self.add(Need::OwnNames);
         }
         // `json()` and friends read through the member's erased host method.
         if !self.has(Need::BodyHostMethod) {

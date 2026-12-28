@@ -357,6 +357,7 @@ fn smelt_form_data_host_method(object: &SmeltObject, name: &str) -> Option<Smelt
 /// Rebuild a form from an erased value.
 impl SmeltFromUnknown for SmeltFormData {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "FormData");
         //~ The retained origin first; the structural rebuild below is
         //~ for a record that did not come from an erasure.
         if let Some(origin) = smelt_restore_host_origin::<Self>(&value) { return origin; }

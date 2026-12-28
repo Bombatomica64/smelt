@@ -34,7 +34,9 @@ impl ModuleBuilder<'_> {
         let ty = match op {
             // Neither is reachable from a Python mapping method: the own-key
             // projection exists only for the JavaScript `Reflect.ownKeys` static.
-            DictProjectionOp::FromEntries | DictProjectionOp::OwnKeys => return Ok(None),
+            DictProjectionOp::FromEntries
+            | DictProjectionOp::OwnKeys
+            | DictProjectionOp::OwnNames => return Ok(None),
             DictProjectionOp::Keys | DictProjectionOp::ForInKeys => self.intern_type(Type::List(key_ty)),
             // A symbol-keyed property list holds symbol VALUES, not their
             // descriptions: the property key an erased record stores is
@@ -280,6 +282,9 @@ impl ModuleBuilder<'_> {
             }));
         }
 
+        if name == "NotImplemented" {
+            return Ok(self.not_implemented(span, body));
+        }
         Err(SmeltError::unsupported(
             span,
             format!("unresolved name '{name}'"),

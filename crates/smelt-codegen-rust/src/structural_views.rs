@@ -204,8 +204,8 @@ pub(crate) const OWN_ERASURE_METHOD: &str = "__smelt_own_into_smelt_unknown";
 
 /// The object shape named `name`, when it is one a view can stand for or
 /// over: an `interface` or object type literal that is not a
-/// class, not a callable object and has no index-signature store, nor, when it is
-/// generic, an accessor-backed property.
+/// class nor a callable object and, when it is generic, has no accessor-backed
+/// property.
 ///
 /// Those `emitter::live_view` makes live records, for the same reasons: each of the
 /// excluded kinds has storage or an erased form the shared cell does not spell. A
@@ -219,9 +219,18 @@ pub(crate) fn is_viewable_shape(mir: &Mir, name: Symbol) -> Option<&MirInterface
     (crate::classes::find_class(mir, name).is_none()
         && !crate::classify::is_callable_shape(mir, interface)
         && (interface.type_params.is_empty()
-            || !crate::classify::has_accessor_fields(mir, interface))
-        && !crate::classify::class_has_index_store(mir, name))
+            || !crate::classify::has_accessor_fields(mir, interface)))
     .then_some(interface)
+}
+
+/// The properties `shape` declares, which a view of it answers.
+///
+/// What its index signature describes is none of them: those keys are asked of the
+/// object itself, which the dictionary view that reads them is a view of.
+pub(crate) fn viewed_properties(mir: &Mir, shape: &MirInterface) -> Vec<MirField> {
+    let mut fields = crate::classes::effective_interface_fields(mir, shape);
+    fields.retain(|field| field.visibility.is_own_property());
+    fields
 }
 
 /// Whether a value of shape `source` can be viewed as shape `target` in
@@ -327,8 +336,7 @@ fn record_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option<ViewInst
         return None;
     }
     let source_fields = view_source_fields(mir, source)?;
-    let target_fields =
-        crate::classes::effective_interface_fields(mir, is_viewable_shape(mir, target)?);
+    let target_fields = viewed_properties(mir, is_viewable_shape(mir, target)?);
     let params = record_type_params(mir, target);
     let mut answers: HashMap<Symbol, Code> = HashMap::new();
     let pairs: Vec<(MirField, Option<TypeId>)> = target_fields
@@ -372,21 +380,29 @@ fn record_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option<ViewInst
         &record_type_params(mir, source).into_iter().collect(),
         &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
     );
+    let mut said = None;
+    let mut stated = |param: &Symbol| {
+        said.get_or_insert_with(|| stated_arguments(mir, source, target))
+            .get(param)
+            .copied()
+    };
     let args = params
         .iter()
-        .map(|param| match bindings.get(*param)? {
-            // No instance of the program's holds a function
-            // (`crate::function_arguments`).
-            TypeParamBinding::Concrete(bound) if holds_bare_function(mir, bound) => {
-                mir.types.lookup(&Type::Unknown)
-            }
-            TypeParamBinding::Concrete(bound) => Some(bound),
-            // The source stores `unknown` there.
-            TypeParamBinding::Erased => mir.types.lookup(&Type::Unknown),
-            TypeParamBinding::Unbound
-            | TypeParamBinding::Conflict { .. }
-            | TypeParamBinding::Unsupported(_) => None,
-        })
+        .map(
+            |param| match bindings.get(*param).unwrap_or(TypeParamBinding::Unbound) {
+                // No instance of the program's holds a function
+                // (`crate::function_arguments`).
+                TypeParamBinding::Concrete(bound) if holds_bare_function(mir, bound) => {
+                    mir.types.lookup(&Type::Unknown)
+                }
+                TypeParamBinding::Concrete(bound) => Some(bound),
+                // The source stores `unknown` there.
+                TypeParamBinding::Erased => mir.types.lookup(&Type::Unknown),
+                // No property names it.
+                TypeParamBinding::Unbound => stated(param),
+                TypeParamBinding::Conflict { .. } | TypeParamBinding::Unsupported(_) => None,
+            },
+        )
         .collect::<Option<Vec<_>>>()?;
     let mut at_args = crate::generic_bindings::CalleeTypeParamBindings::unbound(params.clone());
     for (param, bound) in params.iter().zip(&args) {
@@ -419,6 +435,86 @@ fn record_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option<ViewInst
         })
         .collect::<Option<Vec<_>>>()?;
     Some(ViewInstance { args, fields })
+}
+
+/// The type arguments at which `source` is a `target` where no property tells:
+/// those its `extends` clause gives (`interface Kid extends Reg<string>`), else
+/// what is left of the values its index signature holds without the ones the
+/// target's own names (`string | number` as `T | number`).
+fn stated_arguments(mir: &Mir, source: Symbol, target: Symbol) -> HashMap<Symbol, TypeId> {
+    inherited_arguments(mir, source, target, &mut HashSet::from([source]))
+        .or_else(|| signature_argument(mir, source, target))
+        .unwrap_or_default()
+}
+
+/// The arguments of the interface `target` that `source` extends, directly or
+/// through others, in the type parameters of `source`.
+fn inherited_arguments(
+    mir: &Mir,
+    source: Symbol,
+    target: Symbol,
+    seen: &mut HashSet<Symbol>,
+) -> Option<HashMap<Symbol, TypeId>> {
+    mir.interface_named(source)?
+        .extends
+        .iter()
+        .find_map(|heritage| {
+            let own: HashMap<Symbol, TypeId> = record_type_params(mir, heritage.parent)
+                .into_iter()
+                .zip(heritage.args.iter().copied())
+                .collect();
+            if heritage.parent == target {
+                return Some(own);
+            }
+            if !seen.insert(heritage.parent) {
+                return None;
+            }
+            let further = inherited_arguments(mir, heritage.parent, target, seen)?;
+            Some(
+                further
+                    .into_iter()
+                    .map(|(param, ty)| {
+                        let at = crate::generic_bindings::substitute_existing_type(mir, ty, &own);
+                        (param, at)
+                    })
+                    .collect(),
+            )
+        })
+}
+
+/// The argument of the one parameter the index signature of `target` names bare,
+/// from the one of `source`.
+fn signature_argument(
+    mir: &Mir,
+    source: Symbol,
+    target: Symbol,
+) -> Option<HashMap<Symbol, TypeId>> {
+    let values = |record| match mir.types.get(mir.index_dictionary(record)?) {
+        Some(Type::Dict(_, value)) => {
+            smelt_mir::record_storage::ValueArms::of(&mir.types, *value).map(|found| found.arms)
+        }
+        _ => None,
+    };
+    let (held, declared) = (values(source)?, values(target)?);
+    let mut params = declared.iter().filter_map(|arm| match mir.types.get(*arm) {
+        Some(Type::TypeParam { name }) => Some(*name),
+        _ => None,
+    });
+    let (param, None) = (params.next()?, params.next()) else {
+        return None;
+    };
+    let left: Vec<TypeId> = held
+        .iter()
+        .copied()
+        .filter(|arm| !declared.contains(arm))
+        .collect();
+    let argument = match left.as_slice() {
+        // The parameter stands for a type the others name too.
+        [] => *held.first().filter(|_| held.len() == 1)?,
+        [one] => *one,
+        _ => mir.types.intern_late(Type::Union(left)),
+    };
+    Some(HashMap::from([(param, argument)]))
 }
 
 /// Whether an object built as a `source`, which stores no property
@@ -478,7 +574,7 @@ pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             let Some(shape) = is_viewable_shape(mir, *source) else {
                 continue;
             };
-            for field in crate::classes::effective_interface_fields(mir, shape) {
+            for field in viewed_properties(mir, shape) {
                 let optional = field.optional
                     && matches!(
                         mir.types.get(field.ty),
@@ -531,7 +627,7 @@ pub(crate) fn view_source_fields(mir: &Mir, name: Symbol) -> Option<Vec<MirField
         // A getter an object literal gives is no value to lend.
         let stored =
             |field: &MirField| !crate::accessor_prelude::is_accessor_field(mir, name, field.name);
-        let mut fields = crate::classes::effective_interface_fields(mir, shape);
+        let mut fields = viewed_properties(mir, shape);
         fields.retain(stored);
         return Some(fields);
     }
@@ -573,8 +669,7 @@ pub(crate) fn view_source_fields(mir: &Mir, name: Symbol) -> Option<Vec<MirField
 ///   the hierarchy implements the target's trait, and the conversion goes
 ///   through the cell trait's `smelt_as_<Target>` method. A subclass's cell
 ///   is `RefCell<SubInner>`, which dereferences to its base's fields;
-/// - no index-signature store or call signature (the same storage reasons as
-///   [`is_viewable_shape`]).
+/// - no call signature (the same storage reason as [`is_viewable_shape`]).
 ///
 /// The statics frame of a class a function evaluates per call qualifies too:
 /// it is the class value, and its cell holds the statics a view shares.
@@ -585,10 +680,7 @@ pub(crate) fn is_viewable_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::M
         .iter()
         .find(|interface| interface.name == name)
         .is_some_and(|interface| crate::classify::is_callable_shape(mir, interface));
-    (class.type_params.is_empty()
-        && !callable
-        && !crate::classify::class_has_index_store(mir, name))
-    .then_some(class)
+    (class.type_params.is_empty() && !callable).then_some(class)
 }
 
 /// The subclass relation of a program's classes, indexed once so the
@@ -653,23 +745,20 @@ fn lends_as_base(mir: &Mir, cell: Symbol, base: Symbol, target: Symbol) -> bool 
     ) else {
         return false;
     };
-    crate::classes::effective_interface_fields(mir, target_shape)
-        .iter()
-        .all(|wanted| {
-            let at = |fields: &[MirField]| {
-                fields
-                    .iter()
-                    .find(|field| field.name == wanted.name)
-                    .map(|field| field.ty)
-            };
-            if at(&base_fields).is_none() {
-                code::answers_beside_base(mir, (cell, target), wanted, at(&cell_fields))
-            } else {
-                at(&cell_fields) == at(&base_fields)
-            }
-        })
-        && record_instance(mir, cell, target).map(|found| found.args)
-            == record_instance(mir, base, target).map(|found| found.args)
+    viewed_properties(mir, target_shape).iter().all(|wanted| {
+        let at = |fields: &[MirField]| {
+            fields
+                .iter()
+                .find(|field| field.name == wanted.name)
+                .map(|field| field.ty)
+        };
+        if at(&base_fields).is_none() {
+            code::answers_beside_base(mir, (cell, target), wanted, at(&cell_fields))
+        } else {
+            at(&cell_fields) == at(&base_fields)
+        }
+    }) && record_instance(mir, cell, target).map(|found| found.args)
+        == record_instance(mir, base, target).map(|found| found.args)
 }
 
 /// Whether the `f64` named `number` is one of the integer type's: `-0`, `NaN`,
@@ -849,7 +938,7 @@ pub(crate) fn static_side_properties(
     target: Symbol,
 ) -> Option<Vec<(MirField, SideHolds)>> {
     let statics = static_side_fields(mir, class);
-    let wanted = crate::classes::effective_interface_fields(mir, is_viewable_shape(mir, target)?);
+    let wanted = viewed_properties(mir, is_viewable_shape(mir, target)?);
     Some(
         wanted
             .into_iter()
@@ -1534,7 +1623,7 @@ impl StructuralViews {
             converted_fields.extend(
                 shape
                     .into_iter()
-                    .flat_map(|found| crate::classes::effective_interface_fields(mir, found))
+                    .flat_map(|found| viewed_properties(mir, found))
                     .map(|field| (*target, field.name)),
             );
         }
@@ -1564,7 +1653,7 @@ impl StructuralViews {
             let Some(shape) = is_viewable_shape(mir, *target) else {
                 continue;
             };
-            for wanted in crate::classes::effective_interface_fields(mir, shape) {
+            for wanted in viewed_properties(mir, shape) {
                 if crate::accessor_prelude::is_accessor_field(mir, *target, wanted.name) {
                     computed_fields.insert((*target, wanted.name), true);
                     converted_fields.insert((*target, wanted.name));
@@ -1629,6 +1718,12 @@ impl StructuralViews {
     /// arguments ([`crate::view_retarget`]).
     pub(crate) fn retargets(&self, name: Symbol) -> bool {
         self.retargets.contains(&name)
+    }
+
+    /// Whether any handle may ([`Self::retargets`]): the wrapper holds the
+    /// conversions of its arguments, converted properties or none.
+    pub(crate) fn has_retargets(&self) -> bool {
+        !self.retargets.is_empty()
     }
 
     /// Whether the handles of the view target `name` hold an enum of the records behind
@@ -1875,6 +1970,7 @@ pub(crate) fn accessor_names(
     let named = |prefix: &str| -> HashMap<Symbol, AccessorNames> {
         fields
             .iter()
+            .filter(|field| field.visibility.is_own_property())
             .map(|field| {
                 let ident = plain(field);
                 let bare = ident.strip_prefix("r#").unwrap_or(&ident);

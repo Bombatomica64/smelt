@@ -172,7 +172,11 @@ fn only_an_undeclared_object_type_is_guarded() {
         let mir = lower_source(&format!(
             "{declaration}\nfunction f(v: {ty}) {{\n{body}\n}}\n"
         ));
-        assert_eq!(guarded(&mir).len(), expected, "{ty}");
+        // The value read is converted to the result's type, which is guarded too.
+        let reads = guarded(&mir)
+            .into_iter()
+            .filter(|value| !matches!(value, Rvalue::UnknownCast { .. }));
+        assert_eq!(reads.count(), expected, "{ty}");
     }
 }
 

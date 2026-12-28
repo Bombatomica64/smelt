@@ -1,0 +1,15 @@
+finally
+inner
+3 3 3 3 3
+read 3
+3 3
+3 plain number
+finally
+inner
+s s s s s
+read s
+s s
+s p other
+1 1
+s s
+later s

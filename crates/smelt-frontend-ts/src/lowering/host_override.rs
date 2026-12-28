@@ -197,12 +197,15 @@ impl ModuleBuilder<'_> {
     /// matches the declared constructor. Storing a *function* value (rather than
     /// the bare class placeholder) is what lets the `new X(...)` dispatch tell a
     /// `Ctor` override from a `Native` slot at runtime (`typeof slot === 'function'`).
+    /// A class made at each evaluation is stored with the statics frame of this one.
     fn host_global_ctor_closure_value(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
         outer_body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let item = self.class_declaration(class)?;
+        let (item, frame) = self.with_class_name_inside(class, |this| {
+            this.evaluated_class_expression(class, outer_body)
+        })?;
         let span = self.span(class.span.start, class.span.end);
         let (class_symbol, param_tys) = {
             let Item::Class(lowered) = self.item_ref(item) else {
@@ -218,6 +221,8 @@ impl ModuleBuilder<'_> {
                         function
                             .params
                             .iter()
+                            // A per-evaluation class's leading one is its frame.
+                            .skip(usize::from(frame.is_some()))
                             .map(|param| param.ty)
                             .collect::<Vec<_>>(),
                     ),
@@ -230,6 +235,18 @@ impl ModuleBuilder<'_> {
             name: class_symbol,
             args: Vec::new(),
         });
+        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
+            params: param_tys.clone(),
+            rest: None,
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty: class_ty,
+            is_async: false,
+            may_throw: false,
+        }));
+        if let Some(frame) = frame {
+            return self.statics_frame_at_constructor_slot(frame, Some(closure_ty), outer_body);
+        }
         let mut closure_body = Body::new(None, span);
         let mut closure_params = Vec::new();
         let mut arg_exprs = Vec::new();
@@ -265,15 +282,6 @@ impl ModuleBuilder<'_> {
         });
         closure_body.push_stmt(Stmt::Return(Some(constructed)));
         let body_id = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: param_tys,
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: class_ty,
-            is_async: false,
-            may_throw: false,
-        }));
         Ok(outer_body.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {
                 params: closure_params,
@@ -285,7 +293,7 @@ impl ModuleBuilder<'_> {
                 name: None,
                 length: None,
                 function_item: None,
-                this_binding: smelt_hir::ClosureThis::Own,
+                this_binding: smelt_hir::ClosureThis::Constructor,
                 span,
             }),
             ty: closure_ty,

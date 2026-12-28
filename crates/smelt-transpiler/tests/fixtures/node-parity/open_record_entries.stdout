@@ -1,0 +1,14 @@
+{"size":6,"a":3,"b":1} 6 3 undefined
+size,a,b,c string
+7 7 {"size":6,"a":7,"b":1,"c":[1]}
+2 size,a,b,c
+undefined false
+size,a,c,b
+{"size":12,"a":14,"c":4,"b":2}
+35350 9 1010
+5 2 undefined
+true {"root":{"n":1},"one":{"n":3}}
+[1,2] true
+8 3 true
+4 n
+w 2 2 at,p

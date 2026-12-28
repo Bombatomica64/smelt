@@ -450,7 +450,7 @@ impl FunctionEmitter<'_> {
                 let name = self.local_name(*dest)?;
                 if matches!(value, Rvalue::Closure { .. })
                     && (!self.closure_binding_is_read(*dest)?
-                        || self.borrowed_selector(*dest)?.is_some())
+                        || self.borrowed_callback(*dest)?.is_some())
                 {
                     return Ok(());
                 }
@@ -552,6 +552,9 @@ impl FunctionEmitter<'_> {
                         if self.code_unit_locals.contains_key(dest) =>
                     {
                         self.code_units_expr(codes)?.into_string()
+                    }
+                    _ if let Some(record) = self.keyed_local(*dest) => {
+                        self.keyed_local_value(value, record)?.into_string()
                     }
                     _ if self.local_is_vec_list(*dest) => {
                         self.local_value_expr(*dest, value, local.ty)?.into_string()

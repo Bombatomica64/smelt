@@ -973,9 +973,10 @@ class Empty:
     Ok(())
 }
 
-/// Python `__add__` is recorded as an explicit typed class protocol.
+/// `left + right` of two instances is the call `left.__add__(right)`, of the type
+/// the method declares.
 #[test]
-fn add_dunder_declares_a_typed_class_protocol() -> TestResult {
+fn operator_of_instances_calls_its_method() -> TestResult {
     let source = py!(r#"
 class Vector:
     def __init__(self, x: int) -> None:
@@ -987,24 +988,23 @@ def combine(left: Vector, right: Vector) -> Vector:
     return left + right
 "#);
     let mut ctx = HirCtx::new();
-    let module_id = lower_module(source, &mut ctx)?;
-    let module = module(&ctx, module_id)?;
-    let vector = module
-        .items
+    lower_module(source, &mut ctx)?;
+    let combine = function_named(&ctx, "combine")?;
+    let lowered = body(&ctx, combine.body.ok_or("combine has a body")?)?;
+    let asks_method = lowered.exprs.iter().any(|expr| match &expr.kind {
+        ExprKind::Method { method, .. } => {
+            ctx.krate.symbols.get(*method) == Some("__add__") && expr.ty == combine.return_ty
+        }
+        _ => false,
+    });
+    let is_plain = lowered
+        .exprs
         .iter()
-        .find_map(|item_id| match item(&ctx, *item_id).ok()? {
-            Item::Class(class) if symbol(&ctx, class.name).ok()? == "Vector" => Some(class),
-            _ => None,
-        })
-        .ok_or("expected Vector class")?;
+        .any(|expr| matches!(expr.kind, ExprKind::BinOp { .. }));
     ensure(
-        matches!(
-            vector.protocols.as_slice(),
-            [ClassProtocol::Add { .. }, ClassProtocol::ObjectRepr { .. }]
-        ),
-        "expected one typed Add protocol, and the text `object` gives the class",
-    )?;
-    Ok(())
+        asks_method && !is_plain,
+        "expected the typed call of `__add__` in place of the operator",
+    )
 }
 
 /// The implicitly declared field carries the parameter's real type, not the

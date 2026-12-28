@@ -36,6 +36,18 @@ pub fn emit_source(mir: &Mir) -> Result<String, EmitError> {
     emit_source_with_allocator(mir, GeneratedAllocator::System)
 }
 
+/// Emits the Rust source code of the program `krate`, lowered to `mir`, in one
+/// file.
+///
+/// [`emit_source`] writes functions without saying which run first. A program
+/// has modules that run at start and modules `import()` asks for, as in the
+/// crate a build writes.
+pub fn emit_program_source(mir: &Mir, krate: &smelt_hir::Crate) -> Result<String, EmitError> {
+    let settled = SettledProgram::of(mir)?;
+    let startup = crate::startup::startup_functions(krate, settled.mir(), |_| None);
+    emit_settled_source(&settled, GeneratedAllocator::System, startup)
+}
+
 /// Emits Rust source code, installing `allocator` as the program's global allocator.
 ///
 /// [`emit_source`] keeps the platform allocator so that callers rendering a
@@ -46,10 +58,19 @@ pub fn emit_source_with_allocator(
     allocator: GeneratedAllocator,
 ) -> Result<String, EmitError> {
     let settled = SettledProgram::of(mir)?;
+    emit_settled_source(&settled, allocator, crate::startup::Startup::default())
+}
+
+/// The one file of `settled`, with the module bodies `startup` run first.
+fn emit_settled_source(
+    settled: &SettledProgram<'_>,
+    allocator: GeneratedAllocator,
+    startup: crate::startup::Startup,
+) -> Result<String, EmitError> {
     let source = emit_root(
         &settled.prepare()?,
         allocator,
-        crate::startup::Startup::default(),
+        startup,
         |_function, _context| FreeFunctionHome::Root,
     )?
     .source();
@@ -529,17 +550,6 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                             *builtin_base,
                             (getter, context_getter),
                         )?);
-                    }
-                    MirClassProtocol::Add { method } => {
-                        let function = mir
-                            .functions
-                            .get(id_index(
-                                method.0,
-                                "add protocol method index does not fit usize",
-                            )?)
-                            .ok_or_else(|| EmitError::new("add protocol method is missing"))?;
-                        let mut emitter = FunctionEmitter::new(mir, context, function)?;
-                        emitter.emit_python_add_impl(out, &name, &impl_generics, &type_args)?;
                     }
                 }
             }

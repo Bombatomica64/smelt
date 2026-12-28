@@ -1,4 +1,5 @@
-//! Whether a Python `bool` is stored where an `int` is declared.
+//! Whether a Python `bool`, or a member of an `IntEnum`, is stored where an `int` is
+//! declared.
 //!
 //! `bool` is a subclass of `int`, so `flag: int = True` keeps the object `True`:
 //! it prints `True` and is an instance of `bool`. Such a store is an explicit
@@ -9,16 +10,20 @@
 //! when it runs. In every other program the static type answers them, and
 //! [`settle`] writes the answers in.
 //!
+//! A member of an `IntEnum` in an `int` slot is the same: it is still that member
+//! there ([`PrimitiveCastOp::MemberAtInt`]).
+//!
 //! A `bool` also reaches an `int` through an `Any` (`n: int = value`), where
 //! the program puts a `bool` into one and reads an `int` out of one.
 
 use smelt_hir::{
-    PrimitiveCastOp, PyInstanceTarget, Symbol, Type, TypeId, TypeInterner, bools_at_ints,
+    PrimitiveCastOp, PyEnumData, PyInstanceTarget, Symbol, Type, TypeId, TypeInterner,
+    bools_at_ints, parts_at_ints,
 };
 
 use crate::{
-    Callee, Constant, GlobalProjection, LocalId, Mir, MirBody, MirFunction, Operand, Place, Rvalue,
-    Statement, Terminator,
+    Callee, Constant, GlobalProjection, LocalId, Mir, MirBody, MirClass, MirClassProtocol,
+    MirFunction, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// Whether some `int` of `mir` can hold a `bool`.
@@ -26,26 +31,102 @@ use crate::{
 pub fn int_holds_bool(mir: &Mir) -> bool {
     mir.bodies().any(|body| stores_bool(mir, body))
         || mir.bodies().any(|body| reads_dynamic_int(mir, body))
-            && mir.bodies().any(|body| gives_dynamic_bool(mir, body))
+            && mir
+                .bodies()
+                .any(|body| gives_dynamic(mir, body, &|ty| mir.types.get(ty) == Some(&Type::Bool)))
+}
+
+/// Whether some `int` of `mir` can hold a member of an `IntEnum`.
+///
+/// One can where a member is stored there, by a cast ([`PrimitiveCastOp::MemberAtInt`]) or as a part of a value, or
+/// goes into an `Any` in a program that reads an `int` out of one.
+#[must_use]
+pub fn int_holds_member(mir: &Mir) -> bool {
+    let is_member = |ty: TypeId| is_int_member(mir, ty);
+    if !mir.classes.iter().any(is_int_enum) {
+        return false;
+    }
+    let stored = |(source, slot)| {
+        parts_at_ints(&mir.types, (source, slot), &is_member)
+            || calls_put_at_ints(mir, (source, slot), &is_member)
+    };
+    mir.bodies()
+        .any(|body| flows(mir, body).into_iter().any(stored))
+        || mir.bodies().any(|body| reads_dynamic_int(mir, body))
+            && mir
+                .bodies()
+                .any(|body| gives_dynamic(mir, body, &is_member))
+        || mir.bodies().flat_map(values).any(|value| {
+            matches!(
+                value,
+                Rvalue::PrimitiveCast {
+                    op: PrimitiveCastOp::MemberAtInt,
+                    ..
+                }
+            )
+        })
+}
+
+/// Whether the members of `class` are `int`s too.
+fn is_int_enum(class: &MirClass) -> bool {
+    class.protocols.iter().any(|protocol| {
+        matches!(
+            protocol,
+            MirClassProtocol::PyEnum {
+                also: Some(PyEnumData::Int)
+            }
+        )
+    })
+}
+
+/// Whether `ty` is an `Enum` whose members are `int`s too.
+fn is_int_member(mir: &Mir, ty: TypeId) -> bool {
+    matches!(mir.types.get(ty), Some(Type::Class { name, .. })
+        if mir.class_named(*name).is_some_and(is_int_enum))
+}
+
+/// Whether calling a function of the first of `ends` through a slot of the second
+/// puts a value `is_narrower` names where an `int` is declared: its result in the
+/// slot's, or an argument for the slot in a parameter of the function.
+fn calls_put_at_ints(
+    mir: &Mir,
+    (source, slot): (TypeId, TypeId),
+    is_narrower: &dyn Fn(TypeId) -> bool,
+) -> bool {
+    let types = &mir.types;
+    let (Some(Type::Function(given)), Some(Type::Function(wanted))) = (
+        types.get(present(types, source)),
+        types.get(present(types, slot)),
+    ) else {
+        return false;
+    };
+    let at =
+        |ends| parts_at_ints(types, ends, is_narrower) || calls_put_at_ints(mir, ends, is_narrower);
+    at((given.return_ty, wanted.return_ty))
+        || wanted
+            .params
+            .iter()
+            .zip(&given.params)
+            .any(|(argument, param)| at((*argument, *param)))
 }
 
 /// Whether `body` reads an `int` out of a value whose type only the run knows.
 fn reads_dynamic_int(mir: &Mir, body: MirBody<'_>) -> bool {
     values(body).any(|value| {
         matches!(value, Rvalue::PyValueRead { target, .. }
-            if holds(&mir.types, *target, |ty| *ty == Type::PyInt))
+            if holds(&mir.types, *target, &|ty| mir.types.get(ty) == Some(&Type::PyInt)))
     })
 }
 
-/// Whether `body` gives a `bool` to an `Any`, or to a parameter whose type the
-/// callee leaves to its caller.
-fn gives_dynamic_bool(mir: &Mir, body: MirBody<'_>) -> bool {
-    flows(mir, body).into_iter().any(|(source, slot)| {
-        holds(&mir.types, source, |ty| *ty == Type::Bool)
-            && holds(&mir.types, slot, |ty| {
-                matches!(ty, Type::PyValue | Type::TypeParam { .. })
-            })
-    })
+/// Whether `body` gives a value of a type `is_narrower` names to an `Any`, or to a
+/// parameter whose type the callee leaves to its caller.
+fn gives_dynamic(mir: &Mir, body: MirBody<'_>, is_narrower: &dyn Fn(TypeId) -> bool) -> bool {
+    let types = &mir.types;
+    let is_dynamic =
+        |ty: TypeId| matches!(types.get(ty), Some(Type::PyValue | Type::TypeParam { .. }));
+    flows(mir, body)
+        .into_iter()
+        .any(|(source, slot)| holds(types, source, is_narrower) && holds(types, slot, &is_dynamic))
 }
 
 /// Whether `body` stores a `bool` in an `int` slot, by itself or as a part of
@@ -103,6 +184,9 @@ fn flows(mir: &Mir, body: MirBody<'_>) -> Vec<(TypeId, TypeId)> {
             if let (Some(ty), Rvalue::Use(operand)) = (slot, value) {
                 flow(operand, ty);
             }
+            for (item, ty) in slot.into_iter().flat_map(|ty| displayed(mir, value, ty)) {
+                flow(item, ty);
+            }
             if let Rvalue::GlobalSet {
                 global,
                 value: stored,
@@ -148,6 +232,25 @@ fn flows(mir: &Mir, body: MirBody<'_>) -> Vec<(TypeId, TypeId)> {
         }
     }
     found
+}
+
+/// The items of a display `value` of the type `made`, each with the type of its
+/// place in it; none for any other value.
+fn displayed<'mir>(mir: &Mir, value: &'mir Rvalue, made: TypeId) -> Vec<(&'mir Operand, TypeId)> {
+    match (value, mir.types.get(present(&mir.types, made))) {
+        (Rvalue::List(items), Some(&Type::List(item)))
+        | (Rvalue::Set(items), Some(&Type::Set(item))) => {
+            items.iter().map(|each| (each, item)).collect()
+        }
+        (Rvalue::Tuple(items), Some(Type::Tuple(places))) => {
+            items.iter().zip(places.iter().copied()).collect()
+        }
+        (Rvalue::Dict(entries), Some(&Type::Dict(key, item))) => entries
+            .iter()
+            .flat_map(|(name, held)| [(name, key), (held, item)])
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// The declared types of the parameters of `function`.
@@ -257,17 +360,19 @@ fn present(types: &TypeInterner, ty: TypeId) -> TypeId {
 }
 
 /// Whether `ty` is, or has a part that is, a type `wanted` accepts.
-fn holds(types: &TypeInterner, ty: TypeId, wanted: fn(&Type) -> bool) -> bool {
-    types.get(ty).is_some_and(|found| {
-        wanted(found) || found.children().any(|child| holds(types, child, wanted))
-    })
+fn holds(types: &TypeInterner, ty: TypeId, wanted: &dyn Fn(TypeId) -> bool) -> bool {
+    wanted(ty)
+        || types
+            .get(ty)
+            .is_some_and(|found| found.children().any(|child| holds(types, child, wanted)))
 }
 
-/// Answers, in a program where no `int` holds a `bool`, the questions such an
-/// `int` would leave to the run: none is an instance of `bool`, its class is
-/// `int`, and `int(n)` is `n`. Returns whether anything changed.
+/// Answers, in a program where no `int` holds a `bool` or a member of an `Enum`,
+/// the questions such an `int` would leave to the run: none is an instance of
+/// `bool` or of the `Enum`, its class is `int`, and `int(n)` is `n`. Returns
+/// whether anything changed.
 pub(crate) fn settle(mir: &mut Mir) -> bool {
-    if int_holds_bool(mir) {
+    if int_holds_bool(mir) || int_holds_member(mir) {
         return false;
     }
     let types = &mir.types;

@@ -865,7 +865,7 @@ export function run(options?: Options): void {
         rust_items(&source, &["fn run"]),
         r"fn run(options: Option<Options>) -> () {
 let _smelt_tmp_1: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> SmeltUnknown>> = options.as_ref().and_then(|_smelt_value| _smelt_value.in_.clone());
-let _ = consume(_smelt_tmp_1.map(|smelt_value| { let _smelt_adapted_callback = smelt_value.clone(); let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (_smelt_adapted_callback)(&(smelt_arg0.clone().into_smelt_unknown()))) as ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown>; smelt_link_function_identity(&smelt_adapted, &smelt_identity_source); smelt_adapted }));
+let _ = consume(_smelt_tmp_1.map(|smelt_value| { let _smelt_adapted_callback = smelt_value; let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (_smelt_adapted_callback)(&(smelt_arg0.clone().into_smelt_unknown()))) as ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown>; smelt_link_function_identity(&smelt_adapted, &smelt_identity_source); smelt_adapted }));
 return;
 }"
     );
@@ -1257,19 +1257,19 @@ export function lastMinusRest(values: number[]): number {
     assert_eq!(
         rust_items(&source, &["fn order", "fn last_minus_rest"]),
         r#"fn order(values: SmeltList<JsString>) -> JsString {
-let _smelt_tmp_2: JsString = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: i64, _arg0: &SmeltList<JsString>| {
+let _smelt_tmp_2: JsString = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: f64, _arg0: &SmeltList<JsString>| {
 let _smelt_tmp_3: JsString = closure_arg_0 + &closure_arg_1;
-let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2 as f64));
+let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2));
 _smelt_tmp_4
-}); values.borrow().iter().enumerate().rev().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &values; (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) }) };
+}); values.borrow().iter().enumerate().rev().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &values; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
 return _smelt_tmp_2;
 }
 
 fn last_minus_rest(values: SmeltList<f64>) -> f64 {
-let _smelt_tmp_2: f64 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
+let _smelt_tmp_2: f64 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
 let _smelt_tmp_2: f64 = closure_arg_0 - closure_arg_1;
 _smelt_tmp_2
-}); let smelt_reduce_items = values.borrow(); let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate().rev(); let (_, smelt_first) = smelt_reduce_items.next().expect("Reduce of empty array with no initial value"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &values; (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) }) };
+}); let smelt_reduce_items = values.borrow(); let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate().rev(); let (_, smelt_first) = smelt_reduce_items.next().expect("Reduce of empty array with no initial value"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &values; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
 return _smelt_tmp_2;
 }"#
     );
@@ -2172,9 +2172,10 @@ export function count(a: number, b: number): number {
     );
 }
 
-/// A Python `__add__` method becomes a concrete Rust `Add<Rhs>` implementation.
+/// `a + b` of two instances is the call of the method that answers it, with the
+/// types it declares.
 #[test]
-fn python_add_dunder_emits_a_typed_rust_trait_impl() {
+fn python_operator_of_instances_calls_the_typed_method() {
     let source = source_for_py(
         r#"
 class Vector:
@@ -2188,18 +2189,14 @@ def combine(left: Vector, right: Vector) -> Vector:
 "#,
     );
 
+    let body = emitted_function_body(&source, "fn combine(");
     assert!(
-        source.contains("impl ::std::ops::Add<Vector> for Vector"),
-        "Python __add__ must map to Rust's typed Add trait:\n{source}"
+        source.contains("fn __add__(&self, other: Vector) -> Vector"),
+        "the method keeps its operand and output types:\n{source}"
     );
     assert!(
-        source.contains("type Output = Vector;")
-            && source.contains("fn add(self, rhs: Vector) -> Self::Output { self.__add__(rhs) }"),
-        "the Rust adapter must preserve the concrete operand and output types:\n{source}"
-    );
-    assert!(
-        source.contains("left + right"),
-        "Python + must use the typed Rust operator, moving each parameter at its last read:\n{source}"
+        body.contains(".__add__(") && !body.contains("Smelt"),
+        "Python + must call the typed method:\n{body}"
     );
 }
 
