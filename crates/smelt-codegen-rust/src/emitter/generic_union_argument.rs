@@ -343,6 +343,8 @@ impl FunctionEmitter<'_> {
         let has_layer = absences.iter().any(|own| match own {
             smelt_hir::Absence::Undefined => undefined,
             smelt_hir::Absence::Null => null,
+            // `NotImplemented` is an answer, which `peel_optional` leaves in place.
+            smelt_hir::Absence::Declined => false,
         });
         !has_layer && self.arm_entered(parameter, actual).is_some()
     }

@@ -183,7 +183,9 @@ impl NullishTest {
     pub(in crate::emitter) const fn asks_for(self, absence: Absence) -> bool {
         matches!(
             (self, absence),
-            (Self::Either, _) | (Self::Null, Absence::Null) | (Self::Undefined, Absence::Undefined)
+            (Self::Either, _)
+                | (Self::Null, Absence::Null | Absence::Declined)
+                | (Self::Undefined, Absence::Undefined)
         )
     }
 

@@ -654,6 +654,8 @@ pub(crate) fn injects(
                 match absent {
                     smelt_hir::Absence::Undefined => undefined,
                     smelt_hir::Absence::Null => null,
+                    // `NotImplemented` is an answer, which `peel_optional` leaves in place.
+                    smelt_hir::Absence::Declined => false,
                 }
             };
             absent == absence && injects(mir, language, *held, *present)
