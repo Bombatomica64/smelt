@@ -204,7 +204,7 @@ impl ModuleBuilder<'_> {
     /// Whether `receiver` is a class instance or an interface's object seen as the
     /// dictionary of what its index signature describes
     /// ([`Self::keyed_receiver`]): a name read of that is none it declares.
-    fn sees_an_open_record(&self, body: &Body, receiver: &smelt_hir::Expr) -> bool {
+    fn sees_an_open_record(&self, body: &Body, receiver: &Expr) -> bool {
         let ExprKind::TypeAssert { value } = receiver.kind else {
             return false;
         };

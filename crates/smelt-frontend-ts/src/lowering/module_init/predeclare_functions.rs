@@ -73,7 +73,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn overload_signature(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
-        lowered: Option<&smelt_hir::Function>,
+        lowered: Option<&Function>,
     ) -> Result<OverloadSignature, SmeltError> {
         let mut type_params = self.push_function_type_parameter_scope(
             function.type_parameters.as_deref(),
