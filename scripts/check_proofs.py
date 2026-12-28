@@ -42,7 +42,8 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "called")
+              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
+              "installed")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -58,7 +59,23 @@ NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
 SEEN_ANSWERS = ("viewed", "copied")
 PLAIN_ANSWERS = ("printed", "formatted")
+# What each type of type_tests.json says: whether its values are truthy, whether they are functions, and what
+# each of `TESTED_MEMBERS` holds. `None` is not known, and a member holds the type named.
+TESTED_MEMBERS = ("then", "constructor", "call", "apply")
+TESTED_TYPES = {
+    "number": (None, False, ("undefined", "function", "undefined", "undefined")),
+    "string": (None, False, ("undefined", "function", "undefined", "undefined")),
+    "boolean": (None, False, ("undefined", "function", "undefined", "undefined")),
+    "function": (True, True, (None, "function", "function", "function")),
+    "promise": (True, None, ("function", "function", "undefined", "undefined")),
+    "list": (True, None, (None, None, None, None)),
+    "object": (None, None, (None, None, None, None)),
+    "undefined": (False, False, (None, None, None, None)),
+}
+# How many types each way of making one takes, for requests.json; `None` is any number.
+REQUESTED = {"number": 0, "text": 0, "list": 1, "set": 1, "tuple": None}
 GENERIC_ANSWERS = ("generic", "erased")
+CALL_CHECKS = ("direct", "checked")
 CALLED_ANSWERS = {"typed": "true", "whole": "false"}
 # The facts of called.json, by what the names after each are.
 CALLED_FACTS = {"store": ("slot", "function"), "keep": ("slot", "slot"), "other": ("slot",), "untyped": ("slot",),
@@ -355,6 +372,73 @@ def render_seen(case):
     return f"Seen.plan {len(case['table'])} [ {table} ] {first} {second} ≡ Seen.{case['answer']}"
 
 
+def option(value):
+    """An AnTT `Option Bool`."""
+    return "none" if value is None else f"(some {str(value).lower()})"
+
+
+def type_facts():
+    """What the types of type_tests.json say, as the model's `Facts`."""
+    numbers = {name: number for number, name in enumerate(TESTED_TYPES)}
+
+    def held(member):
+        return "TypeTests.any" if member is None else f"(TypeTests.typed {numbers[member]})"
+
+    said = TESTED_TYPES.values()
+    truths = ", ".join(option(truth) for truth, _, _ in said)
+    kinds = ", ".join(option(kind) for _, kind, _ in said)
+    members = ", ".join(f"[ {', '.join(map(held, holds))} ]" for _, _, holds in said)
+    return (f"(TypeTests.facts (λ t. get_or [ {truths} ] t none)"
+            f" (λ t x. get_or (get_or [ {members} ] t []) x TypeTests.any)"
+            f" (λ t x. get_or [ {kinds} ] t none))")
+
+
+def render_type_test(case):
+    """The AnTT type of one case of type_tests.json."""
+    only_keys(case, ("name", "of", "definitions", "test", "answer"))
+    # `it` is the value tested: an argument, unless the case defines it.
+    definitions = case.get("definitions", [["it", "given"]])
+    names = {name: number for number, (name, _) in enumerate(definitions)}
+
+    def source(value):
+        if value in ("given", "read"):
+            return f"HeldValues.{value}"
+        if isinstance(value, str):
+            return f"(HeldValues.name {names[value]})"
+        (kind, (first, second)), = value.items()
+        if kind != "either":
+            raise CaseError(f"unknown source `{kind}`")
+        return f"(HeldValues.either {source(first)} {source(second)})"
+
+    def test(value):
+        if value == "it":
+            return "TypeTests.itself"
+        if isinstance(value, bool):
+            return f"(TypeTests.literal {str(value).lower()})"
+        (kind, inner), = value.items()
+        if kind == "member":
+            return f"(TypeTests.member {test(inner[0])} {TESTED_MEMBERS.index(inner[1])})"
+        if kind == "not":
+            return f"(TypeTests.negated {test(inner)})"
+        if kind == "kind":
+            return f"(TypeTests.kind {test(inner)} 0)"
+        if kind in ("and", "or"):
+            first, second = inner
+            return f"(TypeTests.either {str(kind == 'or').lower()} {test(first)} {test(second)})"
+        if kind == "choose":
+            condition, taken, other = inner
+            return f"(TypeTests.choose {test(condition)} {test(taken)} {test(other)})"
+        if kind == "within":
+            given, asked = inner
+            return f"(TypeTests.within {test(given)} {test(asked)})"
+        raise CaseError(f"unknown test `{kind}`")
+
+    of = list(TESTED_TYPES).index(case["of"])
+    program = ", ".join(f"({names[name]}, {source(value)})" for name, value in definitions)
+    return (f"HeldValues.decide_held {type_facts()} {test(case['test'])} {len(definitions)} [ {program} ] (λ x. {of})"
+            f" {names['it']} ≡ {option(case['answer'])}")
+
+
 def render_plain(case):
     """The AnTT type of one case of plain.json."""
     only_keys(case, ("name", "definitions", "asked", "answer"))
@@ -572,6 +656,43 @@ def render_generic(case):
             f"≡ Generics.{case['answer']}")
 
 
+def render_installed(case):
+    """The AnTT type of one case of installed.json."""
+    only_keys(case, ("name", "functions", "run", "ask", "answer"))
+    if case["answer"] not in CALL_CHECKS:
+        raise CaseError(f"the answer is {case['answer']!r}")
+    number = {name: index for index, name in enumerate(case["functions"])}
+    bodies = ", ".join("[ " + ", ".join(str(number[name]) for name in body) + " ]" if body else "[]"
+                       for body in case["functions"].values())
+    run = ", ".join("Installed.fills" if step == "assign" else f"Installed.refers {number[step]}"
+                    for step in case["run"])
+    return (f"Installed.decide {len(number)} [ {bodies} ] {f'[ {run} ]' if run else '[]'} {number[case['ask']]} "
+            f"≡ Installed.{case['answer']}")
+
+
+def render_request(case):
+    """The AnTT type of one case of requests.json."""
+    only_keys(case, ("name", "asks", "taken"))
+    if type(case["taken"]) is not int or not 0 <= case["taken"] <= len(case["asks"]):
+        raise CaseError(f"{case['taken']!r} is no number of the requests")
+    size = 0
+
+    def parts(types):
+        nonlocal size
+        text = "Requests.end"
+        for ty in reversed(types):
+            label, *held = [ty] if isinstance(ty, str) else ty
+            if label not in REQUESTED or REQUESTED[label] not in (None, len(held)):
+                raise CaseError(f"unknown type `{ty}`")
+            size += 1
+            text = f"(Requests.part {list(REQUESTED).index(label)} {parts(held)} {text})"
+        return text
+
+    asks = ", ".join(parts([ty]) for ty in case["asks"])
+    # Each step of the comparison leaves one part of one of the types behind.
+    return f"Requests.taken {size + 1} [] [ {asks} ] ≡ {case['taken']}"
+
+
 def render_tuple(case):
     """The AnTT type of one case of tuples.json."""
     only_keys(case, ("name", "places", "flows", "writes", "ask", "answer"))
@@ -715,7 +836,9 @@ use smelt.Default
 from smelt.Differ use apart, cuts, halves, shrinks, steps, walked
 use smelt.Differ
 use smelt.Generics
+use smelt.Installed
 use smelt.Handles
+use smelt.HeldValues
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
 use smelt.Int32
@@ -725,6 +848,7 @@ use smelt.Interval
 from smelt.Keys use lacked
 use smelt.Keys
 use smelt.Plain
+use smelt.Requests
 use smelt.Seen
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
@@ -732,6 +856,7 @@ from smelt.View use copy, judge, kept, members, view
 use smelt.View
 from smelt.Tuples use any, at, place, short, tuple
 use smelt.Tuples
+use smelt.TypeTests
 from native.Int use computes, neg_of_nat, of_nat
 from native.List use get_or
 from std.Bool use cond, false, true
@@ -740,12 +865,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Requests.runs Seen.runs Tuples.runs TypeTests.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           called):
+           type_tests, requests, called, installed):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -754,7 +879,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
-             ("generic", generics, render_generic), ("called", called, render_called))
+             ("generic", generics, render_generic), ("type_test", type_tests, render_type_test),
+             ("request", requests, render_request), ("called", called, render_called),
+             ("installed", installed, render_installed))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -792,9 +919,15 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(PLAIN_ANSWERS) - {case["answer"] for case in texts}
     if missing:
         raise CaseError(f"no plain case expects {sorted(missing)}")
+    missing = set(CALL_CHECKS) - {case["answer"] for case in installed}
+    if missing:
+        raise CaseError(f"no installed case expects {sorted(missing)}")
     missing = set(GENERIC_ANSWERS) - {case["answer"] for case in generics}
     if missing:
         raise CaseError(f"no generic case expects {sorted(missing)}")
+    missing = {None, False, True} - {case["answer"] for case in type_tests}
+    if missing:
+        raise CaseError(f"no type test case expects {missing}")
     missing = set(CALLED_ANSWERS) - {case["answer"] for case in called}
     if missing:
         raise CaseError(f"no called case expects {sorted(missing)}")

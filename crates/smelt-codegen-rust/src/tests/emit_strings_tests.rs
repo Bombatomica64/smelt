@@ -104,6 +104,9 @@ export const localize: Localize = {
 }
 
 /// String concatenation in a callback borrows its right-hand side.
+///
+/// Expectation changed (#472): a closure's body is written by the walker of a
+/// function's, so a choice between two values is one `let`, as it is there.
 #[test]
 fn emits_callback_string_concat_with_borrowed_rhs() {
     let source = source_for(
@@ -121,11 +124,7 @@ let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: i
 let mut _smelt_tmp_3: JsString;
 let _smelt_tmp_5: JsString;
 let _smelt_tmp_2: bool = (closure_arg_1 as f64) == 0.0;
-if _smelt_tmp_2 {
-_smelt_tmp_3 = closure_arg_0;
-} else {
-_smelt_tmp_3 = closure_arg_0.to_lower_case();
-}
+let _smelt_tmp_3: JsString = if _smelt_tmp_2 { closure_arg_0 } else { closure_arg_0.to_lower_case() };
 _smelt_tmp_5 = JsString::new() + &_smelt_tmp_3;
 _smelt_tmp_5
 });
@@ -133,11 +132,7 @@ let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_c
 let mut _smelt_tmp_3: JsString;
 let _smelt_tmp_5: JsString;
 let _smelt_tmp_2: bool = (closure_arg_1 as f64) == 0.0;
-if _smelt_tmp_2 {
-_smelt_tmp_3 = closure_arg_0;
-} else {
-_smelt_tmp_3 = closure_arg_0.to_lower_case();
-}
+let _smelt_tmp_3: JsString = if _smelt_tmp_2 { closure_arg_0 } else { closure_arg_0.to_lower_case() };
 _smelt_tmp_5 = JsString::new() + &_smelt_tmp_3;
 _smelt_tmp_5
 }); let smelt_array = values; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });

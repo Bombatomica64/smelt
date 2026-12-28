@@ -82,8 +82,6 @@ struct WrittenNames {
     tuple_classes: std::collections::BTreeMap<String, TupleClass>,
     /// Its type aliases generic over one.
     tuple_aliases: std::collections::BTreeMap<String, TupleAlias>,
-    /// The copies of its functions.
-    function_instances: HashMap<(String, CallSolution), String>,
     /// Its functions that run only as copies.
     lowered_per_call: std::collections::BTreeMap<String, SmeltError>,
     /// The calls of its functions that ask for no copy.
@@ -107,6 +105,8 @@ struct ExceptionNames {
     constructors: HashMap<String, ExceptionConstructor>,
     /// See [`ModuleBuilder::exception_args_getters`].
     args_getters: HashMap<String, ItemId>,
+    /// See [`ModuleBuilder::exception_context_getters`].
+    context_getters: HashMap<String, ItemId>,
 }
 
 /// A copy of a class method that a class of another module writes.
@@ -141,6 +141,7 @@ impl ModuleBuilder<'_> {
         std::mem::swap(&mut self.exception_classes, &mut names.exceptions.classes);
         std::mem::swap(&mut self.exception_constructors, &mut names.exceptions.constructors);
         std::mem::swap(&mut self.exception_args_getters, &mut names.exceptions.args_getters);
+        std::mem::swap(&mut self.exception_context_getters, &mut names.exceptions.context_getters);
         std::mem::swap(&mut self.named_tuple_fields, &mut names.named_tuple_fields);
         self.exchange_definitions(names);
     }
@@ -158,7 +159,6 @@ impl ModuleBuilder<'_> {
         std::mem::swap(&mut self.tuple_params, &mut names.tuple_params);
         std::mem::swap(&mut self.tuple_classes, &mut names.tuple_classes);
         std::mem::swap(&mut self.tuple_aliases, &mut names.tuple_aliases);
-        std::mem::swap(&mut self.function_instances, &mut names.function_instances);
         std::mem::swap(&mut self.lowered_per_call, &mut names.lowered_per_call);
         std::mem::swap(&mut self.uncopied_calls, &mut names.uncopied_calls);
         std::mem::swap(&mut self.lowering_body, &mut names.lowering_body);

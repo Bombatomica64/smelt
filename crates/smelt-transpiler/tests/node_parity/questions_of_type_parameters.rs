@@ -33,7 +33,8 @@ const TYPED: &[&str] = &[
 /// Types: the answer comes from an erased copy of each value, so the parameter
 /// stays a Rust generic. Whether two missing elements are equal is no such
 /// question: a typed one is not `undefined`. A function value has none of the
-/// bounds of a type parameter.
+/// bounds of a type parameter, so the call that gives one, and no other, is
+/// made at the erased value.
 #[test]
 fn questions_of_type_parameters() -> TestResult {
     let program = verified_program("questions_of_type_parameters", &[])?;
@@ -47,8 +48,12 @@ fn questions_of_type_parameters() -> TestResult {
     for name in ["same_function", "function_tag"] {
         let body = generated_fn(&program, name)?;
         ensure(
-            body.starts_with('('),
-            format!("`{name}` is generic over a function value:\n{body}"),
+            body.starts_with("<T: "),
+            format!("`{name}` lost its type parameter to one call:\n{body}"),
+        )?;
+        ensure(
+            program.contains(&format!("= {name}(SmeltUnknown::Function(")),
+            format!("`{name}` is called at a function value"),
         )?;
     }
     let missing = generated_fn(&program, "missing_is")?;

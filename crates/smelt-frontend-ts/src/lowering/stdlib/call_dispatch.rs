@@ -212,6 +212,12 @@ impl<'builder> ModuleBuilder<'builder> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(installed) = self.installed_member_call(call, body) {
+            return Ok(installed);
+        }
+        if let Some(change) = self.prototype_object_change(call, body)? {
+            return Ok(change);
+        }
         if let Some(call) = self.super_method_call(call, body)? {
             return Ok(call);
         }
@@ -1296,6 +1302,8 @@ impl<'builder> ModuleBuilder<'builder> {
             Self::base64_call,
             Self::object_prototype_to_string_call,
             Self::exact_stdlib_call,
+            // `Array.isArray` through a constant that holds it.
+            Self::array_is_array_call,
             Self::array_constructor_call,
             Self::generator_next_call,
             Self::promise_continuation_call,

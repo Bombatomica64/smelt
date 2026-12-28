@@ -5821,11 +5821,7 @@ pub(crate) fn maybe(flag: bool) -> SmeltFuture<Option<f64>> {
     let flag = flag.clone();
     move |closure_arg_0: ::std::rc::Rc<dyn Fn(Option<f64>) -> ()>| {
     let mut _smelt_tmp_2: ();
-    if flag {
-    _smelt_tmp_2 = (closure_arg_0)(Some(1.0));
-    } else {
-    _smelt_tmp_2 = (closure_arg_0)(None);
-    }
+    let _smelt_tmp_2: () = if flag { (closure_arg_0)(Some(1.0)) } else { (closure_arg_0)(None) };
     ()
     }
 });

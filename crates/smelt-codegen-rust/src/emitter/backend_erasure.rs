@@ -31,7 +31,6 @@
 use smelt_hir::{ErasureReason, ErasureRecord, Span, Symbol};
 use smelt_mir::{Mir, MirFunction};
 
-use crate::type_param_uses::UseReason;
 use crate::type_substitution::TypeSubstitution;
 
 use super::call_attribution::CauseStage;
@@ -59,12 +58,7 @@ impl EmitContext {
         let Some(used) = generics.uses().first(function.id, name) else {
             return (CauseStage::BodyUse, "nothing keeps it erased");
         };
-        let stage = if used.reason == UseReason::ForwardedErased {
-            CauseStage::Forwarding
-        } else {
-            CauseStage::BodyUse
-        };
-        (stage, used.reason.label())
+        (CauseStage::BodyUse, used.reason.label())
     }
 }
 

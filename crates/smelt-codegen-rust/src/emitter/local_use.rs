@@ -255,35 +255,6 @@ impl FunctionEmitter<'_> {
         }))
     }
 
-    /// Returns the source operand for a single-assignment unknown cast local.
-    ///
-    /// TypeScript type assertions and control-flow narrows do not convert the
-    /// runtime value. When a narrowed temporary is immediately returned as
-    /// `unknown`, the original tagged value should flow through instead of
-    /// being unwrapped and rewrapped as the narrowed shape.
-    pub(super) fn single_assignment_unknown_cast_source(&self, local: LocalId) -> Option<&Operand> {
-        let mut found = None;
-        for block in &self.function.blocks {
-            for statement in &block.statements {
-                let Statement::Assign {
-                    dest,
-                    value: Rvalue::UnknownCast { value, target: _ },
-                } = statement
-                else {
-                    continue;
-                };
-                if *dest != local {
-                    continue;
-                }
-                if found.is_some() {
-                    return None;
-                }
-                found = Some(value);
-            }
-        }
-        found
-    }
-
     /// Returns whether an operand is a local closure whose body can throw.
     pub(super) fn operand_closure_can_throw(&self, operand: &Operand) -> Result<bool, EmitError> {
         let Some(local) = operand.local() else {
@@ -333,6 +304,7 @@ fn inlined_callback_operands(value: &Rvalue) -> Vec<&Operand> {
         } => comparator.iter().chain(key).collect(),
         Rvalue::ListSorted { key, .. }
         | Rvalue::PySorted { key, .. }
+        | Rvalue::PyListSort { key, .. }
         | Rvalue::PythonListExtrema { key, .. }
         | Rvalue::PyExtremum { key, .. } => key.iter().collect(),
         Rvalue::FormDataOp {

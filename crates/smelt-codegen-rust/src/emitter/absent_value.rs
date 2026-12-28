@@ -83,6 +83,45 @@ impl FunctionEmitter<'_> {
             .transpose()
     }
 
+    /// What the type parameter `name`, a generic of the function being emitted,
+    /// spells `absence` as. Its instantiation says, through the parameter's
+    /// conversion: `None` for an optional, `NaN` for a number, `"undefined"` for
+    /// a string, a thrown `TypeError` for an object. It is what a caller reads
+    /// out of the same value erased.
+    pub(super) fn absence_of_type_param(
+        &self,
+        name: Symbol,
+        absence: smelt_hir::Absence,
+    ) -> Result<RustExpr, EmitError> {
+        let parameter = crate::names::type_param(self.symbol_name(name)?);
+        Ok(RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "<{parameter} as SmeltFromUnknown>::smelt_from_unknown({})",
+                Self::absent_tag(absence)
+            ),
+        )))
+    }
+
+    /// Whether the optional `operand` may be absent where the source takes it as
+    /// present: no test on the way there proves it is. Where Python takes an
+    /// optional as its payload, its checker did.
+    pub(super) fn may_be_asserted_absent(&self, operand: &Operand) -> bool {
+        use smelt_mir::{BodyKey, BodyOwner};
+        if self.function.language == smelt_hir::Language::Python {
+            return false;
+        }
+        let owner = match self.list_body {
+            Some(BodyKey::Function(id)) => BodyOwner::Function(id),
+            Some(BodyKey::Closure(id)) => BodyOwner::Closure(id),
+            None => return true,
+        };
+        match operand.place() {
+            Some(Place::Local(local)) => self.context.asserts_optional(self.mir, owner, *local),
+            _ => true,
+        }
+    }
+
     /// The optional `owned`, of the payload type and absence `optional`,
     /// converted to `target`.
     ///
@@ -390,7 +429,7 @@ impl FunctionEmitter<'_> {
         let restores = if live {
             None
         } else {
-            self.generic_callback_restores(elements)?
+            self.callback_restores(elements)?
         };
         let arguments = closures
             .into_iter()
@@ -416,14 +455,13 @@ impl FunctionEmitter<'_> {
     }
 
     /// The closures that read each of a `Set`'s or a `Map`'s `elements` back from
-    /// an erased value, when it holds functions over a type parameter
-    /// (`holds_generic_callbacks`): what the live view of a container stores
+    /// an erased value, when it holds functions (`holds_callbacks`): what the live view of a container stores
     /// where the elements have no `SmeltFromUnknown`. `None` for any other one.
-    fn generic_callback_restores(&self, elements: &[TypeId]) -> Result<Option<String>, EmitError> {
+    fn callback_restores(&self, elements: &[TypeId]) -> Result<Option<String>, EmitError> {
         if crate::runtime_prelude::flag(self.context, "live_containers") != Some(true)
             || !elements
                 .last()
-                .is_some_and(|item| untyped_reads::is_generic_callback(self.mir, *item))
+                .is_some_and(|item| self.holds_bare_function(*item))
         {
             return Ok(None);
         }
@@ -448,10 +486,10 @@ impl FunctionEmitter<'_> {
         Ok(restores.join(", "))
     }
 
-    /// The erased value `text` as the container of functions over a type
-    /// parameter that `function` builds, `elements` the types it holds: each is
+    /// The erased value `text` as the container of functions that
+    /// `function` builds, `elements` the types it holds: each is
     /// converted here, both ways, for the erased container to stay this one.
-    pub(super) fn generic_callbacks_from_unknown(
+    pub(super) fn callbacks_from_unknown(
         &self,
         function: &str,
         text: &RustExpr,

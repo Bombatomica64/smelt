@@ -33,14 +33,15 @@ use crate::EmitError;
 use crate::list_links::{self, SettledLinks};
 use crate::prepared::PreparedProgram;
 use crate::runtime_demand::{self, Need, RuntimeDemand};
-use crate::startup::StartupBody;
+use crate::startup::Startup;
 use crate::stored_shapes::StoredShapes;
 
 /// The final representation decision of one settled program.
 #[derive(Clone)]
 pub(crate) struct RepresentationPlan {
     /// The lists linked at an erased-element slot ([`crate::list_links::settle`]):
-    /// whether the runtime carries [`Need::ListLinks`], and which function
+    /// whether the runtime carries [`Need::ListLinks`] or
+    /// [`Need::FunctionListLinks`], and which function
     /// types convert both ways for it.
     list_links: SettledLinks,
     /// What the program needs of the runtime beside what its types and
@@ -164,9 +165,9 @@ impl RepresentationPlan {
         // (`decide_call_monomorphization`), so the links stay settled.
         let mut decided_calls = call_decision::decide_calls(mir, &context)?;
         let list_links = list_links::settle(mir, &context, &decided_calls)?;
-        if list_links.links || !list_links.functions.is_empty() {
-            if list_links.links {
-                context.demand = context.demand.with_need(Need::ListLinks);
+        if list_links.needs().next().is_some() || !list_links.functions.is_empty() {
+            for need in list_links.needs() {
+                context.demand = context.demand.with_need(need);
             }
             context.linked_functions.clone_from(&list_links.functions);
             let linked = call_decision::decide_calls(mir, &context)?;
@@ -203,12 +204,13 @@ impl RepresentationPlan {
     /// the first to need the erased runtime: the answers before it read whether
     /// the program carries it.
     fn settled_needs(&self) -> RuntimeDemand {
+        let links = self.list_links.needs().map(|need| (true, need));
         [
-            (self.list_links.links, Need::ListLinks),
             (self.adopts_arguments, Need::ArgumentAliases),
             (!self.absences.is_empty(), Need::Absences),
         ]
         .into_iter()
+        .chain(links)
         .filter(|(is_needed, _)| *is_needed)
         .fold(RuntimeDemand::default(), |needs, (_, need)| {
             needs.with_need(need)
@@ -270,7 +272,7 @@ pub(crate) struct PlannedContext(EmitContext);
 impl PlannedContext {
     /// A context to read `program` with: no output is written from it.
     pub(crate) fn for_reading(program: &PreparedProgram<'_>) -> Result<Self, EmitError> {
-        Self::for_emission(program.mir(), program.plan(), Vec::new())
+        Self::for_emission(program.mir(), program.plan(), Startup::default())
     }
 
     /// A context to emit `mir` from under `plan`, with the module bodies
@@ -278,7 +280,7 @@ impl PlannedContext {
     pub(crate) fn for_emission(
         mir: &Mir,
         plan: &RepresentationPlan,
-        startup: Vec<StartupBody>,
+        startup: Startup,
     ) -> Result<Self, EmitError> {
         let mut context = EmitContext::new_with(mir, plan.known)?;
         context.generics.get_mut().clone_from(&plan.generics);

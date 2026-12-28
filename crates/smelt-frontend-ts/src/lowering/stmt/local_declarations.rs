@@ -5,7 +5,6 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
-use crate::lowering::js_text::{js_str_text, static_name_text};
 use crate::lowering::presence_tested_locals::PresenceTest;
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use smelt_hir::{Body, ErasureReason, FunctionType, LocalDecl, Pattern, Stmt, Type};
@@ -708,20 +707,6 @@ impl ModuleBuilder<'_> {
             // a FUNCTION, which the ordinary record-destructuring path cannot type.
             // See `lowering::function_statics`.
             if self.destructure_function_statics(declarator, body, block)? {
-                continue;
-            }
-            // `const { A: B } = await import('./mod')` re-imports statically
-            // known module members (a vitest module-reset idiom). Compiled Rust
-            // has no module registry to reset, so the fresh namespace is the
-            // same module: each destructured member binds as a compile-time
-            // alias of the statically resolved import, exactly like
-            // `import { A as B } from './mod'`.
-            if let BindingPattern::ObjectPattern(object) = &declarator.id
-                && let Some(Expression::AwaitExpression(await_expr)) = &declarator.init
-                && let Expression::ImportExpression(import_expr) = &await_expr.argument
-                && let Expression::StringLiteral(source) = &import_expr.source
-            {
-                self.dynamic_import_destructure_aliases(object, &js_str_text(source.value))?;
                 continue;
             }
             // `const g = globalThis;` records a local global-object alias so that
@@ -1636,41 +1621,5 @@ impl ModuleBuilder<'_> {
         };
         self.scope
             .record_callable_local_interface(local, annotated_ty);
-    }
-
-    /// Register `const { A: B } = await import('./mod')` bindings as import aliases.
-    ///
-    /// Each destructured member re-binds a statically resolvable export of the
-    /// imported module under the local pattern name, reusing the same alias
-    /// machinery as `import { A as B } from './mod'`. Computed keys, nested
-    /// patterns, and rest elements have no static import equivalent and stay
-    /// unsupported.
-    fn dynamic_import_destructure_aliases(
-        &mut self,
-        object: &oxc::ast::ast::ObjectPattern<'_>,
-        source: &str,
-    ) -> Result<(), SmeltError> {
-        if object.rest.is_some() {
-            return Err(SmeltError::unsupported(
-                self.span(object.span.start, object.span.end),
-                "dynamic import destructuring does not support rest elements",
-            ));
-        }
-        for property in &object.properties {
-            let (Some(imported), BindingPattern::BindingIdentifier(local)) =
-                (property.key.static_name(), &property.value)
-            else {
-                return Err(SmeltError::unsupported(
-                    self.span(property.span.start, property.span.end),
-                    "dynamic import destructuring requires static keys and identifier bindings",
-                ));
-            };
-            let imported = static_name_text(imported);
-            let local = local.name.as_str();
-            self.imports.mark_value(local.to_owned());
-            let resolution = self.resolve_import(source, &imported);
-            self.bind_import(resolution, source, &imported, local);
-        }
-        Ok(())
     }
 }

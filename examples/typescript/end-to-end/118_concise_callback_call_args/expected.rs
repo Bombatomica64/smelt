@@ -834,14 +834,12 @@ fn main() {
     loop {
     _smelt_tmp_3 = closure_arg_0.len();
     _smelt_tmp_4 = i < _smelt_tmp_3;
-    if _smelt_tmp_4 {
+    if !(_smelt_tmp_4) { break; }
     _smelt_tmp_7 = i as f64;
     _smelt_tmp_5 = (closure_arg_1)(({ let smelt_element = closure_arg_0.borrow()[i].clone(); smelt_element }), _smelt_tmp_7);
     i = i + 1;
-    } else {
-    return ();
     }
-    }
+    ()
     });
     let each = _smelt_tmp_5.clone();
     let _smelt_tmp_6: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });

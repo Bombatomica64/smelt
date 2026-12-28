@@ -1,0 +1,5 @@
+a walks still
+slow b runs
+a walks no legs c walks
+(True, True, False) (False, False, False) (True, True, True) (False, False, False) (False, False, False)
+False True

@@ -166,13 +166,13 @@ impl ModuleBuilder<'_> {
                 if let Some(generator) = self.scope.generator
                     && let Some(returned) = ret.value.as_deref()
                 {
-                    let value = self.expression_with_hint(returned, body, Some(generator.returned))?;
-                    if Self::expr_ty(body, value) != generator.returned {
-                        return Err(SmeltError::unsupported(
+                    let given = self.expression_with_hint(returned, body, Some(generator.returned))?;
+                    let value = self.read_at_type(given, generator.returned, body)?.ok_or_else(|| {
+                        SmeltError::unsupported(
                             self.span(ret.range),
                             "a generator's return value must have the return type its `Generator[Y, S, R]` annotation names",
-                        ));
-                    }
+                        )
+                    })?;
                     body.push_stmt_to_block(block, HirStmt::Return(Some(value)));
                     return Ok(());
                 }
@@ -364,19 +364,16 @@ impl ModuleBuilder<'_> {
                 "slice assignment (`seq[a:b] = ..`) needs a list (a str or tuple raises TypeError)",
             ));
         }
-        if items_ty != list_ty {
-            return Err(SmeltError::unsupported(
-                self.span(value.range()),
-                "slice assignment needs an iterable of the list's item type",
-            ));
-        }
         let mut bound = |bound_ast: Option<&Expr>, this: &mut Self| {
             bound_ast.map(|bound_expr| this.slice_bound(bound_expr, body)).transpose()
         };
         let start = bound(slice.lower.as_deref(), self)?;
         let end = bound(slice.upper.as_deref(), self)?;
         let step = bound(slice.step.as_deref(), self)?;
-        let items = body.push_expr(HirExpr { kind: ExprKind::Local(items_local), ty: items_ty, span });
+        let given = body.push_expr(HirExpr { kind: ExprKind::Local(items_local), ty: items_ty, span });
+        let items = self
+            .read_at_type(given, list_ty, body)?
+            .ok_or_else(|| SmeltError::unsupported(self.span(value.range()), "slice assignment needs an iterable of the list's item type"))?;
         let none_ty = self.intern_type(Type::UNDEFINED);
         let assign = body.push_expr(HirExpr {
             kind: ExprKind::PythonSliceAssign { list, start, end, step, items },
@@ -440,7 +437,7 @@ impl ModuleBuilder<'_> {
             let dict_ty = Self::expr_ty(body, dict);
             if matches!(self.ctx.krate.types.get(dict_ty), Some(Type::List(_))) {
                 // `del xs[i]` removes one item in place, `IndexError` past either end.
-                let index = self.expression(&sub.slice, body)?;
+                let index = self.number_operand(&sub.slice, body)?;
                 if !matches!(self.ctx.krate.types.get(Self::expr_ty(body, index)), Some(Type::PyInt)) {
                     return Err(SmeltError::unsupported(self.span(sub.range), "`del list[i]` index must be an int"));
                 }
@@ -462,13 +459,7 @@ impl ModuleBuilder<'_> {
                     "`del receiver[key]` requires a dict or list receiver",
                 ));
             };
-            let key = self.compared_item(&sub.slice, key_ty, body)?;
-            if Self::expr_ty(body, key) != key_ty {
-                return Err(SmeltError::unsupported(
-                    self.span(sub.range),
-                    "`del dict[key]` key must match the dict key type",
-                ));
-            }
+            let key = self.sought_key(&sub.slice, key_ty, body)?;
             // A missing key raises, as in `d.pop(key)`.
             let remove = body.push_expr(HirExpr {
                 kind: ExprKind::DictPop { dict, key, default: None },
@@ -943,88 +934,6 @@ impl ModuleBuilder<'_> {
             return false;
         };
         Self::pytest_raises_call(&item.context_expr).is_some()
-    }
-
-    /// Lower a statically-known Python context manager protocol use.
-    ///
-    /// This supports the Rich-style shape `with value as name:` by emitting a
-    /// direct `__enter__` method call, lowering the lexical body, then emitting
-    /// a direct `__exit__` method call.  Exception suppression is intentionally
-    /// not modelled in this slice.
-    fn context_manager_with_statement(
-        &mut self,
-        with_stmt: &StmtWith,
-        body: &mut Body,
-        block: smelt_hir::BlockId,
-    ) -> Result<(), SmeltError> {
-        if with_stmt.is_async {
-            return Err(SmeltError::unsupported(
-                self.span(with_stmt.range),
-                "async context managers are not supported",
-            ));
-        }
-        let [item] = with_stmt.items.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(with_stmt.range),
-                "context manager lowering supports exactly one context manager",
-            ));
-        };
-        let manager = self.expression(&item.context_expr, body)?;
-        let entered = self.protocol_method_expr(
-            ProtocolMethodCall {
-                receiver: manager,
-                method: "__enter__".to_owned(),
-                args: Vec::new(),
-            },
-            body,
-        )?;
-        let enter = self.at_own_class(entered, Self::expr_ty(body, manager), "__enter__", body);
-        if let Some(vars) = &item.optional_vars {
-            let enter_ty = Self::expr_ty(body, enter);
-            let pat = self.binding_pattern_from_target(vars, body, Some(enter_ty))?;
-            body.push_stmt_to_block(
-                block,
-                HirStmt::Let {
-                    pat,
-                    ty: enter_ty,
-                    value: Some(enter),
-                },
-            );
-        } else {
-            body.push_stmt_to_block(block, HirStmt::Expr(enter));
-        }
-        for stmt in &with_stmt.body {
-            self.statement_in_block(stmt, body, block)?;
-        }
-        let args = self.exit_arguments(manager, item.context_expr.range(), body)?;
-        let exit = self.protocol_method_expr(
-            ProtocolMethodCall {
-                receiver: manager,
-                method: "__exit__".to_owned(),
-                args,
-            },
-            body,
-        )?;
-        body.push_stmt_to_block(block, HirStmt::Expr(exit));
-        Ok(())
-    }
-
-    /// The three `None` that `manager.__exit__` receives when the block ends
-    /// without an exception, where it packs them in a `*args`. A parameter of
-    /// its own left out is `None` already.
-    fn exit_arguments(&mut self, manager: smelt_hir::ExprId, range: TextRange, body: &mut Body) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
-        const METHOD: &str = "__exit__";
-        let Some(method) = self.class_method_dispatch(Self::expr_ty(body, manager), METHOD) else {
-            return Ok(Vec::new());
-        };
-        if self.variadics_of(method.item).is_none_or(|packed| packed.vararg.is_none()) {
-            return Ok(Vec::new());
-        }
-        let Some(Expr::Call(call)) = synthesized_expression("__exit__(None, None, None)", range) else {
-            return Ok(Vec::new());
-        };
-        let callee = MemberCallee { item: Some(method.item), label: METHOD, is_bound: true, receiver: Some(Self::expr_ty(body, manager)) };
-        self.member_call_args(&call, callee, body)
     }
 
     /// Lower `with pytest.raises(...): ...` to native try/catch assertion flow.

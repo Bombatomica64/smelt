@@ -355,66 +355,8 @@ impl ModuleBuilder<'_> {
             items.push(ruff_python_ast::DictItem { key, value });
         }
         let display = ruff_python_ast::ExprDict { node_index: ruff_python_ast::AtomicNodeIndex::default(), range, items };
-        let dict = self.merged_display(&display, type_hint, body)?;
+        let dict = self.unpacked_dict(&display, type_hint, body)?;
         Self::block_result(block, dict, body)
-    }
-
-    /// `{**first, "x": 1}`: a new dictionary with the entries of each part, a
-    /// later one replacing an earlier one's.
-    fn merged_display(&mut self, dict: &ruff_python_ast::ExprDict, type_hint: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let mut parts: Vec<Expr> = Vec::new();
-        for item in &dict.items {
-            if item.key.is_none() {
-                parts.push(item.value.clone());
-            } else if let Some(Expr::Dict(last)) = parts.last_mut().filter(|part| matches!(part, Expr::Dict(display) if display.items.iter().all(|entry| entry.key.is_some()))) {
-                last.items.push(item.clone());
-            } else {
-                parts.push(Expr::Dict(ruff_python_ast::ExprDict { node_index: ruff_python_ast::AtomicNodeIndex::default(), range: dict.range, items: vec![item.clone()] }));
-            }
-        }
-        let slot = type_hint.map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0).filter(|hint| matches!(self.ctx.krate.types.get(*hint), Some(Type::Dict(..))));
-        let mut lowered = parts.iter().map(|part| self.expression_with_hint(part, body, slot)).collect::<Result<Vec<_>, _>>()?;
-        let mut types = Vec::with_capacity(lowered.len());
-        for (part, value) in parts.iter().zip(&lowered) {
-            let Some(&Type::Dict(key, item)) = self.ctx.krate.types.get(Self::expr_ty(body, *value)) else {
-                return Err(SmeltError::unsupported(self.span(part.range()), "the value after `**` must be a dictionary"));
-            };
-            types.push((key, item));
-        }
-        let ty = if let Some(expected) = slot {
-            expected
-        } else {
-            let (keys, values): (Vec<_>, Vec<_>) = types.into_iter().unzip();
-            let span = self.span(dict.range);
-            let mut join = |members: Vec<TypeId>| {
-                let distinct = members.into_iter().collect::<indexmap::IndexSet<_>>().into_iter().collect::<Vec<_>>();
-                match distinct.as_slice() {
-                    [only] => Ok(*only),
-                    _ => self.union_from_types(distinct, span),
-                }
-            };
-            let (key, item) = (join(keys)?, join(values)?);
-            self.intern_type(Type::Dict(key, item))
-        };
-        for (part, value) in parts.iter().zip(&mut lowered) {
-            if Self::expr_ty(body, *value) == ty {
-                continue;
-            }
-            // Entries of another type enter at the type of the whole.
-            let Some(Expr::DictComp(mut copy)) = synthesized_expression("{__smelt_key: __smelt_value for __smelt_key, __smelt_value in __smelt_part.items()}", part.range()) else {
-                continue;
-            };
-            if let Some(Expr::Call(items)) = copy.generators.first_mut().map(|generator| &mut generator.iter)
-                && let Expr::Attribute(read) = items.func.as_mut()
-            {
-                *read.value = part.clone();
-            }
-            *value = self.expression_with_hint(&Expr::DictComp(copy), body, Some(ty))?;
-            if Self::expr_ty(body, *value) != ty {
-                return Err(SmeltError::unsupported(self.span(part.range()), "the entries of an unpacked dictionary must fit the type of the display"));
-            }
-        }
-        Ok(Self::merged_dicts(lowered, ty, self.span(dict.range), body))
     }
 
     /// Remember that `name`, bound here to `value`, is another name of the

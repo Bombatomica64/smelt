@@ -50,6 +50,10 @@ pub struct SmeltGenerator<Y, R, N> {
     //~ The object a hand-written iterator carrier adapts (`return this`), so
     //~ `===` sees the adapter as that object (`it[Symbol.iterator]() === it`).
     source: Option<::std::rc::Rc<dyn ::std::any::Any>>,
+    // @smelt:if py_exception_context
+    //~ The exceptions its body is handling where it is suspended.
+    handled: ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltPyException>>>,
+    // @smelt:end
     // @smelt:if unknown
     //~ How the last step completed, for an untyped caller; every handle on one
     //~ generator, an adapted one too, shares it. A body with a `finally` or a
@@ -57,7 +61,7 @@ pub struct SmeltGenerator<Y, R, N> {
     completion: ::std::rc::Rc<::std::cell::Cell<SmeltCompletion>>,
     // @smelt:end
 }
-impl<Y, R, N> Clone for SmeltGenerator<Y, R, N> { fn clone(&self) -> Self { Self { resume: self.resume.clone(), completed: self.completed.clone(), started: self.started.clone(), latches: self.latches, source: self.source.clone()/*@if unknown*/, completion: self.completion.clone()/*@end*/ } } }
+impl<Y, R, N> Clone for SmeltGenerator<Y, R, N> { fn clone(&self) -> Self { Self { resume: self.resume.clone(), completed: self.completed.clone(), started: self.started.clone(), latches: self.latches, source: self.source.clone()/*@if py_exception_context*/, handled: self.handled.clone()/*@end*//*@if unknown*/, completion: self.completion.clone()/*@end*/ } } }
 //~ A generator is an object: two are `===` exactly when they are the same
 //~ one (`it[Symbol.iterator]() === it`), which is sharing one state machine,
 //~ or adapting the same hand-written iterator object.
@@ -76,7 +80,7 @@ impl<Y, R, N> ::std::fmt::Debug for SmeltGenerator<Y, R, N> { fn fmt(&self, form
 impl<Y, R: Clone + Default, N> Default for SmeltGenerator<Y, R, N> { fn default() -> Self { Self::new(|_| Ok(SmeltGeneratorResult::Complete(R::default()))) } }
 impl<Y, R: Clone + Default, N> SmeltGenerator<Y, R, N> {
     //~ Hide the producer future type while retaining concrete yield/return types.
-    fn new(resume: impl FnMut(SmeltGeneratorCommand<N, R>) -> Result<SmeltGeneratorResult<Y, R>, Box<dyn ::std::error::Error>> + 'static) -> Self { Self { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(false)), latches: true, source: None/*@if unknown*/, completion: ::std::rc::Rc::new(::std::cell::Cell::new(SmeltCompletion::Own))/*@end*/ } }
+    fn new(resume: impl FnMut(SmeltGeneratorCommand<N, R>) -> Result<SmeltGeneratorResult<Y, R>, Box<dyn ::std::error::Error>> + 'static) -> Self { Self { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(false)), latches: true, source: None/*@if py_exception_context*/, handled: ::std::rc::Rc::default()/*@end*//*@if unknown*/, completion: ::std::rc::Rc::new(::std::cell::Cell::new(SmeltCompletion::Own))/*@end*/ } }
     // @smelt:if unknown
     //~ How a generator delegating to this one with `yield*` completes when a
     //~ `return(v)` it forwarded completes this one.
@@ -109,7 +113,15 @@ impl<Y, R: Clone + Default, N> SmeltGenerator<Y, R, N> {
                 }
             }
         }
+// @smelt:if py_exception_context
+        //~ The exceptions the body is handling are handled while it runs, above
+        //~ those of whoever resumes it.
+        let outer = smelt_py_handled(|handled| { let outer = handled.len(); handled.append(&mut self.handled.borrow_mut()); outer });
+// @smelt:end
         let result = (self.resume.borrow_mut())(command);
+// @smelt:if py_exception_context
+        *self.handled.borrow_mut() = smelt_py_handled(|handled| handled.split_off(outer));
+// @smelt:end
         match &result {
             Ok(SmeltGeneratorResult::Complete(value)) => *self.completed.borrow_mut() = Some(value.clone()),
             Err(_) => *self.completed.borrow_mut() = Some(R::default()),
@@ -157,7 +169,7 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
                 Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("The iterator does not provide a 'throw' method.".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))))
             },
         };
-        Self { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(true)), latches: false, source, completion }
+        Self { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(true)), latches: false, source, /*@if py_exception_context*/handled: ::std::rc::Rc::default(), /*@end*/completion }
     }
     //~ The typed view of an erased iterator (`map.keys()` read back from
     //~ `unknown`, a hand-written one held as `any`): each command calls the
@@ -193,7 +205,7 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
             inner.try_resume(command).map(|step| match step { SmeltGeneratorResult::Yielded(value) => SmeltGeneratorResult::Yielded(yielded(value)), SmeltGeneratorResult::Complete(value) => SmeltGeneratorResult::Complete(returned_out(value)) })
         };
         let identity: ::std::rc::Rc<dyn ::std::any::Any> = match &self.source { Some(source) => source.clone(), None => self.resume.clone() };
-        SmeltGenerator { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(true)), latches: false, source: Some(identity)/*@if unknown*/, completion: self.completion.clone()/*@end*/ }
+        SmeltGenerator { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(true)), latches: false, source: Some(identity)/*@if py_exception_context*/, handled: ::std::rc::Rc::default()/*@end*//*@if unknown*/, completion: self.completion.clone()/*@end*/ }
     }
 }
 //~ A collection iterator (`map.keys()`, `set.values()`, `map.entries()`):

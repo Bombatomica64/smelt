@@ -5,7 +5,7 @@ use super::static_call_args::StaticArgumentKind;
 use super::*;
 use crate::destination_instances::{DestinedCall, KeptInstance, instance_at_destination};
 use crate::generic_bindings::{
-    CalleeTypeParamBindings, bind_class_type_params, collect_bindings_from_types,
+    CalleeTypeParamBindings, TypeParamBinding, bind_class_type_params, collect_bindings_from_types,
     substituted_type_id, substitution_matches, type_param_occurs,
 };
 use crate::rust::RustExpr;
@@ -173,7 +173,13 @@ impl FunctionEmitter<'_> {
             } else {
                 self.at_the_callers_generics(&ordered, instance, bindings)
             };
-            let Some(mut at_receiver) = stated else {
+            // The object was built at the arguments its type has. One that is
+            // the erased value (`Emitter<unknown>`, or an emitter of functions)
+            // is what the class's parameter is there, whatever the argument's
+            // own type would make of it.
+            let Some(mut at_receiver) =
+                stated.or_else(|| self.as_the_receiver_was_built(&ordered, instance))
+            else {
                 return Ok(None);
             };
             if !matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
@@ -188,15 +194,7 @@ impl FunctionEmitter<'_> {
             // function type at these arguments. The program need not spell one:
             // `(state: S) => R` on a `Store<{ n: number }>`, whose `R` is the
             // method's own. And it would not say that the class borrows its `S`.
-            let own = function.type_params.iter().map(|param| param.name);
-            at_receiver.declare_erased(own.clone());
-            for param in own.filter(|param| !ordered.contains(param)) {
-                if let Some(crate::generic_bindings::TypeParamBinding::Concrete(bound)) =
-                    pinned.and_then(|call| call.bindings.get(param))
-                {
-                    at_receiver.state(param, bound);
-                }
-            }
+            bind_own_params(&mut at_receiver, function, &ordered, pinned);
             return Ok(Some(StaticArgumentKind::ClassCallback {
                 target_ty,
                 bindings: at_receiver,
@@ -241,6 +239,25 @@ impl FunctionEmitter<'_> {
             }
         }
         bindings.all_concrete().then_some(bindings)
+    }
+
+    /// The type parameters `ordered` of a class at its instance `instance`,
+    /// each the instance holds erased being the erased value: `Pair<unknown,
+    /// string>` gives `swap(): Pair<B, A>` a `Pair<string, unknown>`. `None`
+    /// where `instance` is no instance of the class.
+    fn as_the_receiver_was_built(
+        &self,
+        ordered: &[Symbol],
+        instance: TypeId,
+    ) -> Option<CalleeTypeParamBindings> {
+        let held = match self.mir.types.get(instance) {
+            Some(Type::Class { args, .. }) => args.len(),
+            _ => return None,
+        };
+        let carrier = self.mir.types.intern_late(Type::Unknown);
+        (held == ordered.len()).then(|| {
+            bind_class_type_params(self.mir, ordered, instance, self).erased_pinned_to(carrier)
+        })
     }
 
     /// Return whether `ty` mentions any of `names` anywhere in its structure,
@@ -295,7 +312,8 @@ impl FunctionEmitter<'_> {
     ///    parameters and arguments correspond by position;
     /// 3. no parameter position that mentions a type parameter is left to the
     ///    trailing default-argument loop, which renders the *erased* default and
-    ///    would pin the parameter to `SmeltUnknown`;
+    ///    would pin the parameter to `SmeltUnknown`, but for one that may be
+    ///    absent, whose `None` is of any type;
     /// 4. every type parameter the callee declares as a Rust generic is
     ///    `Concrete`. An `Unbound` parameter is
     ///    precisely "rustc has nothing to infer from" — passing through anyway
@@ -361,8 +379,11 @@ impl FunctionEmitter<'_> {
                 .unwrap_or(local_ty);
             let Some(arg) = args.get(index) else {
                 // (3) — an omitted argument in a generic-mentioning position
-                // would be rendered as the erased default.
-                if self.type_mentions_any(target_ty, &own_params) {
+                // would be rendered as the erased default. One that is absent
+                // is `None` whatever the others pin.
+                if self.type_mentions_any(target_ty, &own_params)
+                    && !matches!(self.mir.types.get(target_ty), Some(Type::Optional(..)))
+                {
                     return Ok(None);
                 }
                 declared.push(target_ty);
@@ -439,8 +460,7 @@ impl FunctionEmitter<'_> {
             .collect();
         from_arguments.settle_conflicts_with(&evidence(&containers));
         // A lifted parameter only the return spells is bound from the call's
-        // destination, which holds the instance the checker resolved. The lift
-        // required every call's destination to bind it.
+        // destination, which holds the instance the checker resolved.
         let return_only: Vec<Symbol> =
             crate::generic_lifting::return_only_type_params(self.mir, function)
                 .into_iter()
@@ -455,6 +475,7 @@ impl FunctionEmitter<'_> {
                 &caller_generics,
             ));
         }
+        let named = self.params_named_at(function, call.args.len())?;
         // The destination's wider types come before the ones the call states.
         let widened = self.widened_type_arguments(call).unwrap_or_default();
         if !widened.is_empty() {
@@ -462,6 +483,7 @@ impl FunctionEmitter<'_> {
             for (name, ty) in self.stated_type_arguments(call).into_iter().chain(widened) {
                 bindings.state(name, ty);
             }
+            self.name_open_params(&named, &mut bindings)?;
             let site = PinnedSite {
                 function,
                 own_params: &own_params,
@@ -476,6 +498,11 @@ impl FunctionEmitter<'_> {
         for (name, ty) in self.stated_type_arguments(call) {
             stated.state(name, ty);
         }
+        for name in self.answered_erased(call)? {
+            stated.state(name, self.type_id(Type::Unknown)?);
+        }
+        self.name_open_params(&named, &mut stated)?;
+        self.name_open_params(&named, &mut from_arguments)?;
         let site = PinnedSite {
             function,
             own_params: &own_params,
@@ -491,6 +518,93 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         self.pin_call(&site, from_arguments)
+    }
+
+    /// The type parameters of `function` a call names
+    /// ([`crate::generic_lifting::named_type_params`]).
+    fn named_type_params(&self, function: &MirFunction) -> Vec<Symbol> {
+        crate::generic_lifting::named_type_params(
+            self.mir,
+            function,
+            &self.context.owned_callback_params,
+            self.context.type_param_elision(),
+        )
+    }
+
+    /// The type parameters `call` gives the erased value to, whatever it states
+    /// for them: no argument it passes holds one, and its answer goes to an
+    /// erased slot. `orDefault<number>(null) === undefined` leaves out the
+    /// fallback it answers, and only the erased value can say so.
+    fn answered_erased(&self, call: StaticCall<'_>) -> Result<Vec<Symbol>, EmitError> {
+        let is_erased = call
+            .dest
+            .is_some_and(|ty| matches!(self.mir.types.get(ty), Some(Type::Unknown)));
+        if !is_erased || call.args.len() >= call.function.params.len() {
+            return Ok(Vec::new());
+        }
+        let mut open = self.params_open_at(call.function, call.args.len())?;
+        open.retain(|name| type_param_occurs(self.mir, call.function.return_ty, *name));
+        Ok(open)
+    }
+
+    /// The type parameters a call of `function` with its first `supplied`
+    /// arguments names: those every call does, and those only the arguments it
+    /// leaves out mention (`maybe::<f64>(None)`).
+    pub(super) fn params_named_at(
+        &self,
+        function: &MirFunction,
+        supplied: usize,
+    ) -> Result<Vec<Symbol>, EmitError> {
+        let mut named = self.named_type_params(function);
+        if supplied < function.params.len() {
+            for name in self.params_open_at(function, supplied)? {
+                if !named.contains(&name) {
+                    named.push(name);
+                }
+            }
+        }
+        Ok(named)
+    }
+
+    /// The type parameters of `function` none of its first `supplied`
+    /// parameters mentions.
+    fn params_open_at(
+        &self,
+        function: &MirFunction,
+        supplied: usize,
+    ) -> Result<Vec<Symbol>, EmitError> {
+        let passed = function
+            .params
+            .iter()
+            .take(supplied)
+            .map(|param| Ok(self.function_local_decl(function, *param)?.ty))
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        Ok(function
+            .type_params
+            .iter()
+            .map(|param| param.name)
+            .filter(|name| {
+                !passed
+                    .iter()
+                    .any(|ty| type_param_occurs(self.mir, *ty, *name))
+            })
+            .collect())
+    }
+
+    /// Bind each of `named` that nothing binds to the erased value, which is
+    /// what the call names it as.
+    fn name_open_params(
+        &self,
+        named: &[Symbol],
+        bindings: &mut CalleeTypeParamBindings,
+    ) -> Result<(), EmitError> {
+        for name in named {
+            if matches!(bindings.get(*name), Some(known) if !matches!(known, TypeParamBinding::Concrete(_)))
+            {
+                bindings.state(*name, self.type_id(Type::Unknown)?);
+            }
+        }
+        Ok(())
     }
 
     /// Whether `call` states a type argument no Rust generic can be instantiated
@@ -615,6 +729,44 @@ impl FunctionEmitter<'_> {
         Some(self.mir.types.intern_late(rebuilt))
     }
 
+    /// Whether the generic that `function` emits for `param` can be a `ty`: it
+    /// has the trait of the parameter's bound, where that names members.
+    fn takes_bound(
+        &self,
+        function: &MirFunction,
+        param: &smelt_hir::TypeParamDef,
+        ty: TypeId,
+    ) -> bool {
+        let Some(bound) = crate::bound_traits::constraint_bound(self.mir, param.constraint) else {
+            return true;
+        };
+        // A parameter that is erased has no bound to meet.
+        !self
+            .context
+            .lifted_type_params(function.id)
+            .contains(&param.name)
+            || self.has_bound(ty, bound)
+    }
+
+    /// Whether an argument of type `ty`, whose parameter alone spells the type
+    /// parameter `name` ([`Self::argument_binds_alone`]), is passed as it is.
+    /// A function is not: an `Rc<dyn Fn(..)>` has no trait of a Rust generic's
+    /// ([`Self::pin_call`]).
+    pub(super) fn argument_binds_itself(
+        &self,
+        function: &MirFunction,
+        (index, name): (usize, Symbol),
+        ty: TypeId,
+    ) -> Result<bool, EmitError> {
+        let takes = function
+            .type_params
+            .iter()
+            .find(|param| param.name == name)
+            .is_none_or(|param| self.takes_bound(function, param, ty))
+            && !crate::generic_lifting::holds_bare_function(self.mir, ty);
+        Ok(takes && self.argument_binds_alone(function, index, name)?)
+    }
+
     /// Whether the emitted signature of `function` spells its type parameter
     /// `name` at parameter `index` and nowhere else.
     ///
@@ -622,7 +774,7 @@ impl FunctionEmitter<'_> {
     /// still passes the argument at its own type: `fill<T, U>(xs: (T | U)[],
     /// value: U)` whose `T` stays erased emits an erased list and a `value: U`,
     /// and the string passed for `value` stays a string.
-    pub(super) fn argument_binds_alone(
+    fn argument_binds_alone(
         &self,
         function: &MirFunction,
         index: usize,
@@ -679,9 +831,10 @@ impl FunctionEmitter<'_> {
                     .iter()
                     .position(|own| own.name == *name)
                 && let Some(slot) = given.get_mut(position)
-                && self.argument_binds_alone(function, index, *name)?
+                && let ty = self.operand_ty(arg)?
+                && self.argument_binds_itself(function, (index, *name), ty)?
             {
-                *slot = Some(self.operand_ty(arg)?);
+                *slot = Some(ty);
             }
         }
         Ok(given)
@@ -742,6 +895,29 @@ impl FunctionEmitter<'_> {
         if !bindings.all_concrete() {
             return Ok(None);
         }
+        // A function value (`same(callback)`) is an `Rc<dyn Fn(..)>`, which has
+        // none of the traits a Rust generic is bounded by (`Default`,
+        // `IntoSmeltUnknown`, `SmeltFromUnknown`), and a list or a map of
+        // functions has them only when its elements do: this call passes it as
+        // the erased value, and the others keep their types.
+        if bindings
+            .concrete()
+            .any(|ty| crate::generic_lifting::holds_bare_function(self.mir, ty))
+        {
+            return Ok(None);
+        }
+        // Nor is there one at a type without the trait of the parameter's bound:
+        // this call looks the members up on the erased value.
+        if function
+            .type_params
+            .iter()
+            .any(|param| match bindings.get(param.name) {
+                Some(TypeParamBinding::Concrete(ty)) => !self.takes_bound(function, param, ty),
+                _ => false,
+            })
+        {
+            return Ok(None);
+        }
         // (4b) — the instantiated signature keeps each absent value in the
         // layer its type says. A `T | null` the call answers moves its layers
         // where it is stored (`settled_type_argument_layers`).
@@ -795,6 +971,7 @@ impl FunctionEmitter<'_> {
                 && !crate::generic_bindings::callback_matches_where_bound(
                     self.mir, *target_ty, actual_ty, &bindings,
                 )
+                && !self.callback_answers_union(*target_ty, actual_ty, &bindings)
             {
                 return Ok(None);
             }
@@ -967,10 +1144,7 @@ impl FunctionEmitter<'_> {
             );
             for (name, built) in instance {
                 if let Some(ty) = built
-                    && !matches!(
-                        bindings.get(*name),
-                        Some(crate::generic_bindings::TypeParamBinding::Concrete(_))
-                    )
+                    && !matches!(bindings.get(*name), Some(TypeParamBinding::Concrete(_)))
                 {
                     bindings.state(*name, *ty);
                 }
@@ -985,10 +1159,7 @@ impl FunctionEmitter<'_> {
                 && self.type_mentions_any(target_ty, class_type_params)
                 && class_type_params.iter().all(|name| {
                     !type_param_occurs(self.mir, target_ty, *name)
-                        || matches!(
-                            bindings.get(*name),
-                            Some(crate::generic_bindings::TypeParamBinding::Concrete(_))
-                        )
+                        || matches!(bindings.get(*name), Some(TypeParamBinding::Concrete(_)))
                 })
             {
                 return Ok(StaticArgumentKind::ClassCallback {
@@ -1372,7 +1543,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a member emits `param`, at `target_ty`, as a borrowed callback
     /// (`&dyn Fn(..)`), the same ABI a free function gets.
-    fn member_borrows_callback(
+    pub(super) fn member_borrows_callback(
         &self,
         function: &MirFunction,
         param: LocalId,
@@ -1418,6 +1589,9 @@ impl FunctionEmitter<'_> {
                 substituted_target_ty: passed_ty,
                 caller_side: passed_ty != declared_ty,
             });
+        }
+        if let Some(held) = self.held_callbacks_kind(function, receiver, declared_ty, pinned)? {
+            return Ok(held);
         }
         if target_ty != declared_ty
             && !matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
@@ -1468,6 +1642,66 @@ impl FunctionEmitter<'_> {
             Some(kind) => Ok(kind),
             None => self.class_argument_kind(arg, slot_ty, &class_type_params),
         }
+    }
+
+    /// How the callbacks behind an absence or in a list cross to a method's
+    /// parameter declared as `declared_ty` (`map<U>(read?: (item: T) => U)`):
+    /// at the receiver's type arguments and the call's own, each callback with
+    /// the parameters its declaration borrows. `None` for a parameter that holds
+    /// none, or whose type parameters the call does not all decide.
+    fn held_callbacks_kind(
+        &self,
+        function: &MirFunction,
+        receiver: &Operand,
+        declared_ty: TypeId,
+        pinned: Option<&CallMonomorphization>,
+    ) -> Result<Option<StaticArgumentKind>, EmitError> {
+        let held_ty = crate::generic_lifting::held_type(self.mir, declared_ty);
+        let ordered = self.callee_class_type_param_names(function);
+        let own = function.type_params.iter().map(|param| param.name);
+        let spelled: HashSet<Symbol> = ordered.iter().copied().chain(own).collect();
+        if held_ty == declared_ty
+            || !matches!(self.mir.types.get(held_ty), Some(Type::Function(_)))
+            || !self.type_mentions_any(declared_ty, &spelled)
+        {
+            return Ok(None);
+        }
+        let Some(instance) =
+            self.declaring_class_instantiation(function, self.operand_ty(receiver)?)
+        else {
+            return Ok(None);
+        };
+        let at_instance = bind_class_type_params(self.mir, &ordered, instance, self);
+        let known = if at_instance.all_concrete() {
+            Some(at_instance)
+        } else {
+            self.at_the_callers_generics(&ordered, instance, at_instance)
+        };
+        let Some(mut bindings) = known else {
+            return Ok(None);
+        };
+        bind_own_params(&mut bindings, function, &ordered, pinned);
+        // One the call does not pin is the erased value in the type as well.
+        for param in &function.type_params {
+            if !matches!(
+                bindings.get(param.name),
+                Some(TypeParamBinding::Concrete(_))
+            ) {
+                bindings.state(param.name, self.type_id(Type::Unknown)?);
+            }
+        }
+        Ok(
+            crate::generic_bindings::substituted_type_id_interning(
+                self.mir,
+                declared_ty,
+                &bindings,
+            )
+            .map(|instantiated_ty| StaticArgumentKind::HeldCallbacks {
+                declared_ty,
+                instantiated_ty,
+                bindings,
+            }),
+        )
     }
 
     /// How a borrowed callback crosses to a parameter, declared as
@@ -1531,15 +1765,7 @@ impl FunctionEmitter<'_> {
             self.at_the_callers_generics(&names, receiver_ty, known.clone())
                 .unwrap_or(known)
         };
-        let own = function.type_params.iter().map(|param| param.name);
-        bindings.declare_erased(own.clone());
-        for param in own.filter(|param| !names.contains(param)) {
-            if let Some(crate::generic_bindings::TypeParamBinding::Concrete(bound)) =
-                pinned.and_then(|call| call.bindings.get(param))
-            {
-                bindings.state(param, bound);
-            }
-        }
+        bind_own_params(&mut bindings, function, &names, pinned);
         Ok(Some(StaticArgumentKind::MemberCallback {
             target_ty,
             bindings,
@@ -1603,7 +1829,10 @@ impl FunctionEmitter<'_> {
             &self.current_function_type_params(),
             self,
         );
-        Ok(bindings.all_concrete().then_some(bindings))
+        if bindings.all_concrete() {
+            return Ok(Some(bindings));
+        }
+        Ok(self.as_the_receiver_was_built(&ordered, receiver_ty))
     }
 
     /// Return a generic class method's return type with the receiver's class
@@ -1746,12 +1975,9 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The `::<..>` a call of `function` names its generics with, when the
-    /// call binds a parameter only the callee's return spells
-    /// (`return_only_type_params`): no argument lets rustc infer it, so the
-    /// call states it (`take::<f64>(2.0)`). Every other generic stays `_`,
-    /// inferred from its argument as it would be without the turbofish. Empty
-    /// for any other call.
+    /// The `::<..>` a call names its callee's generics with, when rustc cannot
+    /// infer them all from the arguments ([`Self::named_type_params`]). Every
+    /// other generic stays `_`. Empty for any other call.
     pub(super) fn call_turbofish(
         &self,
         call: StaticCall<'_>,
@@ -1760,40 +1986,61 @@ impl FunctionEmitter<'_> {
         let function = call.function;
         let given = self.given_types(call, monomorphization)?;
         let absences = self.absence_arguments(function, &given)?;
-        if absences.is_empty() {
-            if monomorphization.is_none() {
-                return Ok(String::new());
-            }
-            let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
-            let liftable = self.context.lifted_type_params(function.id);
-            if !return_only.iter().any(|name| liftable.contains(name)) {
-                return Ok(String::new());
+        let liftable = self.context.lifted_type_params(function.id);
+        let named = self.params_named_at(function, call.args.len())?;
+        if absences.is_empty() && !named.iter().any(|name| liftable.contains(name)) {
+            return Ok(String::new());
+        }
+        self.turbofish(function, &named, &given, absences)
+    }
+
+    /// Whether [`Self::call_turbofish`] names one of them with the erased
+    /// carrier: `maybe()` gives the `T` of `maybe<T>(cb?: (value: T) => boolean)`
+    /// no type but `unknown`.
+    pub(super) fn names_the_carrier(
+        &self,
+        call: StaticCall<'_>,
+        monomorphization: Option<&CallMonomorphization>,
+    ) -> Result<bool, EmitError> {
+        let given = self.given_types(call, monomorphization)?;
+        let liftable = self.context.lifted_type_params(call.function.id);
+        let named = self.params_named_at(call.function, call.args.len())?;
+        for (param, ty) in call.function.type_params.iter().zip(given) {
+            if liftable.contains(&param.name)
+                && named.contains(&param.name)
+                && ty.map_or(Ok(true), |stated| {
+                    self.rendered_type(stated).map(|text| text.holds_carrier())
+                })?
+            {
+                return Ok(true);
             }
         }
-        self.turbofish(function, &given, absences)
+        Ok(false)
     }
 
     /// The type arguments of a call that enters `function`, given `given` for
     /// each type parameter in declaration order: `_` for one the arguments
-    /// decide, the type itself for one only the return spells, then `absences`.
+    /// decide, the type itself for one of `named`, then `absences`.
     pub(super) fn turbofish(
         &self,
         function: &MirFunction,
+        named: &[Symbol],
         given: &[Option<TypeId>],
         absences: Vec<String>,
     ) -> Result<String, EmitError> {
-        let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
         let liftable = self.context.lifted_type_params(function.id);
         let mut parts = Vec::new();
         for (index, type_param) in function.type_params.iter().enumerate() {
             if !liftable.contains(&type_param.name) {
                 continue;
             }
-            parts.push(match given.get(index) {
-                Some(Some(ty)) if return_only.contains(&type_param.name) => {
-                    self.rendered_type(*ty)?.into_string()
+            parts.push(if named.contains(&type_param.name) {
+                match given.get(index) {
+                    Some(Some(ty)) => self.rendered_type(*ty)?.into_string(),
+                    _ => "SmeltUnknown".to_owned(),
                 }
-                _ => "_".to_owned(),
+            } else {
+                "_".to_owned()
             });
         }
         parts.extend(
@@ -1844,8 +2091,32 @@ impl FunctionEmitter<'_> {
         if returned.is_some() {
             return Ok(returned);
         }
-        let emitted = self.emitted_function_return_type(&self.emitted_signature_key(function)?);
-        Ok(Some(emitted.unwrap_or(function.return_ty)))
+        let emitted = self
+            .emitted_function_return_type(&self.emitted_signature_key(function)?)
+            .unwrap_or(function.return_ty);
+        self.at_erased_own_params(function, emitted).map(Some)
+    }
+
+    /// `ty`, which the signature of `function` declares, where this caller has a
+    /// type parameter in scope of the same name as one `function` erases: that
+    /// one is the erased value, and the caller's is not (`probe<T>` that calls an
+    /// erased `identity<T>`).
+    fn at_erased_own_params(
+        &self,
+        function: &MirFunction,
+        ty: TypeId,
+    ) -> Result<TypeId, EmitError> {
+        let emitted = self.callee_emitted_type_params(function);
+        let unknown = self.type_id(Type::Unknown)?;
+        let in_scope = self.current_function_type_params();
+        let mut mentioned = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, ty, &mut mentioned);
+        let erased = mentioned
+            .into_iter()
+            .filter(|name| in_scope.contains(name) && !emitted.contains(name))
+            .map(|name| (name, unknown));
+        let at = crate::generic_bindings::CalleeTypeParamBindings::stated(erased);
+        Ok(crate::generic_bindings::substituted_type_id_interning(self.mir, ty, &at).unwrap_or(ty))
     }
 
     /// Whether `ty` is a union with a type-parameter arm that the callee
@@ -1933,7 +2204,7 @@ impl CallMonomorphization {
             .iter()
             .map(
                 |param| match pinned.and_then(|call| call.bindings.get(param.name)) {
-                    Some(crate::generic_bindings::TypeParamBinding::Concrete(ty)) => Some(ty),
+                    Some(TypeParamBinding::Concrete(ty)) => Some(ty),
                     _ => None,
                 },
             )
@@ -1951,6 +2222,26 @@ struct PinnedSite<'call> {
     declared: &'call [TypeId],
     /// The type of the argument at each parameter; `None` for one omitted.
     actual: &'call [Option<TypeId>],
+}
+
+/// Bind in `bindings`, which hold what the class of `method` is given for
+/// `class_params`, the type parameters the method declares itself: at what the
+/// call pinned, or erased.
+fn bind_own_params(
+    bindings: &mut CalleeTypeParamBindings,
+    method: &MirFunction,
+    class_params: &[Symbol],
+    pinned: Option<&CallMonomorphization>,
+) {
+    let own = method.type_params.iter().map(|param| param.name);
+    bindings.declare_erased(own.clone());
+    for param in own.filter(|param| !class_params.contains(param)) {
+        if let Some(TypeParamBinding::Concrete(bound)) =
+            pinned.and_then(|call| call.bindings.get(param))
+        {
+            bindings.state(param, bound);
+        }
+    }
 }
 
 /// Whether both types are functions and the actual callback returns what the

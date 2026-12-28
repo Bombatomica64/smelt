@@ -300,6 +300,21 @@ fn py_imports_ts_async() -> TestResult {
     verify_case("py_imports_ts_async")
 }
 
+/// `asyncio.gather`, `create_task` and `wait_for` take the promise of a
+/// TypeScript function: it ends in the order of its timer, a timeout stops the
+/// wait, and what it throws has the `__context__` of the code that awaits it.
+#[test]
+fn py_imports_ts_tasks() -> TestResult {
+    verify_case("py_imports_ts_tasks")
+}
+
+/// TypeScript awaits Python coroutines that wait, time out and gather, alone
+/// and in a `Promise.all`.
+#[test]
+fn ts_imports_py_tasks() -> TestResult {
+    verify_case("ts_imports_py_tasks")
+}
+
 /// Writes a project whose entry is `src/<entry>` among `sources`, claiming
 /// `crate_name`, and returns the manifest path argument.
 fn write_project(

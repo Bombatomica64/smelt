@@ -503,7 +503,7 @@ impl FunctionEmitter<'_> {
                         .iter()
                         .map(|param| types.substitution.get(&param.name).copied())
                         .collect();
-                    self.absence_turbofish(target, &given)?
+                    self.absence_turbofish(target, &given, target.params.len())?
                 }
                 None => String::new(),
             };
@@ -1106,6 +1106,7 @@ fn adapted_call<'a>(abi: &'a smelt_hir::FunctionType, given: &[GivenParameter]) 
         abi,
         params: given.iter().map(|param| param.crossing).collect(),
         result: abi.return_ty,
+        answered_union: None,
         lasts_one_call: false,
         takes_vector: false,
     }

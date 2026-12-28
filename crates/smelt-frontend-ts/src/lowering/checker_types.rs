@@ -2030,6 +2030,20 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
+    /// Whether the checker leaves part of the type written at `start..end` open
+    /// until its type parameters are known.
+    pub(in crate::lowering) fn type_node_is_deferred(&self, start: u32, end: u32) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let Some(id) = facts.type_node_id_at(&self.path, start, end) else {
+            return false;
+        };
+        let mut names = TypeParameterNames::default();
+        collect_type_parameter_names(facts, id, &mut names, 0);
+        names.opaque
+    }
+
     /// The type parameters the return types of `call`'s callee name, by their
     /// source names: `None` without facts or a signature to read.
     fn checker_callee_return_names(
@@ -3042,6 +3056,9 @@ impl Respeller<'_, '_> {
 
     /// Spells literal and composite kinds.
     fn structure(&self, kind: &TsTypeKind, depth: usize) -> Option<String> {
+        if let Some(module) = self.builder.ctx.loaded_modules.namespace_typed(kind) {
+            return Some(crate::loaded_modules::stand_in_name(module));
+        }
         match kind {
             TsTypeKind::StringLiteral(text) => Some(string_literal(text)),
             TsTypeKind::NumberLiteral(value) => number_literal(*value),
@@ -3065,7 +3082,7 @@ impl Respeller<'_, '_> {
                 ),
             TsTypeKind::TypeParameter { name, is_this, .. } => self.type_parameter(name, *is_this),
             TsTypeKind::Array { element, readonly } => {
-                let element = self.respell(*element, depth)?;
+                let element = self.element(*element, depth)?;
                 Some(format!(
                     "{}({element})[]",
                     if *readonly { "readonly " } else { "" }
@@ -3263,6 +3280,16 @@ impl Respeller<'_, '_> {
             return self.builder.this_type.as_ref().map(|_| "this".to_owned());
         }
         self.builder.types.param_type(name).map(|_| name.to_owned())
+    }
+
+    /// The type of the elements of an array. One of `void` holds what functions
+    /// of the type `() => void` answered, which may be anything:
+    /// `[1, 2].map(log)` keeps the values `log` returned.
+    fn element(&self, element: TsTypeId, depth: usize) -> Option<String> {
+        if matches!(self.facts.types.get(element)?.kind, TsTypeKind::Void) {
+            return Some("unknown".to_owned());
+        }
+        self.respell(element, depth)
     }
 
     /// `[A, B?, ...C[]]`, optionally `readonly`; [`SHARED_TUPLE`] of it when the

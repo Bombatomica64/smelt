@@ -599,6 +599,9 @@ impl FunctionEmitter<'_> {
     /// lifted caller statically calling a demoted callee whose type parameters
     /// share names).
     ///
+    /// A type parameter only the callee emits is no disagreement: the caller
+    /// holds the erased value there, and Rust binds the parameter to it.
+    ///
     /// Always `true` when there is no callee emission scope to compare against.
     pub(super) fn argument_renders_alike_across_call(
         &self,
@@ -623,8 +626,13 @@ impl FunctionEmitter<'_> {
         let caller_text = self
             .rust_type(arg_ty, false, &TypeSubstitution::lexical(&caller_scope))?
             .into_string();
+        let named_by_both = scope.intersection(&caller_scope).copied().collect();
         let target_text = self
-            .rust_type(target, false, &TypeSubstitution::callee_emission(scope))?
+            .rust_type(
+                target,
+                false,
+                &TypeSubstitution::callee_emission(&named_by_both),
+            )?
             .into_string();
         Ok(caller_text == target_text)
     }

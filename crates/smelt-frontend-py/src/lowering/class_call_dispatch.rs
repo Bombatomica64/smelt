@@ -172,11 +172,9 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let mut extended = class.clone();
-        for (index, (giver, function)) in copied.into_iter().enumerate() {
+        for (giver, function) in copied {
             let mut copy = self.at_arguments_of(class_ty, giver, function);
-            // Methods are told apart by where they start.
-            let back = ruff_text_size::TextSize::try_from(index.saturating_add(1)).unwrap_or_default();
-            copy.range = TextRange::empty(class.range.end().checked_sub(back).unwrap_or_default());
+            copy.range = TextRange::empty(class.range.end());
             extended.body.push(Stmt::FunctionDef(copy));
         }
         Some(extended)

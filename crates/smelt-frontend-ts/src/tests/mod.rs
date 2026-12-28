@@ -508,4 +508,5 @@ mod source_facts_tests;
 mod specialization_tests;
 mod this_receiver_tests;
 mod type_predicate_narrowing_tests;
+mod type_tests_tests;
 mod unresolved_type_import_tests;

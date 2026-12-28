@@ -99,8 +99,9 @@ impl LoweringCtx<'_> {
             },
             _ => return Ok(false),
         };
+        let checked = self.checked_list_store(place, target_expr.span)?;
         self.block_mut()?.statements.push(Statement::AssignPlace {
-            place,
+            place: checked,
             value: Rvalue::Use(assigned),
         });
         Ok(true)

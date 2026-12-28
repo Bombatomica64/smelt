@@ -40,7 +40,7 @@ use crate::generic_bindings::type_param_occurs;
 use crate::generic_inspection::{self, InspectedBody, operand_is_bare_type_param};
 use crate::generic_lifting::{self, is_absent_constant};
 use crate::item_use::{Answer, ItemUse};
-use crate::missing_elements::HeldMissing;
+use crate::missing_elements::{HeldMissing, Question};
 
 /// Why a use of a type parameter needs more than an opaque value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -70,8 +70,6 @@ pub(crate) enum UseReason {
     RebuiltFromErased,
     /// `null` is stored where the only absent value is `undefined`.
     OtherAbsence,
-    /// An absent value is asserted to be a value of the parameter.
-    AssertedPresent,
     /// The parameter is the argument list of a function that is called with, or
     /// taken as one that gives, a list of erased values: only a list of known
     /// length can be a tuple.
@@ -79,8 +77,6 @@ pub(crate) enum UseReason {
     /// A function that keeps the parameter erased gives a value it only claims
     /// to be of it ([`crate::claimed_params`]).
     Claimed,
-    /// A caller forwards its own bounded parameter without keeping it generic.
-    ForwardedErased,
     /// A recursion calls the function with ever larger types built from the
     /// parameter ([`crate::growing_instances`]).
     GrowsInRecursion,
@@ -100,12 +96,8 @@ impl UseReason {
             Self::CopiedIntoArgument => "a container of it would be copied into an erased argument",
             Self::RebuiltFromErased => "an erased container would be copied into a container of it",
             Self::OtherAbsence => "`null` is stored where its absent value is `undefined`",
-            Self::AssertedPresent => "a value of it that may be absent is asserted present",
             Self::ArgumentList => "its argument list is given as a list of erased values",
             Self::Claimed => "a value a callback gave an erased function is claimed to be of it",
-            Self::ForwardedErased => {
-                "a caller forwards it a bounded parameter that caller does not lift"
-            }
             Self::GrowsInRecursion => "a recursion instantiates it without end",
         }
     }
@@ -177,11 +169,11 @@ impl TypeParamUses {
 ///
 /// `missing` answers whether the function may hold a missing value of a `T`
 /// ([`crate::missing_elements`]).
-pub(crate) fn inspections(
-    mir: &Mir,
-    function: &MirFunction,
+pub(crate) fn inspections<'held>(
+    mir: &'held Mir,
+    function: &'held MirFunction,
     param: Symbol,
-    missing: &dyn Fn() -> HeldMissing,
+    missing: &'held dyn Fn() -> HeldMissing<'held>,
 ) -> Vec<TypeParamUse> {
     let is_date = crate::bound_traits::type_param_is_date_bounded(mir, function, param);
     let is_bounded =
@@ -199,7 +191,7 @@ pub(crate) fn inspections(
             is_bounded,
             language: function.language,
             absent: absent_locals(body.blocks),
-            inspected: InspectedBody::of(body.locals, body.blocks, missing),
+            inspected: InspectedBody::of(mir, body.owner, (body.locals, body.blocks), missing),
         };
         walk.blocks(body.blocks, &mut found);
         for id in closures_made(body.blocks) {
@@ -700,12 +692,22 @@ impl BodyWalk<'_> {
         {
             // Asked of an empty slot, it is about the `undefined` that a slot
             // of a typed list cannot hold.
-            return (self.inspected.missing)().gap.then(|| {
+            let asks_slot = (self.inspected.missing)().gap
+                && self.inspected.reads_missing(value, Question::Presence);
+            return asks_slot.then(|| {
                 (
                     UseReason::Inspected,
                     Self::first_read(value, |arg| self.mentions(arg)),
                 )
             });
+        }
+        if let Rvalue::ListSort { list, .. } = value
+            && self.language == smelt_hir::Language::TypeScript
+            && self.mentions(list)
+            && self.inspected.may_hold_missing(list, Question::Text)
+        {
+            // A sort puts each `undefined` last, which a missing `T` is not.
+            return Some((UseReason::Inspected, base_local(list)));
         }
         self.operates_on(slot, &used, value)
             .or_else(|| self.leaks(slot, &used, value))
@@ -793,7 +795,21 @@ impl BodyWalk<'_> {
         // Stored into an erased slot, a `T` crosses the bound every lifted
         // parameter carries: an adapter at that statement.
         let into_erased = dest.is_some_and(|ty| self.mentions_erasure(ty));
-        (read.is_some() && !into_erased).then_some((UseReason::Inspected, read))
+        // A missing one is lost there, but for an element read in place, which
+        // gives the slot its own `undefined`.
+        let lost = into_erased
+            .then(|| {
+                Self::first_read(value, |operand| {
+                    self.is_bare(operand)
+                        && self.inspected.may_be_missing(operand, Question::Presence)
+                })
+            })
+            .flatten();
+        (!into_erased)
+            .then_some(read)
+            .flatten()
+            .or(lost)
+            .map(|local| (UseReason::Inspected, Some(local)))
     }
 
     /// Whether `ty` holds the erased value or another function's parameter.
@@ -821,6 +837,15 @@ impl BodyWalk<'_> {
         // Branching on a `T` needs JavaScript truthiness or an equality an
         // opaque `T` cannot answer; on a bare one it is that of its erased
         // copy (`crate::generic_inspection`).
+        if let Terminator::Switch { cond: probe, .. }
+        | Terminator::Match {
+            scrutinee: probe, ..
+        } = terminator
+            && self.is_bare(probe)
+            && self.inspected.may_be_missing(probe, Question::Presence)
+        {
+            return Some((UseReason::Branched, base_local(probe)));
+        }
         if let Terminator::Switch { cond: probe, .. }
         | Terminator::Match {
             scrutinee: probe, ..
@@ -861,6 +886,16 @@ impl BodyWalk<'_> {
         {
             return Some((UseReason::Reinterpreted, base_local(operand)));
         }
+        // What the function asks of a missing one it is given has no answer, and
+        // one that is printed (`console.log(item)`) has no text.
+        let asks = match callee {
+            Callee::Static(function, _) => (self.inspected.missing)().is_asked_by(*function),
+            Callee::Builtin(_) => true,
+            Callee::Indirect(_) | Callee::BaseInit(_) | Callee::Op(..) => false,
+        };
+        if asks && let Some(given) = args.iter().find(|arg| self.may_be_or_hold_missing(arg)) {
+            return Some((UseReason::Inspected, base_local(given)));
+        }
         if !self.local_mentions(dest) {
             return None;
         }
@@ -873,6 +908,11 @@ impl BodyWalk<'_> {
                 .local_ty(dest)
                 .is_some_and(|ty| !crosses_whole(self.mir, ty));
         (!mentioned && !made).then_some((UseReason::FilledFromAnotherType, None))
+    }
+
+    /// Whether `operand` is, or holds, a `T` that may be missing.
+    fn may_be_or_hold_missing(&self, operand: &Operand) -> bool {
+        self.mentions(operand) && self.inspected.may_hold_missing(operand, Question::Presence)
     }
 
     /// Whether the slot `slot`, of a type that mentions the parameter, holds the
@@ -972,6 +1012,7 @@ fn type_argument_answers(used: &ItemUse<'_>, value: &Rvalue) -> bool {
                 | Rvalue::PyValueUnpack { .. }
                 | Rvalue::PyValueRead { .. }
                 | Rvalue::PySorted { .. }
+                | Rvalue::PyListSort { .. }
                 | Rvalue::PyExtremum { .. }
         ),
         Answer::Makes | Answer::Moves | Answer::Keyed(_) | Answer::Passes | Answer::Reads => false,

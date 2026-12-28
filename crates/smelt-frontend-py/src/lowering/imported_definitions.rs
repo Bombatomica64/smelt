@@ -148,6 +148,7 @@ impl ModuleBuilder<'_> {
             self.exception_classes.extend(known.classes.iter().filter(|(name, _)| is_free(name)).map(|(name, chain)| (name.clone(), chain.clone())));
             self.exception_constructors.extend(known.constructors.iter().filter(|(name, _)| is_free(name)).map(|(name, made)| (name.clone(), *made)));
             self.exception_args_getters.extend(known.args_getters.iter().filter(|(name, _)| is_free(name)).map(|(name, getter)| (name.clone(), *getter)));
+            self.exception_context_getters.extend(known.context_getters.iter().filter(|(name, _)| is_free(name)).map(|(name, getter)| (name.clone(), *getter)));
             self.tuple_classes.extend(written.names.tuple_classes.iter().filter(|(name, _)| is_free(name)).map(|(name, class)| (name.clone(), class.clone())));
             self.spec_classes.extend(written.names.spec_classes.iter().filter(|(name, _)| is_free(name)).map(|(name, spec)| (name.clone(), spec.clone())));
             self.named_tuple_fields.extend(written.names.named_tuple_fields.iter().filter(|(name, _)| is_free(name)).map(|(name, fields)| (name.clone(), fields.clone())));
@@ -331,9 +332,11 @@ impl ModuleBuilder<'_> {
 
     /// The name that its own module gives the class that this one calls `name`.
     fn class_spelled(&self, name: &str) -> Option<String> {
-        let item = match name.rsplit_once('.') {
-            Some((module, member)) => self.module_namespaces.get(module)?.get(member)?,
-            None => self.items.get(name)?,
+        // A nested class has a dot in its own name (`Outer.Inner`).
+        let item = match (self.items.get(name), name.rsplit_once('.')) {
+            (Some(item), _) => item,
+            (None, Some((module, member))) => self.module_namespaces.get(module)?.get(member)?,
+            (None, None) => return None,
         };
         match self.item_ref(*item) {
             Item::Class(class) => self.ctx.krate.symbols.get(class.name).map(str::to_owned),
@@ -486,8 +489,11 @@ impl ProgramClasses {
     #[must_use]
     pub fn uncalled_definitions(&self) -> Vec<SmeltError> {
         let modules = self.modules.borrow();
-        let unused = modules.iter().map(|written| &written.names).flat_map(|names| {
-            let is_called = |name: &str| names.function_instances.keys().any(|(function, _)| is_instance_of(function, name)) && !names.uncopied_calls.iter().any(|(_, callee)| callee == name);
+        let made = self.made_copies.borrow();
+        let copies = &*made;
+        let unused = modules.iter().map(|written| &written.names).enumerate().flat_map(|(slot, names)| {
+            let has_copy = move |name: &str| copies.values().any(|copy| copy.slot == slot && copy.name.is_ok() && is_instance_of(&copy.function, name));
+            let is_called = move |name: &str| has_copy(name) && !names.uncopied_calls.iter().any(|(_, callee)| callee == name);
             names.lowered_per_call.iter().filter(move |(name, _)| !is_called(name)).map(|(_, error)| error.clone())
         });
         unused.chain(self.waiting_errors.borrow().iter().cloned()).collect()

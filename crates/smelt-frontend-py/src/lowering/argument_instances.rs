@@ -650,7 +650,8 @@ impl ModuleBuilder<'_> {
 
     /// What `supplied`, given where `declared` is written, says about the type
     /// parameters: as [`Self::collect_type_evidence`], and for an abstract
-    /// collection given another container, what their items say.
+    /// collection given another container, what their items say. The items may
+    /// be such collections again: a `list[str]` for `Iterable[Iterable[T]]`.
     fn collect_open_evidence(&mut self, (declared, supplied): (TypeId, TypeId), span: Span, evidence: &mut Instantiation) {
         let types = &self.ctx.krate.types;
         let present = |ty: TypeId| match types.get(ty) {
@@ -658,6 +659,13 @@ impl ModuleBuilder<'_> {
             _ => ty,
         };
         let (wanted, given) = (present(declared), present(supplied));
+        let is_collection = |item: TypeId| matches!(types.get(present(item)), Some(Type::List(_) | Type::Set(_)));
+        if let (Some(&Type::List(inner)), Some(&Type::List(held))) | (Some(&Type::Set(inner)), Some(&Type::Set(held))) = (types.get(wanted), types.get(given))
+            && is_collection(inner)
+        {
+            self.collect_open_evidence((inner, held), span, evidence);
+            return;
+        }
         let item = match (types.get(wanted), types.get(given)) {
             (Some(Type::List(_)), Some(Type::List(_))) | (Some(Type::Set(_)), Some(Type::Set(_))) | (None, _) => None,
             (Some(&(Type::List(item) | Type::Set(item))), Some(_)) => Some(item),
@@ -668,7 +676,7 @@ impl ModuleBuilder<'_> {
             return;
         };
         if let Ok(Some(supplied_item)) = self.iter_item_type(given, span) {
-            self.collect_type_evidence(declared_item, supplied_item, EvidencePosition::Lower, evidence);
+            self.collect_open_evidence((declared_item, supplied_item), span, evidence);
         }
     }
 
@@ -819,23 +827,17 @@ impl ModuleBuilder<'_> {
         ty.is_some_and(|known| matches!(self.ctx.krate.types.get(known), Some(Type::Tuple(_) | Type::Set(_) | Type::Dict(..) | Type::PyStr | Type::Generator { is_async: false, .. })))
     }
 
-    /// Whether `expr` names a generator.
-    fn is_generator_value(&mut self, expr: &Expr, body: &mut Body) -> bool {
-        // A loop over a value of no static type is one over its iterator.
-        if self.is_dynamic(expr, body) {
-            return true;
-        }
-        self.static_receiver_type(expr, body).is_some_and(|ty| matches!(self.ctx.krate.types.get(ty), Some(Type::Generator { is_async: false, .. })))
-    }
-
     /// `list(map(f, xs))` or `list(filter(f, xs))` over a generator, which runs
     /// between the calls of `f`, as the comprehension that does the same.
     fn callback_comprehension(op: ListCallbackOp, callback: &Expr, items: &Expr) -> Option<Expr> {
+        // A callback that is read again for each item must read the same.
+        let is_read_again = callback.is_name_expr() || callback.is_lambda_expr() || callback.as_attribute_expr().is_some_and(|method| method.value.is_name_expr());
         let source = match op {
+            _ if callback.is_none_literal_expr() => "[__smelt_item for __smelt_item in 0 if __smelt_item]",
             ListCallbackOp::Map => "[f(__smelt_item) for __smelt_item in 0]",
             _ => "[__smelt_item for __smelt_item in 0 if f(__smelt_item)]",
         };
-        let mut comprehension = synthesized_expression(source, items.range()).filter(|_| callback.is_name_expr() || callback.is_lambda_expr())?;
+        let mut comprehension = synthesized_expression(source, items.range()).filter(|_| is_read_again || callback.is_none_literal_expr())?;
         if let Expr::ListComp(listed) = &mut comprehension {
             let clause = listed.generators.first_mut()?;
             clause.iter = items.clone();

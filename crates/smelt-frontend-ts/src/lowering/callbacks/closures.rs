@@ -232,6 +232,26 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
+        // A callee of fixed parameters takes a tuple's elements as its
+        // arguments, as `f(...args)` does: how many there are is in the type.
+        if let Some(Type::Function(function)) = self.ctx.krate.types.get(receiver_ty).cloned()
+            && matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, callee)),
+                Some(Type::Function(_))
+            )
+            && function.rest.is_none()
+            && let Some(mut elements) = self.tuple_value_elements(arguments, span, body)
+        {
+            elements.truncate(function.params.len());
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::ClosureCall {
+                    callee,
+                    args: elements,
+                },
+                ty,
+                span,
+            }));
+        }
         // A `ClosureCallSpread`'s runtime argument list is a `SmeltList<SmeltUnknown>`,
         // and the emitter resolves `List(Unknown)` out of the type table to render it.
         // Intern it here — at the one site that creates such a call from `apply` — so a
@@ -676,6 +696,7 @@ impl ModuleBuilder<'_> {
             let mut rest = arguments_forwarding
                 .as_ref()
                 .map(|forwarding| forwarding.rest_at(0));
+            let mut fixed_by_tuple = None;
             if rest.is_none()
                 && let Some(rest_param) = &function.params.rest
             {
@@ -713,6 +734,7 @@ impl ModuleBuilder<'_> {
                         let required = crate::lowering::tuple_rest::tuple_rest_required(
                             rest_param.type_annotation.as_deref(),
                         );
+                        fixed_by_tuple = Some(params.len() + required.unwrap_or(elements.len()));
                         for param in this.bind_tuple_rest_params(
                             binding.name.as_str(),
                             tuple_ty,
@@ -766,7 +788,8 @@ impl ModuleBuilder<'_> {
                     errors.push(error);
                 }
             }
-            let required_params = Self::required_parameter_count(&function.params);
+            let required_params = fixed_by_tuple
+                .unwrap_or_else(|| Self::required_parameter_count(&function.params));
             let mut captures = Vec::new();
             if errors.is_empty()
                 && let Some(saved_locals) = frame.enclosing_bindings()
@@ -902,12 +925,18 @@ impl ModuleBuilder<'_> {
         // the only one that describes what was lowered.
         // An async wrap above changed the return the hint describes, so the
         // hint no longer types the closure either, nor does a generator whose
-        // return the hint did not give.
+        // return the hint did not give. A rest list the hint does not have
+        // (`function (...args) { .. }` at `(a: number, b: number) => number`)
+        // is what the body reads, so the use converts it to the hint.
         let function_ty = match hint_function {
             Some((ty, hinted))
                 if !forwards_arguments
                     && !async_wrapped
-                    && (!function.generator || hinted.return_ty == return_ty) =>
+                    && (!function.generator || hinted.return_ty == return_ty)
+                    && rest_index.is_none_or(|index| {
+                        let own = params.get(index).map(|param| param.ty);
+                        hinted.rest == rest_index && hinted.params.get(index).copied() == own
+                    }) =>
             {
                 ty
             }

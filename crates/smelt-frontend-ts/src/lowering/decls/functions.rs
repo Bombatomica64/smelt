@@ -173,7 +173,11 @@ impl ModuleBuilder<'_> {
         let shadowed = own_name
             .zip(reserved)
             .map(|(own, item)| (own, self.items.insert(own.to_owned(), item)));
+        let recorded = self.ctx.krate.erasures.len();
+        let outer = self.instance_wants.replace(Vec::new());
         let lowered = self.lower_function_declaration(function, name_text, None);
+        let wants = std::mem::replace(&mut self.instance_wants, outer).unwrap_or_default();
+        self.unsettled_calls = (wants, recorded..self.ctx.krate.erasures.len());
         if let Some((own, previous)) = shadowed {
             if let Some(item) = previous {
                 self.items.insert(own.to_owned(), item);
@@ -248,7 +252,7 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.constructible_functions.push(item);
         }
         if let Item::Function(implementation) = self.item_ref(item).clone() {
-            self.lower_overload_bodies(function, name_text, &implementation);
+            self.lower_overload_bodies(function, name_text, (item, &implementation));
         }
         Ok(item)
     }
@@ -260,7 +264,8 @@ impl ModuleBuilder<'_> {
     /// signatures it lowers the implementation AT that overload
     /// (`decls/overload_bodies.rs`): each parameter takes the overload's type
     /// at its position, a rest parameter the tuple of the overload's remaining
-    /// parameters, and the return the overload's declared return.
+    /// parameters, and the return the overload's declared return. One that
+    /// keeps the declared arity leaves the parameters as they are written.
     pub(in crate::lowering) fn lower_function_declaration(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
@@ -274,6 +279,8 @@ impl ModuleBuilder<'_> {
             ));
         };
         let name = self.intern_source_name(name_text);
+        // The signature that says what the parameters are.
+        let shaped = overload.filter(|overload| !overload.keeps_arity);
         // Retain the declared type parameters so a generic free function such as
         // `function identity<T>(x: T): T` lowers to real Rust generics instead
         // of erasing `T` to `SmeltUnknown`. The scope is popped on every exit
@@ -379,15 +386,17 @@ impl ModuleBuilder<'_> {
                 {
                     // The `Optional<T>` ABI of a defaulted parameter and its body
                     // prelude follow `function_parameter_abi`; see there.
-                    let omitted = overload.is_some_and(|overload| index >= overload.params.len());
+                    let omitted = shaped.is_some_and(|own| index >= own.params.len());
                     let (ty, default_initializer) = if let Some(&ty) =
-                        overload.and_then(|overload| overload.params.get(index))
+                        shaped.and_then(|own| own.params.get(index))
                     {
                         (ty, this.instance_parameter_default(param, ty))
                     } else if omitted {
                         // The calls this body answers leave the parameter out: it
                         // is a local that holds `undefined`.
                         this.omitted_parameter_abi(param)?
+                    } else if overload.is_some_and(|overload| overload.given.contains(&index)) {
+                        (this.function_parameter_type(param)?, None)
                     } else {
                         let (ty, default_initializer) = this.function_parameter_abi(param)?;
                         (this.overload_omitted_param_type(name_text, index, param, ty), default_initializer)
@@ -453,8 +462,8 @@ impl ModuleBuilder<'_> {
                             "destructured rest parameters need rest binding lowering",
                         ));
                     };
-                    let ty = if let Some(overload) = overload {
-                        let elements = overload
+                    let ty = if let Some(own) = shaped {
+                        let elements = own
                             .params
                             .get(function.params.items.len()..)
                             .unwrap_or_default()
@@ -490,12 +499,12 @@ impl ModuleBuilder<'_> {
                                 binding.name.as_str(),
                                 ty,
                                 &elements,
-                                if overload.is_some() {
+                                if shaped.is_some() {
                                     None
                                 } else {
                                     crate::lowering::tuple_rest::tuple_rest_required(rest.type_annotation.as_deref())
                                 },
-                                overload.map(|overload| overload_rest_names(overload, function.params.items.len())),
+                                shaped.map(|own| overload_rest_names(own, function.params.items.len())),
                                 span,
                                 &mut body,
                             )
@@ -542,9 +551,11 @@ impl ModuleBuilder<'_> {
                 } else {
                     None
                 };
-                let required_params = overload.map_or_else(
+                let required_params = shaped.map_or_else(
                     || {
+                        let given = overload.and_then(|overload| overload.given.last());
                         Self::required_parameter_count(&function.params)
+                            .max(given.map_or(0, |last| last.saturating_add(1)))
                     },
                     |overload| overload.params.len(),
                 );

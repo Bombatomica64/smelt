@@ -14,7 +14,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{PyValueOp, Type, TypeId, TypeInterner};
+use smelt_hir::{PyArithmeticOp, PyValueOp, Type, TypeId, TypeInterner};
 
 use crate::{Callee, Mir, Rvalue, Statement, Terminator};
 
@@ -42,7 +42,10 @@ const STORING_METHODS: [&str; 8] = [
 pub fn stores_through_a_wider_name(mir: &Mir) -> bool {
     let stores = |value: &Rvalue| match value {
         Rvalue::PyValueMethod { method, .. } => STORING_METHODS.contains(&method.as_str()),
-        Rvalue::PyValueCall { op, .. } => matches!(op, PyValueOp::AddInPlace),
+        Rvalue::PyValueCall { op, .. } => matches!(
+            op,
+            PyValueOp::InPlace(PyArithmeticOp::Add | PyArithmeticOp::Or | PyArithmeticOp::Xor)
+        ),
         Rvalue::PyValueRead { target, .. } => is_read_at_another_type(&mir.types, *target),
         _ => false,
     };

@@ -94,3 +94,11 @@ fn a_special_method_may_take_a_fact_back() -> TestResult {
 fn a_property_may_take_a_fact_back() -> TestResult {
     verified_program("facts_after_properties").map(drop)
 }
+
+/// After a call that stored another value, an attribute or a module variable a
+/// test narrowed is what it is now to a use that takes any value it may hold.
+/// One that needs the class the test found raises.
+#[test]
+fn attributes_changed_after_a_test() -> TestResult {
+    verified_program("attributes_changed_after_a_test").map(drop)
+}

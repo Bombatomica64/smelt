@@ -237,7 +237,7 @@ impl ModuleBuilder<'_> {
     /// the module and the owning item's path (`type_param_owners`): the overload
     /// signatures of one function, or of one method, share their parameters as
     /// TypeScript does, and every other item's parameters are distinct. The
-    /// rendering stays the source spelling.
+    /// rendering stays the source spelling, unless Rust forbids it.
     pub(in crate::lowering) fn intern_declared_type_param(
         &mut self,
         param: &oxc::ast::ast::TSTypeParameter<'_>,
@@ -247,17 +247,16 @@ impl ModuleBuilder<'_> {
         // builder that never scanned its program) keys by the declaration
         // site, which is still never shared with another item.
         let site = format!("@{}", param.span.start);
-        let (module, owner) = self.type_param_owners.get(&param.span.start).map_or(
-            (&self.module_key, &site),
-            |owner| {
-                (
-                    owner.module.as_ref().unwrap_or(&self.module_key),
-                    &owner.item,
-                )
-            },
+        let known = self.type_param_owners.get(&param.span.start);
+        let module = known.and_then(|owner| owner.module.as_ref());
+        let item = known.map_or(&site, |owner| &owner.item);
+        let written = known.and_then(|owner| owner.written.as_deref());
+        let key = format!(
+            "{spelling}\u{1f}tp{}:{item}",
+            module.unwrap_or(&self.module_key).as_str()
         );
-        let key = format!("{spelling}\u{1f}tp{}:{owner}", module.as_str());
-        let name = self.ctx.krate.symbols.intern_rendered(&key, spelling);
+        let symbols = &mut self.ctx.krate.symbols;
+        let name = symbols.intern_rendered(&key, written.unwrap_or(spelling));
         self.ctx.krate.names.record(name, spelling);
         name
     }
@@ -541,8 +540,7 @@ impl ModuleBuilder<'_> {
     /// A method is emitted inside its class's `impl`, and it is also stored in
     /// a virtual-method slot (`Rc<dyn Fn ..>`, see
     /// `virtual_class_method_fields`) and in the prototype entries; neither
-    /// can be generic over the method's own parameters, so Rust never lifts
-    /// them (`HirCtx::erased_item_type_params`). A bounded one is therefore
+    /// can be generic over the method's own parameters. A bounded one is therefore
     /// fixed at its bound, by the same erase-to-constraint rule as a generic
     /// closure ([`Self::push_closure_type_parameter_scope`]): every `D` a caller
     /// can pass IS a `Date`, so the method, its slot and every override agree on
@@ -1159,34 +1157,33 @@ impl ModuleBuilder<'_> {
 
     /// The type parameters a callable item declares.
     ///
-    /// A free function or lifted arrow const carries them on
-    /// `Function::type_params`. Methods keep them only in
-    /// `HirCtx::erased_item_type_params` (their emitted definitions render
-    /// them as `SmeltUnknown`). Anything else declares none.
+    /// A function, a lifted arrow const and a method carry them on
+    /// `Function::type_params`. Anything else declares none.
     pub(in crate::lowering) fn callee_own_type_params(
         &self,
         item: smelt_hir::ItemId,
     ) -> Vec<TypeParamDef> {
-        if let smelt_hir::Item::Function(function) = self.item_ref(item)
-            && !function.type_params.is_empty()
-        {
-            return function.type_params.clone();
+        match self.item_ref(item) {
+            smelt_hir::Item::Function(function) => function.type_params.clone(),
+            _ => Vec::new(),
         }
-        self.ctx
-            .erased_item_type_params
-            .get(&item)
-            .cloned()
-            .unwrap_or_default()
     }
 
     /// The union of `items`, an arm that is a union itself joined in: `T | string`
-    /// at `T = number | string` is `number | string`.
+    /// at `T = number | string` is `number | string`. The absence of an arm is
+    /// that of the union, as where the source spells it: `T | number` at `T =
+    /// string | undefined` is `(string | number) | undefined`.
     fn joined_union(&mut self, items: Vec<smelt_hir::TypeId>) -> smelt_hir::TypeId {
         let mut arms = Vec::with_capacity(items.len());
+        let (mut undefined, mut null) = (false, false);
         for item in items {
-            let parts = match self.ctx.krate.types.get(item) {
+            let (present, may_be_undefined, may_be_null) =
+                smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, item);
+            undefined |= may_be_undefined;
+            null |= may_be_null;
+            let parts = match self.ctx.krate.types.get(present) {
                 Some(Type::Union(inner)) => inner.clone(),
-                _ => vec![item],
+                _ => vec![present],
             };
             for part in parts {
                 if !arms.contains(&part) {
@@ -1194,10 +1191,16 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        match arms.as_slice() {
+        let joined = match arms.as_slice() {
             [single] => *single,
             _ => self.ctx.krate.types.intern(Type::Union(arms)),
-        }
+        };
+        smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            joined,
+            undefined,
+            null,
+        )
     }
 
     /// Substitute generic type parameters within a previously lowered HIR type.

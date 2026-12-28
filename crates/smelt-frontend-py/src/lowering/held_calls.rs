@@ -124,6 +124,10 @@ enum Described {
 /// The parameter by which a describing function takes the described one.
 const DESCRIBED_FUNCTION: &str = "__smelt_function";
 
+/// How a lambda the compiler writes around a callable names each argument it is
+/// given and passes on.
+const GIVEN_ARGUMENT: &str = "__smelt_builtin_arg_";
+
 impl ModuleBuilder<'_> {
     /// Whether the program calls a function value with unpacked arguments.
     fn describes_functions(&self) -> bool {
@@ -253,17 +257,16 @@ impl ModuleBuilder<'_> {
     /// (`lambda a: Box(a)`), stands for, with what it passes itself and all it
     /// is given.
     fn stands_for(lambda: &ruff_python_ast::ExprLambda) -> Option<Expr> {
-        const GIVEN: &str = "__smelt_builtin_arg_";
         let empty = ruff_python_ast::Parameters::default();
         let params = &lambda.parameters.as_deref().unwrap_or(&empty).args;
-        let given = params.iter().filter(|param| param.parameter.name.starts_with(GIVEN)).count();
+        let given = params.iter().filter(|param| param.parameter.name.starts_with(GIVEN_ARGUMENT)).count();
         let call = lambda.body.as_call_expr()?;
         // A nested function knows its own defaults.
         let nested = params.iter().find(|param| param.parameter.name.as_str() == DESCRIBED_FUNCTION);
         if let Some(name) = nested.and_then(|param| param.default.as_deref()?.as_name_expr()) {
             return Self::passing_all(name.id.as_str(), (&[], &[]), lambda.range);
         }
-        let first = call.arguments.args.iter().take_while(|arg| !arg.as_name_expr().is_some_and(|name| name.id.starts_with(GIVEN))).cloned().collect::<Vec<_>>();
+        let first = call.arguments.args.iter().take_while(|arg| !arg.as_name_expr().is_some_and(|name| name.id.starts_with(GIVEN_ARGUMENT))).cloned().collect::<Vec<_>>();
         // A method of a builtin type is called on the first argument it gets.
         if first.len().saturating_add(given) != call.arguments.args.len() {
             return None;

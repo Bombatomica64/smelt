@@ -297,7 +297,166 @@ fn smelt_py_value_format(value: &SmeltPyValue, spec: &str) -> Result<String, Box
         SmeltPyValue::Int(int) => smelt_py_format_int(int, spec),
         SmeltPyValue::Float(float) => smelt_py_format_float(*float, spec),
         SmeltPyValue::Str(text) => smelt_py_format_str(text, spec),
+        // @smelt:if py_int_enum
+        //~ One of a `(str, Enum)` is formatted as its own `str`.
+        SmeltPyValue::Object(object) if let Some(value) = object.member_value() => {
+            let shown = SmeltPyValue::Object(::std::rc::Rc::clone(object)).py_str();
+            smelt_py_value_format(&if value.py_str() == shown { value } else { SmeltPyValue::Str(shown) }, spec)
+        }
+        // @smelt:end
         SmeltPyValue::None | SmeltPyValue::Object(_) | SmeltPyValue::Callable(_) => Err(SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("unsupported format string passed to {}.__format__", value.type_name()))]).into_error()),
+    }
+}
+// @smelt:end
+// @smelt:if py_percent
+
+/// `template % values`, printf-style formatting whose template or values are
+/// known only when it runs.
+#[allow(dead_code)]
+fn smelt_py_percent(template: &str, values: &SmeltPyValue) -> Result<String, Box<dyn ::std::error::Error>> {
+    let mut template = SmeltPyPercent::new(template, values);
+    let mut text = String::new();
+    while let Some(character) = template.next() {
+        if character == '%' { text.push_str(&template.conversion()?); } else { text.push(character); }
+    }
+    template.finish()?;
+    Ok(text)
+}
+
+/// A `%` template being read, and the values its conversions take.
+struct SmeltPyPercent<'a> {
+    characters: Vec<char>,
+    at: usize,
+    //~ The right operand whole, which a `%(key)s` conversion reads.
+    given: &'a SmeltPyValue,
+    //~ A tuple gives one value per conversion, any other value is the only one.
+    values: ::std::vec::IntoIter<SmeltPyValue>,
+}
+
+/// One conversion between its `%` and its letter.
+struct SmeltPyConversion { flags: String, width: usize, precision: Option<usize> }
+
+impl SmeltPyConversion {
+    fn has(&self, flag: char) -> bool { self.flags.contains(flag) }
+    fn left(&self) -> &'static str { if self.has('-') { "<" } else { "" } }
+    fn precision(&self) -> String { self.precision.map_or_else(String::new, |digits| format!(".{digits}")) }
+    //~ The flags are the format spec's own; `0` pads only on the left.
+    fn number(&self, kind: char, width: usize) -> String {
+        let sign = if self.has('+') { "+" } else if self.has(' ') { " " } else { "" };
+        let alternate = if self.has('#') { "#" } else { "" };
+        let zero = if self.has('0') && !self.has('-') { "0" } else { "" };
+        let precision = if matches!(kind, 'd' | 'o' | 'x' | 'X') { String::new() } else { self.precision() };
+        format!("{}{sign}{alternate}{zero}{}{precision}{kind}", self.left(), if width == 0 { String::new() } else { width.to_string() })
+    }
+    //~ A precision is the least number of digits: `%.3d` of -5 is `-005`.
+    fn int(&self, value: &SmeltPyInt, kind: char) -> Result<String, Box<dyn ::std::error::Error>> {
+        let Some(digits) = self.precision else { return smelt_py_format_int(value, &self.number(kind, self.width)); };
+        let shown = smelt_py_format_int(value, &self.number(kind, 0))?;
+        let prefix = shown.chars().take_while(|character| matches!(character, '+' | '-' | ' ')).count() + if self.has('#') && kind != 'd' { 2 } else { 0 };
+        let (prefix, number) = shown.split_at(prefix);
+        //~ The `0` flag fills the width too, after the sign and the prefix.
+        let least = if self.has('0') && !self.has('-') { digits.max(self.width.saturating_sub(prefix.len())) } else { digits };
+        self.text(&format!("{prefix}{number:0>least$}"), "")
+    }
+    fn text(&self, text: &str, precision: &str) -> Result<String, Box<dyn ::std::error::Error>> {
+        let width = if self.width == 0 { String::new() } else { self.width.to_string() };
+        smelt_py_format_str(text, &format!("{}{width}{precision}", if self.has('-') { "<" } else { ">" }))
+    }
+}
+
+impl<'a> SmeltPyPercent<'a> {
+    fn new(template: &str, given: &'a SmeltPyValue) -> Self {
+        let values = if let Some(SmeltPyParts::Tuple(items)) = given.parts() { items } else { vec![given.clone()] };
+        Self { characters: template.chars().collect(), at: 0, given, values: values.into_iter() }
+    }
+    fn next(&mut self) -> Option<char> {
+        let character = self.characters.get(self.at).copied();
+        self.at += usize::from(character.is_some());
+        character
+    }
+    fn next_if(&mut self, wanted: impl Fn(char) -> bool) -> Option<char> {
+        let character = self.characters.get(self.at).copied().filter(|character| wanted(*character))?;
+        self.at += 1;
+        Some(character)
+    }
+    fn value(&mut self) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+        self.values.next().ok_or_else(|| smelt_py_type_error("not enough arguments for format string"))
+    }
+    //~ Values left over are an error, unless the operand is a container that
+    //~ `%(key)s` could have read.
+    fn finish(&mut self) -> Result<(), Box<dyn ::std::error::Error>> {
+        let reads_keys = !matches!(self.given.parts(), None | Some(SmeltPyParts::Tuple(_) | SmeltPyParts::Set(_)));
+        if reads_keys || self.values.next().is_none() { Ok(()) } else { Err(smelt_py_type_error("not all arguments converted during string formatting")) }
+    }
+    //~ The key up to its closing parenthesis, those inside it counted.
+    fn key(&mut self) -> Result<String, Box<dyn ::std::error::Error>> {
+        let (mut depth, mut key) = (1_usize, String::new());
+        while let Some(character) = self.next() {
+            match character { '(' => depth += 1, ')' => depth -= 1, _ => {} }
+            if depth == 0 { return Ok(key); }
+            key.push(character);
+        }
+        Err(smelt_py_format_error("incomplete format key"))
+    }
+    fn keyed(&self, key: String) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+        let wanted = SmeltPyValue::Str(key);
+        match self.given.parts() {
+            Some(SmeltPyParts::Dict(entries)) => entries.into_iter().find(|(key, _)| *key == wanted).map(|(_, value)| value)
+                .ok_or_else(|| SmeltPyException::new(&["KeyError", "LookupError", "Exception", "BaseException"], vec![SmeltPyException::arg(&wanted)]).into_error()),
+            Some(SmeltPyParts::List(_)) => Err(smelt_py_type_error("list indices must be integers or slices, not str")),
+            _ => Err(smelt_py_type_error("format requires a mapping")),
+        }
+    }
+    //~ Digits, or `*` for a value of the operand; the `bool` is its sign.
+    fn count(&mut self) -> Result<Option<(usize, bool)>, Box<dyn ::std::error::Error>> {
+        if self.next_if(|character| character == '*').is_some() {
+            let SmeltPyValue::Int(count) = self.value()? else { return Err(smelt_py_type_error("* wants int")); };
+            let count = count.to_size()?;
+            return Ok(Some((usize::try_from(count.unsigned_abs())?, count < 0)));
+        }
+        let mut digits = String::new();
+        while let Some(digit) = self.next_if(|character| character.is_ascii_digit()) { digits.push(digit); }
+        Ok(if digits.is_empty() { None } else { Some((digits.parse()?, false)) })
+    }
+    fn conversion(&mut self) -> Result<String, Box<dyn ::std::error::Error>> {
+        if self.next_if(|character| character == '%').is_some() { return Ok("%".to_owned()); }
+        let keyed = if self.next_if(|character| character == '(').is_some() {
+            let key = self.key()?;
+            Some(self.keyed(key)?)
+        } else { None };
+        let mut flags = String::new();
+        while let Some(flag) = self.next_if(|character| "-+ #0".contains(character)) { flags.push(flag); }
+        let width = self.count()?;
+        if width.is_some_and(|(_, negative)| negative) { flags.push('-'); }
+        let precision = if self.next_if(|character| character == '.').is_some() {
+            Some(self.count()?.map_or(0, |(digits, negative)| if negative { 0 } else { digits }))
+        } else { None };
+        self.next_if(|character| "hlL".contains(character));
+        let Some(kind) = self.next() else { return Err(smelt_py_format_error("incomplete format")); };
+        let value = if let Some(value) = keyed { value } else { self.value()? };
+        self.formatted(&SmeltPyConversion { flags, width: width.map_or(0, |(digits, _)| digits), precision }, kind, &value)
+    }
+    fn formatted(&self, conversion: &SmeltPyConversion, kind: char, value: &SmeltPyValue) -> Result<String, Box<dyn ::std::error::Error>> {
+        let refused = |rule: &str| Err(smelt_py_type_error(&format!("%{kind} {rule}, not {}", value.type_name())));
+        match (kind, SmeltPyNumber::of(value)) {
+            ('s', _) => conversion.text(&value.py_str(), &conversion.precision()),
+            ('r', _) => conversion.text(&value.py_repr(), &conversion.precision()),
+            ('a', _) => conversion.text(&smelt_py_str_ascii_escape(&value.py_repr()), &conversion.precision()),
+            ('c', number) => match (value, number) {
+                (SmeltPyValue::Str(text), _) if text.chars().count() == 1 => conversion.text(text, ""),
+                (SmeltPyValue::Str(text), _) => Err(smelt_py_type_error(&format!("%c requires an int or a unicode character, not a string of length {}", text.chars().count()))),
+                (_, Some(SmeltPyNumber::Int(code))) => code.to_size().ok().and_then(|code| u32::try_from(code).ok()).and_then(char::from_u32).map_or_else(|| Err(smelt_py_overflow_error("%c arg not in range(0x110000)")), |character| conversion.text(&character.to_string(), "")),
+                _ => refused("requires an int or a unicode character"),
+            },
+            ('d' | 'i' | 'u', Some(SmeltPyNumber::Int(int))) => conversion.int(&int, 'd'),
+            ('d' | 'i' | 'u', Some(SmeltPyNumber::Float(float))) => conversion.int(&SmeltPyInt::from_f64(float)?, 'd'),
+            ('d' | 'i' | 'u', None) => refused("format: a real number is required"),
+            ('o' | 'x' | 'X', Some(SmeltPyNumber::Int(int))) => conversion.int(&int, kind),
+            ('o' | 'x' | 'X', _) => refused("format: an integer is required"),
+            ('e' | 'E' | 'f' | 'F' | 'g' | 'G', Some(number)) => smelt_py_format_float(number.to_float()?, &conversion.number(kind, conversion.width)),
+            ('e' | 'E' | 'f' | 'F' | 'g' | 'G', None) => Err(smelt_py_type_error(&format!("must be real number, not {}", value.type_name()))),
+            _ => Err(smelt_py_format_error(&format!("unsupported format character '{}' (0x{:x}) at index {}", if (' '..='~').contains(&kind) { kind } else { '?' }, u32::from(kind), self.at - 1))),
+        }
     }
 }
 // @smelt:end

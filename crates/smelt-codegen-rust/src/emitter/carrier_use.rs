@@ -284,6 +284,7 @@ impl FunctionEmitter<'_> {
             }
 
             // A size, a name, a position.
+            Rvalue::PyListStoreAt { .. } => Some(nothing()),
             Rvalue::Len { operand } => (!matches!(
                 self.past_absence(ty(operand)?),
                 Some(
@@ -346,6 +347,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyRepr { .. }
             | Rvalue::PyExceptionNew { .. }
             | Rvalue::PyExceptionArgsNew { .. }
+            | Rvalue::PyExceptionClassNew { .. }
             | Rvalue::PyValueInstance { .. }
             | Rvalue::PyValueTypeName { .. }
             | Rvalue::PyValueRead { .. }
@@ -356,6 +358,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueUnpack { .. }
             | Rvalue::PyValueIterate { .. }
             | Rvalue::PySorted { .. }
+            | Rvalue::PyListSort { .. }
             | Rvalue::PyExtremum { .. }
             | Rvalue::PythonListExtrema { .. }
             | Rvalue::PyCollectionNew { .. }
@@ -595,9 +598,15 @@ impl FunctionEmitter<'_> {
             | Rvalue::PrototypeSentinel { .. }
             | Rvalue::PyExceptionArgs { .. }
             | Rvalue::PyExceptionCaughtBy { .. }
+            | Rvalue::PyExceptionClassBelow { .. }
+            | Rvalue::PyExceptionClassName { .. }
+            | Rvalue::PyExceptionClassOf { .. }
+            | Rvalue::PyExceptionContext { .. }
             | Rvalue::PyExceptionDefaultText { .. }
             | Rvalue::PyExceptionFromInstance { .. }
+            | Rvalue::PyExceptionHandling { .. }
             | Rvalue::PyExceptionInstance { .. }
+            | Rvalue::PyExceptionTraceback { .. }
             | Rvalue::PyExceptionTypeName { .. }
             | Rvalue::PyExceptionValue { .. }
             | Rvalue::PyFormat { .. }
@@ -943,6 +952,7 @@ impl FunctionEmitter<'_> {
             | Conversion::PyInt(_)
             | Conversion::Number(_)
             | Conversion::Text(_)
+            | Conversion::Exception
             | Conversion::Python(PythonStep::Read | PythonStep::Store)
             | Conversion::Callable(CallableStep::Handle)
             | Conversion::Container(ContainerStep::List(
@@ -1048,9 +1058,9 @@ impl FunctionEmitter<'_> {
             .map(|param| param.ty)
             .chain([function.return_ty])
             .any(|ty| self.is_open(ty));
+        let pinned = self.call_monomorphization(call)?;
         if !function.type_params.is_empty()
-            && names_one
-            && self.call_monomorphization(call)?.is_none()
+            && (names_one && pinned.is_none() || self.names_the_carrier(call, pinned.as_ref())?)
         {
             return Ok(self.needed(format_args!("the call of `{name}` gives no type")));
         }
@@ -1110,6 +1120,10 @@ impl FunctionEmitter<'_> {
             StaticArgumentKind::AtType(target)
             | StaticArgumentKind::Coerced { target_ty: target }
             | StaticArgumentKind::ErasedFunctionDefault { target_ty: target }
+            | StaticArgumentKind::HeldCallbacks {
+                instantiated_ty: target,
+                ..
+            }
             | StaticArgumentKind::MutableReference {
                 substituted_target_ty: target,
                 ..

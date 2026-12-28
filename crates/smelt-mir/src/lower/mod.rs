@@ -53,6 +53,8 @@ mod scope;
 mod stmt;
 /// Lowering of the operations the op table transcribes.
 mod transcribe;
+/// The records of bodies that were lowered and not kept.
+mod tried_records;
 /// Locals that can change while one expression is evaluated.
 mod volatile_locals;
 
@@ -342,6 +344,10 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
     mir.container_classes.clone_from(&krate.container_classes);
+    mir.has_module_states = krate
+        .modules
+        .iter()
+        .any(|module| module.on_demand.is_some());
     mir.stored_getters = crate::GetterNames::stored(krate);
     mir.declared_getters = crate::GetterNames::declared(krate);
     mir.accessor_names = crate::GetterNames::accessors(krate);
@@ -476,6 +482,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         return Err(errors);
     }
     mir.functions = slots.finish()?;
+    tried_records::drop_unmentioned(krate, &mut mir);
     run_finalization_passes(&mut mir, &mut facts).map_err(|error| vec![error])?;
     mir.presence_fields = crate::presence::observed_fields(&mir);
     mir.json_extras_records = crate::json_extras::extras_records(&mir);
@@ -854,16 +861,22 @@ fn lower_class_table_entry(
                 smelt_hir::ClassProtocol::ObjectRepr { name } => {
                     Some(crate::MirClassProtocol::ObjectRepr { name: *name })
                 }
-                smelt_hir::ClassProtocol::PyEnum { is_int } => {
-                    Some(crate::MirClassProtocol::PyEnum { is_int: *is_int })
+                smelt_hir::ClassProtocol::PyEnum { also } => {
+                    Some(crate::MirClassProtocol::PyEnum { also: *also })
                 }
-                smelt_hir::ClassProtocol::PyException { builtin_base, args } => item_functions
-                    .get(args)
-                    .copied()
-                    .map(|getter| crate::MirClassProtocol::PyException {
+                smelt_hir::ClassProtocol::PyException {
+                    builtin_base,
+                    shown,
+                    args,
+                    context,
+                } => item_functions.get(args).copied().map(|getter| {
+                    crate::MirClassProtocol::PyException {
                         builtin_base: *builtin_base,
+                        shown: *shown,
                         args: getter,
-                    }),
+                        context: context.and_then(|item| item_functions.get(&item).copied()),
+                    }
+                }),
             })
             .collect(),
         statics_of: class.statics_of,

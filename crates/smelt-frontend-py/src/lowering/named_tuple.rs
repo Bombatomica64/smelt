@@ -22,13 +22,10 @@
 // form.
 
 impl ModuleBuilder<'_> {
-    /// Record every top-level class whose base denotes `typing.NamedTuple`,
+    /// Record every class of the module whose base denotes `typing.NamedTuple`,
     /// with its annotated field names in declaration order.
     fn collect_named_tuple_classes(&mut self, module: &ModModule) {
-        for stmt in &module.body {
-            let Stmt::ClassDef(class) = stmt else {
-                continue;
-            };
+        for (name, class) in classes_by_path(&module.body, "") {
             let Some(arguments) = class.arguments.as_deref() else {
                 continue;
             };
@@ -52,7 +49,7 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 })
                 .collect();
-            self.named_tuple_fields.insert(class.name.as_str().to_owned(), fields);
+            self.named_tuple_fields.insert(name, fields);
         }
     }
 

@@ -1,0 +1,11 @@
+undefined a 2 null undefined
+[ 0, undefined, 'NONE' ] [ 1, 'k', 'NONE' ] [ 2, 1, 'TWO' ] [ 1, undefined, 'NONE' ] [ 2, null, 'NONE' ]
+[ 0, undefined, 'k' ] [ 1, 'k', 'o' ] [ 1, 1, undefined ] [ 0, undefined, undefined ]
+undefined 0 a 1 [object Object] 6 undefined 1 1 2
+N n=undefined n=null n=1,2
+N n=undefined n=3
+[ 1, 2, 2 ]
+[ 'four', 4, 'more' ] 3
+1 -1
+  a 1
+  b null

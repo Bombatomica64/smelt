@@ -6364,11 +6364,7 @@ fn main() {
     let _smelt_tmp_2: Request = closure_arg_0.__smelt_get_req().clone();
     let _smelt_tmp_3: Option<JsString> = _smelt_tmp_2.header(JsString::from("accept"));
     _smelt_tmp_4 = _smelt_tmp_3.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
-    if _smelt_tmp_4 {
-    accept = _smelt_tmp_3.expect("optional value was absent after narrowing");
-    } else {
-    accept = JsString::new();
-    }
+    let accept: JsString = if _smelt_tmp_4 { _smelt_tmp_3.expect("optional value was absent after narrowing") } else { JsString::new() };
     let _smelt_tmp_7: JsString = closure_arg_0.text(accept);
     _smelt_tmp_7
     });
@@ -6491,11 +6487,7 @@ pub(crate) fn present(c: Context, names: SmeltList<JsString>) -> SmeltList<JsStr
     let mut _smelt_tmp_5: bool;
     let _smelt_tmp_3: Request = c.__smelt_get_req().clone();
     let _smelt_tmp_4: bool = _smelt_tmp_3.has(closure_arg_0.clone());
-    if _smelt_tmp_4 {
-    _smelt_tmp_5 = (known)(closure_arg_0);
-    } else {
-    _smelt_tmp_5 = false;
-    }
+    let _smelt_tmp_5: bool = if _smelt_tmp_4 { (known)(closure_arg_0) } else { false };
     _smelt_tmp_5
     }
 });
@@ -6506,11 +6498,7 @@ pub(crate) fn present(c: Context, names: SmeltList<JsString>) -> SmeltList<JsStr
     let mut _smelt_tmp_5: bool;
     let _smelt_tmp_3: Request = c.__smelt_get_req().clone();
     let _smelt_tmp_4: bool = _smelt_tmp_3.has(closure_arg_0.clone());
-    if _smelt_tmp_4 {
-    _smelt_tmp_5 = (known)(closure_arg_0);
-    } else {
-    _smelt_tmp_5 = false;
-    }
+    let _smelt_tmp_5: bool = if _smelt_tmp_4 { (known)(closure_arg_0) } else { false };
     _smelt_tmp_5
     }
 }); let smelt_array = names; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });

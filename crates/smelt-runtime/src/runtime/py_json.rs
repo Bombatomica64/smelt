@@ -76,6 +76,22 @@ impl<T: SmeltPyJsonDecode> SmeltPyJsonDecode for Option<T> {
         match value { SmeltPyJsonValue::Null => Ok(None), other => T::py_json_decode(other).map(Some) }
     }
 }
+// @smelt:if py_value & js_keyed & smelt_list
+//~ At `Any` the document says what each part is.
+impl SmeltPyJsonDecode for SmeltPyValue {
+    fn py_json_decode(value: SmeltPyJsonValue) -> Result<Self, Box<dyn ::std::error::Error>> {
+        Ok(match value {
+            SmeltPyJsonValue::Null => Self::None,
+            SmeltPyJsonValue::Bool(flag) => Self::Bool(flag),
+            SmeltPyJsonValue::Int(digits) => Self::Int(SmeltPyInt::parse(&digits, 10)?),
+            SmeltPyJsonValue::Float(number) => Self::Float(number),
+            SmeltPyJsonValue::Str(text) => Self::Str(text),
+            SmeltPyJsonValue::Array(_) => SmeltList::<Self>::py_json_decode(value)?.into_py_value(),
+            SmeltPyJsonValue::Object(members) => members.into_iter().map(|(key, member)| Ok((Self::Str(key), Self::py_json_decode(member)?))).collect::<Result<SmeltJsMap<Self, Self>, Box<dyn ::std::error::Error>>>()?.into_py_value(),
+        })
+    }
+}
+// @smelt:end
 // @smelt:if smelt_list
 impl<T: SmeltPyJsonDecode> SmeltPyJsonDecode for SmeltList<T> {
     fn py_json_decode(value: SmeltPyJsonValue) -> Result<Self, Box<dyn ::std::error::Error>> {

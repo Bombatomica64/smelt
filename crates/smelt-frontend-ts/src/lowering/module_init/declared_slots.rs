@@ -109,9 +109,6 @@ impl ModuleBuilder<'_> {
                     Expression::Identifier(source) => {
                         !self.names_function(program, source.name.as_str())
                     }
-                    Expression::AwaitExpression(awaited) => {
-                        !matches!(awaited.argument, Expression::ImportExpression(_))
-                    }
                     _ => true,
                 },
                 (_, None) => false,

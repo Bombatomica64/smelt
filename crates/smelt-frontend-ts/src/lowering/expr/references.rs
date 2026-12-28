@@ -38,11 +38,12 @@ impl ModuleBuilder<'_> {
         if smelt_stdlib::symbol_keys::is_symbol_storage_key(name) {
             return self.intern_symbol_key(name);
         }
+        let rendered = crate::prototype_members::written_name(name).unwrap_or(name);
         let symbol = self
             .ctx
             .krate
             .symbols
-            .intern_shared(name, &camel_to_snake(name));
+            .intern_shared(name, &camel_to_snake(rendered));
         self.ctx.krate.names.record(symbol, name);
         symbol
     }
@@ -565,10 +566,9 @@ impl ModuleBuilder<'_> {
         // the payload is the arm projection.
         //
         // An operator, a predicate (`Number.isInteger(v)`) and an inherent
-        // method call (`v.trim()`) all read the arm's own type, so the value
-        // has to already BE the arm. A container arm is left to the operation
-        // that reads it: a list method takes its receiver as it stands, and
-        // asks for the arm itself ([`Self::narrowed_receiver`]).
+        // method call (`v.trim()`) all read the arm's own type, and so do a
+        // spread, a destructuring and a callback, so the value has to already BE
+        // the arm.
         if present_ty != base_ty
             && ty != present_ty
             && ty != base_ty
@@ -647,24 +647,14 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a read narrowed to `ty`, some arm or arms of the optional
-    /// `union`, is projected where it is read: a class, a primitive, a record
-    /// (whose handle is the object), or the union of the arms that are left. A
-    /// union stored erased is read as it stands, and converted where it is used.
+    /// `union`, is projected where it is read. A list, a record or an instance
+    /// is a handle, so the projection is the same object. A union stored erased
+    /// is read as it stands, and converted where it is used.
     fn reads_as_projected_arm(&self, ty: smelt_hir::TypeId, union: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Class { .. }) => true,
-            Some(
-                Type::Float
-                | Type::Int
-                | Type::String
-                | Type::Bool
-                | Type::BigInt
-                | Type::Symbol
-                | Type::PropKey
-                | Type::Dict(..)
-                | Type::Union(_),
-            ) => self.union_payload_is_concrete(union),
-            _ => false,
+            Some(Type::Optional(..) | Type::None(_) | Type::Never | Type::Unknown) | None => false,
+            Some(_) => self.union_payload_is_concrete(union),
         }
     }
 
@@ -837,15 +827,14 @@ impl ModuleBuilder<'_> {
     /// Whether every part of the union payload `ty` has a statically known
     /// shape, so the backend carries the union as its own enum and the
     /// projected arm is a concrete value. This is the structural half of the
-    /// backend's `union_member_is_concrete`: a part that is `unknown`, a type
-    /// parameter, a mapped or indexed-access type, `never` or nullish answers
-    /// `false` here, even where the backend could still lift it to a generic
-    /// (the projection is then left out and the read keeps its erased reader).
+    /// backend's `union_member_is_concrete`, for which a type parameter is an
+    /// arm of a generic enum: a part that is `unknown`, a mapped or
+    /// indexed-access type, `never` or nullish answers `false` here (the
+    /// projection is then left out and the read keeps its erased reader).
     fn union_payload_is_concrete(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(
                 Type::Unknown
-                | Type::TypeParam { .. }
                 | Type::Mapped(_)
                 | Type::IndexedAccess { .. }
                 | Type::Never
@@ -2187,6 +2176,41 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// `function` with the types its value has where the type parameters are
+    /// `type_args`. A function read as a value is one instance of its
+    /// declaration: `return lazyEmpty` in a function returning
+    /// `LazyEvaluator<S>` is `lazyEmpty` at `S`. A parameter nothing states
+    /// stays the declaration's own, and so does the whole signature when one
+    /// is open (half an instance is the type of no use) or when the function
+    /// may answer an element that is not there.
+    fn function_at(
+        &mut self,
+        mut function: smelt_hir::Function,
+        type_args: &smelt_hir::TypeArguments,
+    ) -> smelt_hir::Function {
+        let smelt_hir::TypeArguments::Each(arguments) = type_args else {
+            return function;
+        };
+        let stated: Option<crate::lowering::HashMap<_, _>> = arguments
+            .iter()
+            .map(|argument| match argument.value {
+                smelt_hir::TypeArgumentValue::Resolved(ty) => Some((argument.param, ty)),
+                smelt_hir::TypeArgumentValue::Unresolved(_) => None,
+            })
+            .collect();
+        let Some(stated) = stated.filter(|stated| !stated.is_empty()) else {
+            return function;
+        };
+        if self.may_answer_missing_element(&function) {
+            return function;
+        }
+        for param in &mut function.params {
+            param.ty = self.substitute_type_params(param.ty, &stated);
+        }
+        function.return_ty = self.substitute_type_params(function.return_ty, &stated);
+        function
+    }
+
     /// Wrap a function item in a closure value capped at a caller-supplied arity.
     ///
     /// JavaScript callback call sites adapt arity at runtime: a caller that
@@ -2214,6 +2238,9 @@ impl ModuleBuilder<'_> {
             ));
         };
         let span = self.span(start, end);
+        let item_ty = self.item_expr_type(item, span)?;
+        let type_args = self.value_type_args(item, item_ty, span);
+        let function = self.function_at(function, &type_args);
         let wrapped_params_len = function.params.len().min(max_params);
         let truncated = wrapped_params_len < function.params.len();
         let mut closure_body = Body::new(None, span);
@@ -2239,8 +2266,6 @@ impl ModuleBuilder<'_> {
                 span: param.span,
             }));
         }
-        let item_ty = self.item_expr_type(item, span)?;
-        let type_args = self.value_type_args(item, item_ty, span);
         let callee = closure_body.push_expr(Expr {
             kind: ExprKind::Item(item, type_args),
             ty: item_ty,

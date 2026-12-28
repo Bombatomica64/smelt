@@ -65,6 +65,8 @@ pub(in crate::emitter) enum ListStep {
     LinkedFromErased,
     /// Two lists of the same objects at two types, linked.
     LinkedObjects,
+    /// Two lists of the same functions at two types, linked.
+    LinkedFunctions,
     /// Its items convert to themselves: two types stored alike.
     Renamed,
     /// A new list of the converted items, with the identity of the first.
@@ -118,6 +120,32 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// Whether `source` and `target` are tuples of items stored alike, so that a
+    /// list of the one is a list of the other: `[T, Params]` of a class whose
+    /// `T` is erased here, at `[unknown, Params]`.
+    pub(super) fn is_one_tuple(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<bool, EmitError> {
+        let types = &self.mir.types;
+        let (Some(Type::Tuple(held)), Some(Type::Tuple(wanted))) =
+            (types.get(source), types.get(target))
+        else {
+            return Ok(false);
+        };
+        if held.len() != wanted.len() {
+            return Ok(false);
+        }
+        for (from, to) in held.iter().zip(wanted) {
+            if self.convert(types.stored(*from), types.stored(*to), scope)? != Conversion::Same {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// How the list type `source`, read in this function's own scope, becomes
     /// the list type `target` of another item type.
     fn list_step(
@@ -161,6 +189,12 @@ impl FunctionEmitter<'_> {
             && crate::list_links::shares_elements(self.mir, held, wanted)
         {
             return Ok(ListStep::LinkedObjects);
+        }
+        if self.context.demand().has(Need::FunctionListLinks)
+            && !renamed
+            && crate::list_links::links_functions(self.mir, held, wanted)
+        {
+            return Ok(ListStep::LinkedFunctions);
         }
         Ok(if renamed {
             ListStep::Renamed
@@ -437,6 +471,7 @@ impl FunctionEmitter<'_> {
             ListStep::LinkedToErased
             | ListStep::LinkedFromErased
             | ListStep::LinkedObjects
+            | ListStep::LinkedFunctions
             | ListStep::Copied => {}
         }
         let item = if self.boxes_nested_list(held, wanted) {
@@ -449,11 +484,18 @@ impl FunctionEmitter<'_> {
             ListStep::LinkedFromErased => {
                 self.list_linked_from_erased(&list, wanted, &item, scope)?
             }
-            ListStep::LinkedObjects => Some(crate::list_links::linked_record_list_expr(
-                &list,
-                &item,
-                &self.list_element_at(wanted, held, &self.render_scope())?,
-            )),
+            ListStep::LinkedObjects | ListStep::LinkedFunctions => {
+                Some(crate::list_links::linked_both_ways_expr(
+                    if step == ListStep::LinkedObjects {
+                        "into_linked_list"
+                    } else {
+                        "into_linked_function_list"
+                    },
+                    &list,
+                    &item,
+                    &self.list_element_at(wanted, held, &self.render_scope())?,
+                ))
+            }
             ListStep::Copied | ListStep::Alias { .. } | ListStep::Itself | ListStep::Renamed => {
                 None
             }

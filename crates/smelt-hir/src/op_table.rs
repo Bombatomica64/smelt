@@ -1139,6 +1139,8 @@ macro_rules! op_group_transcribed {
                 item: one,
             }
                 mutates(Some(set))
+                fallible(matches!(op, $crate::SetRemoveOp::Remove))
+                call("@set_remove".to_owned())
                 => (format!("set_{op} {set}, {item}"));
             /// Clear all items from a set.
             SetClear {
@@ -3385,8 +3387,16 @@ macro_rules! op_group_transcribed {
             PyValueTypeName {
                 /// The dynamic value.
                 value: one,
+                /// Whether it is `__qualname__`, with the classes around a
+                /// nested one.
+                qualified: [bool],
             }
-                => (format!("py_value_type_name {value}"));
+                => (
+                    {
+                        let name = if *qualified { "qualname" } else { "name" };
+                        format!("py_value_type_{name} {value}")
+                    }
+                );
             /// Python's `isinstance(value, targets)` of a dynamic value: the
             /// class of what it holds is one of `targets` or below one.
             PyValueInstance {
@@ -3480,8 +3490,67 @@ macro_rules! op_group_transcribed {
             PyExceptionTypeName {
                 /// The exception.
                 exception: one,
+                /// Whether it is `__qualname__`, with the classes around a
+                /// nested one.
+                qualified: [bool],
             }
-                => (format!("py_exception_type_name {exception}"));
+                => (
+                    {
+                        let name = if *qualified { "qualname" } else { "name" };
+                        format!("py_exception_type_{name} {exception}")
+                    }
+                );
+            /// `type(e)` of an exception: the class that was raised, as the
+            /// runtime's `SmeltPyExceptionClass`.
+            PyExceptionClassOf {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_class_of {exception}"));
+            /// An exception class named as a value: `classes` is its own name
+            /// and then each class above it.
+            PyExceptionClassNew {
+                /// The class and those above it.
+                classes: [Vec<$crate::Symbol>],
+            }
+                => (format!("py_exception_class_new {classes:?}"));
+            /// `issubclass(class, C)` of an exception class, `C` one of
+            /// `classes`.
+            PyExceptionClassBelow {
+                /// The tested class.
+                class: one,
+                /// The classes it may be, or be below.
+                classes: [Vec<$crate::Symbol>],
+            }
+                => (format!("py_exception_class_below {class}, {classes:?}"));
+            /// `class.__name__` of an exception class.
+            PyExceptionClassName {
+                /// The class.
+                class: one,
+            }
+                => (format!("py_exception_class_name {class}"));
+            /// `e.__context__`: the exception that was being handled when `e`
+            /// was raised, or `None`.
+            PyExceptionContext {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_context {exception}"));
+            /// A step in handling `exception`, for `__context__` (see
+            /// [`crate::PyHandlingStep`]).
+            PyExceptionHandling {
+                /// What is done.
+                step: [$crate::PyHandlingStep],
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_handling {step:?} {exception}"));
+            /// `e.__traceback__` of an exception that was raised.
+            PyExceptionTraceback {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_traceback {exception}"));
             /// Python's `print(...)` with `sep=`, `end=`, `file=` or `flush=`: write
             /// `text`, already joined and ended, to standard output (or
             /// standard error) as it is, adding no newline.
@@ -3624,6 +3693,18 @@ macro_rules! op_group_transcribed {
                         format!("python_list_{op} {list}{key_text}")
                     }
                 );
+            /// The position that Python's `xs[i] = v` stores at: `i`, counted from
+            /// the end when negative, or `IndexError("list assignment index out
+            /// of range")` where the list has no such item.
+            PyListStoreAt {
+                /// The list stored into.
+                list: one @READ,
+                /// The position, a machine integer.
+                index: one,
+            }
+                fallible(true)
+                call("@py_list_store_at".to_owned())
+                => (format!("py_list_store_at {list}, {index}"));
             /// Python's `sorted(iterable)` where the values compared answer `<`
             /// themselves: values of a type parameter, or instances of a class
             /// with `__lt__`. A new list; what the comparison raises, it raises.
@@ -4015,6 +4096,27 @@ macro_rules! op_group_custom {
                 fallible(true)
                 call("@list_remove".to_owned())
                 => (format!("list_remove {list}, {item}"));
+            /// Python's `list.sort()` where the values compared answer `<`
+            /// themselves (see `PySorted`). What the comparison raises, it
+            /// raises, with the items in the order they had reached.
+            PyListSort {
+                /// The list to sort.
+                list: one @RECV_MUT,
+                /// Optional key closure: maps one item to the value compared.
+                key: opt @CALLED,
+                /// Whether to sort in descending order.
+                reverse: [bool],
+            }
+                mutates(Some(list))
+                fallible(true)
+                call("@py_list_sort".to_owned())
+                => (
+                    {
+                        let key_text = if key.is_some() { " <key>" } else { "" };
+                        let reverse_text = if *reverse { " reverse" } else { "" };
+                        format!("py_list_sort {list}{key_text}{reverse_text}")
+                    }
+                );
             /// Sort a list in place and return `None`.
             ListSort {
                 /// List value to mutate.
