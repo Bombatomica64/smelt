@@ -33,6 +33,13 @@ pub(super) enum ParameterAbsence {
         /// The absent values asked for.
         test: NullishTest,
     },
+    /// A union with one in an arm, or an optional of it: the arm is asked too.
+    InAnArm {
+        /// The side of the value.
+        value: Side,
+        /// The absent values asked for.
+        test: NullishTest,
+    },
 }
 
 impl FunctionEmitter<'_> {
@@ -115,6 +122,8 @@ impl FunctionEmitter<'_> {
         if !is_erased
             && !self.operand_is_lifted_value(lhs)?
             && !self.operand_is_lifted_value(rhs)?
+            && !self.may_be_absent_in_an_arm(self.operand_ty(lhs)?)
+            && !self.may_be_absent_in_an_arm(self.operand_ty(rhs)?)
         {
             return Ok(None);
         }
@@ -135,9 +144,28 @@ impl FunctionEmitter<'_> {
             Absent::Null => NullishTest::Null,
             Absent::Undefined => NullishTest::Undefined,
         };
-        Ok(self
-            .operand_is_lifted_value(value.of(lhs, rhs).0)?
-            .then_some(ParameterAbsence::Generic { value, test }))
+        let (tested, other) = value.of(lhs, rhs);
+        if self.operand_is_lifted_value(tested)? {
+            return Ok(Some(ParameterAbsence::Generic { value, test }));
+        }
+        // Of a union that is no optional the absent side is a value of the same
+        // union, and the two are compared.
+        let tested_ty = self.operand_ty(tested)?;
+        let is_asked = matches!(other, Operand::Const(_))
+            || matches!(self.mir.types.get(tested_ty), Some(Type::Optional(..)));
+        Ok(
+            (is_asked && self.may_be_absent_in_an_arm(tested_ty)).then_some(
+                ParameterAbsence::InAnArm {
+                    value,
+                    // Python has one absent value.
+                    test: if self.indexes_utf16() {
+                        test
+                    } else {
+                        NullishTest::Either
+                    },
+                },
+            ),
+        )
     }
 
     /// Writes the test `absence` of `lhs` and `rhs`, or its negation.
@@ -162,6 +190,17 @@ impl FunctionEmitter<'_> {
                     self.carrier()?,
                     format_args!("{bang}matches!({}, {})", copy.delimited(), test.pattern()),
                 )
+            }
+            ParameterAbsence::InAnArm { value, test } => {
+                let tested = value.of(lhs, rhs).0;
+                let place = self.operand_borrow_expr(tested)?;
+                let reference = RustExpr::atom(format!("&{}", place.tight()));
+                let absent = self.absent_in_an_arm(&reference, self.operand_ty(tested)?, test)?;
+                return Ok(if negated {
+                    RustExpr::atom(format!("!({})", absent.delimited()))
+                } else {
+                    absent
+                });
             }
         }))
     }

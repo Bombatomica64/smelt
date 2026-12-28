@@ -415,11 +415,11 @@ impl FunctionEmitter<'_> {
                 // through the `IntoSmeltUnknown` bound every generated
                 // enum's parameter carries.
                 if self.arm_typeof_is_dynamic(*member) {
-                    return Ok(self.carrier_format(
-                        self.carrier()?,
-                        format_args!(
-                            "{name}::M{index}(smelt_arm) => smelt_typeof(&smelt_arm.clone().into_smelt_unknown())"
-                        ),
+                    let held = RustExpr::path("smelt_arm").cloned_value();
+                    let erased = self.erase_rendered(&held, *member)?;
+                    return Ok(format!(
+                        "{name}::M{index}(smelt_arm) => smelt_typeof(&{})",
+                        erased.tight()
                     ));
                 }
                 let held = RustExpr::path("smelt_arm");

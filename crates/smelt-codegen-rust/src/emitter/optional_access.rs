@@ -1,5 +1,6 @@
 //! JavaScript optional-chaining and nullish-coalescing access: optional field, index, method, and coalesce text emission over Option-wrapped receivers.
 
+use super::operators::NullishTest;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -496,6 +497,10 @@ impl FunctionEmitter<'_> {
                     erased.tight()
                 ),
             ))
+        } else if self.may_be_absent_in_an_arm(*inner) {
+            let held = RustExpr::path("smelt_value");
+            let absent = self.absent_in_an_arm(&held, *inner, NullishTest::Undefined)?;
+            optional_text.postfix(format!(".filter(|smelt_value| !{})", absent.tight()))
         } else {
             optional_text
         };
@@ -878,6 +883,11 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(".filter(|smelt_value| !smelt_unknown_is_nullish(smelt_value))"),
             )));
+        }
+        if self.may_be_absent_in_an_arm(inner) {
+            let held = RustExpr::path("smelt_value");
+            let absent = self.absent_in_an_arm(&held, inner, NullishTest::Either)?;
+            return Ok(text.postfix(format!(".filter(|smelt_value| !{})", absent.tight())));
         }
         if !self.may_hold_absent(inner) {
             return Ok(text);

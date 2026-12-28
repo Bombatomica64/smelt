@@ -179,6 +179,16 @@ impl NullishTest {
         }
     }
 
+    /// Whether it asks for `absence`.
+    pub(in crate::emitter) const fn asks_for(self, absence: Absence) -> bool {
+        matches!(
+            (self, absence),
+            (Self::Either, _)
+                | (Self::Null, Absence::Null)
+                | (Self::Undefined, Absence::Undefined)
+        )
+    }
+
     /// The pattern of the erased value.
     pub(in crate::emitter) const fn pattern(self) -> &'static str {
         match self {
