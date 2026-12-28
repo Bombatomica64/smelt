@@ -294,6 +294,8 @@ declare_needs! {
     PyArgv,
     /// A command with inherited or captured streams.
     PyProcessRun,
+    /// Python argument declarations lowered to clap.
+    PyParseArgs,
     /// A text read from standard input.
     PyStdinRead,
     /// Python's os.environ, including the host's TZ.
@@ -1064,6 +1066,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
+    ),
+    (
+        Need::PyParseArgs,
+        &[Need::PyArgv, Need::PyException, Need::PySystemExit],
     ),
     (Need::PyArgv, &[Need::SmeltList]),
     (Need::PyEnviron, &[Need::Record]),
@@ -2850,6 +2856,7 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
     [
         (Need::DepReqwest, BackendDependency::Reqwest),
         (Need::DepSerdeJson, BackendDependency::SerdeJson),
+        (Need::PyParseArgs, BackendDependency::Clap),
         (Need::DepRegex, BackendDependency::Regex),
         (Need::DepRegress, BackendDependency::Regress),
         (Need::LocaleCompare, BackendDependency::IcuCollator),

@@ -55,6 +55,9 @@ impl ModuleBuilder<'_> {
 
             // `x = value` — assignment to an already-declared local.
             Stmt::Assign(s) => {
+                if self.parser_assignment(s, body, block)? {
+                    return Ok(());
+                }
                 if self.record_lambda_template(s) {
                     return Ok(());
                 }
@@ -237,6 +240,9 @@ impl ModuleBuilder<'_> {
 
             // Standalone expression statement (e.g. a function call).
             Stmt::Expr(s) => {
+                if let Expr::Call(call) = s.value.as_ref() && self.add_parser_argument(call) {
+                    return Ok(());
+                }
                 if let Expr::Call(call) = s.value.as_ref()
                     && call.arguments.args.len() <= 1
                     && call.arguments.keywords.is_empty()

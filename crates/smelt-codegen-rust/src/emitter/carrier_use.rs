@@ -593,6 +593,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ProcessArgv
             | Rvalue::PyPath { .. }
             | Rvalue::PyArgv
+            | Rvalue::PyParseArgs { .. }
             | Rvalue::PyProcessRun { .. }
             | Rvalue::PyStdinRead
             | Rvalue::PyEnviron

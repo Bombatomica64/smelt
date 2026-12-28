@@ -1442,6 +1442,17 @@ macro_rules! op_group_transcribed {
                 fallible(op.fallible())
                 call(format!("@py_path_{}", op.rust_name()))
                 => (format!("py_path_{} [{}]", op.rust_name(), args.join(", ")));
+            /// Parse a command line into fields of statically known types.
+            PyParseArgs {
+                /// Statically declared options and positional arguments.
+                parser: [$crate::PyParser],
+                /// Explicit words, or the shared Python command line.
+                argv: opt,
+            }
+                side_effect(true)
+                fallible(true)
+                call("@py_parse_args".to_owned())
+                => (format!("py_parse_args {parser:?} {argv:?}"));
             /// Run a Python command without shell interpretation.
             PyProcessRun {
                 /// Program followed by its arguments.

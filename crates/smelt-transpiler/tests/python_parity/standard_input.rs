@@ -16,3 +16,9 @@ fn command_arguments_and_streams() -> crate::common::TestResult {
 fn exit_unwinds_before_returning_a_status() -> crate::common::TestResult {
     crate::verify_python_parity("system_exit")
 }
+
+/// Parse positional input and optional text from explicit argument lists.
+#[test]
+fn command_line_fields() -> crate::common::TestResult {
+    crate::verify_python_parity("argument_parser")
+}

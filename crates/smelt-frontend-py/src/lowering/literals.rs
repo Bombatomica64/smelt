@@ -512,6 +512,9 @@ impl ModuleBuilder<'_> {
 
             // --- Attribute access: `obj.field` ---
             Expr::Attribute(attr) => {
+                if let Some(key) = self.parser_field(attr) {
+                    return self.identifier_expression(&key, attr.range, body);
+                }
                 if let Expr::Call(call) = attr.value.as_ref()
                     && let Some(output) = (match attr.attr.as_str() {
                         "stdout" => Some(smelt_hir::PyProcessOutput::Stdout),

@@ -424,6 +424,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::EventEmitterNew
             | Rvalue::PyPath { .. }
             | Rvalue::PyArgv
+            | Rvalue::PyParseArgs { .. }
             | Rvalue::PyProcessRun { .. }
             | Rvalue::PyStdinRead
             | Rvalue::PyEnviron

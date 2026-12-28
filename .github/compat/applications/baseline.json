@@ -1,10 +1,7 @@
 {
   "smelt": {
     "scripts/ci_affected_packages.py": {
-      "checker": {},
-      "lowering": {
-        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 1
-      }
+      "compiled": true
     },
     "scripts/erasure_ranking.py": {
       "checker": {},

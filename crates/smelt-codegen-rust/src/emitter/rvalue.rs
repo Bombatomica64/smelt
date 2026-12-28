@@ -514,6 +514,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyListStoreAt { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
+            | Rvalue::PyParseArgs { .. }
             | Rvalue::PyProcessRun { .. }
             | Rvalue::PyStdinRead
             | Rvalue::JsonParse { .. } => Err(EmitError::new(

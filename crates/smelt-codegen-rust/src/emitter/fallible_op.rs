@@ -851,6 +851,10 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
                 self.py_call_binding_answer(step, bound_args)?,
             ),
+            Rvalue::PyParseArgs { parser, argv } => (
+                RenderedCall::propagating(self.py_parse_args_expr(parser, argv.as_ref())?),
+                dest_ty.ok_or_else(|| EmitError::new("parsed arguments need a destination"))?,
+            ),
             Rvalue::PyProcessRun {
                 argv,
                 check,
@@ -1216,5 +1220,51 @@ impl FunctionEmitter<'_> {
             RenderedCall::propagating(RustExpr::atom(call)),
             self.type_id(Type::Unknown)?,
         ))
+    }
+}
+
+impl FunctionEmitter<'_> {
+    /// Build a clap command from the declarations and extract each destination
+    /// once. Usage errors and help unwind through Python's SystemExit.
+    fn py_parse_args_expr(
+        &self,
+        parser: &smelt_hir::PyParser,
+        argv: Option<&Operand>,
+    ) -> Result<RustExpr, EmitError> {
+        use std::fmt::Write as _;
+        let mut command =
+            String::from("::clap::Command::new(\"program\").disable_version_flag(true)");
+        if let Some(description) = &parser.description {
+            let _ = write!(command, ".about({description:?})");
+        }
+        let mut fields = String::new();
+        for arg in &parser.arguments {
+            let id = &arg.destination;
+            let _ = write!(command, ".arg(::clap::Arg::new({id:?})");
+            if let Some(option) = arg.spelling.strip_prefix("--") {
+                let _ = write!(command, ".long({option:?})");
+            }
+            if let Some(help) = &arg.help {
+                let _ = write!(command, ".help({help:?})");
+            }
+            let _ = write!(command, ".required({}))", arg.required);
+            let _ = write!(fields, "smelt_matches.remove_one::<String>({id:?})");
+            if arg.required {
+                fields.push_str(".expect(\"clap validated required argument\")");
+            }
+            fields.push(',');
+        }
+        let words = if let Some(given) = argv {
+            let value = self.operand_borrow_expr(given)?;
+            format!(
+                "smelt_py_argv().to_vec().into_iter().take(1).chain({}.to_vec())",
+                value.tight()
+            )
+        } else {
+            "smelt_py_argv().to_vec()".to_owned()
+        };
+        Ok(RustExpr::atom(format!(
+            "{command}.try_get_matches_from({words}).map(|mut smelt_matches| ({fields})).map_err(|smelt_error| {{ let smelt_status = smelt_error.exit_code() as u8; let _ = smelt_error.print(); SmeltPyException::new(&[\"SystemExit\", \"BaseException\"], vec![SmeltPyException::arg(&i64::from(smelt_status))]).with_status(smelt_status).into_error() }})"
+        )))
     }
 }

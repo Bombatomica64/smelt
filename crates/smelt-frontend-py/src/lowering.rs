@@ -113,6 +113,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     path: String,
     /// Whether this module is the program entry (`__name__ == "__main__"`).
     is_entry: bool,
+    /// The module docstring, available to command descriptions.
+    module_doc: Option<String>,
     /// Shared HIR context being populated.
     ctx: &'ctx mut HirCtx,
     /// State owned by the function body being lowered; swapped wholesale by
@@ -349,6 +351,8 @@ impl FnKind {
 /// panicked indexing the module body.
 #[derive(Debug, Default)]
 struct FnScope {
+    /// Declarations of local argument parsers up to this statement.
+    parsers: HashMap<String, smelt_hir::PyParser>,
     /// In-scope locals by source name.
     locals: HashMap<String, smelt_hir::LocalId>,
     /// The kind of body being lowered.
@@ -631,6 +635,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             repr_being_written: None,
             path,
             is_entry: false,
+            module_doc: None,
             ctx,
             scope: FnScope::default(),
             items,
@@ -746,6 +751,11 @@ impl<'ctx> ModuleBuilder<'ctx> {
         as_entry: bool,
     ) -> Result<ModuleId, Vec<SmeltError>> {
         self.is_entry = as_entry;
+        self.module_doc = parsed.body.first().and_then(|stmt| {
+            let Stmt::Expr(first) = stmt else { return None };
+            let Expr::StringLiteral(text) = first.value.as_ref() else { return None };
+            Some(text.value.to_str().to_owned())
+        });
         self.enter_program(std::rc::Rc::clone(&self.ctx.program_classes));
         // `@lru_cache` / `@cache` functions are rewritten before anything is
         // declared (`lowering/functools.rs`).
@@ -1115,6 +1125,7 @@ include!("lowering/dict_merge.rs");
 include!("lowering/call.rs");
 // Collection constructor and list/set/dict helpers.
 include!("lowering/subprocess.rs");
+include!("lowering/argparse.rs");
 include!("lowering/pathlib.rs");
 include!("lowering/list.rs");
 // Classes, builtins and methods named as callbacks.
