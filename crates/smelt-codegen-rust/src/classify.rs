@@ -899,7 +899,9 @@ fn collect_integrity_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
             for value in statement_values.chain(terminator_value) {
                 let (Rvalue::ObjectIntegritySet { object, .. }
                 | Rvalue::ObjectIntegrityTest { object, .. }
-                | Rvalue::ObjectIntegrityGuard { object, .. }) = value
+                | Rvalue::ObjectIntegrityGuard { object, .. }
+                | Rvalue::DefineProperty { target: object, .. }
+                | Rvalue::DefineProperties { target: object, .. }) = value
                 else {
                     continue;
                 };

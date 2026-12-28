@@ -194,7 +194,12 @@ impl FunctionEmitter<'_> {
         object: &Operand,
         op: IntegrityOp,
     ) -> Result<RustExpr, EmitError> {
-        if let Some(erased) = self.integrity_erased_text(object)? {
+        // What was defined of each property counts too, and the runtime knows it.
+        let erased = match self.integrity_erased_text(object)? {
+            None if self.context.demand().has(Need::DefineProperties) => Some(self.erase(object)?),
+            erased => erased,
+        };
+        if let Some(erased) = erased {
             return Ok(RustExpr::chain(format!(
                 "smelt_unknown_integrity_test(&{}, {})",
                 erased.tight(),

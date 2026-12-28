@@ -282,9 +282,10 @@ fn smelt_unknown_integrity_test(value: &SmeltUnknown, test: u8) -> bool {
 // @smelt:if define_properties
     //~ A property that is not configurable is sealed by itself, and frozen where it is
     //~ read-only too.
-    let (has_properties, has_writable) = if elements.is_none() && has_properties && smelt_unknown_integrity_id(value).is_some_and(|id| smelt_integrity_level(Some(id)) > 0) {
+    let (has_properties, has_writable) = if elements.is_none() && smelt_unknown_integrity_id(value).is_some_and(|id| smelt_integrity_level(Some(id)) > 0) {
         let lacks: Vec<u8> = smelt_own_property_keys(value).into_iter().map(|key| smelt_lacked_attributes(value, &smelt_property_key(key).into())).collect();
-        let is_read_only = |lacks: &u8| lacks & SMELT_READ_ONLY != 0;
+        //~ The `length` of an array counts for none: Node answers so too.
+        let is_read_only = |lacks: &u8| lacks & SMELT_READ_ONLY != 0 || (matches!(value, SmeltUnknown::Array(_)) && *lacks == SMELT_HIDDEN | SMELT_LOCKED);
         (lacks.iter().any(|lacks| lacks & SMELT_LOCKED == 0), !lacks.iter().all(is_read_only))
     } else { (has_properties, has_writable) };
 // @smelt:end

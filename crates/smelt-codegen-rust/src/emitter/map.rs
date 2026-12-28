@@ -2114,8 +2114,9 @@ impl FunctionEmitter<'_> {
                     Ok(RustExpr::atom_on(
                         &dict_text,
                         format!(
-                            "{dict_text}.keys().filter_map(|smelt_key| smelt_own_symbol_key_value(&{key_text})).collect::<Vec<_>>()",
+                            "{dict_text}.{keys}.filter_map(|smelt_key| smelt_own_symbol_key_value(&{key_text})).collect::<Vec<_>>()",
                             dict_text = dict_text.tight(),
+                            keys = if self.context.demand().has(Need::DefineProperties) { "all_keys().into_iter()" } else { "keys()" },
                             key_text = key_text.tight()
                         ),
                     ))
@@ -2359,6 +2360,11 @@ impl FunctionEmitter<'_> {
             }
             smelt_hir::DictProjectionOp::Entries => format!("{receiver}.string_entries()"),
             smelt_hir::DictProjectionOp::Symbols => format!("{receiver}.symbols()"),
+            smelt_hir::DictProjectionOp::OwnKeys
+                if self.context.demand().has(Need::DefineProperties) =>
+            {
+                format!("{receiver}.own_keys().into_iter().map(|key| key.to_unknown()).collect::<Vec<_>>()")
+            }
             smelt_hir::DictProjectionOp::OwnKeys => {
                 format!("{receiver}.iter().map(|(key, _)| key.to_unknown()).collect::<Vec<_>>()")
             }

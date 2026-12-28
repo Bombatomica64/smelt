@@ -235,7 +235,13 @@ mod smelt_prop_key {
         //~ `Object.entries`: the string-keyed own entries, in own-key order.
         pub fn string_entries(&self) -> Vec<(JsString, V)> { self.iter().filter_map(|(key, value)| key.as_string().cloned().map(|text| (text, value))).collect() }
         //~ `Object.getOwnPropertySymbols`: the symbol keys, in insertion order.
-        pub fn symbols(&self) -> Vec<SmeltSymbol> { self.keys().filter_map(|key| key.as_symbol().cloned()).collect() }
+// @smelt:if define_properties
+        pub fn symbols(&self) -> Vec<SmeltSymbol> { self.own_keys().into_iter().filter_map(|key| key.as_symbol().cloned()).collect() }
+        //~ `Reflect.ownKeys`: also the keys no enumeration lists.
+        pub fn own_keys(&self) -> Vec<SmeltPropKey> { let (mut strings, symbols): (Vec<_>, Vec<_>) = self.record.all_keys().into_iter().filter(smelt_prop_key_is_own).map(|key| SmeltPropKey::from_storage_key(&key)).partition(|key| key.as_string().is_some()); strings.extend(symbols); strings }
+// @smelt:else
+//=         pub fn symbols(&self) -> Vec<SmeltSymbol> { self.keys().filter_map(|key| key.as_symbol().cloned()).collect() }
+// @smelt:end
         //~ `for...in`: the own string keys in own-key order, then the
         //~ inherited members an erased `Object.create(proto)` object carries as
         //~ `__smelt_proto:<key>` entries, unprefixed and not repeating an own

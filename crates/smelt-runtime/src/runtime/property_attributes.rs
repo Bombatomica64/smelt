@@ -16,6 +16,8 @@ struct SmeltObjectAttributes {
     lacking: Vec<(JsString, u8)>,
     /// What the object lives in: the entry goes when all of it is gone.
     owners: Vec<::std::rc::Weak<dyn ::std::any::Any>>,
+    /// It was said through a copy of a typed list, which the list outlives unseen.
+    is_pinned: bool,
 }
 
 /// The attributes of every object that has such a property.
@@ -30,10 +32,10 @@ impl SmeltAttributeTable {
     /// The entry of the object `id`, made if it has none.
     fn entry(&mut self, id: usize) -> &mut SmeltObjectAttributes {
         if self.entries.len() >= self.sweep_at.max(SMELT_ADDRESS_TABLE_MIN_SWEEP) && !self.entries.contains_key(&id) {
-            self.entries.retain(|_, entry| entry.owners.iter().any(|owner| owner.strong_count() > 0));
+            self.entries.retain(|_, entry| entry.is_pinned || entry.owners.iter().any(|owner| owner.strong_count() > 0));
             self.sweep_at = SMELT_ADDRESS_TABLE_GROWTH * self.entries.len();
         }
-        self.entries.entry(id).or_insert_with(|| SmeltObjectAttributes { lacking: Vec::new(), owners: Vec::new() })
+        self.entries.entry(id).or_insert_with(|| SmeltObjectAttributes { lacking: Vec::new(), owners: Vec::new(), is_pinned: false })
     }
 }
 
@@ -43,6 +45,13 @@ thread_local! {
 
 /// Whether the object `id` has a property that lacks an attribute.
 fn smelt_has_attributes(id: usize) -> bool { SMELT_PROPERTY_ATTRIBUTES.with(|table| table.borrow().entries.contains_key(&id)) }
+
+/// [`smelt_has_attributes`] of the record whose fields `cell` holds.
+#[allow(dead_code)]
+fn smelt_cell_has_attributes<T: ?Sized>(cell: &::std::rc::Rc<T>) -> bool {
+    let address = ::std::rc::Rc::as_ptr(cell).cast::<()>() as usize;
+    SMELT_REFERENCE_OBJECT_IDENTITIES.with(|identities| identities.borrow().get(address).is_some_and(|id| smelt_has_attributes(*id)))
+}
 
 /// Which attributes the property `key` of the object `id` was defined to lack; `None`
 /// where nothing was said of it.
@@ -78,6 +87,16 @@ fn smelt_set_lack(target: &SmeltUnknown, key: &JsString, lacks: u8) {
         entry.lacking.push((key.clone(), lacks));
         entry.owners.retain(|held| held.strong_count() > 0);
         entry.owners.extend(owner);
+        entry.is_pinned |= matches!(target, SmeltUnknown::Array(items) if items.identity.is_detached());
+    });
+}
+
+/// Keep what was said of the object `id` for as long as `owner` lives too: another store
+/// that holds the same object.
+fn smelt_adopt_attributes(id: usize, owner: ::std::rc::Weak<dyn ::std::any::Any>) {
+    SMELT_PROPERTY_ATTRIBUTES.with(|table| if let Some(entry) = table.borrow_mut().entries.get_mut(&id) {
+        entry.owners.retain(|held| held.strong_count() > 0);
+        entry.owners.push(owner);
     });
 }
 
@@ -241,7 +260,11 @@ fn smelt_store_property(target: &SmeltUnknown, key: &JsString, value: SmeltUnkno
             Some(index) => items.set_index(index as usize, value),
             None => items.set_named_property(name.to_string(), value),
         },
-        SmeltUnknown::Function(function) => smelt_set_function_property(function, &name, value),
+        SmeltUnknown::Function(function) => {
+            //~ A typed read of the name asks the function's identity.
+            if let SmeltUnknown::String(given) = &value && key == "name" { *smelt_canonical_function_identity(function).0.name.borrow_mut() = Some(given.to_string()); }
+            smelt_set_function_property(function, &name, value);
+        }
         _ => {}
     }
 }

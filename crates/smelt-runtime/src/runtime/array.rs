@@ -173,7 +173,7 @@ fn smelt_array_store_named_properties<const N: usize>(array: &SmeltArray, proper
 //~ A copy carries the id onward (`as string[]` of a regex match), so the
 //~ properties must live as long as it does, not only as long as the erased
 //~ array it was copied from.
-fn smelt_array_props_adopt<T: 'static>(id: usize, storage: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) { SMELT_ARRAY_PROPS.with(|props| { if let Ok(mut props) = props.try_borrow_mut() { if let Some(entry) = props.entries.get_mut(&id) { entry.own(storage); } } }); }
+fn smelt_array_props_adopt<T: 'static>(id: usize, storage: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) { /*@if define_properties*/smelt_adopt_attributes(id, ::std::rc::Rc::downgrade(&(storage.clone() as ::std::rc::Rc<dyn ::std::any::Any>))); /*@end*/SMELT_ARRAY_PROPS.with(|props| { if let Ok(mut props) = props.try_borrow_mut() { if let Some(entry) = props.entries.get_mut(&id) { entry.own(storage); } } }); }
 
 /// The named property keys of the array with this identity, in insertion order.
 fn smelt_array_named_keys(id: usize) -> Vec<String> { SMELT_ARRAY_PROPS.with(|props| props.borrow().entries.get(&id).map_or_else(Vec::new, |entry| entry.props.iter().map(|(name, _)| name.clone()).collect())) }

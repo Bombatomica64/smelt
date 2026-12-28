@@ -7,8 +7,7 @@ const same = Object.freeze(point);
 console.log(same === point, same.x + same.y);
 const list = Object.freeze([1, 2, 3]);
 console.log(list.length, list[1]);
-// A symbol key is not a string-keyed property, so the descriptor is not
-// modelled; the call still answers its target.
+// So does a definition under a symbol key.
 const tag = Symbol("tag");
 const target = { n: 5 };
 const back = Object.defineProperty(target, tag, { value: 1 });

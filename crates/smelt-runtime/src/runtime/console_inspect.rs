@@ -700,7 +700,7 @@ fn smelt_inspect_list_with<T: SmeltInspect>(list: &SmeltList<T>, ctx: &mut Smelt
     if ctx.style.converts() { return smelt_convert_array(ctx, Some(list.id()), &elements.iter().map(|value| value as &dyn SmeltInspect).collect::<Vec<_>>()); }
 // @smelt:end
     //~ Named properties written through an erased view (`(list as any).x = 1`) follow the elements.
-    /*@if unknown*/let named = smelt_array_named_properties(list.id()); let keyed = named.iter().map(|(key, value)| SmeltInspectKeyed { key, value }).collect::<Vec<_>>();/*@end*/
+    /*@if unknown*/let named = smelt_array_named_properties(list.id())/*@if define_properties*/.into_iter().filter(|(key, _)| smelt_lists(list.id(), key)).collect::<Vec<_>>()/*@end*/; let keyed = named.iter().map(|(key, value)| SmeltInspectKeyed { key, value }).collect::<Vec<_>>();/*@end*/
     let entries = elements.iter().map(|value| value as &dyn SmeltInspect)/*@if unknown*/.chain(keyed.iter().map(|entry| entry as &dyn SmeltInspect))/*@end*/.collect::<Vec<_>>();
     smelt_inspect_array(ctx, depth, Some(list.id()), &entries)
 }
@@ -944,7 +944,7 @@ impl SmeltInspect for SmeltUnknown {
             Self::Array(array) => {
                 //~ An array's own named properties (a match's `index`, `input`,
                 //~ `groups`, or `arr.extra = 1`) follow its elements as `key: value`.
-                let named = smelt_array_named_properties(array.id());
+                let named = smelt_array_named_properties(array.id())/*@if define_properties*/.into_iter().filter(|(key, _)| smelt_lists(array.id(), key)).collect::<Vec<_>>()/*@end*/;
                 let values = array.clone().into_vec();
                 let keyed = named.iter().map(|(key, value)| SmeltInspectKeyed { key, value }).collect::<Vec<_>>();
                 let entries = values.iter().map(|value| value as &dyn SmeltInspect).chain(keyed.iter().map(|entry| entry as &dyn SmeltInspect)).collect::<Vec<_>>();

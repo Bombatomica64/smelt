@@ -152,6 +152,9 @@ fn smelt_open_shape_read<R>(address: usize, read: impl FnOnce(&SmeltOpenShape) -
 /// the field list.
 #[allow(dead_code)]
 fn smelt_live_is_open<T: ?Sized>(cell: &::std::rc::Rc<T>) -> bool {
+// @smelt:if define_properties
+    if smelt_cell_has_attributes(cell) { return true; }
+// @smelt:end
     SMELT_OPEN_SHAPES.with(|shapes| {
         let shapes = shapes.borrow();
         shapes.len() != 0 && shapes.get(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize).is_some()

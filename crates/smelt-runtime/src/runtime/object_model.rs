@@ -136,8 +136,9 @@ fn smelt_register_object_prototype(object: &SmeltObject, prototype: SmeltUnknown
 //~ The token is made outside the table's borrow: making it can run a lazy
 //~ store's fill, which may build objects of its own.
 fn smelt_object_prototype_adopt(id: usize, liveness: impl FnOnce() -> ::std::rc::Weak<()>) {
-    if !SMELT_OBJECT_PROTOTYPES.with(|table| table.try_borrow().is_ok_and(|table| table.entries.contains_key(&id))) { return; }
+    if !SMELT_OBJECT_PROTOTYPES.with(|table| table.try_borrow().is_ok_and(|table| table.entries.contains_key(&id)))/*@if define_properties*/ && !smelt_has_attributes(id)/*@end*/ { return; }
     let owner = liveness();
+    /*@if define_properties*/smelt_adopt_attributes(id, owner.clone());/*@end*/
     SMELT_OBJECT_PROTOTYPES.with(|table| { if let Ok(mut table) = table.try_borrow_mut() && let Some(entry) = table.entries.get_mut(&id) { entry.own(owner); } });
 }
 
