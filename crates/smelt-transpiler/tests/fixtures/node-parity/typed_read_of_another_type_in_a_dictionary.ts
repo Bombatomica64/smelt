@@ -16,4 +16,13 @@ function listed(from: Record<string, number>): string { try { const all = Object
 function optional(from: Record<string, number> | undefined): string { try { const n = from?.a; return n === undefined ? "none" : "some"; } catch (e) { return "caught"; } }
 function asked(k: string): string { try { if (text[k] === undefined) return "none"; return "some"; } catch (e) { return "caught"; } }
 console.log(given("a"), given("b"), listed(text), listed({ q: 1 }), optional(text), optional(undefined), asked("a"), asked("b"), asked("c"));
+// Each value, read by its key, by `Object.values` and by `Object.entries`.
+const each = (name: string, d: Record<string, unknown>, read: () => unknown, values: () => unknown, entries: () => unknown): void => { for (const f of [read, values, entries]) { try { console.log(name, f()); } catch (e) { console.log(name, (e as Error).name); } } };
+const words: Record<string, string> = {}; (words as any).k = null; each("null at string", words, () => words.k, () => Object.values(words), () => Object.entries(words)); const sums: Record<string, number> = {}; (sums as any).k = null; each("null at number", sums, () => sums.k, () => Object.values(sums), () => Object.entries(sums));
+(sums as any).k = "5"; each("text at number", sums, () => sums.k, () => Object.values(sums), () => Object.entries(sums)); (sums as any).k = true; each("boolean at number", sums, () => sums.k, () => Object.values(sums), () => Object.entries(sums)); (words as any).k = { x: 1 }; each("object at string", words, () => words.k, () => Object.values(words), () => Object.entries(words));
+const flags: Record<string, boolean> = {}; (flags as any).k = null; each("null at boolean", flags, () => flags.k, () => Object.values(flags), () => Object.entries(flags)); (flags as any).k = 1; each("number at boolean", flags, () => flags.k, () => Object.values(flags), () => Object.entries(flags));
+// A list is one object: it is not read as another list with "5" in it, which a typed write would go to.
+const lists2: Record<string, string[]> = { a: ["a"] }; (lists2 as any).a = [5, "x"]; each("number in a list", lists2, () => lists2.a.push("y"), () => Object.values(lists2), () => Object.entries(lists2)); console.log(JSON.stringify(lists2));
+// A number read as text is that text: `typeof`, `===` and a condition see it.
+(words as any).k = 5; each("number at string", words, () => words.k, () => Object.values(words), () => Object.entries(words)); console.log(typeof words.k, words.k === ("5" as string)); (words as any).k = 0; console.log(words.k ? "yes" : "no");
 export {};

@@ -451,7 +451,7 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V>
 // @smelt:if mixed_entries
         if let Some(object) = self.untyped() { return object.smelt_field_set(key, value); }
         let typed = match smelt_converted(|| V::smelt_from_unknown(value.clone())) {
-            Ok(typed) if smelt_entry_fits(&value, &(self.erase)(&typed)) => typed,
+            Ok(typed) if smelt_entry_fits(&value, &(self.erase)(&typed), false) => typed,
             _ if self.smelt_live_source().is_some() => return Err(value),
             _ => return self.become_untyped().smelt_field_set(key, value),
         };

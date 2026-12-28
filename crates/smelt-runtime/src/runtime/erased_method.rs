@@ -702,10 +702,14 @@ fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
 }
 // @smelt:if mixed_entries
 /// Whether `typed`, the erased form of what `value` was converted to, is what `value` is.
+/// Where typed code `reads` it, the text of a number or a boolean will do, which prints the
+/// same, and `false` for `null`, which a condition takes the same way.
 //~ An object says so itself: its conversion throws, or it is the typed one's view.
-fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
+//~ A list with a converted element would be another list, and a typed write to it be lost.
+fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown, reads: bool) -> bool {
     match (value, typed) {
-        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => smelt_is_linked(value, typed) || { let (items, held) = (array.clone().into_vec(), list.clone().into_vec()); items.len() == held.len() && items.iter().zip(&held).all(|(item, held)| smelt_entry_fits(item, held)) },
+        (SmeltUnknown::Number(_) | SmeltUnknown::Bool(_), SmeltUnknown::String(_)) | (SmeltUnknown::Null, SmeltUnknown::Bool(_)) => reads,
+        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => smelt_is_linked(value, typed) || { let (items, held) = (array.clone().into_vec(), list.clone().into_vec()); items.len() == held.len() && items.iter().zip(&held).all(|(item, held)| smelt_entry_fits(item, held, false)) },
         (SmeltUnknown::Object(_) | SmeltUnknown::Function(_), _) => matches!(typed, SmeltUnknown::Object(_) | SmeltUnknown::Function(_)),
         _ => smelt_live_same_content(value, typed, 0),
     }
@@ -718,8 +722,8 @@ fn smelt_entry_as<V>(value: &SmeltUnknown, convert: impl Fn(SmeltUnknown) -> V, 
     let _shares = matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_)).then(smelt_share_containers);
     let typed = convert(value.clone());
     //~ As text it is the empty one, falsy as `undefined` is, and not its name.
-    if matches!(value, SmeltUnknown::Undefined) { return if matches!(erase(&typed), SmeltUnknown::String(_)) { convert(SmeltUnknown::Null) } else { typed }; }
-    if !smelt_entry_fits(value, &erase(&typed)) { smelt_throw_builtin_error("TypeError", format!("an entry of this dictionary holds {}, which its declared type does not allow", smelt_held_text(Some(value)))); }
+    if matches!(value, SmeltUnknown::Undefined) { return if matches!(erase(&typed), SmeltUnknown::String(_)) { convert(SmeltUnknown::String(JsString::new())) } else { typed }; }
+    if !smelt_entry_fits(value, &erase(&typed), true) { smelt_throw_builtin_error("TypeError", format!("an entry of this dictionary holds {}, which its declared type does not allow", smelt_held_text(Some(value)))); }
     typed
 }
 /// `value`, just read from `object`, as `wrap` gives it to a view. `undefined`, where the
@@ -799,7 +803,7 @@ impl SmeltObject {
         let mut fits = true;
         let dictionary = SmeltRecord::with_id_from_entries(self.id, self.iter().map(|(key, value)| {
             let typed = convert(value.clone());
-            if !matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_)) { fits &= smelt_entry_fits(&value, &erase(&typed)); }
+            if !matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_)) { fits &= smelt_entry_fits(&value, &erase(&typed), false); }
             (key, typed)
         }));
         //~ With no other holder, no untyped name is left that could see the two apart.

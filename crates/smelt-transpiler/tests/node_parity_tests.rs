@@ -6444,6 +6444,12 @@ fn dictionary_write_of_another_type() -> TestResult {
     verified_program("dictionary_write_of_another_type", &[]).map(drop)
 }
 
+/// A value of another type converts at a typed read where that prints what Node prints.
+#[test]
+fn dictionary_reads_that_print_the_same() -> TestResult {
+    verified_program("dictionary_reads_that_print_the_same", &[]).map(drop)
+}
+
 /// `undefined` under a key reads at the dictionary's type as a missing key does.
 #[test]
 fn undefined_under_a_dictionary_key() -> TestResult {
