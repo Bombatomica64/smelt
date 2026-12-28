@@ -90,7 +90,7 @@ fn main (FuncId(3)) -> None throws
     %1 temp: String
     %2 temp: None
     %3 temp: List<fn(Float) -> Float>
-    %4 temp: fn(fn(Float) -> Float, Int, List<fn(Float) -> Float>) -> Float
+    %4 temp: fn(fn(Float) -> Float, Float, List<fn(Float) -> Float>) -> Float
     %5 temp: List<Float>
     %6 temp: String
     %7 temp: None

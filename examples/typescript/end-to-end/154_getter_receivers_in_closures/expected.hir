@@ -98,8 +98,7 @@ interned types
   t18 = Generator<String, None, None>
   t19 = Optional<Request>
   t20 = fn(String) -> Bool
-  t21 = Int
-  t22 = Unknown
-  t23 = fn(String, Int, List<String>) -> Bool
-  t24 = List<Unknown>
-  t25 = fn(Context, List<String>) -> List<String>
+  t21 = Unknown
+  t22 = fn(String, Float, List<String>) -> Bool
+  t23 = List<Unknown>
+  t24 = fn(Context, List<String>) -> List<String>

@@ -266,7 +266,7 @@ impl ModuleBuilder<'_> {
                 "Array.from elements must lower to a list",
             ));
         };
-        let index_ty = self.ctx.krate.types.intern(Type::Int);
+        let index_ty = self.ctx.krate.types.intern(Type::Float);
         // not a new erasure: an `unknown` return hint means "no hint" to
         // closure-body lowering; a return that stays erased is recorded in
         // `callback_argument_with_return_hint`.

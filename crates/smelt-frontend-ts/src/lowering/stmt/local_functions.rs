@@ -658,7 +658,7 @@ impl ModuleBuilder<'_> {
                         Self::formal_parameters_function_length(&function.params),
                     )),
                     function_item: None,
-                    this_binding: smelt_hir::ClosureThis::Own,
+                    this_binding: smelt_hir::ClosureThis::Constructor,
                     span: this.span(function.span.start, function.span.end),
                 }),
                 ty: fn_ty,

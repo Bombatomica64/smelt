@@ -61,7 +61,7 @@ module examples/typescript/end-to-end/212_constructed_at_its_contextual_instance
     #48: Some<String | Float> = new Some<#13 = type 1>(#47)
     #49: List<None | Some<String | Float>> = [#44, #45, #48]
     #50: List<None | Some<String | Float>> = %2
-    #51: fn(None | Some<String | Float>, Int, List<None | Some<String | Float>>) -> String = closure BodyId(5) captures 0 -> String
+    #51: fn(None | Some<String | Float>, Float, List<None | Some<String | Float>>) -> String = closure BodyId(5) captures 0 -> String
     #52: List<String> = list_map #50, #51
     #53: String = " "
     #54: String = string_join #52, #53
@@ -100,6 +100,5 @@ interned types
   t19 = Some<Float>
   t20 = fn(None | Some<String | Float>, String) -> String
   t21 = Some<String>
-  t22 = Int
-  t23 = fn(None | Some<String | Float>, Int, List<None | Some<String | Float>>) -> String
-  t24 = List<String>
+  t22 = fn(None | Some<String | Float>, Float, List<None | Some<String | Float>>) -> String
+  t23 = List<String>
