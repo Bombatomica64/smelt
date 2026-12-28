@@ -36,7 +36,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let held = self.held(value, body);
         let given = self.items_view(held, None, body);
-        let operand = self.member_number(given, body);
+        let operand = self.member_value(given, body);
         let operand_ty = Self::expr_ty(body, operand);
         if !matches!(self.ctx.krate.types.get(operand_ty), Some(Type::List(_) | Type::Dict(_, _) | Type::Set(_) | Type::Tuple(_))) {
             self.special_methods_ran(&[operand], TRUTH_METHODS, body);
@@ -76,11 +76,10 @@ impl ModuleBuilder<'_> {
                 self.instance_truth(operand, name, span, body)
             }
             Some(Type::Union(members)) => {
+                // Each member is true by its own rule: a list by its length, an
+                // object by what its class says.
                 if members.iter().any(|member| !self.truth_is_to_bool(*member)) {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "the truth test of a union holding a container or class instance is not supported; test a narrowed value",
-                    ));
+                    return self.union_member_dispatch(operand, span, body, |this, member, inner| this.python_truth(member, span, inner));
                 }
                 Ok(self.bool_cast(operand, span, body))
             }
@@ -90,6 +89,7 @@ impl ModuleBuilder<'_> {
 
     /// Lower a test expression (`if`, `while`, ...) as a Python truth test.
     fn python_condition(&mut self, test: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.note_object_use(test);
         let value = self.expression(test, body)?;
         self.python_truth(value, self.span(test.range()), body)
     }

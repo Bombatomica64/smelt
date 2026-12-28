@@ -4,19 +4,6 @@ use super::*;
 #[test]
 fn unsupported_dict_get_forms_reject() -> TestResult {
     let mut ctx = HirCtx::new();
-    let wrong_key = lower_errors(
-        py!(r#"
-mapping: dict[str, int] = {"a": 1}
-value: int | None = mapping.get(1)
-"#),
-        &mut ctx,
-    )?;
-    ensure(
-        first_error(&wrong_key)?.message.contains("key type"),
-        "expected dict get key diagnostic",
-    )?;
-
-    let mut ctx = HirCtx::new();
     let wrong_default = lower_errors(
         py!(r#"
 mapping: dict[str, int] = {"a": 1}
@@ -224,19 +211,6 @@ value: int = mapping.pop()
     )?;
 
     let mut ctx = HirCtx::new();
-    let wrong_key = lower_errors(
-        py!(r#"
-mapping: dict[str, int] = {"a": 1}
-value: int = mapping.pop(1)
-"#),
-        &mut ctx,
-    )?;
-    ensure(
-        first_error(&wrong_key)?.message.contains("key type"),
-        "expected wrong key diagnostic",
-    )?;
-
-    let mut ctx = HirCtx::new();
     let wrong_default = lower_errors(
         py!(r#"
 mapping: dict[str, int] = {"a": 1}
@@ -250,38 +224,71 @@ value: int = mapping.pop("a", "x")
     )
 }
 
+/// `update` refuses a second positional argument, which raises `TypeError` in
+/// `CPython`.
+///
+/// Corrected requirement: this test also required the refusal of `d.update()`
+/// and of a dictionary of another value type. `CPython` accepts both: the first
+/// changes nothing, the second stores the values as they are
+/// (`dict_updates_that_cpython_accepts`).
 #[test]
 fn unsupported_dict_update_forms_reject() -> TestResult {
     let mut ctx = HirCtx::new();
-    let missing = lower_errors(
+    let errors = lower_errors(
         py!(r#"
 left: dict[str, int] = {"a": 1}
-result: None = left.update()
+left.update({"b": 2}, {"c": 3})
 "#),
         &mut ctx,
     )?;
     ensure(
-        first_error(&missing)?
+        first_error(&errors)?
             .message
-            .contains("exactly one dict argument"),
+            .contains("at most one positional argument"),
         "expected dict update arity diagnostic",
-    )?;
-
-    let mut ctx = HirCtx::new();
-    let wrong_type = lower_errors(
-        py!(r#"
-left: dict[str, int] = {"a": 1}
-right: dict[str, str] = {"b": "x"}
-result: None = left.update(right)
-"#),
-        &mut ctx,
-    )?;
-    ensure(
-        first_error(&wrong_type)?
-            .message
-            .contains("receiver dict type"),
-        "expected dict update type diagnostic",
     )
+}
+
+/// Corrected requirement: a key of another type than the dictionary's is no key of
+/// it, which `CPython` answers when it runs (`None`, a `KeyError`), so the lookup
+/// is lowered; it was refused.
+#[test]
+fn a_key_of_another_type_is_looked_up() -> TestResult {
+    for call in [
+        "mapping.get(1)",
+        "mapping.get(1, 5)",
+        "mapping.pop(1)",
+        "mapping.pop(1, 5)",
+    ] {
+        let mut ctx = HirCtx::new();
+        let source = format!("mapping: dict[str, int] = {{\"a\": 1}}\nprint({call})\n");
+        ensure(
+            lower_module(&source, &mut ctx).is_ok(),
+            format!("{call}: a key of another type is only missing"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A dictionary whose entries the receiver's type does not take goes in as it
+/// is, through the call that the value answers when it runs, never converted.
+#[test]
+fn dict_updates_that_cpython_accepts() -> TestResult {
+    for (update, is_dynamic) in [("left.update()", false), ("left.update(right)", true)] {
+        let mut ctx = HirCtx::new();
+        let source = format!(
+            "left: dict[str, int] = {{\"a\": 1}}\nright: dict[str, str] = {{\"b\": \"x\"}}\n{update}\n"
+        );
+        let module_id = lower_module(&source, &mut ctx)?;
+        let code = module_code(&ctx, module(&ctx, module_id)?)?;
+        ensure(
+            code.exprs()
+                .any(|expr| matches!(expr.kind, ExprKind::PyValueMethod { .. }))
+                == is_dynamic,
+            format!("{update}: only an entry of another type needs the run-time call"),
+        )?;
+    }
+    Ok(())
 }
 
 #[test]

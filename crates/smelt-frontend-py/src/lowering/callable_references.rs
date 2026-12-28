@@ -21,7 +21,7 @@ impl ModuleBuilder<'_> {
     /// callable of `arity` parameters, as the lambda calling it. `None` for
     /// anything whose value already is a function.
     fn callable_reference(&mut self, arg: &Expr, arity: usize, body: &Body) -> Option<CallableReference> {
-        let params = (0..arity).map(|position| format!("__smelt_builtin_arg_{position}")).collect::<Vec<_>>();
+        let params = (0..arity).map(|position| format!("{GIVEN_ARGUMENT}{position}")).collect::<Vec<_>>();
         let list = params.join(", ");
         if let Some(instance) = self.callable_instance(arg, body) {
             let takes = self.method_takes(instance, "__call__");
@@ -224,7 +224,7 @@ impl ModuleBuilder<'_> {
         let Some(takes) = self.method_takes(receiver, attr.attr.as_str()) else {
             return Ok(None);
         };
-        let params = (0..takes.len()).map(|position| format!("__smelt_builtin_arg_{position}")).collect::<Vec<_>>();
+        let params = (0..takes.len()).map(|position| format!("{GIVEN_ARGUMENT}{position}")).collect::<Vec<_>>();
         let passed = self.passed_on(receiver, attr.attr.as_str(), &params);
         let Some(reference) = Self::held_reference_passing(&attr.value, attr.attr.as_str(), &params, &passed, None) else {
             return Ok(None);
@@ -401,6 +401,31 @@ impl ModuleBuilder<'_> {
         let held = reference.lambda.parameters.as_mut()?.args.last_mut()?;
         held.default = Some(Box::new(receiver.clone()));
         Some(reference)
+    }
+
+    /// `arg`, a function of the module that is passed values of the types `passed`,
+    /// each a value of what it takes and not all of that type: the lambda that calls
+    /// it. `None` for one that takes them as they are, or does not take them.
+    fn forwarded_function(&mut self, arg: &Expr, passed: &[TypeId]) -> Option<ruff_python_ast::ExprLambda> {
+        let Expr::Name(name) = arg else {
+            return None;
+        };
+        let spelled = name.id.as_str();
+        if self.scope.locals.contains_key(spelled) {
+            return None;
+        }
+        let Item::Function(function) = self.item_ref(*self.items.get(spelled)?) else {
+            return None;
+        };
+        let takes = function.params.iter().map(|param| param.ty).collect::<Vec<_>>();
+        if !function.type_params.is_empty() || function.rest.is_some() || takes == passed || takes.len() != passed.len() {
+            return None;
+        }
+        if !passed.iter().zip(&takes).all(|(given, taken)| self.is_value_of(*given, *taken)) {
+            return None;
+        }
+        let list = (0..takes.len()).map(|position| format!("{GIVEN_ARGUMENT}{position}")).collect::<Vec<_>>().join(", ");
+        Self::reference_lambda(&format!("lambda {list}: {spelled}({list})"), name.range, None).map(|reference| reference.lambda)
     }
 
     /// The lambda `source` spells, placed at `range`.

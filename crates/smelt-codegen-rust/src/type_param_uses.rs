@@ -972,6 +972,7 @@ fn type_argument_answers(used: &ItemUse<'_>, value: &Rvalue) -> bool {
                 | Rvalue::PyValueUnpack { .. }
                 | Rvalue::PyValueRead { .. }
                 | Rvalue::PySorted { .. }
+                | Rvalue::PyListSort { .. }
                 | Rvalue::PyExtremum { .. }
         ),
         Answer::Makes | Answer::Moves | Answer::Keyed(_) | Answer::Passes | Answer::Reads => false,

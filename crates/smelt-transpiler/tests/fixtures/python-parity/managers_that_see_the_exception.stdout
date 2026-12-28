@@ -1,0 +1,15 @@
+['a']
+clean None None None
+<class '__main__.Missing'> Missing Missing('code 4') True
+False True True False
+app 5
+['a', '4']
+<class 'KeyError'> KeyError KeyError('k') True
+False False False True
+<class 'ValueError'> ValueError ValueError('v') True
+True False False False
+<class 'ValueError'> True ValueError True
+<class 'IndexError'> IndexError IndexError('list index out of range') True
+False False False True
+<class 'ValueError'> <class '__main__.Missing'> ValueError Missing
+<class '__main__.Missing'> True True False

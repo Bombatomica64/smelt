@@ -26,6 +26,7 @@ use crate::classes::find_class;
 use crate::dataclass_equality::compared_fields;
 use crate::emitter::EmitContext;
 use crate::emitter::py_text_protocol::protocol_method_call;
+use crate::runtime_demand::Need;
 
 /// The Python classes whose instances are the keys of a dict, the members of a
 /// set, or in one: an item of a tuple, a field a dataclass compares. A class
@@ -91,6 +92,12 @@ pub(crate) fn member_methods(
         return Ok(None);
     }
     let mut hash = String::new();
+    let can_fail = context.demand().has(Need::PyUnhashable);
+    let method = if can_fail {
+        "py_member_hash"
+    } else {
+        "smelt_member_hash_key"
+    };
     // A handle of a class with subclasses may hold an instance of any.
     if context.is_polymorphic_class(class) {
         for concrete in concrete_classes(mir, context.polymorphic_classes(), class) {
@@ -101,7 +108,7 @@ pub(crate) fn member_methods(
             }
             let name = context.names().type_name(concrete)?.as_str();
             hash.push_str(&format!(
-                "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner>>() {{ Ok(smelt_cell) => return {name}(smelt_cell).smelt_member_hash_key(), Err(smelt_other) => smelt_other }}; "
+                "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner>>() {{ Ok(smelt_cell) => return {name}(smelt_cell).{method}(), Err(smelt_other) => smelt_other }}; "
             ));
         }
         if !hash.is_empty() {
@@ -109,15 +116,39 @@ pub(crate) fn member_methods(
         }
     }
     hash.push_str(&own_hash(mir, context, class)?);
+    let hashes = hash_methods(context, &hash);
     Ok(Some(format!(
-        "fn smelt_same_member(&self, other: &Self) -> bool {{ self == other }}\n    fn smelt_member_hash_key(&self) -> Option<u64> {{ {hash} }}"
+        "fn smelt_same_member(&self, other: &Self) -> bool {{ self == other }}\n{hashes}"
     )))
 }
 
-/// The hash of an instance of exactly `class`.
+/// The method that hashes a value as a dict's key.
+pub(crate) fn key_hash_method(context: &EmitContext) -> &'static str {
+    if context.demand().has(Need::PyUnhashable) {
+        "py_key_hash"
+    } else {
+        "smelt_member_hash_key"
+    }
+}
+
+/// The methods that hash a member by `hash`: the body of `py_member_hash` where
+/// some type of the program cannot be hashed, else that of
+/// `smelt_member_hash_key`.
+pub(crate) fn hash_methods(context: &EmitContext, hash: &str) -> String {
+    if context.demand().has(Need::PyUnhashable) {
+        format!(
+            "    fn smelt_member_hash_key(&self) -> Option<u64> {{ self.py_member_hash().unwrap_or_else(|[_, smelt_part]| smelt_panic_throw(smelt_py_unhashable(smelt_part))) }}\n    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> {{ {hash} }}\n"
+        )
+    } else {
+        format!("    fn smelt_member_hash_key(&self) -> Option<u64> {{ {hash} }}\n")
+    }
+}
+
+/// The hash of an instance of exactly `class`, as `hash_methods` takes it.
 fn own_hash(mir: &Mir, context: &EmitContext, class: Symbol) -> Result<String, EmitError> {
-    let said = find_class(mir, class).and_then(|found| {
-        found.protocols.iter().find_map(|protocol| {
+    let found = find_class(mir, class);
+    let said = found.and_then(|own| {
+        own.protocols.iter().find_map(|protocol| {
             if let MirClassProtocol::Hash { method } = protocol {
                 Some(*method)
             } else {
@@ -125,20 +156,26 @@ fn own_hash(mir: &Mir, context: &EmitContext, class: Symbol) -> Result<String, E
             }
         })
     });
+    let name = crate::class_identity::python_class_name(mir, class);
+    let can_fail = context.demand().has(Need::PyUnhashable);
+    let answer = |hash: &str| {
+        if can_fail {
+            format!("Ok(Some({hash}))")
+        } else {
+            format!("Some({hash})")
+        }
+    };
     if let Some(protocol) = said {
         let Some(method) = protocol.and_then(|id| mir.function(id)) else {
-            return Ok(unhashable(crate::class_identity::python_class_name(
-                mir, class,
-            )));
+            return Ok(format!("Err([{name:?}, {name:?}])"));
         };
         let call = protocol_method_call(mir, context, method, ("self", ""))?;
-        return Ok(format!("Some(smelt_js_hash_one(&{call}))"));
+        return Ok(answer(&format!("smelt_js_hash_one(&{call})")));
     }
     let Some(fields) = compared_fields(mir, class) else {
-        return Ok(
-            "Some(smelt_js_hash_one(&(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
-                .to_owned(),
-        );
+        return Ok(answer(
+            "smelt_js_hash_one(&(::std::rc::Rc::as_ptr(&self.0) as *const () as usize))",
+        ));
     };
     let builtin = |ty: TypeId| match mir.types.get(ty) {
         Some(Type::List(_)) => Some("list"),
@@ -146,22 +183,27 @@ fn own_hash(mir: &Mir, context: &EmitContext, class: Symbol) -> Result<String, E
         Some(Type::Set(_)) => Some("set"),
         _ => None,
     };
-    if let Some(name) = fields.iter().find_map(|field| builtin(field.ty)) {
-        return Ok(unhashable(name));
+    if let Some(part) = fields.iter().find_map(|field| builtin(field.ty)) {
+        return Ok(format!("Err([{name:?}, {part:?}])"));
     }
     let hashes = fields
         .iter()
         .map(|field| {
-            format!(
-                "smelt_held.{}.smelt_member_hash_key()?",
-                context.names().field_text(mir, field.name)
-            )
+            let part = context.names().field_text(mir, field.name);
+            if can_fail {
+                format!(
+                    "match smelt_held.{part}.py_member_hash() {{ Ok(Some(smelt_hash)) => smelt_hash, Ok(None) => return Ok(None), Err([_, smelt_part]) => return Err([{name:?}, smelt_part]) }}"
+                )
+            } else {
+                format!("smelt_held.{part}.smelt_member_hash_key()?")
+            }
         })
         .collect::<Vec<_>>()
         .join(", ");
     Ok(format!(
-        "let smelt_held = self.0.borrow(); let smelt_hashes: [u64; {}] = [{hashes}]; Some(smelt_js_hash_one(&smelt_hashes))",
-        fields.len()
+        "let smelt_held = self.0.borrow(); let smelt_hashes: [u64; {}] = [{hashes}]; {}",
+        fields.len(),
+        answer("smelt_js_hash_one(&smelt_hashes)")
     ))
 }
 
@@ -204,10 +246,7 @@ pub(crate) fn dynamic_hash(
     });
     if let Some(protocol) = said {
         let Some(method) = protocol.and_then(|id| mir.function(id)) else {
-            return Ok(format!(
-                "|_| smelt_panic_throw(smelt_py_unhashable({:?}))",
-                crate::class_identity::python_class_name(mir, class.name)
-            ));
+            return Ok("|_| SmeltPyHashed::Unhashable".to_owned());
         };
         let call = protocol_method_call(mir, context, method, ("smelt_value", ""))?;
         return Ok(format!(
@@ -234,13 +273,6 @@ pub(crate) fn dynamic_hash(
         ));
     }
     Ok("|_| SmeltPyHashed::Identity".to_owned())
-}
-
-/// Raises the `TypeError` of hashing a value of the class named `name`.
-fn unhashable(name: &str) -> String {
-    format!(
-        "smelt_panic_throw(SmeltPyException::new(&[\"TypeError\", \"Exception\", \"BaseException\"], vec![SmeltPyException::arg(&\"unhashable type: '{name}'\".to_owned())]).into_error())"
-    )
 }
 
 /// Whether hashing some keyed class can raise.

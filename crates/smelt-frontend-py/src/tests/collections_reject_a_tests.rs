@@ -172,21 +172,27 @@ copied: list[int] = values.copy(1)
     )
 }
 
+/// Corrected requirement: no item of the list equals one of another type, which
+/// `CPython` answers when it runs (`0`, a `ValueError`), so the search is lowered;
+/// it was refused.
+#[test]
+fn an_item_of_another_type_is_searched() -> TestResult {
+    for call in ["count(\"x\")", "index(\"x\")", "remove(\"x\")"] {
+        let mut ctx = HirCtx::new();
+        let source = format!("values: list[int] = [1, 2]\nprint(values.{call})\n");
+        let module_id = lower_module(&source, &mut ctx)?;
+        let code = module_code(&ctx, module(&ctx, module_id)?)?;
+        ensure(
+            code.exprs()
+                .any(|expr| matches!(expr.kind, ExprKind::PyValueMethod { .. })),
+            format!("{call}: the list is not asked when the program runs"),
+        )?;
+    }
+    Ok(())
+}
+
 #[test]
 fn unsupported_list_count_forms_reject() -> TestResult {
-    let mut ctx = HirCtx::new();
-    let wrong_type = lower_errors(
-        py!(r#"
-values: list[int] = [1, 2]
-count: int = values.count("x")
-"#),
-        &mut ctx,
-    )?;
-    ensure(
-        first_error(&wrong_type)?.message.contains("element type"),
-        "expected list count type diagnostic",
-    )?;
-
     let mut ctx = HirCtx::new();
     let wrong_arity = lower_errors(
         py!(r"
@@ -206,19 +212,6 @@ count: int = values.count()
 #[test]
 fn unsupported_list_index_forms_reject() -> TestResult {
     let mut ctx = HirCtx::new();
-    let wrong_type = lower_errors(
-        py!(r#"
-values: list[int] = [1, 2]
-index: int = values.index("x")
-"#),
-        &mut ctx,
-    )?;
-    ensure(
-        first_error(&wrong_type)?.message.contains("element type"),
-        "expected list index type diagnostic",
-    )?;
-
-    let mut ctx = HirCtx::new();
     let unsupported_bounds = lower_errors(
         py!(r"
 values: list[int] = [1, 2]
@@ -236,19 +229,6 @@ index: int = values.index(1, 0)
 
 #[test]
 fn unsupported_list_remove_forms_reject() -> TestResult {
-    let mut ctx = HirCtx::new();
-    let wrong_type = lower_errors(
-        py!(r#"
-values: list[int] = [1, 2]
-result: None = values.remove("x")
-"#),
-        &mut ctx,
-    )?;
-    ensure(
-        first_error(&wrong_type)?.message.contains("element type"),
-        "expected list remove type diagnostic",
-    )?;
-
     let mut ctx = HirCtx::new();
     let wrong_arity = lower_errors(
         py!(r"

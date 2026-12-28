@@ -140,6 +140,8 @@ impl ModuleBuilder<'_> {
             {
                 let declared = self.intern_type(Type::Class { name, args });
                 self.collect_type_evidence(declared, member, EvidencePosition::Exact, &mut solved);
+            } else if self.is_protocol_value(member) {
+                self.collect_member_evidence((member, own), Sought::Class, &mut solved);
             }
         }
         self.solve_type_evidence(&mut solved);

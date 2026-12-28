@@ -1,0 +1,40 @@
+True True False False False False
+a a None a none
+a a
+a gone {2.0: 'b', 0.5: 'c', 9007199254740992.0: 'big'}
+{0.5: 'c', 9007199254740992.0: 'big'}
+no True
+no 1
+3 back
+True False True [1] [1] None [1]
+{1: [1, 9], 2: []}
+True 1 1
+1 {'b': 2}
+KeyError 'a'
+False None 5
+7 {'a': 1, 'b': 2}
+KeyError 'zz'
+False None 5
+7 {'a': 1, 'b': 2}
+KeyError 3
+False None 5
+7 {'a': 1, 'b': 2}
+KeyError None
+False None 5
+7 {'a': 1, 'b': 2}
+KeyError 1.5
+TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+False None 5
+7 {'a': 1, 'b': 2}
+KeyError ('a',)
+1 True False True 3
+3 {('a', 'x'): 2, ('b', 1): 60}
+True False
+{('b', 2)}
+True True True False True False
+{2.5} {2}
+no 1
+True False
+False False
+x 5 b {1: 'x', 2: 5, 'a': 'b'}
+5 1 {None: 1, 'c': 5}

@@ -65,7 +65,11 @@ pub trait SmeltJsMember: Clone {
 // @smelt:if unknown
 impl<T: Clone + IntoSmeltUnknown> SmeltJsMember for T {
     fn js_same_member(&self, other: &Self) -> bool { self.smelt_same_member(other) }
-    fn js_member_hash_key(&self) -> Option<u64> { self.smelt_member_hash_key() }
+// @smelt:if py_unhashable
+    fn js_member_hash_key(&self) -> Option<u64> { self.py_member_hash().unwrap_or_else(|[name, part]| smelt_panic_throw(smelt_py_unusable(name, "a set element", part))) }
+// @smelt:else
+//=     fn js_member_hash_key(&self) -> Option<u64> { self.smelt_member_hash_key() }
+// @smelt:end
     fn js_member_integer_key(&self) -> Option<i32> { self.smelt_integer_key() }
 }
 // @smelt:end

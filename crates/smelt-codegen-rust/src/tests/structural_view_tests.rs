@@ -677,7 +677,6 @@ fn a_union_field_is_stored_in_the_generic_enum() {
         ("T | string", "Map<string, number>"),
         ("T | string", "Set<number>"),
         ("T | string", "Record<string, number>"),
-        ("T | string", "() => number"),
         ("T[] | string", "number"),
         ("(T | string)[]", "number"),
         ("Box<T> | Map<string, T>", "number"),
@@ -694,6 +693,17 @@ fn a_union_field_is_stored_in_the_generic_enum() {
             "`{field}` at `{instance}`:\n{read}"
         );
     }
+}
+
+/// No instance holds a bare function, which has none of the conversions a type
+/// argument needs (`crate::function_arguments`): the record is the instance at
+/// `unknown`, and its union the generic enum at `unknown`. What the program
+/// prints is the parity fixture `function_type_argument_unions`.
+#[test]
+fn a_union_field_at_a_function_is_the_instance_at_unknown() {
+    let (source, read) = union_field("T | string", "() => number", "");
+    assert!(source.contains("held: SmeltUnion"), "{source}");
+    assert!(read.contains("c: Cell<SmeltUnknown>"), "{read}");
 }
 
 /// A union field that stays erased, because the program also has the record at
@@ -734,7 +744,6 @@ fn an_erased_union_field_is_converted_only_where_it_stays_one_object() {
         ("T | string", "Map<string, number>"),
         ("T | string", "Set<number>"),
         ("T | string", "Record<string, number>"),
-        ("T | string", "() => number"),
     ] {
         assert!(!converts(field, instance), "`{field}` at `{instance}`");
     }

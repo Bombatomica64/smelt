@@ -274,6 +274,16 @@ impl DistinctClasses {
         self.written.get(bare).map_or(bare, String::as_str)
     }
 
+    /// The `__name__` of the class `class`, or its `__qualname__` when
+    /// `qualified`.
+    pub(crate) fn printed_name(&self, class: &str, qualified: bool) -> String {
+        if qualified {
+            self.qualified_name(class)
+        } else {
+            self.shown_name(class).to_owned()
+        }
+    }
+
     /// The qualified name that the source gives the class `class`, when it has
     /// a new one.
     pub(crate) fn written_name(&self, class: &str) -> Option<String> {

@@ -1580,6 +1580,51 @@ fn exported_binding_read_from_a_body_above_it() -> TestResult {
     Ok(())
 }
 
+/// What a module assigns while it is evaluated counts for a read through the
+/// namespace the promise of `import("./state")` gives, wherever the namespace
+/// goes. It does not count once an import hands the namespace out: `early.ts`,
+/// which `state.ts` imports, has it while `state.ts` still runs, and Node prints
+/// `undefined`.
+#[test]
+fn a_namespace_an_import_hands_out_early_proves_nothing() -> TestResult {
+    let main = "import { level } from \"./read.ts\";\n\
+         import(\"./state.ts\").then((state) => console.log(level(state)));\n";
+    let read = "export function level(state: typeof import(\"./state.ts\")): number { return state.level; }\n";
+    let state = "export let level: number;\nlevel = 3;\n";
+    let early = "import * as state from \"./state.ts\";\nimport { level } from \"./read.ts\";\n\
+         console.log(level(state));\n";
+    let build = |state_text: &str| -> TestResult<Result<String, String>> {
+        let project = TempProject::new()?;
+        let root = project.path();
+        fs::create_dir_all(root.join("src"))?;
+        for (name, text) in [
+            ("main", main),
+            ("read", read),
+            ("state", state_text),
+            ("early", early),
+        ] {
+            fs::write(root.join(format!("src/{name}.ts")), text)?;
+        }
+        fs::write(
+            root.join("Smelt.toml"),
+            "[project]\nname = \"early-namespace\"\nversion = \"0.1.0\"\n\n[sources]\n\
+             entries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\n\
+             crate-name = \"early_namespace\"\nbuild = false\n",
+        )?;
+        Ok(smelt_in(root, &["build"]).map_err(|error| error.to_string()))
+    };
+    if let Err(message) = build(state)? {
+        return Err(format!("the promised namespace is refused: {message}").into());
+    }
+    let refusal = build(&format!("import \"./early.ts\";\n{state}"))?.err();
+    ensure(
+        refusal.as_ref().is_some_and(|message| {
+            message.contains("smelt::absent-read") && message.contains("cannot prove `level`")
+        }),
+        format!("expected a refusal of the read in `read.ts`, got: {refusal:?}"),
+    )
+}
+
 /// A read of a module `let` in another module is refused where the program
 /// really runs it before the assignment (`SmeltError::absent_read`): the walk
 /// follows calls across modules in evaluation order. An importer calls the

@@ -1,0 +1,6 @@
+Money(2) 5 Money(68) Money(-17) ~17
+Money(1) Money(1) True
+unsupported operand type(s) for ** or pow(): 'Money' and 'str'
+unsupported operand type(s) for ** or pow(): 'int' and 'Money'
+bad operand type for unary +: 'Money'
+65

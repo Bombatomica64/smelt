@@ -97,11 +97,9 @@ impl ModuleBuilder<'_> {
     /// function, so it is typed here, once this module's signatures are known.
     pub(in crate::lowering) fn declare_module_class_fields(&mut self, program: &Program<'_>) {
         for statement in &program.body {
-            let class = match statement {
-                Statement::ExportDeclaration(export) => class_of(&export.declaration),
-                other => other.as_declaration().and_then(class_of),
+            let Some(class) = declared_class(statement) else {
+                continue;
             };
-            let Some(class) = class else { continue };
             let Some(name) = self.class_symbol_ahead(class) else {
                 continue;
             };
@@ -110,6 +108,74 @@ impl ModuleBuilder<'_> {
                 self.ctx.type_alias_fields.write().insert(name, fields);
             }
         }
+    }
+
+    /// Record, for the whole crate, the members of this module's classes that no
+    /// annotation types (`n = 1`, `get half() { .. }`), at the types the checker
+    /// gives them.
+    ///
+    /// A module can read such a member of a class whose module lowers after its
+    /// own: it imports the class for its type only, or the two are in a cycle.
+    /// What names a type is declared for every module by now, but no function
+    /// is, so nothing but the checker can say what an initializer or a getter
+    /// gives. A callable member is left out, as
+    /// [`Self::predeclared_class_member_fields`] says.
+    pub(in crate::lowering) fn predeclare_inferred_members(&mut self, program: &Program<'_>) {
+        for statement in &program.body {
+            let Some(class) = declared_class(statement).filter(|class| has_inferred_members(class))
+            else {
+                continue;
+            };
+            let Some(name) = self.class_symbol_ahead(class) else {
+                continue;
+            };
+            let Ok(type_params) = self.push_type_parameter_scope(class.type_parameters.as_deref())
+            else {
+                continue;
+            };
+            let enclosing_this = self.enter_this_type(name, &type_params);
+            let erasures = self.ctx.krate.erasures.len();
+            let inferred = self.inferred_members(&class.body.body);
+            // The class's own lowering logs the erasure of its types.
+            self.ctx.krate.erasures.truncate(erasures);
+            self.this_type = enclosing_this;
+            self.pop_type_parameter_scope();
+            if !inferred.is_empty() {
+                let known = self.ctx.type_alias_fields.write();
+                add_missing(known.entry(name).or_default(), inferred);
+            }
+        }
+    }
+
+    /// The instance members among `elements` with no annotation that the checker
+    /// types, but for the callable ones.
+    fn inferred_members(&mut self, elements: &[ClassElement<'_>]) -> Vec<Field> {
+        let mut fields = Vec::new();
+        for element in elements.iter().filter(|element| is_inferred(element)) {
+            let Some(key) = element.property_key() else {
+                continue;
+            };
+            if !self.is_resolvable_property_key(key) {
+                continue;
+            }
+            let ty = match element {
+                ClassElement::MethodDefinition(getter) => self.checker_method_return_type(getter),
+                _ => self.checker_binding_type(key.span().start, key.span().end),
+            };
+            if let (Some(ty), Ok(name)) = (ty, self.property_key_symbol(key))
+                && !self.type_mentions_unknown(ty)
+                && !matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_)))
+            {
+                fields.push(Field {
+                    name,
+                    ty,
+                    visibility: Visibility::Public,
+                    optional: false,
+                    span: self.span(key.span().start, key.span().end),
+                });
+            }
+        }
+        fields
     }
 
     /// Record the members and the base of each class that `statements` of a body
@@ -571,12 +637,52 @@ fn add_missing(fields: &mut Vec<Field>, more: Vec<Field>) {
     }
 }
 
-/// The class `declaration` declares.
-fn class_of<'a, 'b>(declaration: &'b Declaration<'a>) -> Option<&'b Class<'a>> {
+/// The class `statement` declares, exported or not.
+fn declared_class<'a, 'b>(statement: &'b Statement<'a>) -> Option<&'b Class<'a>> {
+    let declaration = match statement {
+        Statement::ExportDeclaration(export) => &export.declaration,
+        other => other.as_declaration()?,
+    };
     match declaration {
         Declaration::ClassDeclaration(class) if !class.declare => Some(class),
         _ => None,
     }
+}
+
+/// Whether `class` has a member only the checker types before the class is
+/// lowered.
+fn has_inferred_members(class: &Class<'_>) -> bool {
+    class.body.body.iter().any(is_inferred)
+}
+
+/// Whether `element` is an instance member read by another module that has no
+/// annotation: a field with an initializer, or a getter.
+fn is_inferred(element: &ClassElement<'_>) -> bool {
+    match element {
+        ClassElement::PropertyDefinition(property) => {
+            !property.r#static
+                && property.type_annotation.is_none()
+                && property.value.is_some()
+                && !matches!(property.key, PropertyKey::PrivateIdentifier(_))
+        }
+        ClassElement::MethodDefinition(method) => {
+            method.kind == MethodDefinitionKind::Get
+                && !method.r#static
+                && method.value.return_type.is_none()
+                && !matches!(method.key, PropertyKey::PrivateIdentifier(_))
+        }
+        _ => false,
+    }
+}
+
+/// Whether a module declares a class with members only the checker types before
+/// the class is lowered ([`ModuleBuilder::predeclare_inferred_members`]).
+pub(in crate::lowering) fn declares_inferred_members(program: &Program<'_>) -> bool {
+    program
+        .body
+        .iter()
+        .filter_map(declared_class)
+        .any(has_inferred_members)
 }
 
 /// The names the visited statements read, as values and as types.

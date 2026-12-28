@@ -1,3 +1,6 @@
+/// Why the items of an argument do not go into a set.
+const SET_ITEMS: &str = "the items of a set and those of its argument have no type in common";
+
 impl ModuleBuilder<'_> {
     // Each builtin method checks its receiver's type before its arity: a
     // method of the same name on another receiver (a user class's `get`)
@@ -28,11 +31,8 @@ impl ModuleBuilder<'_> {
         }
         let element_ty = *list_element_ty;
         let item = self.compared_item(&call.arguments.args[0], element_ty, body)?;
-        if Self::expr_ty(body, item) != element_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "list.count() item must match the list element type",
-            ));
+        if Self::expr_ty(body, item) != element_ty || self.compares_protocol_value(element_ty) {
+            return self.item_call_at_run_time((list, "count", item), Some(Type::PyInt), self.span(call.range()), body).map(Some);
         }
         let span = self.span(call.range());
         Ok(Some(self.machine_int_as_py_int(ExprKind::ListCount { list, item }, span, body)))
@@ -98,8 +98,8 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// Lower Python `dict.update(other, key=value)` calls for same-typed
-    /// dictionaries. The keywords are the entries that go in last.
+    /// Lower Python `dict.update(other, key=value)`: `other` is a mapping or an
+    /// iterable of pairs, and the keywords are the entries that go in last.
     pub(super) fn dict_update_call_expression(
         &mut self,
         call: &ruff_python_ast::ExprCall,
@@ -116,38 +116,12 @@ impl ModuleBuilder<'_> {
         if !matches!(self.ctx.krate.types.get(dict_ty), Some(Type::Dict(_, _))) {
             return Ok(None);
         }
-        let span = self.span(call.range());
-        let (positional, keywords) = (&call.arguments.args, &call.arguments.keywords);
-        if positional.len() > 1 || (positional.is_empty() && keywords.is_empty()) {
-            return Err(SmeltError::unsupported(span, "dict.update() requires exactly one dict argument"));
-        }
-        let mut others = Vec::new();
-        for arg in positional {
-            let given = self.expression_with_hint(arg, body, Some(dict_ty))?;
-            if Self::expr_ty(body, given) != dict_ty {
-                return Err(SmeltError::unsupported(
-                    self.span(arg.range()),
-                    "dict.update() argument must match the receiver dict type",
-                ));
-            }
-            others.push(given);
-        }
-        if let Some(&Type::Dict(key_ty, value_ty)) = self.ctx.krate.types.get(dict_ty).filter(|_| !keywords.is_empty()) {
-            if self.ctx.krate.types.get(key_ty) != Some(&Type::PyStr) {
-                return Err(SmeltError::unsupported(span, "dict.update() keywords need a dict with str keys"));
-            }
-            others.push(self.kwargs_argument(&keywords.iter().collect::<Vec<_>>(), value_ty, span, body)?);
-        }
-        let other = match *others {
-            [only] => only,
-            _ => Self::merged_dicts(others, dict_ty, span, body),
+        let (span, ty) = (self.span(call.range()), self.intern_type(Type::UNDEFINED));
+        let kind = match self.update_entries(&call.arguments, dict_ty, span, body)? {
+            UpdateEntries::Typed(other) => ExprKind::DictUpdate { dict, other },
+            UpdateEntries::Dynamic(given) => return self.dynamic_update((dict, given), &call.arguments.keywords, span, body).map(Some),
         };
-        let ty = self.intern_type(Type::UNDEFINED);
-        Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::DictUpdate { dict, other },
-            ty,
-            span: self.span(call.range()),
-        })))
+        Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
     }
 
     /// Lower Python `dict.pop(key[, default])` calls.
@@ -175,13 +149,7 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.compared_item(&call.arguments.args[0], key_ty, body)?;
-        if Self::expr_ty(body, key) != key_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "dict.pop() key must match the dict key type",
-            ));
-        }
+        let key = self.sought_key(&call.arguments.args[0], key_ty, body)?;
         let default = call
             .arguments
             .args
@@ -251,13 +219,7 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.compared_item(&call.arguments.args[0], key_ty, body)?;
-        if Self::expr_ty(body, key) != key_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "dict.get() key must match the dict key type",
-            ));
-        }
+        let key = self.sought_key(&call.arguments.args[0], key_ty, body)?;
         let default = call
             .arguments
             .args
@@ -301,13 +263,10 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.compared_item(&call.arguments.args[0], key_ty, body)?;
-        if Self::expr_ty(body, key) != key_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "dict.setdefault() key must match the dict key type",
-            ));
-        }
+        // A key it does not find is stored.
+        let mismatch = "dict.setdefault() key must match the dict key type";
+        let given = self.stored_value(&call.arguments.args[0], key_ty, mismatch, body)?;
+        let key = self.at_dynamic_slot(given, key_ty, body)?;
         let default = self.stored_value(
             &call.arguments.args[1],
             value_ty,
@@ -404,121 +363,92 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.range()),
             })));
         }
-        if matches!(
-            method,
-            "union" | "intersection" | "difference" | "symmetric_difference"
-        ) {
-            if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
-                return Err(SmeltError::unsupported(
-                    self.span(call.range()),
-                    "set union/intersection/difference/symmetric_difference require exactly one set argument",
-                ));
-            }
-            let right = self.expression(&call.arguments.args[0], body)?;
-            if Self::expr_ty(body, right) != set_ty {
-                return Err(SmeltError::unsupported(
-                    self.span(call.arguments.args[0].range()),
-                    "set algebra argument must match the receiver set type",
-                ));
-            }
-            let op = match method {
-                "union" => SetBinaryOp::Union,
-                "intersection" => SetBinaryOp::Intersection,
-                "difference" => SetBinaryOp::Difference,
-                "symmetric_difference" => SetBinaryOp::SymmetricDifference,
-                _ => return Ok(None),
-            };
-            return Ok(Some(body.push_expr(HirExpr {
-                kind: ExprKind::SetBinary {
-                    op,
-                    left: set,
-                    right,
-                },
-                ty: set_ty,
-                span: self.span(call.range()),
-            })));
+        if matches!(method, "add" | "discard" | "remove") {
+            return self.set_item_method(method, (set, element_ty), call, body);
         }
-        if let Some(op) = match method {
-            "update" => Some(SetBinaryOp::Union),
-            "intersection_update" => Some(SetBinaryOp::Intersection),
-            "difference_update" => Some(SetBinaryOp::Difference),
-            "symmetric_difference_update" => Some(SetBinaryOp::SymmetricDifference),
+        let span = self.span(call.range());
+        let others = self.set_operands(set_ty, call, body)?;
+        let algebra = match method {
+            "union" => Some(SetBinaryOp::Union),
+            "intersection" => Some(SetBinaryOp::Intersection),
+            "difference" => Some(SetBinaryOp::Difference),
+            "symmetric_difference" => Some(SetBinaryOp::SymmetricDifference),
             _ => None,
-        } {
-            let [other_arg] = call.arguments.args.as_ref() else {
-                return Err(SmeltError::unsupported(
-                    self.span(call.range()),
-                    "set update methods require exactly one set argument",
-                ));
-            };
-            if !call.arguments.keywords.is_empty() {
-                return Err(SmeltError::unsupported(self.span(call.range()), "set update methods take no keywords"));
+        };
+        if let Some(op) = algebra {
+            let mut made = body.push_expr(HirExpr { kind: ExprKind::SetCopy { set }, ty: set_ty, span });
+            for (index, other) in others.into_iter().enumerate() {
+                let left = if index == 0 { set } else { made };
+                made = self.set_algebra(op, (left, other), (SET_ITEMS, span), body)?;
             }
-            let other = self.expression(other_arg, body)?;
-            if Self::expr_ty(body, other) != set_ty {
-                return Err(SmeltError::unsupported(
-                    self.span(call.arguments.args[0].range()),
-                    "set update argument must match the receiver set type",
-                ));
-            }
+            return Ok(Some(made));
+        }
+        let update = match method {
+            // Each takes every item of the others, or drops it.
+            "update" => Some((SetBinaryOp::Union, SetBinaryOp::Union)),
+            "difference_update" => Some((SetBinaryOp::Difference, SetBinaryOp::Union)),
+            "intersection_update" => Some((SetBinaryOp::Intersection, SetBinaryOp::Intersection)),
+            "symmetric_difference_update" => Some((SetBinaryOp::SymmetricDifference, SetBinaryOp::SymmetricDifference)),
+            _ => None,
+        };
+        if let Some((op, joined)) = update {
             let ty = self.intern_type(Type::UNDEFINED);
-            return Ok(Some(body.push_expr(HirExpr {
-                kind: ExprKind::SetUpdate { op, set, other },
-                ty,
-                span: self.span(call.range()),
-            })));
-        }
-        if method == "isdisjoint" {
-            if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
-                return Err(SmeltError::unsupported(
-                    self.span(call.range()),
-                    "set.isdisjoint() requires exactly one set argument",
-                ));
-            }
-            let right = self.expression(&call.arguments.args[0], body)?;
-            if Self::expr_ty(body, right) != set_ty {
-                return Err(SmeltError::unsupported(
-                    self.span(call.arguments.args[0].range()),
-                    "set.isdisjoint() argument must match the receiver set type",
-                ));
-            }
-            let ty = self.intern_type(Type::Bool);
-            return Ok(Some(body.push_expr(HirExpr {
-                kind: ExprKind::SetDisjoint { left: set, right },
-                ty,
-                span: self.span(call.range()),
-            })));
-        }
-        if matches!(method, "issubset" | "issuperset") {
-            if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
-                return Err(SmeltError::unsupported(
-                    self.span(call.range()),
-                    "set.issubset()/issuperset() require exactly one set argument",
-                ));
-            }
-            let right = self.expression(&call.arguments.args[0], body)?;
-            if Self::expr_ty(body, right) != set_ty {
-                return Err(SmeltError::unsupported(
-                    self.span(call.arguments.args[0].range()),
-                    "set.issubset()/issuperset() argument must match the receiver set type",
-                ));
-            }
-            let op = match method {
-                "issubset" => SetRelationOp::IsSubset,
-                "issuperset" => SetRelationOp::IsSuperset,
-                _ => return Ok(None),
+            let mut sets = others.into_iter();
+            let Some(first) = sets.next() else {
+                return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Literal(smelt_hir::Literal::None), ty, span })));
             };
-            let ty = self.intern_type(Type::Bool);
-            return Ok(Some(body.push_expr(HirExpr {
-                kind: ExprKind::SetRelation {
-                    op,
-                    left: set,
-                    right,
-                },
-                ty,
-                span: self.span(call.range()),
-            })));
+            let given = sets.try_fold(first, |made, other| self.set_algebra(joined, (made, other), (SET_ITEMS, span), body))?;
+            let other = self.read_at_type(given, set_ty, body)?.ok_or_else(|| SmeltError::unsupported(span, SET_ITEMS))?;
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::SetUpdate { op, set, other }, ty, span })));
         }
+        let [other] = others.as_slice() else {
+            return Err(SmeltError::unsupported(span, format!("set.{method}() takes one argument")));
+        };
+        let (left, right) = self.read_together(set, *other, body)?.ok_or_else(|| SmeltError::unsupported(span, SET_ITEMS))?;
+        let kind = match method {
+            "isdisjoint" => ExprKind::SetDisjoint { left, right },
+            "issubset" => ExprKind::SetRelation { op: SetRelationOp::IsSubset, left, right },
+            _ => ExprKind::SetRelation { op: SetRelationOp::IsSuperset, left, right },
+        };
+        let ty = self.intern_type(Type::Bool);
+        Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
+    }
+
+    /// The arguments of the set method `call` as sets: any iterable gives its items.
+    fn set_operands(&mut self, set_ty: smelt_hir::TypeId, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        if !call.arguments.keywords.is_empty() {
+            return Err(SmeltError::unsupported(self.span(call.range()), "the methods of a set take no keywords"));
+        }
+        let mut operands = Vec::with_capacity(call.arguments.args.len());
+        for arg in &call.arguments.args {
+            let span = self.span(arg.range());
+            // An empty display has the items of the set.
+            let is_empty = matches!(arg, Expr::List(list) if list.elts.is_empty())
+                || matches!(arg, Expr::Tuple(tuple) if tuple.elts.is_empty())
+                || matches!(arg, Expr::Dict(dict) if dict.items.is_empty());
+            if is_empty {
+                operands.push(body.push_expr(HirExpr { kind: ExprKind::SetLit(Vec::new()), ty: set_ty, span }));
+                continue;
+            }
+            let given = self.drained_iterable(arg, body)?;
+            let is_set = matches!(self.ctx.krate.types.get(Self::expr_ty(body, given)), Some(Type::Set(_)));
+            operands.push(if is_set {
+                given
+            } else {
+                self.set_of_items(given, arg, body, span)?.ok_or_else(|| SmeltError::unsupported(span, SET_ITEMS))?
+            });
+        }
+        Ok(operands)
+    }
+
+    /// `set.add(item)`, `set.discard(item)` and `set.remove(item)`.
+    fn set_item_method(
+        &mut self,
+        method: &str,
+        (set, element_ty): (smelt_hir::ExprId, smelt_hir::TypeId),
+        call: &ruff_python_ast::ExprCall,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
             return Err(SmeltError::unsupported(
                 self.span(call.range()),
@@ -533,11 +463,7 @@ impl ModuleBuilder<'_> {
             let stored = self.stored_value(item_arg, element_ty, mismatch, body)?;
             self.at_dynamic_slot(stored, element_ty, body)?
         } else {
-            let found = self.compared_item(item_arg, element_ty, body)?;
-            if !self.is_same_item(Self::expr_ty(body, found), element_ty) {
-                return Err(SmeltError::unsupported(self.span(item_arg.range()), mismatch));
-            }
-            found
+            self.sought_key(item_arg, element_ty, body)?
         };
         let ty = self.intern_type(Type::UNDEFINED);
         let kind = match method {
