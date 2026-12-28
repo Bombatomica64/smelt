@@ -1,0 +1,33 @@
+{
+  "smelt": {
+    "root": "scripts",
+    "entries": ["scripts/ci_affected_packages.py", "scripts/erasure_ranking.py"]
+  },
+  "labeler": {
+    "repo": "actions/labeler",
+    "ref": "720a775701cf71475f3dc6170f56983c53e560da",
+    "root": "src",
+    "entries": ["src/main.ts", "src/branch.ts"]
+  },
+  "changesets": {
+    "repo": "changesets/changesets",
+    "ref": "808bb6e477f7c5f0da7022d42d6b1a404d6f998a",
+    "root": "packages",
+    "entries": [
+      "packages/cli/src/index.ts",
+      "packages/cli/src/commands/status/index.ts",
+      "packages/assemble-release-plan/src/index.ts"
+    ]
+  },
+  "rsshub": {
+    "repo": "DIYgod/RSSHub",
+    "ref": "03b9a23821851f7f128c4cada55fb8e42b295af1",
+    "root": "lib",
+    "entries": ["lib/index.ts", "lib/routes/github/issue.ts"]
+  },
+  "dashboard": {
+    "ref": "825288e4284af1187272e40114be618a39aa8485",
+    "root": "dashboard",
+    "entries": ["dashboard/app.py", "dashboard/cifre_hub.py"]
+  }
+}
