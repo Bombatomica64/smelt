@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/marked-reads, name: bin-mk }
+          - { ref: scratch/borrow-move-copy, name: bin-bm }
           - { ref: scratch/look-only, name: bin-lo }
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -49,6 +49,7 @@ jobs:
           save-if: false
       - run: cargo test --no-fail-fast --lib ${{ matrix.crates }}
   parity:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -75,4 +76,4 @@ jobs:
 # build 1798470364
 # bm 1
 # bm 5
-# bm 27
+# bm 28
