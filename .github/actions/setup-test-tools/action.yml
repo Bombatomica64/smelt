@@ -1,14 +1,20 @@
 name: Set up test tools
 description: Install what tool-backed tests need, at the versions pinned in libraries.json.
 
+inputs:
+  node-pin:
+    description: Node tool name in libraries.json
+    default: node
 runs:
   using: composite
   steps:
     - name: Read pins
       id: pins
       shell: bash
+      env:
+        NODE_PIN: ${{ inputs.node-pin }}
       run: |
-        echo "node=$(python3 scripts/ci_pin.py tool node)" >> "$GITHUB_OUTPUT"
+        echo "node=$(python3 scripts/ci_pin.py tool "$NODE_PIN")" >> "$GITHUB_OUTPUT"
         echo "typescript=$(python3 scripts/ci_pin.py tool typescript)" >> "$GITHUB_OUTPUT"
 
     # The end-to-end corpus checks every golden stdout against real Node
