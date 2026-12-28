@@ -215,9 +215,9 @@ fn arithmetic(
             if side == "Right"
                 && let Some(replaced) = classes_with_another(mir, class, method)
             {
-                let above =
+                let tags =
                     FunctionEmitter::new(mir, context, function)?.py_class_tags_literal(&replaced);
-                let above = above.trim_start_matches('&');
+                let above = tags.trim_start_matches('&');
                 answers.push(format!(
                     "({asked}::Below) if smelt_other.class_names().first().is_some_and(|smelt_class| {above}.contains(smelt_class)) => Some({answer})"
                 ));

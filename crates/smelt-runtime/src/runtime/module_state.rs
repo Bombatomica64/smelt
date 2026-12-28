@@ -41,7 +41,7 @@ enum SmeltModuleState {
 #[allow(dead_code)]
 struct SmeltModule {
     /// The modules it imports, in source order.
-    imports: &'static [&'static ::std::thread::LocalKey<SmeltModule>],
+    imports: &'static [&'static ::std::thread::LocalKey<Self>],
     /// What it runs.
     body: SmeltModuleBody,
     /// How far it is.
