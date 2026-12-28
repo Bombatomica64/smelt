@@ -9,6 +9,7 @@ fn paths_are_typed_across_calls() -> crate::common::TestResult {
 #[test]
 fn binary_path_round_trip() -> crate::common::TestResult {
     let scratch = crate::common::TempProject::new()?;
+    std::fs::create_dir(scratch.path())?;
     let data = b"\x00\xff\r\n";
     std::fs::write(scratch.path().join("input"), data)?;
     let source = format!(
@@ -63,6 +64,7 @@ run(Path({:?}))
 #[test]
 fn managed_text_streams() -> crate::common::TestResult {
     let scratch = crate::common::TempProject::new()?;
+    std::fs::create_dir(scratch.path())?;
     let source = format!(
         r#"from pathlib import Path
 
