@@ -52,6 +52,8 @@ pub struct Tried {
     pub uncertified: Vec<Uncertified>,
     /// How many parameters no signature settles, and how many of them own.
     pub parameters: (usize, usize),
+    /// How many locals that are no parameter are references.
+    pub lent_locals: usize,
     /// How many partial answers were looked at, in all and in one group.
     pub looked: (usize, usize),
     /// The most partial answers held at once.
@@ -198,6 +200,7 @@ fn attempt(
             free.len(),
             free.iter().filter(|kind| owned.contains(kind)).count(),
         ),
+        lent_locals: decision.iter().map(|it| lent_locals(model, it)).sum(),
         looked: (
             groups.iter().map(|group| group.found.looked).sum(),
             groups
@@ -221,6 +224,21 @@ fn attempt(
         ),
         milliseconds,
     }
+}
+
+/// How many locals are references under `decision`, parameters apart.
+fn lent_locals(model: &Model, decision: &Decision) -> usize {
+    let bodies = model.names.iter().zip(&model.kind).enumerate();
+    bodies
+        .flat_map(|(function, (names, kinds))| {
+            let is_local = move |name: &usize| {
+                let kind = kinds.get(*name).copied();
+                kind.is_some_and(|kind| kind >= model.parameters)
+                    && !decision.answer.owns(function, *name)
+            };
+            names.values().copied().filter(move |name| is_local(name))
+        })
+        .count()
 }
 
 /// What each place does with its value now and under `decision`.
