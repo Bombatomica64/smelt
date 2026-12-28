@@ -9,6 +9,8 @@ const c = [1, 2, 3, 4]; show("cut reduce", c.reduce((s, x, i) => { c.length = 2;
 const d = [1, 2, 3, 4]; show("shift", d.filter((_, i) => { d.shift(); return d[i] !== undefined; }), d);
 const e = [1, 2, 3, 4]; for (const [i, x] of e.entries()) { e.pop(); show("entries", i, x, text(e[i])); }
 const f = [1, 2, 3, 4]; for (const i of f.keys()) { f.pop(); show("keys", i, text(f[i])); }
+const h = [1, 2, 3, 4]; show("cut sum", h.reduce((s, x, i) => { h.length = 2; return s + h[i]!; }, 0), h.length); const k = [1, 2, 3, 4]; show("cut filter", k.filter((x, i) => { k.length = 1; return k[i]! + x > 0; }));
+const whole: [number, number][] = []; for (const pair of ys.entries()) { pair[0] += 0.5; whole.push(pair); show("pair", pair[0], pair); } show("whole", whole);
 show("other", [1, 2, 3, 4, 5].map((_, i) => text(ys[i])), Array.from({ length: 5 }, (_, i) => text(ys[i])));
 // Below zero.
 show("before", ys.map((_, i) => text(ys[i - 1])), ys.map((_, i) => text(ys[i - 5])), ys.map((_, i) => i - 5), ys.map((_, i) => 0 - i));
