@@ -858,7 +858,7 @@ impl FunctionEmitter<'_> {
                     self.property_key_to_string_expr(&rendered_key, self.operand_ty(key)?)?;
                 // The receiver is a handle on the object the property leaves,
                 // whether a variable, a captured one or another object holds it.
-                let receiver = format!("&{}", self.erase(dict)?.tight());
+                let receiver = self.erase(dict)?.looked_at();
                 // The instance an erased view stands for loses the key too
                 // (`emitter::view_write_through`).
                 let through_named = if self.context.erased_view_write_through() {
@@ -871,12 +871,14 @@ impl FunctionEmitter<'_> {
                 if self.context.demand().has(Need::Construct) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                         "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match smelt_delete_from {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }} }}",
+                        receiver = receiver.delimited(),
                         key_text = key_text.tight()
                     ))));
                 }
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_delete_from {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }}",
-                    key_text = key_text.tight()
+                    receiver = receiver.delimited(),
+                        key_text = key_text.tight()
                 ))));
             }
             // `delete tuple[i]` keeps the element: only a tuple held as a list
@@ -1338,7 +1340,7 @@ impl FunctionEmitter<'_> {
             *target_value,
             &self.render_scope(),
         )?;
-        let receiver = self.operand_expr(source)?;
+        let receiver = self.operand_expr(source)?.read_in_place();
         if let Some(kept) = self.kept_entry_at(
             *source_key,
             *source_value,

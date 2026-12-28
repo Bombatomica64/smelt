@@ -1088,8 +1088,8 @@ impl FunctionEmitter<'_> {
                     .map(|arm| self.erased_shape_test(*arm, "smelt_held", 0))
                     .collect::<Vec<_>>();
                 return Ok(format!(
-                    "{{ let smelt_held = &{}; {} }}",
-                    payload.tight(),
+                    "{{ let smelt_held = {}; {} }}",
+                    payload.looked_at().delimited(),
                     tests.join(" || ")
                 ));
             }
@@ -2207,7 +2207,7 @@ impl FunctionEmitter<'_> {
             }
             .into_string());
         }
-        Ok(place.cloned_value().into_string())
+        Ok(self.stored_field_value(place, member, field).into_string())
     }
 
     /// An erased read of `value.field` on a concrete union whose every arm is

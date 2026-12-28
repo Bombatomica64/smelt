@@ -1634,7 +1634,8 @@ impl FunctionEmitter<'_> {
                     "smelt_record_property({base_text}, {key_text})",
                     base_text = base_text.looked_at().delimited(),
                     key_text = key_text.looked_at().delimited()
-                )));
+                ))
+                .owned());
             }
             if self.dict_uses_smelt_record(*key) || self.dict_uses_js_key_map(*key) {
                 let entry = base_text.postfix(format!(".get(&{})", key_text.tight()));
@@ -1905,22 +1906,24 @@ impl FunctionEmitter<'_> {
             // An accessor field runs its getter (`crate::accessor_prelude`).
             let stored_read = if self.reads_accessor(*inner, field) {
                 crate::accessor_prelude::read_shared_expr(&RustExpr::path(place))
-                    .tight()
-                    .to_string()
             } else {
-                format!("{place}.clone()")
+                self.stored_field_value(RustExpr::chain(place), *inner, field)
             };
             // Stored at the type of the base that declares it, as in `place_expr`.
             let read = match self.redeclared_field_storage(*inner, field) {
-                Some(stored) => self
-                    .stored_field_at_own_type(&RustExpr::path(stored_read), stored, field_ty)?
-                    .into_string(),
+                Some(stored) => self.stored_field_at_own_type(&stored_read, stored, field_ty)?,
                 None => stored_read,
             };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
-                Ok(base_text.postfix(format!(".as_ref().and_then(|_smelt_value| {read})")))
+                Ok(base_text.postfix(format!(
+                    ".as_ref().and_then(|_smelt_value| {read})",
+                    read = read.delimited()
+                )))
             } else {
-                Ok(base_text.postfix(format!(".as_ref().map(|_smelt_value| {read})")))
+                Ok(base_text.postfix(format!(
+                    ".as_ref().map(|_smelt_value| {read})",
+                    read = read.delimited()
+                )))
             };
         }
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(base_ty)
@@ -1942,7 +1945,8 @@ impl FunctionEmitter<'_> {
                 )))
                 .cloned_value()
             } else {
-                RustExpr::path(format!("_smelt_value.{field_name}")).cloned_value()
+                let stored_at = RustExpr::path(format!("_smelt_value.{field_name}"));
+                self.stored_field_value(stored_at, *inner, field)
             };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
                 Ok(base_text.postfix(format!(
@@ -2111,7 +2115,7 @@ impl FunctionEmitter<'_> {
             if self.reads_accessor(base_ty, field) {
                 return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
-            return Ok(read.cloned_value());
+            return Ok(self.stored_field_value(read, base_ty, field));
         }
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             let receiver = self.local_value(base)?;

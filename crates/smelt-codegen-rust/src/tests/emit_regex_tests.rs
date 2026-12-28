@@ -388,7 +388,7 @@ if !(_smelt_tmp_12) { break; }
 found = matches.borrow()[_smelt_tmp_10].clone();
 whole = found.group_owned(0.0 as usize);
 _smelt_tmp_14 = found.clone();
-letter = _smelt_tmp_14.named_group_owned("letter").clone();
+letter = _smelt_tmp_14.named_group_owned("letter");
 digit = found.group_owned(2.0 as usize);
 full = found.group_owned(0.0 as usize);
 first = found.group_owned(1.0 as usize);
@@ -439,7 +439,7 @@ let _smelt_tmp_6: bool = !(m.is_none());
 if _smelt_tmp_6 {
 _smelt_tmp_12 = m.expect("optional value was absent after narrowing");
 _smelt_tmp_8 = _smelt_tmp_12.clone();
-letter = _smelt_tmp_8.named_group_owned("letter").clone();
+letter = _smelt_tmp_8.named_group_owned("letter");
 boxed = _smelt_tmp_12.into_smelt_unknown();
 let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
 let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&boxed))); };

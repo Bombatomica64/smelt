@@ -1014,8 +1014,8 @@ impl FunctionEmitter<'_> {
             Ok((
                 "{}",
                 format!(
-                    "SmeltPyRepr::py_str(&{})",
-                    self.operand_expr(operand)?.tight()
+                    "SmeltPyRepr::py_str({})",
+                    self.operand_expr(operand)?.looked_at().delimited()
                 ),
             ))
         } else if absent == AbsentSpelling::None
@@ -1031,8 +1031,8 @@ impl FunctionEmitter<'_> {
             Ok((
                 "{}",
                 format!(
-                    "SmeltPyRepr::py_repr(&{})",
-                    self.operand_expr(operand)?.tight()
+                    "SmeltPyRepr::py_repr({})",
+                    self.operand_expr(operand)?.looked_at().delimited()
                 ),
             ))
         } else if self.console_inspects(ty, absent) && self.needs_inspector(ty, &[]) {
@@ -1041,7 +1041,7 @@ impl FunctionEmitter<'_> {
             // (`emitter::absent_value`).
             Ok((
                 "{}",
-                self.console_text_of(ty, &format!("&{}", self.operand_expr(operand)?.tight()))?,
+                self.console_text_of(ty, self.operand_expr(operand)?.looked_at().delimited())?,
             ))
         } else if self.console_inspects(ty, absent) {
             // A container, record or union prints the way Node's
@@ -1051,10 +1051,10 @@ impl FunctionEmitter<'_> {
             Ok((
                 "{}",
                 format!(
-                    "{}::{}(&{})",
+                    "{}::{}({})",
                     console_inspect_prelude::INSPECT_TRAIT,
                     console_inspect_prelude::CONSOLE_TEXT_METHOD,
-                    self.operand_expr(operand)?.tight()
+                    self.operand_expr(operand)?.looked_at().delimited()
                 ),
             ))
         } else if absent == AbsentSpelling::Undefined && self.console_draws_erased(ty) {
@@ -1062,18 +1062,15 @@ impl FunctionEmitter<'_> {
             Ok((
                 "{}",
                 format!(
-                    "{}::{}(&{})",
+                    "{}::{}({})",
                     console_inspect_prelude::INSPECT_TRAIT,
                     console_inspect_prelude::CONSOLE_TEXT_METHOD,
-                    self.erase(operand)?.tight()
+                    self.erase(operand)?.looked_at().delimited()
                 ),
             ))
         } else if absent == AbsentSpelling::None
             && matches!(self.mir.types.get(ty), Some(Type::List(_) | Type::Tuple(_)))
-            && let Some(repr) = self.python_repr_expr(
-                &RustExpr::atom(format!("&{}", self.operand_expr(operand)?.tight())),
-                ty,
-            )
+            && let Some(repr) = self.python_repr_expr(&self.operand_expr(operand)?.looked_at(), ty)
         {
             Ok(("{}", repr.into_string()))
         } else if matches!(
@@ -1220,8 +1217,8 @@ impl FunctionEmitter<'_> {
         };
         let present = self.console_value(&RustExpr::path("smelt_value"), inner, absent)?;
         Ok(RustExpr::atom(format!(
-            "match &{} {{ Some(smelt_value) => {present}, None => {:?}.to_owned() }}",
-            self.operand_expr(operand)?.tight(),
+            "match {} {{ Some(smelt_value) => {present}, None => {:?}.to_owned() }}",
+            self.operand_expr(operand)?.looked_at().delimited(),
             absent.text_for(absence),
             present = present.delimited()
         )))

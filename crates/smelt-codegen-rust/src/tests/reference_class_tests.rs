@@ -369,8 +369,8 @@ function run(): void { const c = new Counter(); c.increment(); }
     // `&self` uniformly (interior mutability), never `&mut self`.
     assert!(source.contains("fn increment(&self)"), "{source}");
     assert!(!source.contains("fn increment(&mut self)"), "{source}");
-    // Field reads borrow-and-clone; writes go through a narrow `borrow_mut()`.
-    assert!(source.contains("self.0.borrow().count.clone()"), "{source}");
+    // A number is read through a narrow `borrow()`; writes go through a narrow `borrow_mut()`.
+    assert!(source.contains("self.0.borrow().count"), "{source}");
     assert!(source.contains("self.0.borrow_mut().count ="), "{source}");
 }
 

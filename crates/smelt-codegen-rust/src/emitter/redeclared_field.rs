@@ -47,6 +47,28 @@ impl FunctionEmitter<'_> {
             })
     }
 
+    /// The value of `field`, which the record or class `owner` keeps at the place
+    /// `place`: a copy, or the place itself for a number or a boolean, which Rust
+    /// copies on its own.
+    pub(super) fn stored_field_value(
+        &self,
+        place: RustExpr,
+        owner: TypeId,
+        field: Symbol,
+    ) -> RustExpr {
+        let stored = self.redeclared_field_storage(owner, field).or_else(|| {
+            self.structural_record_fields(owner)?
+                .iter()
+                .find(|candidate| candidate.name == field)
+                .map(|candidate| candidate.ty)
+        });
+        if stored.is_some_and(|ty| self.passes_by_copy(ty)) {
+            place.owned()
+        } else {
+            place.cloned_value()
+        }
+    }
+
     /// `read`, a field at the type `stored` it is stored at
     /// ([`Self::redeclared_field_storage`]), at the type `own` the record has it
     /// at. A dictionary is the one object at both types.

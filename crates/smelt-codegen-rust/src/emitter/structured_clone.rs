@@ -473,7 +473,10 @@ impl FunctionEmitter<'_> {
             )));
         }
         let value = self.operand_expr(operand)?;
-        let call = format!("smelt_structured_clone_value(&{})", value.delimited());
+        let call = format!(
+            "smelt_structured_clone_value({})",
+            value.looked_at().delimited()
+        );
         if can_throw {
             return Ok(RustExpr::chain(format!(
                 "{call}.map_err(smelt_data_clone_error)"

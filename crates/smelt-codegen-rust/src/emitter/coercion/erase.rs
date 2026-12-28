@@ -1098,7 +1098,7 @@ impl FunctionEmitter<'_> {
                         let slot = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
                         return self.accessor_property_entry(*name, field, &slot);
                     }
-                    let stored = field_place(field.name, &field_name)?.cloned_value();
+                    let stored = self.stored_field_value(field_place(field.name, &field_name)?, target, field.name);
                     // A callable field is erased at the ABI its class declares
                     // (above). One a generic base stores is bridged to it.
                     let optional_read = if matches!(self.mir.types.get(field.ty), Some(Type::Function(_))) {

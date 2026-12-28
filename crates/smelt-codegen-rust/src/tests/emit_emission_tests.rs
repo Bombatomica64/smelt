@@ -699,7 +699,7 @@ let mut _smelt_tmp_6: f64;
 let mut _smelt_tmp_8: JsString;
 let _smelt_tmp_2: SmeltGenerator<f64, JsString, SmeltUnknown> = sequence();
 __smelt_delegate = _smelt_tmp_2;
-let _smelt_tmp_3: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
+let _smelt_tmp_3: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_3;
 loop {
 _smelt_tmp_4 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
@@ -730,7 +730,7 @@ let mut _smelt_tmp_7: f64;
 let mut _smelt_tmp_9: JsString;
 let _smelt_tmp_3: SmeltGenerator<f64, JsString, SmeltUnknown> = value.__smelt_symbol_iterator();
 __smelt_delegate = _smelt_tmp_3;
-let _smelt_tmp_4: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
+let _smelt_tmp_4: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_4;
 loop {
 _smelt_tmp_5 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
@@ -2476,7 +2476,7 @@ export function reset(key: string): number {
     // What the block hands back is erased, not the bare record.
     assert!(
         tail.trim_start()
-            .starts_with("smelt_global_value.clone().into_smelt_unknown()"),
+            .starts_with("smelt_global_value.into_smelt_unknown()"),
         "a global assignment consumed as `unknown` must erase its result: {tail:.200}"
     );
     assert!(
