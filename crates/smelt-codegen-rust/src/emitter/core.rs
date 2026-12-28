@@ -5,8 +5,8 @@ use super::*;
 use crate::emitter::local_binding::{CellUpgrade, LocalBinding, SharedCell};
 use crate::emitter::local_declaration::predeclared_locals_for_function;
 use crate::emitter::{code_unit_locals, keyed_record, typeof_str_locals, vec_list_locals};
-use crate::rust::RustType;
 use crate::rust::RustExpr;
+use crate::rust::RustType;
 use std::borrow::Cow;
 
 impl<'mir> FunctionEmitter<'mir> {
