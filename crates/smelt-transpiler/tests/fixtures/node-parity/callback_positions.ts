@@ -20,12 +20,14 @@ show("twice", ys.map((_, i) => { i *= 2; return [i, text(ys[i]), i / 3]; })); sh
 show("loop down", ys.map((_, i) => { let n = 0; while (i >= 0) { n += ys[i]!; i--; } return [n, i]; })); show("nothing", ys.map((_, i) => { i = NaN; return [i, text(ys[i])]; }));
 for (let [i, x] of ys.entries()) { i += 0.5; x -= i; show("own copy", i, x); } for (let i of ys.keys()) { i -= 2; show("own key", i, text(ys[i])); }
 // The closure has another use.
+function uses(): void {
 const g = (x: number, i: number): number => (ys[i] ?? 0) + x + i / 2; show("called", ys.map(g), g(0, 0.5), g(1, 1.5));
 const stored = (x: number, i: number): number => (ys[i] ?? 0) + i; const held = { stored }; show("stored", ys.map(stored), held.stored(0, 0.5));
 const run = (h: (x: number, i: number) => number): number => h(0, 0.5); const both = (x: number, i: number): number => (ys[i] ?? 0) + i; show("handed on", ys.map(both), run(both), ys.map(both));
 const loose = (x: number, i: number): number => (ys[i] ?? 0) + i; const any: any = loose; show("untyped", ys.map(loose), any(0, 0.5));
 const late = (x: number, i: number): number => (ys[i] ?? 0) + i; const later = (): number => late(0, 0.5); show("captured", ys.map(late), later());
-function named(x: number, i: number): number { return (ys[i] ?? 0) + i; } show("named", ys.map(named), named(0, 0.5), ys.filter(named)); function only(x: number, i: number): number { return (ys[i] ?? 0) + i; } show("only", ys.map(only));
+}
+uses(); function named(x: number, i: number): number { return (ys[i] ?? 0) + i; } show("named", ys.map(named), named(0, 0.5), ys.filter(named)); function only(x: number, i: number): number { return (ys[i] ?? 0) + i; } show("only", ys.map(only));
 // The accumulator is any number.
 show("sums", ys.reduce((s, x, i) => s / 2 + i, 0.5), ys.reduceRight((s, x, i) => s / 2 + i, 0.5), ys.reduce((s, _, i) => s + i / 2), ys.reduceRight((s, _, i) => s + ys[i]! / 4));
 show("position", ys.reduce((at, _, i) => text(ys[at]) === "none" ? i : at + 0.5, 0), [1].reduce((s, _, i) => s + i, 0.25), ([] as number[]).reduce((s, _, i) => s + i, 0.25));
