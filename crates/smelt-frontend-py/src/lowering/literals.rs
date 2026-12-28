@@ -336,6 +336,11 @@ impl ModuleBuilder<'_> {
         self.note_operand_names(expr, body);
         self.note_none_use(expr);
         self.note_place_uses(expr, type_hint);
+        if self.qualified_reference(expr).as_deref() == Some("sys.argv") {
+            let text = self.intern_type(Type::PyStr);
+            let ty = self.intern_type(Type::List(text));
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyArgv, ty, span: self.span(expr.range()) }));
+        }
         if self.qualified_reference(expr).as_deref() == Some("os.environ") {
             let text = self.intern_type(Type::PyStr);
             let ty = self.intern_type(Type::Dict(text, text));
@@ -503,7 +508,7 @@ impl ModuleBuilder<'_> {
                     return Ok(url_expr);
                 }
                 // A read through an imported module no rule above maps
-                // (`sys.argv`) names the API rather than the module name.
+                // (`sys.version_info`) names the API rather than the module name.
                 if let Some(error) = self.unmapped_import_use(expr, self.span(attr.range)) {
                     return Err(error);
                 }

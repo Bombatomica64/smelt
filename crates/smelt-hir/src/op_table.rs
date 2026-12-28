@@ -1432,6 +1432,15 @@ macro_rules! op_group_transcribed {
                 fallible(op.fallible())
                 call(format!("@py_path_{}", op.rust_name()))
                 => (format!("py_path_{} [{}]", op.rust_name(), args.join(", ")));
+            /// Python's shared argument list, with one program name.
+            PyArgv
+                => ("py_argv".to_owned());
+            /// Read the remaining text from standard input.
+            PyStdinRead
+                side_effect(true)
+                fallible(true)
+                call("@py_stdin_read".to_owned())
+                => ("py_stdin_read".to_owned());
             /// Python's shared environment mapping, typed `dict[str, str]`.
             PyEnviron
                 => ("py_environ".to_owned());

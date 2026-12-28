@@ -164,6 +164,26 @@ fn smelt_stream_chunk_error(chunk: &SmeltUnknown) -> Box<dyn ::std::error::Error
 
 // @smelt:item-end
 
+// @smelt:item smelt_py_argv when py_argv
+/// Reads and imports of sys.argv share one mutable list.
+fn smelt_py_argv() -> SmeltList<String> {
+    thread_local! {
+        static ARGV: SmeltList<String> = ::std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>().into();
+    }
+    ARGV.with(Clone::clone)
+}
+
+// @smelt:item-end
+
+// @smelt:item smelt_py_stdin_read when py_stdin_read
+/// A second unbounded read resumes at EOF.
+fn smelt_py_stdin_read() -> Result<String, Box<dyn ::std::error::Error>> {
+    let text = ::std::io::read_to_string(::std::io::stdin().lock())?;
+    Ok(text.replace("\r\n", "\n").replace('\r', "\n"))
+}
+
+// @smelt:item-end
+
 // @smelt:item smelt_py_environ when py_environ
 /// Python's module mapping keeps writes visible through aliases. Never mutate
 /// the host environment, which other threads may be reading.

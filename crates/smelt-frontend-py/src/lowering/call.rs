@@ -27,6 +27,12 @@ impl ModuleBuilder<'_> {
         if let Expr::Lambda(lambda) = call.func.as_ref() {
             return self.immediate_lambda_call(lambda, call, body);
         }
+        if call.arguments.args.is_empty() && call.arguments.keywords.is_empty()
+            && self.qualified_callee(call).as_deref() == Some("sys.stdin.read")
+        {
+            let ty = self.intern_type(Type::PyStr);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyStdinRead, ty, span }));
+        }
         if let Some(expr) = self.path_call(call, body)? {
             return Ok(expr);
         }

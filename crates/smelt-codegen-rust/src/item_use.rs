@@ -420,6 +420,8 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::ResponseNew { .. }
             | Rvalue::EventEmitterNew
             | Rvalue::PyPath { .. }
+            | Rvalue::PyArgv
+            | Rvalue::PyStdinRead
             | Rvalue::PyEnviron
             | Rvalue::ProcessEnv
             | Rvalue::ProcessEnvRead { .. }

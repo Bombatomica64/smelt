@@ -62,6 +62,7 @@ mod program_decorators;
 mod protocol_objects;
 mod range_loops;
 mod set_collection_operands;
+mod standard_input;
 mod stored_attributes;
 mod stored_class_attributes;
 mod subclass_slots;

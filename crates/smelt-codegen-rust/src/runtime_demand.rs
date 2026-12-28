@@ -290,6 +290,10 @@ declare_needs! {
     StreamWrite,
     /// `process.stdout` and `process.stderr` as values.
     ProcessStream,
+    /// Python command-line arguments.
+    PyArgv,
+    /// A text read from standard input.
+    PyStdinRead,
     /// Python's os.environ, including the host's TZ.
     PyEnviron,
     /// `process.env` as a value.
@@ -1038,6 +1042,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
     ),
+    (Need::PyArgv, &[Need::SmeltList]),
     (Need::PyEnviron, &[Need::Record]),
     (Need::ProcessEnv, &[Need::JsString, Need::Record]),
     (

@@ -496,6 +496,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "output_errors" => Need::OutputErrors,
         "stream_write" => Need::StreamWrite,
         "process_stream" => Need::ProcessStream,
+        "py_argv" => Need::PyArgv,
+        "py_stdin_read" => Need::PyStdinRead,
         "py_environ" => Need::PyEnviron,
         "process_env" => Need::ProcessEnv,
         "console_format" => Need::ConsoleFormat,

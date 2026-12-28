@@ -843,6 +843,10 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
                 self.py_call_binding_answer(step, bound_args)?,
             ),
+            Rvalue::PyStdinRead => (
+                RenderedCall::propagating(RustExpr::atom("smelt_py_stdin_read()")),
+                self.type_id(Type::PyStr)?,
+            ),
             Rvalue::PyPath {
                 op: method,
                 args: paths,

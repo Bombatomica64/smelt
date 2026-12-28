@@ -510,6 +510,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyListStoreAt { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
+            | Rvalue::PyStdinRead
             | Rvalue::JsonParse { .. } => Err(EmitError::new(
                 "internal: a fallible operation reached the assignment path",
             )),
@@ -540,6 +541,7 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
             Rvalue::PyPath { op, args } => self.py_path_expr(*op, args),
+            Rvalue::PyArgv => Ok(RustExpr::atom("smelt_py_argv()")),
             Rvalue::PyEnviron => Ok(RustExpr::atom("smelt_py_environ()")),
             Rvalue::ProcessEnv => Ok(RustExpr::atom("smelt_process_env()")),
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
