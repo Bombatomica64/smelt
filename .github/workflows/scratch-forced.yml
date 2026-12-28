@@ -24,7 +24,7 @@ jobs:
         with:
           shared-key: ci-build
           save-if: false
-      - run: gh run download 52358249659 -n bin-bm -D bin && chmod +x bin/smelt
+      - run: gh run download 52371839273 -n bin-bm -D bin && chmod +x bin/smelt
         env:
           GH_TOKEN: ${{ github.token }}
       - run: PARITY_TZ=America/Santiago python3 scratch/forced.py bin/smelt tree ${{ matrix.shard }} 8
@@ -33,4 +33,4 @@ jobs:
         with:
           name: forced-${{ matrix.shard }}
           path: forced.json
-# forced 1
+# forced 2
