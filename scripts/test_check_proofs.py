@@ -32,6 +32,8 @@ GENERICS = [GENERIC, {**GENERIC, "name": "b", "answer": "generic"}]
 HELD_FUNCTION = {"name": "a", "facts": [["store", "say", "plain"], ["getter", "say", "make"], ["returns", "make", "counts"]],
                  "counting": ["counts"], "ask": {"answer": {"slot": "say"}}, "answer": "whole"}
 CALLED = [HELD_FUNCTION, {**HELD_FUNCTION, "name": "b", "answer": "typed"}]
+INSTALL = {"name": "a", "functions": {"f": [], "g": ["f"]}, "run": ["g", "assign"], "ask": "f", "answer": "checked"}
+INSTALLED = [INSTALL, {**INSTALL, "name": "b", "answer": "direct"}]
 CALLBACK = {"name": "a", "body": [["makes", "t"], ["moves", "f", "t"], ["walks", "f"]], "asked": "f", "answer": "position"}
 CALLBACKS = [CALLBACK, {**CALLBACK, "name": "b", "answer": "any"}]
 KEYED = {"name": "a", "members": ["R", "P", "T"], "plain": ["P"], "uses": [["R", "P"], ["P", "T"]],
@@ -79,7 +81,7 @@ def rendered(**changes):
     valid = {"zones": zones(), "intervals": [INTERVAL], "calls": [CALLS], "captures": [CAPTURES], "int32": [INT32],
              "integers": [INTEGERS], "cycles": CYCLES, "defaults": DEFAULTS, "views": VIEWS, "handles": HANDLES,
              "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS, "called": CALLED,
-             "turns": CALLBACKS}
+             "installed": INSTALLED, "turns": CALLBACKS}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -221,6 +223,18 @@ class Render(unittest.TestCase):
                 rendered(called=[*CALLED, {**HELD_FUNCTION, "name": "c", **change}])
         with self.assertRaises(check_proofs.CaseError):
             rendered(called=[HELD_FUNCTION])
+
+    def test_an_installed_case_numbers_its_functions(self):
+        self.assertEqual(
+            check_proofs.render_installed(INSTALL),
+            "Installed.decide 2 [ [], [ 0 ] ] [ Installed.refers 1, Installed.fills ] 0 ≡ Installed.checked")
+
+    def test_an_installed_case_outside_the_format_is_refused(self):
+        for change in ({"answer": "maybe"}, {"ask": "h"}, {"run": ["h"]}, {"functions": {"f": ["h"]}}, {"rounds": 1}):
+            with self.subTest(change), self.assertRaises((check_proofs.CaseError, KeyError)):
+                rendered(installed=[*INSTALLED, {**INSTALL, "name": "c", **change}])
+        with self.assertRaises(check_proofs.CaseError):
+            rendered(installed=[INSTALL])
 
     def test_a_turns_case_numbers_its_locals(self):
         self.assertEqual(

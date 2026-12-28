@@ -92,8 +92,9 @@ impl<'mir> FunctionEmitter<'mir> {
             enumeration: ::std::cell::OnceCell::new(),
             folded_throw_payloads: HashSet::new(),
             borrowed_callback_locals: HashSet::new(),
-            closure_loops: RefCell::new(Vec::new()),
             by_reference_param_locals: HashSet::new(),
+            in_closure: false,
+            last_closure_return: RefCell::new(None),
             settles_returns: function.is_async
                 && !function.is_generator
                 && !matches!(function.origin, HirOrigin::ClassConstructor { .. })

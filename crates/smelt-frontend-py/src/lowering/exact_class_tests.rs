@@ -19,11 +19,23 @@ impl ModuleBuilder<'_> {
         let answer = match (self.class_subject(left), self.class_subject(right)) {
             (None, None) => return Ok(None),
             (Some(one), Some(other)) => {
-                let [first, second] = [one, other].map(|subject| self.expression(subject, body).map(|value| self.bind_temporary(value, span, body, block)));
-                self.is_one_class(first?, second?, span, body)?
+                let (first, second) = (self.expression(one, body)?, self.expression(other, body)?);
+                if let Some(answer) = self.exception_classes_compared([Ok(first), Ok(second)], span, body) {
+                    answer
+                } else {
+                    let [left_local, right_local] = [first, second].map(|value| self.bind_temporary(value, span, body, block));
+                    self.is_one_class(left_local, right_local, span, body)?
+                }
             }
             (Some(subject), None) | (None, Some(subject)) => {
                 let named = if self.class_subject(left).is_some() { right } else { left };
+                if let Some(class) = expr_simple_name(named).filter(|name| self.exception_class_chain(name).is_some()) {
+                    let value = self.expression(subject, body)?;
+                    let Some(answer) = self.exception_classes_compared([Ok(value), Err(class)], span, body) else {
+                        return Err(SmeltError::unsupported(span, format!("comparing the class of a value to `{class}` is supported where the value is an exception")));
+                    };
+                    return Ok(Some(self.told(*op, answer, span, body)));
+                }
                 let targets = self.instance_targets(named, span)?;
                 let [target] = targets.as_slice() else {
                     return Ok(None);
@@ -33,9 +45,17 @@ impl ModuleBuilder<'_> {
                 self.is_exactly(local, *target, span, body)?
             }
         };
-        let ty = self.intern_type(Type::Bool);
-        let told = if matches!(op, CmpOp::IsNot | CmpOp::NotEq) { body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: answer }, ty, span }) } else { answer };
+        let told = self.told(*op, answer, span, body);
         Self::block_result(Some(block), told, body).map(Some)
+    }
+
+    /// What `op` answers of two classes that `are_one`.
+    fn told(&mut self, op: CmpOp, are_one: smelt_hir::ExprId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        if !matches!(op, CmpOp::IsNot | CmpOp::NotEq) {
+            return are_one;
+        }
+        let ty = self.intern_type(Type::Bool);
+        body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: are_one }, ty, span })
     }
 
     /// What `type(x) is C` proves where it holds: what `isinstance(x, C)` does.

@@ -1689,6 +1689,13 @@ impl<'mir> Analysis<'mir> {
             | BuiltinFn::ConsoleWrite
             | BuiltinFn::ConsoleErrorWrite
             | BuiltinFn::PanicThrow => {}
+            // The prototype object holds the member from then on.
+            BuiltinFn::AddPrototypeMember => {
+                for arg in args {
+                    Self::mutate(frame, arg, effect);
+                }
+            }
+            BuiltinFn::RemovePrototypeMember | BuiltinFn::ListedPrototypeMembers => {}
             BuiltinFn::ErasedListWriteBack => {
                 for arg in args {
                     Self::mutate(frame, arg, effect);

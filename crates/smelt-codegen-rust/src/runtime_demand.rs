@@ -136,6 +136,10 @@ declare_needs! {
     /// A `String`, `Number` or `Boolean` object, which converts to the
     /// primitive it holds: the program constructs one, or boxes a value.
     BoxedPrimitives,
+    /// A member the program gives to the prototype object of a built-in.
+    PrototypeMembers,
+    /// One that `JSON.stringify` asks, so no value writes itself.
+    PrototypeToJson,
     /// `Number.prototype.toLocaleString`.
     NumberLocale,
     /// `Promise.any` and its `AggregateError`.
@@ -315,6 +319,12 @@ declare_needs! {
     SlotWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
+    /// The `__context__` of Python exceptions.
+    PyExceptionContext,
+    /// The class and the traceback of a Python exception as values.
+    PyExceptionClass,
+    /// Python's coroutines, tasks and event loop.
+    PyTask,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
     PyInt,
     /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
@@ -324,7 +334,15 @@ declare_needs! {
     /// A Python value of no static type is a dict key or a set member, and
     /// hashes as the object it holds does.
     PyObjectHash,
-    /// A Python value of no static type may be an `IntEnum` member, which is
+    /// A Python dict key or set member may be of a type that cannot be hashed.
+    PyUnhashable,
+    /// A Python program stores to an item of a list.
+    PyListStore,
+    /// A Python exception class is nested in another class.
+    PyNestedException,
+    /// A Python program reads the `__qualname__` of a class known when it runs.
+    PyQualifiedName,
+    /// A Python value of no static type may be a member of an `IntEnum` or a `StrEnum`, which is
     /// also an `int` (`crate::int_enums`).
     PyIntEnum,
     /// Python's `hash()` of a number, a `str` and a tuple.
@@ -338,12 +356,17 @@ declare_needs! {
     PyStrPositions,
     /// Python's format-spec mini-language (`py_format.rs`).
     PyFormat,
+    /// `text % values` of a value of no static type.
+    PyPercent,
     /// `CPython`'s `list.sort` algorithm (`py_sort.rs`).
     PySort,
     /// Python's `collections` containers (`py_collections.rs`).
     PyCollections,
     /// Python's `range` as a loop walks it (`py_range.rs`).
     PyRange,
+    /// The evaluation of a module code asks for while it runs (`SmeltModule`),
+    /// or one start-up waits for (`Mir::has_module_states`).
+    ModuleState,
     /// Python's order of two lists.
     ListOrder,
     /// A Python tuple of any length (`py_tuple.rs`).
@@ -692,6 +715,9 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::DepRegress, Need::HeldRegexp],
     ),
     (Need::PyException, &[Need::PyRepr]),
+    (Need::PyExceptionClass, &[Need::PyException]),
+    (Need::PyExceptionContext, &[Need::PyException]),
+    (Need::PyTask, &[Need::PyException, Need::Timers]),
     (Need::Record, &[Need::ObjectIds, Need::Slots]),
     (Need::PythonDivision, &[Need::PyException]),
     // An `int` raises Python's arithmetic errors and prints through `repr`.
@@ -703,10 +729,9 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::PyHashValue,
         &[Need::PyHash, Need::PyValue, Need::PyObjectHash],
     ),
-    (
-        Need::PyObjectHash,
-        &[Need::PyInt, Need::PyException, Need::PanicRoute],
-    ),
+    (Need::PyObjectHash, &[Need::PyInt, Need::PyUnhashable]),
+    (Need::PyUnhashable, &[Need::PyException, Need::PanicRoute]),
+    (Need::PyListStore, &[Need::PyException]),
     (
         Need::PyStrMethods,
         &[Need::PyException, Need::PyStrPositions],
@@ -722,7 +747,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     // `a - b` of two sets makes a set whatever member types the two hold.
-    (Need::PyValueOps, &[Need::PyValue, Need::PrimSet]),
+    (
+        Need::PyValueOps,
+        &[Need::PyValue, Need::PrimSet, Need::PythonDivision],
+    ),
     (
         Need::PyCallBinding,
         &[Need::PyException, Need::PyInt, Need::SmeltList],
@@ -732,6 +760,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[
             Need::PyCallBinding,
             Need::PyValueOps,
+            Need::PyListSort,
             Need::PySort,
             Need::PyStrMethods,
             Need::PyStrPositions,
@@ -778,6 +807,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::PyFormat,
         &[Need::PyException, Need::PyInt, Need::PythonNumberFormat],
+    ),
+    (
+        Need::PyPercent,
+        &[Need::PyFormat, Need::PyValueOps, Need::PyStrMethods],
     ),
     (Need::PythonDictRead, &[Need::PyException]),
     (Need::PyWalk, &[Need::PyException]),
@@ -827,6 +860,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
+    // The error of a module is a thrown value, caught across an unwind too.
+    (Need::ModuleState, &[Need::Timers, Need::PanicRaise]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
     (Need::RecordViews, &[Need::UnionArmExcluded]),
     (Need::ListLength, &[Need::PanicRaise]),
@@ -917,6 +952,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::BigInt, &[Need::Unknown]),
     (Need::BoxedPrimitives, &[Need::Unknown]),
+    (Need::PrototypeMembers, &[Need::Unknown, Need::ThisChannel]),
+    (Need::PrototypeToJson, &[Need::PrototypeMembers]),
     // A symbol erases to the carrier's `Symbol` tag and its key form is the
     // reserved spelling the carrier's objects store it under.
     (Need::Symbol, &[Need::Unknown]),
@@ -1155,6 +1192,7 @@ fn asks_python_class(blocks: &[BasicBlock]) -> bool {
                 | Rvalue::PyValueUnpack { .. }
                 | Rvalue::PyValueRead { .. }
                 | Rvalue::PySorted { .. }
+                | Rvalue::PyListSort { .. }
                 | Rvalue::PyExtremum { .. }
         )
     })
@@ -1240,6 +1278,8 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::SharedContainers,
     Need::PyListSort,
     Need::PyException,
+    Need::PyExceptionClass,
+    Need::PyExceptionContext,
     Need::PyRepr,
     Need::PythonNumberFormat,
     Need::ShortestDigits,
@@ -1360,6 +1400,10 @@ impl RuntimeDemand {
         if crate::list_links::program_links_lists(mir) {
             demand.add(Need::ListLinks);
         }
+        // The state of a module holds what its evaluation threw.
+        if mir.has_module_states {
+            demand.add(Need::ModuleState);
+        }
         if smelt_mir::wide_stores::stores_through_a_wider_name(mir) {
             demand.add(Need::PyWide);
         }
@@ -1424,13 +1468,16 @@ impl RuntimeDemand {
                 demand.add(Need::Unknown);
             }
             if function.language == smelt_hir::Language::Python {
+                if function.is_async {
+                    demand.add(Need::PyTask);
+                }
                 demand.add(Need::PyDictOrder);
                 // A Python string is a Rust `String`, numeric text converts
                 // through the `&str` rule directly.
                 demand.add(Need::StringToNumber);
             }
         }
-        if crate::int_enums::has_int_enum(mir) {
+        if crate::int_enums::has_data_enum(mir) {
             demand.add(Need::PyIntEnum);
         }
         // A union writes the text of the member it holds.
@@ -1476,12 +1523,28 @@ impl RuntimeDemand {
                 }
             }
         }
+        // `json.loads` at `Any` makes the lists and dictionaries of any value
+        // that the document asks for, which no type of the program says.
+        if mir.types.all().contains(&Type::PyValue)
+            && mir.bodies().flat_map(|body| body.blocks).any(|block| {
+                matches!(
+                    &block.terminator,
+                    Some(Terminator::Call { callee: Callee::Op(value, _), .. })
+                        if matches!(**value, Rvalue::PyJsonLoads { .. })
+                )
+            })
+        {
+            demand.add(Need::JsKeyed);
+            demand.add(Need::SmeltList);
+        }
         if crate::class_keys::hashes_dynamic_values(mir) {
             demand.add(Need::PyObjectHash);
         }
         if crate::class_keys::hashing_can_raise(mir) {
-            demand.add(Need::PyException);
-            demand.add(Need::PanicRoute);
+            demand.add(Need::PyUnhashable);
+        }
+        if crate::class_identity::nests_an_exception(mir) {
+            demand.add(Need::PyNestedException);
         }
         for closure in &mir.closures {
             demand.scan_body_in(
@@ -2137,6 +2200,8 @@ impl RuntimeDemand {
         match class.runtime() {
             ClassRuntime::Headers => self.add(Need::Headers),
             ClassRuntime::PyException => self.add(Need::PyException),
+            ClassRuntime::PyExceptionContext => self.add(Need::PyExceptionContext),
+            ClassRuntime::PyExceptionClass => self.add(Need::PyExceptionClass),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
             ClassRuntime::PyRange => self.add(Need::PyRange),
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
@@ -2528,6 +2593,25 @@ impl RuntimeDemand {
             Callee::Builtin(smelt_mir::BuiltinFn::ErasedListWriteBack)
         ) {
             self.add(Need::ErasedListWriteBack);
+        }
+        if matches!(
+            callee,
+            Callee::Builtin(
+                smelt_mir::BuiltinFn::AddPrototypeMember
+                    | smelt_mir::BuiltinFn::RemovePrototypeMember
+                    | smelt_mir::BuiltinFn::ListedPrototypeMembers
+            )
+        ) {
+            self.add(Need::PrototypeMembers);
+        }
+        if matches!(
+            callee,
+            Callee::Builtin(smelt_mir::BuiltinFn::AddPrototypeMember)
+        ) && matches!(
+            args.get(1),
+            Some(Operand::Const(Constant::String(member))) if member == "toJSON"
+        ) {
+            self.add(Need::PrototypeToJson);
         }
         if matches!(callee, Callee::Builtin(smelt_mir::BuiltinFn::PanicThrow)) {
             self.add(Need::PanicRoute);
@@ -2927,12 +3011,15 @@ fn python_sort_follows_cpython(
 
 /// Whether Python's `<` orders values of type `ty` only partially: a `float`
 /// (every comparison with a NaN is false), an `IntEnum`, whose members have no
-/// Rust `Ord`, or a tuple holding one.
+/// Rust `Ord`, a union with one of them, or a tuple holding one.
 pub(crate) fn py_order_is_partial(types: &smelt_hir::TypeInterner, ty: smelt_hir::TypeId) -> bool {
     if let Some(Type::Tuple(items)) = types.get(ty) {
         items.iter().any(|item| py_order_is_partial(types, *item))
     } else {
-        matches!(types.get(ty), Some(Type::Float | Type::Class { .. }))
+        matches!(
+            types.get(ty),
+            Some(Type::Float | Type::Class { .. } | Type::Union(_))
+        )
     }
 }
 

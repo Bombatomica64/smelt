@@ -213,6 +213,11 @@ impl ModuleBuilder<'_> {
                 "json.loads() never returns a tuple or a set",
             ));
         }
+        // What stands at `Any` is made of these two, which a typed name of a
+        // part then reads.
+        let any = self.intern_type(Type::PyValue);
+        self.intern_type(Type::List(any));
+        self.intern_type(Type::Dict(any, any));
         let text = self.expression(&call.arguments.args[0], body)?;
         if self.ctx.krate.types.get(Self::expr_ty(body, text)) != Some(&Type::PyStr) {
             return Err(SmeltError::unsupported(

@@ -1,0 +1,4 @@
+Person(name='a') Student(name='b')
+True True Student
+Person(name='a') True Student
+True True True

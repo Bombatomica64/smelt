@@ -9,19 +9,22 @@
 //!
 //! `require` runs where it stands, and an import declaration before the whole
 //! body. The two are the same as long as nothing ran before the `require`
-//! ([`runs_nothing`]).
+//! ([`runs_nothing`]). After code that runs, the declaration only binds the
+//! name, and the module is evaluated where the `require` stands: a deferred
+//! `import("./m")` marks the place (`loaded_modules::evaluates_here`).
 
 #![expect(
     clippy::redundant_pub_crate,
     reason = "normalizing and linking a module call it; `pub` here would be an unreachable_pub"
 )]
 
-use oxc::allocator::{Allocator, Vec as ArenaVec};
+use oxc::allocator::{Allocator, Box as ArenaBox, CloneIn, Vec as ArenaVec};
 use oxc::ast::ast::{
     Declaration, ExportDefaultDeclaration, ExportDefaultDeclarationKind, ExportNamedDeclaration,
-    ExportSpecifier, IdentifierName, ImportDeclaration, ImportDeclarationSpecifier,
-    ImportDefaultSpecifier, ImportNamespaceSpecifier, ImportOrExportKind, ModuleExportName,
-    Program, Statement, StringLiteral, TSImportEqualsDeclaration, TSModuleReference,
+    ExportSpecifier, Expression, ExpressionStatement, IdentifierName, ImportDeclaration,
+    ImportDeclarationSpecifier, ImportDefaultSpecifier, ImportNamespaceSpecifier,
+    ImportOrExportKind, ImportPhase, ModuleExportName, Program, Statement, StringLiteral,
+    TSImportEqualsDeclaration, TSModuleReference,
 };
 use oxc::ast::builder::AstBuilder;
 
@@ -48,8 +51,8 @@ pub(crate) fn export_the_value<'a>(program: &mut Program<'a>, allocator: &'a All
     found
 }
 
-/// Write each `import x = require("./m")` of `program` that stands before the
-/// code of the module as an import declaration. `is_value` says whether the
+/// Write each `import x = require("./m")` of `program` as an import declaration,
+/// and where it stands after code that runs, the evaluation of the module. `is_value` says whether the
 /// module of a specifier has an `export =`.
 pub(crate) fn import_the_required<'a>(
     program: &mut Program<'a>,
@@ -69,7 +72,7 @@ pub(crate) fn import_the_required<'a>(
     for statement in body {
         let evaluates = required(&statement)
             .is_some_and(|(import, _)| import.import_kind != ImportOrExportKind::Type);
-        if required(&statement).is_none() || (evaluates && !leading) {
+        if required(&statement).is_none() {
             leading = leading && runs_nothing(&statement);
             program.body.push(statement);
             continue;
@@ -92,6 +95,24 @@ pub(crate) fn import_the_required<'a>(
             continue;
         };
         let source = reference.unbox().expression;
+        if evaluates && !leading {
+            let module =
+                Expression::StringLiteral(ArenaBox::new_in(source.clone_in(allocator), &allocator));
+            let evaluation = Expression::new_import_expression(
+                import.span,
+                module,
+                None,
+                Some(ImportPhase::Defer),
+                &builder,
+            );
+            program
+                .body
+                .push(Statement::ExpressionStatement(ExpressionStatement::boxed(
+                    import.span,
+                    evaluation,
+                    &builder,
+                )));
+        }
         let (span, name, place) = (import.span, import.id.name, import.id.span);
         let imported = if is_value(&crate::lowering::js_str_text(source.value)) {
             ImportDeclarationSpecifier::ImportDefaultSpecifier(ImportDefaultSpecifier::boxed(
@@ -152,7 +173,7 @@ pub(crate) fn required<'s, 'a>(
 
 /// Whether evaluating a module does nothing at `statement`: it declares a type
 /// or a function, which exists before the body runs, or imports.
-fn runs_nothing(statement: &Statement<'_>) -> bool {
+pub(crate) fn runs_nothing(statement: &Statement<'_>) -> bool {
     let declaration = match statement {
         Statement::ExportDeclaration(export) => Some(&export.declaration),
         other => other.as_declaration(),

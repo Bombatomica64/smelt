@@ -449,6 +449,7 @@ impl FunctionEmitter<'_> {
             | Conversion::Optional(_)
             | Conversion::Union(_)
             | Conversion::HeldContainer
+            | Conversion::Exception
             | Conversion::Callable(_)
             | Conversion::Record(_) => self.open_python_crossing(source, target, scope),
         };
@@ -961,7 +962,8 @@ impl FunctionEmitter<'_> {
             // recovers through the impl of its own type.
             Some(Type::Dict(key, _))
                 if self.dict_uses_js_key_map(*key)
-                    && smelt_mir::shared_storage::holds_python_value(&self.mir.types, *key) =>
+                    && (matches!(self.mir.types.get(*key), Some(Type::Class { .. }))
+                        || smelt_mir::shared_storage::holds_python_value(&self.mir.types, *key)) =>
             {
                 let target_text = self.rendered_type(target)?;
                 Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
@@ -988,17 +990,18 @@ impl FunctionEmitter<'_> {
                     "if let SmeltUnknown::Object(smelt_values) = {smelt_owned_text} {{ smelt_values.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {item_text})).collect::<::indexmap::IndexMap<_, _>>() }} else {{ ::indexmap::IndexMap::new() }}", smelt_owned_text = smelt_owned_text.delimited(), key_text = key_text.delimited(), item_text = item_text.delimited()
                 ))))
             }
-            // A container of functions over a type parameter converts each one
-            // here, where the parameter has a name.
+            // A container of functions converts each one here: a function has no
+            // `SmeltFromUnknown`, and its type can spell a parameter that has a
+            // name only here.
             Some(own @ (Type::Set(item) | Type::JsMap(_, item)))
-                if untyped_reads::holds_generic_callbacks(self.mir, own) =>
+                if untyped_reads::holds_callbacks(self.mir, own) =>
             {
                 let (function, elements) = if let Type::JsMap(key, _) = own {
                     ("smelt_map_from_unknown_with", vec![*key, *item])
                 } else {
                     ("smelt_set_from_unknown_with", vec![*item])
                 };
-                self.generic_callbacks_from_unknown(function, text, &elements, scope)
+                self.callbacks_from_unknown(function, text, &elements, scope)
             }
             // A source `Map` recovers through `SmeltJsMap`'s `SmeltFromUnknown`
             // impl, which round-trips the `__smelt_map` marker: an erased Map

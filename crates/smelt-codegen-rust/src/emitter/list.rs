@@ -89,8 +89,11 @@ impl FunctionEmitter<'_> {
             // A `T | undefined` needle (e.g. `array.includes(sample(array))`)
             // still checks containment against a `Vec<T>`: unwrap the optional
             // and guard on `Some`, since a `None`/`undefined` needle is never an
-            // element of a list of non-optional `T`.
-            if let Some(Type::Optional(opt_inner, _)) = self.mir.types.get(needle_ty) {
+            // element of a list of non-optional `T`. A list of erased values may
+            // hold an `undefined`, so the needle is looked for as it is.
+            if let Some(Type::Optional(opt_inner, _)) = self.mir.types.get(needle_ty)
+                && !self.renders_erased(item_ty)?
+            {
                 let inner = *opt_inner;
                 let compare = if inner == item_ty {
                     self.list_element_match_predicate(item_ty)?
@@ -119,7 +122,17 @@ impl FunctionEmitter<'_> {
                     )?;
                     format!("*smelt_item == {}", seen.as_binary_operand())
                 } else {
-                    return Ok(RustExpr::path("false"));
+                    let present = RustExpr::path("smelt_present");
+                    let Some(found) =
+                        self.converted_member_expr(&list_text, item_ty, &present, inner)?
+                    else {
+                        return Ok(RustExpr::path("false"));
+                    };
+                    return Ok(RustExpr::atom(format!(
+                        "{{ match {item_text} {{ Some(smelt_present) => {found}, None => false }} }}",
+                        item_text = self.operand_expr(item)?.delimited(),
+                        found = found.delimited()
+                    )));
                 };
                 let item_text = self.operand_expr(item)?;
                 return Ok(RustExpr::atom(format!(
@@ -128,48 +141,13 @@ impl FunctionEmitter<'_> {
                     list_text = list_text.tight()
                 )));
             }
-            // A needle that is one member of a union element type
-            // (`(number | string)[]` searched for `"x"`) is injected into the
-            // union and compared with SameValueZero, as `indexOf` does. A
-            // constant `false` here answered every such `includes` wrongly.
-            if self.union_has_member(item_ty, needle_ty) {
-                let item_text = self.rendered_at_type(
-                    &self.operand_expr(item)?,
-                    needle_ty,
-                    item_ty,
-                    &self.render_scope(),
-                )?;
-                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
-                ))));
-            }
-            // A record handed in as another record type its object is seen at,
-            // or an instance whose interface record names it, is searched for
-            // as that object.
-            if self.keeps_identity_at(needle_ty, item_ty) {
-                let needle = self.rendered_at_type(
-                    &self.operand_expr(item)?,
-                    needle_ty,
-                    item_ty,
-                    &self.render_scope(),
-                )?;
-                return Ok(
-                    list_text.postfix(format!(".contains({})", needle.looked_at().delimited()))
-                );
-            }
-            // An erased side can hold a value of the other side's type (an
-            // `unknown[]` holding functions searched for `sameFn`), so both
-            // sides meet as erased values and compare with SameValueZero. A
-            // constant `false` answered `fs.includes(sameFn)` wrongly.
-            if self.renders_erased(item_ty)? || self.renders_erased(needle_ty)? {
-                let needle_text = self.erase_rendered(&self.operand_expr(item)?, needle_ty)?;
-                let erased_item =
-                    self.erase_rendered(&RustExpr::path("smelt_item").cloned_value(), item_ty)?;
-                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_needle = {needle_text}; {list_text}.iter().any(|smelt_item| ({erased_item}).same_js_key(&smelt_needle)) }}", needle_text = needle_text.delimited(), erased_item = erased_item.delimited(), list_text = list_text.tight()
-                ))));
-            }
-            return Ok(RustExpr::path("false"));
+            let found = self.converted_member_expr(
+                &list_text,
+                item_ty,
+                &self.operand_expr(item)?,
+                needle_ty,
+            )?;
+            return Ok(found.unwrap_or_else(|| RustExpr::path("false")));
         }
         let item_text = self.operand_expr(item)?;
         if self.list_item_uses_same_value_zero(item_ty) {
@@ -188,6 +166,48 @@ impl FunctionEmitter<'_> {
             )));
         }
         self.list_member_expr(&list_text, item_ty, &item_text)
+    }
+
+    /// Whether the list `list_text` of `item_ty` holds `needle`, a value of the
+    /// other type `needle_ty`. `None` where no value has both types.
+    fn converted_member_expr(
+        &self,
+        list_text: &RustExpr,
+        item_ty: TypeId,
+        needle: &RustExpr,
+        needle_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        // A needle that is one member of a union element type
+        // (`(number | string)[]` searched for `"x"`) is injected into the union
+        // and compared with SameValueZero, as `indexOf` does.
+        if self.union_has_member(item_ty, needle_ty) {
+            let injected =
+                self.rendered_at_type(needle, needle_ty, item_ty, &self.render_scope())?;
+            return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                "{{ let smelt_needle = {injected}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", injected = injected.delimited(), list_text = list_text.tight()
+            )))));
+        }
+        // A record handed in as another record type its object is seen at, or an
+        // instance whose interface record names it, is searched for as that
+        // object.
+        if self.keeps_identity_at(needle_ty, item_ty) {
+            let seen = self.rendered_at_type(needle, needle_ty, item_ty, &self.render_scope())?;
+            return Ok(Some(
+                list_text.postfix(format!(".contains({})", seen.looked_at().delimited())),
+            ));
+        }
+        // An erased side can hold a value of the other side's type (an
+        // `unknown[]` holding functions searched for `sameFn`), so both sides
+        // meet as erased values and compare with SameValueZero.
+        if self.renders_erased(item_ty)? || self.renders_erased(needle_ty)? {
+            let erased_needle = self.erase_rendered(needle, needle_ty)?;
+            let erased_item =
+                self.erase_rendered(&RustExpr::path("smelt_item").cloned_value(), item_ty)?;
+            return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                "{{ let smelt_needle = {erased_needle}; {list_text}.iter().any(|smelt_item| ({erased_item}).same_js_key(&smelt_needle)) }}", erased_needle = erased_needle.delimited(), erased_item = erased_item.delimited(), list_text = list_text.tight()
+            )))));
+        }
+        Ok(None)
     }
 
     /// Whether the list `list_text` holds `needle`, both at the element type
@@ -346,7 +366,7 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Per-element comparison predicate against a bound `smelt_needle` value.    /// Per-element comparison predicate against a bound `smelt_needle` value.
+    /// Per-element comparison predicate against a bound `smelt_needle` value.
     ///
     /// Mirrors the direct-needle containment comparison so an optional-needle
     /// containment check (`list.includes(sample(list))`) reuses the same

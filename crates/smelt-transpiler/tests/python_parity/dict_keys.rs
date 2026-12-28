@@ -60,3 +60,21 @@ fn dict_keys_beside_a_generator() -> TestResult {
 fn stores_inside_a_try() -> TestResult {
     verified_program("stores_inside_a_try").map(|_| ())
 }
+
+/// Behaviour, against `CPython` 3.14: the `TypeError` of a key or a member that
+/// cannot be hashed names its type, what it was used as, and the part of it to
+/// blame, for `Any` and typed keys, in each operation of a dict and a set.
+#[test]
+fn unhashable_keys() -> TestResult {
+    verified_program("unhashable_keys")?;
+    verified_program("unhashable_parts_of_typed_keys").map(drop)
+}
+
+/// Behaviour, against `CPython`: a key of another type than the dict's or the
+/// set's is found where some key equals it (`True in {1.0: "a"}`), at `in`,
+/// `get`, `pop`, `setdefault`, `del`, `remove` and `discard`; `s.remove(x)` of
+/// no member raises a `KeyError`.
+#[test]
+fn keys_of_another_type() -> TestResult {
+    verified_program("keys_of_another_type").map(|_| ())
+}

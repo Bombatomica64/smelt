@@ -1,0 +1,15 @@
+Bad('code 3') 3 None KeyError('k') Worse('code 4') 4 None
+Bad('code 1') KeyError('k')
+code 5 Worse
+Worse('code 2') text
+Bad('code 6') 6
+KeyError('k')
+Worse('code 7') 7
+None
+Worse('code 8') 8
+True True False False False False True True False False True True True True False False True
+True True False False False False True True False False True True True False
+KeyError('k') exception KeyError('k') False
+Bad('code 10') exception Bad('code 10') True
+'text' other text False
+3 other 3 False

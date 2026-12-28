@@ -1255,7 +1255,34 @@ impl ModuleBuilder<'_> {
         source: &Expression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let mut object = self.expression(source, body)?;
+        let object = self.expression(source, body)?;
+        if !self.ctx.prototype_members.listed {
+            return self.enumerated_keys(source, object, body);
+        }
+        // The members its prototypes list follow, so the object is read twice.
+        let ty = Self::expr_ty(body, object);
+        let span = self.expression_span(source);
+        let name = self.intern_synthesized_name("__smelt_enumerated");
+        let local = self.capture_bind_value(object, ty, name, span, body);
+        let [visited, read] = [(), ()].map(|()| {
+            body.push_expr(Expr {
+                kind: ExprKind::Local(local),
+                ty,
+                span,
+            })
+        });
+        let keys = self.enumerated_keys(source, visited, body)?;
+        Ok(self.with_listed_members(keys, read, body))
+    }
+
+    /// The names a `for...in` over `object`, the value of `source`, visits that
+    /// are not of a built-in's prototype.
+    fn enumerated_keys(
+        &mut self,
+        source: &Expression<'_>,
+        mut object: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         // JavaScript iterates nothing over `undefined` or `null`, which is what
         // an empty record gives: the present record keeps its type.
         if let Some(&Type::Optional(present, _)) =

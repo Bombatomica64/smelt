@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::FileId;
+
 /// Runtime-backed async operation represented in HIR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AsyncOp {
@@ -62,9 +64,19 @@ pub enum AsyncOp {
     Finally,
     /// Schedule an ignored future for cooperative local execution.
     SpawnLocal,
-    /// Create a task from a future.
+    /// Python's `asyncio.create_task(coroutine)`: queue it on the event loop.
     CreateTask,
-    /// Wait for a future with a timeout.
+    /// Python's `asyncio.gather(*futures)`, each an operand, or one list of them.
+    /// Its first failure is the failure of the whole.
+    PyGather,
+    /// `asyncio.gather(*futures, return_exceptions=True)`: a future that failed
+    /// answers its exception.
+    PyGatherSettled,
+    /// Python's `asyncio.sleep(seconds)`: one turn of the event loop for `0`.
+    PySleep,
+    /// Python's `asyncio.run(coroutine)`, from outside the event loop.
+    PyRun,
+    /// Python's `asyncio.wait_for(future, seconds)`, where `None` is no limit.
     WaitFor,
     /// Perform an HTTP GET request and return the response body as text.
     HttpGetText,
@@ -78,6 +90,12 @@ pub enum AsyncOp {
     /// because a `Response` whose only use is `.text()` can still be lowered to
     /// it later without changing this op's meaning.
     HttpFetch,
+    /// `import("./m")`: the promise of the operand, which stands for the
+    /// namespace of the module of this file, once the module is evaluated.
+    ImportModule(FileId),
+    /// `require("./m")` after code that runs: evaluate the module of this file
+    /// here. No promise: it throws what the module throws.
+    EvaluateModule(FileId),
 }
 
 impl AsyncOp {
@@ -88,6 +106,9 @@ impl AsyncOp {
         matches!(
             self,
             Self::Sleep
+                | Self::PySleep
+                | Self::PyRun
+                | Self::WaitFor
                 | Self::ExitDrain
                 | Self::Resolve
                 | Self::Reject
@@ -101,6 +122,20 @@ impl AsyncOp {
                 | Self::Finally
                 | Self::Race
                 | Self::SpawnLocal
+        )
+    }
+
+    /// Whether this is one of Python's operations, which run by its event loop.
+    #[must_use]
+    pub const fn is_python(self) -> bool {
+        matches!(
+            self,
+            Self::CreateTask
+                | Self::PyGather
+                | Self::PyGatherSettled
+                | Self::PySleep
+                | Self::PyRun
+                | Self::WaitFor
         )
     }
 }

@@ -322,13 +322,14 @@ impl ModuleBuilder<'_> {
 
     /// The items `source`, written at `range`, iterates over, as a list nothing
     /// else holds.
-    fn new_list_of(&mut self, source: smelt_hir::ExprId, range: TextRange, body: &mut Body, span: Span) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if let Some(collected) = self.generator_as_list(source, body) {
+    fn new_list_of(&mut self, given: smelt_hir::ExprId, range: TextRange, body: &mut Body, span: Span) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if let Some(collected) = self.generator_as_list(given, body) {
             return Ok(Some(collected));
         }
-        if let Some(listed) = self.py_collection_iteration_list(source, span, body) {
+        if let Some(listed) = self.py_collection_iteration_list(given, span, body) {
             return Ok(Some(listed));
         }
+        let source = self.member_text(given, body);
         let source_ty = Self::expr_ty(body, source);
         if self.ctx.krate.types.get(source_ty) == Some(&Type::PyStr) {
             return Ok(Some(self.iterable_as_list(source, body)));
@@ -404,7 +405,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let source = self.expression(list_arg, body)?;
-        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, source)), Some(Type::Generator { is_async: false, .. }))
+        if self.is_walked_once(Self::expr_ty(body, source))
             && let Some(resumed) = Self::callback_comprehension(op, callback_arg, list_arg)
         {
             return self.expression(&resumed, body).map(Some);
@@ -435,6 +436,9 @@ impl ModuleBuilder<'_> {
                     || matches!(this.ctx.krate.types.get(ty), Some(Type::Optional(inner, _)) if this.truth_is_to_bool(*inner))
             };
             if !truth_by_cast(self, callback.return_ty) {
+                if let Some(tested) = Self::callback_comprehension(op, callback_arg, list_arg) {
+                    return self.expression(&tested, body).map(Some);
+                }
                 return Err(SmeltError::unsupported(
                     self.span(callback_source.range()),
                     "filter callback must return bool, int, float, str, or an optional of one",
@@ -583,7 +587,7 @@ impl ModuleBuilder<'_> {
             return self.comprehension(ComprehensionShape { generators: &comp.generators, source, type_hint: None }, span, body);
         }
         let value = self.expression(arg, body)?;
-        Ok(self.stepped(value, body))
+        self.stepped_through(value, arg.range(), body)
     }
 
     /// Lower any comprehension form to an imperative accumulator loop wrapped in
@@ -764,7 +768,7 @@ impl ModuleBuilder<'_> {
             iter
         } else {
             let written = self.expression(&generator.iter, body)?;
-            let raw_iter = self.stepped(written, body);
+            let raw_iter = self.stepped_through(written, generator.iter.range(), body)?;
             self.walked_iterable(&generator.iter, raw_iter, body)
         };
         let iter_ty = Self::expr_ty(body, iter);
@@ -927,6 +931,10 @@ impl ModuleBuilder<'_> {
                 expr: closure.expr,
                 return_ty: closure.return_ty,
             });
+        }
+        if let Some(forwarding) = self.forwarded_function(arg, expected_param_tys) {
+            let closure = self.lambda_closure(&forwarding, expected_param_tys, None, body)?;
+            return Ok(ClosureCallback { expr: closure.expr, return_ty: closure.return_ty });
         }
         let mut expr = self.callable_operand(arg, body, None)?;
         let index = usize::try_from(expr.0).unwrap_or(usize::MAX);
@@ -1095,7 +1103,13 @@ impl ModuleBuilder<'_> {
         // Drained at once: a generator expression is its list comprehension,
         // a generator object is collected (`drained_iterable`).
         let drained = self.drained_iterable(arg, body)?;
-        let collected = self.generator_as_list(drained, body).unwrap_or(drained);
+        self.set_of_items(drained, arg, body, span)
+    }
+
+    /// The set of the items of `drained`, the iterable `arg` lowers to.
+    fn set_of_items(&mut self, drained: smelt_hir::ExprId, arg: &Expr, body: &mut Body, span: Span) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let items = self.generator_as_list(drained, body).unwrap_or(drained);
+        let collected = self.member_text(items, body);
         let source = match self.ctx.krate.types.get(Self::expr_ty(body, collected)) {
             // The characters of a `str`, the keys of a `dict`.
             Some(Type::PyStr | Type::Dict(..)) => self.iterable_as_list(collected, body),
@@ -1143,7 +1157,10 @@ impl ModuleBuilder<'_> {
         // Drained at once: a generator expression is its list comprehension,
         // a generator object is collected (`drained_iterable`); a
         // `collections` mapping converts to its entries.
-        let drained = self.drained_iterable(arg, body)?;
+        let drained = if arg.is_generator_expr() { self.drained_iterable(arg, body)? } else { self.expression(arg, body)? };
+        if self.is_python_value(Self::expr_ty(body, drained)) {
+            return self.dict_of_dynamic(drained, span, body).map(Some);
+        }
         if let Some(entries) = self.py_collection_to_dict(drained, span, body) {
             return Ok(Some(entries));
         }
@@ -1151,6 +1168,7 @@ impl ModuleBuilder<'_> {
         let source_ty = Self::expr_ty(body, source);
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::Dict(_, _)) => (ExprKind::DictCopy { dict: source }, source_ty),
+            Some(&Type::List(item_ty)) if self.is_python_value(item_ty) => return self.dict_of_dynamic(source, span, body).map(Some),
             Some(Type::List(item_ty)) => {
                 let Some(Type::Tuple(items)) = self.ctx.krate.types.get(*item_ty) else {
                     return Err(SmeltError::unsupported(

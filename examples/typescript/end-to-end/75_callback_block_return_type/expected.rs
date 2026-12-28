@@ -928,15 +928,13 @@ pub(crate) fn joined(keys: SmeltList<JsString>) -> SmeltList<JsString> {
     loop {
     _smelt_tmp_4 = closure_arg_0.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-    if _smelt_tmp_5 {
+    if !(_smelt_tmp_5) { break; }
     _smelt_tmp_7 = _smelt_tmp_3 as f64;
     ch = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_7; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     out = out + &ch;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
-    } else {
-    return out;
     }
-    }
+    out
     });
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let mut ch: JsString;
@@ -948,15 +946,13 @@ pub(crate) fn joined(keys: SmeltList<JsString>) -> SmeltList<JsString> {
     loop {
     _smelt_tmp_4 = closure_arg_0.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-    if _smelt_tmp_5 {
+    if !(_smelt_tmp_5) { break; }
     _smelt_tmp_7 = _smelt_tmp_3 as f64;
     ch = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_7; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     out = out + &ch;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
-    } else {
-    return out;
     }
-    }
+    out
     }); let smelt_array = keys; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_2;
 }
@@ -993,20 +989,20 @@ pub(crate) fn classified(keys: SmeltList<JsString>) -> SmeltList<JsString> {
     let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     match closure_arg_0.to_string_lossy().as_str() {
         "a" => {
-    JsString::from("A")
+    return JsString::from("A");
         }
         _ => {
-    closure_arg_0
+    return closure_arg_0;
         }
     }
     });
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     match closure_arg_0.to_string_lossy().as_str() {
         "a" => {
-    JsString::from("A")
+    return JsString::from("A");
         }
         _ => {
-    closure_arg_0
+    return closure_arg_0;
         }
     }
     }); let smelt_array = keys; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
@@ -1025,16 +1021,14 @@ pub(crate) fn widths(keys: SmeltList<JsString>) -> SmeltList<f64> {
     loop {
     _smelt_tmp_4 = closure_arg_0.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-    if _smelt_tmp_5 {
+    if !(_smelt_tmp_5) { break; }
     _smelt_tmp_8 = _smelt_tmp_3 as f64;
     ch = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_8; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     _smelt_tmp_6 = ch.len() as f64;
     total = total + _smelt_tmp_6;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
-    } else {
-    return total;
     }
-    }
+    total
     });
     let _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let mut ch: JsString;
@@ -1047,16 +1041,14 @@ pub(crate) fn widths(keys: SmeltList<JsString>) -> SmeltList<f64> {
     loop {
     _smelt_tmp_4 = closure_arg_0.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-    if _smelt_tmp_5 {
+    if !(_smelt_tmp_5) { break; }
     _smelt_tmp_8 = _smelt_tmp_3 as f64;
     ch = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_8; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     _smelt_tmp_6 = ch.len() as f64;
     total = total + _smelt_tmp_6;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
-    } else {
-    return total;
     }
-    }
+    total
     }); let smelt_array = keys; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_2;
 }

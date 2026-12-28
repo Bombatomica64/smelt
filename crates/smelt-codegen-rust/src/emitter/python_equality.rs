@@ -6,7 +6,7 @@
 //! the others: their items are compared one by one, each pair by the rule of its
 //! two types, so no item is erased and no number is rounded.
 
-use smelt_hir::{BinOp, Language, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Language, PyEnumData, Symbol, Type, TypeId};
 use smelt_mir::{MirClassProtocol, Operand};
 
 use super::operators::Side;
@@ -24,7 +24,7 @@ pub(super) enum ContainerEquality {
     Never,
     /// Two values of one type, by its `PartialEq`.
     Native,
-    /// Two numbers of different types.
+    /// Two numbers, or two texts, of different types.
     Numbers(Number, Number),
     /// The member that the union on this side holds, with the other value. The
     /// rules inside a part of one side have that part on the left.
@@ -60,7 +60,7 @@ pub(super) enum ContainerEquality {
     },
 }
 
-/// How a pair of numbers of two types compares.
+/// A number, or a text, beside one of another type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Number {
     /// A `bool`, which is 0 or 1.
@@ -71,6 +71,17 @@ pub(super) enum Number {
     Member(Symbol),
     /// A `float`.
     Float,
+    /// A `str`.
+    Text,
+    /// A member of a `StrEnum` that compares as its text does.
+    TextMember(Symbol),
+}
+
+impl Number {
+    /// Whether it is a text.
+    const fn is_text(self) -> bool {
+        matches!(self, Self::Text | Self::TextMember(_))
+    }
 }
 
 impl FunctionEmitter<'_> {
@@ -113,7 +124,11 @@ impl FunctionEmitter<'_> {
             return (!self.holds_lifted_type_param(left)).then_some(ContainerEquality::Native);
         }
         if let (Some(one), Some(other)) = (self.number_of(left), self.number_of(right)) {
-            return Some(ContainerEquality::Numbers(one, other));
+            return Some(if one.is_text() == other.is_text() {
+                ContainerEquality::Numbers(one, other)
+            } else {
+                ContainerEquality::Never
+            });
         }
         match (self.mir.types.get(left)?, self.mir.types.get(right)?) {
             (Type::Union(_), _) => self.union_member_equality(Side::Left, left, right),
@@ -158,13 +173,13 @@ impl FunctionEmitter<'_> {
                 | Type::Set(_)
                 | Type::Dict(..)
         );
-        is_builtin || matches!(kind, Type::Class { name, .. } if self.is_int_enum(*name))
+        is_builtin || matches!(kind, Type::Class { name, .. } if self.is_data_enum(*name))
     }
 
-    /// Whether `class` is an `IntEnum` that compares as its numbers do.
-    fn is_int_enum(&self, class: Symbol) -> bool {
+    /// Whether `class` is an `IntEnum` or a `StrEnum` that compares as its values do.
+    fn is_data_enum(&self, class: Symbol) -> bool {
         self.mir.class_named(class).is_some_and(|found| {
-            crate::int_enums::is_int_enum(found)
+            crate::int_enums::enum_data(found).is_some()
                 && !found
                     .protocols
                     .iter()
@@ -172,21 +187,24 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The number a value of type `ty` is.
+    /// The number or the text a value of type `ty` is.
     fn number_of(&self, ty: TypeId) -> Option<Number> {
         let kind = self.mir.types.get(ty)?;
         if let Type::Class { name, .. } = kind {
             let class = self
                 .mir
                 .class_named(*name)
-                .filter(|_| self.is_int_enum(*name))?;
-            crate::int_enums::number_text(self.mir, self.context, class, "")?;
-            return Some(Number::Member(*name));
+                .filter(|_| self.is_data_enum(*name))?;
+            return crate::int_enums::enum_data(class).map(|data| match data {
+                PyEnumData::Int => Number::Member(*name),
+                PyEnumData::Str => Number::TextMember(*name),
+            });
         }
         [
             (Type::Bool, Number::Bool),
             (Type::PyInt, Number::Int),
             (Type::Float, Number::Float),
+            (Type::PyStr, Number::Text),
         ]
         .into_iter()
         .find_map(|(number_ty, number)| (number_ty == *kind).then_some(number))
@@ -458,18 +476,20 @@ impl FunctionEmitter<'_> {
         left: (Number, &str),
         right: (Number, &str),
     ) -> Result<String, EmitError> {
-        // A member of an `IntEnum` is read as its number.
+        // A member of an `Enum` is read as its value.
         let read = |(number, text): (Number, &str)| {
-            let Number::Member(name) = number else {
-                return Ok((number, text.to_owned()));
+            let (name, kind) = match number {
+                Number::Member(name) => (name, Number::Int),
+                Number::TextMember(name) => (name, Number::Text),
+                Number::Bool | Number::Int | Number::Float | Number::Text => {
+                    return Ok((number, text.to_owned()));
+                }
             };
             self.mir
                 .class_named(name)
-                .and_then(|class| {
-                    crate::int_enums::number_text(self.mir, self.context, class, text)
-                })
-                .map(|value| (Number::Int, format!("(&{value})")))
-                .ok_or_else(|| EmitError::new("an enum member without a number"))
+                .and_then(|class| crate::int_enums::value_text(self.mir, self.context, class, text))
+                .map(|value| (kind, format!("(&{value})")))
+                .ok_or_else(|| EmitError::new("an enum member without a value"))
         };
         let (one, other) = (read(left)?, read(right)?);
         let is_in_order = one.0 == Number::Bool || other.0 == Number::Float;

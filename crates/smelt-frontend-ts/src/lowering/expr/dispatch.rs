@@ -616,6 +616,7 @@ impl ModuleBuilder<'_> {
                     this.expression_with_hint(last, body, type_hint)
                 })
             }
+            Expression::ImportExpression(import) => self.import_expression(import, body),
             _ => Err(SmeltError::unsupported(
                 self.expression_span(expression),
                 format!("expression kind is not lowered yet: {expression:?}"),

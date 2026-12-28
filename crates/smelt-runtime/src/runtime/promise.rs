@@ -109,6 +109,9 @@ fn smelt_run_job(id: u64) {
         Some((future, job.waker.clone()))
     });
     let Some((mut future, waker)) = taken else { return };
+// @smelt:if py_task
+    let _turn = SmeltPyTurn::of(None);
+// @smelt:end
     SMELT_JOB_DEPTH.with(|depth| depth.set(depth.get().saturating_add(1)));
     let guard = SmeltJobDepthGuard;
     let ready = future.as_mut().poll(&mut ::std::task::Context::from_waker(&waker)).is_ready();
@@ -195,7 +198,7 @@ async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
         smelt_check_rejections();
         if done() { return true; }
 // @smelt:if timers
-        if smelt_fire_next_timers() {
+        if /*@if py_task*/smelt_py_fire_next_timers() || /*@end*/smelt_fire_next_timers() {
             //~ Another task of the host runtime (a server's connection) may be
             //~ waiting for its turn; a timer step is the loop's turn boundary.
             tokio::task::yield_now().await;
@@ -348,6 +351,12 @@ enum SmeltFutureState<T> {
     //~ An adapter promise whose body has not started: it starts when
     //~ something first awaits or reacts to it.
     Pending(::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>),
+// @smelt:if py_task
+    //~ A Python coroutine nothing has awaited, and one that something has: it
+    //~ runs once, as a part of what awaits it.
+    Coroutine(::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>),
+    Awaited,
+// @smelt:end
     //~ Running: a job, or the awaiter driving an adapter, settles it.
     Running,
     Resolved(T),
@@ -383,8 +392,12 @@ pub struct SmeltFuture<T> {
     //~ promise is one object, so `const u: unknown = p; u === (p as unknown)`
     //~ holds and both views share one settled result.
     erased: ::std::rc::Rc<::std::cell::RefCell<Option<SmeltPromise>>>,
+// @smelt:if py_task
+    //~ What cancels it, for one that Python's rules do not end at once.
+    cancel: ::std::rc::Rc<::std::cell::RefCell<Option<::std::rc::Rc<dyn Fn() -> bool>>>>,
+// @smelt:end
 }
-impl<T> Clone for SmeltFuture<T> { fn clone(&self) -> Self { Self { state: self.state.clone(), waiters: self.waiters.clone(), handled: self.handled.clone(), notes_rejection: self.notes_rejection, erased: self.erased.clone() } } }
+impl<T> Clone for SmeltFuture<T> { fn clone(&self) -> Self { Self { state: self.state.clone(), waiters: self.waiters.clone(), handled: self.handled.clone(), notes_rejection: self.notes_rejection, erased: self.erased.clone()/*@if py_task*/, cancel: self.cancel.clone()/*@end*/ } } }
 //~ `===` on promises is identity: two handles are equal when they are the
 //~ same promise (one shared settle state).
 impl<T> PartialEq for SmeltFuture<T> { fn eq(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.state, &other.state) } }
@@ -424,7 +437,7 @@ fn smelt_promise_body<T: 'static>(body: ::std::pin::Pin<Box<dyn ::std::future::F
 #[allow(dead_code)]
 impl<T> SmeltFuture<T> {
     //~ A handle over `state` with no waiter.
-    fn with_state(state: SmeltFutureState<T>) -> Self { Self { state: ::std::rc::Rc::new(::std::cell::RefCell::new(state)), waiters: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), handled: ::std::rc::Rc::new(::std::cell::Cell::new(false)), notes_rejection: true, erased: ::std::rc::Rc::new(::std::cell::RefCell::new(None)) } }
+    fn with_state(state: SmeltFutureState<T>) -> Self { Self { state: ::std::rc::Rc::new(::std::cell::RefCell::new(state)), waiters: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), handled: ::std::rc::Rc::new(::std::cell::Cell::new(false)), notes_rejection: true, erased: ::std::rc::Rc::new(::std::cell::RefCell::new(None))/*@if py_task*/, cancel: ::std::rc::Rc::default()/*@end*/ } }
     //~ An adapter promise (an `await` flattening, a coercion, `Promise.all`):
     //~ its body starts when something first awaits or reacts to it.
     fn from_future(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self where T: 'static { Self::with_state(SmeltFutureState::Pending(smelt_promise_body(future))) }
@@ -494,7 +507,7 @@ impl<T> SmeltFuture<T> {
     //~ Another handle on this future without its erased view: what a job that
     //~ settles the future captures, so the future and its view do not hold
     //~ each other alive through the view cache.
-    fn smelt_detached(&self) -> Self { Self { state: self.state.clone(), waiters: self.waiters.clone(), handled: self.handled.clone(), notes_rejection: self.notes_rejection, erased: ::std::rc::Rc::new(::std::cell::RefCell::new(None)) } }
+    fn smelt_detached(&self) -> Self { Self { state: self.state.clone(), waiters: self.waiters.clone(), handled: self.handled.clone(), notes_rejection: self.notes_rejection, erased: ::std::rc::Rc::new(::std::cell::RefCell::new(None))/*@if py_task*/, cancel: self.cancel.clone()/*@end*/ } }
     //~ The settled result now, if this future has settled.
     fn smelt_settled(&self) -> Option<Result<T, SmeltUnknown>> where T: Clone {
         match &*self.state.borrow() {
@@ -523,7 +536,7 @@ impl<T> SmeltFuture<T> {
     fn smelt_settle_result(&self, settled: Result<T, Box<dyn std::error::Error>>) { self.smelt_settle(settled.map_err(|error| smelt_thrown_value(&*error))); }
     //~ Start an adapter's body on a job of its own, if it has not started.
     fn smelt_drive(&self) where T: Clone + 'static {
-        let body = { let mut state = self.state.borrow_mut(); if !matches!(&*state, SmeltFutureState::Pending(_)) { return; } match ::std::mem::replace(&mut *state, SmeltFutureState::Running) { SmeltFutureState::Pending(body) => body, _ => return } };
+        let body = { let mut state = self.state.borrow_mut(); if !matches!(&*state, SmeltFutureState::Pending(_)/*@if py_task*/ | SmeltFutureState::Coroutine(_)/*@end*/) { return; } match ::std::mem::replace(&mut *state, SmeltFutureState::Running) { SmeltFutureState::Pending(body)/*@if py_task*/ | SmeltFutureState::Coroutine(body)/*@end*/ => body, _ => return } };
         let settle = self.smelt_detached();
         smelt_spawn_promise_task(Box::pin(async move { let settled = body.await; settle.smelt_settle_result(settled); }));
     }
@@ -540,9 +553,25 @@ impl<T> SmeltFuture<T> {
     //~ the same JavaScript promise. Its own waiters are therefore released in
     //~ this promise's turn, not a job later.
     fn smelt_view<U: 'static>(&self, settle_view: impl FnOnce(Result<T, SmeltUnknown>, &SmeltFuture<U>) + 'static) -> SmeltFuture<U> where T: Clone + 'static {
-        let view = SmeltFuture::<U> { state: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFutureState::Running)), waiters: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), handled: self.handled.clone(), notes_rejection: false, erased: ::std::rc::Rc::new(::std::cell::RefCell::new(None)) };
+        let view = SmeltFuture::<U> { state: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFutureState::Running)), waiters: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), handled: self.handled.clone(), notes_rejection: false, erased: ::std::rc::Rc::new(::std::cell::RefCell::new(None))/*@if py_task*/, cancel: self.cancel.clone()/*@end*/ };
         if let Some(settled) = self.smelt_settled() {
             settle_view(settled, &view);
+// @smelt:if py_task
+        } else if matches!(&*self.state.borrow(), SmeltFutureState::Coroutine(_)) {
+            //~ A coroutine seen at another type still starts where it is awaited.
+            let source = self.smelt_detached();
+            let seen = view.smelt_detached();
+            *view.state.borrow_mut() = SmeltFutureState::Coroutine(Box::pin(async move {
+                let settled = source.smelt_py_await().await;
+                *seen.state.borrow_mut() = SmeltFutureState::Running;
+                settle_view(settled.map_err(|error| smelt_thrown_value(&*error)), &seen);
+                match ::std::mem::replace(&mut *seen.state.borrow_mut(), SmeltFutureState::Awaited) {
+                    SmeltFutureState::Resolved(value) => Ok(value),
+                    SmeltFutureState::Rejected(reason) => Err(smelt_throw(reason)),
+                    _ => Err(smelt_unsettled_await()),
+                }
+            }));
+// @smelt:end
         } else {
             let target = view.smelt_detached();
             let source = self.smelt_detached();
@@ -590,7 +619,7 @@ impl<T> SmeltFuture<T> {
     //~ Wait for the settled result; `tick` yields one job turn first when it
     //~ has already settled.
     async fn smelt_wait(&self, tick: bool) -> Result<T, Box<dyn std::error::Error>> where T: Clone + 'static {
-        let body = { let mut state = self.state.borrow_mut(); if matches!(&*state, SmeltFutureState::Pending(_)) { match ::std::mem::replace(&mut *state, SmeltFutureState::Running) { SmeltFutureState::Pending(body) => Some(body), _ => None } } else { None } };
+        let body = { let mut state = self.state.borrow_mut(); if matches!(&*state, SmeltFutureState::Pending(_)/*@if py_task*/ | SmeltFutureState::Coroutine(_)/*@end*/) { match ::std::mem::replace(&mut *state, SmeltFutureState::Running) { SmeltFutureState::Pending(body)/*@if py_task*/ | SmeltFutureState::Coroutine(body)/*@end*/ => Some(body), _ => None } } else { None } };
         if let Some(body) = body {
             //~ Drive the adapter here: inside a job its own awaits park this
             //~ job, outside every job they run the event loop (the exit drain

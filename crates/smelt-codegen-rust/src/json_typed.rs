@@ -128,7 +128,7 @@ fn writes_json_in(
     position: JsonPosition,
     judged: &mut HashSet<TypeId>,
 ) -> bool {
-    if !context.demand().has(Need::JsonTyped) {
+    if !context.demand().has(Need::JsonTyped) || context.demand().has(Need::PrototypeToJson) {
         return false;
     }
     match mir.types.get(ty) {
@@ -303,7 +303,7 @@ pub(crate) fn record_write_method(
 ) -> Option<String> {
     // The override's trait method exists only when the program demands the
     // typed writer; a record with no fields passes the field check vacuously.
-    if !context.demand().has(Need::JsonTyped) {
+    if !context.demand().has(Need::JsonTyped) || context.demand().has(Need::PrototypeToJson) {
         return None;
     }
     let fields = record_json_fields(mir, context, owner)?;

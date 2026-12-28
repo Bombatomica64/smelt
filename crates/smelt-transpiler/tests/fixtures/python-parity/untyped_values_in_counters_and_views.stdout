@@ -1,0 +1,8 @@
+deque([1, 2, 1]) Counter({1: 2, 2: 1}) ['j', 'k']
+{'k': 1, 'j': 2} ['k', 'j']
+['k'] ['j', 'k', 'z'] ['j'] ['j']
+Money(4) Money(4) Money(3) Money(6)
+deque(['a', 'b', 'c', 'a']) Counter({'a': 2, 'b': 1, 'c': 1}) ['k']
+{'k': 1} ['k']
+['k'] ['k', 'z'] [] []
+Money(5) Money(5) Money(4) Money(8)

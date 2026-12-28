@@ -25,6 +25,7 @@ use super::*;
 use crate::missing_elements::whole_local;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
+use smelt_hir::PyArithmeticOp;
 use smelt_hir::{BinOp, DictProjectionOp, PyValueOp, SetBinaryOp, SetRelationOp};
 
 /// The method of a dynamic value, or its operator, that does what `value` does
@@ -37,14 +38,48 @@ fn dynamic_form(value: &Rvalue) -> Option<Rvalue> {
     let absent = || Operand::Const(Constant::None);
     let bound = |bound: &Option<Operand>| bound.clone().unwrap_or_else(absent);
     let (receiver, method, args) = match value {
-        Rvalue::ListConcat { left, right } => return Some(operator(PyValueOp::Add, left, right)),
-        Rvalue::ListRepeat { list, count } => return Some(operator(PyValueOp::Mul, list, count)),
+        Rvalue::ListConcat { left, right } => {
+            return Some(operator(
+                PyValueOp::Arithmetic(PyArithmeticOp::Add),
+                left,
+                right,
+            ));
+        }
+        Rvalue::ListRepeat { list, count } => {
+            return Some(operator(
+                PyValueOp::Arithmetic(PyArithmeticOp::Mul),
+                list,
+                count,
+            ));
+        }
         Rvalue::ListInsert { list, index, item } => {
             (list, "insert", vec![index.clone(), item.clone()])
         }
         Rvalue::ListExtend { list, other } => (list, "extend", vec![other.clone()]),
         Rvalue::ListReverse { list } => (list, "reverse", vec![]),
         Rvalue::ListClear { list } => (list, "clear", vec![]),
+        // A key takes an item of the list's own type.
+        Rvalue::ListSort {
+            list,
+            key: None,
+            reverse,
+            ..
+        } => {
+            let (names, args) = if *reverse {
+                (
+                    vec!["reverse".to_owned()],
+                    vec![Operand::Const(Constant::Bool(true))],
+                )
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            return Some(Rvalue::PyValueMethod {
+                receiver: list.clone(),
+                method: "sort".to_owned(),
+                names,
+                args,
+            });
+        }
         Rvalue::ListCopy { list } => (list, "copy", vec![]),
         Rvalue::ListReversed { list } => {
             let back = Operand::Const(Constant::PyInt("-1".to_owned()));
@@ -172,7 +207,23 @@ fn operator(op: PyValueOp, left: &Operand, right: &Operand) -> Rvalue {
 /// Whether `value` can answer a list with the items of another, one of another
 /// type included.
 pub(super) fn copies_items(value: &Rvalue) -> bool {
-    dynamic_form(value).is_some()
+    sorted_copy(value).is_some() || dynamic_form(value).is_some()
+}
+
+/// The list `value` sorts a copy of by its items, and whether from the last one.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a test for one operation; no other is it"
+)]
+fn sorted_copy(value: &Rvalue) -> Option<(&Operand, bool)> {
+    match value {
+        Rvalue::ListSorted {
+            list,
+            key: None,
+            reverse,
+        } => Some((list, *reverse)),
+        _ => None,
+    }
 }
 
 /// The method of a dynamic value that reads one item of a container, or takes
@@ -457,7 +508,15 @@ impl FunctionEmitter<'_> {
         if !self.context.demand().has(Need::PyWide) {
             return Ok(None);
         }
-        let Some(form) = dynamic_form(value) else {
+        let call = if let Some((list, reverse)) = sorted_copy(value) {
+            let any = self.type_id(Type::PyValue)?;
+            RustExpr::chain(format!(
+                "smelt_py_sorted(&{}, {reverse})",
+                self.value_at_type(list, any)?.tight()
+            ))
+        } else if let Some(form) = dynamic_form(value) {
+            self.fallible_op_call(&form, None)?.text.into_call()
+        } else {
             return Ok(None);
         };
         let mut operands = Vec::new();
@@ -472,7 +531,6 @@ impl FunctionEmitter<'_> {
         if tests.is_empty() {
             return Ok(None);
         }
-        let call = self.fallible_op_call(&form, None)?.text.into_call();
         Ok(Some((tests.join(" || "), call)))
     }
 }

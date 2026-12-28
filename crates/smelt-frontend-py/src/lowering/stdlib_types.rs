@@ -2,7 +2,8 @@ impl ModuleBuilder<'_> {
     /// Return whether a type can be represented by Python JSON serialization helpers.
     fn is_json_serializable_type(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr) => true,
+            // What a value of no static type holds is asked when it is written.
+            Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr | Type::PyValue) => true,
             Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
                 self.is_json_serializable_type(*item)
             }
@@ -11,10 +12,10 @@ impl ModuleBuilder<'_> {
                 .all(|item| self.is_json_serializable_type(*item)),
             Some(Type::None(_)) => true,
             Some(Type::Class { .. }) => {
-                self.int_enum_of(ty).is_some() || self.any_length_item(ty).is_some_and(|item| self.is_json_serializable_type(item))
+                self.data_enum_of(ty).is_some() || self.any_length_item(ty).is_some_and(|item| self.is_json_serializable_type(item))
             }
             Some(Type::Dict(key, value)) => {
-                (matches!(self.ctx.krate.types.get(*key), Some(Type::PyStr | Type::PyInt | Type::Bool)) || self.int_enum_of(*key).is_some())
+                (matches!(self.ctx.krate.types.get(*key), Some(Type::PyStr | Type::PyInt | Type::Bool)) || self.data_enum_of(*key).is_some())
                     && self.is_json_serializable_type(*value)
             }
             _ => false,
@@ -98,7 +99,23 @@ impl ModuleBuilder<'_> {
         }
         let given = self.expression(&call.arguments.args[0], body)?;
         // `str` asks a member's own `__str__`.
-        let operand = if op == PrimitiveCastOp::ToString { given } else { self.member_number(given, body) };
+        let operand = match op {
+            PrimitiveCastOp::ToString => given,
+            // An `int` is itself, however large.
+            PrimitiveCastOp::ToInt if self.is_number_union(Self::expr_ty(body, given)) => {
+                let whole = |this: &mut Self, member, inner: &mut Body| {
+                    let number = this.member_value(member, inner);
+                    let ty = Self::expr_ty(inner, number);
+                    match this.ctx.krate.types.get(ty) {
+                        Some(Type::PyInt) => Ok(Self::plain_int(number, ty, span, inner)),
+                        _ => Ok(this.py_numeric_call(smelt_hir::PyNumericOp::FromFloat, vec![number], span, inner)),
+                    }
+                };
+                return self.union_member_dispatch(given, span, body, whole).map(Some);
+            }
+            PrimitiveCastOp::ToFloat => self.library_value(given, body),
+            _ => self.member_value(given, body),
+        };
         let operand_kind = self.ctx.krate.types.get(Self::expr_ty(body, operand)).cloned();
         if op == PrimitiveCastOp::ToString
             && !matches!(operand_kind, Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr))
@@ -239,14 +256,13 @@ impl ModuleBuilder<'_> {
         if let Expr::Generator(generator) = &call.arguments.args[0]
             && let [clause] = generator.generators.as_slice()
             && !clause.is_async
-            && !self.is_generator_value(&clause.iter, body)
+            && let Some(fold) = self
+                .with_block_scope(|this| this.short_circuit_fold(op, generator, clause, body))?
         {
-            return self
-                .with_block_scope(|this| this.short_circuit_fold(op, generator, clause, body))
-                .map(Some);
+            return Ok(Some(fold));
         }
         let folded = self.expression(&call.arguments.args[0], body)?;
-        let iterable = self.stepped(folded, body);
+        let iterable = self.stepped_through(folded, call.range(), body)?;
         // A generator object is resumed until a value decides; draining it
         // first would run the rest (`lowering/lazy_iteration.rs`).
         if matches!(self.ctx.krate.types.get(Self::expr_ty(body, iterable)), Some(Type::Generator { is_async: false, .. })) {
@@ -284,16 +300,23 @@ impl ModuleBuilder<'_> {
     ///             break
     /// result
     /// ```
+    ///
+    /// `None` over a generator, or an object that is walked as one: each item of it is
+    /// asked for by a resume, not read from a list.
     fn short_circuit_fold(
         &mut self,
         op: BoolFoldOp,
         generator: &ruff_python_ast::ExprGenerator,
         clause: &ruff_python_ast::Comprehension,
         body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let span = self.span(generator.range);
         let bool_ty = self.intern_type(Type::Bool);
         let raw_iter = self.expression(&clause.iter, body)?;
+        let raw_ty = Self::expr_ty(body, raw_iter);
+        if self.is_walked_once(raw_ty) || self.is_python_value(raw_ty) {
+            return Ok(None);
+        }
         let iter = self.iterable_as_list(raw_iter, body);
         let Some(item_ty) = self.iter_item_type(Self::expr_ty(body, iter), self.span(clause.iter.range()))? else {
             return Err(SmeltError::unsupported(
@@ -335,7 +358,7 @@ impl ModuleBuilder<'_> {
         let tail = body.push_expr(HirExpr { kind: ExprKind::Local(result), ty: bool_ty, span });
         let outer_index = usize::try_from(outer.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[outer_index].tail = Some(tail);
-        Ok(body.push_expr(HirExpr { kind: ExprKind::Block(outer), ty: bool_ty, span }))
+        Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Block(outer), ty: bool_ty, span })))
     }
 
     /// Lower Python `sorted(values, key=..., reverse=...)` for sortable lists.
@@ -404,7 +427,8 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr) => true,
             Some(Type::Tuple(items)) => !items.is_empty() && items.iter().all(|item| self.is_python_orderable(*item)),
-            Some(Type::Class { .. }) => self.int_enum_of(ty).is_some() || self.any_length_item(ty).is_some_and(|item| self.is_python_orderable(item)),
+            Some(Type::Union(_)) => self.is_value_beside(ty),
+            Some(Type::Class { .. }) => self.data_enum_of(ty).is_some() || self.any_length_item(ty).is_some_and(|item| self.is_python_orderable(item)),
             _ => false,
         }
     }
@@ -481,6 +505,13 @@ impl ModuleBuilder<'_> {
             ));
         }
         let mut list = self.expression(&call.arguments.args[0], body)?;
+        if self.is_python_value(Self::expr_ty(body, list)) {
+            let (ty, span) = (Self::expr_ty(body, list), self.span(call.range()));
+            let kind = ExprKind::PyValueMethod { receiver: list, method: "__reversed__".to_owned(), names: Vec::new(), args: Vec::new() };
+            self.special_methods_ran(&[list], &["__reversed__"], body);
+            let reversed = body.push_expr(HirExpr { kind, ty, span });
+            return Ok(Some(self.for_iterable(reversed, body)));
+        }
         // A `str` reverses its characters, a tuple its items.
         if matches!(self.ctx.krate.types.get(Self::expr_ty(body, list)), Some(Type::PyStr | Type::Tuple(_))) {
             list = self.iterable_as_list(list, body);
@@ -524,7 +555,7 @@ impl ModuleBuilder<'_> {
             }
         };
         let counted = self.expression(&call.arguments.args[0], body)?;
-        let raw_iter = self.stepped(counted, body);
+        let raw_iter = self.stepped_through(counted, call.range(), body)?;
         if matches!(self.ctx.krate.types.get(Self::expr_ty(body, raw_iter)), Some(Type::Generator { is_async: false, .. })) {
             // A lazy generator of the pairs (`lowering/lazy_iteration.rs`).
             let span = self.span(call.range());
@@ -583,7 +614,7 @@ impl ModuleBuilder<'_> {
             return self.zip_n_call_expression(call, body).map(Some);
         }
         let (one, other) = (self.expression(&call.arguments.args[0], body)?, self.expression(&call.arguments.args[1], body)?);
-        let (raw_left, raw_right) = (self.stepped(one, body), self.stepped(other, body));
+        let (raw_left, raw_right) = (self.stepped_through(one, call.range(), body)?, self.stepped_through(other, call.range(), body)?);
         let is_generator = |this: &Self, value: smelt_hir::ExprId| {
             matches!(this.ctx.krate.types.get(Self::expr_ty(body, value)), Some(Type::Generator { is_async: false, .. }))
         };
@@ -800,7 +831,9 @@ impl ModuleBuilder<'_> {
             let written = self.expression(extending, body)?;
             self.drained_as_list(written, body)
         } else {
-            self.expression_with_hint(extending, body, Some(list_ty))?
+            let written = self.expression_with_hint(extending, body, Some(list_ty))?;
+            let steps = self.stepped_through(written, extending.range(), body)?;
+            self.generator_as_list(steps, body).unwrap_or(steps)
         };
         let mut other = self.numbers_at_slot(given, list_ty, body)?;
         let other_ty = Self::expr_ty(body, other);
@@ -852,7 +885,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let element_ty = *list_element_ty;
-        let index = self.expression(&call.arguments.args[0], body)?;
+        let index = self.number_operand(&call.arguments.args[0], body)?;
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, index)),
             Some(Type::PyInt)
@@ -903,14 +936,32 @@ impl ModuleBuilder<'_> {
         };
         let element_ty = *list_element_ty;
         let item = self.compared_item(&call.arguments.args[0], element_ty, body)?;
-        if Self::expr_ty(body, item) != element_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "list.index() item must match the list element type",
-            ));
+        if Self::expr_ty(body, item) != element_ty || self.compares_protocol_value(element_ty) {
+            return self.item_call_at_run_time((list, "index", item), Some(Type::PyInt), self.span(call.range()), body).map(Some);
         }
         let span = self.span(call.range());
         Ok(Some(self.machine_int_as_py_int(ExprKind::ListIndex { list, item }, span, body)))
+    }
+
+    /// `list.method(item)` for an item of another type than those of the list,
+    /// which one of them may equal all the same, or where the items are held at a
+    /// protocol: the list answers it as a value of no static type. The answer is an `answered`, or nothing.
+    pub(super) fn item_call_at_run_time(
+        &mut self,
+        (list, method, item): (smelt_hir::ExprId, &str, smelt_hir::ExprId),
+        answered: Option<Type>,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let any = self.intern_type(Type::PyValue);
+        let receiver = self.at_dynamic_slot(list, any, body)?;
+        let args = vec![self.at_dynamic_slot(item, any, body)?];
+        let kind = ExprKind::PyValueMethod { receiver, method: method.to_owned(), names: Vec::new(), args };
+        let value = body.push_expr(HirExpr { kind, ty: any, span });
+        let Some(target) = answered.map(|ty| self.intern_type(ty)) else {
+            return Ok(value);
+        };
+        Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value, target, can_fail: true }, ty: target, span }))
     }
 
     /// Lower Python `list.remove(item)` calls.
@@ -938,11 +989,8 @@ impl ModuleBuilder<'_> {
         };
         let element_ty = *list_element_ty;
         let item = self.compared_item(&call.arguments.args[0], element_ty, body)?;
-        if Self::expr_ty(body, item) != element_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "list.remove() item must match the list element type",
-            ));
+        if Self::expr_ty(body, item) != element_ty || self.compares_protocol_value(element_ty) {
+            return self.item_call_at_run_time((list, "remove", item), None, self.span(call.range()), body).map(Some);
         }
         let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
@@ -950,26 +998,6 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(call.range()),
         })))
-    }
-
-    /// `list.sort(..)` of values that answer `<` themselves: `list[:] =
-    /// sorted(list, ..)`, so that the comparison finds a whole list if it reads
-    /// it. The value of the call is `None`.
-    fn sorted_in_place(&mut self, list: smelt_hir::ExprId, (key, reverse): (Option<smelt_hir::ExprId>, bool), span: Span, body: &mut Body) -> smelt_hir::ExprId {
-        // The comparison may be one the program writes.
-        self.program_code_ran();
-        let list_ty = Self::expr_ty(body, list);
-        let outer = body.push_block(span);
-        let list_local = body.push_local(self.synthetic_local("__smelt_sort_list", list_ty, false, span));
-        let pat = body.push_pattern(HirPattern::Binding(list_local));
-        body.push_stmt_to_block(outer, HirStmt::Let { pat, ty: list_ty, value: Some(list) });
-        let source = body.push_expr(HirExpr { kind: ExprKind::Local(list_local), ty: list_ty, span });
-        let items = body.push_expr(HirExpr { kind: ExprKind::PySorted { list: source, key, reverse }, ty: list_ty, span });
-        let target = body.push_expr(HirExpr { kind: ExprKind::Local(list_local), ty: list_ty, span });
-        let ty = self.intern_type(Type::UNDEFINED);
-        let assign = body.push_expr(HirExpr { kind: ExprKind::PythonSliceAssign { list: target, start: None, end: None, step: None, items }, ty, span });
-        body.push_stmt_to_block(outer, HirStmt::Expr(assign));
-        body.push_expr(HirExpr { kind: ExprKind::Block(outer), ty, span })
     }
 
     /// Lower Python `list.sort(key=..., reverse=...)` calls in place.
@@ -1004,10 +1032,13 @@ impl ModuleBuilder<'_> {
             self.sort_keyword_arguments(&call.arguments.keywords, element_ty, body)?;
         let compared = key.map_or(element_ty, |found| self.key_answer(found, body));
         if self.orders_itself(compared) {
-            return Ok(Some(self.sorted_in_place(list, (key, reverse), self.span(call.range()), body)));
+            // The comparison may be one the program writes.
+            self.program_code_ran();
+            let ty = self.intern_type(Type::UNDEFINED);
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::PyListSort { list, key, reverse }, ty, span: self.span(call.range()) })));
         }
         if key.is_none()
-            && self.int_enum_of(element_ty).is_none()
+            && !self.is_value_beside(element_ty)
             && !matches!(
                 self.ctx.krate.types.get(element_ty),
                 Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)

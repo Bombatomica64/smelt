@@ -462,6 +462,12 @@ impl LoweringCtx<'_> {
                 catch_body,
                 finally_body,
             } => self.lower_try_catch(*body, *catch_binding, *catch_body, *finally_body),
+            HirStmt::Managed {
+                body,
+                caught,
+                catch_body,
+                leave_body,
+            } => self.lower_managed(*body, *caught, *catch_body, *leave_body),
             HirStmt::Break => self.lower_loop_exit(LoopExit::Break),
             HirStmt::Continue => self.lower_loop_exit(LoopExit::Continue),
             HirStmt::BreakLabel(label) => self.lower_label_exit(LoopExit::Break, *label),
@@ -518,7 +524,7 @@ impl LoweringCtx<'_> {
         if early_value.is_none() && self.lower_late_checked_assign(target, value)? {
             return Ok(());
         }
-        let (place, writebacks) = self.lower_place(target)?;
+        let (written, writebacks) = self.lower_place(target)?;
         // The store itself says that the function is the property's getter or
         // setter, not a value written to it.
         let stored = if let ExprKind::AccessorFunction {
@@ -538,6 +544,7 @@ impl LoweringCtx<'_> {
                 None => self.lower_assigned_value(target, value)?,
             })
         };
+        let place = self.checked_list_store(written, target_span)?;
         if !self.store_keyed_entry(&place, &stored, target_span)? {
             self.block_mut()?.statements.push(Statement::AssignPlace {
                 place: place.clone(),
@@ -548,6 +555,42 @@ impl LoweringCtx<'_> {
         // temporary to root the place; commit it back or the write is
         // lost for every value representation. See `PlaceWritebacks`.
         self.commit_assignment(&place, writebacks)
+    }
+
+    /// The `place` a store writes, checked first when it is an item of a Python
+    /// list: Python stores to no item that is not there, where JavaScript makes
+    /// the array longer. The value was evaluated before, as Python does.
+    pub(super) fn checked_list_store(
+        &mut self,
+        place: Place,
+        span: Span,
+    ) -> Result<Place, LowerError> {
+        let Place::Index { base, index, .. } = &place else {
+            return Ok(place);
+        };
+        let base_ty = self.mir_local(*base)?.ty;
+        if self.source_language(span) != smelt_hir::Language::Python
+            || !matches!(
+                self.krate.types.get(base_ty),
+                Some(smelt_hir::Type::List(_))
+            )
+        {
+            return Ok(place);
+        }
+        let position = self.finish_fallible_op(
+            self.loop_usize_ty,
+            span,
+            Rvalue::PyListStoreAt {
+                list: Operand::Copy(Place::Local(*base)),
+                index: (**index).clone(),
+            },
+        )?;
+        Ok(Place::Index {
+            base: *base,
+            index: Box::new(position),
+            negative: NegativeIndex::OutOfRange,
+            bounds: crate::IndexBounds::ProvenInBounds,
+        })
     }
 
     /// Lower a store to a property of a type parameter's bound: a call of its setter,
@@ -721,6 +764,57 @@ impl LoweringCtx<'_> {
             plan.lower_clause(self)?;
         }
 
+        self.switch_to(after);
+        Ok(())
+    }
+
+    /// Lowers the block of a Python `with`.
+    ///
+    /// The block is one [`ControlScope::Protected`] region: a throw in it goes
+    /// to `catch_body`, and every other way out runs `leave_body`, which an
+    /// early exit finds as it finds a `finally` clause. Neither of the two is
+    /// in the region, so what either throws goes to the enclosing handler.
+    fn lower_managed(
+        &mut self,
+        body_hir: smelt_hir::BlockId,
+        caught: HirLocalId,
+        catch_hir: smelt_hir::BlockId,
+        leave_hir: smelt_hir::BlockId,
+    ) -> Result<(), LowerError> {
+        let guarded = self.function.push_block(self.hir_block(body_hir)?.span);
+        let after = self.function.push_block(self.block()?.span);
+        let leave_block = self.function.push_block(self.hir_block(leave_hir)?.span);
+        let catch_block = self.function.push_block(self.hir_block(catch_hir)?.span);
+        let exception = self
+            .locals
+            .get(&caught)
+            .copied()
+            .ok_or_else(|| self.error("a `with` block binds an unknown local", None))?;
+        self.start_binding(caught, exception, self.in_loop())?;
+        self.terminate(Terminator::Goto(guarded))?;
+        self.switch_to(guarded);
+        let region = Protected {
+            handler: Some(ExceptionHandler {
+                catch_block,
+                exception_local: Some(exception),
+            }),
+            finally: Some(FinallyClause {
+                hir: leave_hir,
+                cleanup: GeneratorCleanup {
+                    block: leave_block,
+                    after,
+                },
+            }),
+        };
+        self.with_scope(ControlScope::Protected(region), |this| {
+            this.lower_block_stmts(body_hir)?;
+            this.terminate_if_open(Terminator::Goto(leave_block))
+        })?;
+        for (hir, block) in [(catch_hir, catch_block), (leave_hir, leave_block)] {
+            self.switch_to(block);
+            self.lower_block_stmts(hir)?;
+            self.terminate_if_open(Terminator::Goto(after))?;
+        }
         self.switch_to(after);
         Ok(())
     }

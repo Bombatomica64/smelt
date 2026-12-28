@@ -448,7 +448,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ unmodeled member stays `undefined` rather than becoming a callable that
     //~ cannot run.
     if !map.contains_key(field) { if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_namespace").and_then(|_| map.get("name")) { if field == "prototype" { return smelt_builtin_prototype_object(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), field) { return member; } } }
-    if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_prototype") { if field == "constructor" && !map.contains_key("constructor") { return smelt_builtin_namespace(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_prototype_method(&class.to_string_lossy(), field) { return member; } }
+    if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_prototype") { if field == "constructor" && !map.contains_key("constructor") { return smelt_builtin_namespace(&class.to_string_lossy()); }/*@if prototype_members*/ if map.contains_key(field) { return map.get(field).unwrap_or(SmeltUnknown::Undefined); }/*@end*/ if let Some(member) = smelt_builtin_prototype_method(&class.to_string_lossy(), field) { return member; } }
     //~ A live view (`smelt_live_container`) answers from the typed container
     //~ it was erased from; its marker array is refreshed before any other
     //~ read below walks it.
@@ -646,6 +646,9 @@ fn smelt_is_object_prototype_name(key: &str) -> bool {
 //~ member passes it on as the leading argument `smelt_object_prototype_apply`
 //~ reads. A program with no channel never reaches a member that way.
 fn smelt_object_prototype_member(field: &str) -> Option<SmeltUnknown> {
+// @smelt:if prototype_members
+    if let Some(member) = smelt_prototype_own_member("Object", field) { return Some(member); }
+// @smelt:end
     let key: &'static str = match field {
         "toString" => "Object.prototype.toString",
         "toLocaleString" => "Object.prototype.toLocaleString",
@@ -718,6 +721,9 @@ fn smelt_throw_absent_member(value: &SmeltUnknown, field: &str) -> ! {
 /// Read a property off any erased value (JS `value.field`); an absent value throws.
 fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
     /*@if construct*/if let Some(answer) = smelt_proxy_get(value, field) { return answer; }/*@end*/
+// @smelt:if prototype_members
+    if let Some(member) = smelt_added_member(value, field) { return member; }
+// @smelt:end
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         //~ A marker-bearing host record resolves its MODELED MEMBERS first.
@@ -864,6 +870,9 @@ fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized))
 // @smelt:end
     /*@if construct*/if let Some(answer) = smelt_proxy_has(value, key) { return answer; }/*@end*/
     if smelt_has_own_property(value, key) { return true; }
+// @smelt:if prototype_members
+    if smelt_added_member(value, key).is_some() { return true; }
+// @smelt:end
 // @smelt:if class_own_names
     if smelt_class_inherits_name(value, key) { return true; }
 // @smelt:end

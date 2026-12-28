@@ -42,7 +42,8 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "called", "turns")
+              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "called",
+              "installed", "turns")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -62,6 +63,7 @@ PLAIN_ANSWERS = ("printed", "formatted")
 TURN_ANSWERS = ("position", "any")
 TURN_STATEMENTS = {"makes": 1, "moves": 2, "walks": 1, "uses": 1}
 GENERIC_ANSWERS = ("generic", "erased")
+CALL_CHECKS = ("direct", "checked")
 CALLED_ANSWERS = {"typed": "true", "whole": "false"}
 # The facts of called.json, by what the names after each are.
 CALLED_FACTS = {"store": ("slot", "function"), "keep": ("slot", "slot"), "other": ("slot",), "untyped": ("slot",),
@@ -592,6 +594,20 @@ def render_generic(case):
             f"≡ Generics.{case['answer']}")
 
 
+def render_installed(case):
+    """The AnTT type of one case of installed.json."""
+    only_keys(case, ("name", "functions", "run", "ask", "answer"))
+    if case["answer"] not in CALL_CHECKS:
+        raise CaseError(f"the answer is {case['answer']!r}")
+    number = {name: index for index, name in enumerate(case["functions"])}
+    bodies = ", ".join("[ " + ", ".join(str(number[name]) for name in body) + " ]" if body else "[]"
+                       for body in case["functions"].values())
+    run = ", ".join("Installed.fills" if step == "assign" else f"Installed.refers {number[step]}"
+                    for step in case["run"])
+    return (f"Installed.decide {len(number)} [ {bodies} ] {f'[ {run} ]' if run else '[]'} {number[case['ask']]} "
+            f"≡ Installed.{case['answer']}")
+
+
 def render_tuple(case):
     """The AnTT type of one case of tuples.json."""
     only_keys(case, ("name", "places", "flows", "writes", "ask", "answer"))
@@ -735,6 +751,7 @@ use smelt.Default
 from smelt.Differ use apart, cuts, halves, shrinks, steps, walked
 use smelt.Differ
 use smelt.Generics
+use smelt.Installed
 use smelt.Handles
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
@@ -761,12 +778,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs Turns.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs Turns.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           called, turns):
+           called, installed, turns):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -776,7 +793,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
              ("generic", generics, render_generic), ("called", called, render_called),
-             ("turns", turns, render_turns))
+             ("installed", installed, render_installed), ("turns", turns, render_turns))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -814,6 +831,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(PLAIN_ANSWERS) - {case["answer"] for case in texts}
     if missing:
         raise CaseError(f"no plain case expects {sorted(missing)}")
+    missing = set(CALL_CHECKS) - {case["answer"] for case in installed}
+    if missing:
+        raise CaseError(f"no installed case expects {sorted(missing)}")
     missing = set(GENERIC_ANSWERS) - {case["answer"] for case in generics}
     if missing:
         raise CaseError(f"no generic case expects {sorted(missing)}")

@@ -1470,6 +1470,14 @@ impl<'mir> FunctionEmitter<'mir> {
             // A string, number or boolean receiver answers through the one
             // property chain too: `s["length"]`, `s["0"]`, and its prototype's
             // methods (`s["slice"]`, `n["toFixed"]`), as `s.slice` does.
+            // So does every receiver where the program gave a prototype a member.
+            if self.context.demand().has(Need::PrototypeMembers) {
+                return Ok(RustExpr::atom(format!(
+                    "smelt_get_unknown_field(&{}, &{})",
+                    borrowed_base.tight(),
+                    key_text.tight()
+                )));
+            }
             return Ok(RustExpr::atom(format!(
                 r"match {base_text} {{
                     SmeltUnknown::Array(smelt_values) => smelt_get_array_field(&smelt_values, {key_text}),
@@ -2005,6 +2013,12 @@ impl FunctionEmitter<'_> {
         {
             let call_field = self.callable_slot(&self.local_value(base)?, base_ty);
             return self.erase_rendered(&call_field, call_ty);
+        }
+        if let Some(property) = self.host_data_property(base_ty, field)? {
+            return Ok(field_access::host_data_property_read(
+                &self.local_value(base)?,
+                &property,
+            ));
         }
         if matches!(
             self.mir.types.get(base_ty),

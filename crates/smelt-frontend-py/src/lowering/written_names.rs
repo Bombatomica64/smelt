@@ -107,6 +107,8 @@ struct ExceptionNames {
     constructors: HashMap<String, ExceptionConstructor>,
     /// See [`ModuleBuilder::exception_args_getters`].
     args_getters: HashMap<String, ItemId>,
+    /// See [`ModuleBuilder::exception_context_getters`].
+    context_getters: HashMap<String, ItemId>,
 }
 
 /// A copy of a class method that a class of another module writes.
@@ -141,6 +143,7 @@ impl ModuleBuilder<'_> {
         std::mem::swap(&mut self.exception_classes, &mut names.exceptions.classes);
         std::mem::swap(&mut self.exception_constructors, &mut names.exceptions.constructors);
         std::mem::swap(&mut self.exception_args_getters, &mut names.exceptions.args_getters);
+        std::mem::swap(&mut self.exception_context_getters, &mut names.exceptions.context_getters);
         std::mem::swap(&mut self.named_tuple_fields, &mut names.named_tuple_fields);
         self.exchange_definitions(names);
     }

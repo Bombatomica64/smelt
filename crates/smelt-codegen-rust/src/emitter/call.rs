@@ -168,6 +168,62 @@ impl FunctionEmitter<'_> {
                 ))
                 .into())
             }
+            Callee::Builtin(BuiltinFn::AddPrototypeMember) => {
+                let [
+                    Operand::Const(Constant::String(host)),
+                    Operand::Const(Constant::String(member)),
+                    value,
+                    Operand::Const(Constant::Bool(listed)),
+                ] = args
+                else {
+                    return Err(EmitError::new(
+                        "a prototype member takes both names, the member and whether it is listed",
+                    ));
+                };
+                let erased = self.erase(value)?;
+                Ok(RustExpr::atom(format!(
+                    "smelt_add_prototype_member({host:?}, {member:?}, {}, {listed})",
+                    erased.delimited()
+                ))
+                .into())
+            }
+            Callee::Builtin(BuiltinFn::RemovePrototypeMember) => {
+                let [
+                    Operand::Const(Constant::String(host)),
+                    Operand::Const(Constant::String(member)),
+                ] = args
+                else {
+                    return Err(EmitError::new("a prototype member goes by both names"));
+                };
+                Ok(RustExpr::atom(format!(
+                    "smelt_remove_prototype_member({host:?}, {member:?})"
+                ))
+                .into())
+            }
+            Callee::Builtin(BuiltinFn::ListedPrototypeMembers) => {
+                let [keys, object] = args else {
+                    return Err(EmitError::new(
+                        "the listed prototype members take the keys and the object",
+                    ));
+                };
+                let hosts = if let Operand::Const(Constant::String(host)) = object {
+                    format!("smelt_prototype_chain(Some({host:?}))")
+                } else {
+                    format!(
+                        "smelt_prototype_chain(smelt_prototype_host(&{}).as_deref())",
+                        self.erase(object)?.tight()
+                    )
+                };
+                let key = match self.mir.types.get(self.operand_ty(keys)?) {
+                    Some(Type::List(key)) if self.renders_erased(*key)? => "SmeltUnknown",
+                    _ => "JsString",
+                };
+                Ok(RustExpr::atom(format!(
+                    "smelt_listed_prototype_members::<{key}, _, _>({}, &{hosts})",
+                    self.operand_expr(keys)?.delimited()
+                ))
+                .into())
+            }
             Callee::Builtin(BuiltinFn::PanicThrow) => {
                 let [
                     Operand::Const(Constant::String(class)),
@@ -955,6 +1011,12 @@ impl FunctionEmitter<'_> {
                 | BuiltinFn::ErasedListWriteBack
                 | BuiltinFn::PanicThrow,
             ) => self.none_ty,
+            // Each gives what the call says.
+            Callee::Builtin(
+                BuiltinFn::AddPrototypeMember
+                | BuiltinFn::RemovePrototypeMember
+                | BuiltinFn::ListedPrototypeMembers,
+            ) => dest_ty.unwrap_or(self.none_ty),
             Callee::Op(op, Some(ty)) => {
                 return Ok(self
                     .bound_attempt_of(op)?

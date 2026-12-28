@@ -96,6 +96,9 @@ impl ModuleBuilder<'_> {
         {
             return self.expression_with_hint(&conditional.consequent, body, type_hint);
         }
+        if self.always_installed(&conditional.test, &conditional.consequent) {
+            return self.expression_with_hint(&conditional.consequent, body, type_hint);
+        }
         let cond = self.condition_expression(&conditional.test, body)?;
         let arm_span = self.span(conditional.span.start, conditional.span.end);
         // Each arm sees the test's flow facts, exactly as the ternary arm of

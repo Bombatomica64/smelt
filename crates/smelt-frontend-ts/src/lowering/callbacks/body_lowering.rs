@@ -1345,6 +1345,13 @@ impl ModuleBuilder<'_> {
                     .is_some_and(|block| Self::block_contains_uncaught_throw(body, block));
                 try_escapes || catch_escapes || finally_escapes
             }
+            Stmt::Managed {
+                catch_body,
+                leave_body,
+                ..
+            } => [catch_body, leave_body]
+                .into_iter()
+                .any(|block| Self::block_contains_uncaught_throw(body, *block)),
             Stmt::Let { .. }
             | Stmt::Assign { .. }
             | Stmt::Expr(_)

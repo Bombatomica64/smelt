@@ -84,6 +84,8 @@ mod type_normalize;
 mod type_positions;
 /// MIR core data types.
 mod types;
+/// The records of the crate that nothing holds.
+mod unused_records;
 /// MIR validation and diagnostics.
 mod validate;
 /// Whether a Python container can be given a value of another type.
@@ -107,6 +109,7 @@ pub use type_arguments::map_type_arguments;
 pub use type_normalize::normalize_operational_types;
 pub use type_positions::{for_each_function_type, map_function_types};
 pub use types::*;
+pub use unused_records::drop_unused_records;
 pub use validate::{ValidationError, validate};
 
 #[cfg(test)]

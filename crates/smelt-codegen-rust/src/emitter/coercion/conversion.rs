@@ -70,6 +70,8 @@ pub(in crate::emitter) enum Conversion {
     /// An instance of a class that extends a built-in container, as the
     /// container it holds.
     HeldContainer,
+    /// An instance of a user's exception class as the exception that is it.
+    Exception,
     /// Between a function and a function, a record that can be called, or the
     /// record of its properties.
     Callable(CallableStep),
@@ -201,6 +203,9 @@ impl FunctionEmitter<'_> {
         if self.enters_as_container(source, target) {
             return Ok(Conversion::HeldContainer);
         }
+        if self.is_user_exception(source) && self.is_py_exception_type(target) {
+            return Ok(Conversion::Exception);
+        }
         if let Some(step) = self.union_step(source, target, scope)? {
             return Ok(Conversion::Union(step));
         }
@@ -242,7 +247,9 @@ impl FunctionEmitter<'_> {
         if source == target && !is_function && !self.call_rebinds(source, scope) {
             return Ok(Conversion::Same);
         }
-        if self.is_one_keyed_container(source, target, scope)? {
+        if self.is_one_keyed_container(source, target, scope)?
+            || self.is_one_tuple(source, target, scope)?
+        {
             return Ok(Conversion::Same);
         }
         if let Some(layers) = self.layers_over_own_value(source, target) {
@@ -636,7 +643,21 @@ impl FunctionEmitter<'_> {
             }
             Conversion::Erase => self.erase_rendered(value, source),
             Conversion::Recover => self.extract_rendered(value, target, scope),
-            Conversion::Absent(absence) => self.absent_value_at(target, absence),
+            Conversion::Absent(absence) => {
+                let absent = self.absent_value_at(target, absence)?;
+                // A call that answers nothing still runs.
+                let only_reads =
+                    value.is_unit() || value.is_trivial_place() || value.has_clone_tail();
+                Ok(if only_reads {
+                    absent
+                } else {
+                    RustExpr::atom(format!(
+                        "{{ let _ = {}; {} }}",
+                        value.delimited(),
+                        absent.delimited()
+                    ))
+                })
+            }
             Conversion::Host(step) => self.write_host_step(step, value, ends, scope),
             Conversion::Container(step) => self.write_container_step(step, value, ends, scope),
             Conversion::Optional(step) => self.write_optional_step(step, value, ends, scope),
@@ -644,6 +665,7 @@ impl FunctionEmitter<'_> {
             Conversion::HeldContainer => self
                 .container_from_instance(value, ends, scope)?
                 .ok_or_else(|| EmitError::new("internal: the instance holds no container")),
+            Conversion::Exception => Ok(super::super::py_exception::exception_of_instance(value)),
             Conversion::Callable(step) => self.write_callable_step(step, value, ends, scope),
             Conversion::Record(step) => self.write_record_step(step, value, ends, scope),
         }

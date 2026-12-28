@@ -119,7 +119,10 @@ const fn only_prints(callee: &Callee) -> bool {
             | BuiltinFn::ConsoleWrite
             | BuiltinFn::ConsoleErrorWrite
             | BuiltinFn::PanicThrow => true,
-            BuiltinFn::ErasedListWriteBack => false,
+            BuiltinFn::ErasedListWriteBack
+            | BuiltinFn::AddPrototypeMember
+            | BuiltinFn::RemovePrototypeMember
+            | BuiltinFn::ListedPrototypeMembers => false,
         },
         Callee::Static(..) | Callee::BaseInit(_) | Callee::Indirect(_) | Callee::Op(..) => false,
     }

@@ -2,6 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use oxc::allocator::Allocator;
+use oxc::ast::ast::Decorator;
+use oxc::ast_visit::Visit;
+use oxc::parser::Parser;
+use oxc::span::SourceType;
 use serde::{Deserialize, Serialize};
 
 use crate::HostLanguage;
@@ -228,84 +233,33 @@ fn is_python_factory_binding(line: &str) -> bool {
         && !constructor_like
 }
 
-/// Conservatively identifies TypeScript standard decorator syntax.
+/// Whether the TypeScript module `source` has a decorator. One that does not parse
+/// has none: the frontend refuses it.
 fn typescript_reasons(source: &str) -> BTreeSet<DetectionReason> {
-    let executable = typescript_without_comments_and_strings(source);
-    let has_decorator = executable.lines().any(|line| {
-        line.split(['{', '}', ';']).any(|candidate| {
-            let segment = candidate.trim_start();
-            segment.starts_with('@')
-                && segment
-                    .chars()
-                    .nth(1)
-                    .is_some_and(|character| character == '_' || character.is_alphabetic())
-        })
-    });
-    if has_decorator {
-        BTreeSet::from([DetectionReason::TypeScriptDecorator])
-    } else {
-        BTreeSet::new()
+    if !source.contains('@') {
+        return BTreeSet::new();
     }
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
+    let mut decorators = Decorators { found: false };
+    decorators.visit_program(&parsed.program);
+    decorators
+        .found
+        .then_some(DetectionReason::TypeScriptDecorator)
+        .into_iter()
+        .collect()
 }
 
-/// Replaces comments and string contents while preserving statement structure.
-fn typescript_without_comments_and_strings(source: &str) -> String {
-    #[derive(Clone, Copy)]
-    enum LexState {
-        Code,
-        LineComment,
-        BlockComment,
-        Quoted(char),
-    }
+/// The visitor of [`typescript_reasons`].
+struct Decorators {
+    /// Whether one was met.
+    found: bool,
+}
 
-    let mut output = String::with_capacity(source.len());
-    let mut state = LexState::Code;
-    let mut escaped = false;
-    let mut chars = source.chars().peekable();
-    while let Some(character) = chars.next() {
-        match state {
-            LexState::Code if character == '/' && chars.peek() == Some(&'/') => {
-                output.push(' ');
-                output.push(' ');
-                chars.next();
-                state = LexState::LineComment;
-            }
-            LexState::Code if character == '/' && chars.peek() == Some(&'*') => {
-                output.push(' ');
-                output.push(' ');
-                chars.next();
-                state = LexState::BlockComment;
-            }
-            LexState::Code if matches!(character, '\'' | '"' | '`') => {
-                output.push(' ');
-                state = LexState::Quoted(character);
-            }
-            LexState::Code => output.push(character),
-            LexState::LineComment if character == '\n' => {
-                output.push('\n');
-                state = LexState::Code;
-            }
-            LexState::BlockComment if character == '*' && chars.peek() == Some(&'/') => {
-                output.push(' ');
-                output.push(' ');
-                chars.next();
-                state = LexState::Code;
-            }
-            LexState::Quoted(quote) if !escaped && character == quote => {
-                output.push(' ');
-                state = LexState::Code;
-            }
-            LexState::Quoted(_) if !escaped && character == '\\' => {
-                output.push(' ');
-                escaped = true;
-            }
-            LexState::LineComment | LexState::BlockComment | LexState::Quoted(_) => {
-                output.push(if character == '\n' { '\n' } else { ' ' });
-                escaped = false;
-            }
-        }
+impl<'a> Visit<'a> for Decorators {
+    fn visit_decorator(&mut self, _: &Decorator<'a>) {
+        self.found = true;
     }
-    output
 }
 
 #[cfg(test)]
@@ -418,6 +372,32 @@ mod tests {
             detected.is_empty(),
             "comments and strings must not trigger decorator specialization"
         );
+    }
+
+    /// A quote in a regular expression opens no text, and one in a `${..}`
+    /// closes none: what follows is read for what it is.
+    #[test]
+    fn an_at_sign_is_a_decorator_only_where_the_syntax_says_so() {
+        let is_detected = |source: &str| {
+            !detect_specialization_modules(&[module(
+                "main.ts",
+                HostLanguage::TypeScript,
+                source,
+                &[],
+            )])
+            .is_empty()
+        };
+        assert!(!is_detected(
+            "const quote = /['\"]/;\nconst at = '\\\n@name';\n"
+        ));
+        assert!(!is_detected("const text = `${`a`}\n@name`;\n"));
+        assert!(is_detected("const quote = /['\"]/;\n@sealed class A {}\n"));
+        assert!(is_detected(
+            "const half = 4 / 2; class A { @bound go() {} } // '/"
+        ));
+        assert!(is_detected(
+            "class A { constructor(@inject private a: string) {} }"
+        ));
     }
 
     #[test]

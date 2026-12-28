@@ -22,7 +22,7 @@
 use smelt_hir::Symbol;
 use smelt_mir::{HirOrigin, Mir, MirClass, MirClassProtocol, MirFunction};
 
-use super::{EmitContext, EmitError, FunctionEmitter};
+use super::{EmitContext, EmitError, FunctionEmitter, Need};
 
 /// The `impl SmeltPyRepr for <class>` text, or nothing when the class has no
 /// `__repr__`.
@@ -177,7 +177,7 @@ pub(crate) fn python_exception_impl_text(
     impl_generics: &str,
     type_args: &str,
     builtin_base: Symbol,
-    args_getter: &MirFunction,
+    (args_getter, context_getter): (&MirFunction, Option<&MirFunction>),
 ) -> Result<String, EmitError> {
     if !context.is_reference_class(class) {
         return Err(EmitError::new(
@@ -185,12 +185,21 @@ pub(crate) fn python_exception_impl_text(
         ));
     }
     let emitter = FunctionEmitter::new(mir, context, args_getter)?;
-    let HirOrigin::ClassMethod { method, .. } = args_getter.origin else {
-        return Err(EmitError::new(
-            "a Python exception's `args` getter is not an instance method",
-        ));
+    let call_of = |getter: &MirFunction| -> Result<String, EmitError> {
+        let HirOrigin::ClassMethod { method, .. } = getter.origin else {
+            return Err(EmitError::new(
+                "a getter of a Python exception is not an instance method",
+            ));
+        };
+        Ok(format!("self.{}()", emitter.method_rust_name(method)?))
     };
-    let args_call = format!("self.{}()", emitter.method_rust_name(method)?);
+    let args_call = call_of(args_getter)?;
+    let context_text = context_getter
+        .map(call_of)
+        .transpose()?
+        .map_or_default(|call| {
+            format!("    fn py_context(&self) -> SmeltPyExceptionContext {{ {call} }}\n")
+        });
     let builtin = mir
         .symbols
         .get(builtin_base)
@@ -211,37 +220,52 @@ pub(crate) fn python_exception_impl_text(
         names.extend(builtin_chain.iter().map(|name| format!("{name:?}")));
         Ok(format!("&[{}]", names.join(", ")))
     };
-    let polymorphic = context.is_polymorphic_class(class);
-    let (any_text, classes_text) = if polymorphic {
-        let mut probes = String::new();
-        let concrete =
-            crate::class_polymorphism::concrete_classes(mir, context.polymorphic_classes(), class);
-        for candidate in concrete
-            .iter()
-            .rev()
-            .filter(|candidate| **candidate != class)
-        {
-            let inner = format!("{}Inner", emitter.type_rust_name(*candidate)?);
-            probes.push_str(&format!(
-                "if smelt_any.is::<::std::cell::RefCell<{inner}>>() {{ return {}; }} ",
-                chain_literal(*candidate)?
-            ));
-        }
-        (
-            "::std::rc::Rc::clone(&self.0).smelt_any()".to_owned(),
-            format!(
+    let class_literal = |concrete: Symbol| -> Result<String, EmitError> {
+        let shown = crate::classes::find_class(mir, concrete)
+            .and_then(super::py_exception::shown_exception_class)
+            .and_then(|name| mir.symbols.get(name));
+        let chain = chain_literal(concrete)?;
+        Ok(super::py_exception::exception_class_literal(&chain, shown))
+    };
+    // What the instance's runtime class answers, probed deepest class first.
+    let by_runtime_class =
+        |answer: &dyn Fn(Symbol) -> Result<String, EmitError>| -> Result<String, EmitError> {
+            if !context.is_polymorphic_class(class) {
+                return answer(class);
+            }
+            let concrete = crate::class_polymorphism::concrete_classes(
+                mir,
+                context.polymorphic_classes(),
+                class,
+            );
+            let mut probes = String::new();
+            for candidate in concrete.iter().rev().filter(|found| **found != class) {
+                let inner = format!("{}Inner", emitter.type_rust_name(*candidate)?);
+                probes.push_str(&format!(
+                    "if smelt_any.is::<::std::cell::RefCell<{inner}>>() {{ return {}; }} ",
+                    answer(*candidate)?
+                ));
+            }
+            Ok(format!(
                 "let smelt_any = SmeltPyExceptionObject::smelt_any(self); {probes}let _ = smelt_any; {}",
-                chain_literal(class)?
-            ),
+                answer(class)?
+            ))
+        };
+    let any_text = if context.is_polymorphic_class(class) {
+        "::std::rc::Rc::clone(&self.0).smelt_any()"
+    } else {
+        "{ let smelt_cell: ::std::rc::Rc<dyn ::std::any::Any> = self.0.clone(); smelt_cell }"
+    };
+    let classes_text = by_runtime_class(&chain_literal)?;
+    let class_text = if context.demand().has(Need::PyExceptionClass) {
+        format!(
+            "    fn py_class(&self) -> SmeltPyExceptionClass {{ {} }}\n",
+            by_runtime_class(&class_literal)?
         )
     } else {
-        (
-            "{ let smelt_cell: ::std::rc::Rc<dyn ::std::any::Any> = self.0.clone(); smelt_cell }"
-                .to_owned(),
-            chain_literal(class)?,
-        )
+        String::new()
     };
     Ok(format!(
-        "\nimpl{impl_generics} SmeltPyExceptionObject for {class_name}{type_args} {{\n    fn smelt_any(&self) -> ::std::rc::Rc<dyn ::std::any::Any> {{ {any_text} }}\n    fn py_classes(&self) -> &'static [&'static str] {{ {classes_text} }}\n    fn py_args(&self) -> SmeltPyExceptionArgs {{ {args_call} }}\n    fn py_text(&self) -> String {{ SmeltPyRepr::py_str(self) }}\n    fn py_text_repr(&self) -> String {{ SmeltPyRepr::py_repr(self) }}\n}}\n"
+        "\nimpl{impl_generics} SmeltPyExceptionObject for {class_name}{type_args} {{\n    fn smelt_any(&self) -> ::std::rc::Rc<dyn ::std::any::Any> {{ {any_text} }}\n    fn py_classes(&self) -> &'static [&'static str] {{ {classes_text} }}\n{class_text}{context_text}    fn py_args(&self) -> SmeltPyExceptionArgs {{ {args_call} }}\n    fn py_text(&self) -> String {{ SmeltPyRepr::py_str(self) }}\n    fn py_text_repr(&self) -> String {{ SmeltPyRepr::py_repr(self) }}\n}}\n"
     ))
 }

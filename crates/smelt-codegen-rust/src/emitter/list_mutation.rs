@@ -690,11 +690,12 @@ impl FunctionEmitter<'_> {
             {
                 // The key can look at the list being sorted: `CPython` shows
                 // it an empty list and refuses one it changed.
-                let target = PySortTarget::List(format!("&{}", list_text.tight()));
+                let target = PySortTarget::Raising("smelt_items".to_owned());
                 let (prefix, call) = self.py_sort_call(&target, key, reverse, element_ty)?;
                 self.context.note_emitted_need(Need::PyListSort);
                 return Ok(RustExpr::atom(format!(
-                    "{{ {prefix}if {call} {{ smelt_panic_throw(smelt_py_value_error(\"list modified during sort\")) }} {result_text} }}",
+                    "{{ {prefix}smelt_py_sort_held(&{list}, |smelt_items| {call}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); {result_text} }}",
+                    list = list_text.tight(),
                     result_text = result_text.delimited()
                 )));
             }
@@ -940,7 +941,9 @@ impl FunctionEmitter<'_> {
                     .into_string(),
             );
         }
+        let undefined_last = self.undefined_last_test(element_ty)?;
         let items = match args.len() {
+            _ if !undefined_last.is_empty() => "smelt_left, smelt_right",
             0 => "_, _",
             1 => "smelt_left, _",
             _ => "smelt_left, smelt_right",
@@ -957,8 +960,33 @@ impl FunctionEmitter<'_> {
             ""
         };
         Ok(list_text.postfix(format!(
-            ".sort_by(|{items}| {{ let smelt_ordering = ({comparator_ident})({args}){thrown}{ordering_coercion}; if smelt_ordering < 0.0 {{ std::cmp::Ordering::Less }} else if smelt_ordering > 0.0 {{ std::cmp::Ordering::Greater }} else {{ std::cmp::Ordering::Equal }} }})",
+            ".sort_by(|{items}| {{ {undefined_last}let smelt_ordering = ({comparator_ident})({args}){thrown}{ordering_coercion}; if smelt_ordering < 0.0 {{ std::cmp::Ordering::Less }} else if smelt_ordering > 0.0 {{ std::cmp::Ordering::Greater }} else {{ std::cmp::Ordering::Equal }} }})",
             args = args.join(", ")
         )))
+    }
+
+    /// What a comparison of the elements `smelt_left` and `smelt_right` does
+    /// before it asks the comparator: JavaScript puts each `undefined` last and
+    /// calls no comparator for it. Empty where no element is `undefined`.
+    fn undefined_last_test(&self, element_ty: TypeId) -> Result<String, EmitError> {
+        let test = |side: &str| -> Result<String, EmitError> {
+            Ok(if self.is_undefined_optional(element_ty) {
+                format!("{side}.is_none()")
+            } else if self.renders_erased(element_ty)? {
+                self.carrier_format(
+                    self.carrier()?,
+                    format_args!("matches!({side}, SmeltUnknown::Undefined)"),
+                )
+            } else {
+                String::new()
+            })
+        };
+        let (left, right) = (test("smelt_left")?, test("smelt_right")?);
+        if left.is_empty() {
+            return Ok(String::new());
+        }
+        Ok(format!(
+            "if {left} || {right} {{ return {left}.cmp(&{right}); }} "
+        ))
     }
 }
