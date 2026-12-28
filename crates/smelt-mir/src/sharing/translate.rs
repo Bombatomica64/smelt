@@ -764,13 +764,30 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         });
     }
 
-    /// Whether `local` has the type of a parameter of `callee`.
+    /// Whether a parameter of `callee` holds the value of `local` as it is: they
+    /// have one type, once the type parameters of `callee` are what the call makes
+    /// them. A union given for a bare type parameter is erased on the way.
     fn is_parameter_type(&self, callee: FuncId, index: usize, local: LocalId) -> bool {
-        let parameter = self.source.mir.function(callee).and_then(|function| {
+        let mir = self.source.mir;
+        let parameter = mir.function(callee).and_then(|function| {
             let parameter = function.params.get(index)?;
-            Some(function.as_mir_body().local_decl(*parameter)?.ty)
+            Some((function, function.as_mir_body().local_decl(*parameter)?.ty))
         });
-        parameter.is_some() && parameter == self.body.local_decl(local).map(|decl| decl.ty)
+        let given = self.body.local_decl(local).map(|decl| decl.ty);
+        let (Some((function, wanted)), Some(given)) = (parameter, given) else {
+            return false;
+        };
+        if wanted == given {
+            return true;
+        }
+        let is_erased = matches!(mir.types.get(wanted), Some(Type::TypeParam { .. }))
+            && matches!(mir.types.get(given), Some(Type::Union(_)));
+        let own: Vec<Symbol> = mir
+            .own_type_params(function)
+            .iter()
+            .map(|parameter| parameter.name)
+            .collect();
+        !is_erased && mir.types.unify(wanted, given, &own, &mut HashMap::new())
     }
 }
 

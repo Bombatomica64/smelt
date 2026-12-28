@@ -1240,7 +1240,10 @@ impl Evaluator<'_> {
             // adapter: the erasure a specialized call exists to remove (and
             // a type parameter passed there is erased with it).
             let ty = arg.ty()?;
-            if !self.unify(param.ty, ty, &type_params, &mut binding)
+            if !self
+                .krate
+                .types
+                .unify(param.ty, ty, &type_params, &mut binding)
                 || self.unpinned_at_bare_type_param(param.ty, ty, &function.type_params)
             {
                 return None;
@@ -1308,7 +1311,10 @@ impl Evaluator<'_> {
             .iter()
             .map(|param| param.name)
             .collect::<Vec<_>>();
-        if !self.unify(function.return_ty, demand, &type_params, &mut binding)
+        if !self
+            .krate
+            .types
+            .unify(function.return_ty, demand, &type_params, &mut binding)
             || type_params.iter().any(|name| !binding.contains_key(name))
             || binding.values().any(|ty| !self.closed(*ty))
         {
@@ -1363,44 +1369,6 @@ impl Evaluator<'_> {
             Some(Type::TypeParam { .. }) => declared.constraint.is_some(),
             Some(_) => false,
         }
-    }
-
-    /// Whether the parameter type `param` takes an argument of type `arg`,
-    /// binding the callee's `type_params` it mentions: the same type once the
-    /// binding is substituted.
-    fn unify(
-        &self,
-        param: TypeId,
-        arg: TypeId,
-        type_params: &[Symbol],
-        binding: &mut HashMap<Symbol, TypeId>,
-    ) -> bool {
-        let (Some(param_ty), Some(arg_ty)) =
-            (self.krate.types.get(param), self.krate.types.get(arg))
-        else {
-            return false;
-        };
-        if let Type::TypeParam { name } = param_ty
-            && type_params.contains(name)
-        {
-            return *binding.entry(*name).or_insert(arg) == arg;
-        }
-        if param == arg {
-            return true;
-        }
-        // The same constructor with the same non-type parts: compare the two
-        // with every child type blanked out.
-        let blank = |ty: &Type| ty.try_map_children(|_| Some(TypeId(0)));
-        if blank(param_ty) != blank(arg_ty) {
-            return false;
-        }
-        let params = param_ty.children().collect::<Vec<_>>();
-        let args = arg_ty.children().collect::<Vec<_>>();
-        params.len() == args.len()
-            && params
-                .into_iter()
-                .zip(args)
-                .all(|(param, arg)| self.unify(param, arg, type_params, binding))
     }
 
     /// Whether `ty` mentions the type parameter `name`.

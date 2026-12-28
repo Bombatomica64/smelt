@@ -134,3 +134,15 @@ fn a_value_that_is_asked_for_its_absence_is_lent() {
     }";
     assert_eq!(owned_parameters(asked), [false]);
 }
+
+/// A generic function holds the value it is given as it is: a caller that uses the
+/// value again lends it.
+#[test]
+fn a_value_is_lent_to_a_generic_function() {
+    let read = "function first<T>(items: T[]): number { return items.length; }
+    function f(items: string[]): string[] { return first(items) > 1 ? [] : items; }";
+    assert_eq!(obstacles(read), []);
+    let erased = "function same<T>(value: T): boolean { return value == null; }
+    function f(item: string | number[]): string | number[] { return same(item) ? 'x' : item; }";
+    assert_eq!(obstacles(erased), [Obstacle::UsedAgain]);
+}
