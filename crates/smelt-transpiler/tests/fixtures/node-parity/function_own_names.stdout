@@ -1,0 +1,20 @@
+[ '2', '10', '01' ]
+true true true false
+true true false false
+true false true
+true true false true
+true true false true false true
+true true
+declared length,name,prototype length,name,prototype length,name,prototype,call,toString true
+arrow length,name length,name length,name,call,toString true
+expression length,name,prototype length,name,prototype length,name,prototype,call,toString true
+tagged length,name,extra,missing length,name,extra,missing length,name,extra,missing,call,toString true
+method length,name length,name length,name,call,toString true
+class method length,name length,name length,name,call,toString true
+field length,name length,name length,name,call,toString true
+static length,name length,name length,name,call,toString true
+Array.isArray length,name length,name length,name,call,toString true
+Math.max length,name length,name length,name,call,toString true
+push length,name length,name length,name,call,toString true
+parseInt length,name length,name length,name,call,toString true
+true true

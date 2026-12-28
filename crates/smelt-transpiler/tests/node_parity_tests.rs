@@ -6529,3 +6529,29 @@ fn own_class_name_as_value() -> TestResult {
 fn frozen_write_order() -> TestResult {
     verified_program("frozen_write_order", &[]).map(drop)
 }
+
+/// The keys a value owns: the ones its kind hides, statics, prototypes, and one list
+/// behind `getOwnPropertyNames`, `Reflect.ownKeys` and `hasOwn`.
+#[test]
+fn own_property_names() -> TestResult {
+    verified_program("own_property_names", &[]).map(drop)
+}
+
+/// `Object.hasOwn`, `in` and `getOwnPropertyNames` agree on what a function owns:
+/// only a `function` or a class has a `prototype`, not an arrow, a method or a builtin.
+#[test]
+fn function_own_names() -> TestResult {
+    verified_program("function_own_names", &[]).map(drop)
+}
+
+/// The functions of `Object`, `Reflect`, `Promise` and the prototypes read as values.
+#[test]
+fn builtin_functions_as_values() -> TestResult {
+    verified_program("builtin_functions_as_values", &[]).map(drop)
+}
+
+/// A class expression bound to a name in a function, and classes that share a name.
+#[test]
+fn class_expression_own_name() -> TestResult {
+    verified_program("class_expression_own_name", &[]).map(drop)
+}

@@ -260,7 +260,7 @@ pub(crate) fn record_json_fields(
                 field.ty,
                 crate::classes::NominalStorage::Followed,
             )
-            || is_array_index_key(&key)
+            || array_index_key(&key).is_some()
             || key.starts_with("__smelt")
         {
             return None;
@@ -316,17 +316,14 @@ pub(crate) fn record_write_method(
     Some(record_write_method_text(&fields, storage))
 }
 
-/// Whether a source key spells a canonical array index, which JavaScript's
+/// The array index a source key spells in its canonical form, which JavaScript's
 /// own-key order moves ahead of every other key.
-fn is_array_index_key(key: &str) -> bool {
-    key == "0"
-        || (!key.is_empty()
-            && !key.starts_with('0')
-            && key.len() <= 10
-            && key.bytes().all(|byte| byte.is_ascii_digit())
-            && key
-                .parse::<u64>()
-                .is_ok_and(|index| index < u64::from(u32::MAX)))
+pub(crate) fn array_index_key(key: &str) -> Option<u32> {
+    let canonical =
+        key == "0" || (!key.starts_with('0') && key.bytes().all(|byte| byte.is_ascii_digit()));
+    key.parse()
+        .ok()
+        .filter(|index| canonical && *index != u32::MAX)
 }
 
 /// Whether every base of `class` is a class this program declares.
@@ -452,10 +449,10 @@ mod tests {
     #[test]
     fn array_index_keys_are_the_canonical_ones() {
         for key in ["0", "1", "42", "4294967294"] {
-            assert!(is_array_index_key(key), "{key}");
+            assert!(array_index_key(key).is_some(), "{key}");
         }
         for key in ["", "01", "-1", "1.0", "4294967295", "id", "1a"] {
-            assert!(!is_array_index_key(key), "{key}");
+            assert!(array_index_key(key).is_none(), "{key}");
         }
     }
 

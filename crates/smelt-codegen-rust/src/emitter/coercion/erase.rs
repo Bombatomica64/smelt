@@ -360,7 +360,7 @@ impl FunctionEmitter<'_> {
             .closures
             .get(usize::try_from(closure_id.0).unwrap_or(usize::MAX))
             .is_some_and(|closure| {
-                closure.this_binding == smelt_hir::ClosureThis::Own
+                closure.this_binding == smelt_hir::ClosureThis::Constructor
                     && closure.function_item_key.is_none()
                     && !closure.is_generator
                     && !matches!(self.mir.types.get(closure.return_ty), Some(Type::Future(_)))

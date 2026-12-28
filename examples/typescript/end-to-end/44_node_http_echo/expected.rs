@@ -1667,7 +1667,6 @@ struct SmeltCallableMeta {
     callable_object: Option<SmeltUnknown>,
     erased_value: Option<::std::rc::Weak<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>>,
     classes: Option<Vec<&'static str>>,
-    receiver_method: bool,
 }
 
 thread_local! {
@@ -2680,11 +2679,11 @@ fn smelt_for_in_object_shape(object: &SmeltObject) -> SmeltForInShape { if !obje
 /// Return whether `key` is visible to `for...in` on an object of this shape.
 fn smelt_is_for_in_shape_key(shape: SmeltForInShape, key: impl SmeltJsText) -> bool { let key = key.as_js_str(); if !shape.host && !shape.regexp && !shape.error && !shape.arguments && !key.eq_str_prefix("__smelt") { return true; } smelt_is_for_in_shape_key_text(shape, &key.to_string_lossy()) }
 /// [`smelt_is_for_in_shape_key`] over a key's UTF-8 text.
-fn smelt_is_for_in_shape_key_text(shape: SmeltForInShape, key: &str) -> bool { !shape.host && !key.starts_with("__smelt_symbol") && !key.starts_with("__smelt_proto:") && !key.starts_with("__smelt_method:") && key != "__smelt_call" && key != "__smelt_date" && key != "__smelt_timezone" && key != "__smelt_class" && key != "__smelt_map" && key != "__smelt_set" && !(shape.regexp && matches!(key, "__smelt_regexp" | "source" | "flags" | "lastIndex")) && !(shape.error && matches!(key, "__smelt_error" | "message" | "cause" | "errors" | "stack")) && !(shape.arguments && matches!(key, "__smelt_arguments" | "length")) }
+fn smelt_is_for_in_shape_key_text(shape: SmeltForInShape, key: &str) -> bool { !shape.host && !key.starts_with("__smelt") && !(shape.regexp && matches!(key, "source" | "flags" | "lastIndex")) && !(shape.error && matches!(key, "message" | "cause" | "errors" | "stack")) && !(shape.arguments && key == "length") }
 /// Return whether an object key is visible to JavaScript `for...in` iteration.
 fn smelt_is_for_in_object_key(object: &SmeltObject, key: &str) -> bool { smelt_is_for_in_shape_key_text(smelt_for_in_object_shape(object), key) }
 /// Return whether a record key is visible to JavaScript `for...in` iteration.
-fn smelt_is_for_in_record_key<V>(record: &SmeltRecord<JsString, V>, key: impl SmeltJsText) -> bool { let key = key.as_js_str(); if smelt_record_has_host_marker(record) { return false; } if !key.eq_str_prefix("__smelt") && !record.store.borrow().has_internal_keys() { return true; } let key = &*key.to_string_lossy(); !key.starts_with("__smelt_symbol") && !key.starts_with("__smelt_proto:") && !key.starts_with("__smelt_method:") && key != "__smelt_call" && key != "__smelt_date" && key != "__smelt_timezone" && key != "__smelt_class" && key != "__smelt_map" && key != "__smelt_set" && !(record.has_text_key("__smelt_regexp") && matches!(key, "__smelt_regexp" | "source" | "flags" | "lastIndex")) && !(record.has_text_key("__smelt_error") && matches!(key, "__smelt_error" | "message" | "cause" | "errors" | "stack")) && !(record.has_text_key("__smelt_arguments") && matches!(key, "__smelt_arguments" | "length")) }
+fn smelt_is_for_in_record_key<V>(record: &SmeltRecord<JsString, V>, key: impl SmeltJsText) -> bool { let key = key.as_js_str(); if smelt_record_has_host_marker(record) { return false; } if !key.eq_str_prefix("__smelt") && !record.store.borrow().has_internal_keys() { return true; } let key = &*key.to_string_lossy(); !key.starts_with("__smelt") && !(record.has_text_key("__smelt_regexp") && matches!(key, "source" | "flags" | "lastIndex")) && !(record.has_text_key("__smelt_error") && matches!(key, "message" | "cause" | "errors" | "stack")) && !(record.has_text_key("__smelt_arguments") && key == "length") }
 /// Every key JavaScript `for...in` yields for an erased object, prototype chain included.
 fn smelt_for_in_object_keys(map: &SmeltObject) -> Vec<JsString> { let mut keys = Vec::new(); let mut seen = ::std::collections::HashSet::new(); let shape = smelt_for_in_object_shape(map); for key in map.keys() { if key.eq_str_prefix("__smelt_proto:") { continue; } if smelt_is_for_in_shape_key(shape, &key) && seen.insert(key.clone()) { keys.push(key); } } for key in map.keys() { if let Some(inherited) = key.strip_str_prefix("__smelt_proto:") { let inherited = inherited.to_js_string(); if seen.insert(inherited.clone()) { keys.push(inherited); } } } keys }
 
@@ -3583,9 +3582,8 @@ fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
             }
             let method = method.to_owned();
             SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
-                let receiver_method = smelt_is_receiver_method(&function);
                 let this_arg = args.first().map_or(SmeltUnknown::Undefined, Clone::clone);
-                let forwarded: Vec<SmeltUnknown> = if method == "apply" { let mut forwarded = if receiver_method { ::std::vec![this_arg.clone()] } else { Vec::new() }; match args.get(1) { Some(SmeltUnknown::Array(values)) => forwarded.extend(values.clone().into_vec()), Some(values @ SmeltUnknown::Object(_)) => forwarded.extend(smelt_array_from(values.clone()).into_vec()), _ => {} } forwarded } else if receiver_method { args.into_iter().collect() } else { args.into_iter().skip(1).collect() };
+                let forwarded: Vec<SmeltUnknown> = if method == "apply" { match args.get(1) { Some(SmeltUnknown::Array(values)) => values.clone().into_vec(), Some(values @ SmeltUnknown::Object(_)) => smelt_array_from(values.clone()).into_vec(), _ => Vec::new() } } else { args.into_iter().skip(1).collect() };
                 let _ = this_arg;
                 function(forwarded)
             }))
@@ -4004,8 +4002,8 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     if field == "constructor" && !map.contains_key("constructor") { if let Some(class) = smelt_marker_constructor_class(map) { return smelt_builtin_namespace(class); } }
     if map.contains_key("__smelt_global_object") && !map.contains_key(field) && smelt_builtin_construct_kind(field).is_some() { return smelt_builtin_namespace(field); }
     if let Some(SmeltUnknown::String(text)) = map.get("__smelt_string").and_then(|_| map.get("value")).filter(|_| !map.contains_key(field)) { if field == "length" { return SmeltUnknown::Number(smelt_units_to_number(text.len())); } if let Some(index) = smelt_canonical_array_index(field) { return text.char_at(index as usize).map_or(SmeltUnknown::Undefined, SmeltUnknown::String); } }
-    if !map.contains_key(field) { if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_namespace").and_then(|_| map.get("name")) { if field == "prototype" { return smelt_builtin_prototype_object(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), "static", field) { return member; } } }
-    if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_prototype") { if field == "constructor" && !map.contains_key("constructor") { return smelt_builtin_namespace(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), "prototype", field) { return member; } }
+    if !map.contains_key(field) { if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_namespace").and_then(|_| map.get("name")) { if field == "prototype" { return smelt_builtin_prototype_object(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), field) { return member; } } }
+    if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_prototype") { if field == "constructor" && !map.contains_key("constructor") { return smelt_builtin_namespace(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_prototype_method(&class.to_string_lossy(), field) { return member; } }
     if field == "size" { if let Some(SmeltUnknown::Array(pairs)) = map.get("__smelt_map") { return SmeltUnknown::Number(pairs.len() as f64); } }
     if field == "size" { if let Some(SmeltUnknown::Array(members)) = map.get("__smelt_set") { return SmeltUnknown::Number(members.len() as f64); } }
     let weak_map = map.contains_key("__smelt_weakmap");
@@ -4078,6 +4076,11 @@ fn smelt_object_prototype_apply(key: &str, args: Vec<SmeltUnknown>) -> SmeltUnkn
     }
 }
 
+/// Whether every object that has a prototype answers `key` through `Object.prototype`.
+fn smelt_is_object_prototype_name(key: &str) -> bool {
+    matches!(key, "constructor" | "__proto__" | "__defineGetter__" | "__defineSetter__" | "__lookupGetter__" | "__lookupSetter__") || smelt_object_prototype_member(key).is_some()
+}
+
 /// Read an `Object.prototype` member, or `None` when the name is not one.
 fn smelt_object_prototype_member(field: &str) -> Option<SmeltUnknown> {
     let key: &'static str = match field {
@@ -4092,10 +4095,10 @@ fn smelt_object_prototype_member(field: &str) -> Option<SmeltUnknown> {
     Some(SMELT_OBJECT_PROTOTYPE_MEMBERS.with(|members| members.borrow_mut().entry(key).or_insert_with(|| { let function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {  Ok(smelt_object_prototype_apply(key, args)) }); smelt_link_function_identity_key(&function, smelt_method_identity(key)); SmeltUnknown::Function(function) }).clone()))
 }
 
-/// Every modeled builtin member: `(class, kind, member, length, key)`.
-const SMELT_BUILTIN_MEMBERS: [(&str, &str, &str, f64, &'static str); 18] = [("Array", "prototype", "slice", 2.0, "Array.prototype.slice"), ("Array", "prototype", "concat", 1.0, "Array.prototype.concat"), ("Array", "prototype", "indexOf", 1.0, "Array.prototype.indexOf"), ("Array", "prototype", "lastIndexOf", 1.0, "Array.prototype.lastIndexOf"), ("Array", "prototype", "includes", 1.0, "Array.prototype.includes"), ("Array", "prototype", "join", 1.0, "Array.prototype.join"), ("Array", "prototype", "flatMap", 1.0, "Array.prototype.flatMap"), ("Array", "static", "isArray", 1.0, "Array.isArray"), ("Math", "static", "random", 0.0, "Math.random"), ("Math", "static", "abs", 1.0, "Math.abs"), ("Math", "static", "floor", 1.0, "Math.floor"), ("Math", "static", "ceil", 1.0, "Math.ceil"), ("Math", "static", "round", 1.0, "Math.round"), ("Math", "static", "trunc", 1.0, "Math.trunc"), ("Math", "static", "sign", 1.0, "Math.sign"), ("Math", "static", "sqrt", 1.0, "Math.sqrt"), ("Math", "static", "max", 2.0, "Math.max"), ("Math", "static", "min", 2.0, "Math.min")];
-/// Look one modeled builtin member up, returning its `length` and dispatch key.
-fn smelt_builtin_member_entry(class: &str, kind: &str, member: &str) -> Option<(f64, &'static str)> { SMELT_BUILTIN_MEMBERS.into_iter().find(|(entry_class, entry_kind, entry_member, _, _)| *entry_class == class && *entry_kind == kind && *entry_member == member).map(|(_, _, _, length, key)| (length, key)) }
+/// Every modeled static function of a builtin: `(class, member, length, key)`.
+const SMELT_BUILTIN_MEMBERS: [(&str, &str, f64, &'static str); 11] = [("Array", "isArray", 1.0, "Array.isArray"), ("Math", "random", 0.0, "Math.random"), ("Math", "abs", 1.0, "Math.abs"), ("Math", "floor", 1.0, "Math.floor"), ("Math", "ceil", 1.0, "Math.ceil"), ("Math", "round", 1.0, "Math.round"), ("Math", "trunc", 1.0, "Math.trunc"), ("Math", "sign", 1.0, "Math.sign"), ("Math", "sqrt", 1.0, "Math.sqrt"), ("Math", "max", 2.0, "Math.max"), ("Math", "min", 2.0, "Math.min")];
+/// Look one modeled static function up, returning its `length` and dispatch key.
+fn smelt_builtin_member_entry(class: &str, member: &str) -> Option<(f64, &'static str)> { SMELT_BUILTIN_MEMBERS.into_iter().find(|(entry_class, entry_member, _, _)| *entry_class == class && *entry_member == member).map(|(_, _, length, key)| (length, key)) }
 
 /// The interned value of `<Builtin>.prototype`.
 thread_local! { static SMELT_BUILTIN_PROTOTYPES: ::std::cell::RefCell<::std::collections::HashMap<String, SmeltUnknown>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
@@ -4109,37 +4112,23 @@ fn smelt_builtin_prototype_object(class: &str) -> SmeltUnknown {
     value
 }
 
-/// Callables that consume their receiver as the leading argument.
-fn smelt_register_receiver_method<T: ?Sized + 'static>(function: &::std::rc::Rc<T>) { smelt_update_callable(function, |meta| meta.receiver_method = true); }
-fn smelt_is_receiver_method<T: ?Sized + 'static>(function: &::std::rc::Rc<T>) -> bool { smelt_read_callable(function, |meta| Some(meta.receiver_method)).unwrap_or(false) }
-
-/// Read a modeled member off a builtin, or `None` when it is not modeled.
-thread_local! { static SMELT_BUILTIN_MEMBER_VALUES: ::std::cell::RefCell<::std::collections::HashMap<&'static str, SmeltUnknown>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
-fn smelt_builtin_member_value(class: &str, kind: &str, member: &str) -> Option<SmeltUnknown> {
-    let (length, key) = smelt_builtin_member_entry(class, kind, member)?;
-    let receiver_method = kind == "prototype";
-    Some(SMELT_BUILTIN_MEMBER_VALUES.with(|values| values.borrow_mut().entry(key).or_insert_with(|| { let function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| smelt_builtin_member_apply(key, args)); smelt_link_function_identity_key(&function, smelt_method_identity(key).named(member)); smelt_register_function_length(&function, length); if receiver_method { smelt_register_receiver_method(&function); } SmeltUnknown::Function(function) }).clone()))
+/// The method `field` of the prototype of `class`: the one its values answer.
+fn smelt_builtin_prototype_method(class: &str, field: &str) -> Option<SmeltUnknown> {
+    let family = match class { "Array" => SmeltPrototypeFamily::Array, "String" => SmeltPrototypeFamily::String, "Number" => SmeltPrototypeFamily::Number, _ => return None };
+    smelt_unbound_prototype_method(family, &SmeltUnknown::Undefined, field)
 }
 
-/// The receiver of a `String.prototype` method as a Rust string.
-fn smelt_builtin_receiver_text(value: &SmeltUnknown) -> String { match smelt_unbox_primitive(value.clone()) { SmeltUnknown::String(text) => text.to_string(), other => other.to_string() } }
-/// The receiver of an `Array.prototype` method as its element vector.
-fn smelt_builtin_receiver_elements(value: &SmeltUnknown) -> Option<Vec<SmeltUnknown>> { match value { SmeltUnknown::Array(values) => Some(values.clone().into_vec()), _ => None } }
-/// Resolve a JavaScript relative index argument against a length.
-fn smelt_builtin_relative_index(value: &SmeltUnknown, len: usize, default: usize) -> usize { match value { SmeltUnknown::Undefined => default, other => { let raw = match other { SmeltUnknown::Number(value) => *value, _ => 0.0 }; if raw.is_nan() { 0 } else if raw < 0.0 { let from_end = len as f64 + raw; if from_end < 0.0 { 0 } else { from_end as usize } } else { (raw as usize).min(len) } } } }
+/// Read a modeled static function off a builtin, or `None` when it is not modeled.
+thread_local! { static SMELT_BUILTIN_MEMBER_VALUES: ::std::cell::RefCell<::std::collections::HashMap<&'static str, SmeltUnknown>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
+fn smelt_builtin_member_value(class: &str, member: &str) -> Option<SmeltUnknown> {
+    let (length, key) = smelt_builtin_member_entry(class, member)?;
+    Some(SMELT_BUILTIN_MEMBER_VALUES.with(|values| values.borrow_mut().entry(key).or_insert_with(|| { let function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| smelt_builtin_member_apply(key, args)); smelt_link_function_identity_key(&function, smelt_method_identity(key).named(member)); smelt_register_function_length(&function, length); SmeltUnknown::Function(function) }).clone()))
+}
 
-/// Apply one modeled builtin member to its arguments.
+/// Apply one modeled static function to its arguments.
 fn smelt_builtin_member_apply(key: &str, args: Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn ::std::error::Error>> {
-    if key == "Array.prototype.flatMap" { return smelt_builtin_flat_map(&args); }
     let receiver = args.first().map_or(SmeltUnknown::Undefined, Clone::clone);
-    let first = args.get(1).map_or(SmeltUnknown::Undefined, Clone::clone);
-    let second = args.get(2).map_or(SmeltUnknown::Undefined, Clone::clone);
     Ok(match key {
-        "Array.prototype.slice" => match smelt_builtin_receiver_elements(&receiver) { Some(values) => { let len = values.len(); let start = smelt_builtin_relative_index(&first, len, 0); let end = smelt_builtin_relative_index(&second, len, len); SmeltUnknown::Array(values.into_iter().skip(start).take(end.saturating_sub(start)).collect::<Vec<_>>().into()) } None => SmeltUnknown::Undefined }
-        "Array.prototype.concat" => match smelt_builtin_receiver_elements(&receiver) { Some(values) => { let mut result = values; for argument in args.into_iter().skip(1) { match argument { SmeltUnknown::Array(items) => result.extend(items.into_vec()), other => result.push(other) } } SmeltUnknown::Array(result.into()) } None => SmeltUnknown::Undefined }
-        "Array.prototype.indexOf" | "Array.prototype.lastIndexOf" => match smelt_builtin_receiver_elements(&receiver) { Some(values) => { let mut found: f64 = -1.0; for (index, item) in values.iter().enumerate() { if item.same_js_key(&first) { found = index as f64; if key == "Array.prototype.indexOf" { break; } } } SmeltUnknown::Number(found) } None => SmeltUnknown::Undefined }
-        "Array.prototype.includes" => match smelt_builtin_receiver_elements(&receiver) { Some(values) => SmeltUnknown::Bool(values.iter().any(|item| item.same_js_key(&first))), None => SmeltUnknown::Undefined }
-        "Array.prototype.join" => match smelt_builtin_receiver_elements(&receiver) { Some(values) => { let separator = match &first { SmeltUnknown::Undefined => ",".to_owned(), other => smelt_builtin_receiver_text(other) }; SmeltUnknown::String(values.into_iter().map(|item| match item { SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), other => smelt_builtin_receiver_text(&other) }).collect::<Vec<_>>().join(&separator).into()) } None => SmeltUnknown::Undefined }
         "Array.isArray" => SmeltUnknown::Bool(matches!(receiver, SmeltUnknown::Array(_))),
         "Math.random" => { use ::std::hash::BuildHasher; let bits = ::std::collections::hash_map::RandomState::new().hash_one(0_u64); SmeltUnknown::Number((bits >> 11) as f64 / (1_u64 << 53) as f64) }
         "Math.abs" => SmeltUnknown::Number(smelt_unknown_to_number(&receiver).abs()),
@@ -4152,25 +4141,6 @@ fn smelt_builtin_member_apply(key: &str, args: Vec<SmeltUnknown>) -> Result<Smel
         "Math.max" | "Math.min" => { let is_max = key == "Math.max"; let mut result = if is_max { f64::NEG_INFINITY } else { f64::INFINITY }; for argument in &args { let value = smelt_unknown_to_number(argument); if value.is_nan() { result = f64::NAN; break; } if (is_max && value > result) || (!is_max && value < result) { result = value; } } SmeltUnknown::Number(result) }
         _ => SmeltUnknown::Undefined,
     })
-}
-
-/// `Array.prototype.flatMap` applied to an erased receiver: `args` is the
-/// receiver, the mapper, and an ignored `thisArg`.
-fn smelt_builtin_flat_map(args: &[SmeltUnknown]) -> Result<SmeltUnknown, Box<dyn ::std::error::Error>> {
-    let receiver = args.first().map_or(SmeltUnknown::Undefined, Clone::clone);
-    let Some(values) = smelt_builtin_receiver_elements(&receiver) else { return Ok(SmeltUnknown::Undefined); };
-    let Some(SmeltUnknown::Function(mapper)) = args.get(1) else { return Err(smelt_prototype_type_error("flatMap mapper function is not callable".to_owned())); };
-    let mut result = Vec::with_capacity(values.len());
-    let mut index = 0.0_f64;
-    for item in values {
-        let produced = mapper(vec![item, SmeltUnknown::Number(index), receiver.clone()])?;
-        index += 1.0;
-        match produced {
-            SmeltUnknown::Array(items) => result.extend(items.into_vec()),
-            other => result.push(other),
-        }
-    }
-    Ok(SmeltUnknown::Array(result.into()))
 }
 
 /// The callable an erased value holds: a function, or a callable object's `__smelt_call`.
@@ -4234,7 +4204,7 @@ fn smelt_erased_to_js_string(value: &SmeltUnknown) -> JsString {
         SmeltUnknown::String(text) => text.clone(),
         SmeltUnknown::Array(values) => JsString::join(values.iter().map(|item| match item { SmeltUnknown::Null | SmeltUnknown::Undefined => JsString::new(), other => smelt_erased_to_js_string(&other) }), JsString::from(",")),
         SmeltUnknown::Object(object) => JsString::from(smelt_erased_object_to_string(object)),
-        other => JsString::from(smelt_builtin_receiver_text(other)),
+        other => JsString::from(other.to_string()),
     }
 }
 
@@ -4668,9 +4638,9 @@ fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized))
     // `Object.hasOwn` does not.
     if let SmeltUnknown::Object(map) = value && smelt_host_buffer_marker(map).is_some() && map.contains_key(key) { return true; }
     match value {
-        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || (matches!(key, "call" | "apply" | "bind") && map.contains_key("__smelt_call")) || smelt_object_prototype_member(key).is_some(),
-        SmeltUnknown::Array(_) | SmeltUnknown::String(_) => key == "__smelt_symbol_iterator" || smelt_object_prototype_member(key).is_some(),
-        SmeltUnknown::Function(_) => matches!(key, "call" | "apply" | "bind") || smelt_object_prototype_member(key).is_some(),
+        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || (matches!(key, "call" | "apply" | "bind") && map.contains_key("__smelt_call")) || smelt_is_object_prototype_name(key),
+        SmeltUnknown::Array(_) | SmeltUnknown::String(_) => key == "__smelt_symbol_iterator" || smelt_is_object_prototype_name(key),
+        SmeltUnknown::Function(_) => matches!(key, "call" | "apply" | "bind") || smelt_is_object_prototype_name(key),
         _ => false,
     }
 }

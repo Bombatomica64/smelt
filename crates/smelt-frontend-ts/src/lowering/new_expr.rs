@@ -1106,7 +1106,9 @@ impl ModuleBuilder<'_> {
                 Item::Class(class) => Some(class.name),
                 _ => None,
             });
-        lowered.unwrap_or_else(|| self.intern_type_name(name))
+        lowered
+            .or_else(|| self.classes.scoped_type_name(name))
+            .unwrap_or_else(|| self.intern_type_name(name))
     }
 
     /// JavaScript `Function.prototype.length` of the class `name` as a value:
@@ -1337,7 +1339,7 @@ impl ModuleBuilder<'_> {
                         .class_value_length(name)
                         .map(smelt_hir::FunctionLength::Declared),
                     function_item: None,
-                    this_binding: smelt_hir::ClosureThis::Own,
+                    this_binding: smelt_hir::ClosureThis::Constructor,
                     span,
                 }),
                 ty: closure_ty,

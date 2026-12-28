@@ -134,6 +134,7 @@ const fn dict_view(op: DictProjectionOp) -> Option<&'static str> {
         DictProjectionOp::Entries => Some("items"),
         DictProjectionOp::FromEntries
         | DictProjectionOp::OwnKeys
+        | DictProjectionOp::OwnNames
         | DictProjectionOp::ForInKeys
         | DictProjectionOp::Symbols => None,
     }

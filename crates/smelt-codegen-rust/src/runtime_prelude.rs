@@ -129,6 +129,14 @@ fn emit_slot(
             }
             Ok(())
         }
+        "class_own_names" => {
+            for class in &mir.classes {
+                let (own, prototype) = crate::class_proto::class_own_names(mir, class);
+                let tag = crate::class_identity::class_tag(mir, class.name);
+                writer.line(format!("    ({tag:?}, &{own:?}, &{prototype:?}),"));
+            }
+            Ok(())
+        }
         "class_value_builders" => {
             for line in class_value_builders(mir, context)? {
                 writer.line(line);
@@ -316,6 +324,10 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
             demand.has(Need::NestedContainers)
                 && (demand.has(Need::SharedContainers) || demand.has(Need::ArgumentAliases))
                 && demand.has(Need::Unknown),
+        ),
+        "class_own_names" => Some(
+            demand.has(Need::OwnNames)
+                && (demand.has(Need::ClassValue) || demand.has(Need::ClassPrototypeMethods)),
         ),
         // An erased object can stay the store behind a typed dictionary.
         "viewed_objects" => Some(demand.has(Need::AccessorDicts) || demand.has(Need::MixedEntries)),
@@ -579,6 +591,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "accessor_dicts" => Need::AccessorDicts,
         "shared_dictionaries" => Need::SharedDictionaries,
         "mixed_entries" => Need::MixedEntries,
+        "own_names" => Need::OwnNames,
         "stored_getters" => Need::StoredGetters,
         "int32_values" => Need::Int32Values,
         "python_number_format" => Need::PythonNumberFormat,

@@ -112,7 +112,7 @@ fn smelt_erased_to_js_string(value: &SmeltUnknown) -> JsString {
         SmeltUnknown::String(text) => text.clone(),
         SmeltUnknown::Array(values) => JsString::join(values.iter().map(|item| match item { SmeltUnknown::Null | SmeltUnknown::Undefined => JsString::new(), other => smelt_erased_to_js_string(&other) }), JsString::from(",")),
         SmeltUnknown::Object(object) => JsString::from(smelt_erased_object_to_string(object)),
-        other => JsString::from(smelt_builtin_receiver_text(other)),
+        other => JsString::from(other.to_string()),
     }
 }
 
@@ -313,6 +313,7 @@ fn smelt_unbound_prototype_method(family: SmeltPrototypeFamily, receiver: &Smelt
         smelt_prototype_method_apply(family, name, receiver, args)
     });
     smelt_register_function_length(&method, smelt_prototype_method_length(family, name));
+    smelt_register_function_name_once(&method, name);
     let method = SmeltUnknown::Function(method);
     SMELT_UNBOUND_METHODS.with(|methods| methods.borrow_mut().insert((family, name), method.clone()));
     Some(method)
