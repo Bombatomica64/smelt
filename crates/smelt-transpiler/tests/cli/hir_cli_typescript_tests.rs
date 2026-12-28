@@ -1578,7 +1578,7 @@ console.log(read({ locale: { options: { locale: { options: { weekStartsOn: 0 } }
     let generated = generated_rust_text(project_path)?;
     let signature = emitted_signature(&generated, "read")?;
     ensure(
-        signature == "pub(crate) fn read(options: Option<StartOptions>) -> f64 {",
+        signature == "pub(crate) fn read(options: &Option<StartOptions>) -> f64 {",
         format!("read signature: {signature}"),
     )?;
 

@@ -248,7 +248,7 @@ fn ensure_package_rust_is_concrete(root: &Path) -> TestResult {
     let package_rust = fs::read_to_string(root.join("dist/src/geom_index.rs"))?;
     for signature in [
         "fn make_point(x: f64, y: f64) -> Point",
-        "fn norm2(p: Point) -> f64",
+        "fn norm2(p: &Point) -> f64",
         "fn sum_to(n: f64) -> f64",
     ] {
         ensure(

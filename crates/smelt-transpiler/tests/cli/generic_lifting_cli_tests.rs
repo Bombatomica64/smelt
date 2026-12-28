@@ -87,8 +87,8 @@ console.log(words.join("-").toUpperCase());
         "number 1 other x\nnumber 2 other x\n3\nother a number 3\nother b number 3\nA-B\n";
     let (generated, stdout) = build_and_run("opaque_type_parameter_beside_erased_values", source)?;
     ensure(
-        generated.contains(r"pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, label: SmeltUnknown) -> SmeltList<T> {"),
-        format!("missing `pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, label: SmeltUnknown) -> SmeltList<T> {{` in:\n{generated}"),
+        generated.contains(r"pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, label: &SmeltUnknown) -> SmeltList<T> {"),
+        format!("missing `pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, label: &SmeltUnknown) -> SmeltList<T> {{` in:\n{generated}"),
     )?;
     ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
@@ -133,9 +133,9 @@ console.log(JSON.stringify(report({ tag: "numbers" })));
     let expected = "numbers\n[]\n";
     let (generated, stdout) = build_and_run("elided_argument_is_no_inference_source", source)?;
     ensure(
-        generated.contains(r"pub(crate) fn empty_of(tagged: Tagged) -> SmeltList<SmeltUnknown> {"),
+        generated.contains(r"pub(crate) fn empty_of(tagged: &Tagged) -> SmeltList<SmeltUnknown> {"),
         format!(
-            "missing `pub(crate) fn empty_of(tagged: Tagged) -> SmeltList<SmeltUnknown> {{` in:\n{generated}"
+            "missing `pub(crate) fn empty_of(tagged: &Tagged) -> SmeltList<SmeltUnknown> {{` in:\n{generated}"
         ),
     )?;
     ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
@@ -300,7 +300,7 @@ console.log(second(["a", "b"], { tag: "s" }));
         build_and_run("member_read_off_a_type_parameter_is_an_inspection", source)?;
     for signature in [
         r"pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: &SmeltUnknown, key: &K) -> SmeltUnknown {",
-        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecordcb775fd63c8ea67eLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, _label: K) -> T {",
+        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecordcb775fd63c8ea67eLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, _label: &K) -> T {",
     ] {
         ensure(
             generated.contains(signature),
@@ -368,7 +368,7 @@ console.log(countArrays(nested), countArrays([1, 2, 3]));
     )?;
     for signature in [
         r"pub(crate) fn depth_first(items: SmeltList<SmeltUnknown>) -> f64 {",
-        r"pub(crate) fn count_arrays<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> f64 {",
+        r"pub(crate) fn count_arrays<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> f64 {",
     ] {
         ensure(
             generated.contains(signature),
