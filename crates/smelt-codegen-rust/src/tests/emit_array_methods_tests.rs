@@ -751,7 +751,7 @@ test("map structural", () => {
 let _smelt_tmp_5: bool;
 let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, JsString::from("a"))]);
 let copy: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, JsString::from("a"))]);
-let _smelt_tmp_4: bool = copy.clone() != map.clone();
+let _smelt_tmp_4: bool = copy != map;
 if _smelt_tmp_4 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toEqual(...) failed: expect(copy).toEqual(map) (<memory>:7:3)".into())));
 }

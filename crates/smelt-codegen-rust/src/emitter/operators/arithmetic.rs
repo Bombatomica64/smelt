@@ -332,16 +332,28 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Writes one side of `op`: an order only looks at a value it reads as it
-    /// is, any other operator takes it.
+    /// Writes one side of `op`: a comparison only looks at a value it reads as
+    /// it is, any other operator takes it.
     fn write_infix_side(
         &self,
         op: BinOp,
         reading: Reading,
         operand: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let is_order = matches!(op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte);
-        if is_order && reading == Reading::Own {
+        let is_comparison = matches!(
+            op,
+            BinOp::Lt
+                | BinOp::Lte
+                | BinOp::Gt
+                | BinOp::Gte
+                | BinOp::Eq
+                | BinOp::NotEq
+                | BinOp::StrictEq
+                | BinOp::StrictNotEq
+                | BinOp::JsStrictEq
+                | BinOp::JsStrictNotEq
+        );
+        if is_comparison && reading == Reading::Own {
             self.operand_value_place_expr(operand)
         } else {
             self.write_reading(reading, operand)

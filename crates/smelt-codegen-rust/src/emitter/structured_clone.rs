@@ -507,10 +507,7 @@ impl FunctionEmitter<'_> {
             | Type::None(_) => true,
             // An erased value is copied by the erased helper, which the
             // program carries when it clones an erased value itself.
-            Type::Unknown => self
-                .context
-                .demand()
-                .has(crate::runtime_demand::Need::StructuredClone),
+            Type::Unknown => self.context.demand().has(Need::StructuredClone),
             Type::Optional(inner, _) => self.structured_cloneable_in(*inner, records, visiting)?,
             Type::List(item) => self.structured_cloneable_in(*item, records, visiting)?,
             Type::Tuple(items) => {

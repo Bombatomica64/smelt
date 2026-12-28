@@ -4372,6 +4372,21 @@ fn last_uses_take_the_value() -> TestResult {
         generated_fn_body(&program, "held")?.contains("found: &"),
         "the values of a map of texts are read where they are",
     )
+/// A function value handed on for the last time leaves its variable, whichever
+/// way it goes, and stays the same function; texts are compared where they are.
+#[test]
+fn functions_at_their_last_use() -> TestResult {
+    let program = verified_program("functions_at_their_last_use", &[])?;
+    for name in ["returned", "listed", "kept", "find", "same"] {
+        let body = generated_fn_body(&program, name)?;
+        ensure(
+            !body.contains("step.clone()")
+                && !body.contains("add.clone()")
+                && !body.contains("country.clone() =="),
+            format!("`{name}` copies what it could take:\n{body}"),
+        )?;
+    }
+    Ok(())
 }
 
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap

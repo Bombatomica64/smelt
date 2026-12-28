@@ -655,7 +655,8 @@ fn erased_callable_adapter(
             mir,
             &RustExpr::chain(format!(
                 "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
-            )),
+            ))
+            .owned(),
             local.ty,
         )?;
         args.push(if adopts.is_some() {
@@ -870,7 +871,8 @@ fn constructor_adapter(
                     mir,
                     &RustExpr::chain(format!(
                         "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
-                    )),
+                    ))
+                    .owned(),
                     local.ty,
                 )?,
             );

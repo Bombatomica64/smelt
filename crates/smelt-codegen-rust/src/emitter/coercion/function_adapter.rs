@@ -584,7 +584,8 @@ impl FunctionEmitter<'_> {
         match declared.map(|param| self.parameter_passed(wanted.abi, index, *param)) {
             Some(Passing::Shared) => RustExpr::reference(name).cloned_value(),
             Some(Passing::Mutable) => RustExpr::loose(format!("*{name}")).cloned_value(),
-            Some(Passing::Value | Passing::Arguments) | None => RustExpr::path(name),
+            // The adapter hands each of its own values on once.
+            Some(Passing::Value | Passing::Arguments) | None => RustExpr::path(name).given_up(),
         }
     }
 
@@ -743,7 +744,7 @@ impl FunctionEmitter<'_> {
         item: TypeId,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let element = RustExpr::path("smelt_value");
+        let element = RustExpr::path("smelt_value").given_up();
         let held = self.held_absence(argument.param, smelt_hir::Absence::Undefined, scope)?;
         // The program is wrong about the arguments given: it reads what a list
         // reads past its end. And only Rust knows what a type parameter without
@@ -751,11 +752,13 @@ impl FunctionEmitter<'_> {
         let is_inferred = argument.is_inferred && self.is_erased_here(item);
         if is_inferred || held.is_none() && !argument.may_be_omitted {
             let missing = self.element_missing_value(item)?;
-            let owned = read.postfix(if self.is_erased_here(item) {
-                format!(".unwrap_or({})", missing.delimited())
-            } else {
-                format!(".unwrap_or_else(|| {})", missing.delimited())
-            });
+            let owned = read
+                .postfix(if self.is_erased_here(item) {
+                    format!(".unwrap_or({})", missing.delimited())
+                } else {
+                    format!(".unwrap_or_else(|| {})", missing.delimited())
+                })
+                .owned();
             return self.argument_converted(argument, &owned, item, scope);
         }
         let converted = self.argument_converted(argument, &element, item, scope)?;
