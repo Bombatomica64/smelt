@@ -821,7 +821,7 @@ impl FunctionEmitter<'_> {
 /// The number an absent value converts to in JavaScript.
 const fn absent_number(absence: Absence) -> &'static str {
     match absence {
-        Absence::Null => "0.0",
+        Absence::Null | Absence::Declined => "0.0",
         Absence::Undefined => "f64::NAN",
     }
 }

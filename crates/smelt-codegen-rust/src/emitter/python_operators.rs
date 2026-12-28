@@ -86,7 +86,8 @@ impl ClassOperators {
         for (name, own, reflected, chosen) in ORDERS {
             if let Some((function, params, ret)) = method_named(mir, class, own)
                 && params.len() == 1
-                && let Some(Type::Optional(answer, smelt_hir::Absence::Null)) = mir.types.get(ret)
+                && let Some(Type::Optional(answer, smelt_hir::Absence::Declined)) =
+                    mir.types.get(ret)
                 && matches!(mir.types.get(*answer), Some(Type::Bool))
             {
                 // One that may answer `NotImplemented`.
@@ -254,7 +255,7 @@ fn dynamic_answer(mir: &Mir, function: &MirFunction, (name, ret): (&str, TypeId)
     };
     if matches!(
         mir.types.get(ret),
-        Some(Type::Optional(_, smelt_hir::Absence::Null))
+        Some(Type::Optional(_, smelt_hir::Absence::Declined))
     ) {
         return declining_answer(function, &asked, "SmeltPyTyped::into_py_value(smelt_told)");
     }

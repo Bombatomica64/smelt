@@ -373,7 +373,9 @@ impl ModuleBuilder<'_> {
                 if let Some(Type::None(absence)) = self.ctx.krate.types.get(arm) {
                     match absence {
                         smelt_hir::Absence::Undefined => admits_undefined = true,
-                        smelt_hir::Absence::Null => admits_null = true,
+                        smelt_hir::Absence::Null | smelt_hir::Absence::Declined => {
+                            admits_null = true;
+                        }
                     }
                     nullable = true;
                 } else if !value_tys.contains(&arm) {

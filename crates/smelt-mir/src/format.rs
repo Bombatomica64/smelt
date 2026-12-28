@@ -671,6 +671,7 @@ fn type_ref(mir: &Mir, ty: TypeId) -> String {
         Type::Optional(item, absence) => match absence {
             smelt_hir::Absence::Undefined => format!("Optional<{}>", type_ref(mir, *item)),
             smelt_hir::Absence::Null => format!("Nullable<{}>", type_ref(mir, *item)),
+            smelt_hir::Absence::Declined => format!("Declinable<{}>", type_ref(mir, *item)),
         },
         Type::Union(items) => items
             .iter()
