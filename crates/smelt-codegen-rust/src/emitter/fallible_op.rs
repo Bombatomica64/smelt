@@ -97,17 +97,17 @@ impl FunctionEmitter<'_> {
             ));
         }
         let key_text = self.dict_key_reference_expr(key, *key_ty)?;
-        // A key converted to the dict's own type is made once, for the read
-        // and for the error. A function has no `repr` of its own to raise with.
+        // A key that is made for this read, converted to the dict's own type or
+        // a function's handle, is made once, for the read and for the error.
         if self.operand_ty(key)? != *key_ty
-            && !self.text_needs_type_argument(*key_ty)
-            && !matches!(self.mir.types.get(*key_ty), Some(Type::Function(_)))
+            || matches!(self.mir.types.get(*key_ty), Some(Type::Function(_)))
         {
             return Ok((
                 RenderedCall::propagating(RustExpr::atom(format!(
-                    "{{ let smelt_key = {key_text}; {dict_text}.get(smelt_key){cloned}.ok_or_else(|| smelt_py_key_error(smelt_key)) }}",
+                    "{{ let smelt_key = {key_text}; {dict_text}.get(smelt_key){cloned}.ok_or_else(|| smelt_py_key_error({raised})) }}",
                     key_text = key_text.tight(),
                     dict_text = dict_text.tight(),
+                    raised = self.raised_key_text(&RustExpr::path("smelt_key"), *key_ty)?,
                 ))),
                 *value_ty,
             ));

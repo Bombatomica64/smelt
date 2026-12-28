@@ -6629,3 +6629,10 @@ fn class_expression_own_name() -> TestResult {
 fn arguments_taken_once() -> TestResult {
     verified_program("arguments_taken_once", &[]).map(drop)
 }
+
+/// A pair that becomes a value of no known type is computed once, not once for
+/// each of its items.
+#[test]
+fn pair_evaluated_once() -> TestResult {
+    verify_node_parity("pair_evaluated_once")
+}
