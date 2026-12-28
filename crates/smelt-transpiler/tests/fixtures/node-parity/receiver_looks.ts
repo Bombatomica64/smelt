@@ -1,6 +1,6 @@
 // `this` where a value is only looked at, in a method, a getter and a closure
-// inside a method, of a class with subclasses, of a generic one and of plain
-// ones whose methods write.
+// inside a method: of a class with a subclass, of a generic one, of ones whose
+// methods write, and of one that is only read.
 class Point {
   constructor(
     public x: number,
@@ -149,3 +149,29 @@ class Bare {
 const bare = new Bare();
 bare.hit();
 bare.hit();
+
+class Size {
+  constructor(
+    readonly width: number,
+    readonly unit: string,
+  ) {}
+
+  toString(): string {
+    return `${this.width}${this.unit}`;
+  }
+
+  looks(names: Record<string, number>): string {
+    console.log(this);
+    console.log("size", this, [this]);
+    const asked = `${typeof this} ${this instanceof Size} ${"unit" in this}`;
+    return `${asked} ${this} ${String(this)} ${names[String(this)] ?? -1} ${Object.keys(this)} ${JSON.stringify(this)}` + this;
+  }
+
+  get text(): string {
+    console.log(this);
+    return `${this} ${typeof this} ${Object.keys(this).length}`;
+  }
+}
+
+const size = new Size(4, "px");
+console.log(size.looks({ "4px": 7 }), size.text);
