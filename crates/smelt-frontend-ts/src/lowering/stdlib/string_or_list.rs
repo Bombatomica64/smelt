@@ -45,7 +45,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let span = self.span(call.span.start, call.span.end);
-        self.speculate(body, |this, body| {
+        let blocks = body.blocks.len();
+        let lowered = self.speculate(body, |this, body| {
             let block = body.push_block(span);
             let value = this.with_stmt_block(block, |this| {
                 // A receiver with no value (a namespace) has no arms either.
@@ -58,7 +59,12 @@ impl ModuleBuilder<'_> {
                 this.call_per_arm(call, &member.object, (receiver, arms), span, body)
             })?;
             Ok(value.map(|value| Self::block_value(block, value, span, body)))
-        })
+        })?;
+        if lowered.is_none() {
+            // Only the discarded expressions named the blocks made since.
+            body.blocks.truncate(blocks);
+        }
+        Ok(lowered)
     }
 
     /// The arms of the union `ty`, each with the test that selects it, the one
