@@ -15,7 +15,7 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Symbol, Type, TypeId, UnknownKind};
 
 use super::signatures::{Signatures, Taken, is_handle};
 use super::uses::{Held, converts_a_parameter};
@@ -475,14 +475,23 @@ impl<'mir, 'model> Translation<'mir, 'model> {
 
     /// Whether `operation` is a test for `null` or `undefined`: a value of a type
     /// parameter answers it where it is.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "recognises the two forms of the test; any other operation asks something else"
+    )]
     fn asks_absence(&self, operation: &Rvalue) -> bool {
-        let Rvalue::Binary { op, lhs, rhs } = operation else {
-            return false;
-        };
-        op.is_equality()
-            && [lhs, rhs]
-                .into_iter()
-                .any(|operand| operand_absence(operand, &self.absent).is_some())
+        match operation {
+            Rvalue::Binary { op, lhs, rhs } => {
+                op.is_equality()
+                    && [lhs, rhs]
+                        .into_iter()
+                        .any(|operand| operand_absence(operand, &self.absent).is_some())
+            }
+            Rvalue::UnknownIs { kind, .. } => {
+                matches!(kind, UnknownKind::Null | UnknownKind::Undefined)
+            }
+            _ => false,
+        }
     }
 
     /// Whether `operand` is a local of a type parameter, or of an optional of one.

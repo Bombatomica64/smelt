@@ -76,7 +76,7 @@ use std::collections::HashMap;
 
 pub(crate) use smelt_mir::absent_locals::{Absent, absent_only_locals, operand_absence};
 
-use smelt_hir::{BinOp, PrimitiveCastOp, Symbol, Type, TypeId, TypeParamDef, UnaryOp};
+use smelt_hir::{BinOp, PrimitiveCastOp, Symbol, Type, TypeId, TypeParamDef, UnaryOp, UnknownKind};
 use smelt_mir::{
     BasicBlock, Constant, LocalDecl, LocalId, Mir, MirField, Operand, Place, Rvalue, Statement,
 };
@@ -196,7 +196,7 @@ pub(crate) fn recovers_callable(
     operand_is_bare_type_param(mir, locals, source, name)
 }
 
-/// What the equalities of a body ask about the absence of a type parameter's
+/// What the equalities and tag tests of a body ask about the absence of a type parameter's
 /// value.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct AskedAbsences {
@@ -206,7 +206,7 @@ pub(crate) struct AskedAbsences {
     pub(crate) tells_apart: bool,
 }
 
-/// The absences the equalities of `blocks` ask of values of a type parameter.
+/// The absences the equalities and tag tests of `blocks` ask of values of a type parameter.
 pub(crate) fn absences_asked_of_params(
     mir: &Mir,
     locals: &[LocalDecl],
@@ -222,6 +222,17 @@ pub(crate) fn absences_asked_of_params(
         let Statement::Assign { value, .. } = statement else {
             continue;
         };
+        if let Rvalue::UnknownIs {
+            value: tested,
+            kind: UnknownKind::Null | UnknownKind::Undefined,
+        } = value
+            && is_param(tested)
+        {
+            asked = AskedAbsences {
+                any: true,
+                tells_apart: true,
+            };
+        }
         let Rvalue::Binary { op, lhs, rhs } = value else {
             continue;
         };

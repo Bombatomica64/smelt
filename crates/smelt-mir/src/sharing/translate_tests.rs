@@ -133,6 +133,10 @@ fn a_value_that_is_asked_for_its_absence_is_lent() {
         return value === null ? 1 : value == undefined ? 2 : 0;
     }";
     assert_eq!(owned_parameters(asked), [false]);
+    let by_tag = "function rank(value: any): number {
+        return value === null ? 1 : value === undefined ? 2 : 0;
+    }";
+    assert_eq!(owned_parameters(by_tag), [false]);
 }
 
 /// A generic function holds the value it is given as it is: a caller that uses the
