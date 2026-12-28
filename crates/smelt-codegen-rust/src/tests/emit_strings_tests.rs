@@ -17,12 +17,12 @@ export function firstA(names: string[]): string | undefined {
         rust_fn(&source, "first_a"),
         r#"fn first_a(names: SmeltList<JsString>) -> Option<JsString> {
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-let _smelt_tmp_2: JsString = JsString::from("a");
+let _smelt_tmp_2: JsString = smelt_text!("a").clone();
 let _smelt_tmp_3: bool = closure_arg_0.starts_with(&_smelt_tmp_2);
 _smelt_tmp_3
 });
 let _smelt_tmp_2: Option<JsString> = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-let _smelt_tmp_2: JsString = JsString::from("a");
+let _smelt_tmp_2: JsString = smelt_text!("a").clone();
 let _smelt_tmp_3: bool = closure_arg_0.starts_with(&_smelt_tmp_2);
 _smelt_tmp_3
 }); let smelt_array = &names; let smelt_value = smelt_array.borrow().iter().enumerate().find_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }); smelt_value };
@@ -52,10 +52,10 @@ export function label(value?: string): string {
         r#"fn label(value: Option<JsString>) -> JsString {
 match value.map(|smelt_text| smelt_text.to_string_lossy()).as_deref() {
 Some("a") => {
-return JsString::from("A");
+return smelt_text!("A").clone();
 }
 _ => {
-return JsString::from("other");
+return smelt_text!("other").clone();
 }
 }
 }"#
@@ -301,7 +301,7 @@ return _smelt_tmp_1;
 
 fn split_negative(value: JsString) -> SmeltList<JsString> {
 let _smelt_tmp_1: f64 = -1.0;
-let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let mut smelt_parts = { let smelt_haystack = value; let smelt_separator = JsString::from(","); smelt_haystack.split(&smelt_separator, usize::MAX) }; let smelt_limit = _smelt_tmp_1 as f64; if !smelt_limit.is_finite() || smelt_limit == 0.0 { smelt_parts.truncate(0); } else if smelt_limit.is_sign_positive() { smelt_parts.truncate(smelt_limit.floor() as usize); } smelt_parts });
+let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let mut smelt_parts = { let smelt_haystack = value; let smelt_separator = smelt_text!(",").clone(); smelt_haystack.split(&smelt_separator, usize::MAX) }; let smelt_limit = _smelt_tmp_1 as f64; if !smelt_limit.is_finite() || smelt_limit == 0.0 { smelt_parts.truncate(0); } else if smelt_limit.is_sign_positive() { smelt_parts.truncate(smelt_limit.floor() as usize); } smelt_parts });
 return _smelt_tmp_2;
 }"#
     );
@@ -345,7 +345,7 @@ export function run(): unknown[] {
     assert_eq!(
         rust_fn(&source, "run"),
         r#"fn run() -> SmeltList<SmeltUnknown> {
-let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aa"), JsString::from("b")]; smelt_list_items });
+let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("aa").clone(), smelt_text!("b").clone()]; smelt_list_items });
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
 (match closure_arg_0 { SmeltUnknown::String(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number(smelt_function_length(smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(smelt_map, "length") { SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key("__smelt_call") => SmeltUnknown::Number(smelt_function_length(&SmeltUnknown::Object(smelt_map.clone()))), smelt_value => smelt_value }, smelt_value => smelt_get_unknown_field(smelt_value, "length") }).clone()
 });
@@ -368,14 +368,14 @@ const flags = words.map(word => word.startsWith("a"));
     assert_eq!(
         rust_fn(&source, "main"),
         r#"fn main() {
-let words: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("apple"), JsString::from("banana")]; smelt_list_items });
+let words: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("apple").clone(), smelt_text!("banana").clone()]; smelt_list_items });
 let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-let _smelt_tmp_2: JsString = JsString::from("a");
+let _smelt_tmp_2: JsString = smelt_text!("a").clone();
 let _smelt_tmp_3: bool = closure_arg_0.starts_with(&_smelt_tmp_2);
 _smelt_tmp_3
 });
 let flags: SmeltList<bool> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-let _smelt_tmp_2: JsString = JsString::from("a");
+let _smelt_tmp_2: JsString = smelt_text!("a").clone();
 let _smelt_tmp_3: bool = closure_arg_0.starts_with(&_smelt_tmp_2);
 _smelt_tmp_3
 }); let smelt_array = &words; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
@@ -450,7 +450,7 @@ let next_p: Option<JsString> = parts.borrow().get({ let smelt_normalized = { let
 let _smelt_tmp_5: bool = next_p.is_none();
 let _smelt_tmp_6: bool = if _smelt_tmp_5 { !p.is_empty() } else { false };
 if _smelt_tmp_6 {
-_smelt_tmp_8 = p.index_of(&JsString::from("*"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
+_smelt_tmp_8 = p.index_of(smelt_text!("*"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
 _smelt_tmp_9 = p.len() as f64;
 _smelt_tmp_10 = _smelt_tmp_9 - 1.0;
 _smelt_tmp_7 = { let smelt_lhs: f64 = _smelt_tmp_8; let smelt_rhs: f64 = _smelt_tmp_10; (smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };

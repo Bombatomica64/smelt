@@ -72,7 +72,7 @@ fn prototype_members() -> TestResult {
         ": Option<f64> = array_last(",
         "= array_put(&mut xs, ",
         "array_cut(xs.clone(), 1.0, None::<f64>)",
-        "= string_cap(JsString::from(\"abc\"))",
+        "= string_cap(smelt_text!(\"abc\").clone())",
     ] {
         ensure(
             program.contains(call),

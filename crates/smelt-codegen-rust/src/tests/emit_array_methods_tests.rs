@@ -95,7 +95,7 @@ test("adds numbers", () => {
 let _smelt_tmp_0: f64 = 1.0 + 1.0;
 let _smelt_tmp_1: bool = !({ let smelt_lhs: f64 = _smelt_tmp_0; let smelt_rhs: f64 = 2.0; (smelt_lhs.is_nan() && smelt_rhs.is_nan()) || (smelt_lhs == smelt_rhs && (smelt_lhs != 0.0 || smelt_lhs.is_sign_negative() == smelt_rhs.is_sign_negative())) });
 if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toBe(...) failed: expect(1 + 1).toBe(2) (<memory>:5:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toBe(...) failed: expect(1 + 1).toBe(2) (<memory>:5:3)").clone())).into());
 }
 return Ok(());
 }"#
@@ -123,11 +123,11 @@ test("nullish", () => {
 let _smelt_tmp_1: bool;
 let _smelt_tmp_0: bool = !(true);
 if _smelt_tmp_0 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toBeUndefined() failed: expect(undefined).toBeUndefined() (<memory>:5:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toBeUndefined() failed: expect(undefined).toBeUndefined() (<memory>:5:3)").clone())).into());
 }
 _smelt_tmp_1 = !(true);
 if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toBeNull() failed: expect(null).toBeNull() (<memory>:6:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toBeNull() failed: expect(null).toBeNull() (<memory>:6:3)").clone())).into());
 }
 return Ok(());
 }"#
@@ -245,7 +245,7 @@ describe("math helpers", () => {
 let _smelt_tmp_0: f64 = 1.0 + 1.0;
 let _smelt_tmp_1: bool = !({ let smelt_lhs: f64 = _smelt_tmp_0; let smelt_rhs: f64 = 2.0; (smelt_lhs.is_nan() && smelt_rhs.is_nan()) || (smelt_lhs == smelt_rhs && (smelt_lhs != 0.0 || smelt_lhs.is_sign_negative() == smelt_rhs.is_sign_negative())) });
 if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toBe(...) failed: expect(1 + 1).toBe(2) (<memory>:6:5)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toBe(...) failed: expect(1 + 1).toBe(2) (<memory>:6:5)").clone())).into());
 }
 return Ok(());
 }"#
@@ -294,7 +294,7 @@ describe("outer", () => {
         .count();
     assert_eq!(person_structs, 2, "{source}");
     assert!(
-        source.contains("::new(JsString::from(\"jake\"))"),
+        source.contains("::new(smelt_text!(\"jake\").clone())"),
         "{source}"
     );
     assert!(source.contains(".self_ ="), "{source}");
@@ -349,45 +349,45 @@ let _smelt_tmp_24: bool;
 let _smelt_tmp_1: f64 = 1.0 + 1.0;
 let _smelt_tmp_2: bool = !({ let smelt_lhs: f64 = _smelt_tmp_1; let smelt_rhs: f64 = 2.0; (smelt_lhs.is_nan() && smelt_rhs.is_nan()) || (smelt_lhs == smelt_rhs && (smelt_lhs != 0.0 || smelt_lhs.is_sign_negative() == smelt_rhs.is_sign_negative())) });
 if _smelt_tmp_2 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toEqual(...) failed: expect(1 + 1).toEqual(2) (<memory>:5:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toEqual(...) failed: expect(1 + 1).toEqual(2) (<memory>:5:3)").clone())).into());
 }
 _smelt_tmp_3 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 _smelt_tmp_4 = { let smelt_needle = 2.0; _smelt_tmp_3.borrow().iter().any(|smelt_item| *smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())) };
 _smelt_tmp_5 = !(_smelt_tmp_4);
 if _smelt_tmp_5 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toContain(...) failed: expect([1, 2, 3]).toContain(2) (<memory>:6:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toContain(...) failed: expect([1, 2, 3]).toContain(2) (<memory>:6:3)").clone())).into());
 }
 _smelt_tmp_6 = vec![1.0, 2.0, 3.0];
 _smelt_tmp_7 = _smelt_tmp_6.len() as i64;
 _smelt_tmp_8 = (_smelt_tmp_7 as f64) != 3.0;
 if _smelt_tmp_8 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toHaveLength(...) failed: expect([1, 2, 3]).toHaveLength(3) (<memory>:7:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toHaveLength(...) failed: expect([1, 2, 3]).toHaveLength(3) (<memory>:7:3)").clone())).into());
 }
-_smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items });
-_smelt_tmp_10 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items });
+_smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone()]; smelt_list_items });
+_smelt_tmp_10 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone()]; smelt_list_items });
 _smelt_tmp_11 = _smelt_tmp_9 != _smelt_tmp_10;
 if _smelt_tmp_11 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toStrictEqual(...) failed: expect([\"a\"]).toStrictEqual([\"a\"]) (<memory>:8:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toStrictEqual(...) failed: expect([\"a\"]).toStrictEqual([\"a\"]) (<memory>:8:3)").clone())).into());
 }
 _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 _smelt_tmp_13 = { let smelt_needle = 4.0; _smelt_tmp_12.borrow().iter().any(|smelt_item| *smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())) };
 _smelt_tmp_14 = !(_smelt_tmp_13);
 _smelt_tmp_15 = !(_smelt_tmp_14);
 if _smelt_tmp_15 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toContain(...) failed: expect([1, 2, 3]).not.toContain(4) (<memory>:9:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toContain(...) failed: expect([1, 2, 3]).not.toContain(4) (<memory>:9:3)").clone())).into());
 }
 _smelt_tmp_16 = smelt_date_now() as f64;
-user = SmeltRecord::from([(JsString::from("name"), JsString::from("Ada"))]);
-_smelt_tmp_20 = user.contains_key(&JsString::from("name"));
+user = SmeltRecord::from([(smelt_text!("name").clone(), smelt_text!("Ada").clone())]);
+_smelt_tmp_20 = user.contains_key(smelt_text!("name"));
 _smelt_tmp_21 = !(_smelt_tmp_20);
 if _smelt_tmp_21 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toHaveProperty(...) failed: expect(user).toHaveProperty(\"name\") (<memory>:12:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toHaveProperty(...) failed: expect(user).toHaveProperty(\"name\") (<memory>:12:3)").clone())).into());
 }
 _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
 _smelt_tmp_23 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
 _smelt_tmp_24 = !(_smelt_tmp_22.len() == _smelt_tmp_23.len() && _smelt_tmp_22.borrow().iter().zip(_smelt_tmp_23.borrow().iter()).all(|(smelt_left_item, smelt_right_item)| (smelt_left_item == smelt_right_item || (smelt_left_item.is_nan() && smelt_right_item.is_nan()))));
 if _smelt_tmp_24 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("deepStrictEqual(...) failed: U.deepStrictEqual([1, 2], [1, 2]) (<memory>:13:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("deepStrictEqual(...) failed: U.deepStrictEqual([1, 2], [1, 2]) (<memory>:13:3)").clone())).into());
 }
 return Ok(());
 }"#
@@ -436,19 +436,19 @@ let _smelt_tmp_0: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f
 let _smelt_tmp_1: f64 = mean(_smelt_tmp_0);
 _smelt_tmp_2 = !({ let smelt_lhs: f64 = _smelt_tmp_1; let smelt_rhs: f64 = f64::NAN; (smelt_lhs.is_nan() && smelt_rhs.is_nan()) || (smelt_lhs == smelt_rhs && (smelt_lhs != 0.0 || smelt_lhs.is_sign_negative() == smelt_rhs.is_sign_negative())) });
 if _smelt_tmp_2 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toEqual(...) failed: expect(mean([])).toEqual(NaN) (<memory>:9:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toEqual(...) failed: expect(mean([])).toEqual(NaN) (<memory>:9:3)").clone())).into());
 }
 _smelt_tmp_3 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
 let _smelt_tmp_4: f64 = mean(_smelt_tmp_3);
 _smelt_tmp_5 = !({ let smelt_lhs: f64 = _smelt_tmp_4; let smelt_rhs: f64 = f64::NAN; (smelt_lhs.is_nan() && smelt_rhs.is_nan()) || (smelt_lhs == smelt_rhs && (smelt_lhs != 0.0 || smelt_lhs.is_sign_negative() == smelt_rhs.is_sign_negative())) });
 if _smelt_tmp_5 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toStrictEqual(...) failed: expect(mean([])).toStrictEqual(NaN) (<memory>:10:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toStrictEqual(...) failed: expect(mean([])).toStrictEqual(NaN) (<memory>:10:3)").clone())).into());
 }
 _smelt_tmp_6 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
 _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
 _smelt_tmp_8 = !(_smelt_tmp_6.len() == _smelt_tmp_7.len() && _smelt_tmp_6.borrow().iter().zip(_smelt_tmp_7.borrow().iter()).all(|(smelt_left_item, smelt_right_item)| (smelt_left_item == smelt_right_item || (smelt_left_item.is_nan() && smelt_right_item.is_nan()))));
 if _smelt_tmp_8 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toEqual(...) failed: expect([1]).toEqual([1]) (<memory>:11:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toEqual(...) failed: expect([1]).toEqual([1]) (<memory>:11:3)").clone())).into());
 }
 return Ok(());
 }"#
@@ -625,9 +625,9 @@ console.log(literal.size);
         rust_items(&source, &["fn main"]),
         r#"fn main() {
 let mapping: SmeltJsMap<JsString, f64> = SmeltJsMap::from([]);
-let literal: SmeltJsMap<JsString, f64> = SmeltJsMap::from([(JsString::from("a"), 1.0), (JsString::from("b"), 2.0)]);
-let has: bool = mapping.contains_key(&JsString::from("a"));
-let value: Option<f64> = mapping.get(&JsString::from("a"));
+let literal: SmeltJsMap<JsString, f64> = SmeltJsMap::from([(smelt_text!("a").clone(), 1.0), (smelt_text!("b").clone(), 2.0)]);
+let has: bool = mapping.contains_key(smelt_text!("a"));
+let value: Option<f64> = mapping.get(smelt_text!("a"));
 let _smelt_tmp_8: f64 = literal.len() as f64;
 let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
 return;
@@ -683,7 +683,7 @@ test("map identity", () => {
     assert_eq!(
         rust_items(&source, &["fn smelt_test_body_test_map_identity"]),
         r#"fn smelt_test_body_test_map_identity() -> Result<(), Box<dyn std::error::Error>> {
-let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, JsString::from("a"))]);
+let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, smelt_text!("a").clone())]);
 let _smelt_tmp_3: bool = !(map.clone().id == map.clone().id);
 if _smelt_tmp_3 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(alias).toBe(map) (<memory>:7:3)".into())));
@@ -749,8 +749,8 @@ test("map structural", () => {
         rust_items(&source, &["fn smelt_test_body_test_map_structural"]),
         r#"fn smelt_test_body_test_map_structural() -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_5: bool;
-let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, JsString::from("a"))]);
-let copy: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, JsString::from("a"))]);
+let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, smelt_text!("a").clone())]);
+let copy: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, smelt_text!("a").clone())]);
 let _smelt_tmp_4: bool = copy.clone() != map.clone();
 if _smelt_tmp_4 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toEqual(...) failed: expect(copy).toEqual(map) (<memory>:7:3)".into())));
@@ -818,7 +818,7 @@ let pair: (f64, f64) = (1.0, 2.0);
 let other: (f64, f64) = (1.0, 2.0);
 let _smelt_tmp_4: bool = false;
 if _smelt_tmp_4 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toBe(...) failed: expect(other).not.toBe(pair) (<memory>:7:3)"))).into());
+return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", smelt_text!("expect(...).toBe(...) failed: expect(other).not.toBe(pair) (<memory>:7:3)").clone())).into());
 }
 return Ok(());
 }"#

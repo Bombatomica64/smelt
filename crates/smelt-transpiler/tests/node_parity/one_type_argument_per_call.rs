@@ -22,15 +22,18 @@ use crate::verified_program;
 fn one_type_argument_per_call() -> TestResult {
     let program = verified_program("one_type_argument_per_call", &[])?;
     for (function, values) in [
-        ("put_map(map.clone(), JsString::from(\"a\"), ", "::M0(1.0)"),
         (
-            "put_record(&mut record, JsString::from(\"a\"), ",
+            "put_map(map.clone(), smelt_text!(\"a\").clone(), ",
+            "::M0(1.0)",
+        ),
+        (
+            "put_record(&mut record, smelt_text!(\"a\").clone(), ",
             "::M0(1.0)",
         ),
         ("put_set(&mut set, ", "::M0(1.0)"),
-        ("put_box(box_.clone(), ", "::M1(JsString::from(\"z\"))"),
-        ("put_list(&mut list, ", "::M1(JsString::from(\"s\"))"),
-        ("wide.set(", "::M1(JsString::from(\"a\"))"),
+        ("put_box(box_.clone(), ", "::M1(smelt_text!(\"z\").clone())"),
+        ("put_list(&mut list, ", "::M1(smelt_text!(\"s\").clone())"),
+        ("wide.set(", "::M1(smelt_text!(\"a\").clone())"),
         ("either(", "::M0(1.0)"),
     ] {
         let line = program

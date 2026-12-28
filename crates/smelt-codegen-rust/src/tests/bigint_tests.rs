@@ -85,7 +85,7 @@ return _smelt_tmp_0;
 fn describe(value: SmeltUnknown) -> JsString {
 let mut _smelt_tmp_2: JsString;
 let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::BigInt(_));
-let _smelt_tmp_2: JsString = if _smelt_tmp_1 { JsString::from("bigint") } else { JsString::from("other") };
+let _smelt_tmp_2: JsString = if _smelt_tmp_1 { smelt_text!("bigint").clone() } else { smelt_text!("other").clone() };
 return _smelt_tmp_2;
 }"#
     );
@@ -171,7 +171,7 @@ return Ok(_smelt_tmp_1);
 }
 
 fn plain_json(owner: JsString) -> JsString {
-let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("owner"), owner)]);
+let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("owner").clone(), owner)]);
 let _smelt_tmp_2: JsString = JsString::from(smelt_json_stringify(&_smelt_tmp_1.into_smelt_unknown()).expect("JSON serialization failed"));
 return _smelt_tmp_2;
 }"#

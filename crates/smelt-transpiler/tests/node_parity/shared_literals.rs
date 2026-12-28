@@ -14,11 +14,11 @@ fn shared_literals() -> TestResult {
     let program = verified_program("shared_literals", &[])?;
     ensure(
         program.contains("smelt_text!(\"start\").clone()"),
-        "a literal that is kept is a copy of the shared text"
+        "a literal that is kept is a copy of the shared text",
     )?;
     ensure(
         !program.contains("JsString::from(\""),
-        "no evaluation builds a literal's text"
+        "no evaluation builds a literal's text",
     )?;
     Ok(())
 }

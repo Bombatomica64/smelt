@@ -149,7 +149,7 @@ export function run(): string {
     assert_eq!(
         rust_items(&source, &["fn run"]),
         r#"fn run() -> JsString {
-let _smelt_tmp_0: Options = Options { width: Some(JsString::from("short")) };
+let _smelt_tmp_0: Options = Options { width: Some(smelt_text!("short").clone()) };
 let _smelt_tmp_1: JsString = format(_smelt_tmp_0);
 return _smelt_tmp_1;
 }"#
@@ -180,7 +180,7 @@ export function build(): Shape {
     assert_eq!(
         rust_items(&source, &["fn build"]),
         r#"fn build() -> Shape {
-let _smelt_tmp_0: Shape = Shape { plain: Some(1.0), camel_case: Some(JsString::from("a")), snake_case: Some(JsString::from("b")) };
+let _smelt_tmp_0: Shape = Shape { plain: Some(1.0), camel_case: Some(smelt_text!("a").clone()), snake_case: Some(smelt_text!("b").clone()) };
 return _smelt_tmp_0;
 }"#
     );
@@ -211,7 +211,7 @@ export function build(): Outer {
     assert_eq!(
         rust_items(&source, &["fn build"]),
         r#"fn build() -> Outer {
-let _smelt_tmp_0: Inner = Inner { camel_case: Some(JsString::from("deep")), count: Some(2.0) };
+let _smelt_tmp_0: Inner = Inner { camel_case: Some(smelt_text!("deep").clone()), count: Some(2.0) };
 let _smelt_tmp_1: Outer = Outer { inner_shape: Some(_smelt_tmp_0) };
 return _smelt_tmp_1;
 }"#
@@ -238,7 +238,7 @@ export function run(formatLong: FormatLong): string {
     assert_eq!(
         rust_items(&source, &["fn run"]),
         r#"fn run(format_long: FormatLong) -> Result<JsString, Box<dyn std::error::Error>> {
-let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("width"), JsString::from("short"))]);
+let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("width").clone(), smelt_text!("short").clone())]);
 let _smelt_tmp_2: JsString = (format_long.date.clone())({ let smelt_record_map = _smelt_tmp_1; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
 return Ok(_smelt_tmp_2);
 }"#
@@ -340,7 +340,7 @@ console.log(value);
     assert_eq!(
         rust_items(&source, &["fn main"]),
         r#"fn main() {
-let value: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(JsString::from("done"), SmeltUnknown::Bool(false)), (JsString::from("name"), SmeltUnknown::String("skip".into()))]);
+let value: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(smelt_text!("done").clone(), SmeltUnknown::Bool(false)), (smelt_text!("name").clone(), SmeltUnknown::String("skip".into()))]);
 let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&value))); };
 return;
 }"#
@@ -908,7 +908,7 @@ export function describeViews(): string {
         rust_items(&source, &["fn describe_views"]),
         r#"fn describe_views() -> JsString {
 let names: SmeltList<JsString> = SMELT_GLOBAL_VIEW_NAMES_0.with(|smelt_value| smelt_value.borrow().clone());
-let _smelt_tmp_2: JsString = JsString::join(names.borrow().iter(), &JsString::from(","));
+let _smelt_tmp_2: JsString = JsString::join(names.borrow().iter(), smelt_text!(","));
 return _smelt_tmp_2;
 }"#
     );
@@ -1320,7 +1320,7 @@ export function run(formatLong: FormatLong): string {
     assert_eq!(
         rust_items(&source, &["fn run"]),
         r#"fn run(format_long: FormatLong) -> Result<JsString, Box<dyn std::error::Error>> {
-let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("width"), JsString::from("short"))]);
+let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("width").clone(), smelt_text!("short").clone())]);
 let _smelt_tmp_2: JsString = (format_long.date.clone())({ let smelt_record_map = _smelt_tmp_1; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
 return Ok(_smelt_tmp_2);
 }"#

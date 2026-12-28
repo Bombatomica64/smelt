@@ -152,7 +152,7 @@ export function mixed(): Array<number | string> {
         "numeric push should inject the concrete union member: {source}"
     );
     assert!(
-        source.contains("::M1(JsString::from(\"a\"))"),
+        source.contains("::M1(smelt_text!(\"a\").clone())"),
         "string push should inject the concrete union member: {source}"
     );
 }
@@ -251,7 +251,7 @@ function describe(value: string | number[]): string {
     // the site -- but it selects a `&'static str` and borrows its scrutinee.
     assert!(
         !source.contains("\"string\".to_owned(), ")
-            && !source.contains("JsString::from(\"string\"), "),
+            && !source.contains("smelt_text!(\"string\").clone(), "),
         "{source}"
     );
     assert!(

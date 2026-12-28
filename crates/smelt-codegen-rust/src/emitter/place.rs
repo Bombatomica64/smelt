@@ -794,7 +794,10 @@ impl<'mir> FunctionEmitter<'mir> {
             ))
             .owned())
         } else if self.dict_uses_js_key_map(key_ty) && value_is_unknownish {
-            let entry = base_text.postfix(format!(".get(&{}).cloned()", key_text.tight()));
+            let entry = base_text.postfix(format!(
+                ".get({}).cloned()",
+                key_text.looked_at().delimited()
+            ));
             let read = self.stored_getter_run(entry, base_text, (key_ty, value_ty))?;
             Ok(read
                 .postfix(self.carrier_format(
@@ -1473,9 +1476,9 @@ impl<'mir> FunctionEmitter<'mir> {
             // So does every receiver where the program gave a prototype a member.
             if self.context.demand().has(Need::PrototypeMembers) {
                 return Ok(RustExpr::atom(format!(
-                    "smelt_get_unknown_field(&{}, &{})",
+                    "smelt_get_unknown_field(&{}, {})",
                     borrowed_base.tight(),
-                    key_text.tight()
+                    key_text.looked_at().delimited()
                 )));
             }
             return Ok(RustExpr::atom(format!(
@@ -1628,7 +1631,8 @@ impl FunctionEmitter<'_> {
                 )));
             }
             if self.dict_uses_smelt_record(*key) || self.dict_uses_js_key_map(*key) {
-                let entry = base_text.postfix(format!(".get(&{})", key_text.tight()));
+                let entry =
+                    base_text.postfix(format!(".get({})", key_text.looked_at().delimited()));
                 let read = self.stored_getter_run(entry, &base_text, (*key, *value))?;
                 return Ok(read.postfix(".expect(\"missing field\")"));
             }

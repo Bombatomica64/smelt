@@ -59,7 +59,7 @@ const result = format("ok");
         rust_items(&source, &["fn main"]),
         r#"fn main() {
 let result: JsString;
-let _smelt_tmp_1: JsString = format(JsString::from("ok"));
+let _smelt_tmp_1: JsString = format(smelt_text!("ok").clone());
 result = _smelt_tmp_1;
 return;
 }"#
@@ -680,7 +680,7 @@ let _smelt_tmp_0: f64 = 1.0;
 let _smelt_tmp_1: SmeltUnknown = { smelt_co.yield_(_smelt_tmp_0).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => smelt_value.unwrap_or_default(), SmeltGeneratorCommand::Return(smelt_value) => { let smelt_value = smelt_value.unwrap_or_default(); return smelt_value }, SmeltGeneratorCommand::Throw(smelt_error) => smelt_panic_throw(smelt_error) } };
 let _smelt_tmp_2: f64 = 2.0;
 let _smelt_tmp_3: SmeltUnknown = { smelt_co.yield_(_smelt_tmp_2).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => smelt_value.unwrap_or_default(), SmeltGeneratorCommand::Return(smelt_value) => { let smelt_value = smelt_value.unwrap_or_default(); return smelt_value }, SmeltGeneratorCommand::Throw(smelt_error) => smelt_panic_throw(smelt_error) } };
-return JsString::from("done");
+return smelt_text!("done").clone();
 } });
 let mut smelt_generator = smelt_generator;
 SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = Some(smelt_value); match smelt_generator.resume() { genawaiter::GeneratorState::Yielded(smelt_value) => Ok(SmeltGeneratorResult::Yielded(smelt_value)), genawaiter::GeneratorState::Complete(smelt_value) => Ok(SmeltGeneratorResult::Complete(smelt_value)) } })
@@ -1225,7 +1225,7 @@ export function label(): string {
 }
 
 fn __smelt_static_name() -> JsString {
-JsString::from("smelt")
+smelt_text!("smelt").clone()
 }
 
 fn limit() -> f64 {
@@ -1233,7 +1233,7 @@ return 42.0;
 }
 
 fn label() -> JsString {
-return JsString::from("smelt");
+return smelt_text!("smelt").clone();
 }"#
     );
 }

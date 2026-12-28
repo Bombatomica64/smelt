@@ -57,7 +57,9 @@ impl FunctionEmitter<'_> {
                     None => "\"\"".to_owned(),
                     Some(arg) => {
                         let string_ty = self.type_id(Type::String)?;
-                        format!("&{}", self.value_at_type(arg, string_ty)?.tight())
+                        self.value_at_type(arg, string_ty)?
+                            .looked_at()
+                            .into_string()
                     }
                 };
                 Ok(receiver.postfix(format!(".encode({input})")))

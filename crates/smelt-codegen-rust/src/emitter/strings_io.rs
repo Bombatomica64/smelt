@@ -369,8 +369,8 @@ impl FunctionEmitter<'_> {
             )));
         }
         Ok(RustExpr::chain(self.text_from_string(&format!(
-            "smelt_json_indent(&{text_text}, &{indent})",
-            text_text = text_text.tight()
+            "smelt_json_indent({text_text}, &{indent})",
+            text_text = text_text.looked_at().delimited()
         ))))
     }
 

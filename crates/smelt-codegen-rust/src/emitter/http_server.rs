@@ -306,16 +306,19 @@ impl FunctionEmitter<'_> {
                 // Answers the response so the statement has a value to discard
                 // and `res.setHeader(..)` composes like the other members.
                 RustExpr::atom(format!(
-                    "{{ {receiver}.set_header(&{name}, &{value}); {receiver_owned} }}",
+                    "{{ {receiver}.set_header({name}, {value}); {receiver_owned} }}",
                     receiver_owned = receiver.cloned_value().tight(),
                     receiver = receiver.tight(),
-                    name = name.tight(),
-                    value = value.tight()
+                    name = name.looked_at().delimited(),
+                    value = value.looked_at().delimited()
                 ))
             }
             smelt_hir::ServerResponseOp::GetHeader => {
                 let name = self.value_at_type(arg_at(0)?, string_ty)?;
-                receiver.postfix(format!(".get_header(&{name})", name = name.tight()))
+                receiver.postfix(format!(
+                    ".get_header({name})",
+                    name = name.looked_at().delimited()
+                ))
             }
             smelt_hir::ServerResponseOp::WriteHead => {
                 let status = self.value_at_type(arg_at(0)?, float_ty)?;
@@ -342,7 +345,10 @@ impl FunctionEmitter<'_> {
             }
             smelt_hir::ServerResponseOp::Write => {
                 let chunk = self.value_at_type(arg_at(0)?, string_ty)?;
-                receiver.postfix(format!(".write(&{chunk})", chunk = chunk.tight()))
+                receiver.postfix(format!(
+                    ".write({chunk})",
+                    chunk = chunk.looked_at().delimited()
+                ))
             }
             smelt_hir::ServerResponseOp::End => {
                 let chunk = match args.first() {

@@ -38,7 +38,7 @@ impl FunctionEmitter<'_> {
         };
         let text = |index: usize| -> Result<String, EmitError> {
             self.string_like_operand_expr(arg(index)?, op.name())
-                .map(RustExpr::into_string)
+                .map(|text| text.looked_at().into_string())
         };
         Ok(match op {
             PathOp::Join | PathOp::Resolve => {
@@ -51,19 +51,19 @@ impl FunctionEmitter<'_> {
                 RustExpr::chain(format!("{helper}(&{})", list_read_expr(&list).tight()))
             }
             PathOp::Normalize => {
-                RustExpr::atom(format!("{}(&{})", prelude::PATH_NORMALIZE_FN, text(0)?))
+                RustExpr::atom(format!("{}({})", prelude::PATH_NORMALIZE_FN, text(0)?))
             }
             PathOp::Dirname => {
-                RustExpr::atom(format!("{}(&{})", prelude::PATH_DIRNAME_FN, text(0)?))
+                RustExpr::atom(format!("{}({})", prelude::PATH_DIRNAME_FN, text(0)?))
             }
             PathOp::Extname => {
-                RustExpr::atom(format!("{}(&{})", prelude::PATH_EXTNAME_FN, text(0)?))
+                RustExpr::atom(format!("{}({})", prelude::PATH_EXTNAME_FN, text(0)?))
             }
             PathOp::IsAbsolute => {
-                RustExpr::atom(format!("{}(&{})", prelude::PATH_IS_ABSOLUTE_FN, text(0)?))
+                RustExpr::atom(format!("{}({})", prelude::PATH_IS_ABSOLUTE_FN, text(0)?))
             }
             PathOp::Relative => RustExpr::atom(format!(
-                "{}(&{}, &{})",
+                "{}({}, {})",
                 prelude::PATH_RELATIVE_FN,
                 text(0)?,
                 text(1)?
@@ -81,11 +81,16 @@ impl FunctionEmitter<'_> {
                                 self.operand_expr(suffix)?.delimited()
                             )
                         }
-                        _ => format!("Some({}.to_string().as_str())", text(1)?),
+                        _ => format!(
+                            "Some({}.to_string().as_str())",
+                            self.string_like_operand_expr(suffix, op.name())?
+                                .inspected()
+                                .tight()
+                        ),
                     },
                 };
                 RustExpr::atom(format!(
-                    "{}(&{}, {suffix})",
+                    "{}({}, {suffix})",
                     prelude::PATH_BASENAME_FN,
                     text(0)?
                 ))
@@ -117,9 +122,9 @@ impl FunctionEmitter<'_> {
             HashOp::Create => {
                 let algorithm = self.string_like_operand_expr(arg(0)?, op.name())?;
                 Ok(RenderedCall::propagating(RustExpr::atom(format!(
-                    "{}(&{algorithm})",
+                    "{}({algorithm})",
                     prelude::HASH_CREATE_FN,
-                    algorithm = algorithm.tight()
+                    algorithm = algorithm.looked_at().delimited()
                 ))))
             }
             HashOp::Update => {
@@ -130,10 +135,10 @@ impl FunctionEmitter<'_> {
                 let hash = self.operand_expr(arg(0)?)?;
                 let encoding = self.string_like_operand_expr(arg(1)?, op.name())?;
                 Ok(RenderedCall::propagating(RustExpr::atom(format!(
-                    "{}(&{hash}, &{encoding})",
+                    "{}(&{hash}, {encoding})",
                     prelude::HASH_DIGEST_TEXT_FN,
                     hash = hash.tight(),
-                    encoding = encoding.tight()
+                    encoding = encoding.looked_at().delimited()
                 ))))
             }
             HashOp::DigestBytes => {
@@ -173,11 +178,11 @@ impl FunctionEmitter<'_> {
         ) {
             let text = self.string_like_operand_expr(data, "hash.update data")?;
             return Ok(RenderedCall::propagating(RustExpr::atom(format!(
-                "{}(&{hash}, &{text}, &{encoding})",
+                "{}(&{hash}, {text}, {encoding})",
                 prelude::HASH_UPDATE_TEXT_FN,
                 hash = hash.tight(),
-                text = text.tight(),
-                encoding = encoding.tight()
+                text = text.looked_at().delimited(),
+                encoding = encoding.looked_at().delimited()
             ))));
         }
         if self.is_typed_array_view_class_type(data_ty)?
@@ -203,9 +208,9 @@ impl FunctionEmitter<'_> {
         }
         let erased = self.erase(data)?;
         Ok(RenderedCall::propagating(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_value = {erased}; match &smelt_value {{ SmeltUnknown::String(smelt_text) => {text_fn}(&{hash}, &smelt_text.to_string(), &{encoding}), _ => {bytes_fn}(&{hash}, &SmeltTypedArray::smelt_from_unknown(smelt_value.clone()).to_bytes()) }} }}",
+            "{{ let smelt_value = {erased}; match &smelt_value {{ SmeltUnknown::String(smelt_text) => {text_fn}(&{hash}, &smelt_text.to_string(), {encoding}), _ => {bytes_fn}(&{hash}, &SmeltTypedArray::smelt_from_unknown(smelt_value.clone()).to_bytes()) }} }}",
             text_fn = prelude::HASH_UPDATE_TEXT_FN,
-            bytes_fn = prelude::HASH_UPDATE_BYTES_FN, erased = erased.delimited(), hash = hash.tight(), encoding = encoding.tight(),
+            bytes_fn = prelude::HASH_UPDATE_BYTES_FN, erased = erased.delimited(), hash = hash.tight(), encoding = encoding.looked_at().delimited(),
         )))))
     }
 

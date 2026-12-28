@@ -530,7 +530,7 @@ export function ownValue(rec: Record<string, string>, key: string): unknown {
     );
     assert!(source.contains("contains_key(&key"), "{source}");
     assert!(
-        source.contains("JsString::from(\"configurable\")"),
+        source.contains("smelt_text!(\"configurable\").clone()"),
         "{source}"
     );
     assert!(

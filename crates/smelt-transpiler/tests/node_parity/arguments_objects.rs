@@ -175,7 +175,7 @@ fn a_function_stored_without_types_is_the_one_called() -> TestResult {
     )?;
     for text in [
         "fn closed(field: Closed) -> ",
-        "({ let smelt_field = field.0.borrow().murmur.clone(); smelt_field })(JsString::from(\"a\"), None);",
+        "({ let smelt_field = field.0.borrow().murmur.clone(); smelt_field })(smelt_text!(\"a\").clone(), None);",
     ] {
         ensure(
             program.contains(text),

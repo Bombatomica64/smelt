@@ -494,8 +494,8 @@ impl FunctionEmitter<'_> {
         count: &Operand,
     ) -> Result<RustExpr, EmitError> {
         Ok(RustExpr::chain(format!(
-            "smelt_string_repeat(&{}, {})",
-            self.operand_expr(operand)?.tight(),
+            "smelt_string_repeat({}, {})",
+            self.operand_expr(operand)?.looked_at().delimited(),
             self.float_operand_expr(count)?.delimited()
         )))
     }

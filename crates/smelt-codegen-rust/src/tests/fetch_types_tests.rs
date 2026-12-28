@@ -28,7 +28,7 @@ const present = headers.has("content-type");
         "the fetch prelude must be emitted:\n{source}"
     );
     assert!(
-        source.contains(".get(&JsString::from(\"content-type\"))"),
+        source.contains(".get(smelt_text!(\"content-type\"))"),
         "`Headers.get` must be a method call on the value:\n{source}"
     );
     assert!(

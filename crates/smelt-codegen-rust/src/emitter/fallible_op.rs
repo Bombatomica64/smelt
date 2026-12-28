@@ -1147,16 +1147,16 @@ impl FunctionEmitter<'_> {
         }
         if let Some(decoded) = self.json_decode_target(target) {
             let call = format!(
-                "{}(&{})",
+                "{}({})",
                 super::json_decode::json_decode_entry_name(decoded),
-                self.operand_expr(text)?.tight()
+                self.operand_expr(text)?.looked_at().delimited()
             );
             return Ok((RenderedCall::propagating(RustExpr::atom(call)), decoded));
         }
         let call = format!(
-            "{}(&{})",
+            "{}({})",
             crate::thrown::JSON_PARSE_FN,
-            self.operand_expr(text)?.tight()
+            self.operand_expr(text)?.looked_at().delimited()
         );
         Ok((
             RenderedCall::propagating(RustExpr::atom(call)),

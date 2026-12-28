@@ -21,7 +21,7 @@ fn emits_caught_throw_without_result_signature() {
         rust_fn(&source, "main"),
         r#"fn main() {
 let err: JsString;
-err = JsString::from("boom");
+err = smelt_text!("boom").clone();
 let _ = { smelt_console_log(format_args!("{}", err)); };
 return;
 }"#
