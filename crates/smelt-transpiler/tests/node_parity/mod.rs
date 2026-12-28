@@ -125,6 +125,7 @@ mod same_values;
 mod selected_callbacks;
 mod selected_operands;
 mod shared_tuples;
+mod spread_errors;
 mod stated_type_arguments;
 mod subclass_slots;
 mod super_members;

@@ -37,6 +37,26 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
     decode_facts: &[smelt_hir::FieldDecodeFacts],
     identity: Option<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
+    if let Some(class) = identity
+        && let Some(erased) = error_instance_erasure(mir, context, scoped_type_params, class)?
+    {
+        writer.block(
+            format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
+            |impl_writer| {
+                impl_writer.block("fn into_smelt_unknown(self) -> SmeltUnknown", |fn_writer| {
+                    fn_writer.line(erased);
+                });
+                if let Some(method) =
+                    json_write_method(mir, context, identity, accessor_owner, impl_generics)
+                {
+                    for line in method.lines() {
+                        impl_writer.line(line);
+                    }
+                }
+            },
+        );
+        return Ok(());
+    }
     let accessors = accessor_conversions(mir, context, scoped_type_params, accessor_owner, fields)?;
     // Genuine dynamic boundary: this impl IS the typed-to-erased crossing, so
     // `smelt-unknown-report` counts its body as a boundary, not as erasure.
@@ -257,6 +277,34 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
         },
     );
     Ok(())
+}
+
+/// The erased form of `self`, an instance of a class derived from `Error`, or
+/// `None` for any other class.
+///
+/// Such an object says what `Error` makes of it: its `message` and `stack` are
+/// not enumerable, and it is `instanceof` `Error`. The inline erasure states
+/// both, so every way of erasing the instance uses that one.
+fn error_instance_erasure(
+    mir: &Mir,
+    context: &EmitContext,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
+    class: smelt_hir::Symbol,
+) -> Result<Option<RustExpr>, EmitError> {
+    let (Some(host), Some(ty)) = (
+        mir.functions.first(),
+        crate::classes::class_self_type(mir, class),
+    ) else {
+        return Ok(None);
+    };
+    let emitter =
+        FunctionEmitter::for_generated_item(mir, context, host, scoped_type_params.clone())?;
+    if emitter.error_base_name(class).is_none() {
+        return Ok(None);
+    }
+    emitter
+        .concrete_class_unknown_object_expr(&RustExpr::path("self"), ty)
+        .map(Some)
 }
 
 /// The typed `smelt_json_write` override of the non-generic record `owner`,
