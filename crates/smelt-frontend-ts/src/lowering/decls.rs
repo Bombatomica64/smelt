@@ -10,6 +10,7 @@ mod class_construction;
 mod class_methods;
 mod classes;
 mod constructor;
+pub(in crate::lowering) mod empty_interfaces;
 mod enums;
 #[expect(
     clippy::redundant_pub_crate,

@@ -239,8 +239,10 @@ impl ModuleBuilder<'_> {
             Self::program_class_names(program),
             Self::module_constructor_function_names(program),
         );
-        self.interfaces
-            .declare_module_scope(Self::program_interface_names(program));
+        self.interfaces.declare_module_scope(
+            Self::program_interface_names(program),
+            crate::lowering::decls::empty_interfaces::empty_interfaces(program),
+        );
         // Class TYPE parameters — and in particular their DEFAULTS — have to be
         // readable before any signature is lowered: the forward-function-type
         // and predeclaration passes below lower type references while no class

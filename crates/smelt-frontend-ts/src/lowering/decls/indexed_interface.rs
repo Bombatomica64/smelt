@@ -15,7 +15,7 @@
 
 use oxc::ast::ast::{TSIndexSignature, TSInterfaceDeclaration, TSInterfaceHeritage, TSSignature};
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
-use smelt_hir::{Body, Expr, ExprId, ExprKind, Item, Literal, Symbol, Type, TypeId};
+use smelt_hir::{Body, ErasureReason, Expr, ExprId, ExprKind, Item, Literal, Symbol, Type, TypeId};
 use std::collections::{HashMap, HashSet};
 
 use crate::SmeltError;
@@ -24,9 +24,9 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::resolve::TypeBinding;
 
 impl ModuleBuilder<'_> {
-    /// The dictionary `interface` declares, its type parameters in scope; `None`
-    /// for one with a member that has a name, or with a parent that is no
-    /// dictionary.
+    /// The dictionary `interface` declares, its type parameters in scope, or `{}`
+    /// for one that asks for no member; `None` for one with a member that has a
+    /// name, or with a parent that is no dictionary.
     pub(in crate::lowering) fn interface_dictionary(
         &mut self,
         name: Symbol,
@@ -41,6 +41,9 @@ impl ModuleBuilder<'_> {
                 .all(|member| matches!(member, TSSignature::TSIndexSignature(_)))
         {
             return None;
+        }
+        if self.interfaces.is_empty_at(interface.span.start) {
+            return Some(Ok(self.erase(ErasureReason::OpenLayout)));
         }
         let mut parents = Vec::new();
         for heritage in &interface.extends {
