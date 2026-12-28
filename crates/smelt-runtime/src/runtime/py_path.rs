@@ -1,9 +1,9 @@
 // @smelt:item smelt_py_path when py_path
 /// `pathlib` conventions that differ from `std::path`.
-#[allow(dead_code)]
+#[allow(dead_code, clippy::wildcard_imports)]
 mod smelt_py_path {
+    use super::*;
     use ::std::path::{Component, Path, PathBuf};
-    use super::{SmeltList, SmeltPyInt, smelt_py_value_error};
 
     type Result<T> = ::std::result::Result<T, Box<dyn ::std::error::Error>>;
 

@@ -1070,6 +1070,7 @@ mod tests {
                 format!("const {name}:"),
                 format!("static {name}"),
                 format!("macro_rules! {name} "),
+                format!("mod {name} {{"),
             ];
             assert!(
                 declarations
