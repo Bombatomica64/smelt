@@ -108,10 +108,15 @@ The report counts the first four by reason.
 Step 3 is a branch and bound. The tests look for the same answers with A* and by trying every answer, on the
 shared cases and on random programs.
 
-Among the answers with as many copies, the one whose copies run less often is taken, then the one with the
-fewest copies where the program has none today: a copy may move to another function, and does so only for a
-gain. Then comes the one found first when the choices are tried in the order of the program. Nothing depends on a hash order or
-a clock, so the answer does not change from one run to the next.
+The best answer is, in this order (decided 28 December 2026):
+
+1. the one with the fewest places in the code that copy;
+2. among those, the one whose copies are estimated to run least often;
+3. among those, the one with the fewest copies where the program has none today, so that the output does not
+   move without a gain;
+4. the one found first when the choices are tried in the order of the program.
+
+Nothing depends on a hash order or a clock, so the answer does not change from one run to the next.
 
 The clauses are only part of what a right answer must satisfy, so no right answer costs less than the last
 one found. **Nothing relies on this search for soundness**: `settled` checks the final answer, and
@@ -119,9 +124,8 @@ one found. **Nothing relies on this search for soundness**: `settled` checks the
 except in groups with as many conflicts that have no site in common as the answer has copies:
 `Fewest.at_least` proves those.
 
-A copy costs 1, or the number of times it is estimated to run: 10 for each loop around it, times the calls of
-the function. Functions that call each other in a circle count as one more loop. The estimate only decides
-which answer is called the cheapest.
+A copy is estimated to run 10 times for each loop around it, times the calls of the function. Functions that call
+each other in a circle count as one more loop. The estimate only chooses between answers with as many copies.
 
 ## Checks from outside
 
