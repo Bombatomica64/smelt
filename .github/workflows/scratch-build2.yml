@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/date-numbers, name: bin-dn }
+          - { ref: scratch/own-names, name: bin-ow }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/date-numbers
+          ref: scratch/own-names
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/date-numbers
+          ref: scratch/own-names
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -61,4 +61,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests
-# 6
+# 7
