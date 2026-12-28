@@ -1,0 +1,9 @@
+true 2 ab
+text 7 [ 1, 2 ]
+true 5
+true 4
+3 [ 1, 2 ]
+12 true
+[ 7 ] last
+8 kept true
+text 1 2 [ 'a', 2 ]

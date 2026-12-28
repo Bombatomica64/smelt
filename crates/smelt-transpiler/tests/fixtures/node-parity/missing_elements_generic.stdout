@@ -1,0 +1,15 @@
+[ [ 1 ], 'found' ] [ [ 9 ], 'missing' ]
+[ 1, [ 2, 3 ] ] [ 0, undefined ]
+object 0 promise
+1 0
+[ 5, 'number' ] [ undefined, 'undefined' ] [ 'a', 'string' ] [ undefined, 'undefined' ]
+4 undefined undefined undefined
+[ [ 1 ], 'row' ] [ undefined, 'none' ]
+[ [ 1 ], 'head' ] [ undefined, 'empty' ] [ undefined, 'empty' ]
+[ [ 2, 3 ], 'set' ] [ undefined, 'unset' ] [ [ 1 ], 'head' ] [ undefined, 'empty' ]
+[ [ 1 ], 'one' ] [ undefined, 'nothing' ]
+[ [ 1 ], 'one' ] [ undefined, 'nothing' ] [ undefined, 'nothing' ]
+[ [ 1 ], 'there' ] [ undefined, 'not there' ] [ [ 1 ], 'object' ] [ undefined, 'undefined' ]
+2 2
+object [ 8, 'missing' ] [ 'y', 'missing' ]
+[ 2, 3 ] undefined undefined

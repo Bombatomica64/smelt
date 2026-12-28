@@ -1,0 +1,8 @@
+b cc { x: 1, s: 'q' } { x: 2, s: 'r' }
+[ 'b0', 'a1', 'cc2' ] [ 1, 2 ] [ undefined, undefined ]
+true false
+true false
+[ 1 ] [ 'a', 'b' ] 1
+b { x: 2, s: 'r' } b { x: 2, s: 'r' }
+[ 'b', 'a', 'cc' ] [ { x: 2, s: 'r' } ]
+[ 'b', 'a', 'cc' ] [ 'cc' ] [ { x: 1, s: 'q' } ]

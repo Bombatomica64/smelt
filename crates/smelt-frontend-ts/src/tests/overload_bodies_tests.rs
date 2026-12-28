@@ -80,7 +80,7 @@ console.log(add(1, 2), add(3)(4));
     for body in [first.body, last.body] {
         let body = body.ok_or("a kept overload has a body")?;
         ensure!(
-            !smelt_hir::static_calls::body_mentions_erased(&ctx.krate, body),
+            !smelt_hir::static_calls::body_mentions_erased(&ctx.krate, body, None),
             "a kept overload body holds an erased value"
         );
     }
@@ -146,15 +146,20 @@ function flatMapImplementation<T, U>(data: readonly T[], mapper: (item: T) => U 
 }
 console.log(dropWhile([1, 2, 3], (item) => item < 2).length);
 "))?;
-    for name in ["drop_while_overload_0", "drop_while_overload_1"] {
+    // Corrected expectation. Old requirement: `allPass` has no typed body, since a callback in a
+    // list erased its `T`. New requirement: a list holds each callback typed, so either form does.
+    for name in [
+        "drop_while_overload_0",
+        "drop_while_overload_1",
+        "all_pass_overload_0",
+        "all_pass_overload_1",
+    ] {
         let kept = function_named(&ctx, name).ok_or_else(|| format!("no body `{name}`"))?;
         ensure_eq!(kept.type_params.len(), 1);
     }
     ensure!(function_named(&ctx, "take_last_overload_0").is_some());
     for name in [
         "take_last_overload_1",
-        "all_pass_overload_0",
-        "all_pass_overload_1",
         "flat_map_overload_0",
         "flat_map_overload_1",
     ] {
@@ -330,5 +335,56 @@ console.log(count([1, 2]));
             .any(|expr| matches!(expr.kind, ExprKind::DictContainsKey { .. })),
         "`\"length\" in items` still tests the erased list"
     );
+    Ok(())
+}
+
+/// A function read as a value is typed where it is used, unless its body, or
+/// that of a function it calls, may answer an element that is not there: no
+/// `string` says so.
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "a failed assertion is how the test fails"
+)]
+fn a_function_value_that_may_miss_an_element_keeps_its_own_types() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    let source = ts!(r"
+function first<T>(items: T[]): T { return items[0]; }
+function chained<T>(items: T[]): T { return first(items); }
+function copied<T>(items: T[]): T[] { return items.slice(); }
+function lengthy<T>(items: T[]): number { return String(items[0]).length; }
+export const one: (items: string[]) => string = first;
+export const two: (items: string[]) => string = chained;
+export const all: (items: string[]) => string[] = copied;
+export const size: (items: string[]) => number = lengthy;
+");
+    lower_checked_ok(source, &mut ctx)?;
+    let holds_text = |name: &str| {
+        let value = ctx.krate.bodies.iter().flat_map(|body| &body.exprs);
+        let closure = value.into_iter().find_map(|expr| match &expr.kind {
+            ExprKind::Closure(closure)
+                if closure.function_item.is_some_and(|item| {
+                    match ctx.krate.items.get(index(item.0)) {
+                        Some(Item::Function(function)) => {
+                            ctx.krate.symbols.get(function.name) == Some(name)
+                        }
+                        _ => false,
+                    }
+                }) =>
+            {
+                closure.params.first()
+            }
+            _ => None,
+        });
+        match closure.and_then(|param| ty(&ctx, param.ty)) {
+            Some(Type::List(item)) => ty(&ctx, *item) == Some(&Type::String),
+            _ => false,
+        }
+    };
+    let typed: Vec<&str> = ["first", "chained", "copied", "lengthy"]
+        .into_iter()
+        .filter(|name| holds_text(name))
+        .collect();
+    assert_eq!(typed, ["copied", "lengthy"]);
     Ok(())
 }

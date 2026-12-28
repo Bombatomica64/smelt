@@ -39,10 +39,19 @@ fn objects_that_keep_a_value_and_others_are_read_by_the_same_code() -> TestResul
     verify_node_parity("kept_property_beside")
 }
 
+/// Behaviour, against Node, for a fallback over a property that is kept: `??`, `||`,
+/// `&&` and `?:`, on the property or on an optional chain, one inside another, and
+/// `typeof` of one. Such a value is nobody's text or number until a use says so.
+#[test]
+fn a_fallback_hands_on_what_the_object_keeps() -> TestResult {
+    verify_node_parity("kept_property_fallbacks")
+}
+
 /// On purpose not what Node prints. Arithmetic, and a local, an argument, a list
 /// or a member read of the declared type, throw a catchable `TypeError` where the
 /// property holds another value, as does a wider type that has no such value either.
-/// Only the uses that take any value answer it.
+/// Only the uses that take any value answer it. A default replaces `undefined`
+/// alone: a kept `null` is no number.
 #[test]
 fn a_use_of_the_declared_type_throws() -> TestResult {
     let name = "kept_property_typed_uses";
@@ -63,6 +72,15 @@ fn a_use_of_the_declared_type_throws() -> TestResult {
         refused("length", "tag", "an array"),
         refused("narrower", "count", "a string"),
         "any use six".to_owned(),
+        refused("fallback", "name", "5"),
+        refused("chain fallback", "name", "5"),
+        refused("or", "name", "5"),
+        refused("conditional", "name", "5"),
+        refused("fallback argument", "size", "a string"),
+        refused("fallback arithmetic", "size", "a string"),
+        "fallback any use 5".to_owned(),
+        "fallback of null 7".to_owned(),
+        refused("default of null", "v", "null"),
     ];
     run_in_zone(
         &project,

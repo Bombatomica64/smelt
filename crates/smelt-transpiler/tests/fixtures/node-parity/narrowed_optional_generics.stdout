@@ -15,4 +15,6 @@ true 6 true 6
 null 1
 4 2
 2 null
+null undefined undefined
+2 true
 null 6 undefined s

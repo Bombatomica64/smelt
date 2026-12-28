@@ -1,0 +1,19 @@
+2 2
+tick
+3 3 3
+[1, 2] True
+{'x': 4} 4 1 2 (1, 2)
+7 7
+number
+text
+number
+text
+[4, 5] {'k': 4} ['t!', 't'] 5 t!
+[1, 5] 1
+[7, 8] [7, 8, 5]
+[1]
+None None
+3 3 True
+number
+text
+[4, 1] 4 ['t'] t

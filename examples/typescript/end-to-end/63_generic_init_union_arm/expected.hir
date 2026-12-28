@@ -73,7 +73,8 @@ interned types
   t18 = Bool
   t19 = None
   t20 = Nullable<String>
-  t21 = Unknown
-  t22 = String | Unknown
-  t23 = fn(Float | InitLike<Float> | Response, String) -> String
-  t24 = fn(Float | InitLike<Float> | Response) -> Float
+  t21 = Float | InitLike<Float>
+  t22 = Unknown
+  t23 = String | Unknown
+  t24 = fn(Float | InitLike<Float> | Response, String) -> String
+  t25 = fn(Float | InitLike<Float> | Response) -> Float

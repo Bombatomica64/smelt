@@ -25,18 +25,22 @@ impl FunctionEmitter<'_> {
                 value_text = value_text.delimited()
             )));
         }
-        let Some(Type::TypeParam { name }) = self.mir.types.get(ty) else {
-            return None;
-        };
-        (self.current_function_type_params().contains(name)
-            && crate::bound_traits::type_param_is_date_bounded(self.mir, self.function, *name))
-        .then(|| {
-            format!(
-                "({value_text}).smelt_date()",
-                value_text = value_text.delimited()
-            )
-        })
-        .map(RustExpr::from)
+        self.is_date_param(ty)
+            .then(|| {
+                format!(
+                    "({value_text}).smelt_date()",
+                    value_text = value_text.delimited()
+                )
+            })
+            .map(RustExpr::from)
+    }
+
+    /// Whether `ty` is a type parameter bounded by `Date` that is a real
+    /// generic here (`D: DateLike`).
+    fn is_date_param(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::TypeParam { name })
+            if self.current_function_type_params().contains(name)
+                && crate::bound_traits::type_param_is_date_bounded(self.mir, self.function, *name))
     }
 
     /// Coerce an `i64` JavaScript timestamp expression into the destination type.
@@ -77,9 +81,9 @@ impl FunctionEmitter<'_> {
     /// `obj.at.setTime(t)` and `dates[i].setUTCHours(0)` all change the date
     /// every alias of it sees, whatever place the receiver was read from:
     ///
-    /// - a concrete `Date` (or a `D: DateLike` receiver) is a shared handle,
-    ///   and the new time value goes into its cell (`SmeltDate::set_time`,
-    ///   which applies `TimeClip`);
+    /// - a concrete `Date` is a shared handle, and the new time value goes into
+    ///   its cell (`SmeltDate::set_time`, which applies `TimeClip`); a
+    ///   `D: DateLike` stores it as the type it is given does;
     /// - an erased `Date` (a `Date` subclass, an erased union) is its marker
     ///   record on a shared field store, and the new time value replaces the
     ///   record's `__smelt_date` field, keeping its other fields
@@ -96,7 +100,14 @@ impl FunctionEmitter<'_> {
         let receiver_text = self.operand_expr(receiver)?;
         let float_ty = self.type_id(Type::Float)?;
         let time_value = self.date_timestamp_result_expr(text, float_ty)?;
-        let stored = if let Some(handle) =
+        let stored = if self.is_date_param(receiver_ty) {
+            // The type the parameter is given says where its time value is kept.
+            RustExpr::chain(format!(
+                "({receiver_text}).set_smelt_time({time_value})",
+                receiver_text = receiver_text.delimited(),
+                time_value = time_value.delimited()
+            ))
+        } else if let Some(handle) =
             self.date_handle_expr(&receiver_text.read_in_place(), receiver_ty)
         {
             RustExpr::chain(format!(

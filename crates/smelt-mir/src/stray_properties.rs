@@ -445,7 +445,7 @@ fn fits(
 }
 
 /// Whether `ty` mentions a type parameter.
-fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
+pub(crate) fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
     types.get(ty).is_some_and(|found| {
         matches!(found, Type::TypeParam { .. })
             || found.children().any(|child| mentions_param(types, child))

@@ -163,6 +163,21 @@ impl ResolvedTypes {
         }
     }
 
+    /// Return the `ty`-resolved type spelling of the item of a display that
+    /// starts at `offset`, if it is neither a literal nor another display.
+    #[must_use]
+    pub(crate) fn display_item_type_at(&self, offset: TextSize) -> Option<&str> {
+        #[cfg(feature = "ty")]
+        {
+            self.inner.as_ref()?.display_item_type_at(offset.to_u32())
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, offset);
+            None
+        }
+    }
+
     /// Return the `ty`-resolved type spelling of the object that a call made
     /// with keywords calls, or whose member it calls, if any. The arguments
     /// start at `offset`.

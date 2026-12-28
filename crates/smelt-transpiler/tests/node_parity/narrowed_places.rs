@@ -145,3 +145,20 @@ fn a_union_with_a_symbol_arm_compares_by_arm() -> TestResult {
         format!("the comparisons are typed:\n{function}"),
     )
 }
+
+/// Behaviour, against Node: after an `if`, a `switch`, a loop or a `try` that
+/// assigns a narrowed local, and at the start of a loop's next pass, the local
+/// is what any path left there, not what it was narrowed to before. A block's
+/// own local of the same name is another one.
+///
+/// Type preservation: a local only given values of the type it is narrowed to
+/// keeps it, so a number stays a number.
+#[test]
+fn a_narrowed_local_is_what_any_branch_left() -> TestResult {
+    let program = verified_program("joined_narrowings", &[])?;
+    let keeps = generated_fn(&program, "keeps")?;
+    ensure(
+        !keeps.contains("SmeltUnknown") && !keeps.contains("SmeltUnion"),
+        format!("`keeps` counts in numbers alone:\n{keeps}"),
+    )
+}

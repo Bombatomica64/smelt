@@ -361,6 +361,18 @@ pub(super) fn for_each_emitted_body(
             closures.entry(*owner).or_default().push(closure);
         }
     }
+    // No body constructs an item's declared value: it is rendered with the
+    // item's wrappers.
+    for (key, declared) in &mir.declared_item_values {
+        let owner = mir
+            .closures
+            .iter()
+            .filter(|closure| closure.function_item_key == Some(*key))
+            .find_map(|closure| owners.get(&closure.id));
+        if let (Some(owner), Some(closure)) = (owner, mir.closures.get(declared.closure.index())) {
+            closures.entry(*owner).or_default().push(closure);
+        }
+    }
     let mut enter = |emitter: &FunctionEmitter<'_>| {
         let owner = emitter.function.id;
         visit(emitter, owner)?;

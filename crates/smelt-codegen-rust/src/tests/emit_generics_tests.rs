@@ -19,7 +19,7 @@ fn erased_generic_list_arguments_and_returns_do_not_copy_elements() {
         !source.contains(".map(|value| value).collect::<Vec<_>>()"),
         "passing an unknown list to an erased generic must not rebuild its storage"
     );
-    for signature in ["fn dispatch", "fn erase_array"] {
+    for signature in ["fn dispatch(", "fn erase_array("] {
         let body = emitted_function_body(&source, signature);
         assert!(
             body.contains("SmeltUnknown::Array("),
@@ -613,15 +613,12 @@ const doubled = mapArr(nums, (x) => x * 2);
     );
 }
 
-/// A constrained type parameter erases only itself; an unconstrained sibling still lifts to
-/// a real Rust generic, so `fallback: T` and the return stay directly inferable.
+/// A constrained type parameter is generic beside its siblings, whatever one call gives it.
 ///
-/// `K`'s bound is an object-literal type, which has no liftable bound trait. It was
-/// `K extends PropertyKey` until a key-space bound started lifting with `SmeltToPropKey`
-/// (`bound_traits::constraint_is_property_key`); `K` then lifts too and the test would no
-/// longer show one parameter erasing alone. The pinned signature is unchanged.
+/// Corrected expectation. Old requirement: `K` erases, as the record the call's callback answers
+/// is not of the type of its bound. New requirement: that call alone is made at the erased value.
 #[test]
-fn constrained_type_param_erases_without_demoting_its_siblings() {
+fn constrained_type_param_is_generic_whatever_a_call_gives_it() {
     let source = source_for(
         r"
 function pickFirst<T, K extends { tag: string }>(arr: T[], key: (item: T) => K, fallback: T): T {
@@ -633,9 +630,13 @@ const v = pickFirst(nums, (n) => ({ tag: n > 1 ? 'big' : 'small' }), 0);
 ",
     );
 
-    assert_eq!(
-        rust_items(&source, &["sig pick_first"]),
-        r"fn pick_first<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> SmeltUnknown + ?Sized>(arr: SmeltList<T>, key: &F0, fallback: T) -> T"
+    let signature = rust_items(&source, &["sig pick_first"]);
+    assert!(
+        signature.contains("K: SmeltRecord")
+            && signature.contains(
+                "F0: Fn(&T) -> K + ?Sized>(arr: SmeltList<T>, key: &F0, fallback: T) -> T"
+            ),
+        "{signature}"
     );
 }
 
@@ -801,8 +802,7 @@ fn doubled(value: SmeltUnknown) -> SmeltUnknown"
 /// A function asks for the text of its `T` typed only when no `T` it holds can be missing.
 ///
 /// Each function below makes a missing element one way (a read past the end, a callee, a callee
-/// that fills its argument, a record key put in a `T`, a gap, an unknown function's answer), or holds one of
-/// another parameter beside the text. The element is `undefined` in JavaScript and a default in a
+/// that fills its argument, a record key put in a `T`, a gap, an unknown function's answer). The element is `undefined` in JavaScript and a default in a
 /// typed list, so they stay erased. A read inside its bounds and a closure's own answer are there.
 #[test]
 fn the_text_of_a_type_param_beside_a_missing_element_stays_erased() {
@@ -821,6 +821,8 @@ function handed<T>(items: Record<string, T>): string { return honest(items) + St
 function same<T>(value: T): T { return value; }
 function honest<T>(items: Record<string, T>): string { const item = items["k"]; return String(item); }
 function gap<T>(one: T): string { const items: T[] = []; items[2] = one; let all = ""; for (const item of items) all += String(item); return all; }
+function ordered<T>(one: T): number { const items: T[] = []; items[2] = one; items.sort(); return items.length; }
+function whole<T>(items: T[]): number { items.sort(); return items.length; }
 function given<T>(items: T[], pick: (items: T[]) => T): string { return String(pick(items)); }
 function beside<T, K>(items: T[], key: K): string { console.log(first(items)); return String(key); }
 function looped<T>(items: T[]): string { let all = ""; for (const item of items) all += String(item); return all; }
@@ -828,23 +830,25 @@ function present<T>(item?: T): string { if (item === undefined) return "none"; c
 function forced<T>(item?: T): string { const found: T = item!; return String(found); }
 function own<T>(one: T): string { const get = () => one; return String(get()); }
 console.log(read(["a"]), call(["a"]), refilled(["a"], "b"), keyed({ k: "a" }, "b"), pushed({ k: "a" }), honest({ k: "a" }), recorded({ k: "a" }), handed({ k: "a" }), gap("a"));
-console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), own("a"), present("a"), forced("a"));
+console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), ordered("a"), whole(["a"]), own("a"), present("a"), forced("a"));
 "#,
     );
 
     for name in [
-        "read", "call", "refilled", "keyed", "pushed", "recorded", "gap", "given", "forced",
+        "read", "call", "refilled", "keyed", "pushed", "recorded", "gap", "ordered", "given",
+        "forced",
     ] {
         assert!(
             !source.contains(&format!("fn {name}<")),
             "`{name}` is generic:\n{source}"
         );
     }
-    // The text of `beside` is that of its `key`; the list keeps its element type.
+    // `beside` prints a missing `T`, and asks for the text of its `key`, which no
+    // missing element reaches.
     assert!(
-        source.contains("fn beside<T: ")
-            && source.contains("(items: SmeltList<T>, key: SmeltUnknown) -> JsString"),
-        "`beside` asks the text of its `K`:\n{source}"
+        source.contains("fn beside<K: ")
+            && source.contains("(items: SmeltList<SmeltUnknown>, key: K) -> JsString"),
+        "`beside` is not generic over its key alone:\n{source}"
     );
     for name in ["looped", "own", "honest", "handed", "present"] {
         assert!(

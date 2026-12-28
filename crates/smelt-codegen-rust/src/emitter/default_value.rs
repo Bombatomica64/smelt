@@ -76,7 +76,9 @@ impl FunctionEmitter<'_> {
             Type::None(smelt_hir::Absence::Undefined) => Ok(RustExpr::unit()),
             // A mapped type is stored and rendered as its base.
             Type::Mapped(base) => self.default_value(*base),
-            Type::None(smelt_hir::Absence::Null) => Ok(RustExpr::js_null()),
+            Type::None(smelt_hir::Absence::Null | smelt_hir::Absence::Declined) => {
+                Ok(RustExpr::js_null())
+            }
             // Annotate the element type: a bare `Vec::new()` is uninferable when
             // the default is used as a `.into_iter()`/`.map()` receiver whose
             // element type is not otherwise constrained (E0282).
@@ -403,6 +405,22 @@ impl FunctionEmitter<'_> {
                 .delegating_with([&arm]))
             }
             Type::Function(function) => self.function_default(function, None, substitution),
+            Type::Future(item) => {
+                let item_value = self.default_value_with_scoped_type_params(*item, substitution)?;
+                Ok(RustExpr::atom(format!(
+                    "SmeltFuture::resolved({item_value})",
+                    item_value = item_value.delimited()
+                ))
+                .delegating_with([&item_value]))
+            }
+            Type::GeneratorResult { return_ty, .. } => {
+                let returned =
+                    self.default_value_with_scoped_type_params(*return_ty, substitution)?;
+                Ok(RustExpr::atom(format!(
+                    "SmeltGeneratorResult::Complete({})",
+                    returned.delimited()
+                )))
+            }
             _ => self.default_value(ty),
         }
     }

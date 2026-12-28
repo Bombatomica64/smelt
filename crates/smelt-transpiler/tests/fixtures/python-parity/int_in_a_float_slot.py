@@ -15,6 +15,10 @@ def show(x: float) -> None:
     print("argument", x)
 
 
+def shown(x: float) -> None:
+    print("repr", repr(x), f"{x!r}")
+
+
 def optional(x: float | None, y: float = 2) -> None:
     print("optional", x, y)
 
@@ -207,3 +211,4 @@ for case in range(9):
     check(case, 7)
     check(case, 10**400)
 print(len(xs), len(d))
+shown(3)

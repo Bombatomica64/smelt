@@ -721,7 +721,7 @@ fn erased_callable_adapter(
             smelt_hir::Absence::Undefined => {
                 "{ let () = smelt_result; SmeltUnknown::Undefined }".to_owned()
             }
-            smelt_hir::Absence::Null => {
+            smelt_hir::Absence::Null | smelt_hir::Absence::Declined => {
                 "{ let JsNull = smelt_result; SmeltUnknown::Null }".to_owned()
             }
         }

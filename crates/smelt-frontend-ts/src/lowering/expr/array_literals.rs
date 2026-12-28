@@ -557,6 +557,7 @@ impl ModuleBuilder<'_> {
             && let [ArrayExpressionElement::SpreadElement(spread)] = array.elements.as_slice()
         {
             let spread_value = self.expression(&spread.argument, body)?;
+            let spread_value = self.narrowed_receiver(spread_value, body);
             // A CONCRETE typed-array view decodes its own elements. Asked here,
             // where the operand has just been lowered, because the erased
             // iterable path below would read them back out of a marker record
@@ -650,6 +651,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let operand = self.expression(&spread.argument, body)?;
+        let operand = self.narrowed_receiver(operand, body);
         // A view spread among other elements (`[...view, 0]`) converts to its
         // elements here, before the pieces are unified, so the list stays
         // numeric.
@@ -662,15 +664,16 @@ impl ModuleBuilder<'_> {
             .unwrap_or(value))
     }
 
-    /// Lower `...items` as an argument of a call: a `Set`, a string or a synchronous
-    /// iterator (`f(...xs.values())`) as the list of what it yields, which is
-    /// what the callee receives, and any other operand as it is.
+    /// Lower `...items` as an argument of a call: a `Set`, a `Map`, a string or a
+    /// synchronous iterator (`f(...xs.values())`) as the list of what it yields,
+    /// which is what the callee receives, and any other operand as it is.
     pub(in crate::lowering) fn spread_argument_value(
         &mut self,
         spread: &SpreadElement<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression(&spread.argument, body)?;
+        let value = self.narrowed_receiver(value, body);
         self.iterated_argument_value(value, spread.span, body)
     }
 
@@ -682,6 +685,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = Self::arguments_elements(value, body);
+        let value = self.map_spread_entries(value, self.span(span.start, span.end), body);
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
             Some(

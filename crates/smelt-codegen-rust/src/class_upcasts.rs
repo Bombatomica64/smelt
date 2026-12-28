@@ -7,7 +7,13 @@
 //! (`crate::class_polymorphism`), so [`lossy_upcasts`] names the subclasses
 //! that need that representation: the ones a value flow hands to an ancestor
 //! that lacks one of their fields. A hierarchy no such flow crosses stays by
-//! value. An overridden method needs no flow: any override lifts its class
+//! value.
+//!
+//! A method only the subclass has is lost the same way, but typed code can not
+//! name it through the ancestor. Code that reads a value of no static type can
+//! (`(value: any) => !!value.extra`), so such a flow counts where the ancestor's
+//! instances reach one (`crate::absent_properties::erased_records`). An
+//! overridden method needs no flow: any override lifts its class
 //! (`classify::collect_override_triggers`).
 //!
 //! # What a flow is
@@ -66,14 +72,26 @@ pub(crate) struct Stored {
 }
 
 /// The subclasses of `mir` that reach a slot of an ancestor lacking one of
-/// their fields (see the module docs).
+/// their fields, or a method that slot's reader may look for (see the module
+/// docs).
 pub(crate) fn lossy_upcasts(mir: &Mir) -> HashSet<Symbol> {
-    stored(mir)
-        .upcasts
+    let upcasts = stored(mir).upcasts;
+    let (mut lossy, others): (HashSet<_>, HashSet<_>) = upcasts
         .into_iter()
-        .filter(|(sub, ancestor)| has_a_field_beyond(mir, *sub, *ancestor))
-        .map(|(sub, _)| sub)
-        .collect()
+        .partition(|(sub, ancestor)| has_a_field_beyond(mir, *sub, *ancestor));
+    let with_methods: Vec<_> = others
+        .into_iter()
+        .filter(|(sub, ancestor)| has_a_method_beyond(mir, *sub, *ancestor))
+        .collect();
+    if !with_methods.is_empty() {
+        let erased = crate::absent_properties::erased_records(mir);
+        lossy.extend(
+            with_methods
+                .into_iter()
+                .filter(|(_, ancestor)| erased.contains(ancestor)),
+        );
+    }
+    lossy.into_iter().map(|(sub, _)| sub).collect()
 }
 
 /// What `mir` stores at a slot of another record type; nothing when no class
@@ -136,6 +154,28 @@ fn has_a_field_beyond(mir: &Mir, sub: Symbol, ancestor: Symbol) -> bool {
         })
     };
     !fields(sub).is_subset(&fields(ancestor))
+}
+
+/// Whether instances of `sub` answer a method instances of `ancestor` do not.
+/// An ancestor the program does not declare takes the erased value, as in
+/// [`has_a_field_beyond`].
+fn has_a_method_beyond(mir: &Mir, sub: Symbol, ancestor: Symbol) -> bool {
+    let methods = mir
+        .class_mro(sub)
+        .into_iter()
+        .filter_map(|name| mir.class_named(name))
+        .flat_map(|class| &class.methods);
+    mir.has_class(ancestor)
+        && methods
+            .filter_map(|id| mir.functions.get(usize::try_from(id.0).ok()?))
+            .any(|function| match function.origin {
+                HirOrigin::ClassMethod { method, .. } => {
+                    !crate::classify::class_chain_declares_method(mir, ancestor, method)
+                }
+                HirOrigin::Body(_)
+                | HirOrigin::ClassConstructor { .. }
+                | HirOrigin::ClassStaticMethod { .. } => false,
+            })
 }
 
 /// The local holding `this` in a method or constructor, with its class.
