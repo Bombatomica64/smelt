@@ -207,14 +207,6 @@ impl FunctionEmitter<'_> {
         )
     }
 
-    /// The modeled stdlib class a class type `ty` names, if any.
-    fn py_stdlib_class_of(&self, ty: TypeId) -> Option<smelt_stdlib::StdlibClass> {
-        let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
-            return None;
-        };
-        crate::stdlib::stdlib_class_of_class_symbol(self.mir, *name)
-    }
-
     /// The `&'static [&'static str]` literal of the tags of `classes`
     /// ([`crate::class_identity::class_tag`]).
     pub(in crate::emitter) fn py_class_tags_literal(&self, classes: &[Symbol]) -> String {

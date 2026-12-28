@@ -15,17 +15,17 @@ fn binary_path_round_trip() -> crate::common::TestResult {
         r#"from pathlib import Path
 
 def save(path: Path, data: bytes) -> int:
-    return path.write_bytes(data)
+    return path.write_bytes(data + data)
 
 root = Path({:?})
 print(save(root / "output", (root / "input").read_bytes()))
 "#,
         scratch.path()
     );
-    crate::verified_source("binary_path_round_trip", &source, "4\n")?;
+    crate::verified_source("binary_path_round_trip", &source, "8\n")?;
     crate::common::ensure(
-        std::fs::read(scratch.path().join("output"))? == data,
-        "binary copy changed the contents",
+        std::fs::read(scratch.path().join("output"))? == data.repeat(2),
+        "binary concatenation changed the contents",
     )
 }
 
