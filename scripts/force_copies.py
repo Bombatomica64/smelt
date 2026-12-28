@@ -77,14 +77,14 @@ def spans(message):
 
 def blamed(message, places, texts):
     """The copies to put back for an error: those in a place it names, else those of the closures it speaks
-    of, else those of the nearest lines."""
-    found = set()
-    for span in spans(message):
+    of, else those of the nearest lines. An error may also name the standard library, where none are."""
+    found, named = set(), [span for span in spans(message) if span["file_name"] in places]
+    for span in named:
         found = found or within(span, places, None)
     found = found or inside_closures(message, places, texts)
     lines = 0
     while not found and lines < NEAR:
-        for span in spans(message):
+        for span in named:
             found = found or within(span, places, (texts(span["file_name"]), lines))
         lines = 2 * lines + 1
     return found
@@ -106,6 +106,8 @@ def inside_closures(message, places, texts):
     """The copies in the closures an error speaks of: without them such a closure can run only once."""
     found = set()
     for name, first in CLOSURE.findall(json.dumps(message)):
+        if name not in places:
+            continue
         text = texts(name)
         start = line_start(text, int(first))
         end = max((span["byte_end"] for span in spans(message) if span["file_name"] == name), default=len(text))

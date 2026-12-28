@@ -55,6 +55,8 @@ pub(super) struct Spot {
     pub statement: Option<usize>,
     /// Which of the operands it reads, in the order of evaluation.
     pub operand: usize,
+    /// The variable that has the value, or the one with the field or the element.
+    pub local: Option<LocalId>,
     /// Whether the program copies there now: nothing has made it a move.
     pub copies: bool,
 }
@@ -236,6 +238,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 block: body.entry,
                 statement: None,
                 operand: 0,
+                local: None,
                 copies: false,
             },
             source,
@@ -395,8 +398,13 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     }
 
     /// Goes on to `operand`, the next one the program reads.
-    const fn reads(&mut self, operand: &Operand) {
+    fn reads(&mut self, operand: &Operand) {
         self.spot.operand = self.spot.operand.saturating_add(1);
+        self.spot.local = operand.place().and_then(|place| match place {
+            Place::Local(local) => Some(*local),
+            Place::Field { base, .. } | Place::Index { base, .. } => Some(*base),
+            Place::Global { .. } => None,
+        });
         self.spot.copies = matches!(operand, Operand::Copy(_));
     }
 

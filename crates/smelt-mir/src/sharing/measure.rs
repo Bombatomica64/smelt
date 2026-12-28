@@ -14,8 +14,8 @@ use super::search::{Cost, Method};
 use super::signatures::Taken;
 use super::table::{Handed, MOST, Position, Witness, model_of, rows};
 use super::translate::{Model, Outside, Spot};
-use crate::Mir;
 use crate::format::{statement_text, terminator_text};
+use crate::{LocalKind, Mir};
 
 /// A group of choices whose cost has no certificate.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -62,17 +62,21 @@ pub struct Tried {
     /// What the program does with the values it hands on now, and what the answer
     /// does: how many places, by both.
     pub changes: BTreeMap<String, usize>,
-    /// The places that move now and copy under the answer.
-    pub new_copies: Vec<NewCopy>,
+    /// The places that copy under the answer.
+    pub kept: Vec<Kept>,
     /// How long it took, in milliseconds.
     pub milliseconds: u128,
 }
 
-/// A place that moves now and copies under the answer.
+/// A place that copies under the answer.
 #[derive(Clone, Debug, Serialize)]
-pub struct NewCopy {
+pub struct Kept {
     /// The function.
     pub body: String,
+    /// The variable with the value, or with the field or the element that has it.
+    pub variable: String,
+    /// Whether the program moves the value now.
+    pub moves_now: bool,
     /// The place in it.
     pub place: Position,
     /// What the program does there.
@@ -83,8 +87,8 @@ pub struct NewCopy {
     pub meets: String,
     /// How often this place runs.
     pub runs: u64,
-    /// The places that copy a value for the same variable now and lend it under
-    /// the answer.
+    /// Where it moves now: the places that copy a value for the same variable now
+    /// and lend it under the answer.
     pub instead: Vec<Lender>,
 }
 
@@ -235,16 +239,16 @@ fn attempt(
                 counts
             },
         ),
-        new_copies: decision
+        kept: decision
             .iter()
-            .flat_map(|it| new_copies(mir, model, it, runs))
+            .flat_map(|it| kept(mir, model, it, runs))
             .collect(),
         milliseconds,
     }
 }
 
-/// The places that move now and copy under `decision`.
-fn new_copies(mir: &Mir, model: &Model, decision: &Decision, runs: &[u64]) -> Vec<NewCopy> {
+/// The places that copy under `decision`.
+fn kept(mir: &Mir, model: &Model, decision: &Decision, runs: &[u64]) -> Vec<Kept> {
     let table = rows(model, decision);
     let bodies: Vec<_> = mir.bodies().collect();
     let text = |row: usize, at: Position| {
@@ -281,22 +285,38 @@ fn new_copies(mir: &Mir, model: &Model, decision: &Decision, runs: &[u64]) -> Ve
         all.sort_by_key(|(body, _, times)| (body.clone(), *times));
         all
     };
-    let moved = model.sites.iter().enumerate();
-    moved
-        .filter(|(_, spot)| !spot.copies)
+    let variable = |row: usize, spot: &Spot| {
+        let local = spot.local?;
+        let declared = bodies.get(row)?.locals.get(local.index())?;
+        Some(match declared.kind {
+            LocalKind::UserBinding(symbol)
+            | LocalKind::Param {
+                symbol: Some(symbol),
+            } => mir.symbols.get(symbol)?.to_owned(),
+            LocalKind::Param { symbol: None } | LocalKind::Temp => format!("_{}", local.index()),
+        })
+    };
+    let sites = model.sites.iter().enumerate();
+    let sites = sites.map(|(site, spot)| (Some(site), spot));
+    let outside = model.outside.iter().map(|(spot, _)| (None, spot));
+    sites
+        .chain(outside)
         .filter_map(|(site, spot)| {
             let row = row_of(model, spot);
             let Handed::Copy(witness) = *table.get(row)?.handed.get(&spot.position())? else {
                 return None;
             };
-            Some(NewCopy {
+            let moves_now = !spot.copies;
+            Some(Kept {
                 body: name(row),
+                variable: variable(row, spot).unwrap_or_default(),
+                moves_now,
                 place: spot.position(),
                 does: text(row, spot.position()).unwrap_or_default(),
                 witness,
                 meets: text(row, witness.at).unwrap_or_default(),
-                runs: runs.get(site).copied().unwrap_or(1),
-                instead: instead(site),
+                runs: site.and_then(|site| runs.get(site)).copied().unwrap_or(1),
+                instead: site.filter(|_| moves_now).map(instead).unwrap_or_default(),
             })
         })
         .collect()
