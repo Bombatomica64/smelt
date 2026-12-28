@@ -112,6 +112,7 @@ const LOOKS: &[(&str, &str)] = &[
     ("unknown", "JSON.stringify(v)"),
     ("unknown", "(v as any).a"),
     ("unknown", "(v as any)[0]"),
+    ("unknown", "(v as any).match(/a/)"),
     ("unknown", "Object.is(v, 1)"),
     ("unknown", "v === 1"),
     ("string | number[]", "v.length"),
