@@ -495,6 +495,7 @@ impl RuntimeDemand {
             }
             Rvalue::ConsoleValue => self.add(Need::ConsoleObject),
             Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
+            Rvalue::PyEnviron => self.add(Need::PyEnviron),
             Rvalue::ProcessEnv => self.add(Need::ProcessEnv),
             Rvalue::StreamWrite { .. } => self.add(Need::StreamWrite),
             Rvalue::PyWrite { .. } => self.add(Need::PyPrint),

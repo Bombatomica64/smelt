@@ -148,7 +148,9 @@ def matches(path: str, entry: str) -> bool:
     return path.startswith(entry) if entry.endswith("/") else path == entry
 
 
-def select(changed: list[str], directories: dict[str, Path], dependents: dict[str, set[str]]):
+def select(
+    changed: list[str], directories: dict[str, Path], dependents: dict[str, set[str]],
+) -> tuple[str, list[str], list[str]]:
     """Return (mode, packages, reasons) for the changed files."""
     seeds: set[str] = set()
     reasons: list[str] = []

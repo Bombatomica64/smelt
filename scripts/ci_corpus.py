@@ -30,7 +30,9 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypedDict
 
 #: Where checkout-library clones each library.
 REPOS = Path("target/compat-repos")
@@ -54,7 +56,12 @@ COMMENT_MARKER = "<!-- smelt-corpus-identity -->"
 #: Per library: npm dependencies to install, and the `smelt` arguments that
 #: generate it (after `--manifest-path <clone>/Smelt.toml`). Each
 #: `--allow-type-errors` is explained where the regression job runs it.
-LIBRARIES = {
+class Library(TypedDict):
+    deps: bool
+    smelt: list[str]
+
+
+LIBRARIES: dict[str, Library] = {
     "remeda": {"deps": True, "smelt": ["build"]},
     "radash": {"deps": False, "smelt": ["build", "--allow-type-errors"]},
     "ts-pattern": {"deps": False, "smelt": ["build", "--allow-type-errors"]},
@@ -141,7 +148,9 @@ def compare(base: dict[str, bytes], new: dict[str, bytes]) -> dict[str, list[str
     }
 
 
-def select_base(ancestors: list[str], runs_of, artifacts: dict[str, int]) -> tuple[str | None, int | None, str]:
+def select_base(
+    ancestors: list[str], runs_of: Callable[[str], list[str]], artifacts: dict[str, int],
+) -> tuple[str | None, int | None, str]:
     """Choose main's output to compare with: (commit, run id, reason).
 
     `ancestors` is the first-parent history from the base, newest first;

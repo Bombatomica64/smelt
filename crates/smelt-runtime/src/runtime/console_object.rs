@@ -164,6 +164,20 @@ fn smelt_stream_chunk_error(chunk: &SmeltUnknown) -> Box<dyn ::std::error::Error
 
 // @smelt:item-end
 
+// @smelt:item smelt_py_environ when py_environ
+/// Python's module mapping keeps writes visible through aliases. Never mutate
+/// the host environment, which other threads may be reading.
+fn smelt_py_environ() -> SmeltRecord<String, String> {
+    thread_local! {
+        static ENVIRON: SmeltRecord<String, String> = ::std::env::vars_os()
+            .map(|(key, value)| (key.to_string_lossy().into_owned(), value.to_string_lossy().into_owned()))
+            .collect();
+    }
+    ENVIRON.with(Clone::clone)
+}
+
+// @smelt:item-end
+
 // @smelt:item smelt_process_env when process_env
 /// `process.env` as a value: the variables the program was started with, and what it wrote since.
 //~ The date runtime computes in the zone of the profile whatever the host's `TZ` says.

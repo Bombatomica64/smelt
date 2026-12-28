@@ -298,6 +298,15 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         self.note_operand_names(expr);
         self.note_none_use(expr);
+        if self.qualified_reference(expr).as_deref() == Some("os.environ") {
+            let text = self.intern_type(Type::PyStr);
+            let ty = self.intern_type(Type::Dict(text, text));
+            return Ok(body.push_expr(HirExpr {
+                kind: ExprKind::PyEnviron,
+                ty,
+                span: self.span(expr.range()),
+            }));
+        }
         if let Some(slot) = type_hint
             && let Some(wrapper) = self.polymorphic_wrapper(expr, slot, body)
         {

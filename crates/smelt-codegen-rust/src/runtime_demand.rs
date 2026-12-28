@@ -286,6 +286,8 @@ declare_needs! {
     StreamWrite,
     /// `process.stdout` and `process.stderr` as values.
     ProcessStream,
+    /// Python's os.environ, including the host's TZ.
+    PyEnviron,
     /// `process.env` as a value.
     ProcessEnv,
     /// The global `console` as a value.
@@ -996,6 +998,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
     ),
+    (Need::PyEnviron, &[Need::Record]),
     (Need::ProcessEnv, &[Need::JsString, Need::Record]),
     (
         Need::ConsoleObject,

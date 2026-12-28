@@ -1419,6 +1419,9 @@ macro_rules! op_group_transcribed {
                 name: [String],
             }
                 => (format!("process_env_read {name:?}"));
+            /// Python's shared environment mapping, typed `dict[str, str]`.
+            PyEnviron
+                => ("py_environ".to_owned());
             /// `process.env` read as a value: one dictionary for the whole run, which
             /// `ProcessEnvRead` reads too in a program that has it. Typed
             /// `Dict<String, Optional<String>>`.

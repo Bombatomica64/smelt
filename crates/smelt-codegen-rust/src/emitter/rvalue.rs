@@ -482,6 +482,7 @@ impl FunctionEmitter<'_> {
             Rvalue::ProcessEnvRead { name } => {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
+            Rvalue::PyEnviron => Ok(RustExpr::atom("smelt_py_environ()")),
             Rvalue::ProcessEnv => Ok(RustExpr::atom("smelt_process_env()")),
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
             Rvalue::ConsoleValue => {

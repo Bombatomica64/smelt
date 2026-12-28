@@ -325,21 +325,26 @@ impl ModuleBuilder<'_> {
                 "internal error: expected a generator",
             ));
         };
-        if let Some(fallback) = default
-            && Self::expr_ty(body, fallback) != yield_ty
-        {
-            return Err(SmeltError::unsupported(
-                span,
-                "next()'s default must have the generator's yield type",
-            ));
-        }
+        let block = body.push_block(span);
+        // next(it, fallback) evaluates both arguments before it resumes it,
+        // even on the path that never uses the fallback.
+        let (generator, default, result_ty) = if let Some(value) = default {
+            let fallback_ty = Self::expr_ty(body, value);
+            let result_ty = self.either_type((yield_ty, fallback_ty), span)?;
+            let handle = self.bind_synthetic(block, "__smelt_generator", generator, generator_ty, span, body);
+            let fallback = self.bind_synthetic(block, "__smelt_default", value, fallback_ty, span, body);
+            let generator = Self::held_read(handle, span, body);
+            let default = Self::held_read(fallback, span, body);
+            (generator, Some(default), result_ty)
+        } else {
+            (generator, None, yield_ty)
+        };
         let bool_ty = self.intern_type(Type::Bool);
         let none_ty = self.intern_type(Type::UNDEFINED);
         let step_ty = self.intern_type(Type::GeneratorResult {
             yield_ty,
             return_ty,
         });
-        let block = body.push_block(span);
         let next = body.push_expr(HirExpr {
             kind: ExprKind::GeneratorNext {
                 generator,
@@ -360,13 +365,13 @@ impl ModuleBuilder<'_> {
                 value: Some(next),
             },
         );
-        let result = body.push_local(self.synthetic_local("__smelt_next", yield_ty, true, span));
+        let result = body.push_local(self.synthetic_local("__smelt_next", result_ty, true, span));
         let result_pat = body.push_pattern(HirPattern::Binding(result));
         body.push_stmt_to_block(
             block,
             HirStmt::Let {
                 pat: result_pat,
-                ty: yield_ty,
+                ty: result_ty,
                 value: None,
             },
         );
@@ -384,7 +389,7 @@ impl ModuleBuilder<'_> {
         if let Some(fallback) = default {
             let target = body.push_expr(HirExpr {
                 kind: ExprKind::Local(result),
-                ty: yield_ty,
+                ty: result_ty,
                 span,
             });
             body.push_stmt_to_block(
@@ -437,7 +442,7 @@ impl ModuleBuilder<'_> {
         });
         let target = body.push_expr(HirExpr {
             kind: ExprKind::Local(result),
-            ty: yield_ty,
+            ty: result_ty,
             span,
         });
         body.push_stmt_to_block(produced, HirStmt::Assign { target, value });
@@ -451,7 +456,7 @@ impl ModuleBuilder<'_> {
         );
         let read = body.push_expr(HirExpr {
             kind: ExprKind::Local(result),
-            ty: yield_ty,
+            ty: result_ty,
             span,
         });
         let block_index = usize::try_from(block.0)
@@ -459,7 +464,7 @@ impl ModuleBuilder<'_> {
         body.blocks[block_index].tail = Some(read);
         Ok(body.push_expr(HirExpr {
             kind: ExprKind::Block(block),
-            ty: yield_ty,
+            ty: result_ty,
             span,
         }))
     }
