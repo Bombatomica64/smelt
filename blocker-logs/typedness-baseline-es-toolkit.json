@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14720,
+      "concrete": 14674,
       "generic": 624,
-      "erased": 5962
+      "erased": 5992
     },
     "reads": {
-      "concrete": 407,
+      "concrete": 402,
       "generic": 70,
       "erased": 912
     },
     "calls": {
-      "concrete": 2351,
+      "concrete": 2346,
       "generic": 99,
-      "erased": 1000
+      "erased": 1005
     }
   },
   "test_files": [
@@ -2332,9 +2332,9 @@
     },
     "src/array/unzip.spec.ts": {
       "values": {
-        "concrete": 36,
+        "concrete": 14,
         "generic": 0,
-        "erased": 8
+        "erased": 30
       },
       "reads": {
         "concrete": 0,
@@ -2342,19 +2342,19 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 3,
+        "concrete": 0,
         "generic": 0,
-        "erased": 1
+        "erased": 4
       }
     },
     "src/array/unzip.ts": {
       "values": {
-        "concrete": 30,
+        "concrete": 12,
         "generic": 0,
-        "erased": 5
+        "erased": 6
       },
       "reads": {
-        "concrete": 5,
+        "concrete": 0,
         "generic": 0,
         "erased": 5
       },
@@ -9047,9 +9047,9 @@
     },
     "src/function/flow.spec.ts": {
       "values": {
-        "concrete": 71,
+        "concrete": 66,
         "generic": 4,
-        "erased": 46
+        "erased": 49
       },
       "reads": {
         "concrete": 2,
@@ -9057,9 +9057,9 @@
         "erased": 1
       },
       "calls": {
-        "concrete": 7,
+        "concrete": 6,
         "generic": 2,
-        "erased": 10
+        "erased": 11
       }
     },
     "src/function/flow.ts": {
@@ -9081,9 +9081,9 @@
     },
     "src/function/flowRight.spec.ts": {
       "values": {
-        "concrete": 44,
+        "concrete": 39,
         "generic": 4,
-        "erased": 36
+        "erased": 39
       },
       "reads": {
         "concrete": 0,
@@ -9091,9 +9091,9 @@
         "erased": 1
       },
       "calls": {
-        "concrete": 4,
+        "concrete": 3,
         "generic": 2,
-        "erased": 8
+        "erased": 9
       }
     },
     "src/function/flowRight.ts": {
@@ -10237,9 +10237,9 @@
     },
     "src/object/invert.spec.ts": {
       "values": {
-        "concrete": 36,
+        "concrete": 35,
         "generic": 0,
-        "erased": 4
+        "erased": 5
       },
       "reads": {
         "concrete": 0,
@@ -10254,7 +10254,7 @@
     },
     "src/object/invert.ts": {
       "values": {
-        "concrete": 46,
+        "concrete": 51,
         "generic": 3,
         "erased": 3
       },

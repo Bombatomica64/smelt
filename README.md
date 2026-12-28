@@ -112,9 +112,9 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9367 | 196 | 57 | 0.6% |
 |  | reads | 1016 | 50 | 20 | 1.8% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14720 | 624 | 5962 | 28.0% |
-|  | reads | 407 | 70 | 912 | 65.7% |
-|  | calls | 2351 | 99 | 1000 | 29.0% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14674 | 624 | 5992 | 28.1% |
+|  | reads | 402 | 70 | 912 | 65.9% |
+|  | calls | 2346 | 99 | 1005 | 29.1% |
 | remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 15494 | 682 | 5820 | 26.5% |
 |  | reads | 393 | 52 | 741 | 62.5% |
 |  | calls | 3045 | 77 | 1506 | 32.5% |

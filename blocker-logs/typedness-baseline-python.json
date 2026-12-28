@@ -2039,57 +2039,6 @@
       "calls": {
         "concrete": 21,
         "generic": 0,
-        "erased": 1
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/displays_in_a_union_slot.py": {
-      "values": {
-        "concrete": 38,
-        "generic": 0,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 0,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 13,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/displays_in_optionals.py": {
-      "values": {
-        "concrete": 29,
-        "generic": 0,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 4,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 7,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/early_and_late_references.py": {
-      "values": {
-        "concrete": 85,
-        "generic": 0,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 21,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 21,
-        "generic": 0,
         "erased": 0
       }
     },
@@ -5206,176 +5155,6 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/operations_that_only_move_items.py": {
       "values": {
-        "concrete": 182,
-        "generic": 0,
-        "erased": 3
-      },
-      "reads": {
-        "concrete": 31,
-        "generic": 0,
-        "erased": 1
-      },
-      "calls": {
-        "concrete": 32,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/nested_classes_two_deep.py": {
-      "values": {
-        "concrete": 80,
-        "generic": 3,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 10,
-        "generic": 1,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 24,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/nested_conditionals.py": {
-      "values": {
-        "concrete": 62,
-        "generic": 0,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 2,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 15,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/nested_exceptions.py": {
-      "values": {
-        "concrete": 84,
-        "generic": 0,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 7,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 16,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/nested_functions.py": {
-      "values": {
-        "concrete": 907,
-        "generic": 53,
-        "erased": 6
-      },
-      "reads": {
-        "concrete": 19,
-        "generic": 3,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 268,
-        "generic": 7,
-        "erased": 1
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/nested_generic_classes.py": {
-      "values": {
-        "concrete": 115,
-        "generic": 4,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 14,
-        "generic": 1,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 23,
-        "generic": 1,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/next_of_floats_with_an_int_default.py": {
-      "values": {
-        "concrete": 143,
-        "generic": 0,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 3,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 25,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/next_with_a_default_of_another_type.py": {
-      "values": {
-        "concrete": 326,
-        "generic": 0,
-        "erased": 19
-      },
-      "reads": {
-        "concrete": 21,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 75,
-        "generic": 0,
-        "erased": 5
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/numeric_unions.py": {
-      "values": {
-        "concrete": 343,
-        "generic": 0,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 3,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 47,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/objects_walked_by_their_iter.py": {
-      "values": {
-        "concrete": 742,
-        "generic": 15,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 21,
-        "generic": 8,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 187,
-        "generic": 2,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/operations_that_only_move_items.py": {
-      "values": {
         "concrete": 141,
         "generic": 38,
         "erased": 1
@@ -6617,17 +6396,17 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/reflected_equality_of_objects.py": {
       "values": {
-        "concrete": 1164,
+        "concrete": 95,
         "generic": 0,
-        "erased": 0
+        "erased": 42
       },
       "reads": {
-        "concrete": 114,
+        "concrete": 0,
         "generic": 0,
         "erased": 0
       },
       "calls": {
-        "concrete": 363,
+        "concrete": 27,
         "generic": 0,
         "erased": 0
       }
@@ -6651,64 +6430,64 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/reset_attributes_in_methods.py": {
       "values": {
-        "concrete": 333,
+        "concrete": 176,
         "generic": 0,
         "erased": 0
       },
       "reads": {
-        "concrete": 7,
+        "concrete": 28,
         "generic": 0,
         "erased": 0
       },
       "calls": {
-        "concrete": 88,
+        "concrete": 56,
         "generic": 0,
         "erased": 0
       }
     },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/recursive_generator_method_of_a_generic_class.py": {
+    "crates/smelt-transpiler/tests/fixtures/python-parity/reset_by_a_call.py": {
       "values": {
-        "concrete": 39,
-        "generic": 18,
+        "concrete": 106,
+        "generic": 0,
         "erased": 0
+      },
+      "reads": {
+        "concrete": 22,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 22,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/returned_generic_function.py": {
+      "values": {
+        "concrete": 12,
+        "generic": 3,
+        "erased": 6
       },
       "reads": {
         "concrete": 0,
-        "generic": 8,
-        "erased": 0
+        "generic": 0,
+        "erased": 1
       },
       "calls": {
-        "concrete": 11,
-        "generic": 4,
-        "erased": 0
+        "concrete": 5,
+        "generic": 1,
+        "erased": 2
       }
     },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/reflected_equality_of_objects.py": {
-      "values": {
-        "concrete": 95,
-        "generic": 0,
-        "erased": 42
-      },
-      "reads": {
-        "concrete": 0,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 27,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/reflected_methods_of_subclasses.py": {
+    "crates/smelt-transpiler/tests/fixtures/python-parity/self_of_every_kind.py": {
       "values": {
         "concrete": 195,
         "generic": 12,
         "erased": 7
       },
       "reads": {
-        "concrete": 0,
-        "generic": 0,
+        "concrete": 13,
+        "generic": 4,
         "erased": 0
       },
       "calls": {
@@ -7857,57 +7636,6 @@
       }
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/unhashable_keys.py": {
-      "values": {
-        "concrete": 114,
-        "generic": 0,
-        "erased": 207
-      },
-      "reads": {
-        "concrete": 3,
-        "generic": 0,
-        "erased": 1
-      },
-      "calls": {
-        "concrete": 69,
-        "generic": 0,
-        "erased": 16
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/unhashable_lookups.py": {
-      "values": {
-        "concrete": 8,
-        "generic": 0,
-        "erased": 10
-      },
-      "reads": {
-        "concrete": 0,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 2,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/unhashable_parts_of_typed_keys.py": {
-      "values": {
-        "concrete": 50,
-        "generic": 0,
-        "erased": 1
-      },
-      "reads": {
-        "concrete": 5,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 14,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-parity/unhashable_values.py": {
       "values": {
         "concrete": 114,
         "generic": 0,
