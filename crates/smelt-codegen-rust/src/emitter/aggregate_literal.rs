@@ -480,14 +480,16 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "SmeltJsMap::from([{entries_text}])",
                 entries_text = entries_text.delimited()
-            )));
+            ))
+            .owned());
         }
         if let Some((key_ty, _)) = dict_types {
             if self.dict_uses_smelt_record(key_ty) {
                 return Ok(RustExpr::atom(format!(
                     "SmeltRecord::from([{entries_text}])",
                     entries_text = entries_text.delimited()
-                )));
+                ))
+                .owned());
             }
             if self.is_prop_key_record_key(key_ty) {
                 return Ok(RustExpr::atom(self.carrier_format(
@@ -496,7 +498,8 @@ impl FunctionEmitter<'_> {
                         "SmeltPropKeyRecord::from([{entries_text}])",
                         entries_text = entries_text.delimited()
                     ),
-                )));
+                ))
+                .owned());
             }
             if self.dict_uses_js_key_map(key_ty) {
                 return Ok(RustExpr::atom(self.js_map_dict_text(
@@ -505,13 +508,15 @@ impl FunctionEmitter<'_> {
                         "SmeltJsMap::from([{entries_text}])",
                         entries_text = entries_text.delimited()
                     ),
-                )?));
+                )?)
+                .owned());
             }
         }
         Ok(RustExpr::loose(format!(
             "::indexmap::IndexMap::from([{entries_text}])",
             entries_text = entries_text.delimited()
-        )))
+        ))
+        .owned())
     }
 
     /// A tuple literal at its destination.

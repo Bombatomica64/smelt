@@ -822,11 +822,13 @@ impl<'mir> FunctionEmitter<'mir> {
                 ))
                 .owned())
         } else {
-            Ok(base_text.postfix(format!(
-                ".get({key_text}).cloned().unwrap_or({default_value})",
-                key_text = key_text.looked_at().delimited(),
-                default_value = default_value.delimited()
-            )))
+            Ok(base_text
+                .postfix(format!(
+                    ".get({key_text}).cloned().unwrap_or({default_value})",
+                    key_text = key_text.looked_at().delimited(),
+                    default_value = default_value.delimited()
+                ))
+                .owned())
         }
     }
 
@@ -1477,7 +1479,8 @@ impl<'mir> FunctionEmitter<'mir> {
                     "smelt_get_unknown_field(&{}, &{})",
                     borrowed_base.tight(),
                     key_text.tight()
-                )));
+                ))
+                .owned());
             }
             return Ok(RustExpr::atom(format!(
                 r"match {base_text} {{
@@ -1756,7 +1759,7 @@ impl FunctionEmitter<'_> {
                     smelt_stdlib::runtime_symbols::function_length::READ,
                 string_len = self.string_len_text("smelt_value"),
                 scrutinee = scrutinee.looked_at().delimited(),
-            )))));
+            ))).owned()));
         }
         // `AbortController`/`AbortSignal` methods are surfaced as
         // runtime-helper-bound closures that mutate the shared abort
@@ -1775,7 +1778,7 @@ impl FunctionEmitter<'_> {
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "match {scrutinee} {{ SmeltUnknown::Object(smelt_map) => smelt_host_method(smelt_map, {field_name:?}).unwrap_or_else(|| smelt_get_object_field(smelt_map, {field_name:?})), smelt_value => smelt_get_unknown_field(smelt_value, {field_name:?}) }}",
                 scrutinee = scrutinee.looked_at().delimited()
-            )))));
+            ))).owned()));
         }
         // `Function.prototype.apply`/`call` must resolve when the
         // erased receiver is a `SmeltUnknown::Function` (not just an
@@ -1786,10 +1789,13 @@ impl FunctionEmitter<'_> {
         // this-dropping/argument-spreading semantics and falls back to
         // the ordinary field read for object receivers.
         if matches!(field_name, "apply" | "call") {
-            return Ok(Some(RustExpr::chain(format!(
-                "smelt_function_method({scrutinee}, {field_name:?})",
-                scrutinee = scrutinee.delimited()
-            ))));
+            return Ok(Some(
+                RustExpr::chain(format!(
+                    "smelt_function_method({scrutinee}, {field_name:?})",
+                    scrutinee = scrutinee.delimited()
+                ))
+                .owned(),
+            ));
         }
         // `Object.prototype.valueOf` exists on EVERY value, so it can
         // never resolve through the own-field read: a boxed primitive
@@ -1798,10 +1804,13 @@ impl FunctionEmitter<'_> {
         // The runtime helper unwraps the wrapper and prefers a
         // user-defined own `valueOf` when the receiver has one.
         if field_name == "valueOf" {
-            return Ok(Some(RustExpr::chain(format!(
-                "smelt_value_of_method({scrutinee})",
-                scrutinee = scrutinee.delimited()
-            ))));
+            return Ok(Some(
+                RustExpr::chain(format!(
+                    "smelt_value_of_method({scrutinee})",
+                    scrutinee = scrutinee.delimited()
+                ))
+                .owned(),
+            ));
         }
         Ok(None)
     }
@@ -2231,11 +2240,13 @@ impl FunctionEmitter<'_> {
                 // costs nothing when the element is present.
                 // `element_missing_value` is a pure value expression,
                 // so moving it into a closure cannot change what it means.
-                Ok(read_expr.postfix(format!(
-                    ".get({index_text}).cloned().unwrap_or_else(|| {missing})",
-                    index_text = index_text.delimited(),
-                    missing = missing.delimited()
-                )))
+                Ok(read_expr
+                    .postfix(format!(
+                        ".get({index_text}).cloned().unwrap_or_else(|| {missing})",
+                        index_text = index_text.delimited(),
+                        missing = missing.delimited()
+                    ))
+                    .owned())
             }
             Some(Type::Optional(inner_ty, _))
                 if matches!(self.mir.types.get(*inner_ty), Some(Type::List(_))) =>
@@ -2330,7 +2341,8 @@ impl FunctionEmitter<'_> {
                     "[{elements}].get({index_text}).cloned().unwrap_or_else(|| {missing})",
                     index_text = index_text.delimited(),
                     missing = missing.delimited()
-                )))
+                ))
+                .owned())
             }
             Some(Type::Tuple(items)) => {
                 let tuple_index = self.tuple_index(index, items.len())?;

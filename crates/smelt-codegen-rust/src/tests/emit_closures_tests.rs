@@ -557,7 +557,7 @@ export function run(a: () => unknown, b: () => unknown): boolean {
 }
 
 /// An adapted callback that is only *called* and *cloned* binds without `mut`,
-/// matching the erased `.call` path.
+/// matching the erased `.call` path, and takes a callback nothing reads later.
 #[test]
 fn adapted_callback_binds_without_mut() {
     let source = source_for(
@@ -570,7 +570,7 @@ function adapt(
 ",
     );
     assert!(
-        source.contains("let _smelt_adapted_callback = callback.clone();"),
+        source.contains("let _smelt_adapted_callback = callback;"),
         "the adapted callback must bind without mut: {source}"
     );
     assert!(

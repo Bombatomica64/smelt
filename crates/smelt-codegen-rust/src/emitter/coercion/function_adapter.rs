@@ -238,7 +238,7 @@ impl FunctionEmitter<'_> {
         let declared = self.nested_slot_declaration(operand)?;
         let _declared_abi = self.enter_declared_slot_abi(declared.is_some());
         let from = declared.as_ref().unwrap_or(at_site);
-        let place_text = self.place_expr(place)?;
+        let place_text = self.operand_expr(operand)?;
         let is_parameter = self.is_function_parameter_place(place)?;
         let wrapped = Wrapped {
             abi: from,
@@ -577,15 +577,19 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The adapter's parameter `index` as an owned value.
+    /// The adapter's parameter `index` as an owned value, for its one use.
     fn received_argument(&self, wanted: &Wanted<'_>, index: usize) -> RustExpr {
+        self.held_argument(wanted, index).given_up()
+    }
+
+    /// The adapter's parameter `index` as an owned value, which may be read again.
+    fn held_argument(&self, wanted: &Wanted<'_>, index: usize) -> RustExpr {
         let name = format!("smelt_arg{index}");
         let declared = wanted.abi.params.get(index);
         match declared.map(|param| self.parameter_passed(wanted.abi, index, *param)) {
             Some(Passing::Shared) => RustExpr::reference(name).cloned_value(),
             Some(Passing::Mutable) => RustExpr::loose(format!("*{name}")).cloned_value(),
-            // The adapter hands each of its own values on once.
-            Some(Passing::Value | Passing::Arguments) | None => RustExpr::path(name).given_up(),
+            Some(Passing::Value | Passing::Arguments) | None => RustExpr::path(name),
         }
     }
 
@@ -606,7 +610,8 @@ impl FunctionEmitter<'_> {
         }
         let unknown = self.type_id(Type::Unknown)?;
         let items = self.mir.types.intern_late(Type::List(unknown));
-        self.rendered_at_type(&self.received_argument(wanted, list), unknown, items, scope)
+        // Each parameter it stands for reads the list.
+        self.rendered_at_type(&self.held_argument(wanted, list), unknown, items, scope)
     }
 
     /// The text of `argument`, as the wrapped function takes it.
