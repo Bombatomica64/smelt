@@ -1,0 +1,41 @@
+True low low
+low
+low {<Level.HIGH: 5>: 'high'}
+KeyError 1
+{<Level.HIGH: 5>: 'high'}
+False None none
+KeyError 2
+gone {<Level.LOW: 1>: 'low', <Level.HIGH: 5>: 'high'}
+KeyError 2
+KeyError 2
+True high high
+high
+high {<Level.LOW: 1>: 'low'}
+KeyError 5.0
+{<Level.LOW: 1>: 'low'}
+True low low
+low
+low {<Level.HIGH: 5>: 'high'}
+KeyError True
+{<Level.HIGH: 5>: 'high'}
+True high high
+high
+high {<Level.LOW: 1>: 'low'}
+KeyError <Level.HIGH: 5>
+{<Level.LOW: 1>: 'low'}
+False None none
+KeyError 'low'
+gone {<Level.LOW: 1>: 'low', <Level.HIGH: 5>: 'high'}
+KeyError 'low'
+KeyError 'low'
+True False True True False
+{<Level.HIGH: 5>}
+set()
+KeyError 5
+True False 1 0
+True True False
+True 1 False
+[1] [<Level.HIGH: 5>] [<Level.LOW: 1>] [2]
+True True True False True
+True True True
+[<Level.HIGH: 5>] 2 2

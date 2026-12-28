@@ -89,6 +89,7 @@ impl ModuleBuilder<'_> {
 
     /// Lower a test expression (`if`, `while`, ...) as a Python truth test.
     fn python_condition(&mut self, test: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.note_object_use(test);
         let value = self.expression(test, body)?;
         self.python_truth(value, self.span(test.range()), body)
     }

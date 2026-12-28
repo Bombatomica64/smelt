@@ -15,18 +15,6 @@ use smelt_mir::{Mir, MirClass, MirClassProtocol};
 use crate::emitter::EmitContext;
 use crate::runtime_demand::Need;
 
-/// Whether the members of `class` are also `int`s.
-pub(crate) fn is_int_enum(class: &MirClass) -> bool {
-    class.protocols.iter().any(|protocol| {
-        matches!(
-            protocol,
-            MirClassProtocol::PyEnum {
-                also: Some(PyEnumData::Int)
-            }
-        )
-    })
-}
-
 /// What the members of `class` also are: `int`s, `str`s, or neither.
 pub(crate) fn enum_data(class: &MirClass) -> Option<PyEnumData> {
     class.protocols.iter().find_map(|protocol| {
@@ -41,21 +29,6 @@ pub(crate) fn enum_data(class: &MirClass) -> Option<PyEnumData> {
 /// Whether the members of some class of the program are also `int`s or `str`s.
 pub(crate) fn has_data_enum(mir: &Mir) -> bool {
     mir.classes.iter().any(|class| enum_data(class).is_some())
-}
-
-/// The expression for the number of the member `member`, borrowed inside it;
-/// `None` for a class that is no `IntEnum`.
-pub(crate) fn number_text(
-    mir: &Mir,
-    context: &EmitContext,
-    class: &MirClass,
-    member: &str,
-) -> Option<String> {
-    if is_int_enum(class) {
-        value_text(mir, context, class, member)
-    } else {
-        None
-    }
 }
 
 /// The expression for the `int` or `str` that the member `member` also is, borrowed
@@ -78,6 +51,28 @@ pub(crate) fn value_text(
         member.to_owned()
     };
     Some(format!("{instance}.{name}"))
+}
+
+/// `SmeltPyTyped::from_py_key` of an `IntEnum` or a `StrEnum`: `1` finds the
+/// member of the value 1 among the keys of a dictionary, as `CPython` does.
+/// Nothing for any other class.
+pub(crate) fn key_text(mir: &Mir, context: &EmitContext, class: &MirClass) -> String {
+    let Some(value) = value_text(mir, context, class, "smelt_member") else {
+        return String::new();
+    };
+    let members: Vec<String> = class
+        .static_fields
+        .iter()
+        .filter(|field| matches!(mir.types.get(field.ty), Some(Type::Class { name, .. }) if *name == class.name))
+        .filter_map(|field| Some(crate::globals::global_read_text(mir, field.global?)))
+        .collect();
+    if members.is_empty() {
+        return String::new();
+    }
+    format!(
+        "    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {{\n        Self::from_py_value(value).or_else(|| [{}].into_iter().find(|smelt_member| SmeltPyTyped::into_py_value({value}.clone()) == *value))\n    }}\n",
+        members.join(", ")
+    )
 }
 
 /// The order of the members of an `IntEnum` or a `StrEnum`: that of their values. Nothing

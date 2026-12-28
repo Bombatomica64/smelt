@@ -107,3 +107,11 @@ fn a_narrowed_instance_keeps_its_fields() -> TestResult {
         format!("the instance is erased to be narrowed:\n{show}"),
     )
 }
+
+/// A class whose orders ask one of two operands by their classes keeps every
+/// method the program gives it. The first one was lost where the ones added
+/// took its place.
+#[test]
+fn methods_beside_order_methods() -> TestResult {
+    verify_python_parity("methods_beside_order_methods")
+}

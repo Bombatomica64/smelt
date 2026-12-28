@@ -761,7 +761,7 @@ impl ModuleBuilder<'_> {
         }
         self.set_class_static_fields(class_item_id, static_fields_out.clone());
 
-        for body_stmt in &class.body {
+        for (place, body_stmt) in class.body.iter().enumerate() {
             match body_stmt {
                 Stmt::AnnAssign(ann) => {
                     let Expr::Name(target_name) = ann.target.as_ref() else {
@@ -878,7 +878,7 @@ impl ModuleBuilder<'_> {
                     // A slot pre-reserved by `reserve_class_method_slots` is
                     // overwritten in place so forward references resolved during
                     // an earlier sibling body keep a valid `ItemId`.
-                    let reserved_slot = method_slots.get(&func.range.start().to_u32()).copied();
+                    let reserved_slot = method_slots.get(&place).copied();
                     if Self::is_staticmethod(func) {
                         let mid = self.class_method_with_receiver(
                             class_name_str,
@@ -1977,8 +1977,8 @@ impl ModuleBuilder<'_> {
     /// Method resolution at call sites (`self.helper()`, `cls.helper()`,
     /// `Class.helper()`) looks methods up by name in [`Self::class_methods`] /
     /// [`Self::class_static_methods`]. Reserving placeholder items up front — keyed
-    /// by each method's source-range start so the main pass can overwrite the exact
-    /// slot — makes intra-class forward references resolvable regardless of
+    /// by each method's place in the class body so the main pass can overwrite the
+    /// exact slot — makes intra-class forward references resolvable regardless of
     /// declaration order.
     ///
     /// The reservation set mirrors the main class-body loop exactly: it skips
@@ -1994,9 +1994,9 @@ impl ModuleBuilder<'_> {
         class_name_str: &str,
         class_sym: Symbol,
         materialized_hooks_skipped: bool,
-    ) -> Result<HashMap<u32, ItemId>, SmeltError> {
-        let mut slots: HashMap<u32, ItemId> = HashMap::new();
-        for body_stmt in &class.body {
+    ) -> Result<HashMap<usize, ItemId>, SmeltError> {
+        let mut slots: HashMap<usize, ItemId> = HashMap::new();
+        for (place, body_stmt) in class.body.iter().enumerate() {
             let Stmt::FunctionDef(source_func) = body_stmt else {
                 continue;
             };
@@ -2075,7 +2075,7 @@ impl ModuleBuilder<'_> {
                 .entry(class_name_str.to_owned())
                 .or_default()
                 .insert(method_name.to_owned(), item_id);
-            slots.insert(func.range.start().to_u32(), item_id);
+            slots.insert(place, item_id);
         }
         Ok(slots)
     }

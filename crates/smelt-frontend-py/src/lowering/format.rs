@@ -666,7 +666,8 @@ impl ModuleBuilder<'_> {
                 let Some(value_ast) = next_value.next() else {
                     return Err(unsupported("not enough arguments for the template (TypeError in CPython)"));
                 };
-                let given = self.expression(value_ast, body)?;
+                let read = self.expression(value_ast, body)?;
+                let given = self.whole_tuple(read, body);
                 if !is_written_tuple && self.may_be_a_tuple(Self::expr_ty(body, given)) {
                     return Ok(None);
                 }
@@ -767,6 +768,9 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `ty` is a tuple for some of its values: `%`
     /// formats each item of one.
     fn may_be_a_tuple(&self, ty: TypeId) -> bool {
+        if self.any_length_item(ty).is_some() {
+            return true;
+        }
         match self.ctx.krate.types.get(ty) {
             Some(Type::Tuple(_) | Type::PyValue | Type::TypeParam { .. }) => true,
             Some(Type::Optional(inner, _)) => self.may_be_a_tuple(*inner),

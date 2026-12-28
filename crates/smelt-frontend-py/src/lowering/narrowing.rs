@@ -1596,11 +1596,14 @@ impl ModuleBuilder<'_> {
             Some(&Type::Optional(present, _)) => present,
             _ => Self::expr_ty(body, stored),
         };
+        let is_doubtful = self.scope.narrowed.0.get(&key).is_some_and(|fact| fact.is_doubtful);
+        if is_doubtful && let Some(read) = self.changed_place_read(stored, (key, present), span, body) {
+            return read;
+        }
         if present == narrowed {
             return self.present_read(stored, (key, narrowed), span, body);
         }
-        let is_doubtful = self.scope.narrowed.0.get(&key).is_some_and(|fact| fact.is_doubtful);
-        if is_doubtful && matches!(self.ctx.krate.types.get(narrowed), Some(Type::Class { .. })) {
+        if is_doubtful {
             return body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: stored, target: narrowed, can_fail: true }, ty: narrowed, span });
         }
         let held = if present == Self::expr_ty(body, stored) {

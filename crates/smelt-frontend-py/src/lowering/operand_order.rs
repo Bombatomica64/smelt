@@ -115,10 +115,7 @@ impl ModuleBuilder<'_> {
                 continue;
             };
             let target = extended.get_or_insert_with(|| class.clone());
-            // Methods are told apart by where they start.
-            let places = ruff_text_size::TextSize::try_from(target.body.len()).ok();
-            let start = class.name.range.end();
-            method.range = TextRange::empty(places.and_then(|count| start.checked_add(count)).unwrap_or(start));
+            method.range = TextRange::empty(class.name.range.end());
             target.body.push(Stmt::FunctionDef(method));
         }
         if extended.is_some() {

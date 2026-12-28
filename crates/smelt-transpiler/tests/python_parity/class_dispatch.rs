@@ -151,3 +151,10 @@ fn names_of_nested_classes() -> TestResult {
     verified_program("names_of_nested_classes")?;
     Ok(())
 }
+
+/// `a + b` of values of no static type asks `b.__radd__` first where the class
+/// of `b` is below that of `a` and has another one.
+#[test]
+fn reflected_methods_of_subclasses() -> TestResult {
+    verified_program("reflected_methods_of_subclasses").map(drop)
+}

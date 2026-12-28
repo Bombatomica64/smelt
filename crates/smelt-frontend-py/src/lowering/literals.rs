@@ -335,6 +335,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         self.note_operand_names(expr, body);
         self.note_none_use(expr);
+        self.note_place_uses(expr, type_hint);
         if let Some(slot) = type_hint
             && let Some(wrapper) = self.polymorphic_wrapper(expr, slot, body)
         {
@@ -819,6 +820,7 @@ impl ModuleBuilder<'_> {
             Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
         );
         let calls = slot.is_some_and(|wanted| self.takes_functions(wanted));
+        self.note_item_use(item, slot);
         let value = if displays {
             self.callable_operand(item, body, slot)?
         } else {
@@ -1872,7 +1874,8 @@ impl ModuleBuilder<'_> {
 
     /// `template % values` where the template or what it formats is known only
     /// when it runs. A `str` always answers a `str`.
-    fn percent_format_at_run_time(&mut self, template: smelt_hir::ExprId, values: smelt_hir::ExprId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    fn percent_format_at_run_time(&mut self, template: smelt_hir::ExprId, given: smelt_hir::ExprId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let values = self.whole_tuple(given, body);
         let (any, text) = (self.intern_type(Type::PyValue), self.intern_type(Type::PyStr));
         self.special_methods_ran(&[values], &["__str__", "__repr__"], body);
         let kind = ExprKind::PyValueCall { op: smelt_hir::PyValueOp::Arithmetic(smelt_hir::PyArithmeticOp::Mod), left: template, right: values };

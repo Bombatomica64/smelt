@@ -11,11 +11,12 @@
 pub enum SmeltPyArithmetic { Add, Sub, Mul, Div, FloorDiv, Mod, Pow, Shl, Shr, And, Or, Xor }
 
 /// Which operand of an operator a class answers it for: the left one
-/// (`__sub__`), the right one (`__rsub__`), or the left one of the augmented
-/// assignment (`__isub__`).
+/// (`__sub__`), the right one (`__rsub__`), the left one of the augmented
+/// assignment (`__isub__`), or the right one whose class is below the left
+/// one's and has another `__rsub__`: that one is asked first.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
-pub enum SmeltPySide { Left, Right, InPlace }
+pub enum SmeltPySide { Left, Right, InPlace, Below }
 
 /// An ordering comparison of a dynamic value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -109,6 +110,9 @@ fn smelt_py_operate(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyV
     }
     if let (Some(left), Some(right)) = (SmeltPyNumber::of(left), SmeltPyNumber::of(right)) && let Some(result) = op.numbers(&left, &right)? {
         return Ok(result);
+    }
+    if let (SmeltPyValue::Object(_), SmeltPyValue::Object(object)) = (left, right) && let Some(result) = object.object_operate(op, SmeltPySide::Below, left) {
+        return result;
     }
     if let SmeltPyValue::Object(object) = left && let Some(result) = object.object_operate(op, SmeltPySide::Left, right) {
         return result;
