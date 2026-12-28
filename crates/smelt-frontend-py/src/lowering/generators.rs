@@ -401,14 +401,12 @@ impl ModuleBuilder<'_> {
         };
         // next(it, fallback) evaluates both arguments in order before
         // resuming the iterator, even when it yields a value.
-        let (iterator, fallback) = if let Some(otherwise) = fallback {
+        let (iterator, fallback) = fallback.map_or((generator, None), |otherwise| {
             let fallback_ty = Self::expr_ty(body, otherwise);
             let handle = self.bind_synthetic(block, "__smelt_generator", generator, generator_ty, span, body);
             let held = self.bind_synthetic(block, "__smelt_default", otherwise, fallback_ty, span, body);
             (Self::held_read(handle, span, body), Some(Self::held_read(held, span, body)))
-        } else {
-            (generator, None)
-        };
+        });
         let next = body.push_expr(HirExpr {
             kind: ExprKind::GeneratorNext {
                 generator: iterator,
