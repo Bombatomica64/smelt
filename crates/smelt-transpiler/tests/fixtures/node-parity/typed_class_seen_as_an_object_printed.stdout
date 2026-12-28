@@ -1,0 +1,4 @@
+[class K] { v: 1, w: 'x' } [ [class K] { v: 1, w: 'x' } ] { shape: [class K] { v: 1, w: 'x' } }
+[class Sub extends K] { u: 3 } [ [class Sub extends K] { u: 3 } ] { shape: [class Sub extends K] { u: 3 } }
+{ v: 4 } [ { v: 4 } ] { shape: { v: 4 } }
+1 { shape: [class K] { v: 1, w: 'x' }, n: 1 }

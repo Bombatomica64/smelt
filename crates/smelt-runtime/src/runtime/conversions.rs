@@ -15,6 +15,13 @@ pub trait IntoSmeltUnknown {
     fn smelt_member_hash_key(&self) -> Option<u64> where Self: Clone + Sized {
         smelt_js_member_hash_key(&self.clone().into_smelt_unknown())
     }
+// @smelt:if py_unhashable
+    //~ The same of a Python value, or the names of its type and of the one that
+    //~ keeps it from being hashed.
+    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> where Self: Clone + Sized { Ok(self.smelt_member_hash_key()) }
+    //~ The hash of this value as a dictionary's key, or its `TypeError`.
+    fn py_key_hash(&self) -> Option<u64> where Self: Clone + Sized { self.py_member_hash().unwrap_or_else(|[name, part]| smelt_panic_throw(smelt_py_unusable(name, "a dict key", part))) }
+// @smelt:end
     //~ A lossless integer key for Set membership, only for representations
     //~ where equal keys imply SameValueZero and no other value equals one.
     //~ Opt out by default: discovering keys must never invoke user code.
@@ -315,7 +322,7 @@ impl<T: Clone> SmeltIntoUnknownWith<T> for &SmeltList<T> {
 }
 
 impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + Into<JsString>, V: Clone> SmeltIntoUnknownWith<V> for SmeltRecord<K, V> {
-    fn into_smelt_unknown_with(self, mut erase: impl FnMut(V) -> SmeltUnknown) -> SmeltUnknown { /*@if record_views*/if let Some(object) = self.store.seen.get().and_then(|seen| seen.seen_shown()) { return SmeltUnknown::Object(object); } /*@end*//*@if accessor_dicts*/if let Some(object) = self.store.viewed_object() { return object; } /*@end*/SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().map(|(key, value)| (key, erase(value))).collect::<Vec<_>>())) }
+    fn into_smelt_unknown_with(self, mut erase: impl FnMut(V) -> SmeltUnknown) -> SmeltUnknown { /*@if record_views*/if let Some(object) = self.store.seen.get().and_then(|seen| seen.seen_shown()) { return SmeltUnknown::Object(object); } /*@end*//*@if viewed_objects*/if let Some(object) = self.smelt_viewed() { return object; } /*@end*/SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().map(|(key, value)| (key, erase(value))).collect::<Vec<_>>())) }
 }
 
 pub trait SmeltFromUnknown {
@@ -541,7 +548,7 @@ impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + '
 //=         self.into_smelt_unknown()
 //=     }
     // @smelt:end
-    fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match smelt_not_null(value, "object") { /*@if argument_aliases*/SmeltUnknown::Object(object) if SMELT_ADOPTS.with(::std::cell::Cell::get).is_some() || object.store.is_live() => { if let Some(view) = object.smelt_typed_view(V::smelt_from_unknown, |value: &V| value.clone().smelt_shared_erasure()) && let Some(view) = (&view as &dyn ::std::any::Any).downcast_ref::<Self>() { return view.clone(); } let dictionary = Self::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))); if let Some(typed) = (&dictionary as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { object.smelt_adopt_dictionary(typed.clone()); } dictionary } /*@end*/SmeltUnknown::Object(object) => { /*@if live_views*/if let Some(dictionary) = object.store.live.borrow().as_ref().and_then(|link| smelt_live_origin::<Self>(&*link.object)) { return dictionary; } /*@end*/if let Some(dictionary) = (&object.smelt_shared_record() as &dyn ::std::any::Any).downcast_ref::<Self>() { return dictionary.clone(); } SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))) }, _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match smelt_not_null(value, "object") { /*@if argument_aliases*/SmeltUnknown::Object(object) if SMELT_ADOPTS.with(::std::cell::Cell::get).is_some() || object.store.is_live() => { if let Some(view) = object.smelt_typed_view(V::smelt_from_unknown, |value: &V| value.clone().smelt_shared_erasure()) && let Some(view) = (&view as &dyn ::std::any::Any).downcast_ref::<Self>() { return view.clone(); } let dictionary = SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))); if let Some(typed) = (&dictionary as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { let adopted = object.smelt_adopt_dictionary(typed.clone()); if let Some(adopted) = (&adopted as &dyn ::std::any::Any).downcast_ref::<Self>() { return adopted.clone(); } } dictionary } /*@end*/SmeltUnknown::Object(object) => { /*@if live_views*/if let Some(dictionary) = object.store.live.borrow().as_ref().and_then(|link| smelt_live_origin::<Self>(&*link.object)) { return dictionary; } /*@end*/if let Some(dictionary) = (&object.smelt_shared_record() as &dyn ::std::any::Any).downcast_ref::<Self>() { return dictionary.clone(); } SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))) }, _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
 
 //~ Un-erase a `Map`. A `__smelt_map` marker object restores the original
 //~ entries (from the `[[k, v], ...]` pair array) and the source `id`, so the
@@ -671,6 +678,9 @@ impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknow
     fn smelt_member_hash_key(&self) -> Option<u64> {
         self.as_ref().map_or_else(|| smelt_js_member_hash_key(&SmeltUnknown::Undefined), T::smelt_member_hash_key)
     }
+// @smelt:if py_unhashable
+    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { self.as_ref().map_or_else(|| Ok(self.smelt_member_hash_key()), T::py_member_hash) }
+// @smelt:end
 // @smelt:end
 // @smelt:if nested_absence
     fn smelt_is_undefined(&self) -> bool {
@@ -752,6 +762,9 @@ impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/> IntoSmeltUnk
 // @smelt:if py_tuple_keys
     fn smelt_same_member(&self, other: &Self) -> bool { self.0.smelt_same_member(&other.0) }
     fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&[self.0.smelt_member_hash_key()?])) }
+// @smelt:if py_unhashable
+    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { smelt_py_tuple_member_hash([self.0.py_member_hash()]) }
+// @smelt:end
 // @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
@@ -773,6 +786,9 @@ impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/, B: IntoSmelt
 // @smelt:if py_tuple_keys
     fn smelt_same_member(&self, other: &Self) -> bool { self.0.smelt_same_member(&other.0) && self.1.smelt_same_member(&other.1) }
     fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&[self.0.smelt_member_hash_key()?, self.1.smelt_member_hash_key()?])) }
+// @smelt:if py_unhashable
+    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { smelt_py_tuple_member_hash([self.0.py_member_hash(), self.1.py_member_hash()]) }
+// @smelt:end
 // @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
@@ -815,7 +831,7 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
 // @smelt:if record_views
         if let Some(object) = self.store.seen.get().and_then(|seen| seen.seen_shown()) { return SmeltUnknown::Object(object); }
 // @smelt:end
-        /*@if accessor_dicts*/if let Some(object) = self.store.viewed_object() { return object; }/*@end*/
+        /*@if viewed_objects*/if let Some(object) = self.smelt_viewed() { return object; }/*@end*/
 // @smelt:if strays
         SmeltUnknown::Object(SmeltObject::with_id(self.id, self.smelt_carried().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value, other => JsString::from(match other { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), /*@if bigint*/SmeltUnknown::BigInt(value) => value.to_string(), /*@end*//*@if py_value*/SmeltUnknown::Python(value) => value.to_string(), /*@end*/SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }; (key, value.map_or_else(|kept| kept, IntoSmeltUnknown::into_smelt_unknown)) }).collect()))
 // @smelt:else
@@ -853,6 +869,9 @@ macro_rules! smelt_unknown_tuple {
             fn smelt_member_hash_key(&self) -> Option<u64> {
                 Some(smelt_js_hash_one(&[$(self.$index.smelt_member_hash_key()?),+]))
             }
+            // @smelt:if py_unhashable
+            fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { smelt_py_tuple_member_hash([$(self.$index.py_member_hash()),+]) }
+            // @smelt:end
             // @smelt:end
         }
         impl<$($name: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*//*@if nested_containers*/ + 'static/*@end*/),+> SmeltFromUnknown for ($($name,)+) {

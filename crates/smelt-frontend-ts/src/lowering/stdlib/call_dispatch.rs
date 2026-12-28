@@ -212,6 +212,12 @@ impl<'builder> ModuleBuilder<'builder> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(installed) = self.installed_member_call(call, body) {
+            return Ok(installed);
+        }
+        if let Some(change) = self.prototype_object_change(call, body)? {
+            return Ok(change);
+        }
         if let Some(call) = self.super_method_call(call, body)? {
             return Ok(call);
         }

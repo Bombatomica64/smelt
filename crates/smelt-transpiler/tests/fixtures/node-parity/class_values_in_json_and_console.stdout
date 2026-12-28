@@ -1,0 +1,18 @@
+{"n":1} [null,null,1] undefined
+undefined [null] {"n":2} {"v":4}
+{"n":1} [null] {"x":{"n":1},"y":[null]}
+{
+  "a": [
+    null
+  ],
+  "n": 1
+}
+["J!",{"j":"J!"}]
+{"n":1}
+{"k":"fn","n":1}
+[class K] { v: 1, w: { z: 2 } } [class K] { v: 1, w: { z: 2 } } [class Sub extends K] { u: 'x' } [class Empty] { v: 4 }
+{ k: [class K] { v: 1, w: { z: 2 } }, n: 1 } [ [class K] { v: 1, w: { z: 2 } } ] { shape: [class K] { v: 1, w: { z: 2 } }, n: 2 } [ [class Sub extends K] { u: 'x' }, [class Empty] ] { k: [class Sub extends K] { u: 'x' } }
+Map(1) { 'k' => [class K] { v: 1, w: { z: 2 } } } Set(1) { [class K] { v: 1, w: { z: 2 } } }
+<ref *1> [class Ring] { self: [Circular *1], k: 1 }
+{ x: { y: { z: [Function], e: [class Empty], w: [Object] } } }
+[class K] { v: 1, w: { z: 2 }, extra: 5 }

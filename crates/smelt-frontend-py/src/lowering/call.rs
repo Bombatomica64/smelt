@@ -30,6 +30,15 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.dynamic_method_call(call, body)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.member_value_method(call, body, type_hint)? {
+            return Ok(expr);
+        }
+        if let Some(expr) = self.value_of_call(call, body)? {
+            return Ok(expr);
+        }
+        if let Some(valued) = self.library_call_of_values(call, body) {
+            return self.call_expression_with_hint(&valued, body, type_hint);
+        }
         if let Some(expr) = self.enum_call_expression(call, body)? {
             return Ok(expr);
         }
@@ -61,6 +70,13 @@ impl ModuleBuilder<'_> {
             return Ok(expr);
         }
         if let Some(expr) = self.exception_call_expression(call, body)? {
+            return Ok(expr);
+        }
+        // `Outer.Deep.Leaf(..)` makes a nested class; it calls no method of
+        // `Outer.Deep`, which the handlers below would lower as a value.
+        if self.nested_class_path(&call.func).is_some()
+            && let Some(expr) = self.named_item_call_expression(call, body, type_hint)?
+        {
             return Ok(expr);
         }
         // A method of a user class is the class's, whatever builtin method it
@@ -625,8 +641,24 @@ impl ModuleBuilder<'_> {
             {
                 return Ok(Some(expr));
             }
+            if name.id.as_str() == "iter"
+                && let [iterable] = call.arguments.args.as_ref()
+                && call.arguments.keywords.is_empty()
+            {
+                return self.iter_of(iterable, call.range(), body).map(Some);
+            }
             if name.id.as_str() == "isinstance" {
                 return self.isinstance_expression(call, body, span).map(Some);
+            }
+            if name.id.as_str() == "issubclass"
+                && let Some(answer) = self.issubclass_expression(call, body, span)?
+            {
+                return Ok(Some(answer));
+            }
+            if name.id.as_str() == "type"
+                && let Some(class) = self.exception_type_call(call, body, span)?
+            {
+                return Ok(Some(class));
             }
             if matches!(name.id.as_str(), "list" | "set" | "dict" | "tuple")
                 && let Some(expr) =
@@ -955,6 +987,36 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Whether one argument list does not do for `method` of every class of the
+    /// union `receiver_ty`: a class packs its arguments (`*args`), or leaves some
+    /// to a default of its own.
+    fn binds_by_member(&self, call: &ruff_python_ast::ExprCall, receiver_ty: TypeId, method: &str) -> bool {
+        let Some(Type::Union(members)) = self.ctx.krate.types.get(receiver_ty) else {
+            return false;
+        };
+        members.iter().any(|member| {
+            let Some(dispatch) = self.class_method_dispatch(*member, method) else {
+                return false;
+            };
+            let packs = self.call_shape_of(dispatch.item).is_some_and(|shape| shape.parameters.takes_items || shape.parameters.takes_names);
+            let taken = self.parameter_types(MemberCallee { item: Some(dispatch.item), label: method, is_bound: true, receiver: None }).len();
+            packs || taken != call.arguments.len()
+        })
+    }
+
+    /// The call `receiver.method(..)` on a union, with the arguments bound to
+    /// the parameters of the class the receiver is of.
+    fn call_of_each_member(&mut self, call: &ruff_python_ast::ExprCall, receiver: smelt_hir::ExprId, method: &str, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(call.range());
+        self.union_member_dispatch(receiver, span, body, |this, member, arena| {
+            let member_ty = Self::expr_ty(arena, member);
+            let item = this.class_method_dispatch(member_ty, method).map(|dispatch| dispatch.item);
+            let callee = MemberCallee { item, label: &format!("method '{method}'"), is_bound: true, receiver: Some(member_ty) };
+            let args = this.member_call_args(call, callee, arena)?;
+            this.protocol_method_expr(ProtocolMethodCall { receiver: member, method: method.to_owned(), args }, arena)
+        })
+    }
+
     /// The method whose parameters the arguments of a call on a union bind.
     ///
     /// One call passes one argument list to whichever arm it reaches, so every
@@ -1051,6 +1113,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let span = self.span(call.range());
         let mut given = None;
+        let is_class = |name: &String| self.items.get(name).is_some_and(|item| matches!(self.item_ref(*item), Item::Class(_)));
         // Named function call OR class constructor call. A hoisted nested
         // class is constructed through its qualified path (`Outer.Inner(..)`).
         let callee_name = match call.func.as_ref() {
@@ -1058,10 +1121,10 @@ impl ModuleBuilder<'_> {
             func @ Expr::Attribute(_) => self.nested_class_path(func),
             // `Stack[str]()`: the class at the type arguments given.
             Expr::Subscript(subscript) => {
-                let class = expr_type_name(&subscript.value)
-                    .filter(|name| !self.scope.locals.contains_key(*name))
-                    .map(str::to_owned)
-                    .filter(|name| self.items.get(name).is_some_and(|item| matches!(self.item_ref(*item), Item::Class(_))));
+                let class = self.nested_class_path(&subscript.value).or_else(|| {
+                    let name = expr_type_name(&subscript.value).filter(|name| !self.scope.locals.contains_key(*name));
+                    name.map(str::to_owned).filter(is_class)
+                });
                 if class.is_some() {
                     given = Some(self.annotation_to_hir(&call.func)?);
                 }
@@ -1322,8 +1385,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// `next(g)` / `next(g, default)` on a generator: one resumption
-    /// (`generator_resume_expression`). `None` when the argument is not a
-    /// generator.
+    /// (`generator_resume_expression`), or on an object with a `__next__`.
     fn next_call_expression(
         &mut self,
         call: &ruff_python_ast::ExprCall,
@@ -1336,11 +1398,21 @@ impl ModuleBuilder<'_> {
             _ => return Ok(None),
         };
         let generator = self.expression(generator_ast, body)?;
-        let Some(Type::Generator { is_async: false, yield_ty, .. }) = self.ctx.krate.types.get(Self::expr_ty(body, generator)).cloned() else {
-            return Err(SmeltError::unsupported(span, "next() is supported on a generator"));
+        let item = match self.ctx.krate.types.get(Self::expr_ty(body, generator)) {
+            Some(&Type::Generator { is_async: false, yield_ty, .. }) => Some(yield_ty),
+            _ => None,
         };
-        let default = default_ast.map(|default| self.expression_with_hint(default, body, Some(yield_ty))).transpose()?;
-        self.generator_resume_expression(generator, None, smelt_hir::GeneratorResumeKind::Next, default, span, body).map(Some)
+        // An `int` beside a generator of `float`s is answered as the `int` it is.
+        let hint = item.filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Float)));
+        let default = default_ast.map(|default| self.expression_with_hint(default, body, hint)).transpose()?;
+        if item.is_none() {
+            return self.next_of_object((generator, default), call.range(), body).map(Some);
+        }
+        // Both arguments are evaluated before the generator is resumed.
+        let evaluated_in = default_ast.filter(|default| !default.is_literal_expr()).map(|_| body.push_block(span));
+        let [resumed, fallback] = [Some(generator), default].map(|argument| argument.map(|value| evaluated_in.map_or(value, |held| self.held_value(value, held, body))));
+        let result = self.generator_resume_expression(resumed.unwrap_or(generator), None, smelt_hir::GeneratorResumeKind::Next, fallback, span, body)?;
+        Self::block_result(evaluated_in, result, body).map(Some)
     }
 
     /// `g.send(value)` on a generator: resume it with `value` as the result of
@@ -1669,7 +1741,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
             let is_dynamic = self.holds_python_value(*expected) || self.holds_python_value(supplied) || self.bound_of(supplied).is_some();
-            if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.has_int_at_float(supplied, *expected) || self.is_member_at_number(supplied, *expected) {
+            if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.has_int_at_float(supplied, *expected) || self.is_member_at_value(supplied, *expected) {
                 *arg = self.at_dynamic_slot(*arg, *expected, body)?;
                 continue;
             }
@@ -1751,7 +1823,10 @@ impl ModuleBuilder<'_> {
         {
             return Ok(CallArgument::Reference(Box::new(reference)));
         }
-        let lowered = self.callable_operand(arg, body, hint)?;
+        let mut lowered = self.callable_operand(arg, body, hint)?;
+        if let Some(slot) = hint {
+            lowered = self.made_container_at(arg, lowered, slot, body)?;
+        }
         // A bare type parameter is bound to the tuple.
         let takes_tuple = param.is_some_and(|ty| self.slot_holds_tuple(ty));
         Ok(CallArgument::Lowered(if takes_tuple { self.whole_tuple(lowered, body) } else { lowered }))
@@ -1916,13 +1991,10 @@ impl ModuleBuilder<'_> {
                 entries.push((key, value));
             } else {
                 Self::flush_kwargs_entries(&mut chunks, &mut entries, dict_ty, span, body);
-                let unpacked = self.expression_with_hint(&keyword.value, body, Some(dict_ty))?;
-                if Self::expr_ty(body, unpacked) != dict_ty {
-                    return Err(SmeltError::unsupported(
-                        self.span(keyword.value.range()),
-                        "unpacked kwargs must match the **kwargs dictionary type",
-                    ));
-                }
+                let given = self.expression_with_hint(&keyword.value, body, Some(dict_ty))?;
+                let unpacked = self
+                    .read_at_type(given, dict_ty, body)?
+                    .ok_or_else(|| SmeltError::unsupported(self.span(keyword.value.range()), "unpacked kwargs must match the **kwargs dictionary type"))?;
                 chunks.push(unpacked);
             }
         }
@@ -2029,6 +2101,9 @@ impl ModuleBuilder<'_> {
         // A union receiver dispatches statically when every arm declares the
         // method; see `union_method_return_ty`.
         if let Some((return_ty, method_sym)) = self.union_method_return_ty(receiver_ty, method) {
+            if self.binds_by_member(call, receiver_ty, method) {
+                return self.call_of_each_member(call, receiver, method, body).map(Some);
+            }
             let callee = self.union_callee(call, receiver_ty, method)?;
             let args = self.member_call_args(call, MemberCallee { item: callee, label: &format!("method '{method}'"), is_bound: true, receiver: None }, body)?;
             return Ok(Some(body.push_expr(HirExpr {

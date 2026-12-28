@@ -5514,6 +5514,7 @@ fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key:
         let _ = holder;
         value = function(Vec::from([SmeltUnknown::String(key.text().into()), value])).unwrap_or_else(|error| smelt_panic_throw(error));
     }
+    if matches!(&value, SmeltUnknown::Object(object) if object.contains_key("__smelt_call")) { return SmeltUnknown::Undefined; }
     value
 }
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
@@ -5657,7 +5658,6 @@ fn smelt_json_write_erased(key: SmeltJsonKey<'_>, value: SmeltUnknown, out: &mut
     let value = if matches!(value, SmeltUnknown::Object(_)) { smelt_json_property(&SmeltJsonReplacer::None, &SmeltUnknown::Undefined, key, value) } else { value };
     match &value {
         SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => Ok(false),
-        SmeltUnknown::Object(object) if matches!(key, SmeltJsonKey::Top) && object.contains_key("__smelt_call") => Ok(false),
         _ => { smelt_json_write(&value, &SmeltJsonReplacer::None, &mut Vec::new(), out)?; Ok(true) }
     }
 }
@@ -6391,7 +6391,7 @@ fn main() {
     loop {
     _smelt_tmp_13 = pairs.len();
     _smelt_tmp_14 = _smelt_tmp_12 < _smelt_tmp_13;
-    if _smelt_tmp_14 {
+    if !(_smelt_tmp_14) { break; }
     __smelt_for_item = pairs.borrow()[_smelt_tmp_12].clone();
     name = (usize::try_from(0_i64).ok()).and_then(|smelt_index| __smelt_for_item.borrow().get(smelt_index).cloned());
     value = (usize::try_from(1_i64).ok()).and_then(|smelt_index| __smelt_for_item.borrow().get(smelt_index).cloned());
@@ -6423,10 +6423,9 @@ fn main() {
     }
     }
     _smelt_tmp_12 = _smelt_tmp_12 + 1;
-    } else {
-    return results;
+    continue;
     }
-    }
+    results
     });
     collect = _smelt_tmp_13.clone();
     _smelt_tmp_14 = (collect)(true);

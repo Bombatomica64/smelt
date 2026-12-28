@@ -151,6 +151,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
     pub(in crate::lowering) fn read_program_facts(&mut self, program: &Program<'_>) {
         self.type_param_owners = super::super::type_param_owners::type_param_owners(program);
         self.adopt_source_facts(super::super::source_facts::SourceFacts::collect(program));
+        for module in self.ctx.loaded_modules.modules().to_vec() {
+            self.loaded_namespace_type(&module);
+        }
     }
 
     /// Adopt what the TypeScript checker established about this module, when

@@ -149,6 +149,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// How a function of each protocol that describes one is called, by name
     /// (`lowering/callable_protocols.rs`).
     callable_protocols: HashMap<String, LocalCallback>,
+    /// The protocol and class types being asked whether the second conforms to the
+    /// first (`structurally_conforms`).
+    conforming: Vec<(TypeId, TypeId)>,
     /// The module-level classes, by name (`lowering/method_instances.rs`).
     module_classes: HashMap<String, std::rc::Rc<StmtClassDef>>,
     /// The classes generic over a `ParamSpec`, with its name
@@ -251,6 +254,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// How each value read is used, by the place it is written at
     /// (`lowering/narrowing.rs`, `present_read`).
     none_uses: HashMap<Span, NoneUse>,
+    /// The uses that take a value of a wider type than a test found
+    /// (`lowering/place_uses.rs`).
+    place_uses: HashMap<Span, PlaceUse>,
     /// Module-level definitions (functions, classes) whose lowering failed.
     /// Their diagnostic is already reported; a later statement that fails
     /// only because it uses one is a cascade, not a second problem.
@@ -282,6 +288,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The synthesized `args` getter of each exception root (a user exception
     /// class whose base is a builtin exception class), by the root's name.
     exception_args_getters: HashMap<String, ItemId>,
+    /// The getter of what holds the `__context__` of each exception root, in a
+    /// program that names one.
+    exception_context_getters: HashMap<String, ItemId>,
     /// The caught-exception local of each enclosing `except` clause, innermost
     /// last, which a bare `raise` re-raises.
     handled_exceptions: Vec<smelt_hir::LocalId>,
@@ -455,6 +464,28 @@ enum PythonArithmetic {
     Bitwise(BinOp),
 }
 
+impl PythonArithmetic {
+    /// The operator as the methods of a class and a dynamic value answer it.
+    const fn as_method(self) -> Option<smelt_hir::PyArithmeticOp> {
+        use smelt_hir::PyArithmeticOp as Op;
+        Some(match self {
+            Self::Plain(BinOp::Add) => Op::Add,
+            Self::Plain(BinOp::Sub) => Op::Sub,
+            Self::Plain(BinOp::Mul) => Op::Mul,
+            Self::Division(PythonDivisionOp::TrueDiv) => Op::Div,
+            Self::Division(PythonDivisionOp::FloorDiv) => Op::FloorDiv,
+            Self::Division(PythonDivisionOp::Mod) => Op::Mod,
+            Self::Power => Op::Pow,
+            Self::Shift(PyNumericOp::Shl) => Op::Shl,
+            Self::Shift(PyNumericOp::Shr) => Op::Shr,
+            Self::Bitwise(BinOp::BitAnd) => Op::And,
+            Self::Bitwise(BinOp::BitOr) => Op::Or,
+            Self::Bitwise(BinOp::BitXor) => Op::Xor,
+            Self::Plain(_) | Self::Shift(_) | Self::Bitwise(_) => return None,
+        })
+    }
+}
+
 /// A Python `*args` parameter represented as one list argument.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct VarArgParam {
@@ -607,6 +638,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             overloads: HashMap::new(),
             undescribed_call: None,
             callable_protocols: HashMap::new(),
+            conforming: Vec::new(),
             module_classes: HashMap::new(),
             spec_classes: std::collections::BTreeMap::new(),
             param_specs: std::collections::BTreeSet::new(),
@@ -643,6 +675,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             import_aliases: HashMap::new(),
             operand_names: HashSet::new(),
             none_uses: HashMap::new(),
+            place_uses: HashMap::new(),
             failed_definitions: HashSet::new(),
             enclosing_loops: Vec::new(),
             pytest_fixtures: IndexMap::new(),
@@ -653,6 +686,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             named_tuple_fields: HashMap::new(),
             exception_constructors: HashMap::new(),
             exception_args_getters: HashMap::new(),
+            exception_context_getters: HashMap::new(),
             handled_exceptions: Vec::new(),
             module_awaits: false,
             defer_bodies: BodyLowering::Eager,
@@ -1028,10 +1062,18 @@ include!("lowering/statement.rs");
 include!("lowering/unpacking.rs");
 include!("lowering/control_flow.rs");
 include!("lowering/narrowing.rs");
+include!("lowering/place_uses.rs");
+include!("lowering/runtime_protocols.rs");
 // Python truth tests (`if xs:`, `not s`, `bool(x)`).
 include!("lowering/truthiness.rs");
 // Exception classes, `raise` and `try`/`except`.
 include!("lowering/exceptions.rs");
+// A class of exceptions as a value, and `isinstance` of an exception.
+include!("lowering/exception_values.rs");
+// The `__context__` of an exception.
+include!("lowering/exception_context.rs");
+// `with` and `async with`.
+include!("lowering/context_managers.rs");
 // Match statement and block lowering helpers.
 include!("lowering/match.rs");
 // Generator functions: `yield` and the generator a call answers.
@@ -1044,6 +1086,8 @@ include!("lowering/source_templates.rs");
 include!("lowering/stdlib_itertools.rs");
 // Literal and base expression lowering helpers.
 include!("lowering/literals.rs");
+// `{**a, "x": 1}` and `a | b` of dictionaries.
+include!("lowering/dict_merge.rs");
 include!("lowering/call.rs");
 // Collection constructor and list/set/dict helpers.
 include!("lowering/list.rs");

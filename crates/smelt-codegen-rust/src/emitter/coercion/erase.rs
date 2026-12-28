@@ -204,6 +204,40 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// The erased object `object` as the typed dictionary of `item`s it is
+    /// (`SmeltObject::smelt_as_dictionary`), `item_text` converting one erased
+    /// `smelt_value`. `None` in a program that writes no such object, and for an item
+    /// that does not convert both ways, of which the dictionary is a copy.
+    pub(super) fn shared_dictionary_text(
+        &self,
+        object: &str,
+        item_text: &str,
+        item: TypeId,
+    ) -> Option<String> {
+        self.shares_dictionaries_of(item).then(|| {
+            format!("{object}.smelt_as_dictionary(|smelt_value: SmeltUnknown| {item_text})")
+        })
+    }
+
+    /// Whether a dictionary of type `ty` may have been given a value of another type,
+    /// which a copy of it then has too.
+    pub(in crate::emitter) fn may_mix_entries(&self, ty: TypeId) -> bool {
+        self.context.demand().has(Need::MixedEntries)
+            && matches!(self.mir.types.get(ty), Some(Type::Dict(key, value))
+                if self.mir.types.get(*value) != Some(&Type::Unknown)
+                    && (self.is_prop_key_record_key(*key)
+                        || self.mir.types.get(*key) == Some(&Type::String)
+                            && self.dict_uses_smelt_record(*key))
+                    && record::type_round_trips_unknown(self.mir, self.context, *value))
+    }
+
+    /// Whether an untyped object read as a dictionary of `item`s is that object.
+    pub(super) fn shares_dictionaries_of(&self, item: TypeId) -> bool {
+        self.context.demand().has(Need::SharedDictionaries)
+            && self.mir.types.get(item) != Some(&Type::Unknown)
+            && record::type_round_trips_unknown(self.mir, self.context, item)
+    }
+
     /// The explicit boundary adapter that erases a typed list or string-keyed
     /// record of `item`s, as a method suffix on the container: its own
     /// `.into_smelt_unknown()` when `item` erases by its storage type's

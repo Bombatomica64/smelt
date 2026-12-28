@@ -1,0 +1,47 @@
+ok text
+ok text1
+ok null
+ok [ 'text', null ]
+ok undefined
+ok [ 'a', 'n' ]
+ok true
+text
+NaN
+2
+a text
+n null
+
+3 1
+undefined
+[ 1, 'x' ]
+given x given 2 all 2 all 1 some none some some none
+null at string null
+null at string [ null ]
+null at string [ [ 'k', null ] ]
+null at number null
+null at number [ null ]
+null at number [ [ 'k', null ] ]
+text at number 5
+text at number [ '5' ]
+text at number [ [ 'k', '5' ] ]
+boolean at number true
+boolean at number [ true ]
+boolean at number [ [ 'k', true ] ]
+object at string { x: 1 }
+object at string [ { x: 1 } ]
+object at string [ [ 'k', { x: 1 } ] ]
+null at boolean null
+null at boolean [ null ]
+null at boolean [ [ 'k', null ] ]
+number at boolean 1
+number at boolean [ 1 ]
+number at boolean [ [ 'k', 1 ] ]
+number in a list 3
+number in a list [ [ 5, 'x', 'y' ] ]
+number in a list [ [ 'a', [ 5, 'x', 'y' ] ] ]
+{"a":[5,"x","y"]}
+number at string 5
+number at string [ 5 ]
+number at string [ [ 'k', 5 ] ]
+number false
+no

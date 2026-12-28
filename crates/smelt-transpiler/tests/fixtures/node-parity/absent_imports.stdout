@@ -1,0 +1,9 @@
+PLAIN
+true Error ERR_MODULE_NOT_FOUND: Cannot find module gone.ts imported from
+Error ERR_MODULE_NOT_FOUND: Cannot find module such.ts imported from
+Error ERR_MODULE_NOT_FOUND: Cannot find package none imported from
+ERR_UNKNOWN_BUILTIN_MODULE No such built-in module: node:nothing
+without it
+asked
+then ERR_MODULE_NOT_FOUND
+2 false

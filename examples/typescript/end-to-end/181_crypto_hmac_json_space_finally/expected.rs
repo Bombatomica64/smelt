@@ -5658,6 +5658,7 @@ fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key:
         let _ = holder;
         value = function(Vec::from([SmeltUnknown::String(key.text().into()), value])).unwrap_or_else(|error| smelt_panic_throw(error));
     }
+    if matches!(&value, SmeltUnknown::Object(object) if object.contains_key("__smelt_call")) { return SmeltUnknown::Undefined; }
     value
 }
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
@@ -5801,7 +5802,6 @@ fn smelt_json_write_erased(key: SmeltJsonKey<'_>, value: SmeltUnknown, out: &mut
     let value = if matches!(value, SmeltUnknown::Object(_)) { smelt_json_property(&SmeltJsonReplacer::None, &SmeltUnknown::Undefined, key, value) } else { value };
     match &value {
         SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => Ok(false),
-        SmeltUnknown::Object(object) if matches!(key, SmeltJsonKey::Top) && object.contains_key("__smelt_call") => Ok(false),
         _ => { smelt_json_write(&value, &SmeltJsonReplacer::None, &mut Vec::new(), out)?; Ok(true) }
     }
 }
@@ -6976,7 +6976,7 @@ type SmeltFnTyped6_0 = ::std::rc::Rc<dyn Fn() -> SmeltFuture<()>>;
 fn __smelt_fn_typed_6_0() -> SmeltFnTyped6_0 {
     thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped6_0> = ::std::cell::OnceCell::new(); }
     SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped6_0 = ::std::rc::Rc::new(move || {
-    let _smelt_tmp_0: SmeltFuture<()> = SmeltFuture::from_future_primed(Box::pin(failing__module_main()));
+    let _smelt_tmp_0 = SmeltFuture::from_future_primed(Box::pin(failing__module_main()));
     _smelt_tmp_0
     }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_6()); smelt_function }).clone())
 }

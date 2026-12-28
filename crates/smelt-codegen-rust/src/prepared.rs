@@ -44,14 +44,15 @@ use crate::emitter::erasure_view::{self, ErasureView, Lowered};
 use crate::emitter::plan::RepresentationPlan;
 use crate::emitter::typedness::{self, TypednessMeasurement};
 use crate::{
-    EmitError, class_getter_slots, destination_instances, implicit_generics,
-    settle_class_getter_slots, settle_destination_instances,
+    EmitError, class_getter_slots, destination_instances, function_arguments, implicit_generics,
+    settle_class_getter_slots, settle_destination_instances, settle_function_arguments,
 };
 
 /// A program whose types are settled for emission.
 ///
 /// Its implicit type parameters and argument lists (`implicit_generics`) are
-/// decided, its class getter slots are stored as accessors
+/// decided, a function given to a class as a type argument is erased there
+/// (`function_arguments`), its class getter slots are stored as accessors
 /// (`class_getter_slots`), its generic calls' results have their
 /// destination's type (`destination_instances`), the type that stores a record
 /// read at several is in the type table (`record_storage`), and a record seen as
@@ -64,14 +65,21 @@ pub struct SettledProgram<'mir> {
 impl<'mir> SettledProgram<'mir> {
     /// Settle `mir`: borrowed when the transpiler already did
     /// (`settle_implicit_generics`, `settle_argument_lists`,
-    /// `settle_class_getter_slots`, `settle_destination_instances`), a settled
+    /// `settle_function_arguments`, `settle_class_getter_slots`, `settle_destination_instances`), a settled
     /// copy otherwise, so codegen's own callers emit the same program.
     ///
     /// # Errors
     ///
     /// Propagates an [`EmitError`] from the argument-list settle pass.
     pub fn of(mir: &'mir Mir) -> Result<Self, EmitError> {
-        let accessors = match implicit_generics::settled(mir)? {
+        let arguments = match implicit_generics::settled(mir)? {
+            Cow::Borrowed(implicit) => function_arguments::settled(implicit),
+            Cow::Owned(mut copy) => {
+                settle_function_arguments(&mut copy);
+                Cow::Owned(copy)
+            }
+        };
+        let accessors = match arguments {
             Cow::Borrowed(implicit) => class_getter_slots::settled(implicit),
             Cow::Owned(mut copy) => {
                 settle_class_getter_slots(&mut copy);

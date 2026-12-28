@@ -636,17 +636,24 @@ fn int_enum_base_lowers_members_for_every_import_spelling() -> TestResult {
         lower_module(&source, &mut ctx)?;
         let class = class_named(&ctx, "Color")?;
         ensure(
-            class
-                .protocols
-                .iter()
-                .any(|protocol| matches!(protocol, ClassProtocol::PyEnum { is_int: true })),
+            class.protocols.iter().any(|protocol| {
+                matches!(
+                    protocol,
+                    ClassProtocol::PyEnum {
+                        also: Some(smelt_hir::PyEnumData::Int)
+                    }
+                )
+            }),
             &source,
         )?;
         let color = ctx.enum_classes.get("Color").ok_or("missing enum class")?;
-        let numbers = color.numbers.as_ref().ok_or("missing member numbers")?;
-        let number = |name| color.member(name).and_then(|global| numbers.get(&global));
-        ensure_eq(&number("RED"), &Some(&1), &source)?;
-        ensure_eq(&number("GREEN"), &Some(&2), &source)?;
+        let number = |name| {
+            color
+                .member(name)
+                .and_then(|global| color.values.get(&global))
+        };
+        ensure_eq(&number("RED"), &Some(&Literal::Int(1)), &source)?;
+        ensure_eq(&number("GREEN"), &Some(&Literal::Int(2)), &source)?;
     }
     Ok(())
 }

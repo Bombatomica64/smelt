@@ -1101,7 +1101,20 @@ impl ModuleBuilder<'_> {
         let Some((namespace, member_name)) = self.namespace_member_name(member) else {
             return Ok(None);
         };
-        let span = self.span(member.span.start, member.span.end);
+        self.namespace_member_read(&namespace, member_name, member.span, body)
+            .map(Some)
+    }
+
+    /// Read the export `member_name` of the namespace, or the member of the
+    /// object of functions, that `namespace` names here.
+    pub(in crate::lowering) fn namespace_member_read(
+        &mut self,
+        namespace: &str,
+        member_name: &str,
+        place: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(place.start, place.end);
         let qualified = format!("{namespace}.{member_name}");
         // A class or an enum is the value its own name reads, and so is a
         // namespace nested in this one (`M.Shown`), as an import of it is.
@@ -1111,44 +1124,34 @@ impl ModuleBuilder<'_> {
                 ValueBinding::Class | ValueBinding::Enum(_)
             )
         {
-            return self
-                .identifier_expression(&qualified, member.span.start, member.span.end, body)
-                .map(Some);
+            return self.identifier_expression(&qualified, place.start, place.end, body);
         }
         if let Some(value) = self.consts.literal(&qualified).cloned() {
-            return Ok(Some(body.push_expr(Expr {
+            return Ok(body.push_expr(Expr {
                 kind: ExprKind::Literal(value.literal),
                 ty: value.ty,
                 span,
-            })));
+            }));
         }
         // A member read is the binding's one value, as a read of its own name
         // is: an object is the same object at every read.
         if let Some(value) = self.consts.object(&qualified).cloned() {
-            return self
-                .object_const_value_read(
-                    &qualified,
-                    &value,
-                    member.span.start,
-                    member.span.end,
-                    body,
-                )
-                .map(Some);
+            return self.object_const_value_read(&qualified, &value, place.start, place.end, body);
         }
         let item = self
             .object_namespaces
-            .get(&namespace)
+            .get(namespace)
             .and_then(|members| members.get(member_name))
             .copied()
             .or_else(|| self.items.get(&qualified).copied());
         let Some(item) = item else {
-            if self.names_import_namespace(&namespace) {
+            if self.names_import_namespace(namespace) {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "namespace member");
-                return Ok(Some(body.push_expr(Expr {
+                return Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty,
                     span,
-                })));
+                }));
             }
             return Err(SmeltError::unsupported(
                 span,
@@ -1156,34 +1159,27 @@ impl ModuleBuilder<'_> {
             ));
         };
         match self.item_ref(item).clone() {
-            Item::Function(_) => Ok(Some(self.item_function_closure_expression(
+            Item::Function(_) => {
+                self.item_function_closure_expression(item, place.start, place.end, body)
+            }
+            Item::Const(const_item) => self.const_item_value_read(
+                &qualified,
                 item,
-                member.span.start,
-                member.span.end,
+                &const_item,
+                place.start,
+                place.end,
                 body,
-            )?)),
-            Item::Const(const_item) => self
-                .const_item_value_read(
-                    &qualified,
-                    item,
-                    &const_item,
-                    member.span.start,
-                    member.span.end,
-                    body,
-                )
-                .map(Some),
+            ),
             // A module-level binding with a computed value (`export const string =
             // chainable(..)`) is read through its global, as a named import of it is.
-            Item::MutableGlobal(global) => {
-                Ok(Some(self.module_global_read(item, global.ty, span, body)))
-            }
+            Item::MutableGlobal(global) => Ok(self.module_global_read(item, global.ty, span, body)),
             _ => {
                 let ty = self.item_expr_type(item, span)?;
-                Ok(Some(body.push_expr(Expr {
+                Ok(body.push_expr(Expr {
                     kind: ExprKind::Item(item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     ty,
                     span,
-                })))
+                }))
             }
         }
     }

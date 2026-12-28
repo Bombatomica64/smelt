@@ -1,0 +1,19 @@
+['RED', 'Red', 'red!', 'xred', 'redred', 'r', 'ed', 'rad', 'r-e-d', 'red b'] ['BLUE', 'Blue', 'blue!', 'xblue', 'blueblue', 'b', 'lue', 'blua', 'b-l-u-e', 'blue b']
+red blue red,blue 4 True ['r', 'e', 'd']
+True True False [<Color.BLUE: 'blue'>, <Color.RED: 'red'>] red blue red
+1 None True {<Color.RED: 'red'>: 2} True
+red <Color.RED: 'red'> red   red <Color.RED: 'red'> red <Color.RED: 'red'> red
+Kind.ONE <Kind.ONE: 'one'> Kind.ONE   Kind.ONE True ones TWO Kind.TWO one
+2 Size.L Size.L   Size.L True True 40 Size.L
+True True True True True
+True 1 a blue car ['a', 'b']
+red <Color.RED: 'red'> True False True False red      red
+Kind.ONE <Kind.ONE: 'one'> True False False False Kind.ONE Kind.ONE
+Size.S <Size.S: 1> False True False True Size.S   Size.S
+1 <Level.LOW: 1> False True False True 1        1
+red 'red' True False True False red      red
+1 1 False True False True 1        1
+RED red! xred 3 True True r ['r', 'e', 'd'] True True
+ONE one! xone 3 True False o ['o', 'n', 'e'] True False
+RED red! xred 3 True True r ['r', 'e', 'd'] True True
+REDRED RED TWO

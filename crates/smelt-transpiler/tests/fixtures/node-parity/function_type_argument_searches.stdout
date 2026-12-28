@@ -1,0 +1,24 @@
+run 2
+run 1
+[ 'run 1' ]
+2
+run 1 run 2 undefined run 1
+run 2 run 1 undefined
+null
+undefined run 2 null
+[ 'null', 'run 2' ]
+null run 2 true true
+null run 2 undefined
+0 null
+1 run 2
+null run 2 undefined
+undefined null true
+null
+[ 'undefined', 'null' ] undefined null
+undefined null 0
+find
+find
+undefined null true
+find
+[ 2, 1 ] 1
+2 2

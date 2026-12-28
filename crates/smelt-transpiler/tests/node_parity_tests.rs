@@ -1918,10 +1918,10 @@ fn entry_modules_run_in_order() -> TestResult {
     Ok(())
 }
 
-/// A module other than the single entry that awaits at top level cannot run
-/// from `main`: the build says so instead of emitting a `main` that skips it.
+/// A module that awaits at top level cannot run when several entries do: the
+/// build says so instead of emitting a `main` that skips it.
 #[test]
-fn awaiting_imported_module_is_a_build_error() -> TestResult {
+fn awaiting_module_of_several_entries_is_a_build_error() -> TestResult {
     let project = TempProject::new()?;
     let root = project.path();
     fs::create_dir_all(root.join("src"))?;
@@ -1933,9 +1933,10 @@ fn awaiting_imported_module_is_a_build_error() -> TestResult {
         root.join("src/app.ts"),
         "import { ready } from \"./slow\";\nconsole.log(\"app body\", ready);\n",
     )?;
+    fs::write(root.join("src/other.ts"), "console.log(\"other body\");\n")?;
     fs::write(
         root.join("Smelt.toml"),
-        "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/app.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
+        "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/app.ts\", \"src/other.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
     let Err(error) = smelt_in(root, &["build"]) else {
         return Err("a build whose imported module awaits at top level succeeded".into());
@@ -1943,7 +1944,7 @@ fn awaiting_imported_module_is_a_build_error() -> TestResult {
     ensure(
         error
             .to_string()
-            .contains("awaits at top level but is not the program's single entry"),
+            .contains("awaits at top level, and the program runs several entries"),
         format!("the build failed for another reason: {error}"),
     )
 }
@@ -6422,6 +6423,62 @@ fn math_function_values() -> TestResult {
 #[test]
 fn object_function_values() -> TestResult {
     verified_program("object_function_values", &[]).map(drop)
+}
+
+/// An untyped object read as a typed dictionary is that object.
+#[test]
+fn untyped_objects_as_dictionaries() -> TestResult {
+    verified_program("untyped_objects_as_dictionaries", &[]).map(drop)
+}
+
+/// Objects with a getter, proxies, frozen objects, and dictionaries of lists and
+/// maps; a conversion that throws half way changes nothing.
+#[test]
+fn untyped_objects_of_each_kind_as_dictionaries() -> TestResult {
+    verified_program("untyped_objects_of_each_kind_as_dictionaries", &[]).map(drop)
+}
+
+/// A value of another type written into a typed dictionary through an untyped name: both
+/// names have it.
+#[test]
+fn dictionary_write_of_another_type() -> TestResult {
+    verified_program("dictionary_write_of_another_type", &[]).map(drop)
+}
+
+/// A value of another type converts at a typed read where that prints what Node prints.
+#[test]
+fn dictionary_reads_that_print_the_same() -> TestResult {
+    verified_program("dictionary_reads_that_print_the_same", &[]).map(drop)
+}
+
+/// `undefined` under a key reads at the dictionary's type as a missing key does.
+#[test]
+fn undefined_under_a_dictionary_key() -> TestResult {
+    verified_program("undefined_under_a_dictionary_key", &[]).map(drop)
+}
+
+/// A spread, an `Object.assign`, a rest and a `structuredClone` copy such a value too.
+#[test]
+fn copies_of_a_dictionary_with_another_type() -> TestResult {
+    verified_program("copies_of_a_dictionary_with_another_type", &[]).map(drop)
+}
+
+/// Such a value read at the dictionary's type throws a `TypeError` that `catch` gets.
+#[test]
+fn typed_read_of_another_type_in_a_dictionary() -> TestResult {
+    verify_decided_difference("typed_read_of_another_type_in_a_dictionary")
+}
+
+/// A class has no JSON text, nested or behind an interface, and is printed as a class.
+#[test]
+fn class_values_in_json_and_console() -> TestResult {
+    verified_program("class_values_in_json_and_console", &[]).map(drop)
+}
+
+/// A class behind an interface, printed in a program that has no untyped value.
+#[test]
+fn typed_class_seen_as_an_object_printed() -> TestResult {
+    verified_program("typed_class_seen_as_an_object_printed", &[]).map(drop)
 }
 
 /// A value a typed list cannot hold, written through an untyped name: the untyped

@@ -1,0 +1,56 @@
++ i0
++ j0
+next 1
+- j0 3 None
+- i0 3 None
++ i1
++ j1
+- j1 3 None
+- i1 3 None
+1
++ i0
++ j0
+- j0 3 None
+- i0 3 None
++ i1
++ j1
+- j1 3 None
+- i1 3 None
+-1
++ i0
++ j0
+next 1
+- j0 3 None
+- i0 3 None
+-2
++ e
+- e 3 lost
++ e
+- e 3 None
+swallowed kept
++ v
+- renamed 3 None
+2
++ t
+- t 3 x
+1
++ o
++ p
+- p 3 'inner'
+handled 'inner'
+finally
+- o 3 None
++ first
+- first 3 no entry
+caught no entry
++ item
+- item 3 list index out of range
+caught list index out of range
+make once
++ once
+body
+- once 3 None
+make stop
++ stop
+- stop 3 
+stopped

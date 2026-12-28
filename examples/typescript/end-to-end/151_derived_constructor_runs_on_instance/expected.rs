@@ -1766,11 +1766,7 @@ impl AppBase {
     let mut _smelt_tmp_5: JsString;
     let full: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
     let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full.clone());
-    if _smelt_tmp_4 {
-    _smelt_tmp_5 = JsString::from("hit ") + &full;
-    } else {
-    _smelt_tmp_5 = JsString::from("miss ") + &full;
-    }
+    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { JsString::from("hit ") + &full } else { JsString::from("miss ") + &full };
     _smelt_tmp_5
     }
 });
@@ -1813,11 +1809,7 @@ impl App {
     let mut _smelt_tmp_5: JsString;
     let full: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
     let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full.clone());
-    if _smelt_tmp_4 {
-    _smelt_tmp_5 = JsString::from("hit ") + &full;
-    } else {
-    _smelt_tmp_5 = JsString::from("miss ") + &full;
-    }
+    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { JsString::from("hit ") + &full } else { JsString::from("miss ") + &full };
     _smelt_tmp_5
     }
 });
@@ -1860,11 +1852,7 @@ impl PlainApp {
     let mut _smelt_tmp_5: JsString;
     let full: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
     let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full.clone());
-    if _smelt_tmp_4 {
-    _smelt_tmp_5 = JsString::from("hit ") + &full;
-    } else {
-    _smelt_tmp_5 = JsString::from("miss ") + &full;
-    }
+    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { JsString::from("hit ") + &full } else { JsString::from("miss ") + &full };
     _smelt_tmp_5
     }
 });

@@ -114,25 +114,19 @@ def picks(xs: list[int], r: int) -> int:
     )
 }
 
-/// `chain` of iterables of different element types has no single element
-/// type to yield.
+/// `chain` of iterables of different element types yields a union of them.
 #[test]
-fn chain_of_mixed_element_types_is_refused() -> TestResult {
-    let mut ctx = HirCtx::new();
-    let errors = lower_errors(
-        py!(r#"
+fn chain_of_mixed_element_types_yields_a_union() -> TestResult {
+    let types = itertools_call_types(py!(r#"
 from itertools import chain
 
 
 def mixed(xs: list[int], ys: list[str]) -> int:
     return len(list(chain(xs, ys)))
-"#),
-        &mut ctx,
-    )?;
-    let error = first_error(&errors)?;
+"#))?;
     ensure(
-        error.message.contains("share one element type"),
-        format!("unexpected message: {}", error.message),
+        types == ["Generator<PyInt | PyStr, None, None>"],
+        format!("unexpected types: {types:?}"),
     )
 }
 

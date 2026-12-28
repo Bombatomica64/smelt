@@ -5920,6 +5920,7 @@ fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key:
         let _ = holder;
         value = function(Vec::from([SmeltUnknown::String(key.text().into()), value])).unwrap_or_else(|error| smelt_panic_throw(error));
     }
+    if matches!(&value, SmeltUnknown::Object(object) if object.contains_key("__smelt_call")) { return SmeltUnknown::Undefined; }
     value
 }
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {

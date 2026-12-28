@@ -267,6 +267,7 @@ mod tests {
         function.blocks[0].terminator = Some(Terminator::Return(copy(RESULT)));
         Mir {
             container_classes: Vec::new(),
+            has_module_states: false,
             functions: vec![function],
             classes: Vec::new(),
             interfaces: Vec::new(),
@@ -290,6 +291,7 @@ mod tests {
             python_methods: std::collections::BTreeMap::new(),
             test_plans: Vec::new(),
             argument_lists_settled: false,
+            function_instances: Vec::new(),
             index: crate::index::MirIndex::default(),
         }
     }

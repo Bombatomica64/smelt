@@ -1,0 +1,4 @@
+Outer.Inner(n=1) Other.Inner(s='x') Outer.Inner(n=4) Other.Inner(s='k') [Outer.Inner(n=3), Outer.Inner(n=5)] {'a': Other.Only(s='q')} 1 [Outer.Inner(n=3), Outer.Inner(n=5)]
+1 x
+Outer.Inner(n=2)
+Outer.Inner(n=1) Other.Inner(s='x') [Outer.Inner(n=1), Outer.Inner(n=1)] (Outer.Inner(n=1), Other.Inner(s='x')) 4

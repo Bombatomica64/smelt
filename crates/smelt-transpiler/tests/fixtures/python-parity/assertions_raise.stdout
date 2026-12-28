@@ -1,0 +1,9 @@
+AssertionError('n must be positive') n must be positive
+fine
+AssertionError() 
+exit AssertionError('one 1')
+exit AssertionError()
+AssertionError(7)
+message made
+AssertionError('late')
+AssertionError('in a handler') <- KeyError('outer')

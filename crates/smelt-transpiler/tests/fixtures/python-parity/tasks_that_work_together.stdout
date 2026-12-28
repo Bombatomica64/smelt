@@ -1,0 +1,26 @@
+4 ['x:a', 'x:b', 'x:c', 'x:d']
+{'j': 3, 'k': 1, 'l': 2}
+21
+['now', 'a', 'b', 'c']
+retry 1
+finally 1
+retry 2
+finally 2
+finally 3
+3
+cannot reuse already awaited coroutine
+['now', 'a', 'b', 'c', 'once', 'shared']
+7
+4 ['x:a', 'x:b', 'x:c', 'x:d']
+{'j': 3, 'k': 1, 'l': 2}
+21
+['now', 'a', 'b', 'c', 'once', 'shared', 'now', 'a', 'b', 'c']
+retry 1
+finally 1
+retry 2
+finally 2
+finally 3
+3
+cannot reuse already awaited coroutine
+['now', 'a', 'b', 'c', 'once', 'shared', 'now', 'a', 'b', 'c', 'once', 'shared']
+7

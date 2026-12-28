@@ -325,6 +325,8 @@ Repository layout outside `crates/`:
 - [`specs/check-pipeline.md`](specs/check-pipeline.md), [`specs/python-type-checking-with-ty.md`](specs/python-type-checking-with-ty.md): what runs before lowering.
 - [`specs/testing-strategy.md`](specs/testing-strategy.md): how generated Rust is checked against source behavior.
 - [`docs/zero-avoidable-erasure.md`](docs/zero-avoidable-erasure.md): the long-term goal of zero avoidable `SmeltUnknown`, with its milestones.
+- [`docs/modules.md`](docs/modules.md): when a module is evaluated, `import("./m")` and `require` included.
+- [`docs/prototype-members.md`](docs/prototype-members.md): what `Array.prototype.last = ..` becomes.
 - [`docs/null-and-undefined.md`](docs/null-and-undefined.md): how `null`, `undefined` and missing record keys are represented in Rust.
 - [`docs/erasure-reasons.md`](docs/erasure-reasons.md), [`blocker-logs/typedness-report.md`](blocker-logs/typedness-report.md), [`blocker-logs/smelt-unknown-report.md`](blocker-logs/smelt-unknown-report.md): how type preservation is measured.
 - [`docs/metaprogramming.md`](docs/metaprogramming.md), [`docs/host-runtime-specialization.md`](docs/host-runtime-specialization.md): build-time specialization.
@@ -372,28 +374,30 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 84.85% |
-| Lines | 87.74% |
-| Regions | 81.92% |
-| Branches | 78.33% |
+| Functions | 84.87% |
+| Lines | 87.80% |
+| Regions | 81.96% |
+| Branches | 78.43% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.26% | 91.30% | 82.28% |
+| `smelt-codegen-rust` | 94.33% | 91.39% | 82.44% |
 | `smelt-frontend-py` | 93.82% | 89.36% | 79.63% |
-| `smelt-frontend-ts` | 94.53% | 89.99% | 79.51% |
-| `smelt-hir` | 90.80% | 85.21% | 77.39% |
-| `smelt-mir` | 95.94% | 95.03% | 85.07% |
+| `smelt-frontend-ts` | 94.59% | 90.11% | 79.72% |
+| `smelt-hir` | 90.83% | 85.26% | 77.39% |
+| `smelt-mir` | 96.04% | 95.13% | 85.21% |
 | `smelt-py-types` | 85.19% | 94.59% | 84.09% |
-| `smelt-runtime` | 34.53% | 40.82% | 43.63% |
-| `smelt-specialize` | 71.88% | 79.64% | 62.12% |
-| `smelt-stdlib` | 89.20% | 86.18% | 94.38% |
+| `smelt-runtime` | 34.30% | 40.53% | 43.23% |
+| `smelt-specialize` | 71.46% | 79.50% | 62.12% |
+| `smelt-stdlib` | 89.29% | 86.87% | 94.57% |
 | `smelt-transpiler` | 84.28% | 81.89% | 71.98% |
 | `smelt-ts-model` | 96.61% | 96.27% | 84.62% |
 | `smelt-ts-types` | 95.29% | 96.11% | 91.04% |
 <!-- COVERAGE:END -->
+
+
 
 
 
