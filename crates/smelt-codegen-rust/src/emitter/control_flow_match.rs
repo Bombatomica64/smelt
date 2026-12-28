@@ -389,6 +389,9 @@ impl FunctionEmitter<'_> {
                 );
             }
             Ok(receiver.postfix(".as_deref()"))
+        } else if self.mir.types.get(operand_ty) == Some(&Type::PyInt) {
+            // By its number, which a `bool` and a member of an `Enum` have too.
+            Ok(self.operand_borrow_expr(operand)?.postfix(".as_small()"))
         } else {
             self.operand_expr(operand)
         }
@@ -415,6 +418,11 @@ impl FunctionEmitter<'_> {
         ) && let Constant::String(value) = constant
         {
             return format!("Some({value:?})");
+        }
+        if self.mir.types.get(scrutinee_ty) == Some(&Type::PyInt)
+            && let Constant::PyInt(digits) = constant
+        {
+            return format!("Some({digits})");
         }
         self.match_label_expr(constant).into_string()
     }

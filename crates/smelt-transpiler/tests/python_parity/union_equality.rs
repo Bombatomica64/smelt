@@ -54,3 +54,10 @@ fn a_nan_in_a_union_equals_itself_inside_a_container() -> TestResult {
 fn dictionary_views_compared_with_other_values() -> TestResult {
     verified_program("dict_views_compared_with_others").map(drop)
 }
+
+/// Behaviour, against `CPython`: a union of numbers and texts compares with any of
+/// them by the member it holds, an `int` with a `float` exactly.
+#[test]
+fn unions_of_scalars_compared_with_numbers() -> TestResult {
+    verified_program("unions_compared_with_numbers").map(drop)
+}

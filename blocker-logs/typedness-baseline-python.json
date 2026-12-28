@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 77360,
+      "concrete": 77829,
       "generic": 2714,
       "erased": 4517
     },
     "reads": {
-      "concrete": 6032,
+      "concrete": 6070,
       "generic": 438,
       "erased": 114
     },
     "calls": {
-      "concrete": 19855,
+      "concrete": 19955,
       "generic": 423,
       "erased": 1050
     }
@@ -8243,6 +8243,40 @@
       },
       "calls": {
         "concrete": 36,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/literal_cases_match_by_value.py": {
+      "values": {
+        "concrete": 355,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 30,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 59,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/unions_compared_with_numbers.py": {
+      "values": {
+        "concrete": 114,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 8,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 41,
         "generic": 0,
         "erased": 0
       }

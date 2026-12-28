@@ -103,7 +103,8 @@ impl Number {
 
 impl FunctionEmitter<'_> {
     /// How `lhs == rhs`, or `!=`, compares two Python containers of different
-    /// types, or two values of one type that holds a union. `None` for any other
+    /// types, a union of numbers and texts with another of them, or two values of
+    /// one type that holds a union. `None` for any other
     /// pair, and for one whose items have an equality of their own that only the
     /// class knows.
     pub(super) fn python_container_rule(
@@ -120,7 +121,11 @@ impl FunctionEmitter<'_> {
                 .compares_unions_by_member(left)
                 .then(|| self.same_type_equality(left, Place::Bare));
         }
-        if !self.may_be_container(left) || !self.may_be_container(right) {
+        let are_containers = self.may_be_container(left) && self.may_be_container(right);
+        let is_union_of_scalars = (self.holds_union(left) || self.holds_union(right))
+            && self.is_scalar(left)
+            && self.is_scalar(right);
+        if !are_containers && !is_union_of_scalars {
             return None;
         }
         self.python_equality(left, right, Place::Bare)
@@ -248,6 +253,19 @@ impl FunctionEmitter<'_> {
                 .concrete_union_members(ty)
                 .is_some_and(|members| members.iter().any(|item| self.may_be_container(*item))),
             _ => false,
+        }
+    }
+
+    /// Whether a value of type `ty` is a number, a text or `None`, whichever of
+    /// them an optional or a union says.
+    fn is_scalar(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::None(_)) => true,
+            Some(Type::Optional(held, _)) => self.is_scalar(*held),
+            Some(Type::Union(_)) => self
+                .concrete_union_members(ty)
+                .is_some_and(|members| members.iter().all(|member| self.is_scalar(*member))),
+            _ => self.number_of(ty).is_some(),
         }
     }
 

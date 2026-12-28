@@ -158,6 +158,7 @@ impl ModuleBuilder<'_> {
                     })?)
                     }
                 }
+                Some(negative @ Expr::UnaryOp(_)) => self.match_value_literal(negative)?,
                 Some(other) => self.class_var_literal(other)?.map(|(literal, _)| literal).ok_or_else(|| {
                     SmeltError::unsupported(
                         span,

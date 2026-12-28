@@ -83,3 +83,18 @@ fn members_read_from_any() -> TestResult {
 fn members_kept_by_another_module() -> TestResult {
     verified_modules("int_members_across_modules")
 }
+
+/// Behaviour, against `CPython`: a literal `case` takes every value that equals it,
+/// an `int` that holds a member of an `Enum` or a `bool` among them, for a subject
+/// of any type, with alternatives, guards and class patterns.
+///
+/// Requirement: an `int` is matched by its number, never by the arm it is stored as.
+#[test]
+fn literal_cases_take_equal_values() -> TestResult {
+    let program = verified_program("literal_cases_match_by_value")?;
+    assert!(
+        program.contains(".as_small() {") && !program.contains("SmeltPyInt::Small(1) =>"),
+        "an int is matched by its number"
+    );
+    Ok(())
+}
