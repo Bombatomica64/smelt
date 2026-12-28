@@ -877,7 +877,7 @@ pub(crate) fn function_field_text(
         .ok_or_else(|| EmitError::new("a function field needs a function to render in"))?;
     let emitter =
         FunctionEmitter::for_generated_item(mir, context, host, scoped_type_params.clone())?;
-    let value = RustExpr::path("smelt_field");
+    let value = RustExpr::path("smelt_field").given_up();
     let present = |ty: TypeId| match mir.types.get(ty) {
         Some(Type::Optional(inner, _)) => *inner,
         _ => ty,

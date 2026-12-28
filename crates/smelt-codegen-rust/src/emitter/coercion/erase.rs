@@ -945,6 +945,19 @@ impl FunctionEmitter<'_> {
             .unwrap_or_default()
     }
 
+    /// Whether the erased object of the record `target` (named `name`) is built
+    /// of its fields alone, each read once: the value is then taken apart, and
+    /// neither the record nor a field is copied. A class instance is also read
+    /// for its methods and markers, and a record in a cell only through it.
+    fn erasure_takes_fields(&self, target: TypeId, name: Symbol) -> Result<bool, EmitError> {
+        Ok(self.is_interface_record_type(target)
+            && !self.is_reference_class_type(target)
+            && !self.is_live_record_type(target)
+            && !self.is_view_target_type(target)
+            && !crate::json_extras::has_field(self.mir, self.context, name)
+            && self.host_base_markers(name)?.is_empty())
+    }
+
     /// The own properties of the record `target` (named `record`), each with
     /// its erased value read from the value bound as `smelt_object_value`.
     ///
@@ -993,6 +1006,7 @@ impl FunctionEmitter<'_> {
         } else {
             RustExpr::path("smelt_object_value")
         };
+        let gives_fields_up = self.erasure_takes_fields(target, *name)?;
         // The place of one stored field: through the cell borrow, or through
         // the accessor of a view target (`crate::structural_views`), whose
         // handle has no cell of its own type to borrow.
@@ -1006,7 +1020,12 @@ impl FunctionEmitter<'_> {
                     field,
                 )?));
             }
-            Ok(field_base.postfix(format!(".{field_name}")))
+            let place = field_base.postfix(format!(".{field_name}"));
+            Ok(if gives_fields_up {
+                place.owned()
+            } else {
+                place
+            })
         };
         // A statics frame's fields are its class's static fields, read and
         // written live through the class value's hooks
@@ -1479,8 +1498,13 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_object_value = {value_text}; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object({lazy}) }}", value_text = value_text.delimited(), lazy = lazy.delimited()
             ))));
         }
+        let whole = if self.erasure_takes_fields(target, name)? {
+            ""
+        } else {
+            "let smelt_struct_value = smelt_object_value.clone(); "
+        };
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_object_value = {value_text}; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); {entries} {host_markers}{class_marker}{own_and_proto_entries}{write_through}SmeltUnknown::Object({object_ctor}) }}", value_text = value_text.delimited(), write_through = write_through.delimited(), object_ctor = object_ctor.delimited()
+            "{{ let smelt_object_value = {value_text}; {whole}let mut smelt_object_entries = Vec::<(String, _)>::new(); {entries} {host_markers}{class_marker}{own_and_proto_entries}{write_through}SmeltUnknown::Object({object_ctor}) }}", value_text = value_text.delimited(), write_through = write_through.delimited(), object_ctor = object_ctor.delimited()
         ))))
     }
 
