@@ -4312,6 +4312,13 @@ fn static_call_constant_slots() -> TestResult {
     Ok(())
 }
 
+/// A callback that changes the list it walks through its last argument, also
+/// when the list has no other name (`[1, 2].map((x, i, all) => all.pop())`).
+#[test]
+fn walked_list_changes() -> TestResult {
+    verified_program("walked_list_changes", &[]).map(drop)
+}
+
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
 /// keys compare which array, so an alias, a value read back from a container
 /// and one round-tripped through `unknown`/`any`/a generic is the same array,
