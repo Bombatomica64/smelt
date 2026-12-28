@@ -335,6 +335,12 @@ pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option
         Method::AStar => best_first(&mut state, most),
     };
     let ((cost, values), looked, held) = found?;
+    let bound = if bound < cost {
+        let sure = conflicts(problem, most).unwrap_or_default();
+        bound.max(sure.iter().map(|(_, amount)| *amount).sum())
+    } else {
+        bound
+    };
     Some(Found {
         values,
         cost,
@@ -342,6 +348,67 @@ pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option
         looked,
         held,
     })
+}
+
+/// Conflicts of `problem`, each the choices of which one has to be paid for, with
+/// an amount. No choice is in conflicts that come to more than it costs, so no
+/// answer costs less than the amounts come to.
+///
+/// More than the bound of the search finds: whether a set of choices can go
+/// unpaid is answered exactly, so a conflict may need both cases of a choice that
+/// costs nothing. `None` if that takes looking at more than `most` partial
+/// answers.
+fn conflicts(problem: &Problem, most: usize) -> Option<Vec<(Vec<usize>, u64)>> {
+    let mut left = problem.cost.clone();
+    let mut found = Vec::new();
+    loop {
+        let open = left.iter().zip(0..).filter(|(cost, _)| **cost > 0);
+        let mut conflict: Vec<usize> = open.map(|(_, choice)| choice).collect();
+        if can_go_unpaid(problem, &conflict, most)? {
+            return Some(found);
+        }
+        // Leave out what is not needed, the last first.
+        for index in (0..conflict.len()).rev() {
+            let mut fewer = conflict.clone();
+            fewer.remove(index);
+            if !can_go_unpaid(problem, &fewer, most)? {
+                conflict = fewer;
+            }
+        }
+        let costs = conflict.iter().filter_map(|choice| left.get(*choice));
+        let amount = costs.min().copied()?;
+        for choice in &conflict {
+            if let Some(cost) = left.get_mut(*choice) {
+                *cost = cost.saturating_sub(amount);
+            }
+        }
+        found.push((conflict, amount));
+    }
+}
+
+/// Whether some answer has none of `choices`.
+fn can_go_unpaid(problem: &Problem, choices: &[usize], most: usize) -> Option<bool> {
+    let unpaid = choices.iter().map(|choice| vec![(*choice, false)]);
+    let free = Problem {
+        cost: vec![0; problem.cost.len()],
+        usual: problem.usual.clone(),
+        clauses: problem.clauses.iter().cloned().chain(unpaid).collect(),
+    };
+    let mut state = State::new(&free);
+    if !state.start() {
+        return Some(false);
+    }
+    let mut search = DepthFirst {
+        best: None,
+        looked: 0,
+        held: 0,
+        most,
+    };
+    search.descend(&mut state, 0);
+    match search.best {
+        Some(_) => Some(true),
+        None => (search.looked <= most).then_some(false),
+    }
 }
 
 /// The values of an answer, after what they cost.
