@@ -273,6 +273,11 @@ impl ModuleBuilder<'_> {
         {
             return self.ctx.krate.types.intern(Type::Float);
         }
+        // JavaScript divides and rounds as `f64`, also where an operand is a count
+        // the compiler made itself.
+        if self.ctx.krate.types.get(lhs_ty) == Some(&Type::Int) {
+            return self.ctx.krate.types.intern(Type::Float);
+        }
         lhs_ty
     }
 

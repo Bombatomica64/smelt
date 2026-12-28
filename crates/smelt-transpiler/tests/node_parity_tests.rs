@@ -6493,6 +6493,18 @@ fn list_writes_of_another_type_with_live_records() -> TestResult {
     verified_program("list_writes_of_another_type_with_live_records", &[]).map(drop)
 }
 
+/// `Date.now()` and `Date.UTC()` divide and scale as numbers, and hold fractions.
+#[test]
+fn date_numbers() -> TestResult {
+    verified_program("date_numbers", &[]).map(drop)
+}
+
+/// So does the index a callback or an iterator gives.
+#[test]
+fn index_numbers() -> TestResult {
+    verified_program("index_numbers", &[]).map(drop)
+}
+
 /// Which text names an element, and what `for...in` over a typed array visits.
 #[test]
 fn canonical_element_keys() -> TestResult {

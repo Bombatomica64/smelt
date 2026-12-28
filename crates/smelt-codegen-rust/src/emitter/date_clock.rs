@@ -13,6 +13,10 @@ impl FunctionEmitter<'_> {
             "{}()",
             smelt_stdlib::runtime_symbols::timers::DATE_NOW
         ));
+        if self.mir.types.get(dest_ty) == Some(&Type::Float) {
+            // The clock always has a time, so there is no `NaN` to look for.
+            return Ok(RustExpr::cast(format!("{} as f64", text.tight())));
+        }
         self.date_timestamp_result_expr(&text, dest_ty)
     }
 
