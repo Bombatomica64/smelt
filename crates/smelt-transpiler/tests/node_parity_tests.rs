@@ -4372,6 +4372,8 @@ fn last_uses_take_the_value() -> TestResult {
         generated_fn_body(&program, "held")?.contains("found: &"),
         "the values of a map of texts are read where they are",
     )
+}
+
 /// A function value handed on for the last time leaves its variable, whichever
 /// way it goes, and stays the same function; texts are compared where they are.
 #[test]

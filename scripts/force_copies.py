@@ -20,6 +20,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+# What the generated root module has after its runtime.
+RUNTIME_END = b"@smelt:prelude-end"
 CLONE = re.compile(rb"\.clone\(\)")
 CLOSURE = re.compile(r"closure@([\w./-]+):(\d+):")
 CHECK = "cargo check --offline --message-format=json"
@@ -38,8 +40,7 @@ class Copies:
             text = path.read_bytes()
             name = path.relative_to(crate).as_posix()
             self.texts[name] = text
-            # The runtime comes first in the root module.
-            start = max(text.find(b"\nfn main()"), 0) if path.name == "main.rs" else 0
+            start = max(text.find(RUNTIME_END), 0)
             self.sites += [(name, found.start()) for found in CLONE.finditer(text, start) if is_wanted(text, found.start())]
         self.out = set(range(len(self.sites)))
 

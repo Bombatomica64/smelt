@@ -900,6 +900,17 @@ jobs:
             --baseline blocker-logs/typedness-baseline-remeda.json \
             --fail-on-regression
 
+      # Copies ratchet (blocking): the places that hand a value on with a copy,
+      # how often they are estimated to run, and the copies the crate writes may
+      # only fall (docs/sharing.md).
+      - name: Copies ratchet (blocking)
+        if: ${{ always() }}
+        run: |
+          target/debug/smelt copies-report target/compat-repos/remeda/Smelt.toml \
+            target/compat-repos/remeda/dist-smelt/src \
+            --baseline blocker-logs/copies-baseline-remeda.json \
+            --fail-on-regression
+
       - name: Save sccache
         if: ${{ always() }}
         uses: ./.github/actions/sccache-save
@@ -1176,6 +1187,17 @@ jobs:
             --baseline blocker-logs/typedness-baseline-hono.json \
             --fail-on-regression
 
+      # Copies ratchet (blocking): the places that hand a value on with a copy,
+      # how often they are estimated to run, and the copies the crate writes may
+      # only fall (docs/sharing.md).
+      - name: Copies ratchet (blocking)
+        if: ${{ always() }}
+        run: |
+          target/debug/smelt copies-report target/compat-repos/hono/Smelt.toml \
+            target/compat-repos/hono/dist-smelt/src \
+            --baseline blocker-logs/copies-baseline-hono.json \
+            --fail-on-regression
+
       - name: Save sccache
         if: ${{ always() }}
         uses: ./.github/actions/sccache-save
@@ -1317,6 +1339,17 @@ jobs:
           target/debug/smelt typedness-report target/compat-repos/es-toolkit/dist-smelt \
             --baseline blocker-logs/typedness-baseline-es-toolkit.json \
             --group 'compat=src/compat/**' \
+            --fail-on-regression
+
+      # Copies ratchet (blocking): the places that hand a value on with a copy,
+      # how often they are estimated to run, and the copies the crate writes may
+      # only fall (docs/sharing.md).
+      - name: Copies ratchet (blocking)
+        if: ${{ always() }}
+        run: |
+          target/debug/smelt copies-report target/compat-repos/es-toolkit/Smelt.toml \
+            target/compat-repos/es-toolkit/dist-smelt/src \
+            --baseline blocker-logs/copies-baseline-es-toolkit.json \
             --fail-on-regression
 
       # The compile gates above print their errors where they run, but the

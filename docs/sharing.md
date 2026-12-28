@@ -104,8 +104,9 @@ The report counts the first four by reason.
 Step 3 is a branch and bound. The tests look for the same answers with A* and by trying every answer, on the
 shared cases and on random programs.
 
-Among the answers with as many copies, the one whose copies run less often is taken, and then the
-one found first when the choices are tried in the order of the program. Nothing depends on a hash order or
+Among the answers with as many copies, the one whose copies run less often is taken, then the one with the
+fewest copies where the program has none today: a copy may move to another function, and does so only for a
+gain. Then comes the one found first when the choices are tried in the order of the program. Nothing depends on a hash order or
 a clock, so the answer does not change from one run to the next.
 
 The clauses are only part of what a right answer must satisfy, so no right answer costs less than the last
@@ -117,3 +118,13 @@ except in groups with as many conflicts that have no site in common as the answe
 A copy costs 1, or the number of times it is estimated to run: 10 for each loop around it, times the calls of
 the function. Functions that call each other in a circle count as one more loop. The estimate only decides
 which answer is called the cheapest.
+
+## Checks from outside
+
+`smelt copies-report Smelt.toml dist-smelt/src` counts the places that copy, by reason, how often they are
+estimated to run, and the `.clone()` calls the generated crate writes. CI refuses a rise of any of the three
+totals on es-toolkit, remeda and hono (`blocker-logs/copies-baseline-*.json`).
+
+`scripts/force_copies.py <crate>` takes every copy out of a generated crate, puts back those rustc asks for,
+and lists the rest. It knows none of the reasons above, so what it lists is where the compiler could still
+do better, or where Rust accepts a program that means something else: run it and compare before believing it.

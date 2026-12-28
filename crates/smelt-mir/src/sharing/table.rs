@@ -126,6 +126,9 @@ pub struct Table {
     rows: Vec<Row>,
     /// How many of them are functions'.
     functions: usize,
+    /// How often the copies between names are estimated to run, for one run of the
+    /// program.
+    runs: u64,
 }
 
 impl Table {
@@ -156,10 +159,35 @@ impl Table {
             weight: &weight,
         };
         let decision = decide(&model, search)?;
+        let copies = decision.answer.copies.iter().zip(&runs);
         Some(Self {
             rows: rows(&model, &decision),
             functions: mir.functions.len(),
+            runs: copies
+                .filter(|(is_copy, _)| **is_copy)
+                .map(|(_, times)| *times)
+                .sum(),
         })
+    }
+
+    /// How many places copy, by what is in the way.
+    #[must_use]
+    pub fn copies(&self) -> BTreeMap<Obstacle, usize> {
+        let mut copies: BTreeMap<Obstacle, usize> = BTreeMap::new();
+        for handed in self.rows.iter().flat_map(|row| row.handed.values()) {
+            if let Handed::Copy(witness) = handed {
+                let known = copies.entry(witness.obstacle).or_default();
+                *known = known.saturating_add(1);
+            }
+        }
+        copies
+    }
+
+    /// How often the copies between names are estimated to run, for one run of the
+    /// program.
+    #[must_use]
+    pub const fn runs(&self) -> u64 {
+        self.runs
     }
 
     /// What is decided for `owner`.
