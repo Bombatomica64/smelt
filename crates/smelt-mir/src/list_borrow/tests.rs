@@ -420,11 +420,18 @@ fn a_list_handed_to_the_callback_that_walks_it_is_no_longer_confined() {
         walks_of("[1, 2].reduce((sum, x, i, all) => { all.push(x); return sum; }, 0);"),
         released
     );
-    // A callback that only reads the list, or is not given it.
+    // A callback that only reads the list, or does not take it; the last calls
+    // code that nothing is known of.
     let held = Ok(vec![ElementBorrow::Hold]);
     assert_eq!(walks_of("[1, 2].map((x, i, all) => keep(all));"), held);
     assert_eq!(
         walks_of("const out: number[] = []; [1, 2].map((x) => { out.push(x); return x; });"),
+        held
+    );
+    assert_eq!(
+        walks_of(
+            "const f: (x: number, i: number, all: number[]) => number = (x) => (globalThis as any).g(x); [1, 2].map(f);"
+        ),
         held
     );
 }

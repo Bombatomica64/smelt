@@ -55,8 +55,8 @@
 //! parameter or a capture (those were bound before it existed), and two lists
 //! minted at different statements are different buffers. Everything else may
 //! alias. A list `analyze_list_escapes` finds confined to its frame is reached
-//! by no other code at all, up to the statement that hands it off: the code
-//! that statement runs is given the list (`[1, 2].map((x, i, all) => all.pop())`).
+//! by no other code at all, up to the statement that hands it to the code it
+//! runs (`[1, 2].map((x, i, all) => all.pop())`).
 //!
 //! A list the body minted is also out of every other code's reach while each
 //! of its uses reads an element or the length, or passes it to a static callee
@@ -1108,7 +1108,8 @@ impl<'mir> Analysis<'mir> {
     ) -> Result<RestingVerdict, HazardRoute> {
         let body = read.body;
         if let LocalTarget::Local(list) = target
-            && ((body.is_confined(list) && !read.moves(list)) || self.unpublished(body, list))
+            && ((body.is_confined(list) && !self.hands_over(read, list))
+                || self.unpublished(body, list))
         {
             return Ok((SiteVerdict::Confined, Vec::new()));
         }
@@ -1329,21 +1330,23 @@ impl<'mir> Analysis<'mir> {
         terminator: Option<&Terminator>,
         list: LocalId,
     ) -> bool {
-        let mut passed: Vec<&Operand> = Vec::new();
-        if let Some(Terminator::Call { args, callee, .. }) = terminator {
-            passed.extend(args.iter());
-            if let Callee::Op(value, _) = callee {
-                passed.extend(rvalue_called_operands(value));
-            }
-        }
-        if let Some(value) = statement.and_then(Statement::value) {
-            passed.extend(rvalue_called_operands(value));
-        }
-        passed.into_iter().any(|operand| {
-            operand
-                .local()
-                .is_some_and(|local| self.is_list(body, local) && body.may_alias(local, list))
-        })
+        given_operands(statement, terminator)
+            .into_iter()
+            .any(|operand| {
+                operand
+                    .local()
+                    .is_some_and(|local| self.is_list(body, local) && body.may_alias(local, list))
+            })
+    }
+
+    /// Whether the code the statement of `read` runs is given `list` itself:
+    /// a list no other code could name until now is in that code's reach.
+    fn hands_over(&self, read: SiteRead<'_, '_>, list: LocalId) -> bool {
+        given_operands(read.statement, read.terminator)
+            .into_iter()
+            .any(|operand| operand.local() == Some(list))
+            && !site_value(read.statement, read.terminator)
+                .is_some_and(|value| self.walks_privately(read.body, value, list))
     }
 
     /// The effect of one statement or terminator of `frame`'s body.
@@ -2194,17 +2197,43 @@ impl<'mir> Analysis<'mir> {
             }
             _ => return false,
         };
-        let callback_type = callback
-            .local()
-            .and_then(|local| body.local_ty(local))
-            .and_then(|ty| self.mir.types.get(ty));
+        let Some(called) = callback.local().filter(|called| *called != list) else {
+            return false;
+        };
+        let callback_type = body.local_ty(called).and_then(|ty| self.mir.types.get(ty));
         walked.local() == Some(list)
-            && callback.local() != Some(list)
-            && matches!(
+            && (matches!(
                 callback_type,
                 Some(Type::Function(function))
                     if function.rest.is_none() && function.params.len() <= array_position
-            )
+            ) || self.ignores_argument(body, called, array_position))
+    }
+
+    /// Whether every closure `called` may hold is made in this body and leaves
+    /// the argument at `position` unread. A contextual type gives a callback
+    /// the parameters it does not declare (`xs.map((x) => ..)` at `(x, i, all)`).
+    fn ignores_argument(&self, body: &BodyFacts<'_>, called: LocalId, position: usize) -> bool {
+        let origins = body.origins(called);
+        !origins.is_empty()
+            && origins.iter().all(|origin| {
+                let Origin::Closure(site) = origin else {
+                    return false;
+                };
+                body.closure_at(*site)
+                    .and_then(|created| self.mir.closures.get(usize::try_from(created.id.0).ok()?))
+                    .is_some_and(|closure| {
+                        closure.rest.is_none()
+                            && closure.params.get(position).is_none_or(|param| {
+                                !closure.blocks.iter().any(|block| {
+                                    block.statements.iter().any(|at| at.reads_local(*param))
+                                        || block
+                                            .terminator
+                                            .as_ref()
+                                            .is_some_and(|at| at.reads_local(*param))
+                                })
+                            })
+                    })
+            })
     }
 
     /// Check that the function value `value`, as `body` binds it, writes no
@@ -2397,31 +2426,6 @@ struct SiteRead<'facts, 'mir> {
     terminator: Option<&'mir Terminator>,
 }
 
-impl SiteRead<'_, '_> {
-    /// Whether this statement moves `list`: the code it runs may then be given
-    /// the list, which no other code could name until now.
-    fn moves(&self, list: LocalId) -> bool {
-        let mut moved = false;
-        let mut visit = |operand: &Operand| {
-            moved |= matches!(operand, Operand::Move(Place::Local(local)) if *local == list);
-        };
-        if let Some(statement) = self.statement {
-            statement.reads(|read| {
-                if let Read::Operand(operand) = read {
-                    visit(operand);
-                }
-            });
-        }
-        if let Some(terminator) = self.terminator {
-            terminator.reads(&mut visit);
-        }
-        if let Some(value) = site_value(self.statement, self.terminator) {
-            value.reads(&mut visit);
-        }
-        moved
-    }
-}
-
 /// Which read a [`PendingSite`] decides.
 enum PendingRead {
     /// The element read at this index of the site list.
@@ -2457,6 +2461,21 @@ fn site_value<'mir>(
         return Some(value);
     }
     statement.and_then(Statement::value)
+}
+
+/// The operands the code a statement or terminator runs is given.
+fn given_operands<'mir>(
+    statement: Option<&'mir Statement>,
+    terminator: Option<&'mir Terminator>,
+) -> Vec<&'mir Operand> {
+    let mut given: Vec<&Operand> = Vec::new();
+    if let Some(Terminator::Call { args, .. }) = terminator {
+        given.extend(args);
+    }
+    if let Some(value) = site_value(statement, terminator) {
+        given.extend(rvalue_called_operands(value));
+    }
+    given
 }
 
 /// The list an array method walks at this site while it calls source code,

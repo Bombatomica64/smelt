@@ -130,7 +130,7 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `Shrink`: that an operator between `FixedInt`s is Rust's own on integers that hold both operands, and that a
   dividend of `/` and a divisor are what `Integers.quotient_sound` asks for;
 - for `Calls`: which operation writes a list, which names are the same list (a list only one frame names is also
-  the callee's from the statement that moves it into the call), and that a call the
+  the callee's when the statement gives it to the call), and that a call the
   analysis cannot follow counts as one that writes everything (`HazardRoute`);
 - for `Calls`, where `Effect` counts stores into records (`list_borrow/record_stores.rs`): a record's type
   stands for the list, and every call passes each type on unchanged, so `covers_sound` applies as it is.
