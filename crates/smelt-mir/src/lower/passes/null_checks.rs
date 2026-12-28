@@ -30,7 +30,7 @@ use crate::{
 use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
 use super::checked_reads::{Check, call_destinations, guard_statement, insert_checks, push_temp};
-use super::wide_reads::{Conversion, Records, body_mut, conversions};
+use super::wide_reads::{Conversion, ConversionAt, Records, body_mut, conversions};
 
 /// Gives every conversion inside a `try` that refuses `null` the handler's unwind
 /// edge (see the module docs), and keeps `facts` true of the blocks it splits.
@@ -82,7 +82,7 @@ fn guard_body(
     locals: &mut Vec<LocalDecl>,
     blocks: &mut Vec<BasicBlock>,
     marks: &mut HandlerMarks,
-    found: &[(BlockId, usize, Conversion)],
+    found: &[ConversionAt],
 ) -> Result<(), String> {
     let call_dests = call_destinations(locals, blocks);
     // A split leaves the positions before it where they are.

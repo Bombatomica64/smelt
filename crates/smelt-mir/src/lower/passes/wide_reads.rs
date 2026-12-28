@@ -295,13 +295,12 @@ pub(super) enum Conversion {
     Stored(TypeId),
 }
 
+/// A conversion, and the block and statement index it is at.
+pub(super) type ConversionAt = (BlockId, usize, Conversion);
+
 /// The positions of the body `owner` that convert an erased value to a type
 /// without `null`, in order, except those that are calls.
-pub(super) fn conversions(
-    mir: &Mir,
-    records: &Records<'_>,
-    owner: BodyOwner,
-) -> Vec<(BlockId, usize, Conversion)> {
+pub(super) fn conversions(mir: &Mir, records: &Records<'_>, owner: BodyOwner) -> Vec<ConversionAt> {
     let (Some(body), Some(result)) = (mir.body(owner), result_type(mir, owner)) else {
         return Vec::new();
     };
@@ -316,20 +315,20 @@ pub(super) fn conversions(
     let mut found = Vec::new();
     for block in body.blocks {
         for (position, statement) in block.statements.iter().enumerate() {
-            let conversion = match statement {
-                Statement::Assign { dest, value } => {
-                    let slots = uses.slots(value, uses.local_type(*dest));
-                    (uses.refuses_null(&slots) || uses.converts_key(value))
-                        .then_some(Conversion::Operation)
-                }
-                Statement::AssignPlace {
-                    place,
-                    value: Rvalue::Use(stored),
-                } => uses
-                    .place_type(place)
+            let conversion = if let Statement::Assign { dest, value } = statement {
+                let slots = uses.slots(value, uses.local_type(*dest));
+                (uses.refuses_null(&slots) || uses.converts_key(value))
+                    .then_some(Conversion::Operation)
+            } else if let Statement::AssignPlace {
+                place,
+                value: Rvalue::Use(stored),
+            } = statement
+            {
+                uses.place_type(place)
                     .filter(|ty| uses.refuses_null(&[(stored, uses.slot(*ty, None))]))
-                    .map(Conversion::Stored),
-                _ => None,
+                    .map(Conversion::Stored)
+            } else {
+                None
             };
             found.extend(conversion.map(|how| (block.id, position, how)));
         }

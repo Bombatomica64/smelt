@@ -44,6 +44,26 @@ attempt("element", () => {
   return held.xs.length;
 });
 
+attempt("walk left early", () => {
+  for (const text of JSON.parse('["a", null]') as string[]) {
+    return text;
+  }
+  return "none";
+});
+function first<T>(items: T[]): T {
+  return items[0];
+}
+function size<T>(items: T[]): number {
+  return items.length;
+}
+const loose: any[] = [null, "a"];
+attempt("generic list", () => size<string>(loose));
+attempt("generic result", () => {
+  first<string>(loose);
+  return "returned";
+});
+attempt("generic nullable", () => first<string | null>(loose) === null);
+
 // A `boolean` reads it as `false`.
 attempt("boolean", () => {
   const value: boolean = nul();
