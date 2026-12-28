@@ -398,7 +398,7 @@ impl FunctionEmitter<'_> {
         by_units: bool,
     ) -> Result<RustExpr, EmitError> {
         let operand_ty = self.operand_ty(operand)?;
-        let value = || held.cloned().map_or_else(|| self.operand_expr(operand), Ok);
+        let owned = || held.cloned().map_or_else(|| self.operand_expr(operand), Ok);
         let borrowed = || {
             held.cloned()
                 .map_or_else(|| self.operand_borrow_expr(operand), Ok)
@@ -446,7 +446,7 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(operand_ty),
             Some(Type::Optional(inner, _)) if self.mir.types.get(*inner).is_some_and(Type::is_text)
         ) {
-            let receiver = value()?;
+            let receiver = owned()?;
             if matches!(self.mir.types.get(operand_ty), Some(Type::Optional(inner, _)) if self.mir.types.get(*inner) == Some(&Type::String))
             {
                 return Ok(
@@ -458,7 +458,7 @@ impl FunctionEmitter<'_> {
             // By its number, which a `bool` and a member of an `Enum` have too.
             Ok(borrowed()?.postfix(".as_small()"))
         } else {
-            value()
+            owned()
         }
     }
 
@@ -481,15 +481,15 @@ impl FunctionEmitter<'_> {
         }: MatchLabels,
     ) -> String {
         if by_units {
-            let units = if let Constant::String(text) = constant {
+            let spelled = if let Constant::String(text) = constant {
                 Some(text.encode_utf16().collect::<Vec<_>>())
             } else if let Constant::StringUnits(units) = constant {
                 Some(units.clone())
             } else {
                 None
             };
-            if let Some(units) = units {
-                let label = format!("{units:?}");
+            if let Some(label_units) = spelled {
+                let label = format!("{label_units:?}");
                 return if matches!(self.mir.types.get(scrutinee_ty), Some(Type::Optional(..))) {
                     format!("Some({label})")
                 } else {
