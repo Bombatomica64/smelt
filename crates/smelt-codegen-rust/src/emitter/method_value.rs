@@ -80,10 +80,7 @@ impl FunctionEmitter<'_> {
             taken,
             RustExpr::atom(self.carrier_format(
                 self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({})",
-                    answered.delimited()
-                ),
+                format_args!("Ok::<SmeltUnknown, {ERROR_BOX}>({})", answered.delimited()),
             )),
         );
         let receiver = self.captured_receiver(receiver_text, found.class)?;
@@ -219,10 +216,7 @@ impl FunctionEmitter<'_> {
         let name = self.method_rust_name(method)?;
         let turbofish = self.absence_turbofish(function, &[], function.params.len())?;
         let args = self.passed_to_method(function, &found.written.params, owned)?;
-        Ok(RustExpr::chain(format!(
-            "{RECEIVER}.{name}{turbofish}({args})"
-        ))
-        .owned())
+        Ok(RustExpr::chain(format!("{RECEIVER}.{name}{turbofish}({args})")).owned())
     }
 
     /// The instance `receiver_text` of `class`, for a closure to keep.
