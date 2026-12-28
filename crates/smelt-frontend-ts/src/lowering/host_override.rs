@@ -285,7 +285,7 @@ impl ModuleBuilder<'_> {
                 name: None,
                 length: None,
                 function_item: None,
-                this_binding: smelt_hir::ClosureThis::Own,
+                this_binding: smelt_hir::ClosureThis::Constructor,
                 span,
             }),
             ty: closure_ty,

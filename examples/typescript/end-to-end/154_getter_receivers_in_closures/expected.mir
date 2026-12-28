@@ -20,7 +20,7 @@ fn present (FuncId(1)) -> List<String>
     %1 param names: List<String>
     %2 user known: fn(String) -> Bool
     %3 temp: fn(String) -> Bool
-    %4 temp: fn(String, Int, List<String>) -> Bool
+    %4 temp: fn(String, Float, List<String>) -> Bool
     %5 temp: List<String>
   bb0:
     %3 = closure ClosureId(0) [copy %0]

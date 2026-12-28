@@ -4,7 +4,7 @@ fn join_values (FuncId(0)) -> String
   locals
     %0 param record: Dict<String, String>
     %1 temp: List<String>
-    %2 temp: fn(String, Int, List<String>) -> String
+    %2 temp: fn(String, Float, List<String>) -> String
     %3 temp: List<String>
     %4 temp: String
   bb0:

@@ -62,8 +62,8 @@ interned types
   t7 = Bool
   t8 = Dict<String, Bool>
   t9 = Optional<Bool>
-  t10 = Int
+  t10 = Float
   t11 = Unknown
-  t12 = fn(String, Int, List<String>) -> Bool
+  t12 = fn(String, Float, List<String>) -> Bool
   t13 = List<Unknown>
-  t14 = fn(String, Int, List<String>) -> String
+  t14 = fn(String, Float, List<String>) -> String

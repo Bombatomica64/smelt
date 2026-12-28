@@ -272,7 +272,7 @@ fn map (FuncId(24)) -> List<String>
   locals
     %0 param this: Lists
     %1 param fn: fn(List<String>) -> String
-    %2 temp: fn(List<String>, Int, List<List<String>>) -> String
+    %2 temp: fn(List<String>, Float, List<List<String>>) -> String
     %3 temp: List<String>
   bb0:
     %2 = closure ClosureId(1) [copy %1]

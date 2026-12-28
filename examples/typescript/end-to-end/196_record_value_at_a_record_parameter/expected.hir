@@ -38,10 +38,9 @@ interned types
   t5 = fn(Dict<String, String>) -> Float
   t6 = Unknown
   t7 = List<String>
-  t8 = Int
-  t9 = Bool
-  t10 = Optional<String>
-  t11 = fn(String, Int, List<String>) -> String
-  t12 = fn(Dict<String, String>) -> String
-  t13 = None
-  t14 = fn(Dict<String, String>) -> Float
+  t8 = Bool
+  t9 = Optional<String>
+  t10 = fn(String, Float, List<String>) -> String
+  t11 = fn(Dict<String, String>) -> String
+  t12 = None
+  t13 = fn(Dict<String, String>) -> Float

@@ -1,0 +1,34 @@
+[ 'length', 'name', 'prototype', 'make', 'last', 'made' ] [ 'length', 'name', 'prototype', 'own' ]
+[ 'length', 'name', 'prototype' ] [ 'length', 'name', 'prototype', 'make', 'last', 'made' ]
+[ 'constructor', 'run', 'size' ] [ 'constructor', 'stop' ]
+[ 'kept' ] [ 'made' ] [ 'own' ]
+Base made,make,last,name,length,prototype
+Base made,make,last,name,length,prototype,constructor
+true
+Derived own,name,length,prototype
+Derived made,make,last,own,name,length,prototype,constructor
+true
+prototype stop,constructor
+prototype stop,run,constructor
+true
+true true 1
+true true false
+true true false
+true true false
+true true false
+true true false
+[ '0', '1', 'length' ] [ '0', '1', 'length' ]
+[ '0', '1', 'length' ] []
+[ 'length', 'name', 'prototype' ] [ 'length', 'name' ]
+[ 'stack', 'message' ] [ 'lastIndex' ]
+[ '1', '2', 'b', Symbol(mark) ] [ '1', '2', 'b' ]
+names TypeError Cannot convert undefined or null to object
+has TypeError Cannot convert undefined or null to object
+in TypeError Cannot use 'in' operator to search for 'a' in null
+own keys TypeError Reflect.ownKeys called on non-object
+names TypeError Cannot convert undefined or null to object
+has TypeError Cannot convert undefined or null to object
+in TypeError Cannot use 'in' operator to search for 'a' in undefined
+own keys TypeError Reflect.ownKeys called on non-object
+own keys of a number TypeError Reflect.ownKeys called on non-object
+[] [] [] []

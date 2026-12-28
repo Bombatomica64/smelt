@@ -407,7 +407,9 @@ impl ModuleBuilder<'_> {
         let float_ty = self.ctx.krate.types.intern(Type::Float);
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let (byte_op, ty) = match op {
-            smelt_hir::DictProjectionOp::Keys | smelt_hir::DictProjectionOp::OwnKeys => (
+            smelt_hir::DictProjectionOp::Keys
+            | smelt_hir::DictProjectionOp::OwnKeys
+            | smelt_hir::DictProjectionOp::OwnNames => (
                 ByteArrayOp::IndexKeys,
                 self.ctx.krate.types.intern(Type::List(string_ty)),
             ),
@@ -456,7 +458,9 @@ impl ModuleBuilder<'_> {
         let float_ty = self.ctx.krate.types.intern(Type::Float);
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let item_ty = match op {
-            smelt_hir::DictProjectionOp::Keys | smelt_hir::DictProjectionOp::OwnKeys => string_ty,
+            smelt_hir::DictProjectionOp::Keys
+            | smelt_hir::DictProjectionOp::OwnKeys
+            | smelt_hir::DictProjectionOp::OwnNames => string_ty,
             smelt_hir::DictProjectionOp::Values => float_ty,
             smelt_hir::DictProjectionOp::Entries => self
                 .ctx

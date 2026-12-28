@@ -867,7 +867,7 @@ impl ModuleBuilder<'_> {
         let Some(&Type::List(item_ty)) = types.get(list_ty) else {
             return None;
         };
-        let count_ty = types.intern(Type::Int);
+        let count_ty = types.intern(Type::Float);
         let item_ty = match (op, types.get(item_ty)) {
             (smelt_hir::ListProjectionOp::Keys, _) => count_ty,
             (smelt_hir::ListProjectionOp::Entries, Some(Type::Tuple(parts))) => {

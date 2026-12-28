@@ -71,7 +71,7 @@ fn describe (FuncId(1)) -> None
     %16 temp: String
     %17 temp: __SmeltMatch
     %18 temp: List<Optional<String>>
-    %19 temp: fn(Optional<String>, Int, List<Optional<String>>) -> String
+    %19 temp: fn(Optional<String>, Float, List<Optional<String>>) -> String
     %20 temp: List<String>
     %21 temp: String
     %22 temp: None
@@ -171,7 +171,7 @@ fn digits (FuncId(2)) -> String
     %11 temp: Nullable<List<String>>
     %12 temp: List<String>
     %13 temp: List<String>
-    %14 temp: fn(String, Int, List<String>) -> String
+    %14 temp: fn(String, Float, List<String>) -> String
     %15 temp: List<String>
     %16 temp: String
     %17 temp: Bool
@@ -235,7 +235,7 @@ fn first_two (FuncId(3)) -> String
     %5 temp: List<Optional<String>>
     %6 temp: List<Optional<String>>
     %7 temp: List<Optional<String>>
-    %8 temp: fn(Optional<String>, Int, List<Optional<String>>) -> String
+    %8 temp: fn(Optional<String>, Float, List<Optional<String>>) -> String
     %9 temp: List<String>
     %10 temp: String
   bb0:

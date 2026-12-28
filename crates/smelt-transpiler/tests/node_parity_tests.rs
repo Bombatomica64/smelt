@@ -4319,6 +4319,13 @@ fn static_call_constant_slots() -> TestResult {
     Ok(())
 }
 
+/// A callback that changes the list it walks through its last argument, also
+/// when the list has no other name (`[1, 2].map((x, i, all) => all.pop())`).
+#[test]
+fn walked_list_changes() -> TestResult {
+    verified_program("walked_list_changes", &[]).map(drop)
+}
+
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
 /// keys compare which array, so an alias, a value read back from a container
 /// and one round-tripped through `unknown`/`any`/a generic is the same array,
@@ -6501,6 +6508,25 @@ fn list_writes_of_another_type_with_live_records() -> TestResult {
     verified_program("list_writes_of_another_type_with_live_records", &[]).map(drop)
 }
 
+/// `Date.now()` and `Date.UTC()` divide and scale as numbers, and hold fractions.
+#[test]
+fn date_numbers() -> TestResult {
+    verified_program("date_numbers", &[]).map(drop)
+}
+
+/// So does the index a callback or an iterator gives.
+#[test]
+fn index_numbers() -> TestResult {
+    verified_program("index_numbers", &[]).map(drop)
+}
+
+/// The index of a callback is a position, whatever the callback does with it or
+/// with the list, and whoever else calls it.
+#[test]
+fn callback_positions() -> TestResult {
+    verified_program("callback_positions", &[]).map(drop)
+}
+
 /// Which text names an element, and what `for...in` over a typed array visits.
 #[test]
 fn canonical_element_keys() -> TestResult {
@@ -6517,4 +6543,30 @@ fn own_class_name_as_value() -> TestResult {
 #[test]
 fn frozen_write_order() -> TestResult {
     verified_program("frozen_write_order", &[]).map(drop)
+}
+
+/// The keys a value owns: the ones its kind hides, statics, prototypes, and one list
+/// behind `getOwnPropertyNames`, `Reflect.ownKeys` and `hasOwn`.
+#[test]
+fn own_property_names() -> TestResult {
+    verified_program("own_property_names", &[]).map(drop)
+}
+
+/// `Object.hasOwn`, `in` and `getOwnPropertyNames` agree on what a function owns:
+/// only a `function` or a class has a `prototype`, not an arrow, a method or a builtin.
+#[test]
+fn function_own_names() -> TestResult {
+    verified_program("function_own_names", &[]).map(drop)
+}
+
+/// The functions of `Object`, `Reflect`, `Promise` and the prototypes read as values.
+#[test]
+fn builtin_functions_as_values() -> TestResult {
+    verified_program("builtin_functions_as_values", &[]).map(drop)
+}
+
+/// A class expression bound to a name in a function, and classes that share a name.
+#[test]
+fn class_expression_own_name() -> TestResult {
+    verified_program("class_expression_own_name", &[]).map(drop)
 }

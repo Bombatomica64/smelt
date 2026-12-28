@@ -349,8 +349,6 @@ struct SmeltCallableMeta {
     erased_value: Option<::std::rc::Weak<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>>,
     //~ The classes a stored constructor value constructs.
     classes: Option<Vec<&'static str>>,
-    //~ Whether the callable takes its receiver as the leading argument.
-    receiver_method: bool,
 // @smelt:end
 }
 

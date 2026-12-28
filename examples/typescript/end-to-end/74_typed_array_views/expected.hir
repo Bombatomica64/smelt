@@ -267,7 +267,7 @@ module examples/typescript/end-to-end/74_typed_array_views/input.ts (ModuleId(0)
     #248: None = call #247(#246)
     #249: Uint32Array = %6
     #250: List<(String, Float)> = byte_array_index_entries #249
-    #251: fn((String, Float), Int, List<(String, Float)>) -> String = closure BodyId(0) captures 0 -> String
+    #251: fn((String, Float), Float, List<(String, Float)>) -> String = closure BodyId(0) captures 0 -> String
     #252: List<String> = list_map #250, #251
     #253: String = ","
     #254: String = string_join #252, #253
@@ -442,8 +442,7 @@ interned types
   t16 = List<String>
   t17 = (String, Float)
   t18 = List<(String, Float)>
-  t19 = Int
-  t20 = fn((String, Float), Int, List<(String, Float)>) -> String
-  t21 = Int16Array
-  t22 = Dict<String, Uint8Array>
-  t23 = TextDecoder
+  t19 = fn((String, Float), Float, List<(String, Float)>) -> String
+  t20 = Int16Array
+  t21 = Dict<String, Uint8Array>
+  t22 = TextDecoder

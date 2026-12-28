@@ -136,7 +136,7 @@ fn count_strings (FuncId(7)) -> Float
 fn keep_defined (FuncId(8)) -> List<T>
   locals
     %0 param items: List<T>
-    %1 temp: fn(T, Int, List<T>) -> Bool
+    %1 temp: fn(T, Float, List<T>) -> Bool
     %2 temp: List<T>
   bb0:
     %1 = closure ClosureId(0) []
@@ -351,7 +351,7 @@ fn main (FuncId(14)) -> None
     %23 = global_get #0
     %24 = call fn3<#9 = type 1>(move %23) -> bb17
   bb17:
-    %25 = call fn3<#9 = type 46>(1n) -> bb18
+    %25 = call fn3<#9 = type 45>(1n) -> bb18
   bb18:
     %26 = call @console_log(move %20, move %21, move %22, move %24, move %25) -> bb19
   bb19:

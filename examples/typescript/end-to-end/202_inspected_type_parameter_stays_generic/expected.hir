@@ -70,7 +70,7 @@ module examples/typescript/end-to-end/202_inspected_type_parameter_stays_generic
     #47: fn(T) -> String = @4(kind)<#43 = type 1>
     #48: String = call #47(#46)
     #49: BigInt = 1n
-    #50: fn(T) -> String = @4(kind)<#43 = type 46>
+    #50: fn(T) -> String = @4(kind)<#43 = type 45>
     #51: String = call #50(#49)
     #52: None = @19(console_format)
     #53: None = call #52(#39, #42, #45, #48, #51)
@@ -275,21 +275,20 @@ interned types
   t34 = List<T>
   t35 = fn(List<T>, T) -> Float
   t36 = None
-  t37 = Int
-  t38 = Unknown
-  t39 = fn(T, Int, List<T>) -> Bool
-  t40 = List<Unknown>
-  t41 = List<String>
+  t37 = Unknown
+  t38 = fn(T, Float, List<T>) -> Bool
+  t39 = List<Unknown>
+  t40 = List<String>
+  t41 = fn(T) -> Bool
   t42 = fn(T) -> Bool
   t43 = fn(T) -> Bool
-  t44 = fn(T) -> Bool
-  t45 = fn(T) -> String
-  t46 = BigInt
-  t47 = fn(T) -> Bool
-  t48 = fn(T, T) -> T
-  t49 = fn(List<T>) -> List<T>
-  t50 = fn(List<T>) -> Float
-  t51 = fn(List<T>) -> List<T>
-  t52 = fn(List<T>) -> String
-  t53 = fn(List<T>, T) -> List<T>
-  t54 = fn(List<T>, T) -> Float
+  t44 = fn(T) -> String
+  t45 = BigInt
+  t46 = fn(T) -> Bool
+  t47 = fn(T, T) -> T
+  t48 = fn(List<T>) -> List<T>
+  t49 = fn(List<T>) -> Float
+  t50 = fn(List<T>) -> List<T>
+  t51 = fn(List<T>) -> String
+  t52 = fn(List<T>, T) -> List<T>
+  t53 = fn(List<T>, T) -> Float
