@@ -317,7 +317,7 @@ let result: bool;
 let tuple: SmeltUnknown;
 let record: SmeltRecord<JsString, SmeltUnknown>;
 let _smelt_tmp_3: SmeltUnknown = SmeltUnknown::Null;
-let _smelt_tmp_4: bool = consume(_smelt_tmp_3);
+let _smelt_tmp_4: bool = consume(&_smelt_tmp_3);
 result = _smelt_tmp_4;
 tuple = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 record = SmeltRecord::from([]);
@@ -355,7 +355,7 @@ function countPresent(values: string[]): Record<string, number> {
 
     assert_eq!(
         rust_items(&source, &["fn count_present"]),
-        r#"fn count_present(values: SmeltList<JsString>) -> SmeltRecord<JsString, f64> {
+        r#"fn count_present(values: &SmeltList<JsString>) -> SmeltRecord<JsString, f64> {
 let mut value: JsString;
 let mut count: Option<f64>;
 let mut _smelt_tmp_6: usize;
@@ -364,7 +364,7 @@ let mut _smelt_tmp_9: bool;
 let mut _smelt_tmp_11: f64;
 let mut _smelt_tmp_12: f64;
 let mut _smelt_tmp_14: SmeltRecord<JsString, f64>;
-let mut out: SmeltJsMap<JsString, f64> = SmeltJsMap::from([]);
+let out: SmeltJsMap<JsString, f64> = SmeltJsMap::from([]);
 let mut _smelt_tmp_5: usize = 0;
 loop {
 _smelt_tmp_6 = values.len();
@@ -766,7 +766,7 @@ function stopWhenSorted(items: number[]): void {
 
     assert_eq!(
         rust_items(&source, &["fn stop_when_sorted"]),
-        r"fn stop_when_sorted(items: SmeltList<f64>) -> () {
+        r"fn stop_when_sorted(items: &SmeltList<f64>) -> () {
 let mut _smelt_tmp_2: usize;
 let mut _smelt_tmp_3: bool;
 let mut _smelt_tmp_4: bool;
@@ -947,7 +947,7 @@ let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
 closure_arg_0.clone()
 });
 let g = _smelt_tmp_2.clone();
-let _smelt_tmp_3: bool = takes_one(SmeltUnknown::Function({ let smelt_source_fn = g.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>((smelt_callback)(&(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined))))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }));
+let _smelt_tmp_3: bool = takes_one(&(SmeltUnknown::Function({ let smelt_source_fn = g.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>((smelt_callback)(&(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined))))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn })));
 r = _smelt_tmp_3;
 return;
 }"

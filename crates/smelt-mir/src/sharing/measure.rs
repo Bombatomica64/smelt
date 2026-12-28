@@ -62,6 +62,8 @@ pub struct Tried {
     /// What the program does with the values it hands on now, and what the answer
     /// does: how many places, by both.
     pub changes: BTreeMap<String, usize>,
+    /// The places that move now and copy under the answer.
+    pub new_copies: Vec<NewCopy>,
     /// How long it took, in milliseconds.
     pub milliseconds: u128,
 }
@@ -79,6 +81,9 @@ pub struct NewCopy {
     pub witness: Witness,
     /// What the program does where that is.
     pub meets: String,
+    /// The places that copy a value for the same variable now and lend it under
+    /// the answer, each with how often it runs, and how often this place does.
+    pub instead: (Vec<(String, Position, u64)>, u64),
 }
 
 /// The numbers of a program.
@@ -93,8 +98,6 @@ pub struct Measured {
     pub outside: BTreeMap<String, usize>,
     /// Parameters, by how they are taken.
     pub parameters: BTreeMap<String, usize>,
-    /// The places that move now and copy in the answer with the fewest sites.
-    pub new_copies: Vec<NewCopy>,
     /// Each way the answer was looked for.
     pub tried: Vec<Tried>,
 }
@@ -115,27 +118,14 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
     let runs = estimate(&model);
     let mut tried = Vec::new();
     for (least, weight) in [("sites", sites_first(&runs)), ("runs", runs.clone())] {
-        tried.push(attempt(&model, (least, &weight), &runs));
+        tried.push(attempt(mir, &model, (least, &weight), &runs));
     }
-    let weight = sites_first(&runs);
-    let fewest = decide(
-        &model,
-        Search {
-            method: Method::BranchAndBound,
-            most: MOST,
-            weight: &weight,
-        },
-    );
     let now = copies_now(&model, &runs);
     Measured {
         sites: model.sites.len(),
         copies_now: now,
         outside,
         parameters,
-        new_copies: fewest
-            .iter()
-            .flat_map(|it| new_copies(mir, &model, it))
-            .collect(),
         tried,
     }
 }
@@ -169,7 +159,12 @@ fn count(counts: &mut BTreeMap<String, usize>, name: &str) {
 }
 
 /// Looks for the answer in one way.
-fn attempt(model: &Model, (least, weight): (&'static str, &[u64]), runs: &[u64]) -> Tried {
+fn attempt(
+    mir: &Mir,
+    model: &Model,
+    (least, weight): (&'static str, &[u64]),
+    runs: &[u64],
+) -> Tried {
     let start = Instant::now();
     let decision = decide(
         model,
@@ -243,12 +238,16 @@ fn attempt(model: &Model, (least, weight): (&'static str, &[u64]), runs: &[u64])
                 counts
             },
         ),
+        new_copies: decision
+            .iter()
+            .flat_map(|it| new_copies(mir, model, it, runs))
+            .collect(),
         milliseconds,
     }
 }
 
 /// The places that move now and copy under `decision`.
-fn new_copies(mir: &Mir, model: &Model, decision: &Decision) -> Vec<NewCopy> {
+fn new_copies(mir: &Mir, model: &Model, decision: &Decision, runs: &[u64]) -> Vec<NewCopy> {
     let table = rows(model, decision);
     let bodies: Vec<_> = mir.bodies().collect();
     let text = |row: usize, at: Position| {
@@ -267,9 +266,27 @@ fn new_copies(mir: &Mir, model: &Model, decision: &Decision) -> Vec<NewCopy> {
             .to_owned(),
         None => format!("closure {}", row.saturating_sub(mir.functions.len())),
     };
-    let moved = model.sites.iter().filter(|spot| !spot.copies);
+    let ends = ends(model);
+    let instead = |site: usize| {
+        let from = ends.get(&site).map(|(from, _)| *from);
+        let fills = ends
+            .iter()
+            .filter(|(_, (_, to))| Some(*to) == from)
+            .map(|(other, _)| *other);
+        let lends = fills.filter_map(|other| {
+            let spot = model.sites.get(other).filter(|spot| spot.copies)?;
+            let is_kept = decision.answer.copies.get(other).copied()?;
+            let times = runs.get(other).copied()?;
+            (!is_kept).then(|| (name(row_of(model, spot)), spot.position(), times))
+        });
+        let mut all: Vec<_> = lends.collect();
+        all.sort_by_key(|(body, _, times)| (body.clone(), *times));
+        all
+    };
+    let moved = model.sites.iter().enumerate();
     moved
-        .filter_map(|spot| {
+        .filter(|(_, spot)| !spot.copies)
+        .filter_map(|(site, spot)| {
             let row = row_of(model, spot);
             let Handed::Copy(witness) = *table.get(row)?.handed.get(&spot.position())? else {
                 return None;
@@ -280,9 +297,25 @@ fn new_copies(mir: &Mir, model: &Model, decision: &Decision) -> Vec<NewCopy> {
                 does: text(row, spot.position()).unwrap_or_default(),
                 witness,
                 meets: text(row, witness.at).unwrap_or_default(),
+                instead: (instead(site), runs.get(site).copied().unwrap_or(1)),
             })
         })
         .collect()
+}
+
+/// The choices of the two ends of each site: who has the value, and who gets it.
+fn ends(model: &Model) -> BTreeMap<usize, (usize, usize)> {
+    let mut ends = BTreeMap::new();
+    for (body, kinds) in model.program.iter().zip(&model.kind) {
+        for step in body.blocks.iter().flat_map(|block| &block.steps) {
+            if let Step::Site { site, to, from } = step
+                && let (Some(from), Some(to)) = (kinds.get(*from), kinds.get(*to))
+            {
+                ends.insert(*site, (*from, *to));
+            }
+        }
+    }
+    ends
 }
 
 /// How many locals are references under `decision`, parameters apart.

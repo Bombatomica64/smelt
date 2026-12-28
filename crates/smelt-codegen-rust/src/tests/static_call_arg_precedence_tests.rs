@@ -84,7 +84,7 @@ export function useApply(): number[] {
 
     assert_eq!(
         rust_fn(&source, "apply_to"),
-        r"fn apply_to<T: Clone + Default + 'static, F0: Fn(&T) -> T + ?Sized>(xs: SmeltList<T>, fn_: &F0) -> SmeltList<T> {
+        r"fn apply_to<T: Clone + Default + 'static, F0: Fn(&T) -> T + ?Sized>(xs: &SmeltList<T>, fn_: &F0) -> SmeltList<T> {
 let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into({ let smelt_callback = fn_; xs.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item) }).collect::<Vec<_>>() });
 return _smelt_tmp_2;
 }"

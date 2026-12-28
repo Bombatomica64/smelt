@@ -198,7 +198,7 @@ function copy<T>(value: T): unknown[] {
     );
 
     // The pairs are made as the loop goes on, from the array itself.
-    assert!(source.contains("smelt_index_number(&value, "), "{source}");
+    assert!(source.contains("smelt_index_number(value, "), "{source}");
     assert!(
         !source.contains("Vec<(i64, SmeltUnknown)> = Default::default()"),
         "{source}"
@@ -220,7 +220,7 @@ function first<S extends `a${string}`>(value: S): string {
     );
 
     assert!(source.contains("SmeltUnknown::String(value)"), "{source}");
-    assert!(source.contains("smelt_index_number(&"), "{source}");
+    assert!(source.contains("smelt_index_number(value, "), "{source}");
     assert!(!source.contains("SmeltUnknown::Null.clone()"), "{source}");
 }
 
@@ -635,7 +635,7 @@ const v = pickFirst(nums, (n) => ({ tag: n > 1 ? 'big' : 'small' }), 0);
 
     assert_eq!(
         rust_items(&source, &["sig pick_first"]),
-        r"fn pick_first<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> SmeltUnknown + ?Sized>(arr: SmeltList<T>, key: &F0, fallback: T) -> T"
+        r"fn pick_first<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> SmeltUnknown + ?Sized>(arr: &SmeltList<T>, key: &F0, fallback: T) -> T"
     );
 }
 
@@ -713,7 +713,7 @@ const r = scan(['a', 'b'], (s) => 'k');
 
     assert_eq!(
         rust_items(&source, &["sig scan"]),
-        r"fn scan<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltUnknown) -> K + ?Sized>(arr: SmeltList<SmeltUnknown>, key: &F0) -> SmeltList<SmeltUnknown>"
+        r"fn scan<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltUnknown) -> K + ?Sized>(arr: &SmeltList<SmeltUnknown>, key: &F0) -> SmeltList<SmeltUnknown>"
     );
 }
 
@@ -891,7 +891,7 @@ const r = collect([[1, 2]], (v) => 'k');
 
     assert_eq!(
         rust_items(&source, &["sig collect"]),
-        r"fn collect<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltList<T>) -> K + ?Sized>(rows: SmeltList<SmeltList<T>>, key: &F0) -> SmeltList<K>"
+        r"fn collect<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltList<T>) -> K + ?Sized>(rows: &SmeltList<SmeltList<T>>, key: &F0) -> SmeltList<K>"
     );
 }
 
