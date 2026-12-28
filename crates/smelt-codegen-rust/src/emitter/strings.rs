@@ -888,8 +888,8 @@ impl FunctionEmitter<'_> {
         let pattern_text =
             self.erase_rendered(&self.operand_expr(pattern)?, self.operand_ty(pattern)?)?;
         Ok(RustExpr::atom(format!(
-            "smelt_erased_pattern_call(&{receiver}, {name:?}, {pattern}, {callee:?})",
-            receiver = receiver_text.tight(),
+            "smelt_erased_pattern_call({receiver}, {name:?}, {pattern}, {callee:?})",
+            receiver = receiver_text.looked_at().delimited(),
             name = method.text(),
             pattern = pattern_text.delimited()
         )))
