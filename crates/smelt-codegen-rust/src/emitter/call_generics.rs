@@ -1529,16 +1529,32 @@ impl FunctionEmitter<'_> {
                 caller_side: target_ty != declared_ty,
             });
         }
-        Ok(
-            if self.member_borrows_callback(function, param, target_ty) {
-                StaticArgumentKind::BorrowedCallback {
-                    target_ty,
-                    under_bindings: false,
-                }
-            } else {
-                StaticArgumentKind::AtType(target_ty)
-            },
-        )
+        if self.member_borrows_callback(function, param, target_ty) {
+            // As for a method: at the declared type, whose by-reference
+            // parameters are the callee's ABI, under the call's bindings.
+            return Ok(StaticArgumentKind::BorrowedCallback {
+                target_ty: if pinned.is_some() {
+                    declared_ty
+                } else {
+                    target_ty
+                },
+                under_bindings: pinned.is_some(),
+            });
+        }
+        if let Some(pin) = pinned
+            && let Some(instantiated_ty) = self.instantiated_callback_slot(
+                declared_ty,
+                &self.callee_emitted_type_params(function),
+                &pin.bindings,
+            )
+        {
+            return Ok(StaticArgumentKind::HeldCallbacks {
+                declared_ty,
+                instantiated_ty,
+                bindings: pin.bindings.clone(),
+            });
+        }
+        Ok(StaticArgumentKind::AtType(target_ty))
     }
 
     /// Whether a member emits `param`, at `target_ty`, as a borrowed callback
