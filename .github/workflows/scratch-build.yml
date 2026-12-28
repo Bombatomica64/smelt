@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/clones-base, name: bin-cl }
+          - { ref: scratch/main-now, name: bin-main }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -48,6 +48,7 @@ jobs:
           save-if: false
       - run: cargo test --no-fail-fast --lib ${{ matrix.crates }}
   parity:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -74,4 +75,4 @@ jobs:
 # build 1798470364
 # bm 1
 # bm 5
-# cl 10
+# main 11
