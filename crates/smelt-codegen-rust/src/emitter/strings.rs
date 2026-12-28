@@ -1516,8 +1516,12 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         match self.mir.types.get(self.mir.types.stored(self.operand_ty(operand)?)) {
             Some(Type::String | Type::PyStr) => match operand {
-                Operand::Copy(place) => Ok(self.place_expr(place)?.cloned_value()),
-                Operand::Move(place) => self.place_expr(place),
+                Operand::Move(place) if !self.local_binding_is_borrowed(place)? => {
+                    self.place_expr(place)
+                }
+                Operand::Copy(place) | Operand::Move(place) => {
+                    Ok(self.place_expr(place)?.cloned_value())
+                }
                 Operand::Const(_) => self.operand_expr(operand),
             },
             Some(Type::Bool) => Ok(self.operand_expr(operand)?.postfix(".to_string()")),

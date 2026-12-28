@@ -67,7 +67,7 @@ return nums;
     );
 }
 
-/// A borrowed callback that could also pass through is reborrowed at the call.
+/// A borrowed callback that could also pass through is lent to the call.
 #[test]
 fn borrowed_callback_outranks_monomorphizing_passthrough() {
     let source = source_for(
@@ -93,11 +93,10 @@ return _smelt_tmp_2;
         rust_fn(&source, "use_apply"),
         r"fn use_apply() -> SmeltList<f64> {
 let nums: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
-let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: f64| {
+let _smelt_tmp_3: SmeltList<f64> = apply_to(nums, &|&closure_arg_0: &f64| -> f64 {
 let _smelt_tmp_1: f64 = closure_arg_0 + 1.0;
 _smelt_tmp_1
 });
-let _smelt_tmp_3: SmeltList<f64> = apply_to(nums, &mut { let _smelt_adapted_callback = _smelt_tmp_2.clone(); move |smelt_arg0: &f64| -> f64 { (_smelt_adapted_callback)(smelt_arg0.clone()) } });
 return _smelt_tmp_3;
 }"
     );

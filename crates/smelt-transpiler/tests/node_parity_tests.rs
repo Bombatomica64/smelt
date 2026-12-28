@@ -4326,6 +4326,14 @@ fn looked_at_while_written() -> TestResult {
     verified_program("looked_at_while_written", &[]).map(drop)
 }
 
+/// A generic function lends a callback its elements. One that only reads them
+/// takes the reference; one that assigns, keeps, returns or hands on what it was
+/// given has its own copy.
+#[test]
+fn callback_lent_values() -> TestResult {
+    verified_program("callback_lent_values", &[]).map(drop)
+}
+
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
 /// keys compare which array, so an alias, a value read back from a container
 /// and one round-tripped through `unknown`/`any`/a generic is the same array,

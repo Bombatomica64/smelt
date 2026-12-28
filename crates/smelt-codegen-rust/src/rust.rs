@@ -603,7 +603,10 @@ impl RustExpr {
             Ownership::Copied { base, .. } if self.precedence.is_chain() => {
                 Self::chain(self.text[..base].to_owned())
             }
-            _ => self.clone(),
+            Ownership::Held
+            | Ownership::Copied { .. }
+            | Ownership::Answered
+            | Ownership::GivenUp => self.clone(),
         }
     }
 
@@ -625,7 +628,10 @@ impl RustExpr {
                 base,
                 of: Copied::Referent,
             } => Self::reference(self.text[..base].to_owned()),
-            _ => self.clone(),
+            Ownership::Held
+            | Ownership::Copied { .. }
+            | Ownership::Answered
+            | Ownership::GivenUp => self.clone(),
         }
     }
 
