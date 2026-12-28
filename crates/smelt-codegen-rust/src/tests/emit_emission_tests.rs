@@ -947,7 +947,7 @@ let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
 closure_arg_0.clone()
 });
 let g = _smelt_tmp_2;
-let _smelt_tmp_3: bool = takes_one(SmeltUnknown::Function({ let smelt_source_fn = g; let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>((smelt_callback)(&(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined))))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }));
+let _smelt_tmp_3: bool = takes_one(SmeltUnknown::Function({ let smelt_source_fn = g; let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>((smelt_callback)(&(smelt_given0.unwrap_or(SmeltUnknown::Undefined)))) }) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }));
 r = _smelt_tmp_3;
 return;
 }"

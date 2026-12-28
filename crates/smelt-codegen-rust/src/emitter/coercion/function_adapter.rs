@@ -419,26 +419,29 @@ impl FunctionEmitter<'_> {
         let erased = self.erased_callable_type(may_fail)?;
         let wanted = Wanted::erased(&erased);
         let plan = self.adapter_plan(wrapped, &wanted)?;
-        self.adapter_body(&plan, (wrapped.held, callee), &wanted, &self.render_scope())
+        let body =
+            self.adapter_body(&plan, (wrapped.held, callee), &wanted, &self.render_scope())?;
+        Ok(taken_arguments::taking(plan.read_singly(), body))
     }
 
-    /// The arguments an erased call of the method `wrapped` passes to it.
+    /// The arguments an erased call of the method `wrapped` passes to it, and how
+    /// many of them it reads singly ([`taken_arguments`]).
     ///
     /// # Errors
     /// When one cannot be written.
     pub(in crate::emitter) fn erased_call_arguments(
         &self,
         wrapped: Wrapped<'_>,
-    ) -> Result<String, EmitError> {
+    ) -> Result<(usize, String), EmitError> {
         let erased = self.erased_callable_type(true)?;
         let wanted = Wanted::erased(&erased);
-        let arguments = self
-            .adapter_plan(wrapped, &wanted)?
+        let plan = self.adapter_plan(wrapped, &wanted)?;
+        let arguments = plan
             .arguments
             .iter()
             .map(|argument| self.write_adapter_argument(argument, &wanted, &self.render_scope()))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(arguments.join(", "))
+        Ok((plan.read_singly(), arguments.join(", ")))
     }
 
     /// The adapter `closure` as a value of its own, tied to the function it
@@ -654,12 +657,12 @@ impl FunctionEmitter<'_> {
             }
             ArgumentSource::Element { list, offset, item } => {
                 let read = if wanted.takes_vector {
-                    format!("smelt_args.get({offset}).cloned()")
+                    taken_arguments::given(offset)
                 } else {
-                    let rest = self.received_rest(wanted, list, scope)?;
-                    format!("{}.get_index({offset})", rest.tight())
+                    self.received_rest(wanted, list, scope)?
+                        .postfix(format!(".get_index({offset})"))
                 };
-                self.element_argument(argument, &RustExpr::chain(read), item, scope)?
+                self.element_argument(argument, &read, item, scope)?
             }
             ArgumentSource::Tail {
                 list,
@@ -668,7 +671,7 @@ impl FunctionEmitter<'_> {
                 wanted: element,
             } => {
                 let taken = if wanted.takes_vector {
-                    format!("smelt_args.iter().skip({offset}).cloned()")
+                    taken_arguments::REMAINING.to_owned()
                 } else {
                     let rest = self.received_rest(wanted, list, scope)?;
                     format!("{}.to_vec().into_iter().skip({offset})", rest.tight())

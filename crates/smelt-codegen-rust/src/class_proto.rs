@@ -55,6 +55,7 @@ use smelt_hir::{FunctionType, Type, TypeId};
 use smelt_mir::{FuncId, HirOrigin, LocalId, Mir, MirClass, MirFunction};
 use std::collections::HashSet;
 
+use crate::emitter::taken_arguments::{REMAINING, given_or_undefined, take};
 use crate::emitter::{EmitContext, method_mutates_this};
 use crate::{
     EmitError,
@@ -622,7 +623,8 @@ fn erased_callable_adapter(
             args.push(RustExpr::atom(format!(
                 "&mut ({})",
                 adopting(format!(
-                    "SmeltFromUnknown::smelt_from_unknown(smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined))"
+                    "SmeltFromUnknown::smelt_from_unknown({})",
+                    given_or_undefined(index).delimited()
                 ))
             )));
             continue;
@@ -630,11 +632,9 @@ fn erased_callable_adapter(
         if is_rest || is_borrowed || holds_reference {
             let erased = if is_rest {
                 // The remaining arguments, as the array JavaScript binds.
-                format!(
-                    "SmeltUnknown::Array(SmeltArray::new(smelt_args.iter().skip({index}).cloned().collect::<Vec<_>>()))"
-                )
+                format!("SmeltUnknown::Array(SmeltArray::new({REMAINING}.collect::<Vec<_>>()))")
             } else {
-                format!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)")
+                given_or_undefined(index).into_string()
             };
             // The adapter is the erased boundary of a method that may declare
             // its own Rust generics (`map<U>`): it spells none of them, so
@@ -653,10 +653,7 @@ fn erased_callable_adapter(
         // impl. See `record_field_from_unknown_expr`.
         let value = crate::emitter::record_coercion::record_field_from_unknown_expr(
             mir,
-            &RustExpr::chain(format!(
-                "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
-            ))
-            .owned(),
+            &given_or_undefined(index),
             local.ty,
         )?;
         args.push(if adopts.is_some() {
@@ -779,9 +776,11 @@ fn erased_callable_adapter(
         ))),
         _ => method_identity_expr(mir, function)?,
     };
+    let given = function.params.len().saturating_sub(skipped);
+    let taken = take(given.saturating_sub(usize::from(function.rest.is_some())));
     let body = format!(
         "{{ {capture}\
-         move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; {recover}\
+         move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; {taken}{recover}\
          let smelt_result = {call}; Ok({result}) }} }}"
     );
     // Renamed rather than shadowed: the unwrapped value is what the identity
@@ -871,10 +870,7 @@ fn constructor_adapter(
             args.push(
                 crate::emitter::record_coercion::record_field_from_unknown_expr(
                     mir,
-                    &RustExpr::chain(format!(
-                        "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
-                    ))
-                    .owned(),
+                    &given_or_undefined(index),
                     local.ty,
                 )?,
             );
@@ -887,7 +883,8 @@ fn constructor_adapter(
     };
     let built = record_field_unknown_expr(mir, &RustExpr::path("smelt_built"), self_ty)?;
     Ok(Some(RustExpr::atom(format!(
-        "SmeltUnknown::Function(::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; let smelt_built = Self::new({}){try_operator}; Ok({built}) }}))",
+        "SmeltUnknown::Function(::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; {}let smelt_built = Self::new({}){try_operator}; Ok({built}) }}))",
+        take(args.len()),
         args.join(", "),
         built = built.delimited()
     ))))

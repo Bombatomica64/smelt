@@ -139,6 +139,7 @@ pub(crate) mod record_absence;
 mod record_spread;
 mod render_state;
 mod structured_clone;
+pub(crate) mod taken_arguments;
 pub(crate) mod typedness;
 pub(crate) use coercion::record as record_coercion;
 mod blob;

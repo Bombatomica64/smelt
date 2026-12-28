@@ -6623,3 +6623,9 @@ fn builtin_functions_as_values() -> TestResult {
 fn class_expression_own_name() -> TestResult {
     verified_program("class_expression_own_name", &[]).map(drop)
 }
+
+/// An untyped call brings its arguments in one list, and each is taken out of it once.
+#[test]
+fn arguments_taken_once() -> TestResult {
+    verified_program("arguments_taken_once", &[]).map(drop)
+}
