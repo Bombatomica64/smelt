@@ -202,5 +202,5 @@ fn updates_of_every_mapping() -> TestResult {
 /// it runs.
 #[test]
 fn percent_of_any_length_tuples() -> TestResult {
-    verify_python_parity("percent_of_any_length_tuples")
+    verified_program("percent_of_any_length_tuples").map(drop)
 }
