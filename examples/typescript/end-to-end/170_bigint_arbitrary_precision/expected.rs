@@ -6399,13 +6399,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let huge: ::num_bigint::BigInt = "9999999999999999999999".parse::<::num_bigint::BigInt>().expect("bigint literal digits");
     let _smelt_tmp_9: ::num_bigint::BigInt = &two_53 - &::num_bigint::BigInt::from(1_i64);
     let _smelt_tmp_10: ::num_bigint::BigInt = &two_53 + &::num_bigint::BigInt::from(1_i64);
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("around 2^53:"), _smelt_tmp_9, two_53.clone(), _smelt_tmp_10)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("around 2^53:"), _smelt_tmp_9, two_53, _smelt_tmp_10)); };
     _smelt_tmp_12 = &two_64 - &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_13 = &two_64 + &::num_bigint::BigInt::from(1_i64);
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("around 2^64:"), _smelt_tmp_12, two_64.clone(), _smelt_tmp_13)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("around 2^64:"), _smelt_tmp_12, two_64, _smelt_tmp_13)); };
     _smelt_tmp_15 = &huge + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_16 = &huge * &huge;
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("2^73 and up:"), huge.clone(), _smelt_tmp_15, _smelt_tmp_16)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("2^73 and up:"), huge, _smelt_tmp_15, _smelt_tmp_16)); };
     _smelt_tmp_18 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![195.0, 17.0, 34.0, 51.0, 68.0, 85.0, 102.0, 119.0]; smelt_list_items });
     let _smelt_tmp_19: ::num_bigint::BigInt = as_big_int(_smelt_tmp_18)?;
     let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("bytes:"), _smelt_tmp_19)); };
