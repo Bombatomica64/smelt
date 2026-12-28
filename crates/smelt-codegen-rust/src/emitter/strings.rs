@@ -22,7 +22,9 @@ impl FunctionEmitter<'_> {
         } else {
             ("is_well_formed", self.type_id(Type::Bool)?)
         };
-        let result = receiver_text.postfix(format!(".{method_name}()"));
+        let result = receiver_text
+            .read_in_place()
+            .postfix(format!(".{method_name}()"));
         self.rendered_at_type(&result, result_ty, dest_ty, &self.render_scope())
     }
 
@@ -44,7 +46,9 @@ impl FunctionEmitter<'_> {
         // `.to_uppercase()` call is a postfix expression, so the rendered value
         // is an atom, and the coercion seam (not this caller) owns the
         // parenthesization decision.
-        let result = receiver_text.postfix(format!(".{method_name}()"));
+        let result = receiver_text
+            .read_in_place()
+            .postfix(format!(".{method_name}()"));
         if matches!(
             self.mir.types.get(dest_ty),
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
@@ -69,7 +73,7 @@ impl FunctionEmitter<'_> {
             smelt_hir::StringNormalizeForm::Nfkc => "nfkc",
             smelt_hir::StringNormalizeForm::Nfkd => "nfkd",
         };
-        let host_text = self.host_utf8_text(receiver_text);
+        let host_text = self.host_utf8_text(receiver_text.read_in_place());
         Ok(RustExpr::opaque(self.text_from_string(&format!(
             "unicode_normalization::UnicodeNormalization::{method_name}({host_text}.as_str()).collect::<String>()", host_text = host_text.tight()
         ))))
@@ -195,7 +199,7 @@ impl FunctionEmitter<'_> {
             "to_owned"
         };
         Ok({
-            let receiver = self.operand_expr(operand)?;
+            let receiver = self.operand_expr(operand)?.read_in_place();
             receiver.postfix(format!(".{method_name}().{to_owned}()"))
         })
     }
@@ -213,7 +217,7 @@ impl FunctionEmitter<'_> {
             smelt_hir::StringAffixOp::StartsWith => "starts_with",
             smelt_hir::StringAffixOp::EndsWith => "ends_with",
         };
-        Ok(haystack_text.postfix(format!(
+        Ok(haystack_text.read_in_place().postfix(format!(
             ".{method_name}({needle_text})",
             needle_text = needle_text.looked_at().delimited()
         )))
@@ -296,7 +300,7 @@ impl FunctionEmitter<'_> {
                     "{{ let smelt_haystack = {haystack_text}; let smelt_needle = {needle_text}; let smelt_from = ({index_text} as i64).max(0) as usize; let (smelt_prefix_bytes, smelt_prefix_index) = {seek}; smelt_haystack.get(smelt_prefix_bytes..).and_then(|smelt_suffix| smelt_suffix.find(&smelt_needle).map(|smelt_index| (smelt_prefix_index + {suffix_index}) as {cast})).unwrap_or({missing}) }}",
                     seek = self.string_seek_text("smelt_haystack", "smelt_from"),
                     suffix_index = self.string_index_of_byte_text("smelt_suffix", "smelt_index"),
-                    haystack_text = haystack_text.delimited(),
+                    haystack_text = haystack_text.named_for_a_look().delimited(),
                     needle_text = needle_text.delimited(),
                     index_text = index_text.as_cast_operand(),
                 ))),
@@ -305,7 +309,7 @@ impl FunctionEmitter<'_> {
                     needle_len = self.string_len_text("smelt_needle"),
                     end_byte = self.string_byte_of_text("smelt_haystack", "smelt_end_index"),
                     found_index = self.string_index_of_byte_text("smelt_haystack", "smelt_idx"),
-                    haystack_text = haystack_text.delimited(),
+                    haystack_text = haystack_text.named_for_a_look().delimited(),
                     needle_text = needle_text.delimited(),
                     index_text = index_text.as_cast_operand(),
                 ))),
@@ -350,7 +354,7 @@ impl FunctionEmitter<'_> {
         };
         Ok(RustExpr::atom(format!(
             "{{ let smelt_haystack = {haystack_text}; let smelt_regex = {regex_text}; smelt_regex.search_index(&smelt_haystack).map_or({missing}, |smelt_index| smelt_index as {cast}) }}",
-            haystack_text = haystack_text.delimited()
+            haystack_text = haystack_text.named_for_a_look().delimited()
         )))
     }
 
@@ -391,19 +395,19 @@ impl FunctionEmitter<'_> {
                 smelt_hir::StringReplaceOp::First => "replace_first",
                 smelt_hir::StringReplaceOp::All => "replace_all",
             };
-            return haystack_text.postfix(format!(
+            return haystack_text.read_in_place().postfix(format!(
                 ".{method_name}({pattern_text}, {replacement_text})",
                 pattern_text = pattern_text.looked_at().delimited(),
                 replacement_text = replacement_text.looked_at().delimited()
             ));
         }
         match op {
-            smelt_hir::StringReplaceOp::First => haystack_text.postfix(format!(
+            smelt_hir::StringReplaceOp::First => haystack_text.read_in_place().postfix(format!(
                 ".replacen({pattern_text}, {replacement_text}, 1)",
                 pattern_text = pattern_text.looked_at().delimited(),
                 replacement_text = replacement_text.looked_at().delimited()
             )),
-            smelt_hir::StringReplaceOp::All => haystack_text.postfix(format!(
+            smelt_hir::StringReplaceOp::All => haystack_text.read_in_place().postfix(format!(
                 ".replace({pattern_text}, {replacement_text})",
                 pattern_text = pattern_text.looked_at().delimited(),
                 replacement_text = replacement_text.looked_at().delimited()
@@ -713,8 +717,8 @@ impl FunctionEmitter<'_> {
             let pattern_text = self.string_like_operand_expr(pattern, "string replace callback")?;
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_haystack = {haystack_text}; let smelt_pattern = {pattern_text}; smelt_haystack.replace_by(&smelt_pattern, {all}, |smelt_index: usize| {replacement_expr}) }}",
-                haystack_text = haystack_text.cloned_value().delimited(),
-                pattern_text = pattern_text.cloned_value().delimited()
+                haystack_text = haystack_text.cloned_value().named_for_a_look().delimited(),
+                pattern_text = pattern_text.cloned_value().named_for_a_look().delimited()
             )));
         }
         let regex_text = self.regexp_operand_expr(pattern)?;
@@ -1916,7 +1920,7 @@ impl FunctionEmitter<'_> {
             if self.indexes_utf16() {
                 return Ok(RustExpr::atom(format!(
                     "{{ let smelt_haystack = {haystack_text}; let smelt_from = ({index_text} as i64).max(0) as usize; smelt_haystack.index_of({needle_text}, smelt_from).is_some() }}",
-                    haystack_text = haystack_text.delimited(),
+                    haystack_text = haystack_text.named_for_a_look().delimited(),
                     index_text = index_text.as_cast_operand(),
                     needle_text = needle_text.looked_at().delimited()
                 )));
@@ -1924,7 +1928,7 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_haystack = {haystack_text}; let smelt_from = ({index_text} as i64).max(0) as usize; let smelt_prefix_bytes = {prefix_bytes}; smelt_haystack.get(smelt_prefix_bytes..).map_or(false, |smelt_suffix| smelt_suffix.contains({needle_text})) }}",
                 prefix_bytes = self.string_byte_of_text("smelt_haystack", "smelt_from"),
-                haystack_text = haystack_text.delimited(),
+                haystack_text = haystack_text.named_for_a_look().delimited(),
                 index_text = index_text.as_cast_operand(),
                 needle_text = needle_text.looked_at().delimited(),
             )));
@@ -1940,7 +1944,7 @@ impl FunctionEmitter<'_> {
             )));
         }
         Ok({
-            let receiver = self.operand_expr(haystack)?;
+            let receiver = self.operand_expr(haystack)?.read_in_place();
             receiver.postfix(format!(
                 ".contains({})",
                 self.operand_expr(needle)?.looked_at().delimited()
@@ -1992,7 +1996,7 @@ impl FunctionEmitter<'_> {
                 len = self.string_len_text(receiver_text),
                 slice =
                     self.string_slice_text(receiver_text, start_text.as_str(), len_expr.as_str()),
-                operand_expr = operand_expr.delimited(),
+                operand_expr = operand_expr.named_for_a_look().delimited(),
             ))
         };
         if matches!(
@@ -2049,7 +2053,7 @@ impl FunctionEmitter<'_> {
             len = self.string_len_text("smelt_text"),
             slice =
                 self.string_slice_text("smelt_text", "smelt_from as usize", "smelt_count as usize"),
-            operand_expr = operand_expr.delimited(),
+            operand_expr = operand_expr.named_for_a_look().delimited(),
         )))
     }
 
@@ -2059,7 +2063,8 @@ impl FunctionEmitter<'_> {
         haystack_text: &RustExpr,
         separator_text: &RustExpr,
     ) -> RustExpr {
-        let haystack = haystack_text.delimited();
+        let haystack = haystack_text.named_for_a_look();
+        let haystack = haystack.delimited();
         let separator = separator_text.delimited();
         // `JsStr::split` answers JavaScript's cases itself: an empty separator
         // splits into code units, and only `"".split("")` is empty.
@@ -2189,7 +2194,9 @@ impl FunctionEmitter<'_> {
         haystack: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let haystack_text = self.string_like_operand_expr(haystack, "string chars")?;
+        let haystack_text = self
+            .string_like_operand_expr(haystack, "string chars")?
+            .read_in_place();
         let text = if self.indexes_utf16() {
             RustExpr::atom_on(
                 &haystack_text,
@@ -2446,7 +2453,7 @@ impl FunctionEmitter<'_> {
             };
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_array = {list}; let smelt_text = {joined}; smelt_text }}",
-                list = list_text.delimited()
+                list = list_text.named_for_a_look().delimited()
             )));
         }
         if self.indexes_utf16() {

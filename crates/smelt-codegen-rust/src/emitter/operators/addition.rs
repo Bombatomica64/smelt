@@ -153,7 +153,7 @@ impl FunctionEmitter<'_> {
             if text.has_clone_tail() && !self.operand_renders_as_shared_reference(piece) {
                 text.borrowed_value()
             } else {
-                RustExpr::loose(format!("&{}", text.tight()))
+                text.looked_at()
             },
         )
     }

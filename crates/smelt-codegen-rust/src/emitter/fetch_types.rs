@@ -717,7 +717,7 @@ impl FunctionEmitter<'_> {
         }
         let receiver = self.operand_expr(request)?;
         Ok(match op {
-            smelt_hir::RequestOp::Url => receiver.postfix(".url()"),
+            smelt_hir::RequestOp::Url => receiver.read_in_place().postfix(".url()"),
             smelt_hir::RequestOp::Method => receiver.postfix(".method()"),
             smelt_hir::RequestOp::Headers => receiver.postfix(".headers()"),
             smelt_hir::RequestOp::BodyUsed => receiver.postfix(".body_used()"),

@@ -998,7 +998,7 @@ impl FunctionEmitter<'_> {
                 (
                     RenderedCall::propagating(
                         RustExpr::atom(adapter)
-                            .postfix(format!("(&{value_text})", value_text = value_text.tight())),
+                            .postfix(format!("({})", value_text.looked_at().delimited())),
                     ),
                     self.type_id(Type::String)?,
                 )
@@ -1074,7 +1074,7 @@ impl FunctionEmitter<'_> {
                 (
                     RenderedCall::propagating(
                         RustExpr::atom(adapter)
-                            .postfix(format!("(&{value_text})", value_text = value_text.tight())),
+                            .postfix(format!("({})", value_text.looked_at().delimited())),
                     ),
                     self.type_id(Type::String)?,
                 )

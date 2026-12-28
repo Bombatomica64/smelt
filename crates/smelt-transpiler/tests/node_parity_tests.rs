@@ -4334,6 +4334,14 @@ fn callback_lent_values() -> TestResult {
     verified_program("callback_lent_values", &[]).map(drop)
 }
 
+/// A function that only looks at what it is given, once and for the last time,
+/// under every operation that reads a text, a list, a set, a record or an
+/// erased value; its callers go on using the same value.
+#[test]
+fn values_looked_at_last() -> TestResult {
+    verified_program("values_looked_at_last", &[]).map(drop)
+}
+
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
 /// keys compare which array, so an alias, a value read back from a container
 /// and one round-tripped through `unknown`/`any`/a generic is the same array,

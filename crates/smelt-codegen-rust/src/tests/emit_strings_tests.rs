@@ -184,7 +184,7 @@ let mut selected: SmeltUnknown;
 let value: SmeltUnknown = SmeltUnknown::Number(1.0 as f64);
 let _smelt_tmp_3: f64 = smelt_date_now() as f64;
 let fallback: SmeltDate = SmeltDate::new((_smelt_tmp_3) as f64);
-let _smelt_tmp_5: bool = match value.clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
+let _smelt_tmp_5: bool = match &value { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
 let selected: SmeltUnknown = if _smelt_tmp_5 { value } else { fallback.into_smelt_unknown() };
 let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&selected))); };
 return;
@@ -295,13 +295,13 @@ function splitNegative(value: string): string[] {
         ]
         .join("\n\n"),
         r#"fn split_chars(value: JsString) -> SmeltList<JsString> {
-let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_haystack = value; let smelt_separator = JsString::new(); smelt_haystack.split(&smelt_separator, usize::MAX) });
+let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_haystack = &value; let smelt_separator = JsString::new(); smelt_haystack.split(&smelt_separator, usize::MAX) });
 return _smelt_tmp_1;
 }
 
 fn split_negative(value: JsString) -> SmeltList<JsString> {
 let _smelt_tmp_1: f64 = -1.0;
-let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let mut smelt_parts = { let smelt_haystack = value; let smelt_separator = JsString::from(","); smelt_haystack.split(&smelt_separator, usize::MAX) }; let smelt_limit = _smelt_tmp_1 as f64; if !smelt_limit.is_finite() || smelt_limit == 0.0 { smelt_parts.truncate(0); } else if smelt_limit.is_sign_positive() { smelt_parts.truncate(smelt_limit.floor() as usize); } smelt_parts });
+let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let mut smelt_parts = { let smelt_haystack = &value; let smelt_separator = JsString::from(","); smelt_haystack.split(&smelt_separator, usize::MAX) }; let smelt_limit = _smelt_tmp_1 as f64; if !smelt_limit.is_finite() || smelt_limit == 0.0 { smelt_parts.truncate(0); } else if smelt_limit.is_sign_positive() { smelt_parts.truncate(smelt_limit.floor() as usize); } smelt_parts });
 return _smelt_tmp_2;
 }"#
     );

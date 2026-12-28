@@ -1043,8 +1043,8 @@ impl FunctionEmitter<'_> {
                 )?;
                 RustExpr::atom(format!(
                     "match ({}.as_ref(), {}.as_ref()) {{ (Some(left), Some(right)) => {}, (None, None) => true, _ => false }}",
-                    self.operand_expr(lhs)?.tight(),
-                    self.operand_expr(rhs)?.tight(),
+                    self.operand_expr(lhs)?.read_in_place().tight(),
+                    self.operand_expr(rhs)?.read_in_place().tight(),
                     same.delimited()
                 ))
             }
@@ -1058,7 +1058,7 @@ impl FunctionEmitter<'_> {
                     (&RustExpr::path(HELD), held),
                     (&self.operand_expr(other)?, bare),
                 )?;
-                self.operand_expr(option)?.postfix(format!(
+                self.operand_expr(option)?.read_in_place().postfix(format!(
                     ".as_ref().is_some_and(|{HELD}| {})",
                     same.delimited()
                 ))
@@ -1076,7 +1076,7 @@ impl FunctionEmitter<'_> {
                     self.operand_ty(other)?,
                     Scope::Body,
                 )?;
-                self.operand_expr(option)?.postfix(format!(
+                self.operand_expr(option)?.read_in_place().postfix(format!(
                     ".as_ref().is_some_and(|smelt_present| {})",
                     equal.delimited()
                 ))
@@ -1164,6 +1164,7 @@ impl FunctionEmitter<'_> {
             EqualityRule::ErasedAbsence(side, test) => RustExpr::atom(format!(
                 "matches!({}, {})",
                 self.erased_nullish_scrutinee(side.of(lhs, rhs).0)?
+                    .looked_at()
                     .delimited(),
                 test.pattern()
             )),

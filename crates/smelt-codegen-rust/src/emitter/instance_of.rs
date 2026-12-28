@@ -176,14 +176,14 @@ impl FunctionEmitter<'_> {
             };
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {marker_probe})", value_text = value.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {marker_probe})", value_text = value.looked_at().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, SmeltUnknown::Object(smelt_value) if {marker_probe})",
-                    value_text = value.cloned_value().delimited()
+                    value_text = value.looked_at().delimited()
                 ),
             )));
         }
@@ -508,11 +508,11 @@ impl FunctionEmitter<'_> {
         {
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value.looked_at().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value.cloned_value().delimited()
+                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value.looked_at().delimited()
             ))));
         }
         // A CONCRETE blob answers both spellings statically: it always is a
@@ -539,11 +539,11 @@ impl FunctionEmitter<'_> {
         {
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value.looked_at().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value.cloned_value().delimited()
+                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value.looked_at().delimited()
             ))));
         }
         if smelt_stdlib::instance_of_rule(class_name) == Some(smelt_stdlib::InstanceOfRule::Number)
@@ -554,11 +554,11 @@ impl FunctionEmitter<'_> {
         {
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value.looked_at().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value.cloned_value().delimited()
+                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value.looked_at().delimited()
             ))));
         }
         if smelt_stdlib::instance_of_rule(class_name) == Some(smelt_stdlib::InstanceOfRule::Promise)
@@ -572,7 +572,7 @@ impl FunctionEmitter<'_> {
                     self.carrier()?,
                     format_args!(
                         "matches!({value_text}, Some(SmeltUnknown::Promise(_)))",
-                        value_text = value.cloned_value().delimited()
+                        value_text = value.looked_at().delimited()
                     ),
                 )));
             }
@@ -580,7 +580,7 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, SmeltUnknown::Promise(_))",
-                    value_text = value.cloned_value().delimited()
+                    value_text = value.looked_at().delimited()
                 ),
             )));
         }
@@ -620,14 +620,14 @@ impl FunctionEmitter<'_> {
                     .join(" || ");
                 if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {probe})", value_text = value.cloned_value().delimited()
+                        "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {probe})", value_text = value.looked_at().delimited()
                     ))));
                 }
                 return Ok(RustExpr::atom(self.carrier_format(
                     self.carrier()?,
                     format_args!(
                         "matches!({value_text}, SmeltUnknown::Object(smelt_value) if {probe})",
-                        value_text = value.cloned_value().delimited()
+                        value_text = value.looked_at().delimited()
                     ),
                 )));
             }
@@ -816,7 +816,7 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {probe})",
-                    value_text = value.cloned_value().delimited()
+                    value_text = value.looked_at().delimited()
                 ),
             ))
         } else {
@@ -824,7 +824,7 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, SmeltUnknown::Object(smelt_value) if {probe})",
-                    value_text = value.cloned_value().delimited()
+                    value_text = value.looked_at().delimited()
                 ),
             ))
         }))

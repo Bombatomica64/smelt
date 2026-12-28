@@ -496,6 +496,7 @@ impl FunctionEmitter<'_> {
         // snapshots the members just as a borrowed projection does.
         if matches!(op, smelt_hir::SetProjectionOp::Values)
             && matches!(set, Operand::Move(Place::Local(_)))
+            && !self.operand_renders_as_shared_reference(set)
         {
             return Ok(self
                 .operand_expr(set)?
