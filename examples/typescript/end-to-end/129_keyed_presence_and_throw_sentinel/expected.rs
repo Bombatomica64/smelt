@@ -7307,7 +7307,7 @@ pub(crate) fn try_add(router: Router, method: JsString, path: JsString) -> () {
             break 'smelt_try_3;
         }
     };
-    let _smelt_tmp_6: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{} {} {}", JsString::from("added"), method, path.clone())); })); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_6: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{} {} {}", JsString::from("added"), method, path)); })); smelt_panic_catch_leave(); smelt_caught } {
         Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             e = smelt_panic_error_value(&*__smelt_panic);
