@@ -59,14 +59,19 @@ fn a_copy_that_stays_says_why() -> TestResult {
     let (ok, stdout, stderr) = run(project.path(), &["sharing-report", "Smelt.toml"])?;
     ensure(ok, stderr)?;
     let report: serde_json::Value = serde_json::from_str(&stdout)?;
-    let kept = report["tried"][0]["kept"].as_array().cloned();
-    let kept = kept.ok_or_else(|| stdout.clone())?;
+    let listed = report.pointer("/tried/0/kept");
+    let kept = listed
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| stdout.clone())?;
     let of = |variable: &str| {
-        let named = kept.iter().filter(|one| one["variable"] == variable);
+        let named = kept
+            .iter()
+            .filter(|one| one.get("variable").is_some_and(|name| name == variable));
         named.cloned().collect::<Vec<_>>()
     };
     ensure(
-        matches!(&of("words")[..], [one] if one["body"] == "twice" && one["witness"]["obstacle"] == "UsedAgain"),
+        matches!(&of("words")[..], [one] if one.pointer("/body").is_some_and(|name| name == "twice")
+            && one.pointer("/witness/obstacle").is_some_and(|why| why == "UsedAgain")),
         stdout.clone(),
     )?;
     ensure(of("others").is_empty(), stdout)
@@ -96,7 +101,10 @@ fn more_copies_than_the_baseline_are_refused() -> TestResult {
     ensure(taken, second)?;
     let path = project.path().join("copies.json");
     let mut known: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
-    known["written"] = serde_json::json!(0_u8);
+    let written = known
+        .get_mut("written")
+        .ok_or("no number of copies written")?;
+    *written = serde_json::json!(0_u8);
     fs::write(&path, known.to_string())?;
     let (accepted, _, stderr) = gate("--fail-on-regression")?;
     ensure(!accepted && stderr.contains("written copies 0 ->"), stderr)
