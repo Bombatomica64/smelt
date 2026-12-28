@@ -55,7 +55,8 @@
 //! parameter or a capture (those were bound before it existed), and two lists
 //! minted at different statements are different buffers. Everything else may
 //! alias. A list `analyze_list_escapes` finds confined to its frame is reached
-//! by no other code at all.
+//! by no other code at all, up to the statement that hands it off: the code
+//! that statement runs is given the list (`[1, 2].map((x, i, all) => all.pop())`).
 //!
 //! A list the body minted is also out of every other code's reach while each
 //! of its uses reads an element or the length, or passes it to a static callee
@@ -1107,7 +1108,7 @@ impl<'mir> Analysis<'mir> {
     ) -> Result<RestingVerdict, HazardRoute> {
         let body = read.body;
         if let LocalTarget::Local(list) = target
-            && (body.is_confined(list) || self.unpublished(body, list))
+            && ((body.is_confined(list) && !read.moves(list)) || self.unpublished(body, list))
         {
             return Ok((SiteVerdict::Confined, Vec::new()));
         }
@@ -2394,6 +2395,31 @@ struct SiteRead<'facts, 'mir> {
     statement: Option<&'mir Statement>,
     /// The terminator, when the site is one.
     terminator: Option<&'mir Terminator>,
+}
+
+impl SiteRead<'_, '_> {
+    /// Whether this statement moves `list`: the code it runs may then be given
+    /// the list, which no other code could name until now.
+    fn moves(&self, list: LocalId) -> bool {
+        let mut moved = false;
+        let mut visit = |operand: &Operand| {
+            moved |= matches!(operand, Operand::Move(Place::Local(local)) if *local == list);
+        };
+        if let Some(statement) = self.statement {
+            statement.reads(|read| {
+                if let Read::Operand(operand) = read {
+                    visit(operand);
+                }
+            });
+        }
+        if let Some(terminator) = self.terminator {
+            terminator.reads(&mut visit);
+        }
+        if let Some(value) = site_value(self.statement, self.terminator) {
+            value.reads(&mut visit);
+        }
+        moved
+    }
 }
 
 /// Which read a [`PendingSite`] decides.

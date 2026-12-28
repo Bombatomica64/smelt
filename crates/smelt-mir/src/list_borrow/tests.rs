@@ -378,3 +378,55 @@ fn only_a_for_each_that_can_write_its_list_keeps_the_starting_length() {
     assert_eq!(walk("let n = 0; xs.forEach((x) => { n += x; });"), Ok(0));
     assert_eq!(walk("for (const x of xs) { xs.push(x); }"), Ok(0));
 }
+
+/// How the array methods of `run` borrow the lists they walk, in order.
+fn walks_of(body: &str) -> Result<Vec<ElementBorrow>, String> {
+    let mir = lowered(&format!(
+        "export function run(): void {{ {body} }}\nexport function keep(all: number[]): number {{ return all.length; }}"
+    ))?;
+    let facts = ListBorrowFacts::compute(&mir);
+    let mut walks = Vec::new();
+    for function in &mir.functions {
+        for block in &function.blocks {
+            let last = super::site_value(None, block.terminator.as_ref());
+            for value in block
+                .statements
+                .iter()
+                .filter_map(crate::Statement::value)
+                .chain(last)
+            {
+                if let crate::Rvalue::ListCallback { callback, .. }
+                | crate::Rvalue::ListReduce { callback, .. } = value
+                {
+                    let called = callback.local().ok_or("the callback is no local")?;
+                    walks.push(facts.walk_borrow(BodyKey::Function(function.id), called));
+                }
+            }
+        }
+    }
+    Ok(walks)
+}
+
+#[test]
+fn a_list_handed_to_the_callback_that_walks_it_is_no_longer_confined() {
+    // The list has no name but the one that moves into the call.
+    let released = Ok(vec![ElementBorrow::Release]);
+    assert_eq!(
+        walks_of("[1, 2].forEach((x, i, all) => { all.pop(); });"),
+        released
+    );
+    assert_eq!(
+        walks_of("[1, 2].reduce((sum, x, i, all) => { all.push(x); return sum; }, 0);"),
+        released
+    );
+    // A callback that only reads the list, or is not given it.
+    let held = Ok(vec![ElementBorrow::Hold]);
+    assert_eq!(
+        walks_of("[1, 2].forEach((x, i, all) => { keep(all); });"),
+        held
+    );
+    assert_eq!(
+        walks_of("const out: number[] = []; [1, 2].forEach((x) => { out.push(x); });"),
+        held
+    );
+}
