@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 77072,
+      "concrete": 77360,
       "generic": 2714,
-      "erased": 4515
+      "erased": 4517
     },
     "reads": {
       "concrete": 6032,
@@ -12,7 +12,7 @@
       "erased": 114
     },
     "calls": {
-      "concrete": 19795,
+      "concrete": 19855,
       "generic": 423,
       "erased": 1050
     }
@@ -8209,6 +8209,40 @@
       },
       "calls": {
         "concrete": 80,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/dict_views_compared_with_others.py": {
+      "values": {
+        "concrete": 141,
+        "generic": 0,
+        "erased": 2
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 24,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/nan_held_in_unions.py": {
+      "values": {
+        "concrete": 147,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 36,
         "generic": 0,
         "erased": 0
       }
