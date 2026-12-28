@@ -23,6 +23,13 @@ fn a_list_of_the_callers_type_parameter_is_typed() -> TestResult {
     Ok(())
 }
 
+/// An untyped value given to a plain `items: unknown[]` is that list: only a rest
+/// parameter gathers its arguments into one.
+#[test]
+fn an_untyped_argument_at_a_list_is_the_list() -> TestResult {
+    verify_node_parity("untyped_list_arguments")
+}
+
 /// Rest arguments of functions, methods and functions held by an object.
 #[test]
 fn rest_arguments_are_one_list() -> TestResult {
