@@ -292,6 +292,8 @@ declare_needs! {
     ProcessStream,
     /// Python command-line arguments.
     PyArgv,
+    /// A command with inherited or captured streams.
+    PyProcessRun,
     /// A text read from standard input.
     PyStdinRead,
     /// Python's os.environ, including the host's TZ.

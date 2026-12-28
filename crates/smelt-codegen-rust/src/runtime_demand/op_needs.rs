@@ -510,6 +510,7 @@ impl RuntimeDemand {
             Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
             Rvalue::PyPath { .. } => self.add(Need::PyPath),
             Rvalue::PyArgv => self.add(Need::PyArgv),
+            Rvalue::PyProcessRun { .. } => self.add(Need::PyProcessRun),
             Rvalue::PyStdinRead => self.add(Need::PyStdinRead),
             Rvalue::PyEnviron => self.add(Need::PyEnviron),
             Rvalue::ProcessEnv => self.add(Need::ProcessEnv),

@@ -1432,6 +1432,19 @@ macro_rules! op_group_transcribed {
                 fallible(op.fallible())
                 call(format!("@py_path_{}", op.rust_name()))
                 => (format!("py_path_{} [{}]", op.rust_name(), args.join(", ")));
+            /// Run a Python command without shell interpretation.
+            PyProcessRun {
+                /// Program followed by its arguments.
+                argv: many,
+                /// Raise on a nonzero exit.
+                check: [bool],
+                /// Which stream the caller reads.
+                output: [$crate::PyProcessOutput],
+            }
+                side_effect(true)
+                fallible(true)
+                call("@py_process_run".to_owned())
+                => (format!("py_process_run {output:?} check={check} [{}]", argv.join(", ")));
             /// Python's shared argument list, with one program name.
             PyArgv
                 => ("py_argv".to_owned());

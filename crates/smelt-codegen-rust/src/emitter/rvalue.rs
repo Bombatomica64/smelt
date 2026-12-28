@@ -513,6 +513,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyListStoreAt { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
+            | Rvalue::PyProcessRun { .. }
             | Rvalue::PyStdinRead
             | Rvalue::JsonParse { .. } => Err(EmitError::new(
                 "internal: a fallible operation reached the assignment path",

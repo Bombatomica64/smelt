@@ -843,6 +843,39 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
                 self.py_call_binding_answer(step, bound_args)?,
             ),
+            Rvalue::PyProcessRun {
+                argv,
+                check,
+                output,
+            } => {
+                let mut words = Vec::with_capacity(argv.len());
+                for word in argv {
+                    let text = self.operand_borrow_expr(word)?;
+                    words.push(
+                        text.string_literal_token()
+                            .map_or_else(|| format!("&{}", text.tight()), ToOwned::to_owned),
+                    );
+                }
+                let (stream, result) = match output {
+                    smelt_hir::PyProcessOutput::Inherit => ("None", self.none_ty),
+                    smelt_hir::PyProcessOutput::Stdout => {
+                        ("Some(false)", self.type_id(Type::PyStr)?)
+                    }
+                    smelt_hir::PyProcessOutput::Stderr => {
+                        ("Some(true)", self.type_id(Type::PyStr)?)
+                    }
+                };
+                let discard = if matches!(output, smelt_hir::PyProcessOutput::Inherit) {
+                    ".map(::std::mem::drop)"
+                } else {
+                    ""
+                };
+                let command = format!(
+                    "smelt_py_process_run(&[{}], {check}, {stream}){discard}",
+                    words.join(", ")
+                );
+                (RenderedCall::propagating(RustExpr::atom(command)), result)
+            }
             Rvalue::PyStdinRead => (
                 RenderedCall::propagating(RustExpr::atom("smelt_py_stdin_read()")),
                 self.type_id(Type::PyStr)?,

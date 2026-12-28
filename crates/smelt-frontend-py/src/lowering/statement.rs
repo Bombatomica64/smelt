@@ -238,6 +238,12 @@ impl ModuleBuilder<'_> {
             // Standalone expression statement (e.g. a function call).
             Stmt::Expr(s) => {
                 if let Expr::Call(call) = s.value.as_ref()
+                    && let Some(run) = self.subprocess_run(call, smelt_hir::PyProcessOutput::Inherit, body)?
+                {
+                    body.push_stmt_to_block(block, HirStmt::Expr(run));
+                    return Ok(());
+                }
+                if let Expr::Call(call) = s.value.as_ref()
                     && self.pytest_raises_callable_statement(call, body, block)?
                 {
                     return Ok(());

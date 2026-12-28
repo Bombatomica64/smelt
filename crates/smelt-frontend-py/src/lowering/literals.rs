@@ -483,6 +483,16 @@ impl ModuleBuilder<'_> {
 
             // --- Attribute access: `obj.field` ---
             Expr::Attribute(attr) => {
+                if let Expr::Call(call) = attr.value.as_ref()
+                    && let Some(output) = (match attr.attr.as_str() {
+                        "stdout" => Some(smelt_hir::PyProcessOutput::Stdout),
+                        "stderr" => Some(smelt_hir::PyProcessOutput::Stderr),
+                        _ => None,
+                    })
+                    && let Some(read) = self.subprocess_run(call, output, body)?
+                {
+                    return Ok(read);
+                }
                 if Self::super_attribute(attr).is_some() {
                     return self.super_property_read(attr, body);
                 }

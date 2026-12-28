@@ -497,6 +497,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "stream_write" => Need::StreamWrite,
         "process_stream" => Need::ProcessStream,
         "py_argv" => Need::PyArgv,
+        "py_process_run" => Need::PyProcessRun,
         "py_stdin_read" => Need::PyStdinRead,
         "py_environ" => Need::PyEnviron,
         "process_env" => Need::ProcessEnv,

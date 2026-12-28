@@ -1090,6 +1090,7 @@ include!("lowering/literals.rs");
 include!("lowering/dict_merge.rs");
 include!("lowering/call.rs");
 // Collection constructor and list/set/dict helpers.
+include!("lowering/subprocess.rs");
 include!("lowering/pathlib.rs");
 include!("lowering/list.rs");
 // Classes, builtins and methods named as callbacks.

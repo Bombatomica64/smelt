@@ -107,6 +107,7 @@ holds_no_types!(
     crate::StaticMember,
     crate::HeadersOp,
     crate::PyCallStep,
+    crate::PyProcessOutput,
     crate::PyPathOp,
     crate::PyCollectionCtor,
     crate::PyCollectionMethod,

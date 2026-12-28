@@ -175,6 +175,30 @@ fn smelt_py_argv() -> SmeltList<String> {
 
 // @smelt:item-end
 
+// @smelt:item smelt_py_process_run when py_process_run
+/// Direct argv execution. Capturing output leaves the child's stdin inherited.
+fn smelt_py_process_run(argv: &[&str], check: bool, stderr: Option<bool>) -> Result<String, Box<dyn ::std::error::Error>> {
+    use ::std::process::{Command, Stdio};
+    let (program, args) = argv.split_first().ok_or("empty command")?;
+    let mut command = Command::new(program);
+    command.args(args);
+    let (status, text) = if let Some(errors) = stderr {
+        let captured = command.stdin(Stdio::inherit()).output()?;
+        let decode = |bytes| String::from_utf8(bytes).map(|s| s.replace("\r\n", "\n").replace('\r', "\n"));
+        let stdout = decode(captured.stdout)?;
+        let stderr = decode(captured.stderr)?;
+        (captured.status, if errors { stderr } else { stdout })
+    } else {
+        (command.status()?, String::new())
+    };
+    if check && !status.success() {
+        return Err(format!("Command {argv:?} failed with {status}").into());
+    }
+    Ok(text)
+}
+
+// @smelt:item-end
+
 // @smelt:item smelt_py_stdin_read when py_stdin_read
 /// A second unbounded read resumes at EOF.
 fn smelt_py_stdin_read() -> Result<String, Box<dyn ::std::error::Error>> {
