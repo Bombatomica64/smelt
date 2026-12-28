@@ -4625,6 +4625,7 @@ dependencies = [
  "anstyle",
  "arrayvec",
  "bitflags",
+ "clap",
  "compact_str",
  "dashmap",
  "either",
