@@ -102,9 +102,11 @@ fn own_param_names(function: &StmtFunctionDef) -> impl Iterator<Item = &str> {
 /// Writes the type parameter `name` that `function` declares itself under a
 /// free name, as `around` holds another of that name:
 ///
-///     def twin[T](item: T) -> str:
-///         def shown[T](held: T) -> str:
-///             return f"{held}/{item}"
+/// ```python
+/// def twin[T](item: T) -> str:
+///     def shown[T](held: T) -> str:
+///         return f"{held}/{item}"
+/// ```
 ///
 /// becomes `shown__smelt_of_twin[T, T2](item: T, held: T2)`.
 fn rename_own_param(function: &mut StmtFunctionDef, name: &str, around: &[ruff_python_ast::TypeParam]) {
