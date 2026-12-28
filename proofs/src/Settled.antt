@@ -2,7 +2,7 @@
 -- value is used from its start on, and where each reference may point there. `settled` walks every block
 -- once: the notes have to follow from each other, and no step may have a clash. Then no path has one
 -- (`settled_valid`). How the notes were found does not matter.
-from Prim.Native.Nat use suc, ℕ
+from Prim.Native.Nat use suc, zero, ℕ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from smelt.Calls use At, here, there
 from smelt.Forget use same_or_not
@@ -652,8 +652,20 @@ settled_valid p a n e f b h step rest next π r =
     (no_clash a f b π u.0 step rest next (live_at (n.live f) rest next) u.2 l c.0,
       no_rerun a f b π u.0 step rest next (live_at (n.live f) rest next) u.2 l c.0)
 
+-- an answer and its notes as lists, which is how the shared cases give them
+unfoldable pub nth : {A : Type 0} → A → List A → ℕ → A
+nth d [] i = d
+nth d (x ∷ xs) zero = x
+nth d (x ∷ xs) (suc i) = nth d xs i
+
+abbrev pub answer : List (List ℕ) → List ℕ → Answer
+answer owners copied = record { own = λ f x. has x (nth [] owners f); copies = λ s. has s copied }
+
+abbrev pub notes : List (List (List ℕ)) → List (List Reach) → Notes
+notes live may = record { live = λ f k. nth [] (nth [] live f) k; may = λ f k. nth [] (nth [] may f) k }
+
 -- to unfold this is to unfold the operations
 unfoldable pub runs : Unit {0}
 unfolding has points used drop before live_next live_at clear also moved_on reads apart unread alone gives
-    fine within leads walks includes blocks functions settled Sharing.same_cell
+    fine within leads walks includes blocks functions settled nth Sharing.same_cell
 runs = tt

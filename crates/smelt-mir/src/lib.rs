@@ -71,6 +71,7 @@ pub mod reachability;
 pub mod record_storage;
 /// Which types share their storage when a value of them is copied.
 pub mod shared_storage;
+mod sharing;
 /// Properties that may hold a value their declared type does not have.
 pub mod stray_properties;
 /// Which frames must clear the `this` receiver channel at entry.

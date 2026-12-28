@@ -440,3 +440,8 @@ either_way K c f x h g a k = go (a.own f x) refl
     go : (w : Bool) → a.own f x ≡ w → hits a.copies c ≡ true
     go true e = h a k e
     go false e = g a k e
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding member cost total less affords packs
+runs = tt
