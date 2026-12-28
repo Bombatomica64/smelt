@@ -301,6 +301,9 @@ const fn handed_on(statement: &Statement) -> Option<(&Operand, LocalId)> {
     Some((operand, *dest))
 }
 
+/// The absences of a value that may be either, the inner one first.
+pub(super) const ABSENCES: [Absence; 2] = [Absence::Null, Absence::Undefined];
+
 /// What a use takes.
 pub(super) enum Slot {
     /// Any value: the operation asks nothing of the type.
@@ -718,21 +721,29 @@ impl Uses<'_> {
                 op: PrimitiveCastOp::ToString,
                 operand,
             } if self.converts_to_text(operand) => vec![(operand, Slot::Any)],
+            Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToBool,
+                operand,
+            } if self.is_held(operand) || self.read(operand).is_some() => {
+                vec![(operand, Slot::Any)]
+            }
             Rvalue::JsonStringify { value, .. }
             | Rvalue::InstanceOf { value, .. }
             | Rvalue::InstanceOfValue { value, .. }
             | Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToBool | PrimitiveCastOp::ToJsNumber,
+                op: PrimitiveCastOp::ToJsNumber,
                 operand: value,
             } if self.is_held(value) => vec![(value, Slot::Any)],
-            // The value is the answer where the answer may be any.
             Rvalue::OptionalCoalesce { optional, fallback }
             | Rvalue::OptionalDefault { optional, fallback } => dest
-                .filter(|ty| self.is_held(optional) && matches!(self.slot(*ty, None), Slot::Any))
-                .map(|_| [(optional, Slot::Any), (fallback, Slot::Any)])
-                .into_iter()
-                .flatten()
-                .collect(),
+                .map(|ty| self.fallback_slots(optional, fallback, ty))
+                .unwrap_or_default(),
+            // Whether a value is there is asked of any value.
+            Rvalue::Binary {
+                op: BinOp::Eq | BinOp::NotEq,
+                lhs: value,
+                rhs: Operand::Const(crate::Constant::None | crate::Constant::Undefined),
+            } if self.is_held(value) => vec![(value, Slot::Any)],
             Rvalue::Binary {
                 op:
                     BinOp::JsStrictEq
@@ -768,6 +779,37 @@ impl Uses<'_> {
                 .collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// The slots of `optional ?? fallback`, which answers a `dest`: either is the
+    /// answer, and an absent `optional` never is.
+    fn fallback_slots<'use_>(
+        &self,
+        optional: &'use_ Operand,
+        fallback: &'use_ Operand,
+        dest: TypeId,
+    ) -> Vec<(&'use_ Operand, Slot)> {
+        let Slot::Arms(answer) = self.slot(dest, None) else {
+            return [optional, fallback]
+                .into_iter()
+                .filter(|operand| self.is_held(operand))
+                .map(|operand| (operand, Slot::Any))
+                .collect();
+        };
+        let tested = Arms {
+            ty: ABSENCES
+                .into_iter()
+                .try_fold(self.present(dest), |inner, own| {
+                    self.mir.types.lookup(&Type::Optional(inner, own))
+                }),
+            present: answer.present.clone(),
+            undefined: true,
+            null: true,
+        };
+        vec![
+            (optional, Slot::Arms(tested)),
+            (fallback, Slot::Arms(answer)),
+        ]
     }
 
     /// Each of `items` with the element slot of the collection type `collection`.
@@ -861,6 +903,13 @@ impl Uses<'_> {
         (self.kept)(self.local_type(*base)?, *field).then(|| (*base, self.operand_type(operand)))
     }
 
+    /// Whether `operand` is a value of a kept property: read from it, or in one of
+    /// the temporaries `held`.
+    pub(super) fn hands_kept(&self, operand: &Operand, held: &[LocalId]) -> bool {
+        self.kept_property(operand).is_some()
+            || operand.local().is_some_and(|local| held.contains(&local))
+    }
+
     /// Whether the property `field` of the object `receiver`, which may be absent,
     /// is a kept one.
     pub(super) fn is_kept_in(&self, receiver: &Operand, field: Symbol) -> bool {
@@ -875,12 +924,13 @@ impl Uses<'_> {
     }
 
     /// Whether the slot of `arms` takes every value of the type `declared` and
-    /// some other one.
+    /// some other one. An absence of `declared` that it does not take is one a test
+    /// before the read ruled out.
     pub(super) fn is_wider(&self, arms: &Arms, declared: TypeId) -> bool {
         let Slot::Arms(own) = self.slot(declared, None) else {
             return false;
         };
-        self.admits(arms, declared, None)
+        self.admits(arms, declared, Some(declared))
             && (arms.present.iter().any(|arm| !own.present.contains(arm))
                 || (arms.undefined && !own.undefined)
                 || (arms.null && !own.null))

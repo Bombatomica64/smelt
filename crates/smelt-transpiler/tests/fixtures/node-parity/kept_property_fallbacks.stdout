@@ -1,0 +1,129 @@
+plain 2 2 2 2
+2 and 2 and
+2 2 t
+number number number true
+2 2 2 z
+any 2
+any 2
+wide 2
+wide 2
+wide 2
+wide 2
+2 [ 2 ]
+zero 0 0 0 0
+none 0 9 0
+0 0 f
+number number number false
+0 0 z z
+any 0
+any 0
+wide 0
+wide none
+wide 0
+wide none
+0 [ 0 ]
+absent none 7 none 7
+none undefined 9 undefined
+undefined 1 f
+number number undefined false
+none 0 z z
+any 7
+any none
+wide none
+wide none
+wide none
+wide none
+none [ 'none' ]
+no object 3 3 none 7
+3 and 9 undefined
+x 2 t
+number number number false
+3 3 3 z
+any 3
+any none
+wide 3
+wide 3
+wide none
+wide none
+3 [ 3 ]
+text kept kept kept kept
+kept and kept and
+kept kept t
+string string string false
+kept kept kept z
+any kept
+any kept
+wide kept
+wide kept
+wide kept
+wide kept
+kept [ 'kept' ]
+empty text    
+none  9 
+  f
+string number string false
+  z z
+any 
+any 
+wide 
+wide none
+wide 
+wide none
+ [ '' ]
+null none 7 none 7
+none null 9 null
+null 1 f
+number number object false
+none 0 z z
+any 7
+any none
+wide none
+wide none
+wide none
+wide none
+none [ 'none' ]
+again a number 5 5 5 5
+5 and 5 and
+5 5 t
+number number number false
+5 5 5 z
+any 5
+any 5
+wide 5
+wide 5
+wide 5
+wide 5
+5 [ 5 ]
+number 5 5 and 5
+text n n and n
+absent none none undefined none
+no object 5 5 and none
+text five five and five
+five five five
+wide five
+wide five
+wide five
+plain 4 4 and 4
+4 4 4
+wide 4
+wide 4
+wide 4
+both five false and z
+kept kept kept
+wide five
+wide none
+wide x
+null five five and five
+five five five
+wide five
+wide five
+wide five
+kept kept kept
+wide kept
+wide kept
+8 8 8
+wide 8
+wide 8
+none none 1
+wide none
+wide none

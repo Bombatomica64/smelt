@@ -60,6 +60,9 @@ pub struct Body {
     typed_answers: BTreeMap<ExprId, TypedAnswer>,
 }
 
+/// A read of a property: the object, and the property's name.
+type PropertyRead = (ExprId, Symbol);
+
 /// A question about a value that its type can answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ValueQuestion {
@@ -297,15 +300,41 @@ impl Body {
     /// view of the object. Lowering, which knows where the program may do that,
     /// then asks the value ([`Self::ask_values`]).
     pub fn note_typed_answer(&mut self, answer: ExprId, asked: TypedAnswer) {
-        let of_property = asked.values().any(|value| {
-            matches!(
-                self.expression(value).map(|expr| &expr.kind),
-                Some(ExprKind::Field { .. } | ExprKind::OptionalField { .. })
-            )
-        });
-        if of_property {
+        if asked
+            .values()
+            .any(|value| self.handed_properties(value).next().is_some())
+        {
             self.typed_answers.insert(answer, asked);
         }
+    }
+
+    /// The property reads whose value `value` can be: itself, or what a `??`, a
+    /// default, a conditional or an assertion hands on.
+    pub fn handed_properties(&self, value: ExprId) -> impl Iterator<Item = PropertyRead> + '_ {
+        let mut pending = vec![value];
+        std::iter::from_fn(move || {
+            while let Some(next) = pending.pop() {
+                let handed = match self.expression(next).map(|expr| &expr.kind) {
+                    Some(
+                        ExprKind::Field { receiver, field }
+                        | ExprKind::OptionalField { receiver, field },
+                    ) => return Some((*receiver, *field)),
+                    Some(
+                        ExprKind::OptionalCoalesce { optional, fallback }
+                        | ExprKind::OptionalDefault { optional, fallback },
+                    ) => [Some(*optional), Some(*fallback)],
+                    Some(ExprKind::Conditional {
+                        then_expr,
+                        else_expr,
+                        ..
+                    }) => [Some(*then_expr), Some(*else_expr)],
+                    Some(ExprKind::TypeAssert { value: asserted }) => [Some(*asserted), None],
+                    _ => continue,
+                };
+                pending.extend(handed.into_iter().flatten());
+            }
+            None
+        })
     }
 
     /// The expression `id` names.

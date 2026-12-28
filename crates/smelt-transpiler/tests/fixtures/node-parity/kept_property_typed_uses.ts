@@ -26,3 +26,15 @@ attempt("plain", () => own.count - 1);
 attempt("length", () => own.tag.length);
 attempt("narrower", () => { const wide: number | boolean = own.count; return wide; });
 attempt("any use", () => own.count);
+interface Named { [key: string]: number | string | undefined; name?: string; size?: number }
+const named: Named = {};
+named[key("name")] = 5;
+named[key("size")] = "big";
+const seen: Named | undefined = Object.keys(named).length > 0 ? named : undefined;
+attempt("fallback", () => { const text: string = named.name ?? "none"; return text; });
+attempt("chain fallback", () => { const text: string = seen?.name ?? "none"; return text; });
+attempt("or", () => { const text: string = named.name || "none"; return text; });
+attempt("conditional", () => { const text: string | undefined = seen ? named.name : "x"; return text; });
+attempt("fallback argument", () => half(named.size ?? 2));
+attempt("fallback arithmetic", () => (named.size ?? 2) * 2);
+attempt("fallback any use", () => named.name ?? "none");
