@@ -358,6 +358,10 @@ impl FunctionEmitter<'_> {
     /// union or an optional: `T | int` at `T = int | float` is `int | float`,
     /// the two levels flattened, so that arm holds a value of any arm of
     /// `target` and converts as the union it is.
+    ///
+    /// So it does into an erased `target` when its erasure is not the one of its
+    /// Rust type, which is all the callee's enum knows: `T | number` at
+    /// `T = (string | null)[]` holds a `null` in an `Option`.
     fn flattens(&self, members: &[TypeId], target: TypeId, scope: &RenderScope) -> bool {
         let types = &self.mir.types;
         let layered = members.iter().any(|member| {
@@ -365,11 +369,19 @@ impl FunctionEmitter<'_> {
             bound != *member
                 && matches!(types.get(bound), Some(Type::Union(_) | Type::Optional(..)))
         });
-        layered
+        let is_erased = matches!(types.get(target), Some(Type::Unknown))
+            || self.is_erased_union(target);
+        let misread = is_erased
+            && members.iter().any(|member| {
+                let bound = self.call_bound_member(*member, scope);
+                bound != *member && self.has_own_erasure(bound)
+            });
+        (layered || misread)
             && members
                 .iter()
                 .all(|member| self.call_arm_erased_ty(*member, scope).is_none())
-            && (self.concrete_union_members(target).is_some()
+            && (misread
+                || self.concrete_union_members(target).is_some()
                 || matches!(types.get(target), Some(Type::Optional(..))))
     }
 

@@ -100,6 +100,7 @@ mod module_values;
 mod mutating_calls;
 mod narrowed_optionals;
 mod narrowed_places;
+mod narrowed_union_spreads;
 mod null_dictionary_entries;
 mod null_type_arguments;
 mod nullable_instances;
