@@ -53,6 +53,8 @@ pub(super) struct Spot {
     pub statement: Option<usize>,
     /// Which of the operands it reads, in the order of evaluation.
     pub operand: usize,
+    /// Whether the program copies there now: nothing has made it a move.
+    pub copies: bool,
 }
 
 /// A choice between an owner and a reference. The names of an argument and of
@@ -189,6 +191,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 block: body.entry,
                 statement: None,
                 operand: 0,
+                copies: false,
             },
             source,
             model,
@@ -336,10 +339,16 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         self.site(to, from);
     }
 
+    /// Goes on to `operand`, the next one the program reads.
+    const fn reads(&mut self, operand: &Operand) {
+        self.spot.operand = self.spot.operand.saturating_add(1);
+        self.spot.copies = matches!(operand, Operand::Copy(_));
+    }
+
     /// Reads `operand`: a value that is `held` goes to a place that keeps it, and
     /// `looks` gets the names to look at.
     fn operand(&mut self, operand: &Operand, held: bool, looks: &mut Vec<Name>) {
-        self.spot.operand = self.spot.operand.saturating_add(1);
+        self.reads(operand);
         let Some(place) = operand.place() else {
             return;
         };
@@ -470,7 +479,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         let (Some(to), Some(from)) = (self.named(dest), self.named(source)) else {
             return false;
         };
-        self.spot.operand = 1;
+        self.reads(operand);
         self.site(to, from);
         true
     }
@@ -607,13 +616,14 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 .and_then(Operand::local)
                 .filter(|local| self.is_parameter_type(callee, index, *local))
                 .and_then(|local| Some((local, self.named(local)?)));
+            if let (Some(_), Some(read)) = (direct, arg) {
+                self.reads(read);
+            }
             match (direct, arg) {
                 (Some((_, from)), _) if *how != Taken::Written => {
-                    self.spot.operand = self.spot.operand.saturating_add(1);
                     self.site(name, from);
                 }
                 (Some((local, _)), _) => {
-                    self.spot.operand = self.spot.operand.saturating_add(1);
                     written.push(local);
                     self.fresh(name);
                 }

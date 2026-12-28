@@ -7,6 +7,7 @@ use std::time::Instant;
 use serde::Serialize;
 use smelt_hir::Symbol;
 
+use super::Step;
 use super::decide::{Search, decide};
 use super::runs::estimate;
 use super::search::Method;
@@ -68,6 +69,9 @@ pub struct Tried {
 pub struct Measured {
     /// Places that hand a local's value on.
     pub sites: usize,
+    /// How many of them copy now, and how often those are estimated to run.
+    /// Those that fill a parameter taken by reference do not.
+    pub copies_now: (usize, u64),
     /// Values handed on that are copies whatever the answer, by reason.
     pub outside: BTreeMap<String, usize>,
     /// Parameters, by how they are taken.
@@ -110,12 +114,33 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
             tried.push(attempt(&model, (least, &weight), (name, method), &runs));
         }
     }
+    let now = copies_now(&model, &runs);
     Measured {
         sites: model.sites.len(),
+        copies_now: now,
         outside,
         parameters,
         tried,
     }
+}
+
+/// The sites that copy as the program is, and how often they run.
+fn copies_now(model: &Model, runs: &[u64]) -> (usize, u64) {
+    let mut now = (0_usize, 0_u64);
+    for (body, kinds) in model.program.iter().zip(&model.kind) {
+        for step in body.blocks.iter().flat_map(|block| &block.steps) {
+            let Step::Site { site, to, .. } = step else {
+                continue;
+            };
+            let settled = kinds.get(*to).and_then(|kind| model.settled.get(*kind));
+            let is_lent = settled.is_some_and(|settled| *settled == Some(false));
+            if !is_lent && model.sites.get(*site).is_some_and(|spot| spot.copies) {
+                now.0 = now.0.saturating_add(1);
+                now.1 = now.1.saturating_add(runs.get(*site).copied().unwrap_or(1));
+            }
+        }
+    }
+    now
 }
 
 /// Counts one more `name`.

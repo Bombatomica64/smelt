@@ -30,6 +30,7 @@ pub(super) fn open_model(program: Vec<Body>, names: &[usize], sites: usize) -> M
         block: BlockId(0),
         statement: None,
         operand: 0,
+        copies: false,
     };
     Model {
         program,
