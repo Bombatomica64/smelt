@@ -155,8 +155,8 @@ impl ModuleBuilder<'_> {
     /// [`Self::predeclare_forward_referenced_locals`] over the declarations
     /// `lowers_as_local` accepts: a module body passes the statements it lowers
     /// into its own body, not the module-level arrows lifted to items.
-    /// `self_binding_only` reserves only a `const` whose initializer reads the
-    /// binding from a closure (`const h = setInterval(() => clearInterval(h))`).
+    /// `self_binding_only` reserves only a binding whose initializer names it in
+    /// a closure (`const h = setInterval(() => clearInterval(h))`).
     /// A module body asks for that alone: its arrow consts keep their own typed
     /// lowering, and a top-level function reading a later module binding reads
     /// the module global, not a local of the module body.
@@ -187,16 +187,15 @@ impl ModuleBuilder<'_> {
                 let Some(initializer) = &declarator.init else {
                     continue;
                 };
-                // The `const`-only shapes: an arrow value, and a self-mentioning
-                // initializer. A `let` is reserved only for a genuine forward
-                // read, where the reservation is what makes the program lower at
-                // all.
-                let is_deferred_self_binding = is_const
-                    && nested_block.is_none()
-                    && self.initializer_needs_deferred_self_binding(
-                        initializer,
-                        binding.name.as_str(),
-                    );
+                // A module binding with a slot is stored and read there: a local
+                // of the same name would be one nothing assigns.
+                if self_binding_only && self.mutable_global_ref(&binding.name).is_some() {
+                    continue;
+                }
+                // An initializer whose closure names the binding, as in `let t =
+                // { stop() { t = null; } }`.
+                let is_deferred_self_binding = self
+                    .initializer_needs_deferred_self_binding(initializer, binding.name.as_str());
                 // In a nested block (a loop body, a block statement) only a
                 // SELF-RECURSIVE arrow is reserved: `const g = (x) => x <= 0 ?
                 // 0 : g(x - 1)` names its own binding from its body, which does
