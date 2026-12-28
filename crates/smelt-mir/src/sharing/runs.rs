@@ -55,6 +55,14 @@ fn blocks(body: &Body) -> Vec<u64> {
     runs
 }
 
+/// What a copy at each site costs where the fewest sites are to copy: one more
+/// site costs more than any number of runs, which decide between answers with as
+/// many sites.
+pub(super) fn sites_first(runs: &[u64]) -> Vec<u64> {
+    let site = runs.iter().sum::<u64>().saturating_add(1);
+    runs.iter().map(|run| site.saturating_add(*run)).collect()
+}
+
 /// How often each site runs, for one run of every function no other calls.
 pub(super) fn estimate(model: &Model) -> Vec<u64> {
     let blocks: Vec<Vec<u64>> = model.program.iter().map(blocks).collect();

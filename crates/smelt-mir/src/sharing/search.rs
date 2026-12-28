@@ -2,7 +2,7 @@
 //!
 //! Weighted satisfiability: a choice costs its weight when it is true, every
 //! clause needs one of its literals. Two methods find the same least cost,
-//! [`Method::BranchAndBound`] and [`Method::AStar`]. They share how a problem is
+//! [`Method::BranchAndBound`] and, in the tests, `Method::AStar`. They share how a problem is
 //! simplified (a clause with one open literal settles it), how it is split into
 //! two, and the bound: assuming that nothing open costs anything, a clause that
 //! cannot hold names the choices of which one has to be paid for, and such sets
@@ -12,7 +12,9 @@
 //! first is taken, in an order where every choice is tried at its `usual` value
 //! first.
 
+#[cfg(test)]
 use std::cmp::Reverse;
+#[cfg(test)]
 use std::collections::BinaryHeap;
 
 /// Choices of which one has to be as said here, by number.
@@ -34,7 +36,8 @@ pub(super) struct Problem {
 pub(super) enum Method {
     /// Depth first, giving up where the bound reaches the best answer so far.
     BranchAndBound,
-    /// The least bound first.
+    /// The least bound first: a second opinion for the tests.
+    #[cfg(test)]
     AStar,
 }
 
@@ -332,6 +335,7 @@ pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option
             search.descend(&mut state, 0);
             (search.looked <= most).then_some((search.best?, search.looked, search.held))
         }
+        #[cfg(test)]
         Method::AStar => best_first(&mut state, most),
     };
     let ((cost, values), looked, held) = found?;
@@ -464,10 +468,12 @@ impl DepthFirst {
 
 /// An answer with its cost, how many partial ones were looked at, and how many
 /// were held at once.
+#[cfg(test)]
 type Searched = (Priced, usize, usize);
 
 /// Looks at the partial answer with the least bound first, the later one of two
 /// that are equal.
+#[cfg(test)]
 fn best_first(state: &mut State<'_>, most: usize) -> Option<Searched> {
     let start = state.trail.len();
     let mut waiting = BinaryHeap::from([(Reverse(state.cost), 0_usize, Vec::new())]);

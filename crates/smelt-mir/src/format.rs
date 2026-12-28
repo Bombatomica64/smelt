@@ -170,7 +170,7 @@ fn local_kind_text(mir: &Mir, kind: LocalKind) -> String {
 }
 
 /// Formats a statement to human-readable text.
-fn statement_text(statement: &Statement) -> String {
+pub(crate) fn statement_text(statement: &Statement) -> String {
     match statement {
         Statement::Assign { dest, value } => {
             format!("{} = {}", local_ref(*dest), rvalue_text(value))
@@ -416,7 +416,7 @@ macro_rules! define_rvalue_text {
 smelt_hir::for_each_op!(define_rvalue_text);
 
 /// Formats a terminator to human-readable text.
-fn terminator_text(terminator: &Terminator) -> String {
+pub(crate) fn terminator_text(terminator: &Terminator) -> String {
     match terminator {
         Terminator::Goto(target) => format!("goto bb{}", target.0),
         Terminator::Call {

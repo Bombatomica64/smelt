@@ -12,7 +12,7 @@ use smelt_hir::Symbol;
 
 use super::clauses::{Choice, Judged};
 use super::decide::{Decision, Search, decide};
-use super::runs::estimate;
+use super::runs::{estimate, sites_first};
 use super::search::Method;
 use super::signatures::{Exports, Signatures};
 use super::translate::{Model, Outside, Source, Spot};
@@ -25,7 +25,7 @@ pub(super) const MOST: usize = 200_000;
 /// What the answer makes least.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Least {
-    /// The places that copy.
+    /// The places that copy, then how often they are estimated to run.
     Sites,
     /// How often they are estimated to run.
     Runs,
@@ -141,14 +141,15 @@ impl Table {
         least: Least,
     ) -> Option<Self> {
         let (model, _) = model_of(mir, shared, library);
-        let runs = match least {
-            Least::Sites => vec![1; model.sites.len()],
-            Least::Runs => estimate(&model),
+        let runs = estimate(&model);
+        let weight = match least {
+            Least::Sites => sites_first(&runs),
+            Least::Runs => runs,
         };
         let search = Search {
             method: Method::BranchAndBound,
             most: MOST,
-            weight: &runs,
+            weight: &weight,
         };
         let decision = decide(&model, search)?;
         Some(Self {
