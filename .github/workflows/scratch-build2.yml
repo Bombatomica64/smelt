@@ -11,7 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: fix/closure-in-own-initializer, name: bin-si }
+          - { ref: scratch/borrow-move-copy, name: bin-bm, flag: "", dir: debug }
+          - { ref: scratch/borrow-move-copy, name: bin-bm-release, flag: "--release", dir: release }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -25,11 +26,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           path: scratch-tools
-      - run: cargo build --bin smelt
+      - run: cargo build ${{ matrix.flag }} --bin smelt
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
-          path: target/debug/smelt
+          path: target/${{ matrix.dir }}/smelt
   units:
     runs-on: ubuntu-latest
     strategy:
@@ -40,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: fix/closure-in-own-initializer
+          ref: scratch/borrow-move-copy
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -52,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: fix/closure-in-own-initializer
+          ref: scratch/borrow-move-copy
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -62,3 +63,4 @@ jobs:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests
 # 10
+# 11
