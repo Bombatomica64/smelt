@@ -1,0 +1,40 @@
+name: Scratch baselines
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-baselines.yml' ]
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  record:
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [ remeda, hono, es-toolkit ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/borrow-move-copy
+      - run: gh run download 52360986430 -n bin-bm -D target/debug && chmod +x target/debug/smelt
+      - uses: ./.github/actions/corpus-checkout
+        with:
+          name: ${{ matrix.name }}
+      - run: time python3 scripts/ci_corpus.py generate ${{ matrix.name }}
+      - run: |
+          c=target/compat-repos/${{ matrix.name }}
+          target/debug/smelt copies-report $c/Smelt.toml $c/dist-smelt/src --baseline blocker-logs/copies-baseline-${{ matrix.name }}.json --update-baseline
+          target/debug/smelt copies-report $c/Smelt.toml $c/dist-smelt/src --baseline blocker-logs/copies-baseline-${{ matrix.name }}.json --fail-on-regression
+          cat blocker-logs/copies-baseline-${{ matrix.name }}.json
+          target/debug/smelt typedness-report $c/dist-smelt --baseline blocker-logs/typedness-baseline-${{ matrix.name }}.json --fail-on-regression | tail -5
+          target/debug/smelt smelt-unknown-report $c/dist-smelt/src --baseline blocker-logs/smelt-unknown-baseline-${{ matrix.name }}.json --fail-on-regression | tail -5
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: baseline-${{ matrix.name }}
+          path: blocker-logs/copies-baseline-${{ matrix.name }}.json
+# baselines 1
