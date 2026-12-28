@@ -16,10 +16,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/own-names
+          ref: scratch/dict-views
       - run: |
           mkdir -p target/debug
-          gh run download 52185084052 -R $GITHUB_REPOSITORY -n bin-ow7 -D target/debug
+          gh run download 52262910964 -R $GITHUB_REPOSITORY -n bin-dv16 -D target/debug
           chmod +x target/debug/smelt
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,4 +32,4 @@ jobs:
         with:
           name: baseline-${{ matrix.lib }}
           path: baseline.json
-# 6
+# 7

@@ -238,11 +238,17 @@ DEFECTS = {
  # a fresh one keeps no value of another type
  'oc-fits': (EM, 'fits &= smelt_entry_fits', 'let _ = smelt_entry_fits'),
  # a typed read converts whatever is there
- 'oc-strict': (EM, 'if !smelt_entry_fits(value, &erase(&typed)) {', 'if false && !smelt_entry_fits(value, &erase(&typed)) {'),
+ 'oc-strict': (EM, 'if !smelt_entry_fits(value, &erase(&typed), true) {', 'if false && !smelt_entry_fits(value, &erase(&typed), true) {'),
  # the value is kept beside the dictionary, not in both names
  'oc-switch': (LR, '_ if self.smelt_live_source().is_some() => return Err(value),', '_ if true => return Err(value),'),
  # undefined under a key is a value of another type
- 'oc-undefined': (EM, 'if matches!(value, SmeltUnknown::Undefined) && object.smelt_field_names().is_empty() {', 'if false {'),
+ 'oc-undefined': (EM, 'if !matches!(value, SmeltUnknown::Undefined) || !object.smelt_field_names().is_empty() {', 'if true {'),
+ # a number written where text is declared is stored as text
+ 'oc-stored': (LR, 'smelt_entry_fits(&value, &(self.erase)(&typed), false)', 'smelt_entry_fits(&value, &(self.erase)(&typed), true)'),
+ # a typed read throws at a number where text is declared
+ 'oc-converts': (EM, '(SmeltUnknown::Null, SmeltUnknown::Bool(_)) => reads,', '(SmeltUnknown::Null, SmeltUnknown::Bool(_)) => false,'),
+ # a list of every value throws at undefined
+ 'oc-every': (EM, '    if matches!(value, SmeltUnknown::Undefined) { return if', '    if false { return if'),
  # a copy reads each value as its type
  'oc-copy': (R + 'emitter/coercion/erase.rs', '        self.context.demand().has(Need::MixedEntries)\n            && matches!', '        false && self.context.demand().has(Need::MixedEntries)\n            && matches!'),
  'oc-clone': ('crates/smelt-runtime/src/runtime/structured_clone.rs', 'if let Some(copy) = self.smelt_clone_viewed(memo)? {', 'if false && let Some(copy) = self.smelt_clone_viewed(memo)? {'),
@@ -273,4 +279,4 @@ text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
 # untyped sides 3
-# run 12
+# run 13
