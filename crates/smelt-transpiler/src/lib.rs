@@ -56,6 +56,7 @@ mod probe;
 mod python;
 pub mod report;
 mod scaffold;
+mod sharing_report;
 mod sound;
 mod sound_overlay;
 mod source_files;

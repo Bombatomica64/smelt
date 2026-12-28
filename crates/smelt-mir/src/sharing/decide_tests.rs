@@ -1,0 +1,202 @@
+//! The cheapest answer against every answer, on small programs.
+
+use super::check::settled;
+use super::decide::{Search, decide};
+use super::search::Method;
+use super::translate::{Model, Spot};
+use super::{Answer, Block, Body, Step};
+use crate::{BlockId, BodyOwner, FuncId};
+
+/// The first number of a place that makes a value.
+const FIRST_PLACE: usize = 1000;
+
+/// A model of `program` in which every choice is open, where each function has
+/// as many names as `names` says.
+pub(super) fn open_model(program: Vec<Body>, names: &[usize], sites: usize) -> Model {
+    let mut made = 0;
+    let mut kind = Vec::new();
+    for count in names {
+        kind.push((made..made + count).collect());
+        made += count;
+    }
+    let spot = Spot {
+        owner: BodyOwner::Function(FuncId(0)),
+        block: BlockId(0),
+        statement: None,
+        operand: 0,
+    };
+    Model {
+        program,
+        kind,
+        settled: vec![None; made],
+        parameters: made,
+        sites: vec![spot; sites],
+        ..Model::default()
+    }
+}
+
+/// The least cost of an answer without a clash, by trying every one.
+fn least(model: &Model, weight: &[u64]) -> Option<u64> {
+    let kinds = model.settled.len();
+    let sites = model.sites.len();
+    let bit = |bits: usize, index: usize| bits >> index & 1 == 1;
+    let mut found = None;
+    for copying in 0..1_usize << sites {
+        let paid = weight
+            .iter()
+            .zip(0..)
+            .filter(|(_, site)| bit(copying, *site));
+        let cost = paid.map(|(weight, _)| *weight).sum();
+        if found.is_some_and(|found| found <= cost) {
+            continue;
+        }
+        let is_right = (0..1_usize << kinds).any(|owning| {
+            let owns = |kinds: &Vec<usize>| kinds.iter().map(|kind| bit(owning, *kind)).collect();
+            let answer = Answer {
+                owns: model.kind.iter().map(owns).collect(),
+                copies: (0..sites).map(|site| bit(copying, site)).collect(),
+            };
+            settled(&model.program, &answer)
+        });
+        if is_right {
+            found = Some(cost);
+        }
+    }
+    found
+}
+
+/// Compares both methods with every answer. The least cost.
+pub(super) fn compare(model: &Model, weight: &[u64]) -> Result<Option<u64>, String> {
+    let expected = least(model, weight);
+    for method in [Method::BranchAndBound, Method::AStar] {
+        let search = Search {
+            method,
+            most: 100_000,
+            weight,
+        };
+        let decided = decide(model, search);
+        let cost = decided.as_ref().map(|decided| {
+            let copies = decided.answer.copies.iter().zip(weight);
+            copies
+                .filter(|(copies, _)| **copies)
+                .map(|(_, weight)| *weight)
+                .sum::<u64>()
+        });
+        if cost != expected {
+            return Err(format!(
+                "{method:?} finds {cost:?}, the least is {expected:?}"
+            ));
+        }
+        for group in decided.into_iter().flat_map(|decided| decided.groups) {
+            if group.found.bound > group.found.cost {
+                return Err(format!("{method:?} has a bound above the cost: {group:?}"));
+            }
+        }
+    }
+    Ok(expected)
+}
+
+/// Numbers that look random and are the same on every run.
+struct Numbers(u64);
+
+impl Numbers {
+    /// The next number below `end`.
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(self.0 >> 33).unwrap_or(0) % end
+    }
+}
+
+/// A function with `names` names, the first `parameters` of them its parameters.
+/// `callee` has two parameters if it is there.
+fn body(
+    numbers: &mut Numbers,
+    names: usize,
+    parameters: usize,
+    sites: &mut usize,
+    callee: Option<usize>,
+) -> Body {
+    let count = 1 + numbers.below(3);
+    let mut blocks = vec![Block::default(); count];
+    // Every name has a value before a step uses it.
+    let first = (parameters..names).map(|name| Step::Fresh {
+        place: FIRST_PLACE + name,
+        name,
+    });
+    blocks[0].steps = first.collect();
+    for (index, block) in blocks.iter_mut().enumerate() {
+        for _ in 0..1 + numbers.below(3) {
+            let name = numbers.below(names);
+            let other = numbers.below(names);
+            block.steps.push(match numbers.below(6) {
+                0 => Step::Fresh {
+                    place: FIRST_PLACE + 100 * (index + 1) + block.steps.len(),
+                    name,
+                },
+                1 => Step::Change(name),
+                2 => Step::Look(name),
+                3 if callee.is_some() => Step::Call {
+                    function: callee.unwrap_or(0),
+                    args: vec![name, other],
+                },
+                _ if *sites < 5 && name != other => {
+                    *sites += 1;
+                    Step::Site {
+                        site: *sites - 1,
+                        to: name,
+                        from: other,
+                    }
+                }
+                _ => Step::Look(name),
+            });
+        }
+        block.steps.push(Step::Look(numbers.below(names)));
+        for _ in 0..numbers.below(3) {
+            block.next.push(numbers.below(count));
+        }
+    }
+    Body { blocks }
+}
+
+/// Compares 750 programs that `seed` gives.
+fn compare_programs(seed: u64) -> Result<(), String> {
+    let mut numbers = Numbers(seed);
+    let mut costly = 0;
+    for run in 0..750 {
+        let mut sites = 0;
+        let program = vec![
+            body(&mut numbers, 4, 1, &mut sites, Some(1)),
+            body(&mut numbers, 3, 2, &mut sites, None),
+        ];
+        let weight: Vec<u64> = (0..sites).map(|_| 1 + numbers.below(3) as u64).collect();
+        let model = open_model(program, &[4, 3], sites);
+        let least = compare(&model, &weight).map_err(|problem| {
+            format!("program {run}: {problem}\n{:#?}\n{weight:?}", model.program)
+        })?;
+        costly += usize::from(least.is_some_and(|cost| cost > 0));
+    }
+    assert!(costly > 75, "only {costly} programs need a copy");
+    Ok(())
+}
+
+/// One test for each seed, so that they run side by side.
+macro_rules! programs {
+    ($($name:ident: $seed:literal;)*) => {
+        $(
+            #[test]
+            fn $name() -> Result<(), String> {
+                compare_programs($seed)
+            }
+        )*
+    };
+}
+
+programs! {
+    the_cheapest_answer_is_the_least_of_all_1: 7;
+    the_cheapest_answer_is_the_least_of_all_2: 11;
+    the_cheapest_answer_is_the_least_of_all_3: 13;
+    the_cheapest_answer_is_the_least_of_all_4: 17;
+}

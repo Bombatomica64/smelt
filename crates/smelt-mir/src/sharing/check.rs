@@ -172,19 +172,29 @@ fn lives(block: &Block, known: &[Live]) -> (Live, Vec<Live>) {
     (later, after)
 }
 
+/// The names used after each step of `body`, by block.
+pub(super) fn later_uses(body: &Body) -> Vec<Vec<Vec<Name>>> {
+    let live = Notes::live(body);
+    let after = |block| lives(block, &live).1;
+    body.blocks
+        .iter()
+        .map(|block| {
+            let steps = after(block).into_iter();
+            steps.map(|names| names.into_iter().collect()).collect()
+        })
+        .collect()
+}
+
 impl Notes {
-    /// The least notes of `body` under an answer.
-    pub(crate) fn of(body: &Body, decided: Decided<'_>) -> Self {
-        let mut notes = Self {
-            live: vec![Live::new(); body.blocks.len()],
-            reach: vec![Reach::new(); body.blocks.len()],
-        };
+    /// The names used from the start of each block on.
+    fn live(body: &Body) -> Vec<Live> {
+        let mut live = vec![Live::new(); body.blocks.len()];
         let mut changed = true;
         while changed {
             changed = false;
             for (index, block) in body.blocks.iter().enumerate().rev() {
-                let (first, _) = lives(block, &notes.live);
-                if let Some(known) = notes.live.get_mut(index)
+                let (first, _) = lives(block, &live);
+                if let Some(known) = live.get_mut(index)
                     && *known != first
                 {
                     *known = first;
@@ -192,7 +202,16 @@ impl Notes {
                 }
             }
         }
-        changed = true;
+        live
+    }
+
+    /// The least notes of `body` under an answer.
+    pub(crate) fn of(body: &Body, decided: Decided<'_>) -> Self {
+        let mut notes = Self {
+            live: Self::live(body),
+            reach: vec![Reach::new(); body.blocks.len()],
+        };
+        let mut changed = true;
         while changed {
             changed = false;
             for (index, block) in body.blocks.iter().enumerate() {

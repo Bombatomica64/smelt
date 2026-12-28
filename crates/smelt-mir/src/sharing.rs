@@ -14,7 +14,19 @@
 //! program with a copy at every site reads.
 
 pub(crate) mod check;
+pub(crate) mod clauses;
+pub(crate) mod decide;
+mod measure;
+mod runs;
+pub(crate) mod search;
+pub(crate) mod signatures;
+pub(crate) mod translate;
+mod uses;
 
+pub use measure::{Measured, Tried, measure};
+
+#[cfg(test)]
+mod decide_tests;
 #[cfg(test)]
 mod shared_cases;
 

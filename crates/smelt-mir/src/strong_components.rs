@@ -1,8 +1,4 @@
 //! The strongly connected components of a graph.
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "crate-visible items are shared with the crate root and the emitter"
-)]
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -13,7 +9,8 @@ use std::hash::Hash;
 ///
 /// `successors` answers the nodes one leads to, in a fixed order. One that is
 /// not among `nodes` is numbered too.
-pub(crate) fn strong_components<N: Copy + Eq + Hash>(
+#[must_use]
+pub fn strong_components<N: Copy + Eq + Hash>(
     nodes: impl IntoIterator<Item = N>,
     successors: impl Fn(N) -> Vec<N>,
 ) -> HashMap<N, usize> {

@@ -23,6 +23,7 @@ use crate::{
     config_parser, diagnostics, erasure, erasure_origins_report, list_escape_report, pipeline,
     probe,
     report::{self, ReportFormat, write_report},
+    sharing_report,
     source_files::SourceLang,
     test_report, typedness_report, unknown_report,
 };
@@ -88,6 +89,10 @@ pub fn run() -> CliResult<()> {
                 ReportFormat::Json => json,
             };
             write_report(output.as_deref(), &rendered)?;
+        }
+        Command::SharingReport { manifest, library } => {
+            let report = sharing_report::sharing_report(&PathBuf::from(manifest), library)?;
+            write_report(None, &report)?;
         }
         Command::ListEscapeReport {
             manifest,

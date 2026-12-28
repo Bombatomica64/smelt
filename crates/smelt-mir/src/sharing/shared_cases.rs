@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use super::check::settled;
+use super::decide_tests::{compare, open_model};
 use super::{Answer, Block, Body, Name, Step};
 
 /// The cases, as `AnTT` reads them.
@@ -195,6 +196,9 @@ fn fewest(case: &mut Case, entry: &Value) -> Result<(), String> {
     if least != Some(number(&entry["fewest"])?) {
         return Err(format!("the least cost is {least:?}"));
     }
+    let model = open_model(case.program.clone(), &case.names, weights.len());
+    let weight: Vec<u64> = weights.iter().map(|weight| *weight as u64).collect();
+    compare(&model, &weight).map(|_| ())?;
     for conflict in items(&entry["conflicts"])? {
         let sites = case.sites.all(&conflict[0])?;
         if !valid

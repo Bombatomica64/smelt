@@ -1,0 +1,306 @@
+//! The cheapest answer for a whole program.
+//!
+//! It starts from the answer without a copy and looks for clashes. Each rules
+//! some choices out ([`super::clauses`]), the cheapest choices that are left are
+//! found ([`super::search`]), and the functions they change are looked at again,
+//! until none has a clash. Clauses only add up, so the last answer costs no more
+//! than any that is right: it is the cheapest for a part of what a right answer
+//! has to satisfy, and it is right.
+//!
+//! Choices that no clause has in common do not depend on each other. Each such
+//! group is solved on its own, so a change of the program leaves the answers of
+//! the groups it does not touch.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use super::check::settled;
+use super::clauses::{Choice, Clause, Judged};
+use super::search::{Found, Method, Problem, cheapest};
+use super::translate::{Kind, Model};
+use super::{Answer, Step};
+
+/// How the answer is looked for.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Search<'a> {
+    /// The method.
+    pub method: Method,
+    /// How many partial answers it may look at in one group.
+    pub most: usize,
+    /// What a copy costs, by site.
+    pub weight: &'a [u64],
+}
+
+/// Choices that depend on each other, and what was found for them.
+#[derive(Clone, Debug)]
+pub(crate) struct Group {
+    /// The choices, sites first.
+    pub choices: Vec<Choice>,
+    /// The answer.
+    pub found: Found,
+}
+
+/// What is decided, and how surely.
+#[derive(Debug)]
+pub(crate) struct Decision {
+    /// The answer, one that [`settled`] accepts.
+    pub answer: Answer,
+    /// The groups of choices some clause names.
+    pub groups: Vec<Group>,
+    /// How often every changed function was looked at again.
+    pub rounds: usize,
+}
+
+impl Decision {
+    /// The kinds that own.
+    pub(crate) fn owned(&self, model: &Model) -> Vec<Kind> {
+        let names = model.kind.iter().flatten();
+        let owns = self.answer.owns.iter().flatten();
+        names
+            .zip(owns)
+            .filter(|(_, owns)| **owns)
+            .map(|(kind, _)| *kind)
+            .collect()
+    }
+}
+
+/// The choices as they stand.
+struct Standing<'a> {
+    /// The program.
+    model: &'a Model,
+    /// Whether the names of a kind own.
+    owns: Vec<bool>,
+    /// Whether a site copies.
+    copies: Vec<bool>,
+    /// The functions that see how the names of each kind are.
+    named: Vec<BTreeSet<usize>>,
+    /// The function of each site.
+    home: Vec<usize>,
+}
+
+impl<'a> Standing<'a> {
+    /// No copy, every parameter lent and every local owned.
+    fn new(model: &'a Model) -> Self {
+        let mut named = vec![BTreeSet::new(); model.settled.len()];
+        for (function, kinds) in model.kind.iter().enumerate() {
+            for kind in kinds {
+                if let Some(functions) = named.get_mut(*kind) {
+                    functions.insert(function);
+                }
+            }
+        }
+        let mut home = vec![0; model.sites.len()];
+        for (function, body) in model.program.iter().enumerate() {
+            for step in body.blocks.iter().flat_map(|block| &block.steps) {
+                match step {
+                    Step::Site { site, .. } => {
+                        if let Some(home) = home.get_mut(*site) {
+                            *home = function;
+                        }
+                    }
+                    // How a callee takes its arguments matters to the caller.
+                    Step::Call {
+                        function: callee, ..
+                    } => {
+                        for kind in model.kind.get(*callee).into_iter().flatten() {
+                            if let Some(functions) = named.get_mut(*kind) {
+                                functions.insert(function);
+                            }
+                        }
+                    }
+                    Step::Fresh { .. } | Step::Change(_) | Step::Look(_) => {}
+                }
+            }
+        }
+        let mut standing = Self {
+            model,
+            owns: Vec::new(),
+            copies: vec![false; model.sites.len()],
+            named,
+            home,
+        };
+        standing.owns = (0..model.settled.len())
+            .map(|kind| standing.usual(Choice::Owns(kind)))
+            .collect();
+        standing
+    }
+
+    /// The value of a choice that nothing decides. A parameter is lent: the kinds
+    /// of the parameters come first, one for each. Any other name owns.
+    fn usual(&self, choice: Choice) -> bool {
+        match choice {
+            Choice::Copies(_) => false,
+            Choice::Owns(kind) => match self.model.settled.get(kind).copied().flatten() {
+                Some(owns) => owns,
+                None => kind >= self.model.parameters,
+            },
+        }
+    }
+
+    /// The clauses of the clashes of one function.
+    fn clauses(&self, function: usize) -> Vec<Clause> {
+        let (Some(body), Some(kind)) = (
+            self.model.program.get(function),
+            self.model.kind.get(function),
+        ) else {
+            return Vec::new();
+        };
+        let judged = Judged {
+            kind,
+            owns: &self.owns,
+            copies: &self.copies,
+            kinds: &self.model.kind,
+        };
+        let is_open = |(choice, _): &(Choice, bool)| match choice {
+            Choice::Owns(kind) => self.model.settled.get(*kind).is_some_and(Option::is_none),
+            Choice::Copies(_) => true,
+        };
+        let clauses = judged.clauses(body).into_iter();
+        clauses
+            .map(|clause| clause.into_iter().filter(is_open).collect())
+            .collect()
+    }
+
+    /// Makes a choice. The functions that see another program for it.
+    fn choose(&mut self, choice: Choice, value: bool) -> Vec<usize> {
+        let slot = match choice {
+            Choice::Owns(kind) => self.owns.get_mut(kind),
+            Choice::Copies(site) => self.copies.get_mut(site),
+        };
+        match slot {
+            Some(slot) if *slot != value => *slot = value,
+            _ => return Vec::new(),
+        }
+        match choice {
+            Choice::Owns(kind) => {
+                let functions = self.named.get(kind).into_iter().flatten();
+                functions.copied().collect()
+            }
+            Choice::Copies(site) => self.home.get(site).copied().into_iter().collect(),
+        }
+    }
+
+    /// The answer that the choices are.
+    fn answer(&self) -> Answer {
+        let owns = |kind: &Kind| self.owns.get(*kind).is_some_and(|owns| *owns);
+        Answer {
+            owns: self
+                .model
+                .kind
+                .iter()
+                .map(|kinds| kinds.iter().map(owns).collect())
+                .collect(),
+            copies: self.copies.clone(),
+        }
+    }
+}
+
+/// The clauses found so far, in groups that have no choice in common.
+#[derive(Default)]
+struct Groups {
+    /// The clauses of each group, by its number.
+    clauses: BTreeMap<usize, Vec<Clause>>,
+    /// The group of each choice.
+    group: BTreeMap<Choice, usize>,
+    /// Every clause.
+    known: HashSet<Clause>,
+    /// How many groups were made.
+    made: usize,
+}
+
+impl Groups {
+    /// Adds a clause. The group it is in, if it is new.
+    fn add(&mut self, clause: Clause) -> Option<usize> {
+        if !self.known.insert(clause.clone()) {
+            return None;
+        }
+        let near: BTreeSet<usize> = clause
+            .iter()
+            .filter_map(|(choice, _)| self.group.get(choice).copied())
+            .collect();
+        let group = near.first().copied().unwrap_or(self.made);
+        self.made = self.made.saturating_add(1);
+        let mut joined = vec![clause];
+        for other in near {
+            joined.extend(self.clauses.remove(&other).unwrap_or_default());
+        }
+        for (choice, _) in joined.iter().flatten() {
+            self.group.insert(*choice, group);
+        }
+        self.clauses.insert(group, joined);
+        Some(group)
+    }
+}
+
+/// The cheapest answer for `model`. `None` if it takes too long to find, or none
+/// is right: then every site copies, as the source says.
+pub(crate) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
+    let mut standing = Standing::new(model);
+    let mut groups = Groups::default();
+    let mut solved: BTreeMap<usize, Group> = BTreeMap::new();
+    let mut open: BTreeSet<usize> = (0..model.program.len()).collect();
+    let mut rounds = 0_usize;
+    while !open.is_empty() {
+        rounds = rounds.saturating_add(1);
+        let mut touched = BTreeSet::new();
+        for function in std::mem::take(&mut open) {
+            for clause in standing.clauses(function) {
+                touched.extend(groups.add(clause));
+            }
+        }
+        for number in touched {
+            let Some(clauses) = groups.clauses.get(&number) else {
+                continue;
+            };
+            let group = solve(&standing, clauses, search)?;
+            for (choice, value) in group.choices.iter().zip(&group.found.values) {
+                open.extend(standing.choose(*choice, *value));
+            }
+            solved.insert(number, group);
+        }
+    }
+    solved.retain(|number, _| groups.clauses.contains_key(number));
+    let answer = standing.answer();
+    settled(&model.program, &answer).then(|| Decision {
+        answer,
+        groups: solved.into_values().collect(),
+        rounds,
+    })
+}
+
+/// The cheapest choices that satisfy `clauses`.
+fn solve(standing: &Standing<'_>, clauses: &[Clause], search: Search<'_>) -> Option<Group> {
+    // Sites first, as they are in the program.
+    let mut choices: Vec<Choice> = clauses
+        .iter()
+        .flatten()
+        .map(|(choice, _)| *choice)
+        .collect();
+    choices.sort_unstable_by_key(|choice| match *choice {
+        Choice::Copies(site) => (0, site),
+        Choice::Owns(kind) => (1, kind),
+    });
+    choices.dedup();
+    let number: BTreeMap<Choice, usize> = choices.iter().copied().zip(0..).collect();
+    let mut sorted = clauses.to_vec();
+    sorted.sort();
+    let literals = |clause: &Clause| {
+        let literals = clause.iter();
+        literals
+            .filter_map(|(choice, value)| Some((*number.get(choice)?, *value)))
+            .collect()
+    };
+    let price = |choice: &Choice| match *choice {
+        Choice::Copies(site) => search.weight.get(site).copied().unwrap_or(1),
+        Choice::Owns(_) => 0,
+    };
+    let problem = Problem {
+        cost: choices.iter().map(price).collect(),
+        usual: choices
+            .iter()
+            .map(|choice| standing.usual(*choice))
+            .collect(),
+        clauses: sorted.iter().map(literals).collect(),
+    };
+    let found = cheapest(&problem, search.method, search.most)?;
+    Some(Group { choices, found })
+}

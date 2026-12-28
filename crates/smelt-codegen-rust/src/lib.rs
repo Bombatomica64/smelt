@@ -152,7 +152,6 @@ pub(crate) mod stdlib;
 mod stored_callables;
 mod stored_shapes;
 pub(crate) mod stray_storage;
-pub(crate) mod strong_components;
 pub(crate) mod structural_views;
 pub(crate) mod test_plan;
 pub(crate) mod thrown;
@@ -251,6 +250,19 @@ pub fn vec_list_locals(
 > {
     let settled = SettledProgram::of(mir)?;
     Ok(emitter::vec_list_locals_by_function(settled.mir()))
+}
+
+/// The classes whose instances the Rust backend emits as handles: every holder of
+/// one sees a write through it.
+///
+/// # Errors
+///
+/// Propagates an [`EmitError`] from settling `mir` for emission.
+pub fn handle_classes(
+    mir: &Mir,
+) -> Result<std::collections::HashSet<smelt_hir::Symbol>, EmitError> {
+    let settled = SettledProgram::of(mir)?;
+    Ok(classify::reference_classes(settled.mir()))
 }
 
 /// Tests for the code generator.

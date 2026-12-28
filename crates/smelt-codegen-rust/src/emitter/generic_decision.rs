@@ -43,8 +43,8 @@ use super::{EmitContext, EmitError, FunctionEmitter, emit_role, type_param_seams
 use crate::claimed_params::{ClaimedResult, claimed_results};
 use crate::growing_instances::growing_params;
 use crate::param_scopes::{ParamOwner, declaration_in};
-use crate::strong_components::strong_components;
 use crate::type_param_uses::{TypeParamUse, TypeParamUses, UseReason, closures_made, inspections};
+use smelt_mir::strong_components::strong_components;
 
 /// The answer for every function of a program.
 #[derive(Clone, Default)]
