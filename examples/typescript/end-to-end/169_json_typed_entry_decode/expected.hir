@@ -177,8 +177,7 @@ interned types
   t30 = Future<Square>
   t31 = fn(Optional<Nullable<Circle | Square>>) -> Float
   t32 = fn(String) -> Order
-  t33 = Int
-  t34 = List<String>
-  t35 = Optional<Float>
-  t36 = fn(Float) -> Float
-  t37 = async fn() -> Future<None>
+  t33 = List<String>
+  t34 = Optional<Float>
+  t35 = fn(Float) -> Float
+  t36 = async fn() -> Future<None>

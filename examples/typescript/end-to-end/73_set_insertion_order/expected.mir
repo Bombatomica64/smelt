@@ -51,7 +51,7 @@ fn main (FuncId(0)) -> None
     %48 temp: None
     %49 temp: Set<Bool>
     %50 temp: List<Bool>
-    %51 temp: fn(Bool, Int, List<Bool>) -> String
+    %51 temp: fn(Bool, Float, List<Bool>) -> String
     %52 temp: List<String>
     %53 temp: String
     %54 temp: None

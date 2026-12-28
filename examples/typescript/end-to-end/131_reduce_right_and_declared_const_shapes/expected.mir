@@ -8,7 +8,7 @@ fn param_index_map (FuncId(0)) -> Dict<String, Float>
     %5 temp: Dict<String, Float>
     %6 temp: (Float, List<(String, Float)>)
     %7 temp: List<(String, Float)>
-    %8 temp: fn(Dict<String, Float>, (String, Float), Int, List<(String, Float)>) -> Dict<String, Float>
+    %8 temp: fn(Dict<String, Float>, (String, Float), usize, List<(String, Float)>) -> Dict<String, Float>
     %9 temp: Dict<String, Float>
   bb0:
     %3 = global_get #0
@@ -23,7 +23,7 @@ fn param_index_map (FuncId(0)) -> Dict<String, Float>
 fn visit_order (FuncId(1)) -> String
   locals
     %0 param items: List<String>
-    %1 temp: fn(String, String, Int, List<String>) -> String
+    %1 temp: fn(String, String, Float, List<String>) -> String
     %2 temp: String
   bb0:
     %1 = closure ClosureId(1) []
@@ -33,7 +33,7 @@ fn visit_order (FuncId(1)) -> String
 fn forward_order (FuncId(2)) -> String
   locals
     %0 param items: List<String>
-    %1 temp: fn(String, String, Int, List<String>) -> String
+    %1 temp: fn(String, String, Float, List<String>) -> String
     %2 temp: String
   bb0:
     %1 = closure ClosureId(2) []
@@ -43,7 +43,7 @@ fn forward_order (FuncId(2)) -> String
 fn last_minus_rest (FuncId(3)) -> Float
   locals
     %0 param values: List<Float>
-    %1 temp: fn(Float, Float, Int, List<Float>) -> Float
+    %1 temp: fn(Float, Float, Float, List<Float>) -> Float
     %2 temp: Float
   bb0:
     %1 = closure ClosureId(3) []
@@ -112,7 +112,7 @@ fn main (FuncId(7)) -> None
     %17 temp: None
     %18 temp: Float
     %19 temp: None
-    %20 temp: fn(Float, Int, List<Float>) -> Float
+    %20 temp: fn(Float, Float, List<Float>) -> Float
     %21 temp: List<Float>
     %22 temp: String
     %23 temp: None
@@ -159,7 +159,7 @@ closure ClosureId(0) -> Dict<String, Float>
   locals
     %0 param map: Dict<String, Float>
     %1 param __param1: (String, Float)
-    %2 param i: Int
+    %2 param i: usize
     %3 user path_data: Optional<(Float, List<(String, Float)>)>
     %4 user key: String
     %5 temp: String
@@ -169,6 +169,7 @@ closure ClosureId(0) -> Dict<String, Float>
     %9 temp: Float
     %10 temp: Float
     %11 temp: Float
+    %12 temp: Float
   bb0:
     %4 = tuple_index move %1, 0
     %6 = global_get #1
@@ -176,7 +177,8 @@ closure ClosureId(0) -> Dict<String, Float>
     %8 = tuple_index move %7, 1
     %9 = tuple_index copy %8[copy %2]!req, 1
     %10 = copy %6[move %9] * 10.0
-    %11 = move %10 + move %2
+    %12 = primitive_cast_float move %2
+    %11 = move %10 + move %12
     %0[move %4] = move %11
     return move %0
 
@@ -184,7 +186,7 @@ closure ClosureId(1) -> String
   locals
     %0 param acc: String
     %1 param item: String
-    %2 param i: Int
+    %2 param i: Float
     %3 temp: String
     %4 temp: String
   bb0:
@@ -196,7 +198,7 @@ closure ClosureId(2) -> String
   locals
     %0 param acc: String
     %1 param item: String
-    %2 param i: Int
+    %2 param i: Float
     %3 temp: String
     %4 temp: String
   bb0:
@@ -216,7 +218,7 @@ closure ClosureId(3) -> Float
 closure ClosureId(4) -> Float
   locals
     %0 param value: Float
-    %1 param i: Int
+    %1 param i: Float
     %2 temp: Float
   bb0:
     %2 = move %0 + move %1

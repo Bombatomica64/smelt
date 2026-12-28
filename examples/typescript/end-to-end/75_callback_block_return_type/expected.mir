@@ -1,7 +1,7 @@
 fn joined (FuncId(0)) -> List<String>
   locals
     %0 param keys: List<String>
-    %1 temp: fn(String, Int, List<String>) -> String
+    %1 temp: fn(String, Float, List<String>) -> String
     %2 temp: List<String>
   bb0:
     %1 = closure ClosureId(0) []
@@ -11,7 +11,7 @@ fn joined (FuncId(0)) -> List<String>
 fn shouted (FuncId(1)) -> List<String>
   locals
     %0 param keys: List<String>
-    %1 temp: fn(String, Int, List<String>) -> String
+    %1 temp: fn(String, Float, List<String>) -> String
     %2 temp: List<String>
   bb0:
     %1 = closure ClosureId(1) []
@@ -21,7 +21,7 @@ fn shouted (FuncId(1)) -> List<String>
 fn upper (FuncId(2)) -> List<String>
   locals
     %0 param keys: List<String>
-    %1 temp: fn(String, Int, List<String>) -> String
+    %1 temp: fn(String, Float, List<String>) -> String
     %2 temp: List<String>
   bb0:
     %1 = closure ClosureId(2) []
@@ -31,7 +31,7 @@ fn upper (FuncId(2)) -> List<String>
 fn classified (FuncId(3)) -> List<String>
   locals
     %0 param keys: List<String>
-    %1 temp: fn(String, Int, List<String>) -> String
+    %1 temp: fn(String, Float, List<String>) -> String
     %2 temp: List<String>
   bb0:
     %1 = closure ClosureId(3) []
@@ -41,7 +41,7 @@ fn classified (FuncId(3)) -> List<String>
 fn widths (FuncId(4)) -> List<Float>
   locals
     %0 param keys: List<String>
-    %1 temp: fn(String, Int, List<String>) -> Float
+    %1 temp: fn(String, Float, List<String>) -> Float
     %2 temp: List<Float>
   bb0:
     %1 = closure ClosureId(4) []
@@ -79,19 +79,19 @@ fn main (FuncId(5)) -> None
     %26 temp: None
     %27 temp: List<String>
     %28 temp: List<Float>
-    %29 temp: fn(Float, Float, Int, List<Float>) -> Float
+    %29 temp: fn(Float, Float, Float, List<Float>) -> Float
     %30 temp: Float
     %31 temp: None
     %32 temp: List<String>
-    %33 temp: fn(String, Int, List<String>) -> String
+    %33 temp: fn(String, Float, List<String>) -> String
     %34 temp: List<String>
     %35 temp: Float
     %36 temp: String
     %37 temp: None
     %38 temp: List<Float>
-    %39 temp: fn(Float, Int, List<Float>) -> Float
+    %39 temp: fn(Float, Float, List<Float>) -> Float
     %40 temp: List<Float>
-    %41 temp: fn(Float, Float, Int, List<Float>) -> Float
+    %41 temp: fn(Float, Float, Float, List<Float>) -> Float
     %42 temp: Float
     %43 temp: None
   bb0:
