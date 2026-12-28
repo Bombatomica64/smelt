@@ -191,7 +191,7 @@ impl FunctionEmitter<'_> {
             (
                 "smelt_generator_completion.set(SmeltCompletion::Own); ",
                 format!(
-                    "smelt_generator_completion.set({}.owned()); ",
+                    "smelt_generator_completion.set({}.answered()); ",
                     delegate_text.parenthesized_if_needed()
                 ),
             )

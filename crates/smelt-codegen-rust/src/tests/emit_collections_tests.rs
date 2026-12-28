@@ -509,7 +509,7 @@ export function getDefaultOptions(): DefaultOptions {
         rust_items(&source, &["fn get_default_options"]),
         r#"fn get_default_options() -> SmeltUnknown {
 let _smelt_tmp_0: SmeltUnknown = smelt_global_object();
-let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(&_smelt_tmp_0.clone(), "defaultOptions").clone();
+let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(&_smelt_tmp_0, "defaultOptions");
 return _smelt_tmp_1;
 }"#
     );
@@ -972,7 +972,7 @@ let _smelt_tmp_2: bool = matches!(closure_arg_0, SmeltUnknown::Undefined);
 let _smelt_tmp_3: bool = _smelt_tmp_1 || _smelt_tmp_2;
 let _smelt_tmp_4: bool = !(_smelt_tmp_3);
 _smelt_tmp_4
-}); let smelt_array = xs; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = &xs; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
 return ys;
 }"
     );
@@ -1030,7 +1030,7 @@ export function run(inputs: number[][]): unknown {
         rust_items(&source, &["fn run"]),
         r#"fn run(inputs: SmeltList<SmeltList<f64>>) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltList<SmeltList<SmeltUnknown>> = Into::<SmeltList<_>>::into({ let smelt_l: SmeltList<_> = inputs.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| { let smelt_l: SmeltList<_> = smelt_value.clone().into(); smelt_l.into_linked_unknown_list("number", |smelt_value| SmeltUnknown::Number(smelt_value as f64)) }).collect::<Vec<_>>()) });
-let _smelt_tmp_2: SmeltList<SmeltList<f64>> = { let smelt_l: SmeltList<_> = cartesian_product(_smelt_tmp_1).into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| smelt_typed_array_list(smelt_value.clone(), move |_, smelt_value| { match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN } }, |smelt_value| SmeltUnknown::Number(smelt_value as f64))).collect::<Vec<_>>()) };
+let _smelt_tmp_2: SmeltList<SmeltList<f64>> = { let smelt_l: SmeltList<_> = cartesian_product(_smelt_tmp_1).into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| smelt_typed_array_list(smelt_value.clone(), move |_, smelt_value| { match &smelt_value { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN } }, |smelt_value| SmeltUnknown::Number(smelt_value as f64))).collect::<Vec<_>>()) };
 return SmeltList::clone(&_smelt_tmp_2).into_live_smelt_unknown();
 }"#
     );
@@ -1065,7 +1065,7 @@ let _smelt_tmp_2: f64 = extra.len() as f64;
 let _smelt_tmp_3: f64 = closure_arg_0 + _smelt_tmp_2;
 _smelt_tmp_3
 }
-}); let smelt_array = values; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = &values; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
 return _smelt_tmp_3;
 }"
     );
@@ -1106,7 +1106,7 @@ let _smelt_tmp_2: f64 = acc.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + closure_arg_0;
 _smelt_tmp_3
 }
-}); let smelt_array = _smelt_tmp_2; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = &_smelt_tmp_2; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
 let _smelt_tmp_5: f64 = _smelt_tmp_4.len() as f64;
 return _smelt_tmp_5;
 }"
