@@ -391,12 +391,8 @@ impl ModuleBuilder<'_> {
                 self.decline_with_none(function)?;
             }
         }
-        // Each needs a place of its own in the source: methods are told apart
-        // by where they start.
-        for (index, method) in methods.iter_mut().enumerate() {
-            let start = class.name.range.start();
-            let offset = ruff_text_size::TextSize::try_from(index).ok().and_then(|places| start.checked_add(places));
-            method.range = TextRange::empty(offset.unwrap_or(start));
+        for method in &mut methods {
+            method.range = TextRange::empty(class.name.range.start());
         }
         extended.body.extend(methods.into_iter().map(Stmt::FunctionDef));
         let is_generic = !self.class_params_of(class_ty).is_empty();
