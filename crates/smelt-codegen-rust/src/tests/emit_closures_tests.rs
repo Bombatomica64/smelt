@@ -408,7 +408,7 @@ function run(): unknown {
         "imported filter callback should lower to a filtering closure\n{source}"
     );
     assert!(
-        source.contains("(smelt_callback)(smelt_item.clone(), smelt_index as i64,"),
+        source.contains("(smelt_callback)(smelt_item.clone(), smelt_index as f64,"),
         "the closure body should call the resolved callback value\n{source}"
     );
 }

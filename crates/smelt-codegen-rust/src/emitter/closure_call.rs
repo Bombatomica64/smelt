@@ -439,7 +439,7 @@ impl FunctionEmitter<'_> {
         // (`crate_builder`). Only a program that can read a property of a
         // function value (the erased runtime) has the identity to mark.
         let is_function_expression = self.mir_closure(id).is_ok_and(|closure| {
-            closure.this_binding == smelt_hir::ClosureThis::Own
+            closure.this_binding == smelt_hir::ClosureThis::Constructor
                 && closure.function_item_key.is_none()
                 && !closure.is_generator
                 && !matches!(self.mir.types.get(closure.return_ty), Some(Type::Future(_)))

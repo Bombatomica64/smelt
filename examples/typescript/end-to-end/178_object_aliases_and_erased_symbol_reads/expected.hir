@@ -92,8 +92,7 @@ interned types
   t20 = Bool
   t21 = Unknown
   t22 = Dict<String, Unknown>
-  t23 = Int
-  t24 = fn((String, String), Int, List<(String, String)>) -> String
-  t25 = fn(Optional<Options>) -> String
-  t26 = fn(Tagged<String, Float>) -> String
-  t27 = fn(Request) -> String
+  t23 = fn((String, String), Float, List<(String, String)>) -> String
+  t24 = fn(Optional<Options>) -> String
+  t25 = fn(Tagged<String, Float>) -> String
+  t26 = fn(Request) -> String

@@ -2183,6 +2183,9 @@ pub enum DictProjectionOp {
     /// [`DictProjectionOp::Keys`] it reports symbol-keyed properties too, so its
     /// element type is the erased carrier rather than `String`.
     OwnKeys,
+    /// The string keys an untyped value has of its own, enumerable or not
+    /// (`Object.getOwnPropertyNames`).
+    OwnNames,
     /// Project keys for JavaScript `for...in` iteration.
     ForInKeys,
     /// Project dictionary symbol keys.

@@ -261,10 +261,8 @@ impl ModuleBuilder<'_> {
         };
         // A class declared in a function or a test suite has a symbol of its
         // own, and JavaScript still calls it by its source name.
-        if minted_name.is_none()
-            && self.ctx.krate.names.get(class_name) != Some(class_source_name.as_str())
-        {
-            let shown = self.js_name(&class_source_name);
+        let shown = self.js_name(&class_source_name);
+        if minted_name.is_none() && self.ctx.krate.names.get(class_name) != Some(shown.as_str()) {
             self.ctx.krate.class_js_names.push((class_name, shown));
         }
         let class_name_owned = registry_text.unwrap_or_else(|| {
@@ -300,6 +298,11 @@ impl ModuleBuilder<'_> {
         let statics_depth = self.classes.statics_in_flight_depth();
         let saved_evaluation = self.lowering_evaluation_statics.take();
         let enclosing_this = self.this_type.clone();
+        // Inside its bodies the name is this class, lowered or not. A class with a
+        // shell has its name already.
+        let outer = shell
+            .is_none()
+            .then(|| self.classes.enter_class(&class_source_name, class_name));
         let item = self.with_type_parameter_scope(
             class.type_parameters.as_deref(),
             |this, type_params| {
@@ -1366,6 +1369,9 @@ impl ModuleBuilder<'_> {
         self.classes.truncate_statics_in_flight(statics_depth);
         self.lowering_evaluation_statics = saved_evaluation;
         self.this_type = enclosing_this;
+        if let Some(outer) = outer {
+            self.classes.restore_name(&class_source_name, outer);
+        }
         let (item, static_initializers, static_blocks) = item?;
         self.classes.register(class_source_name.clone(), item);
         if self.declaring_class() {
@@ -1395,6 +1401,24 @@ impl ModuleBuilder<'_> {
     /// class value the same way a bare class-name identifier does
     /// ([`Self::class_value_expression`]).
     pub(in crate::lowering) fn class_expression_value(
+        &mut self,
+        class: &oxc::ast::ast::Class<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let Some(id) = &class.id else {
+            return self.class_expression_in_its_scope(class, body);
+        };
+        // The name is bound inside the class only: a class around it keeps it.
+        let outer = self.classes.outer_class(id.name.as_str());
+        let value = self.class_expression_in_its_scope(class, body);
+        if outer.is_class() {
+            self.classes.restore_name(id.name.as_str(), outer);
+        }
+        value
+    }
+
+    /// [`Self::class_expression_value`], with the class left under its own name.
+    fn class_expression_in_its_scope(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
         body: &mut Body,

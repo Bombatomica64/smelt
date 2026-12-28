@@ -121,7 +121,7 @@ fn main (FuncId(3)) -> None
     %35 temp: String
     %36 temp: None
     %37 temp: List<Float | String>
-    %38 temp: fn(Float | String, Int, List<Float | String>) -> Float | String
+    %38 temp: fn(Float | String, Float, List<Float | String>) -> Float | String
     %39 temp: List<Float | String>
     %40 temp: String
     %41 temp: None

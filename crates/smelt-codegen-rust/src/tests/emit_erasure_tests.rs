@@ -258,20 +258,12 @@ function elapsedSince(right: number): number {
 ",
     );
 
-    // The `i64` destination comes from `Date.now()`, which is an integer
-    // timestamp. This used to be `bigint - number` typed `Int`, which `tsc`
-    // rejects (a bigint never mixes with a number) and which is no longer an
-    // `Int` at all: a `bigint` is its own unbounded type. The coercion under
-    // test -- a `number` operand truncated into an integer destination -- is
-    // unchanged, so a valid program pins it now.
-    assert!(source.contains("(right as f64).trunc() as i64"), "{source}");
-    // The int-from-float coercion keeps only the parentheses `.trunc()` needs
-    // as a method receiver; the whole cast is not wrapped again, which drew a
-    // spurious `unused_parens` in every value position it landed in.
-    assert!(
-        !source.contains("((right.clone() as f64).trunc() as i64)"),
-        "int-from-float coercion should not re-wrap the whole cast: {source}"
-    );
+    // The clock counts whole milliseconds, but its answer is a `number`: what is
+    // taken from it keeps its fraction.
+    assert!(source.contains("smelt_date_now() as f64"), "{source}");
+    let elapsed = rust_items(&source, &["fn elapsed_since"]);
+    assert!(elapsed.contains(" - right;"), "{elapsed}");
+    assert!(!elapsed.contains("trunc()"), "{elapsed}");
 }
 
 #[test]
