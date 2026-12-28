@@ -16,6 +16,7 @@ mod enums;
     reason = "the context holds the evaluation statics; `pub` here would be an unreachable_pub"
 )]
 pub(crate) mod evaluation_statics;
+mod field_definitions;
 mod function_expressions;
 mod functions;
 mod implicit_any;

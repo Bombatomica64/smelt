@@ -35,16 +35,50 @@ impl FunctionEmitter<'_> {
         key: Option<&Operand>,
         reverse: bool,
     ) -> Result<(RenderedCall, TypeId), EmitError> {
-        let target = PySortTarget::Items("&mut smelt_sorted".to_owned());
+        let target = PySortTarget::Raising("&mut smelt_sorted".to_owned());
         let (prefix, call) = self.py_sort_call(&target, key, reverse, self.ordered_item(list)?)?;
         let items = list_read_expr(&self.operand_borrow_expr(list)?).cloned_value();
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
-                "{{ let mut smelt_raised = None; {prefix}let mut smelt_sorted = {items}; {call}; smelt_raised.map_or_else(|| Ok(SmeltList::from(smelt_sorted)), Err) }}",
+                "{{ {prefix}let mut smelt_sorted = {items}; {call}.map(|()| SmeltList::from(smelt_sorted)) }}",
                 items = items.tight()
             ))),
             self.operand_ty(list)?,
         ))
+    }
+
+    /// Renders `xs.sort(key=.., reverse=..)` (`Rvalue::PyListSort`).
+    pub(in crate::emitter) fn python_list_sort_call(
+        &self,
+        list: &Operand,
+        key: Option<&Operand>,
+        reverse: bool,
+    ) -> Result<RenderedCall, EmitError> {
+        let list_text = self.operand_borrow_expr(list)?;
+        // No name but this one reaches a plain `Vec`.
+        let is_plain = list_text.is_plain_vec();
+        let target = if is_plain {
+            format!("&mut {}", list_text.tight())
+        } else {
+            "smelt_items".to_owned()
+        };
+        let (prefix, call) = self.py_sort_call(
+            &PySortTarget::Raising(target),
+            key,
+            reverse,
+            self.ordered_item(list)?,
+        )?;
+        let sorted = if is_plain {
+            call
+        } else {
+            format!(
+                "smelt_py_sort_held(&{}, |smelt_items| {call})",
+                list_text.tight()
+            )
+        };
+        Ok(RenderedCall::propagating(RustExpr::atom(format!(
+            "{{ {prefix}{sorted} }}"
+        ))))
     }
 
     /// Renders `min(xs, key=..)` or `max(xs, key=..)` (`Rvalue::PyExtremum`).

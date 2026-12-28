@@ -441,7 +441,7 @@ impl LoweringCtx<'_> {
                     && self.body.flow_narrowed(expr_id).is_some()
                     && let Some(temp) = narrowed.local()
                 {
-                    self.narrowed_reads.push((temp, source_ty));
+                    self.reads.narrowed.push((temp, source_ty));
                 }
                 narrowed
             }
@@ -668,6 +668,20 @@ impl LoweringCtx<'_> {
                 )?;
                 self.write_back_mutation_receiver(writeback)?;
                 removed
+            }
+            ExprKind::PyListSort { list, key, reverse } => {
+                let (list_operand, writeback) = self.lower_mutation_receiver(*list)?;
+                let key_operand = key.map(|key_expr| self.lower_expr(key_expr)).transpose()?;
+                let sorted = self.finish_op(
+                    &expr,
+                    Rvalue::PyListSort {
+                        list: list_operand,
+                        key: key_operand,
+                        reverse: *reverse,
+                    },
+                )?;
+                self.write_back_mutation_receiver(writeback)?;
+                sorted
             }
             ExprKind::ListSort {
                 list,
@@ -1216,6 +1230,12 @@ impl LoweringCtx<'_> {
             Ok(Callee::Builtin(BuiltinFn::ConsoleErrorWrite))
         } else if name == smelt_hir::PANIC_THROW_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::PanicThrow))
+        } else if name == smelt_hir::ADD_PROTOTYPE_MEMBER_SYMBOL {
+            Ok(Callee::Builtin(BuiltinFn::AddPrototypeMember))
+        } else if name == smelt_hir::REMOVE_PROTOTYPE_MEMBER_SYMBOL {
+            Ok(Callee::Builtin(BuiltinFn::RemovePrototypeMember))
+        } else if name == smelt_hir::LISTED_PROTOTYPE_MEMBERS_SYMBOL {
+            Ok(Callee::Builtin(BuiltinFn::ListedPrototypeMembers))
         } else if let Some(function_id) = self.item_functions.get(&item_id).copied() {
             Ok(Callee::Static(function_id, type_args))
         } else {
@@ -2171,6 +2191,7 @@ impl LoweringCtx<'_> {
                     Rvalue::Use(copy)
                 }
             };
+            self.reads.stored_back.insert(local);
             self.commit_copy(target, local, value)?;
         }
         Ok(())
@@ -2407,6 +2428,7 @@ impl LoweringCtx<'_> {
             } else {
                 Rvalue::Use(copy)
             };
+            self.reads.stored_back.insert(local);
             self.block_mut()?.statements.push(Statement::AssignPlace {
                 place: place.clone(),
                 value,

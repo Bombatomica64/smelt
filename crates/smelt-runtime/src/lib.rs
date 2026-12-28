@@ -84,6 +84,10 @@ pub mod source;
     reason = "generated-crate text, held verbatim: each of these wants a rewrite that changes the bytes of every generated crate"
 )]
 #[expect(
+    clippy::future_not_send,
+    reason = "a generated program runs its event loop on one thread, and its futures hold `Rc`s"
+)]
+#[expect(
     clippy::ref_option,
     reason = "`SmeltPresence::value` lends the field's `Option<T>` place, which every generated read of a presence field derefs (`*field.value()`); an `Option<&T>` is no place"
 )]
@@ -118,6 +122,7 @@ mod runtime {
     include!("runtime/fetch_types.rs");
     include!("runtime/field_store.rs");
     include!("runtime/for_in.rs");
+    include!("runtime/prototype_members.rs");
     include!("runtime/form_data.rs");
     include!("runtime/function_object.rs");
     include!("runtime/function_token.rs");
@@ -155,8 +160,11 @@ mod runtime {
     include!("runtime/py_print.rs");
     include!("runtime/py_repr.rs");
     include!("runtime/py_exception.rs");
+    include!("runtime/py_task.rs");
     include!("runtime/py_int.rs");
+    include!("runtime/py_range.rs");
     include!("runtime/py_memo.rs");
+    include!("runtime/module_state.rs");
     include!("runtime/py_call_binding.rs");
     include!("runtime/py_held_call.rs");
     include!("runtime/py_tuple.rs");

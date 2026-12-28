@@ -379,6 +379,19 @@ macro_rules! op_group_transcribed {
             }
                 side_effect(true)
                 => (format!("accessor_set {receiver}.{field} = {value}"));
+            /// Run the accessor of a property about to be written by its key, of an
+            /// erased value or a record, whose type does not say that it has one.
+            /// Otherwise as [`Rvalue::AccessorSet`].
+            KeyedAccessorSet {
+                /// The object written to.
+                receiver: one,
+                /// The key of the property.
+                key: one,
+                /// The value written.
+                value: one,
+            }
+                side_effect(true)
+                => (format!("accessor_set {receiver}[{key}] = {value}"));
             /// Check the current receiver before a Promise static creates a
             /// capability. Primitive receivers, non-constructors and constructors
             /// that fail to provide the resolving functions throw a `TypeError`.
@@ -548,7 +561,7 @@ macro_rules! op_group_transcribed {
                 );
             /// Compute the Euclidean norm of floating-point operands.
             NumericHypot {
-                /// Numeric operands to combine.
+                /// Numeric operands to combine. A list is all its elements.
                 args: many,
             }
                 => (format!("numeric_hypot {}", args.join(", ")));
@@ -1126,6 +1139,8 @@ macro_rules! op_group_transcribed {
                 item: one,
             }
                 mutates(Some(set))
+                fallible(matches!(op, $crate::SetRemoveOp::Remove))
+                call("@set_remove".to_owned())
                 => (format!("set_{op} {set}, {item}"));
             /// Clear all items from a set.
             SetClear {
@@ -1406,6 +1421,11 @@ macro_rules! op_group_transcribed {
                 name: [String],
             }
                 => (format!("process_env_read {name:?}"));
+            /// `process.env` read as a value: one dictionary for the whole run, which
+            /// `ProcessEnvRead` reads too in a program that has it. Typed
+            /// `Dict<String, Optional<String>>`.
+            ProcessEnv
+                => ("process_env".to_owned());
             /// `process.argv`: the executable path twice (it is both the
             /// runtime Node would name first and the script it would name
             /// second), then the arguments the program was started with, so
@@ -2156,6 +2176,27 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("dict_{op} {dict}"));
+            /// How many properties have been taken from an object so far, for
+            /// `EnumeratedKeyKept`.
+            RemovalCount {
+                /// The object.
+                object: one,
+            }
+                => (format!("removal_count {object}"));
+            /// Whether a key `for...in` listed when it began is still one of
+            /// the object's: JavaScript does not visit a property deleted before
+            /// its turn. Nothing was, and the key need not be looked up, while
+            /// the object's `RemovalCount` is what it was.
+            EnumeratedKeyKept {
+                /// The object, as it is now.
+                object: one,
+                /// The key.
+                key: one,
+                /// The object's `RemovalCount` when the loop began, where the
+                /// object counts them.
+                since: opt,
+            }
+                => (format!("enumerated_key_kept {object}[{key}]{}", if let Some(count) = since { format!(" since={count}") } else { String::new() }));
             /// Whether a walk over a `Map`, `Set` or `dict` is at an entry:
             /// `CollectionNext` answered a position, not that nothing is left.
             /// It reads only the position, never the collection.
@@ -2568,24 +2609,20 @@ macro_rules! op_group_transcribed {
                 op: [$crate::IntegrityOp],
             }
                 => (format!("object_integrity_test_{op:?} {object}"));
-            /// Check that an object admits a property change (`op`: write, add or
-            /// delete) before it is made; throws the strict-mode `TypeError` when
-            /// the object's integrity level refuses it. Emitted only in a crate
-            /// that sets integrity levels.
+            /// Check that an object admits a change of its properties before it is
+            /// made; throws the strict-mode `TypeError` when the object's integrity
+            /// level refuses it. Only in a crate that sets integrity levels.
             ObjectIntegrityGuard {
                 /// The object about to change.
                 object: one,
                 /// The change.
-                op: [$crate::IntegrityOp],
-                /// The changed property key, for the error message.
-                key: [String],
-                /// For a write at an index (`xs[i] = v`), the index: at or past
-                /// the length it adds an element instead.
-                index: many,
+                change: [$crate::PropertyChange],
+                /// The operands of the change.
+                args: many,
             }
                 fallible(true)
                 call("@object_integrity_guard".to_owned())
-                => (format!("object_integrity_guard_{op:?} {object} {key:?} [{}]", index.join(", ")));
+                => (format!("object_integrity_guard_{change:?} {object} [{}]", args.join(", ")));
             /// A freshly constructed `Map`/`Set` (a `JsMap`/`Set` value) made a
             /// `WeakMap`/`WeakSet`: the same keyed store, but an instance of the weak
             /// class only, erased under its own marker.
@@ -3382,8 +3419,16 @@ macro_rules! op_group_transcribed {
             PyValueTypeName {
                 /// The dynamic value.
                 value: one,
+                /// Whether it is `__qualname__`, with the classes around a
+                /// nested one.
+                qualified: [bool],
             }
-                => (format!("py_value_type_name {value}"));
+                => (
+                    {
+                        let name = if *qualified { "qualname" } else { "name" };
+                        format!("py_value_type_{name} {value}")
+                    }
+                );
             /// Python's `isinstance(value, targets)` of a dynamic value: the
             /// class of what it holds is one of `targets` or below one.
             PyValueInstance {
@@ -3477,8 +3522,67 @@ macro_rules! op_group_transcribed {
             PyExceptionTypeName {
                 /// The exception.
                 exception: one,
+                /// Whether it is `__qualname__`, with the classes around a
+                /// nested one.
+                qualified: [bool],
             }
-                => (format!("py_exception_type_name {exception}"));
+                => (
+                    {
+                        let name = if *qualified { "qualname" } else { "name" };
+                        format!("py_exception_type_{name} {exception}")
+                    }
+                );
+            /// `type(e)` of an exception: the class that was raised, as the
+            /// runtime's `SmeltPyExceptionClass`.
+            PyExceptionClassOf {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_class_of {exception}"));
+            /// An exception class named as a value: `classes` is its own name
+            /// and then each class above it.
+            PyExceptionClassNew {
+                /// The class and those above it.
+                classes: [Vec<$crate::Symbol>],
+            }
+                => (format!("py_exception_class_new {classes:?}"));
+            /// `issubclass(class, C)` of an exception class, `C` one of
+            /// `classes`.
+            PyExceptionClassBelow {
+                /// The tested class.
+                class: one,
+                /// The classes it may be, or be below.
+                classes: [Vec<$crate::Symbol>],
+            }
+                => (format!("py_exception_class_below {class}, {classes:?}"));
+            /// `class.__name__` of an exception class.
+            PyExceptionClassName {
+                /// The class.
+                class: one,
+            }
+                => (format!("py_exception_class_name {class}"));
+            /// `e.__context__`: the exception that was being handled when `e`
+            /// was raised, or `None`.
+            PyExceptionContext {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_context {exception}"));
+            /// A step in handling `exception`, for `__context__` (see
+            /// [`crate::PyHandlingStep`]).
+            PyExceptionHandling {
+                /// What is done.
+                step: [$crate::PyHandlingStep],
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_handling {step:?} {exception}"));
+            /// `e.__traceback__` of an exception that was raised.
+            PyExceptionTraceback {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_traceback {exception}"));
             /// Python's `print(...)` with `sep=`, `end=`, `file=` or `flush=`: write
             /// `text`, already joined and ended, to standard output (or
             /// standard error) as it is, adding no newline.
@@ -3621,6 +3725,18 @@ macro_rules! op_group_transcribed {
                         format!("python_list_{op} {list}{key_text}")
                     }
                 );
+            /// The position that Python's `xs[i] = v` stores at: `i`, counted from
+            /// the end when negative, or `IndexError("list assignment index out
+            /// of range")` where the list has no such item.
+            PyListStoreAt {
+                /// The list stored into.
+                list: one @READ,
+                /// The position, a machine integer.
+                index: one,
+            }
+                fallible(true)
+                call("@py_list_store_at".to_owned())
+                => (format!("py_list_store_at {list}, {index}"));
             /// Python's `sorted(iterable)` where the values compared answer `<`
             /// themselves: values of a type parameter, or instances of a class
             /// with `__lt__`. A new list; what the comparison raises, it raises.
@@ -4012,6 +4128,27 @@ macro_rules! op_group_custom {
                 fallible(true)
                 call("@list_remove".to_owned())
                 => (format!("list_remove {list}, {item}"));
+            /// Python's `list.sort()` where the values compared answer `<`
+            /// themselves (see `PySorted`). What the comparison raises, it
+            /// raises, with the items in the order they had reached.
+            PyListSort {
+                /// The list to sort.
+                list: one @RECV_MUT,
+                /// Optional key closure: maps one item to the value compared.
+                key: opt @CALLED,
+                /// Whether to sort in descending order.
+                reverse: [bool],
+            }
+                mutates(Some(list))
+                fallible(true)
+                call("@py_list_sort".to_owned())
+                => (
+                    {
+                        let key_text = if key.is_some() { " <key>" } else { "" };
+                        let reverse_text = if *reverse { " reverse" } else { "" };
+                        format!("py_list_sort {list}{key_text}{reverse_text}")
+                    }
+                );
             /// Sort a list in place and return `None`.
             ListSort {
                 /// List value to mutate.

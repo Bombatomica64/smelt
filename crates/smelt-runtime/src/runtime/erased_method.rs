@@ -166,7 +166,7 @@ fn smelt_erased_to_primitive(value: SmeltUnknown, hint: &str) -> SmeltUnknown {
 // @smelt:end
 /// JavaScript `ToString` of an erased object: the string of the primitive it
 /// converts itself to, the text of an error (`name: message`, or the half that
-/// is not empty), or `[object Object]`.
+/// is not empty), or its tag (`[object Object]`).
 //~
 //~ A `String`, `Number` or `Boolean` object has the text of its primitive.
 //~
@@ -198,10 +198,7 @@ fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
 // @smelt:if boxed_primitives
     if let Some(primitive) = smelt_boxed_primitive(object) { return smelt_erased_to_js_string(&primitive).to_string(); }
 // @smelt:end
-// @smelt:if class_tags
-    { let tag = smelt_class_tag(object); if !tag.is_empty() { return format!("[object {tag}]"); } }
-// @smelt:end
-    "[object Object]".to_owned()
+    smelt_object_to_string_tag(&SmeltUnknown::Object(object.clone()))
 }
 
 /// The callable an erased value holds, if it is one.
@@ -389,6 +386,9 @@ fn smelt_erased_flatten_into(items: Vec<SmeltUnknown>, depth: f64, out: &mut Vec
 //~ mutates the array observes the same values it would in JavaScript. Callbacks
 //~ receive `(element, index, array)`.
 fn smelt_array_prototype_apply(receiver: &SmeltArray, name: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown {
+// @smelt:if object_integrity
+    smelt_guard_array_method(receiver, name, &args);
+// @smelt:end
     let arg = |index: usize| args.get(index).map_or(SmeltUnknown::Undefined, SmeltUnknown::clone);
     let array = || SmeltUnknown::Array(receiver.clone());
     let len = receiver.len();

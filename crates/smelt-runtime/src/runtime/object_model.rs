@@ -1,4 +1,4 @@
-// `structuredClone`, `typeof`, recorded prototypes and property descriptors.
+// `typeof`, recorded prototypes and property descriptors.
 
 // Rebuild a marker object/array with a FRESH identity while keeping its
 // fields (shallow, matching `new Ctor(obj)` which copies the top level and
@@ -7,15 +7,6 @@
 // allocate a new id over a copied entry map/vec.
 // @smelt:item smelt_fresh_identity when unknown
 fn smelt_fresh_identity(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), map.iter().collect())), SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec())), other => other } }
-// @smelt:item-end
-
-// `structuredClone(value)` deep-copies an object graph with fresh
-// identities, preserving host markers (Date/Map/Set/RegExp/Error/...). Used
-// by es-toolkit `cloneDeep` (Error) and remeda `clone` (host objects it
-// delegates to the platform). Primitives/functions/promises pass through.
-// @smelt:item smelt_structured_clone when structured_clone
-//~ The copy is a new object: the write-through hook naming the source instance stays behind.
-fn smelt_structured_clone(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => { let cloned: Vec<(JsString, SmeltUnknown)> = map.iter().filter(|(key, _)| key.to_string_lossy() != "__smelt_method:__smelt_set_field").map(|(key, field)| { /*@if stored_getters*/let field = if key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") { field } else { smelt_resolve_accessor(field, || SmeltUnknown::Object(map.clone())) }; /*@end*/(key, smelt_structured_clone(field)) }).collect(); SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), cloned)) }, SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec().into_iter().map(smelt_structured_clone).collect())), other => other } }
 // @smelt:item-end
 
 // `Object.create(proto)` must mint a FRESH object. Two failure modes make
@@ -350,6 +341,9 @@ fn smelt_class_value_of(tag: &str) -> SmeltUnknown {
 //~ JavaScript ignores the call for a primitive target.
 fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> SmeltUnknown {
     if let SmeltUnknown::Object(map) = &target {
+        // @smelt:if object_integrity
+        if smelt_integrity_level(Some(map.id)) > 0 && !smelt_js_same_value(&smelt_prototype_sentinel(&target), &prototype) { smelt_throw_builtin_error("TypeError", format!("{} is not extensible", smelt_object_holder(map))); }
+        // @smelt:end
         match &prototype {
             SmeltUnknown::Object(proto) if let Some(tag) = smelt_class_prototype_tag(proto) => { map.insert("__smelt_class", SmeltUnknown::String(tag)); }
             SmeltUnknown::Object(_) | SmeltUnknown::Null => { map.remove("__smelt_class"); }
@@ -364,9 +358,13 @@ fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> Smel
 // @smelt:item smelt_define_properties when define_properties
 /// Install a property-descriptor table on an erased object (`Object.defineProperties`).
 fn smelt_define_properties(target: SmeltUnknown, descriptors: SmeltUnknown) -> SmeltUnknown {
-    if let (SmeltUnknown::Object(map), SmeltUnknown::Object(table)) = (&target, &descriptors) {
+    if let SmeltUnknown::Object(table) = &descriptors {
         for (key, descriptor) in table.iter() {
             let SmeltUnknown::Object(entry) = descriptor else { continue };
+// @smelt:if object_integrity
+            smelt_guard_define(&target, &key.to_string_lossy(), &entry);
+// @smelt:end
+            let SmeltUnknown::Object(map) = &target else { continue };
             let enumerable = match entry.get("enumerable") { None | Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(value)) => value, Some(SmeltUnknown::Number(value)) => value != 0.0 && !value.is_nan(), Some(SmeltUnknown::String(value)) => !value.is_empty(), Some(_) => true };
             //~ A property that is there already keeps what the descriptor leaves
             //~ out: `{ value: 7 }` changes its value and it stays enumerable.

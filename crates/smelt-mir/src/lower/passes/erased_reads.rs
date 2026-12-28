@@ -12,7 +12,11 @@
 //! getter can throw on a read, and on a write its setter can, or the property
 //! with only a getter refuses it. An operation that runs the accessor
 //! ([`Rvalue::AccessorSet`]) comes before the write, which is then made only if
-//! the property holds a value.
+//! the property holds a value. The type of an erased value or of a record does not
+//! say whether the property has an accessor: its write gets the operation
+//! ([`Rvalue::KeyedAccessorSet`]) when the program declares one of that name.
+//! A class seen as an object refuses a value its static cannot hold
+//! ([`StrayProperties::write_can_throw`]), which is a setter that throws.
 //!
 //! The edge goes to the statement that holds the read, not to the read:
 //! `t = a.size !== b.size` becomes one call with two reads in it. Every operand
@@ -38,9 +42,11 @@
 use std::collections::HashMap;
 
 use smelt_hir::{
-    DictProjectionOp, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeId, TypeInterner,
+    DictProjectionOp, OriginalNameTable, RecordMerge, Span, Symbol, SymbolInterner, Type, TypeId,
+    TypeInterner,
 };
 
+use crate::getter_names::{GetterNames, ReadKey};
 use crate::getters::{Getters, is_untyped_record, makes_erased_getters};
 use crate::stray_properties::{PropertyKey, StrayProperties};
 use crate::{
@@ -69,6 +75,7 @@ pub(in crate::lower) fn guard_erased_reads(
     let erased = ErasedReceivers::of_mir(mir);
     let strays = StrayProperties::of(mir);
     let getters = Getters::of_mir(mir);
+    let freezes = super::frozen_writes::sets_integrity_levels(mir);
     let records_compute = makes_erased_getters(mir);
     let property_types = property_types(mir);
     let Mir {
@@ -77,6 +84,7 @@ pub(in crate::lower) fn guard_erased_reads(
         types,
         names,
         symbols,
+        accessor_names,
         ..
     } = mir;
     let bodies = functions
@@ -105,8 +113,10 @@ pub(in crate::lower) fn guard_erased_reads(
         };
         let mut body = GuardedBody {
             erased: &erased,
+            freezes,
             strays: &strays,
             getters: &getters,
+            accessors: &*accessor_names,
             records_compute,
             property_types: &property_types,
             names: Names { names, symbols },
@@ -214,25 +224,19 @@ impl Names<'_> {
     }
 }
 
-/// The write of a property that may have an accessor.
-struct AccessorWrite {
-    /// The local that holds the object.
-    receiver: LocalId,
-    /// The property.
-    field: Symbol,
-    /// The value.
-    value: Operand,
-}
-
 /// One body whose reads are being guarded.
 struct GuardedBody<'a> {
     /// The types held erased.
     erased: &'a ErasedReceivers,
+    /// Whether some object of the program may be frozen.
+    freezes: bool,
     /// The typed properties that may hold a value of another type.
     strays: &'a StrayProperties,
     /// The properties an accessor may answer.
     getters: &'a Getters,
-    /// Whether a record of untyped values may hold a getter.
+    /// The names of the program's accessors.
+    accessors: &'a GetterNames,
+    /// Whether a record of untyped values may hold a getter, a class's included.
     records_compute: bool,
     /// The declared type of each property, by its owner.
     property_types: &'a PropertyTypes,
@@ -283,20 +287,68 @@ impl GuardedBody<'_> {
         Ok(())
     }
 
-    /// The write `statement` makes of a property that may have an accessor.
-    fn accessor_write(&self, statement: &Statement) -> Option<AccessorWrite> {
+    /// The operation that runs the accessor of the property `statement` writes, when
+    /// that may have one.
+    fn accessor_write(&self, statement: &Statement) -> Option<Rvalue> {
         let Statement::AssignPlace {
-            place: Place::Field { base, field },
-            value: Rvalue::Use(value),
+            place,
+            value: Rvalue::Use(written),
         } = statement
         else {
             return None;
         };
-        self.has_accessor(*base, *field).then(|| AccessorWrite {
-            receiver: *base,
-            field: *field,
-            value: value.clone(),
-        })
+        // The write that may follow reads the value again.
+        let value = match written {
+            Operand::Move(moved) => Operand::Copy(moved.clone()),
+            Operand::Copy(_) | Operand::Const(_) => written.clone(),
+        };
+        let (Place::Field { base, .. } | Place::Index { base, .. }) = place else {
+            return None;
+        };
+        let receiver = Operand::Copy(Place::Local(*base));
+        if let Place::Field { field, .. } = place
+            && (self.has_accessor(*base, *field)
+                || self.may_refuse_write(*base, PropertyKey::Field(*field)))
+        {
+            return Some(Rvalue::AccessorSet {
+                receiver,
+                field: *field,
+                value,
+            });
+        }
+        self.keyed_accessor(place)
+            .map(|key| Rvalue::KeyedAccessorSet {
+                receiver,
+                key,
+                value,
+            })
+    }
+
+    /// The key of `place`, a property of an erased value or of a record, when the
+    /// program has an accessor of that name.
+    fn keyed_accessor(&self, place: &Place) -> Option<Operand> {
+        let (base, key, asked) = match place {
+            Place::Field { base, field } => {
+                (*base, self.names.key(*field)?, ReadKey::Named(*field))
+            }
+            Place::Index { base, index, .. } => {
+                let local_ty = |local: LocalId| Some(self.locals.get(local.index())?.ty);
+                let asked = ReadKey::of_operand(self.types, index, local_ty);
+                (*base, index.as_ref().clone(), asked)
+            }
+            Place::Local(_) | Place::Global { .. } => return None,
+        };
+        (self.accessors.may_answer(asked) && self.may_store_accessor(base)).then_some(key)
+    }
+
+    /// Whether `local` holds an object whose type does not say if a property of it has
+    /// an accessor: an erased value, or a record with text keys.
+    fn may_store_accessor(&self, local: LocalId) -> bool {
+        self.is_erased(local)
+            || self.locals.get(local.index()).is_some_and(|decl| {
+                matches!(self.types.get(decl.ty), Some(Type::Dict(named_by, _))
+                    if self.types.get(*named_by).is_some_and(Type::is_text))
+            })
     }
 
     /// Makes the first statement of `block`, a write, depend on `plain`, whether
@@ -352,14 +404,26 @@ impl GuardedBody<'_> {
         })
     }
 
-    /// Whether `local` holds a record of untyped values that may have a getter
-    /// among them, whatever its key.
+    /// The type of the values of the record `local` holds, when there may be a getter
+    /// among them, whatever its key. A record of typed values is no instance of a
+    /// class, so only a stored getter can be in it.
+    fn computed_values(&self, local: LocalId) -> Option<TypeId> {
+        let decl = self.locals.get(local.index())?;
+        let record = smelt_hir::type_normalize::peel_optional(self.types, decl.ty).0;
+        let Some(Type::Dict(named_by, value)) = self.types.get(record) else {
+            return None;
+        };
+        let may_compute = if is_untyped_record(self.types, record) {
+            self.records_compute
+        } else {
+            self.types.get(*named_by).is_some_and(Type::is_text) && self.getters.are_stored()
+        };
+        may_compute.then_some(*value)
+    }
+
+    /// Whether `local` holds a record that may have a getter.
     fn may_compute(&self, local: LocalId) -> bool {
-        self.records_compute
-            && self.locals.get(local.index()).is_some_and(|decl| {
-                let record = smelt_hir::type_normalize::peel_optional(self.types, decl.ty).0;
-                is_untyped_record(self.types, record)
-            })
+        self.computed_values(local).is_some()
     }
 
     /// Whether the operation of `statement` runs an accessor.
@@ -375,6 +439,17 @@ impl GuardedBody<'_> {
             Some(Rvalue::OptionalField { receiver, field }) => receiver
                 .local()
                 .is_some_and(|local| self.has_accessor(local, *field)),
+            // `Object.assign(target, ..)` writes whatever keys the sources have.
+            Some(Rvalue::DictAssign {
+                target,
+                merge: RecordMerge::Assign,
+                ..
+            }) => {
+                self.accessors.may_answer(ReadKey::Computed)
+                    && target
+                        .local()
+                        .is_some_and(|local| self.may_store_accessor(local))
+            }
             _ => false,
         }
     }
@@ -402,7 +477,7 @@ impl GuardedBody<'_> {
             });
             throws |= self.refusable(statement).is_some()
                 || self.accessor_write(statement).is_some()
-                || self.needs_object(statement)
+                || self.refuses_value(statement)
                 || self.reads_stray(statement)
                 || self.runs_accessor(statement);
             let whole = matches!(statement, Statement::Assign { value, .. } if !suspends(value));
@@ -420,7 +495,7 @@ impl GuardedBody<'_> {
 
     /// Whether reading `operand` can throw: it reads a member of an erased value,
     /// a typed property that may hold another value, one an accessor answers, or one
-    /// of an untyped record that may have getters, or its index does.
+    /// of a record that may have getters, or its index does.
     fn can_throw(&self, operand: &Operand) -> bool {
         operand.place().is_some_and(|place| {
             self.is_stray(place)
@@ -456,6 +531,14 @@ impl GuardedBody<'_> {
             .is_some_and(|decl| self.strays.read_can_throw(decl.ty, key))
     }
 
+    /// Whether `local` may hold a class whose static `key` refuses what the type of
+    /// `local` admits.
+    fn may_refuse_write(&self, local: LocalId, key: PropertyKey<'_>) -> bool {
+        self.locals
+            .get(local.index())
+            .is_some_and(|decl| self.strays.write_can_throw(decl.ty, key))
+    }
+
     /// Whether an operation of `statement` reads such a property.
     fn reads_stray(&self, statement: &Statement) -> bool {
         operation_reads(statement.value())
@@ -487,10 +570,40 @@ impl GuardedBody<'_> {
         }
     }
 
-    /// Whether `statement` is an operation on an erased value that throws when
-    /// the value is absent: a `delete` of a member, or an `Object.assign` to it.
-    fn needs_object(&self, statement: &Statement) -> bool {
+    /// Whether `statement` is an operation on an erased value that throws for some
+    /// values: a `delete` of a member or an `Object.assign` to it when the value is
+    /// absent, a `structuredClone` when it holds a function. So is a `delete` of a
+    /// property that a class seen as an object has as a static, and, in a program
+    /// that freezes one, a function of `Object` that changes it.
+    fn refuses_value(&self, statement: &Statement) -> bool {
+        if let Some(Rvalue::DictRemoveKey { dict, key }) = statement.value()
+            && let Some(local) = dict.local()
+            && self.may_refuse_write(local, PropertyKey::of_index(key))
+        {
+            return true;
+        }
+        if self.freezes
+            && matches!(
+                statement.value(),
+                Some(
+                    Rvalue::DictAssign {
+                        merge: RecordMerge::Assign,
+                        ..
+                    } | Rvalue::DefineProperties { .. }
+                        | Rvalue::SetPrototypeOf { .. }
+                        | Rvalue::ObjectIntegritySet { .. }
+                )
+            )
+        {
+            return true;
+        }
         matches!(
+            statement,
+            Statement::Assign {
+                value: Rvalue::StructuredClone { typed: false, .. },
+                ..
+            }
+        ) || matches!(
             statement,
             Statement::Assign {
                 value: Rvalue::DictRemoveKey { dict: object, .. }
@@ -537,24 +650,12 @@ impl GuardedBody<'_> {
                 taken = self.check_write(receiver, key, span, &mut checks);
             }
             if taken.is_ok()
-                && let Some(AccessorWrite {
-                    receiver,
-                    field,
-                    value,
-                }) = self.accessor_write(&statement)
+                && let Some(op) = self.accessor_write(&statement)
             {
                 let bool_ty = self.types.intern(Type::Bool);
                 let dest = push_temp(self.locals, bool_ty, span)?;
                 checks.push(Check {
-                    op: Rvalue::AccessorSet {
-                        receiver: Operand::Copy(Place::Local(receiver)),
-                        field,
-                        // The write that may follow reads it again.
-                        value: match value {
-                            Operand::Move(place) => Operand::Copy(place),
-                            Operand::Copy(_) | Operand::Const(_) => value,
-                        },
-                    },
+                    op,
                     ty: Some(bool_ty),
                     dest,
                 });
@@ -632,8 +733,10 @@ impl GuardedBody<'_> {
         let (Place::Field { base, .. } | Place::Index { base, .. }) = place else {
             return Ok(());
         };
-        let ty = if self.is_erased(*base) || self.may_compute(*base) {
+        let ty = if self.is_erased(*base) {
             self.types.intern(Type::Unknown)
+        } else if let Some(value) = self.computed_values(*base) {
+            value
         } else {
             let declared = match place {
                 Place::Index { index, .. } => return self.take_reads(index, span, reads),

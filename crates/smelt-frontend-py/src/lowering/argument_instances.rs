@@ -819,23 +819,17 @@ impl ModuleBuilder<'_> {
         ty.is_some_and(|known| matches!(self.ctx.krate.types.get(known), Some(Type::Tuple(_) | Type::Set(_) | Type::Dict(..) | Type::PyStr | Type::Generator { is_async: false, .. })))
     }
 
-    /// Whether `expr` names a generator.
-    fn is_generator_value(&mut self, expr: &Expr, body: &mut Body) -> bool {
-        // A loop over a value of no static type is one over its iterator.
-        if self.is_dynamic(expr, body) {
-            return true;
-        }
-        self.static_receiver_type(expr, body).is_some_and(|ty| matches!(self.ctx.krate.types.get(ty), Some(Type::Generator { is_async: false, .. })))
-    }
-
     /// `list(map(f, xs))` or `list(filter(f, xs))` over a generator, which runs
     /// between the calls of `f`, as the comprehension that does the same.
     fn callback_comprehension(op: ListCallbackOp, callback: &Expr, items: &Expr) -> Option<Expr> {
+        // A callback that is read again for each item must read the same.
+        let is_read_again = callback.is_name_expr() || callback.is_lambda_expr() || callback.as_attribute_expr().is_some_and(|method| method.value.is_name_expr());
         let source = match op {
+            _ if callback.is_none_literal_expr() => "[__smelt_item for __smelt_item in 0 if __smelt_item]",
             ListCallbackOp::Map => "[f(__smelt_item) for __smelt_item in 0]",
             _ => "[__smelt_item for __smelt_item in 0 if f(__smelt_item)]",
         };
-        let mut comprehension = synthesized_expression(source, items.range()).filter(|_| callback.is_name_expr() || callback.is_lambda_expr())?;
+        let mut comprehension = synthesized_expression(source, items.range()).filter(|_| is_read_again || callback.is_none_literal_expr())?;
         if let Expr::ListComp(listed) = &mut comprehension {
             let clause = listed.generators.first_mut()?;
             clause.iter = items.clone();

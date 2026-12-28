@@ -340,7 +340,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Renders [`Rvalue::AccessorSet`]. A field that no accessor answers always
-    /// holds a value.
+    /// holds a value; where a class may refuse the write, this makes it.
     pub(in crate::emitter) fn accessor_set_expr(
         &self,
         receiver: &Operand,
@@ -365,6 +365,16 @@ impl FunctionEmitter<'_> {
                     .delimited()
             )));
         }
+        if let Some(owner) = self.view_target_name(base_ty)
+            && self
+                .context
+                .strays()
+                .sides_refuse(self.context.structural_views(), owner, field)
+        {
+            let mut write = String::new();
+            self.emit_assign_place_statement(&place, &Rvalue::Use(value.clone()), &mut write)?;
+            return Ok(RustExpr::atom(format!("{{ {} false }}", write.trim())));
+        }
         if !self.reads_accessor(base_ty, field) {
             return Ok(RustExpr::atom("true"));
         }
@@ -373,6 +383,54 @@ impl FunctionEmitter<'_> {
             self.symbol_source_name(field)?,
             &self.value_at_type(value, self.place_ty(&place)?)?,
         ))
+    }
+
+    /// Renders [`Rvalue::KeyedAccessorSet`]: the write itself, where it may run an
+    /// accessor.
+    pub(in crate::emitter) fn keyed_accessor_set_expr(
+        &self,
+        receiver: &Operand,
+        key: &Operand,
+        value: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(base) = receiver.local() else {
+            return Err(EmitError::new("a property is written on a local"));
+        };
+        let base_ty = self.local_decl(base)?.ty;
+        let object = self.local_value(base)?;
+        let runs = match self.mir.types.get(base_ty) {
+            Some(Type::Dict(..)) if !self.dict_holds_erased_values(base_ty) => {
+                format!("{}.smelt_is_view()", object.tight())
+            }
+            held => {
+                let is_record = matches!(held, Some(Type::Dict(..)));
+                format!(
+                    "smelt_write_may_run_code(&{}, {})",
+                    if is_record {
+                        format!("SmeltUnknown::Object({}.shared_object())", object.tight())
+                    } else {
+                        object.tight().to_string()
+                    },
+                    self.property_key_to_string_expr(
+                        &self.operand_expr(key)?,
+                        self.operand_ty(key)?
+                    )?
+                    .delimited()
+                )
+            }
+        };
+        let mut write = String::new();
+        self.emit_index_write(
+            base,
+            key,
+            NegativeIndex::OutOfRange,
+            &Rvalue::Use(value.clone()),
+            &mut write,
+        )?;
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_runs = {runs}; if smelt_runs {{ {} }} !smelt_runs }}",
+            write.trim()
+        )))
     }
 
     /// Answers whether the statement is complete; `false` hands it to the shared tail of

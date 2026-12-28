@@ -43,6 +43,8 @@ mod operand_order;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;
+/// `for` loops over a Python `range`, which count.
+mod ranges;
 /// One storage for a field that a subclass declares again.
 mod redeclared_fields;
 /// The lexical control-scope stack (loops, `try` regions) and block cursor.
@@ -124,15 +126,22 @@ struct LoweredFunction {
     handler_marks: scope::HandlerMarks,
     /// The [`scope::HandlerMarks`] of every closure in `closures`.
     closure_handler_marks: Vec<(ClosureId, scope::HandlerMarks)>,
-    /// The [`NarrowedReads`] of the body itself.
-    narrowed_reads: NarrowedReads,
-    /// The [`NarrowedReads`] of every closure in `closures`.
-    closure_narrowed_reads: Vec<(ClosureId, NarrowedReads)>,
+    /// The [`PlaceReads`] of the body itself.
+    reads: PlaceReads,
+    /// The [`PlaceReads`] of every closure in `closures`.
+    closure_reads: Vec<(ClosureId, PlaceReads)>,
 }
 
-/// The temporaries of one body that hold a read of a member at a type narrower
-/// than it is declared, each with the declared type.
-type NarrowedReads = Vec<(LocalId, TypeId)>;
+/// The temporaries of one body that hold what was read from a place.
+#[derive(Debug, Default)]
+struct PlaceReads {
+    /// Those that hold a member at a type narrower than it is declared, each with the
+    /// declared type (`passes::wide_reads`).
+    narrowed: Vec<(LocalId, TypeId)>,
+    /// Those a nested write changed and lowering stores back: the program changed the
+    /// value and did not write the place (`passes::frozen_writes`).
+    stored_back: HashSet<LocalId>,
+}
 
 /// What lowering knows about the bodies it produced that the MIR does not
 /// record, for the finalization passes.
@@ -140,8 +149,8 @@ type NarrowedReads = Vec<(LocalId, TypeId)>;
 struct LoweringFacts {
     /// The handler each statement of each body was lowered under.
     handler_marks: HashMap<crate::BodyOwner, scope::HandlerMarks>,
-    /// The narrowed member reads of each body (`passes::wide_reads`).
-    narrowed_reads: HashMap<crate::BodyOwner, NarrowedReads>,
+    /// What each body read from its places.
+    reads: HashMap<crate::BodyOwner, PlaceReads>,
     /// The functions that are module bodies (the top level of a source file).
     module_bodies: HashSet<FuncId>,
 }
@@ -163,16 +172,15 @@ impl LoweringFacts {
         );
     }
 
-    /// Keeps the narrowed reads of one lowered function and its closures.
-    fn record_narrowed(
+    /// Keeps the reads of one lowered function and its closures.
+    fn record_reads(
         &mut self,
         id: FuncId,
-        reads: NarrowedReads,
-        closures: Vec<(ClosureId, NarrowedReads)>,
+        reads: PlaceReads,
+        closures: Vec<(ClosureId, PlaceReads)>,
     ) {
-        self.narrowed_reads
-            .insert(crate::BodyOwner::Function(id), reads);
-        self.narrowed_reads.extend(
+        self.reads.insert(crate::BodyOwner::Function(id), reads);
+        self.reads.extend(
             closures
                 .into_iter()
                 .map(|(closure, own)| (crate::BodyOwner::Closure(closure), own)),
@@ -276,6 +284,8 @@ struct HelperTypes {
     loop_index_ty: TypeId,
     /// The `usize` type of a Python `for` loop's index counter.
     loop_usize_ty: TypeId,
+    /// The type of the range a Python `for` loop walks.
+    loop_range_ty: TypeId,
     /// The bool type used for generated loop conditions.
     loop_bool_ty: TypeId,
     /// The erased type a `finally`'s exceptional exit holds the thrown value
@@ -332,8 +342,13 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
     mir.container_classes.clone_from(&krate.container_classes);
+    mir.has_module_states = krate
+        .modules
+        .iter()
+        .any(|module| module.on_demand.is_some());
     mir.stored_getters = crate::GetterNames::stored(krate);
     mir.declared_getters = crate::GetterNames::declared(krate);
+    mir.accessor_names = crate::GetterNames::accessors(krate);
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);
     mir.objects_convert_themselves = object_conversion::objects_convert_themselves(krate);
     mir.constructible_function_items = krate
@@ -357,6 +372,10 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         none: mir.types.intern(Type::UNDEFINED),
         loop_index_ty: mir.types.intern(Type::Float),
         loop_usize_ty: mir.types.intern(Type::FixedInt(smelt_hir::IntWidth::Usize)),
+        loop_range_ty: mir.types.intern(Type::Class {
+            name: mir.symbols.intern(smelt_stdlib::PY_RANGE_CLASS_NAME),
+            args: Vec::new(),
+        }),
         loop_bool_ty: mir.types.intern(Type::Bool),
         thrown_ty: krate
             .bodies
@@ -839,16 +858,22 @@ fn lower_class_table_entry(
                 smelt_hir::ClassProtocol::ObjectRepr { name } => {
                     Some(crate::MirClassProtocol::ObjectRepr { name: *name })
                 }
-                smelt_hir::ClassProtocol::PyEnum { is_int } => {
-                    Some(crate::MirClassProtocol::PyEnum { is_int: *is_int })
+                smelt_hir::ClassProtocol::PyEnum { also } => {
+                    Some(crate::MirClassProtocol::PyEnum { also: *also })
                 }
-                smelt_hir::ClassProtocol::PyException { builtin_base, args } => item_functions
-                    .get(args)
-                    .copied()
-                    .map(|getter| crate::MirClassProtocol::PyException {
+                smelt_hir::ClassProtocol::PyException {
+                    builtin_base,
+                    shown,
+                    args,
+                    context,
+                } => item_functions.get(args).copied().map(|getter| {
+                    crate::MirClassProtocol::PyException {
                         builtin_base: *builtin_base,
+                        shown: *shown,
                         args: getter,
-                    }),
+                        context: context.and_then(|item| item_functions.get(&item).copied()),
+                    }
+                }),
             })
             .collect(),
         statics_of: class.statics_of,
@@ -970,6 +995,7 @@ fn lower_item_functions(
             element_absences: tables.element_absences,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
+            loop_range_ty: helpers.loop_range_ty,
             loop_bool_ty: helpers.loop_bool_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,
@@ -1002,11 +1028,7 @@ fn lower_item_functions(
                     lowered.handler_marks,
                     lowered.closure_handler_marks,
                 );
-                facts.record_narrowed(
-                    function_id,
-                    lowered.narrowed_reads,
-                    lowered.closure_narrowed_reads,
-                );
+                facts.record_reads(function_id, lowered.reads, lowered.closure_reads);
                 if let Err(error) = slots.fill(function_id, lowered.function) {
                     errors.push(error);
                     break;
@@ -1076,6 +1098,7 @@ fn lower_module_bodies(
             element_absences: tables.element_absences,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
+            loop_range_ty: helpers.loop_range_ty,
             loop_bool_ty: helpers.loop_bool_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,
@@ -1100,11 +1123,11 @@ fn lower_module_bodies(
                 closures,
                 handler_marks,
                 closure_handler_marks,
-                narrowed_reads,
-                closure_narrowed_reads,
+                reads,
+                closure_reads,
             }) => {
                 facts.record(function_id, handler_marks, closure_handler_marks);
-                facts.record_narrowed(function_id, narrowed_reads, closure_narrowed_reads);
+                facts.record_reads(function_id, reads, closure_reads);
                 facts.module_bodies.insert(function_id);
                 // An async module body awaits, and a statement-form await is
                 // emitted as `future.await?` -- so the entry point's signature
@@ -1161,6 +1184,11 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // Establishes: a use of a list inside a `try` that may find a foreign value
     // is preceded by a `ListCheck`, and `facts` hold for the blocks it split.
     passes::list_checks::check_list_reads(mir, facts)?;
+    // Requires: the statement positions `facts` hold, and settled fields in their
+    // struct literal, which writes no property. Establishes: a statement that changes
+    // a property of an object that may be frozen is preceded by the guard, and
+    // `facts` hold for the blocks it split.
+    passes::frozen_writes::guard_frozen_writes(mir, facts)?;
     // Requires: the statement positions `facts` hold. Establishes: a member read
     // of an erased value inside a `try` has the handler's unwind edge, and
     // `facts` hold for the blocks it split. After the list checks, which take a
@@ -1177,6 +1205,9 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // throwing fixpoint -- and a loop that does not write its collection walks
     // the storage.
     passes::walk_checks::settle_unwritten_walks(mir);
+    // Requires: nothing. Establishes: only a `for...in` whose loop may delete a
+    // property asks before each iteration whether its key is still there.
+    passes::walk_checks::settle_enumerations(mir);
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);

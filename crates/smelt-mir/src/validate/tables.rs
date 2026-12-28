@@ -71,7 +71,11 @@ fn validate_member_ids(mir: &Mir, errors: &mut Vec<ValidationError>) {
                         check("protocol method", *id);
                     }
                 }
-                MirClassProtocol::PyException { args, .. } => check("protocol method", *args),
+                MirClassProtocol::PyException { args, context, .. } => {
+                    for id in std::iter::once(args).chain(context) {
+                        check("protocol method", *id);
+                    }
+                }
                 MirClassProtocol::Hash { method } => {
                     if let Some(id) = method {
                         check("protocol method", *id);

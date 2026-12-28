@@ -1170,11 +1170,7 @@ fn main() {
     let _smelt_tmp_24: JsString;
     let _smelt_tmp_2: Option<JsString> = closure_arg_0.clone().as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.char_at(smelt_index)));
     let _smelt_tmp_3: bool = _smelt_tmp_2 == Some(JsString::from("/"));
-    if _smelt_tmp_3 {
-    _smelt_tmp_4 = JsString::new();
-    } else {
-    _smelt_tmp_4 = JsString::from("/");
-    }
+    let _smelt_tmp_4: JsString = if _smelt_tmp_3 { JsString::new() } else { JsString::from("/") };
     _smelt_tmp_5 = JsString::new() + &_smelt_tmp_4;
     _smelt_tmp_6 = _smelt_tmp_5 + &closure_arg_0.clone().unwrap_or_else(|| JsString::from("undefined"));
     _smelt_tmp_7 = closure_arg_1 == Some(JsString::from("/"));

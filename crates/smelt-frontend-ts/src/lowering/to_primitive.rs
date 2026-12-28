@@ -12,8 +12,9 @@
 //!   `"number"`.
 //!
 //! `toString` or `valueOf` answering an object is skipped. Every object
-//! inherits a `toString` (`[object Object]`) and a `valueOf` (the object
-//! itself, so always skipped) it did not declare.
+//! inherits a `toString` and a `valueOf` (the object itself, so always skipped)
+//! it did not declare. The inherited `toString` answers `[object Object]`, or
+//! what `[Symbol.toStringTag]` holds in the place of `Object`.
 //!
 //! Where the type of the object declares the member that answers, and says the
 //! answer is a primitive, the conversion is that member's typed call. Where the
@@ -84,6 +85,12 @@ pub(in crate::lowering) enum OwnConversion {
         /// Whether it takes the hint.
         takes_hint: bool,
     },
+    /// The inherited `toString`, naming the object by its
+    /// `[Symbol.toStringTag]`, a string property.
+    Tag {
+        /// The property read.
+        name: Symbol,
+    },
     /// The type declares a converting member without saying what calling it
     /// answers: the object decides at run time.
     Dynamic,
@@ -121,7 +128,26 @@ impl ModuleBuilder<'_> {
             };
             return Some(self.member_conversion(ty, name, member, source_name == to_primitive));
         }
-        None
+        // No number is written `[object ...]`, whatever the tag.
+        if hint == PrimitiveHint::Number {
+            return None;
+        }
+        self.tag_conversion(class, ty)
+    }
+
+    /// The conversion of an object of the class or interface `class`, whose
+    /// instance type is `ty`, by its `[Symbol.toStringTag]`, if it declares one.
+    fn tag_conversion(&mut self, class: Symbol, ty: TypeId) -> Option<OwnConversion> {
+        let tag = smelt_stdlib::runtime_symbols::markers::SMELT_SYMBOL_TO_STRING_TAG;
+        let name = self.intern_source_name(tag);
+        let member = self.declared_member(class, ty, name)?;
+        let is_text = matches!(member, DeclaredMember::Property(tag_ty)
+            if self.ctx.krate.types.get(tag_ty) == Some(&Type::String));
+        Some(if is_text {
+            OwnConversion::Tag { name }
+        } else {
+            OwnConversion::Dynamic
+        })
     }
 
     /// The conversion that calls `member`, the member `name` of `ty`.
@@ -365,6 +391,34 @@ impl ModuleBuilder<'_> {
                     span,
                 })
             }
+            OwnConversion::Tag { name } => {
+                let join = |lhs, rhs, arena: &mut Body| {
+                    let kind = ExprKind::BinOp {
+                        op: smelt_hir::BinOp::Add,
+                        lhs,
+                        rhs,
+                    };
+                    let ty = string_ty;
+                    arena.push_expr(Expr { kind, ty, span })
+                };
+                let [open, close] = ["[object ", "]"].map(|text| {
+                    body.push_expr(Expr {
+                        kind: ExprKind::Literal(Literal::String(text.to_owned())),
+                        ty: string_ty,
+                        span,
+                    })
+                });
+                let tag = body.push_expr(Expr {
+                    kind: ExprKind::Field {
+                        receiver: object,
+                        field: name,
+                    },
+                    ty: string_ty,
+                    span,
+                });
+                let opened = join(open, tag, body);
+                join(opened, close, body)
+            }
             OwnConversion::Dynamic => {
                 let erased_ty = self.erase(ErasureReason::ByName);
                 let erased = body.push_expr(Expr {
@@ -539,7 +593,7 @@ impl ModuleBuilder<'_> {
                 OwnConversion::Property { function, .. } => {
                     self.is_numeric_answer(function.return_ty)
                 }
-                OwnConversion::Dynamic => false,
+                OwnConversion::Tag { .. } | OwnConversion::Dynamic => false,
             };
             let conversion = if numeric {
                 conversion

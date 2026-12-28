@@ -1498,28 +1498,24 @@ pub(crate) fn erased_dictionary_storage(
 }
 
 /// The roots of the class hierarchies whose runtime class name the program
-/// reads: an `instanceof`/`isinstance` test names one of their classes, or a
-/// write through an interface can be refused by a getter a subclass overrides,
-/// and the error names its class. Only those handles get [`class_name_method`].
+/// reads: an `instanceof`/`isinstance` test names one of their classes, a write
+/// through an interface can be refused by a getter a subclass overrides, or a
+/// change of an instance by its integrity level, and the error names its class. Only those handles get [`class_name_method`].
 pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
     let mut roots = HashSet::new();
-    let statements = mir
-        .functions
-        .iter()
-        .flat_map(|function| &function.blocks)
-        .chain(mir.closures.iter().flat_map(|closure| &closure.blocks))
-        .flat_map(|block| &block.statements);
-    for statement in statements {
-        if let smelt_mir::Statement::Assign {
-            value: smelt_mir::Rvalue::InstanceOf { class, .. },
-            ..
-        } = statement
-        {
-            roots.insert(crate::class_identity::hierarchy_root(mir, *class));
+    let mut read = |class| roots.insert(crate::class_identity::hierarchy_root(mir, class));
+    for value in crate::stdlib::rvalues(mir) {
+        if let smelt_mir::Rvalue::InstanceOf { class, .. } = value {
+            read(*class);
+        }
+    }
+    for ty in crate::place_types::guarded_types(mir) {
+        if let Some(&smelt_hir::Type::Class { name, .. }) = mir.types.get(ty) {
+            read(name);
         }
     }
     crate::class_getter_slots::for_each_refusing_hierarchy(mir, |class| {
-        roots.insert(crate::class_identity::hierarchy_root(mir, class));
+        read(class);
     });
     roots
 }

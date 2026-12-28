@@ -419,7 +419,7 @@ impl FunctionEmitter<'_> {
                 .map(|decl| instantiated(decl.ty))
                 .collect(),
             return_ty: instantiated(function.return_ty),
-            can_throw: function.can_throw,
+            can_throw: self.call_is_throwing(function),
         })
     }
 
@@ -1002,10 +1002,22 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let union_enum_name = self.union_name(union_ty);
+        // The object behind a view answers for it: a class is a function.
+        let held = RustExpr::path("smelt_arm");
+        let mut dynamic = Vec::new();
+        let mut viewed = Vec::new();
+        for (index, member) in members.iter().enumerate() {
+            if let Some(check) = self.viewed_tag_check(&held, *member, kind)? {
+                dynamic.push(format!("{union_enum_name}::M{index}(smelt_arm) => {check}"));
+                viewed.push(index);
+            }
+        }
         let patterns = members
             .iter()
             .enumerate()
-            .filter(|(_, member)| self.union_member_matches_kind(**member, kind))
+            .filter(|(index, member)| {
+                !viewed.contains(index) && self.union_member_matches_kind(**member, kind)
+            })
             .map(|(index, _)| format!("{union_enum_name}::M{index}(_)"))
             .collect::<Vec<_>>();
         // A type-parameter arm (`T` of `T | [string, unknown]`) may hold a
@@ -1013,7 +1025,6 @@ impl FunctionEmitter<'_> {
         // for a `T` that is an array, as in JavaScript, not only for the
         // tuple arm.
         let erased_arm = RustExpr::atom("smelt_arm.clone().into_smelt_unknown()");
-        let mut dynamic = Vec::new();
         for (index, member) in members.iter().enumerate() {
             if matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. })) {
                 let check = self.tag_check_raw(&erased_arm, kind)?;
@@ -2904,8 +2915,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(_, _)) => true,
             Some(Type::Class { name, .. }) => {
                 if let Ok(Some(host)) = self.stdlib_class_of_symbol(*name)
+                    && let Ok(spelled) = self.symbol_name(*name)
                     && let Some(answer) =
-                        smelt_stdlib::stdlib_class_instance_has_property(host, field)
+                        smelt_stdlib::stdlib_class_instance_has_property(host, spelled, field)
                 {
                     return answer;
                 }
@@ -3224,9 +3236,12 @@ pub(crate) fn emit_union_definitions(
         }
         output.push_str("        }\n    }\n");
         if context.demand().has(Need::PyDictOrder) {
-            output.push_str(&python_value::python_union_member_text(mir, members));
+            output.push_str(&python_value::python_union_member_text(
+                mir, context, members,
+            ));
         }
         output.push_str(&emitter.union_absence_tests(members)?);
+        output.push_str(&emitter.union_integrity_id_method(members)?);
         output.push_str("}\n");
         output.push_str(&format!("impl{impl_generics} {target} {{\n"));
         // Genuine dynamic boundary: recovering a union from an erased value is
@@ -3241,9 +3256,24 @@ pub(crate) fn emit_union_definitions(
         output.push_str(&format!("impl{impl_generics} PartialEq for {target} {{\n"));
         output.push_str("    fn eq(&self, other: &Self) -> bool {\n");
         output.push_str(
-            "        self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()\n",
+            &crate::int_enums::union_equality_text(mir, context, members).unwrap_or_else(|| {
+                "        self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()\n"
+                    .to_owned()
+            }),
         );
         output.push_str("    }\n}\n");
+        if let Some(compared) = crate::int_enums::union_order_text(mir, context, members) {
+            output.push_str(&format!(
+                "impl PartialOrd for {target} {{\n    fn partial_cmp(&self, other: &Self) -> Option<::std::cmp::Ordering> {{\n        match (self, other) {{\n{compared}        }}\n    }}\n}}\n"
+            ));
+        }
+        if context.demand().has(Need::PyCollections)
+            && let Some(hashed) = crate::int_enums::union_hash_text(mir, context, members)
+        {
+            output.push_str(&format!(
+                "impl Eq for {target} {{}}\nimpl ::std::hash::Hash for {target} {{\n    fn hash<SmeltHasher: ::std::hash::Hasher>(&self, state: &mut SmeltHasher) {{\n        match self {{\n{hashed}        }}\n    }}\n}}\n"
+            ));
+        }
         // A Python union of members with Python text writes its live member's
         // `str`/`repr` (`print(max(4, 2.5))` is `4`, `max(4.0, 2)` is `4.0`).
         if emitter.union_has_py_repr(type_id) {
@@ -3316,11 +3346,14 @@ pub(crate) fn emit_union_definitions(
         output.push_str(&format!(
             "impl{impl_generics} SmeltJsKeyEq for {target} {{\n"
         ));
-        output.push_str(if context.demand().has(Need::PyDictOrder) {
+        output.push_str(&if context.demand().has(Need::PyDictOrder) {
             // A Python union says which member another is, with no erased view.
-            "    fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }\n    fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }\n"
+            format!(
+                "    fn same_js_key(&self, other: &Self) -> bool {{ self.smelt_same_member(other) }}\n    fn js_key_hash(&self) -> Option<u64> {{ self.{}() }}\n",
+                crate::class_keys::key_hash_method(context)
+            )
         } else {
-            "    fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }\n    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n"
+            "    fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }\n    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n".to_owned()
         });
         output.push_str("}\n");
         if !key_params.is_empty()

@@ -496,7 +496,9 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let known_name = self.ctx.krate.symbols.get(class_sym).unwrap_or_default().to_owned();
-        let class_name = self.program_classes.distinct_classes().qualified_name(&known_name);
+        // `NamedTuple.__repr__` shows `__name__`, a dataclass `__qualname__`.
+        let qualified = !self.named_tuple_fields.contains_key(&known_name);
+        let class_name = self.program_classes.distinct_classes().printed_name(&known_name, qualified);
         let is_inherited = self.program_classes.is_repr_inherited(&known_name);
         let str_ty = self.intern_type(Type::PyStr);
         let (fn_body, self_local) = self.with_fn_scope(FnKind::Sync, |this| {
@@ -514,7 +516,7 @@ impl ModuleBuilder<'_> {
             // An instance of a class below that has no `__repr__` of its own is
             // shown under its own name.
             let mut text = if is_inherited {
-                let named = this.runtime_class_name(self_local, &known_name, span, &mut fn_body);
+                let named = this.runtime_class_name((self_local, qualified), &known_name, span, &mut fn_body);
                 let open = literal(&mut fn_body, "(".to_owned());
                 concat(&mut fn_body, named, open)
             } else {

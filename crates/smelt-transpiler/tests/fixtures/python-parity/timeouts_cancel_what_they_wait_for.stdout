@@ -1,0 +1,46 @@
+a starts
+a cancelled CancelledError()
+a cleans up
+a cleaned
+timeout TimeoutError() <- CancelledError()
+b starts
+b cancelled CancelledError()
+b cleans up
+b cleaned
+b outer cleans up
+timeout TimeoutError() <- CancelledError()
+c stays
+c
+broke ValueError('d') <- TimeoutError() <- CancelledError()
+lock
+unlock CancelledError()
+timeout TimeoutError() <- CancelledError()
+e
+f
+a timeout that is over cancels nothing
+zero TimeoutError() <- CancelledError()
+h starts
+h cancelled CancelledError()
+h cleans up
+h cleaned
+timeout TimeoutError() <- CancelledError()
+i starts
+i cancelled CancelledError()
+i cleans up
+i cleaned
+timeout TimeoutError() <- CancelledError()
+j starts
+k starts
+j cancelled CancelledError()
+j cleans up
+k cancelled CancelledError()
+k cleans up
+j cleaned
+k cleaned
+timeout TimeoutError() <- CancelledError()
+left starts
+main ends
+left cancelled CancelledError()
+left cleans up
+left cleaned
+over

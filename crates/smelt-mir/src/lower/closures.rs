@@ -189,6 +189,7 @@ impl LoweringCtx<'_> {
             element_absences: self.element_absences,
             loop_index_ty: self.loop_index_ty,
             loop_usize_ty: self.loop_usize_ty,
+            loop_range_ty: self.loop_range_ty,
             loop_bool_ty: self.loop_bool_ty,
             thrown_ty: self.thrown_ty,
             py_thrown_ty: self.py_thrown_ty,
@@ -212,14 +213,13 @@ impl LoweringCtx<'_> {
             closures: nested_closures,
             handler_marks,
             closure_handler_marks,
-            narrowed_reads,
-            closure_narrowed_reads,
+            reads,
+            closure_reads,
         } = closure_ctx.lower()?;
         self.closure_handler_marks.push((closure_id, handler_marks));
         self.closure_handler_marks.extend(closure_handler_marks);
-        self.closure_narrowed_reads
-            .push((closure_id, narrowed_reads));
-        self.closure_narrowed_reads.extend(closure_narrowed_reads);
+        self.closure_reads.push((closure_id, reads));
+        self.closure_reads.extend(closure_reads);
         // Carry the function-item identity tag from HIR so codegen can cache one
         // runtime wrapper per named function item. The `ItemId` index is a
         // crate-unique, stable cache key shared by every reference to the item.

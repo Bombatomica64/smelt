@@ -8,11 +8,11 @@ fn new (FuncId(0)) -> Chain<T>
     %3 temp: fn(T) -> Chain<T>
   bb0:
     %0 = struct0 {}
-    %0.field2 = copy %1
+    %0.field1 = copy %1
     %2 = [move %1]
-    %0.field4 = move %2
+    %0.field3 = move %2
     %3 = closure ClosureId(0) [copy %0]
-    %0.field3 = move %3
+    %0.field2 = move %3
     return move %0
 
 fn main (FuncId(1)) -> None throws
@@ -37,26 +37,26 @@ fn main (FuncId(1)) -> None throws
     %17 temp: String
     %18 temp: None
   bb0:
-    %2 = call fn0<#1 = type 4>(1.0) -> bb1
+    %2 = call fn0<#4 = type 4>(1.0) -> bb1
   bb1:
     %0 = move %2
-    %4 = closure_call copy %0.field3(2.0)
-    %5 = call @console_log(copy %4.field2) -> bb2
+    %4 = closure_call copy %0.field2(2.0)
+    %5 = call @console_log(copy %4.field1) -> bb2
   bb2:
-    %7 = closure_call copy %0.field3(7.0)
-    %8 = call @console_log(copy %7.field2) -> bb3
+    %7 = closure_call copy %0.field2(7.0)
+    %8 = call @console_log(copy %7.field1) -> bb3
   bb3:
-    %9 = string_join copy %0.field4, ","
+    %9 = string_join copy %0.field3, ","
     %10 = call @console_log(move %9) -> bb4
   bb4:
-    %11 = call fn0<#1 = type 6>("a") -> bb5
+    %11 = call fn0<#4 = type 6>("a") -> bb5
   bb5:
     %1 = move %11
-    %13 = closure_call copy %1.field3("b")
-    %14 = call @console_log(copy %13.field2) -> bb6
+    %13 = closure_call copy %1.field2("b")
+    %14 = call @console_log(copy %13.field1) -> bb6
   bb6:
-    %16 = closure_call copy %1.field3("c")
-    %17 = string_join copy %16.field4, "|"
+    %16 = closure_call copy %1.field2("c")
+    %17 = string_join copy %16.field3, "|"
     %18 = call @console_log(move %17) -> bb7
   bb7:
     return undefined
@@ -68,9 +68,9 @@ closure ClosureId(0) -> Chain<T>
     %2 temp: List<T>
     %3 temp: Float
   bb0:
-    %1.field2 = copy %0
-    %2 = copy %1.field4
+    %1.field1 = copy %0
+    %2 = copy %1.field3
     %3 = list_push copy %2, move %0
-    %1.field4 = store_back move %2
+    %1.field3 = store_back move %2
     return copy %1
 

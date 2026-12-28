@@ -671,7 +671,7 @@ impl ModuleBuilder<'_> {
         if let Some(collected) = self.generator_as_list(list, body) {
             list = collected;
         }
-        let list_ty = Self::expr_ty(body, list);
+        let mut list_ty = Self::expr_ty(body, list);
         let Some(Type::List(item_ty)) = self.ctx.krate.types.get(list_ty).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(iterable.range()),
@@ -679,8 +679,16 @@ impl ModuleBuilder<'_> {
             ));
         };
         let seed = initial.map(|value| self.expression(value, body)).transpose()?;
-        let acc_ty = seed.map_or(item_ty, |value| Self::expr_ty(body, value));
-        let callback = self.python_callback_argument(function, &[acc_ty, item_ty], body)?;
+        let mut acc_ty = seed.map_or(item_ty, |value| Self::expr_ty(body, value));
+        let mut callback = self.python_callback_argument(function, &[acc_ty, item_ty], body)?;
+        // A sum of members beside numbers is a number.
+        if callback.return_ty != acc_ty && self.is_value_beside(item_ty) {
+            list = self.numbers_of_members(list, iterable.range(), body)?;
+            list_ty = Self::expr_ty(body, list);
+            let number_ty = self.list_element_type(list_ty).unwrap_or(item_ty);
+            acc_ty = seed.map_or(number_ty, |value| Self::expr_ty(body, value));
+            callback = self.python_callback_argument(function, &[acc_ty, number_ty], body)?;
+        }
         if callback.return_ty != acc_ty {
             return Err(SmeltError::unsupported(
                 self.span(function.range()),

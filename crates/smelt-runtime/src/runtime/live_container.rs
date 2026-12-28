@@ -222,6 +222,8 @@ trait SmeltLiveList {
     //~ Whether `value` survives the round trip through the element type, so
     //~ storing it in the typed list loses nothing.
     fn holds(&self, value: &SmeltUnknown) -> bool;
+    //~ Whether the element type has a value that reads as `undefined`, for a hole.
+    fn holds_holes(&self) -> bool;
     //~ Grow to `len` elements, the new slots holes (JS `arr.length = n`).
     fn grow_with_holes(&self, len: usize);
     //~ Whether the slot at `index` is a hole.
@@ -259,7 +261,8 @@ impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown /*@if list_
     fn splice_elements(&self, start: usize, delete: usize, items: Vec<SmeltUnknown>) -> Vec<SmeltUnknown> { /*@if argument_aliases*/let _smelt_adopts = smelt_adopt_containers("", 0, true); /*@end*/let items = items.into_iter().map(T::smelt_from_unknown).collect::<Vec<_>>(); let removed = { let mut values = self.list.borrow_mut(); let start = start.min(values.len()); let end = start.saturating_add(delete).min(values.len()); values.splice(start..end, items).collect::<Vec<_>>() }; removed.into_iter().map(&self.erase).collect() }
     fn replace_elements(&self, values: Vec<SmeltUnknown>) { /*@if argument_aliases*/let _smelt_adopts = smelt_adopt_containers("", 0, true); /*@end*/*self.list.borrow_mut() = values.into_iter().map(T::smelt_from_unknown).collect(); }
     fn typed_list(&self) -> &dyn ::std::any::Any { &self.list }
-    fn holds(&self, value: &SmeltUnknown) -> bool { smelt_live_same_content(&(self.erase)(T::smelt_from_unknown(value.clone())), value, 0) }
+    fn holds(&self, value: &SmeltUnknown) -> bool { smelt_converted(|| T::smelt_from_unknown(value.clone())).is_ok_and(|held| smelt_live_same_content(&(self.erase)(held), value, 0)) }
+    fn holds_holes(&self) -> bool { smelt_converted(smelt_list_hole::<T>).is_ok_and(|hole| matches!(smelt_list_slot_unknown(hole, &self.erase), SmeltUnknown::Undefined)) }
     fn grow_with_holes(&self, len: usize) { let mut values = self.list.borrow_mut(); if len > values.len() { values.resize_with(len, smelt_list_hole::<T>); } }
     fn is_hole(&self, index: usize) -> bool { self.list.borrow().get(index).is_some_and(smelt_list_value_is_hole) }
     // @smelt:if list_links
@@ -365,7 +368,8 @@ impl SmeltArray {
     //~ cell lets go of the typed list, so every handle on this array goes on
     //~ as an ordinary erased array, holding exactly what JavaScript wrote, and
     //~ the typed list keeps what it had (the copy semantics erasure had before
-    //~ live views). `None` once detached, or when the write detaches.
-    fn live_view_for(&self, values: &[SmeltUnknown]) -> Option<::std::rc::Rc<dyn SmeltLiveList>> { let live = self.live_view()?; if values.iter().all(|value| live.holds(value)) { return Some(live); } *self.values.borrow_mut() = live.elements(); if let Some(cell) = &self.live { *cell.borrow_mut() = None; } None }
+    //~ live views). So does one after which the array has `len` elements, when that
+    //~ leaves holes the list cannot hold. `None` once detached, or when the write detaches.
+    fn live_view_for(&self, len: usize, values: &[SmeltUnknown]) -> Option<::std::rc::Rc<dyn SmeltLiveList>> { let live = self.live_view()?; if values.iter().all(|value| live.holds(value)) && (len <= live.element_count().saturating_add(values.len()) || live.holds_holes()) { return Some(live); } *self.values.borrow_mut() = live.elements(); if let Some(cell) = &self.live { *cell.borrow_mut() = None; } None }
 }
 // @smelt:item-end

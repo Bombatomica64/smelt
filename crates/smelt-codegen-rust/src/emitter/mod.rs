@@ -169,6 +169,7 @@ mod flow_state;
 mod function_identity_eq;
 mod function_item;
 mod function_name;
+mod held_borrow;
 mod helper_reservation;
 mod local_binding;
 mod slot_function_names;
@@ -219,6 +220,7 @@ mod polymorphic_cast;
 mod post_dominance;
 mod present_value;
 mod primitive_cast;
+pub(crate) mod protocol_value;
 mod py_call_binding;
 mod py_collections;
 mod py_exception;
@@ -266,6 +268,7 @@ mod code_unit_locals;
 mod typeof_str_locals;
 mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
+pub(crate) mod host_members;
 mod types;
 pub(crate) mod union;
 mod union_projection;
@@ -393,7 +396,7 @@ pub(crate) struct EmitContext {
     /// (`this_frame`).
     this_channel: smelt_mir::this_channel::ThisChannelPlan,
     /// The module bodies `main` runs at start, in order (`crate::startup`).
-    startup: Vec<crate::startup::StartupBody>,
+    startup: crate::startup::Startup,
     /// The generated traits of class- and interface-bounded type parameters
     /// (see [`crate::bound_traits`]).
     pub(crate) bound_traits: crate::bound_traits::BoundTraitPlan,
@@ -505,6 +508,8 @@ pub(crate) struct EmitContext {
     /// What reading a value back from its untyped form has to know of the
     /// program (see [`untyped_reads`]).
     untyped_reads: untyped_reads::UntypedReads,
+    /// The host classes the program can hold an instance of.
+    host_classes: host_members::HostClasses,
     /// Whether the crate carries a JavaScript `bigint` (see
     /// `Need::BigInt`). The `SmeltUnknown::BigInt` tag only
     /// exists in such a crate, so an exhaustive match over the erased carrier
@@ -829,12 +834,13 @@ impl EmitContext {
             erased_view_write_through: view_write_through::program_writes_erased_fields(mir),
             program_reads_this: demand.has(Need::ThisRead),
             untyped_reads: untyped_reads::UntypedReads::of(mir),
+            host_classes: host_members::HostClasses::of(mir),
             needs_bigint: demand.has(Need::BigInt),
             python_crossing: std::cell::Cell::default(),
             demand,
             this_channel: smelt_mir::this_channel::ThisChannelPlan::new(mir),
             minted: render_state::MintedItems::default(),
-            startup: Vec::new(),
+            startup: crate::startup::Startup::default(),
         };
         if live_view::holds_live_dicts(mir, &context) {
             context.demand = context.demand.with_need(Need::LiveDicts);
@@ -843,12 +849,12 @@ impl EmitContext {
     }
 
     /// The module bodies `main` runs at start, in order (`crate::startup`).
-    pub(crate) fn startup(&self) -> &[crate::startup::StartupBody] {
+    pub(crate) const fn startup(&self) -> &crate::startup::Startup {
         &self.startup
     }
 
     /// Set the module bodies `main` runs at start.
-    pub(crate) fn set_startup(&mut self, startup: Vec<crate::startup::StartupBody>) {
+    pub(crate) fn set_startup(&mut self, startup: crate::startup::Startup) {
         self.startup = startup;
     }
 
@@ -1162,6 +1168,12 @@ impl EmitContext {
     /// statement (see [`smelt_mir::list_borrow`]), analysed once per crate.
     pub(crate) fn list_borrow_facts(&self, mir: &Mir) -> &smelt_mir::list_borrow::ListBorrowFacts {
         self.body_analyses.list_borrow_facts(mir)
+    }
+
+    /// Which temporaries only name a field for the operation after them (see
+    /// [`smelt_mir::borrow_region`]), analysed once per crate.
+    pub(crate) fn field_names(&self, mir: &Mir) -> &smelt_mir::borrow_region::FieldNames {
+        self.body_analyses.field_names(mir)
     }
 
     /// Whether some read of the optional `local` of `owner` at its payload type
@@ -2275,6 +2287,9 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// Whether the conversion being rendered makes one of them, whose elements
     /// are copied rather than linked; see [`Self::converts_for`].
     copies_elements: std::cell::Cell<bool>,
+    /// The temporaries written as the field they are read from
+    /// (`emitter::held_borrow`), computed on first request.
+    named_fields: ::std::cell::OnceCell<HashMap<LocalId, held_borrow::NamedField>>,
     /// Single-use primitive fields read from narrowed concrete unions.
     union_projections: ::std::cell::OnceCell<HashMap<LocalId, union_projection::Projection>>,
     /// Counted traversal whose body can borrow the whole list.

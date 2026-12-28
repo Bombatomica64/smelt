@@ -1,5 +1,5 @@
-//! Static functions of the `Promise`, `Array`, `Reflect`, `Object` and
-//! `Symbol` namespaces read as values (`const resolve = Promise.resolve`,
+//! Static functions of the `Promise`, `Array`, `Reflect`, `Object`, `Symbol`,
+//! `Number` and `String` namespaces read as values (`const resolve = Promise.resolve`,
 //! `items.map(Array.of)`, `const has = Reflect.has`).
 //!
 //! JavaScript hands out the builtin function object itself, so a call through
@@ -22,14 +22,14 @@
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::Expression;
 use smelt_hir::{
-    AsyncOp, Body, ErasureReason, Expr, ExprKind, FunctionType, Literal, LocalDecl, Param,
-    PropertyLookup, Span, Stmt, Type,
+    AsyncOp, Body, ErasureReason, Expr, ExprKind, FunctionType, IntegrityOp, ListWalk, Literal,
+    LocalDecl, Param, Pattern, PrimitiveCastOp, PropertyLookup, RecordMerge, Span, Stmt, Type,
 };
 
 impl ModuleBuilder<'_> {
     /// The value of `Promise.resolve`/`reject`/`all`, `Array.from`/`of`,
-    /// `Reflect.has`/`deleteProperty` or `Object.freeze` read as a function (see the module
-    /// docs), or `None` for any other member or a shadowed namespace.
+    /// `Reflect.has`/`deleteProperty`, `Symbol.for`/`keyFor` or one of `Object`'s
+    /// integrity functions (`Object.freeze`) read as a function (see the module docs), or `None` for any other member or a shadowed namespace.
     pub(in crate::lowering) fn builtin_static_function_value(
         &mut self,
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
@@ -38,9 +38,11 @@ impl ModuleBuilder<'_> {
         let Expression::Identifier(object) = &member.object else {
             return None;
         };
-        let owner = ["Promise", "Array", "Reflect", "Object", "Symbol"]
-            .into_iter()
-            .find(|owner| self.names_host(object.name.as_str(), owner))?;
+        let owner = [
+            "Promise", "Array", "Reflect", "Object", "Symbol", "Number", "String",
+        ]
+        .into_iter()
+        .find(|owner| self.names_host(object.name.as_str(), owner))?;
         let span = self.span(member.span.start, member.span.end);
         let erased = |this: &mut Self, detail: &str| {
             this.erase_at(ErasureReason::RuntimeNarrowing, span, detail)
@@ -208,17 +210,35 @@ impl ModuleBuilder<'_> {
                     },
                 ))
             }
-            // `Object.freeze(o)` answers its argument, as the direct call
-            // does (the frozen flag is not modelled there either).
-            ("Object", "freeze") => {
-                let value_ty = erased(self, "Object.freeze value");
+            ("Object", "assign" | "create" | "getPrototypeOf" | "setPrototypeOf") => {
+                self.object_link_function_value(member.property.name.as_str(), span, outer_body)
+            }
+            // `Object.freeze(o)` and the like: the level is set, or asked for,
+            // as the direct call does (`object_integrity_call`).
+            ("Object", name) => {
+                let op = IntegrityOp::of_object_function(name)?;
+                let value_ty = erased(self, "Object integrity function value");
+                let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 Some(self.builtin_value_closure(
                     [("o", value_ty)],
                     (None, 1),
-                    value_ty,
+                    if op.is_test() { bool_ty } else { value_ty },
                     span,
                     outer_body,
-                    |_, _, [first]| first,
+                    |_, body, [value]| {
+                        let (kind, ty) = if op.is_test() {
+                            (ExprKind::ObjectIntegrityTest { object: value, op }, bool_ty)
+                        } else {
+                            (ExprKind::ObjectIntegritySet { object: value, op }, none_ty)
+                        };
+                        let done = body.push_expr(Expr { kind, ty, span });
+                        if op.is_test() {
+                            return done;
+                        }
+                        body.push_stmt(Stmt::Expr(done));
+                        value
+                    },
                 ))
             }
             // `Symbol.for(key)`: the registry symbol for the key, as the
@@ -260,8 +280,183 @@ impl ModuleBuilder<'_> {
                     |this, body, [sym]| this.symbol_key_for_expr(sym, span, body),
                 ))
             }
+            // `Number.parseFloat` and `Number.parseInt` are the globals of the same name.
+            ("Number", "parseFloat") => Some(self.builtin_string_cast_closure_expression(
+                PrimitiveCastOp::ParseFloat,
+                span,
+                outer_body,
+            )),
+            ("Number", "parseInt") => Some(self.parse_int_value(span, outer_body)),
+            // `String.fromCharCode(...codes)`, over the list its rest parameter collects.
+            ("String", name) => {
+                let op = match name {
+                    "fromCharCode" => PrimitiveCastOp::FromCharCodes,
+                    "fromCodePoint" => PrimitiveCastOp::FromCodePoints,
+                    _ => return None,
+                };
+                let float_ty = self.ctx.krate.types.intern(Type::Float);
+                let codes_ty = self.ctx.krate.types.intern(Type::List(float_ty));
+                let string_ty = self.ctx.krate.types.intern(Type::String);
+                Some(self.builtin_value_closure(
+                    [("codes", codes_ty)],
+                    (Some(0), 0),
+                    string_ty,
+                    span,
+                    outer_body,
+                    |_, body, [operand]| {
+                        body.push_expr(Expr {
+                            kind: ExprKind::PrimitiveCast { op, operand },
+                            ty: string_ty,
+                            span,
+                        })
+                    },
+                ))
+            }
             _ => None,
         }
+    }
+
+    /// The value of a function of `Object` that copies properties or links prototypes,
+    /// over the operation its direct call lowers to for untyped arguments.
+    fn object_link_function_value(
+        &mut self,
+        name: &str,
+        span: Span,
+        outer_body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let ty = self.erase_at(
+            ErasureReason::RuntimeNarrowing,
+            span,
+            "Object function value",
+        );
+        if name == "assign" {
+            let sources_ty = self.ctx.krate.types.intern(Type::List(ty));
+            return Some(self.builtin_value_closure(
+                [("target", ty), ("sources", sources_ty)],
+                (Some(1), 1),
+                ty,
+                span,
+                outer_body,
+                |this, body, [target, sources]| {
+                    this.assign_each_source(target, sources, ty, span, body)
+                },
+            ));
+        }
+        if name == "setPrototypeOf" {
+            return Some(self.builtin_value_closure(
+                [("o", ty), ("proto", ty)],
+                (None, 2),
+                ty,
+                span,
+                outer_body,
+                |_, body, [target, prototype]| {
+                    body.push_expr(Expr {
+                        kind: ExprKind::SetPrototypeOf { target, prototype },
+                        ty,
+                        span,
+                    })
+                },
+            ));
+        }
+        let creates = name == "create";
+        Some(self.builtin_value_closure(
+            [("o", ty)],
+            (None, 1),
+            ty,
+            span,
+            outer_body,
+            |_, body, [value]| {
+                let kind = if creates {
+                    ExprKind::ObjectFromPrototype { prototype: value }
+                } else {
+                    ExprKind::PrototypeSentinel {
+                        value,
+                        own_slot_shadows: false,
+                    }
+                };
+                body.push_expr(Expr { kind, ty, span })
+            },
+        ))
+    }
+
+    /// Copy the properties of each item of the list `sources` to `target`, which it answers.
+    fn assign_each_source(
+        &mut self,
+        target: smelt_hir::ExprId,
+        sources: smelt_hir::ExprId,
+        ty: smelt_hir::TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let item = body.push_local(LocalDecl {
+            name: Some(self.intern_source_name("source")),
+            ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(Pattern::Binding(item));
+        let each_block = body.push_block(span);
+        let source = body.push_expr(Expr {
+            kind: ExprKind::Local(item),
+            ty,
+            span,
+        });
+        let copied = body.push_expr(Expr {
+            kind: ExprKind::DictAssign {
+                target,
+                sources: vec![source],
+                merge: RecordMerge::Assign,
+            },
+            ty,
+            span,
+        });
+        body.push_stmt_to_block(each_block, Stmt::Expr(copied));
+        body.push_stmt(Stmt::For {
+            pat,
+            iter: sources,
+            body: each_block,
+            walk: ListWalk::Iterator,
+        });
+        target
+    }
+
+    /// The function value `parseInt`. Without a radix, or with `0`, the text says the base.
+    pub(in crate::lowering) fn parse_int_value(
+        &mut self,
+        span: Span,
+        outer_body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let float_ty = self.ctx.krate.types.intern(Type::Float);
+        let radix_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Optional(float_ty, smelt_hir::Absence::Undefined));
+        self.builtin_value_closure(
+            [("string", string_ty), ("radix", radix_ty)],
+            (None, 1),
+            float_ty,
+            span,
+            outer_body,
+            |_, body, [operand, optional]| {
+                let fallback = body.push_expr(Expr {
+                    kind: ExprKind::Literal(Literal::Float(0.0)),
+                    ty: float_ty,
+                    span,
+                });
+                let radix = body.push_expr(Expr {
+                    kind: ExprKind::OptionalCoalesce { optional, fallback },
+                    ty: float_ty,
+                    span,
+                });
+                body.push_expr(Expr {
+                    kind: ExprKind::ParseIntRadix { operand, radix },
+                    ty: float_ty,
+                    span,
+                })
+            },
+        )
     }
 
     /// Check the receiver at invocation time. All receiver-binding forms
@@ -295,7 +490,7 @@ impl ModuleBuilder<'_> {
     /// `(rest, required)`: the index of a rest parameter, and how many leading
     /// parameters a call must supply; the trailing ones read `undefined` when
     /// omitted, as a JavaScript builtin's optional parameters do.
-    fn builtin_value_closure<const N: usize>(
+    pub(in crate::lowering) fn builtin_value_closure<const N: usize>(
         &mut self,
         params: [(&str, smelt_hir::TypeId); N],
         (rest, required): (Option<usize>, usize),

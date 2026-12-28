@@ -222,6 +222,51 @@ fn an_accessor_behind_an_interface_is_guarded() {
     assert_eq!(guarded(&plain).len(), 0);
 }
 
+/// So is a property a class seen as an object answers with a static accessor. One the
+/// class has as a plain static, and one of a class that does not fit, are left alone.
+#[test]
+fn a_static_accessor_behind_an_interface_is_guarded() {
+    let guards = |class: &str, body: &str| {
+        let mir = lower_source(&format!(
+            "interface Has {{ n: number; w: number }}\nclass Held {{ {class} }}\n\
+             function f(h: Has): number {{ try {{ {body} }} catch {{ return 0; }} return 1; }}\n"
+        ));
+        guarded(&mir).len()
+    };
+    let getter = "static w = 1; static get n(): number { return 1; }";
+    assert_eq!(guards(getter, "return h.n;"), 1);
+    assert_eq!(guards(getter, "h.n = 2;"), 1);
+    assert_eq!(guards("static w = 1; static n = 1;", "h.n = 2;"), 0);
+    assert_eq!(
+        guards("static get n(): number { return 1; }", "return h.n;"),
+        0
+    );
+}
+
+/// A class seen as an object keeps its static at the static's own type, so a write or a
+/// `delete` its view admits may be refused, and is guarded. A write at the static's own
+/// type is left alone.
+#[test]
+fn a_write_a_static_may_refuse_is_guarded() {
+    let written = |view: &str, body: &str| {
+        let mir = lower_source(&format!(
+            "class Held {{ static n = 1; }}\ninterface Seen {{ {view} }}\n\
+             function f(h: Seen): void {{ try {{ {body} }} catch {{ return; }} }}\n\
+             export function run(): void {{ f(Held); }}\n"
+        ));
+        guarded(&mir).into_iter().cloned().collect::<Vec<_>>()
+    };
+    assert!(matches!(
+        written("n: number | string", "h.n = 2;")[..],
+        [Rvalue::AccessorSet { .. }]
+    ));
+    assert!(matches!(
+        written("n?: number", "delete h.n;")[..],
+        [Rvalue::DictRemoveKey { .. }]
+    ));
+    assert_eq!(written("n: number", "h.n = 2;").len(), 0);
+}
+
 /// A read whose value nothing takes still runs a getter that may answer it.
 #[test]
 fn a_discarded_read_runs_its_getter() {
@@ -241,4 +286,46 @@ fn a_discarded_read_runs_its_getter() {
     };
     assert_eq!(reads("get n() { return 1; }"), 2);
     assert_eq!(reads("n = 1;"), 0);
+}
+
+/// A write to an erased value or a record runs the accessor in the guard when the
+/// program has one of that name, a class's static one included, and stores the value
+/// only where the property holds one. Another name keeps its plain write.
+#[test]
+fn a_write_that_may_meet_an_accessor_is_guarded() {
+    let written = |accessor: &str, param: &str, body: &str| {
+        let mir = lower_source(&format!(
+            "{accessor}\nfunction f(o: {param}) {{ try {{ {body} }} catch {{ return; }} }}\n"
+        ));
+        guarded(&mir)
+            .iter()
+            .filter(|value| matches!(value, Rvalue::KeyedAccessorSet { .. }))
+            .count()
+    };
+    let class = "class C { set n(v: number) {} }";
+    assert_eq!(written(class, "any", "o.n = 1;"), 1);
+    assert_eq!(written(class, "any", "o.m = 1;"), 0);
+    assert_eq!(written(class, "Record<string, unknown>", "o.n = 1;"), 1);
+    assert_eq!(
+        written("class C { static set n(v: number) {} }", "any", "o.n = 1;"),
+        1
+    );
+    assert_eq!(written("class C { n = 1; }", "any", "o.n = 1;"), 0);
+}
+
+/// `Object.assign` writes whatever keys its sources have: it is guarded when the
+/// program has any accessor its target may store.
+#[test]
+fn an_assign_that_may_run_a_setter_is_guarded() {
+    let assigned = |declared: &str| {
+        let mir = lower_source(&format!(
+            "{declared}\nfunction f(o: Record<string, unknown>) {{ try {{ Object.assign(o, {{ n: 1 }}); }} catch {{ return; }} }}\n"
+        ));
+        guarded(&mir)
+            .iter()
+            .filter(|value| matches!(value, Rvalue::DictAssign { .. }))
+            .count()
+    };
+    assert_eq!(assigned("const s = { set n(v: number) {} };"), 1);
+    assert_eq!(assigned("const s = { n: 1 };"), 0);
 }

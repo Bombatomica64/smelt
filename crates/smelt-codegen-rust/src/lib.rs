@@ -130,6 +130,7 @@ pub(crate) mod place_types;
 mod prepared;
 mod presence_storage;
 mod program_types;
+pub(crate) mod protocol_objects;
 mod py_int;
 mod python_callables;
 pub(crate) mod reachable_types;

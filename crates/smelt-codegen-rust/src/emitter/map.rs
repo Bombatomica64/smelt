@@ -12,9 +12,10 @@
 use super::early_argument::{EarlyArgument, in_block};
 use super::*;
 use crate::rust::RustExpr;
-use smelt_hir::{Absence, RecordMerge};
+use smelt_hir::{Absence, Language, RecordMerge};
 
-/// A kind of scalar no value of another kind is equal to as a key.
+/// A kind of scalar no value of another kind is equal to as a key. A Python
+/// `bool` is a number.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScalarKind {
     /// A string.
@@ -63,7 +64,7 @@ impl FunctionEmitter<'_> {
             && self.is_untyped_key_of(key, key_ty)?
         {
             return Ok(RustExpr::atom(format!(
-                "{{ match {}.as_key::<{}>() {{ Some(smelt_needle) => {}.contains_key(&smelt_needle), None => false }} }}",
+                "{{ match {}.as_key::<{}>(\"a dict key\") {{ Some(smelt_needle) => {}.contains_key(&smelt_needle), None => false }} }}",
                 self.operand_borrow_expr(key)?.tight(),
                 self.rendered_type(key_ty)?,
                 self.operand_borrow_expr(dict)?.tight()
@@ -179,11 +180,22 @@ impl FunctionEmitter<'_> {
                     PropertyLookup::Own => "smelt_has_own_property",
                     PropertyLookup::PrototypeChain => "smelt_has_property",
                 };
-                return Ok(RustExpr::chain(format!(
+                let present = RustExpr::chain(format!(
                     "{helper}(&({dict_text}), &({key_value}))",
                     dict_text = dict_text.delimited(),
                     key_value = key_value.delimited()
-                )));
+                ));
+                let markers = match (lookup, self.operand_string_literal(key)) {
+                    (PropertyLookup::PrototypeChain, Some(member)) => {
+                        self.context.host_classes.markers_with(&member)
+                    }
+                    _ => Vec::new(),
+                };
+                return if markers.is_empty() {
+                    Ok(present)
+                } else {
+                    self.host_member_expr(&present, &dict_text, &markers)
+                };
             }
             return Ok(RustExpr::path("false"));
         };
@@ -208,6 +220,53 @@ impl FunctionEmitter<'_> {
                 self.dict_key_reference_expr(key, *key_ty)?.delimited()
             ))
         })
+    }
+
+    /// Emits whether a key `for...in` listed is still there
+    /// (`Rvalue::EnumeratedKeyKept`): an own property, or one inherited from a
+    /// plain prototype, which `for...in` lists too, unlike those of
+    /// `Object.prototype`.
+    pub(super) fn enumerated_key_kept_expr(
+        &self,
+        object: &Operand,
+        key: &Operand,
+        since: Option<&Operand>,
+    ) -> Result<RustExpr, EmitError> {
+        let object_ty = self.operand_ty(object)?;
+        let receiver = self.operand_borrow_expr(object)?;
+        let key_text = self.operand_expr(key)?;
+        let inherited = format!(
+            "&JsString::from(format!(\"{SMELT_PROTO}:{{}}\", {}))",
+            key_text.delimited()
+        );
+        let found = if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(object_ty) {
+            let own = self.dict_contains_key_expr(object, key, PropertyLookup::Own)?;
+            if self.mir.types.get(*key_ty).is_some_and(Type::is_text)
+                && self.records_may_hold_markers(*key_ty)
+            {
+                format!(
+                    "{} || {}.contains_key({inherited})",
+                    own.as_binary_operand(),
+                    receiver.tight()
+                )
+            } else {
+                own.as_binary_operand()
+            }
+        } else {
+            format!(
+                "smelt_has_own_property(&{receiver}, &{key_text}) || matches!(&{receiver}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({inherited}))",
+                receiver = receiver.tight(),
+                key_text = key_text.tight()
+            )
+        };
+        Ok(RustExpr::loose(match since {
+            Some(count) => format!(
+                "{}.kept_every_key({}) || {found}",
+                receiver.tight(),
+                self.operand_expr(count)?.delimited()
+            ),
+            None => found,
+        }))
     }
 
     /// The declared data field of interface/shape `ty` whose JavaScript key is
@@ -262,7 +321,7 @@ impl FunctionEmitter<'_> {
     ///
     /// Used to recognize a static discriminant key in `"field" in value` so the
     /// concrete-union field check can be emitted from a literal property name.
-    fn operand_string_literal(&self, operand: &Operand) -> Option<String> {
+    pub(super) fn operand_string_literal(&self, operand: &Operand) -> Option<String> {
         let Operand::Const(Constant::String(value)) = operand else {
             return None;
         };
@@ -301,6 +360,9 @@ impl FunctionEmitter<'_> {
         };
         if !self.may_be_key(key, dict_ty, *key_ty)? {
             return Err(EmitError::new("dict key does not fit the receiver"));
+        }
+        if self.is_untyped_key_of(key, *key_ty)? {
+            return self.dict_get_untyped_expr(dict, key, default, dest_ty);
         }
         // Every `get` below hands the key to a `&K` parameter and keeps nothing,
         // so borrow the place where no coercion is needed.
@@ -345,12 +407,12 @@ impl FunctionEmitter<'_> {
             // dynamic property semantics; `null` is a value only a store puts
             // there, and the two differ under `===`.
             return Ok(RustExpr::postfix_on(
-                &self.operand_expr(dict)?,
+                &self.operand_borrow_expr(dict)?,
                 self.carrier_format(
                     self.carrier()?,
                     format_args!(
                         "{}.get({}).unwrap_or(SmeltUnknown::Undefined)",
-                        self.operand_expr(dict)?.tight(),
+                        self.operand_borrow_expr(dict)?.tight(),
                         key_text.delimited()
                     ),
                 ),
@@ -442,11 +504,6 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("dict setdefault receiver must be a dict"));
         };
-        if self.operand_ty(key)? != *key_ty {
-            return Err(EmitError::new(
-                "dict setdefault key must match the dict key type",
-            ));
-        }
         if dest_ty != *value_ty {
             return Err(EmitError::new(
                 "dict setdefault destination must match the dict value type",
@@ -454,8 +511,14 @@ impl FunctionEmitter<'_> {
         }
         let place = Self::changed_dict_place(dict)?;
         let dict_text = self.assignment_place_expr(place)?;
-        let given_key =
-            Self::argument_before_guard(place, key, self.operand_expr(key)?, "smelt_key");
+        let key_at_type = self.value_at_type(key, *key_ty)?;
+        // The lookup and the insertion both read the key: one that is converted
+        // to the type of the keys is converted once.
+        let given_key = if self.operand_ty(key)? == *key_ty {
+            Self::argument_before_guard(place, key, key_at_type, "smelt_key")
+        } else {
+            EarlyArgument::bound("smelt_key", &key_at_type)
+        };
         let given_default = Self::argument_before_guard(
             place,
             default,
@@ -605,8 +668,10 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::None(absence)) => kinds.push(Some(ScalarKind::Absent(*absence))),
             Some(Type::String | Type::PyStr) => kinds.push(Some(ScalarKind::Text)),
-            Some(Type::Bool) => kinds.push(Some(ScalarKind::Bool)),
-            Some(Type::Int | Type::Float) => kinds.push(Some(ScalarKind::Number)),
+            Some(Type::Bool) if self.function.language != Language::Python => {
+                kinds.push(Some(ScalarKind::Bool));
+            }
+            Some(Type::Int | Type::Float | Type::Bool) => kinds.push(Some(ScalarKind::Number)),
             _ => kinds.push(None),
         }
     }
@@ -902,6 +967,64 @@ impl FunctionEmitter<'_> {
             && self.context.demand().has(Need::Unknown)
     }
 
+    /// The entry that `method` answers for a key of `dict` equal to `key`, a
+    /// Python value of no static type: an `Option`, with nothing when no value of
+    /// the key type equals it.
+    pub(super) fn entry_of_untyped_key(
+        &self,
+        dict: &Operand,
+        key: &RustExpr,
+        method: &str,
+    ) -> Result<RustExpr, EmitError> {
+        let dict_ty = self.operand_ty(dict)?;
+        let Some(&Type::Dict(key_ty, _)) = self.mir.types.get(dict_ty) else {
+            return Err(EmitError::new("a Python lookup needs a dict"));
+        };
+        // A map of the standard library lends what it reads.
+        let is_lent = method == "get"
+            && !self.map_op_uses_smelt_record(dict_ty, key_ty)
+            && !self.map_op_uses_js_key_map(dict_ty, key_ty);
+        let receiver = if method == "get" {
+            self.operand_borrow_expr(dict)?
+        } else {
+            self.assignment_place_expr(Self::changed_dict_place(dict)?)?
+        };
+        Ok(RustExpr::chain(format!(
+            "{key}.as_key::<{key_rust}>(\"a dict key\").and_then(|smelt_key| {receiver}.{method}(&smelt_key){copied})",
+            key = key.tight(),
+            key_rust = self.rendered_type(key_ty)?,
+            receiver = receiver.tight(),
+            copied = if is_lent { ".cloned()" } else { "" },
+        )))
+    }
+
+    /// [`Self::dict_get_expr`] for a key of no static type.
+    fn dict_get_untyped_expr(
+        &self,
+        dict: &Operand,
+        key: &Operand,
+        default: Option<&Operand>,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let found = self.entry_of_untyped_key(dict, &self.operand_borrow_expr(key)?, "get")?;
+        let dict_ty = self.operand_ty(dict)?;
+        let Some(&Type::Dict(_, value_ty)) = self.mir.types.get(dict_ty) else {
+            return Err(EmitError::new("a Python lookup needs a dict"));
+        };
+        Ok(match default {
+            Some(given) => found.postfix(format!(
+                ".unwrap_or({})",
+                self.value_at_type(given, value_ty)?.delimited()
+            )),
+            None if dest_ty != value_ty => found,
+            // The value type holds the `None` of a missing key.
+            None if self.mir.types.get(value_ty) == Some(&Type::PyValue) => {
+                found.postfix(".unwrap_or_default()")
+            }
+            None => found.postfix(".flatten()"),
+        })
+    }
+
     /// Converts a dictionary pop operation to Rust text.
     pub(super) fn dict_pop_expr(
         &self,
@@ -916,13 +1039,23 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("dict pop receiver must be a dict"));
         };
-        if self.operand_ty(key)? != *key_ty {
+        let is_untyped = self.is_untyped_key_of(key, *key_ty)?;
+        if self.operand_ty(key)? != *key_ty && !is_untyped {
             return Err(EmitError::new("dict pop key must match the dict key type"));
         }
         if dest_ty != *value_ty {
             return Err(EmitError::new(
                 "dict pop destination must match the dict value type",
             ));
+        }
+        if is_untyped && let Some(given) = default {
+            let remove = self.dict_remove_method(dict_ty, *key_ty);
+            let removed =
+                self.entry_of_untyped_key(dict, &self.operand_borrow_expr(key)?, remove)?;
+            return Ok(removed.postfix(format!(
+                ".unwrap_or({})",
+                self.value_at_type(given, *value_ty)?.delimited()
+            )));
         }
         let place = Self::changed_dict_place(dict)?;
         let dict_text = self.assignment_place_expr(place)?;
@@ -980,17 +1113,20 @@ impl FunctionEmitter<'_> {
         if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             return Err(EmitError::new("dict update destination must be None"));
         }
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = dict else {
-            return Err(EmitError::new(
-                "dict update receiver must be a mutable local for now",
-            ));
+        let place = Self::changed_dict_place(dict)?;
+        let dict_text = match place {
+            Place::Local(local) => self.local_mut_value(*local)?,
+            Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
+                self.assignment_place_expr(place)?
+            }
         };
-        let dict_text = self.local_mut_value(*local)?;
-        let other_text = self.operand_expr(other)?;
+        let given =
+            Self::argument_before_guard(place, other, self.operand_expr(other)?, "smelt_added");
         Ok(RustExpr::atom(format!(
-            "{{ {dict_text}.extend({other_text}.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); () }}",
+            "{{ {binding}{dict_text}.extend({other_text}.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); () }}",
+            binding = given.binding,
             dict_text = dict_text.tight(),
-            other_text = other_text.tight()
+            other_text = given.text.tight()
         )))
     }
 
@@ -1119,7 +1255,22 @@ impl FunctionEmitter<'_> {
                 // object form.
                 self.object_spread_unknown_source_expr(source, target_ty)?
             };
-            steps.push(if holds_accessors && *merge == RecordMerge::Assign {
+            let refused_copy = if *merge == RecordMerge::Assign {
+                self.refused_copy_text(&accumulator, target_ty)?
+            } else {
+                None
+            };
+            steps.push(if let Some(refusal) = refused_copy {
+                let put = if holds_accessors {
+                    format!("smelt_record_put(&{accumulator}, smelt_key, smelt_value);")
+                } else {
+                    format!("{accumulator}.insert(smelt_key, smelt_value);")
+                };
+                format!(
+                    "for (smelt_key, smelt_value) in {pairs}.into_iter().collect::<Vec<_>>() {{ {refusal} {put} }}",
+                    pairs = pairs.delimited()
+                )
+            } else if holds_accessors && *merge == RecordMerge::Assign {
                 // An assignment to a property the target has a setter for runs
                 // the setter.
                 format!(
@@ -1519,13 +1670,17 @@ impl FunctionEmitter<'_> {
         };
         let step = match op {
             smelt_hir::ListProjectionOp::Keys => {
-                "(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as i64))".to_owned()
+                let number = self.position_type(*yield_ty)?;
+                format!(
+                    "(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as {number}))"
+                )
             }
             smelt_hir::ListProjectionOp::Values | smelt_hir::ListProjectionOp::Entries => {
                 let read = if erased { "get" } else { "get_index" };
                 let element_text = element.delimited();
                 let item = if op == smelt_hir::ListProjectionOp::Entries {
-                    format!("(smelt_at as i64, {element_text})")
+                    let number = self.position_type(*yield_ty)?;
+                    format!("(smelt_at as {number}, {element_text})")
                 } else {
                     element_text.to_owned()
                 };
@@ -1861,11 +2016,24 @@ impl FunctionEmitter<'_> {
                     // The `SmeltRecord` / `SmeltJsMap` / plain-dict split the
                     // sibling `Keys` arm needs therefore does not apply here, so
                     // this is one branch rather than three identical ones.
+                    // A typed array's keys are its element indices, as for `Keys`.
                     if self.records_may_hold_markers(*key_ty) {
-                        Ok(RustExpr::chain(format!(
+                        let keys = format!(
                             "smelt_for_in_record_keys(&{dict_text})",
                             dict_text = dict_text.tight()
-                        )))
+                        );
+                        Ok(RustExpr::chain(
+                            if self.dict_holds_erased_values(self.operand_ty(dict)?) {
+                                format!(
+                                    "{helper}(&{dict_text}).unwrap_or_else(|| {keys})",
+                                    helper =
+                                        smelt_stdlib::runtime_symbols::byte_buffer::RECORD_INDEX_KEYS,
+                                    dict_text = dict_text.tight()
+                                )
+                            } else {
+                                keys
+                            },
+                        ))
                     } else {
                         Ok(RustExpr::atom_on(
                             &dict_text,

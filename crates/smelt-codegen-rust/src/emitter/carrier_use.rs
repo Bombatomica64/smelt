@@ -284,6 +284,7 @@ impl FunctionEmitter<'_> {
             }
 
             // A size, a name, a position.
+            Rvalue::PyListStoreAt { .. } => Some(nothing()),
             Rvalue::Len { operand } => (!matches!(
                 self.past_absence(ty(operand)?),
                 Some(
@@ -294,7 +295,9 @@ impl FunctionEmitter<'_> {
                 )
             ))
             .then(nothing),
-            Rvalue::FunctionName { .. } | Rvalue::CollectionNext { .. } => Some(nothing()),
+            Rvalue::FunctionName { .. }
+            | Rvalue::CollectionNext { .. }
+            | Rvalue::RemovalCount { .. } => Some(nothing()),
 
             // Into a list, out of one, or from one to another.
             Rvalue::ListPush { list, item } => self
@@ -344,6 +347,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyRepr { .. }
             | Rvalue::PyExceptionNew { .. }
             | Rvalue::PyExceptionArgsNew { .. }
+            | Rvalue::PyExceptionClassNew { .. }
             | Rvalue::PyValueInstance { .. }
             | Rvalue::PyValueTypeName { .. }
             | Rvalue::PyValueRead { .. }
@@ -354,6 +358,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueUnpack { .. }
             | Rvalue::PyValueIterate { .. }
             | Rvalue::PySorted { .. }
+            | Rvalue::PyListSort { .. }
             | Rvalue::PyExtremum { .. }
             | Rvalue::PythonListExtrema { .. }
             | Rvalue::PyCollectionNew { .. }
@@ -415,6 +420,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ListIterator { .. }
             | Rvalue::TupleToList { .. } => self.list_moves(value, slot)?,
             Rvalue::DictContainsKey { .. }
+            | Rvalue::EnumeratedKeyKept { .. }
             | Rvalue::DictRemoveKey { .. }
             | Rvalue::DictGet { .. }
             | Rvalue::DictPop { .. }
@@ -576,6 +582,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::NumericUnaryFunc { .. }
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::ObjectIntegrityGuard { .. }
+            | Rvalue::KeyedAccessorSet { .. }
             | Rvalue::ObjectIntegritySet { .. }
             | Rvalue::ObjectIntegrityTest { .. }
             | Rvalue::ObjectToStringTag { .. }
@@ -583,6 +590,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::OptionalMethod { .. }
             | Rvalue::ParseIntRadix { .. }
             | Rvalue::ProcessArgv
+            | Rvalue::ProcessEnv
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessStream { .. }
             | Rvalue::PropertyKept { .. }
@@ -592,9 +600,15 @@ impl FunctionEmitter<'_> {
             | Rvalue::PrototypeSentinel { .. }
             | Rvalue::PyExceptionArgs { .. }
             | Rvalue::PyExceptionCaughtBy { .. }
+            | Rvalue::PyExceptionClassBelow { .. }
+            | Rvalue::PyExceptionClassName { .. }
+            | Rvalue::PyExceptionClassOf { .. }
+            | Rvalue::PyExceptionContext { .. }
             | Rvalue::PyExceptionDefaultText { .. }
             | Rvalue::PyExceptionFromInstance { .. }
+            | Rvalue::PyExceptionHandling { .. }
             | Rvalue::PyExceptionInstance { .. }
+            | Rvalue::PyExceptionTraceback { .. }
             | Rvalue::PyExceptionTypeName { .. }
             | Rvalue::PyExceptionValue { .. }
             | Rvalue::PyFormat { .. }
@@ -940,6 +954,7 @@ impl FunctionEmitter<'_> {
             | Conversion::PyInt(_)
             | Conversion::Number(_)
             | Conversion::Text(_)
+            | Conversion::Exception
             | Conversion::Python(PythonStep::Read | PythonStep::Store)
             | Conversion::Callable(CallableStep::Handle)
             | Conversion::Container(ContainerStep::List(

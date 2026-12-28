@@ -32,6 +32,11 @@
 //! (`smelt-runtime/src/runtime/stray.rs`), so nothing of the record is erased
 //! and a record no program writes this way has no trace of it.
 //!
+//! A class read as an object has no cell. A property it has no static for is kept by
+//! its class value, the one object of the class that code without types has. A static
+//! is a variable of its type, which typed code reads directly, so a value it cannot be
+//! is refused with a `TypeError` where a view assigns it. JavaScript stores it.
+//!
 //! # Requirements
 //!
 //! For a stray-capable property `v` of an object `o`, after a write of `x`
@@ -59,12 +64,12 @@
 
 pub(crate) mod records;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
 use smelt_mir::stray_properties::{PropertyKey, StrayProperties, only_absence, property_writes};
-use smelt_mir::{Callee, Mir, MirField, Operand, Place, Terminator};
+use smelt_mir::{Callee, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator};
 
 use crate::{
     EmitError,
@@ -74,7 +79,7 @@ use crate::{
     presence_storage,
     rust::RustExpr,
     structural_views::{
-        self, FieldAccess, StructuralViews,
+        self, FieldAccess, SideHolds, StructuralViews,
         cases::{Method, ViewedCell},
     },
 };
@@ -261,11 +266,23 @@ pub(crate) struct StrayPlan {
     /// By the view target, its optional properties that some object seen as it
     /// may hold at any type, its own type not declaring them.
     undeclared: BTreeSet<(u32, u32)>,
+    /// The properties of classes read as objects that ask the runtime, by class, name
+    /// and the shape they are seen through.
+    sides: BTreeMap<(u32, u32), Side>,
     /// Whether a declared property may hold a value its type does not have.
     mistyped: bool,
     /// The records some of these properties hold, and the types they are seen as
     /// ([`records`]).
     records: BTreeSet<u32>,
+}
+
+/// What becomes of a value assigned to a property of a class read as an object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    /// The class has no such static field: its class value has it, seen at this type.
+    Kept(TypeId),
+    /// The static, of this type, is refused what its type does not have.
+    Refused(TypeId),
 }
 
 impl StrayPlan {
@@ -293,6 +310,7 @@ impl StrayPlan {
         }
         plan.mistyped = !plan.stored.is_empty();
         plan.keep_undeclared(mir, views, &targets);
+        plan.find_in_sides(mir, views);
         let stored: Vec<(u32, u32)> = plan.stored.iter().copied().collect();
         for (record, field) in stored {
             plan.stored.extend(
@@ -350,6 +368,82 @@ impl StrayPlan {
                 }
             }
         }
+    }
+
+    /// Adds what a program may assign to a class read as an object, besides values its
+    /// statics store as they are.
+    fn find_in_sides(&mut self, mir: &Mir, views: &StructuralViews) {
+        if views.static_sides().next().is_none() {
+            return;
+        }
+        let written = written_properties(mir);
+        let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
+        let handed_on = classes_without_view(mir, views);
+        for (class, shapes) in views.static_sides() {
+            // Code that has the class without a type may assign anything.
+            let open = handed_on.contains(&class) || shapes.iter().any(|one| untyped.contains(one));
+            for shape in shapes {
+                let properties = structural_views::static_side_properties(mir, class, *shape);
+                for (field, held) in properties.into_iter().flatten() {
+                    let assigned = shapes
+                        .iter()
+                        .any(|through| written.contains(&(*through, field.name)));
+                    let key = (class.0, field.name.0);
+                    match held {
+                        SideHolds::ClassValue | SideHolds::Accessor => {
+                            self.sides.insert(key, Side::Kept(field.ty));
+                        }
+                        SideHolds::Nowhere if assigned || open => {
+                            self.sides.insert(key, Side::Kept(field.ty));
+                            if open {
+                                self.undeclared.insert((shape.0, field.name.0));
+                            }
+                        }
+                        SideHolds::Static(own) if assigned && own != field.ty => {
+                            self.sides.insert(key, Side::Refused(own));
+                        }
+                        SideHolds::Static(_) | SideHolds::Nowhere | SideHolds::OutOfReach => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether the class value of `class` may hold a property `field`, which is no
+    /// static of the class.
+    pub(crate) fn side_keeps(&self, class: Symbol, field: Symbol) -> bool {
+        matches!(self.sides.get(&(class.0, field.0)), Some(Side::Kept(_)))
+    }
+
+    /// Whether [`Self::side_keeps`] holds of some property.
+    pub(crate) fn side_keeps_any(&self, class: Symbol) -> bool {
+        self.sides
+            .range((class.0, 0)..=(class.0, u32::MAX))
+            .any(|(_, side)| matches!(side, Side::Kept(_)))
+    }
+
+    /// Whether some class value keeps a property.
+    pub(crate) fn sides_keep(&self) -> bool {
+        self.sides
+            .values()
+            .any(|side| matches!(side, Side::Kept(_)))
+    }
+
+    /// Whether a view may assign the static `field` of `class` a value it cannot be.
+    pub(crate) fn side_refuses(&self, class: Symbol, field: Symbol) -> bool {
+        matches!(self.sides.get(&(class.0, field.0)), Some(Side::Refused(_)))
+    }
+
+    /// Whether [`Self::side_refuses`] holds of some class seen as `target`.
+    pub(crate) fn sides_refuse(
+        &self,
+        views: &StructuralViews,
+        target: Symbol,
+        field: Symbol,
+    ) -> bool {
+        views
+            .static_sides()
+            .any(|(class, shapes)| shapes.contains(&target) && self.side_refuses(class, field))
     }
 
     /// Add those `target` leaves, being seen at the type arguments `seen_at`;
@@ -496,6 +590,10 @@ impl StrayPlan {
             .filter_map(|(record, field)| {
                 crate::classify::record_field_type(mir, Symbol(*record), Symbol(*field))
             })
+            .chain(self.sides.values().filter_map(|side| match side {
+                Side::Kept(ty) => Some(*ty),
+                Side::Refused(_) => None,
+            }))
             .collect()
     }
 
@@ -506,7 +604,7 @@ impl StrayPlan {
 
     /// Whether the program has none.
     pub(crate) fn is_empty(&self) -> bool {
-        self.stored.is_empty()
+        self.stored.is_empty() && self.sides.is_empty()
     }
 
     /// Whether the property `field` stored by the record `owner` is one.
@@ -542,6 +640,30 @@ impl StrayPlan {
     pub(crate) fn keeps(&self, record: Symbol, field: Symbol) -> bool {
         self.stores(record, field) || self.leaves(record, field)
     }
+}
+
+/// The classes read as a value that is no view of them.
+fn classes_without_view(mir: &Mir, views: &StructuralViews) -> HashSet<Symbol> {
+    let mut found = HashSet::new();
+    for body in mir.bodies() {
+        for statement in body.blocks.iter().flat_map(|block| &block.statements) {
+            if let Statement::Assign {
+                dest,
+                value: Rvalue::ClassValue { class, .. },
+                ..
+            } = statement
+                && !body.local_decl(*dest).is_some_and(|held| {
+                    matches!(
+                        mir.types.get(held.ty),
+                        Some(Type::Class { name, .. }) if views.views_static_side(*class, *name)
+                    )
+                })
+            {
+                found.insert(*class);
+            }
+        }
+    }
+    found
 }
 
 /// The classes some object of which is both one of them and a `record`: its
@@ -1062,19 +1184,7 @@ impl StrayField<'_> {
         } else {
             format!("smelt_stray_remove(&smelt_cell, || {order}, {key});")
         };
-        let fits = records::instance_test(mir, context, self.held)?
-            .or_else(|| crate::emitter::live_view::erased_value_is(mir, ERASED, held))
-            .or_else(|| holds_bare_function(mir, held).then(|| kind_text(mir, ERASED, held)))
-            .or_else(|| union_test(mir, ERASED, held))
-            .unwrap_or_else(
-                || match (mir.types.get(held), held_text.strip_prefix("Option<")) {
-                    (Some(Type::Optional(_, absence)), Some(payload)) => format!(
-                        "(matches!({ERASED}, {}) || smelt_stray_fits::<{payload}(&{ERASED}))",
-                        absent_text(*absence)
-                    ),
-                    _ => format!("smelt_stray_fits::<{held_text}>(&{ERASED})"),
-                },
-            );
+        let fits = fits_text(mir, context, self.held)?;
         Ok(Method::new(
             store_signature(get_mut),
             format!(
@@ -1090,14 +1200,24 @@ impl StrayField<'_> {
 pub(crate) struct AbsentField<'text> {
     /// How its values cross.
     pub(crate) crossing: &'text Crossing<'text>,
-    /// The cell, in the two accessors.
-    pub(crate) cell: &'text ViewedCell,
+    /// What keeps it.
+    pub(crate) keeper: Keeper<'text>,
     /// The property's name.
     pub(crate) name: Symbol,
     /// The type the view answers it at, and as Rust.
     pub(crate) wanted: (TypeId, &'text str),
     /// Whether the view answers its presence.
     pub(crate) keyed: bool,
+}
+
+/// What keeps a property its object does not declare.
+#[derive(Clone, Copy)]
+pub(crate) enum Keeper<'text> {
+    /// The table beside this cell, in the two accessors.
+    Cell(&'text ViewedCell),
+    /// The value of the class that the struct of this name stands for: it is an
+    /// object of its own, the one that code without types has.
+    Class(&'text str),
 }
 
 impl AbsentField<'_> {
@@ -1112,6 +1232,23 @@ impl AbsentField<'_> {
         if !kept {
             return Ok(absent.to_owned());
         }
+        let key = key_text(self.crossing.mir, self.name);
+        if let Keeper::Class(side) = self.keeper
+            && !self.keyed
+            && !may_be_missing(self.crossing.mir, self.wanted.0)
+        {
+            // The class has it, unless it was deleted.
+            return Ok(format!(
+                "{{ let smelt_stray = smelt_side_get(&{side}::class_value(), {key}).flatten(); {} }}",
+                seen_text(
+                    self.crossing.mir,
+                    self.name,
+                    self.wanted.0,
+                    &self.crossing.taken(self.wanted, "smelt_present")?,
+                    false
+                )
+            ));
+        }
         let take = self.crossing.taken(self.wanted, "smelt_present")?;
         let replaced = if write {
             replaced_arm(self.crossing.mir, self.wanted, absent, self.keyed)
@@ -1119,9 +1256,11 @@ impl AbsentField<'_> {
             String::new()
         };
         Ok(format!(
-            "match smelt_stray_get({}, {}) {{ {replaced}Some(smelt_stray) => {}, None => {absent} }}",
-            address(self.cell.place),
-            key_text(self.crossing.mir, self.name),
+            "match {} {{ {replaced}Some(smelt_stray) => {}, None => {absent} }}",
+            match self.keeper {
+                Keeper::Cell(cell) => format!("smelt_stray_get({}, {key})", address(cell.place)),
+                Keeper::Class(side) => format!("smelt_side_get(&{side}::class_value(), {key})"),
+            },
             seen_text(
                 self.crossing.mir,
                 self.name,
@@ -1141,7 +1280,10 @@ impl AbsentField<'_> {
                 key_text(self.crossing.mir, self.name)
             ));
         }
-        let store = |kept: &str| self.cell.store_call(&store_method(get_mut), kept);
+        let store = |kept: &str| match self.keeper {
+            Keeper::Cell(cell) => cell.store_call(&store_method(get_mut), kept),
+            Keeper::Class(side) => self.put(side, kept),
+        };
         let erased = self.crossing.erased(self.wanted.0, "smelt_value")?;
         Ok(if self.keyed {
             format!(
@@ -1156,10 +1298,26 @@ impl AbsentField<'_> {
         })
     }
 
+    /// The statement assigning `smelt_value`, no read before it, in the class value.
+    pub(crate) fn assigned(&self) -> Result<String, EmitError> {
+        let Keeper::Class(side) = self.keeper else {
+            return Err(EmitError::new("only a class value is assigned at once"));
+        };
+        let erased = self.crossing.erased(self.wanted.0, "smelt_value")?;
+        Ok(format!("{};", self.put(side, &format!("Some({erased})"))))
+    }
+
     /// The [`store_method`] of the cell. `order` answers the object's own keys
     /// from `smelt_cell`.
     pub(crate) fn store_method(&self, get_mut: &str, order: &str) -> Method {
         let key = key_text(self.crossing.mir, self.name);
+        if let Keeper::Class(side) = self.keeper {
+            let put = self.put(side, "smelt_value");
+            return Method::new(
+                store_signature(get_mut),
+                format!("drop(smelt_cell); {put};"),
+            );
+        }
         Method::new(
             store_signature(get_mut),
             format!(
@@ -1167,6 +1325,92 @@ impl AbsentField<'_> {
             ),
         )
     }
+
+    /// The call that keeps `kept`, or deletes the property, in the value of the class
+    /// that `side` stands for.
+    fn put(&self, side: &str, kept: &str) -> String {
+        let key = key_text(self.crossing.mir, self.name);
+        format!("smelt_side_put(&{side}::class_value(), {key}, {kept})")
+    }
+}
+
+/// The store of a static that refuses what the static cannot be.
+pub(crate) struct RefusedStore<'text> {
+    /// How its values cross.
+    pub(crate) crossing: &'text Crossing<'text>,
+    /// The static's name.
+    pub(crate) name: Symbol,
+    /// Its type, and as Rust.
+    pub(crate) held: (TypeId, &'text str),
+    /// The statement that stores `smelt_stored` in it.
+    pub(crate) store: &'text str,
+}
+
+impl RefusedStore<'_> {
+    /// The statements storing `smelt_value`; `fit` answers it as a `Result`, the
+    /// static's value or the erased one it is instead.
+    pub(crate) fn written(&self, fit: &str) -> Result<String, EmitError> {
+        Ok(format!(
+            "let smelt_fit: Result<{}, SmeltUnknown> = {fit}; let smelt_stored = match smelt_fit {{ Ok(smelt_stored) => smelt_stored, Err({ERASED}) => {} }}; {};",
+            self.held.1,
+            self.checked()?,
+            self.store
+        ))
+    }
+
+    /// The erased value `smelt_erased` as the static's, or a throw.
+    fn checked(&self) -> Result<String, EmitError> {
+        let Crossing { mir, context, .. } = *self.crossing;
+        Ok(format!(
+            "if {} {{ {} }} else {{ smelt_stray_refuse({}, Some(&{ERASED})) }}",
+            fits_text(mir, context, self.held)?,
+            self.crossing.taken(self.held, ERASED)?,
+            key_text(mir, self.name)
+        ))
+    }
+
+    /// The throw for a deletion: a variable cannot be missing.
+    pub(crate) fn deleted(&self) -> String {
+        format!(
+            "smelt_stray_refuse({}, None)",
+            key_text(self.crossing.mir, self.name)
+        )
+    }
+
+    /// The [`store_method`] of the static.
+    pub(crate) fn store_method(&self, get_mut: &str) -> Result<Method, EmitError> {
+        Ok(Method::new(
+            store_signature(get_mut),
+            format!(
+                "drop(smelt_cell); let smelt_stored = match smelt_value {{ Some({ERASED}) => {}, None => {} }}; {};",
+                self.checked()?,
+                self.deleted(),
+                self.store
+            ),
+        ))
+    }
+}
+
+/// Whether the erased value `smelt_erased` is one of the type `held` (`held_text` as
+/// Rust).
+fn fits_text(
+    mir: &Mir,
+    context: &EmitContext,
+    (held, held_text): (TypeId, &str),
+) -> Result<String, EmitError> {
+    Ok(records::instance_test(mir, context, (held, held_text))?
+        .or_else(|| crate::emitter::live_view::erased_value_is(mir, ERASED, held))
+        .or_else(|| holds_bare_function(mir, held).then(|| kind_text(mir, ERASED, held)))
+        .or_else(|| union_test(mir, ERASED, held))
+        .unwrap_or_else(
+            || match (mir.types.get(held), held_text.strip_prefix("Option<")) {
+                (Some(Type::Optional(_, absence)), Some(payload)) => format!(
+                    "(matches!({ERASED}, {}) || smelt_stray_fits::<{payload}(&{ERASED}))",
+                    absent_text(*absence)
+                ),
+                _ => format!("smelt_stray_fits::<{held_text}>(&{ERASED})"),
+            },
+        ))
 }
 
 /// The erased value that is `absence`.

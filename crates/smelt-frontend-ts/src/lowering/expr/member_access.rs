@@ -859,7 +859,9 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.object_static_member(member, body) {
             return Ok(expr);
         }
-        if let Some(expr) = self.node_process_static_member(member, body) {
+        // A write to `process.env.X` is one to the dictionary `process.env` is.
+        let writes_variable = is_assignment_target && self.is_process_env_member(member);
+        if !writes_variable && let Some(expr) = self.node_process_static_member(member, body) {
             return Ok(expr);
         }
         // A modeled SUB-NAMESPACE of a global namespace object (`crypto.subtle`).
@@ -928,7 +930,11 @@ impl ModuleBuilder<'_> {
         // receiver in any other position keeps the rejection.
         let receiver = match &member.object {
             Expression::StaticMemberExpression(object) if !reject_unmodeled_function_field => {
-                self.static_member_with_absent_fallback(object, body, true, false, false)?
+                let held =
+                    self.static_member_with_absent_fallback(object, body, true, false, false)?;
+                // `kept.item.lives = 8` after `kept.item instanceof Cat` writes the
+                // instance, which is the object itself.
+                self.checker_instance_read(object.span, held, body)
             }
             object => self.expression(object, body)?,
         };
@@ -1429,16 +1435,13 @@ impl ModuleBuilder<'_> {
         if !self.names_host(object.name.as_str(), "Object") {
             return None;
         }
-        let (arity, return_ty) =
-            match member.property.name.as_str() {
-                name @ ("keys" | "values" | "entries" | "fromEntries" | "getPrototypeOf"
-                | "create") => (1, self.erase_with(ErasureReason::UntypedBuiltin, name)),
-                name @ ("assign" | "setPrototypeOf") => {
-                    (2, self.erase_with(ErasureReason::UntypedBuiltin, name))
-                }
-                "is" | "hasOwn" => (2, self.ctx.krate.types.intern(Type::Bool)),
-                _ => return None,
-            };
+        let (arity, return_ty) = match member.property.name.as_str() {
+            name @ ("keys" | "values" | "entries" | "fromEntries") => {
+                (1, self.erase_with(ErasureReason::UntypedBuiltin, name))
+            }
+            "is" | "hasOwn" => (2, self.ctx.krate.types.intern(Type::Bool)),
+            _ => return None,
+        };
         Some(self.object_static_closure(member, arity, return_ty, outer_body))
     }
 
@@ -1919,13 +1922,14 @@ impl ModuleBuilder<'_> {
             // `process.argv` is `string[]` (`@types/node`): the run's real
             // arguments, never the profile record's missing field, which read
             // as `undefined` and made `process.argv.slice(2)` throw.
-            let string_ty = self.ctx.krate.types.intern(Type::String);
-            let list_ty = self.ctx.krate.types.intern(Type::List(string_ty));
-            return Some(body.push_expr(Expr {
-                kind: ExprKind::ProcessArgv,
-                ty: list_ty,
-                span: self.span(member.span.start, member.span.end),
-            }));
+            return Some(
+                self.process_argv_value(self.span(member.span.start, member.span.end), body),
+            );
+        }
+        if self.is_process_env(member) {
+            return Some(
+                self.process_env_value(self.span(member.span.start, member.span.end), body),
+            );
         }
         if let Some(stderr) = self.process_stream_member(member) {
             let ty = self.erase_with(ErasureReason::ByName, "process stream");
@@ -1990,6 +1994,44 @@ impl ModuleBuilder<'_> {
             .then_some(stderr)
     }
 
+    /// Whether `member` is `process.env`.
+    fn is_process_env(&self, member: &oxc::ast::ast::StaticMemberExpression<'_>) -> bool {
+        member.property.name == "env"
+            && matches!(&member.object, Expression::Identifier(identifier) if self.names_host(identifier.name.as_str(), "process"))
+    }
+
+    /// `process.argv`, a `string[]`.
+    pub(in crate::lowering) fn process_argv_value(
+        &mut self,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let ty = self.ctx.krate.types.intern(Type::List(string_ty));
+        body.push_expr(Expr {
+            kind: ExprKind::ProcessArgv,
+            ty,
+            span,
+        })
+    }
+
+    /// `process.env` as a value: `string | undefined` by name, as `@types/node` declares it.
+    pub(in crate::lowering) fn process_env_value(
+        &mut self,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let types = &mut self.ctx.krate.types;
+        let string_ty = types.intern(Type::String);
+        let value_ty = smelt_hir::type_normalize::optional_of(types, string_ty);
+        let ty = types.intern(Type::Dict(string_ty, value_ty));
+        body.push_expr(Expr {
+            kind: ExprKind::ProcessEnv,
+            ty,
+            span,
+        })
+    }
+
     /// Return true for any static `process.env.<field>` member expression.
     pub(in crate::lowering) fn is_process_env_member(
         &self,
@@ -1998,8 +2040,7 @@ impl ModuleBuilder<'_> {
         let Expression::StaticMemberExpression(env_member) = &member.object else {
             return false;
         };
-        matches!(&env_member.object, Expression::Identifier(identifier) if self.names_host(identifier.name.as_str(), "process"))
-            && env_member.property.name == "env"
+        self.is_process_env(env_member)
     }
 
     /// Return true for a specific static `process.env.<field>` member expression.

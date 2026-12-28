@@ -1,0 +1,35 @@
+//! Operations whose operand or result is one of several types.
+//!
+//! `items or name` was refused on main, as were the truth and the slices of a union that
+//! holds a container; `flag or 3` printed `1` for `True`.
+
+use crate::common::TestResult;
+use crate::verified_program;
+
+/// Behaviour, against `CPython`: `or` and `and` of texts, numbers, lists, `None` and objects,
+/// each operand evaluated only when it is reached; a `bool` and an `Enum` member stay so.
+#[test]
+fn or_answers_the_operand_it_chose() -> TestResult {
+    verified_program("or_and_of_two_types")?;
+    verified_program("or_keeps_bools_and_members").map(drop)
+}
+
+/// Behaviour, against `CPython`: numbers by value, containers by length, objects by what
+/// their class says.
+#[test]
+fn a_union_is_true_by_the_member_it_holds() -> TestResult {
+    verified_program("truth_of_a_union").map(drop)
+}
+
+/// Behaviour, against `CPython`: slices of a text, a list or a tuple held in a union.
+#[test]
+fn a_slice_is_of_the_member_held() -> TestResult {
+    verified_program("slices_of_a_union").map(drop)
+}
+
+/// Behaviour, against `CPython`: a set, dict or list literal given where `int | set[int]` or
+/// a union of two dictionaries is declared. On main such a dictionary did not compile.
+#[test]
+fn a_display_takes_its_own_member_of_the_union() -> TestResult {
+    verified_program("displays_in_a_union_slot").map(drop)
+}

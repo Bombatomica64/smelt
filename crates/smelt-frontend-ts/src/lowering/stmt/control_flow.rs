@@ -65,7 +65,7 @@ impl ModuleBuilder<'_> {
                 ForStatementInit::AssignmentExpression(assign) => {
                     if let Some(set) = self.try_global_assignment_expression(assign, body)? {
                         body.push_stmt_to_block(block, Stmt::Expr(set));
-                    } else {
+                    } else if !self.destructuring_assignment_statement(assign, body, block)? {
                         let (target, value) = self.assignment_parts(assign, body)?;
                         let store = self.store_statement(target, value, body);
                         body.push_stmt_to_block(block, store);
@@ -841,7 +841,8 @@ impl ModuleBuilder<'_> {
 
     /// `iter`, a fresh iterator over an array (`xs.values()`, `xs.entries()`),
     /// as the projection of the array a loop over it reads item by item, with
-    /// no iterator object. `None` for any other iterable.
+    /// no iterator object, the positions being the loop's own count. `None` for
+    /// any other iterable.
     pub(in crate::lowering) fn list_walk(
         &mut self,
         iter: smelt_hir::ExprId,
@@ -861,7 +862,21 @@ impl ModuleBuilder<'_> {
             return Some(list);
         }
         let span = fresh.span;
-        let ty = self.sync_generator_list_ty(fresh.ty)?;
+        let list_ty = self.sync_generator_list_ty(fresh.ty)?;
+        let types = &mut self.ctx.krate.types;
+        let Some(&Type::List(item_ty)) = types.get(list_ty) else {
+            return None;
+        };
+        let count_ty = types.intern(Type::Int);
+        let item_ty = match (op, types.get(item_ty)) {
+            (smelt_hir::ListProjectionOp::Keys, _) => count_ty,
+            (smelt_hir::ListProjectionOp::Entries, Some(Type::Tuple(parts))) => {
+                let element_ty = *parts.last()?;
+                types.intern(Type::Tuple(vec![count_ty, element_ty]))
+            }
+            _ => item_ty,
+        };
+        let ty = types.intern(Type::List(item_ty));
         Some(body.push_expr(Expr {
             kind: ExprKind::ListProjection { op, list },
             ty,
@@ -1240,7 +1255,34 @@ impl ModuleBuilder<'_> {
         source: &Expression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let mut object = self.expression(source, body)?;
+        let object = self.expression(source, body)?;
+        if !self.ctx.prototype_members.listed {
+            return self.enumerated_keys(source, object, body);
+        }
+        // The members its prototypes list follow, so the object is read twice.
+        let ty = Self::expr_ty(body, object);
+        let span = self.expression_span(source);
+        let name = self.intern_synthesized_name("__smelt_enumerated");
+        let local = self.capture_bind_value(object, ty, name, span, body);
+        let [visited, read] = [(), ()].map(|()| {
+            body.push_expr(Expr {
+                kind: ExprKind::Local(local),
+                ty,
+                span,
+            })
+        });
+        let keys = self.enumerated_keys(source, visited, body)?;
+        Ok(self.with_listed_members(keys, read, body))
+    }
+
+    /// The names a `for...in` over `object`, the value of `source`, visits that
+    /// are not of a built-in's prototype.
+    fn enumerated_keys(
+        &mut self,
+        source: &Expression<'_>,
+        mut object: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         // JavaScript iterates nothing over `undefined` or `null`, which is what
         // an empty record gives: the present record keeps its type.
         if let Some(&Type::Optional(present, _)) =

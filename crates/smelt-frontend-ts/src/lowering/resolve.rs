@@ -28,6 +28,7 @@
 use smelt_hir::{LocalId, TypeId};
 
 use super::ModuleBuilder;
+use super::state::class_registry::ClassState;
 
 /// Proof that a bare name resolved to an `enum` the module declares or
 /// imports, at the point it was resolved.
@@ -136,7 +137,11 @@ impl ModuleBuilder<'_> {
         if self.consts.has_enum(name) {
             return ValueBinding::Enum(EnumBinding { name });
         }
-        if self.classes.contains(name) {
+        // A class has its own name inside its bodies, before it is lowered itself.
+        if matches!(
+            self.classes.state(name),
+            Some(ClassState::Lowered(_) | ClassState::Declared)
+        ) {
             return ValueBinding::Class;
         }
         if self.imports.is_imported_binding(name) && !self.import_shadows_lib(name) {

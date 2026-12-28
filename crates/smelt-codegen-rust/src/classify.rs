@@ -1249,9 +1249,10 @@ pub(crate) fn for_each_value_flow(
 /// sides; the narrower scan keeps deciding what the erased-slot trigger lifts.
 pub(crate) fn for_each_value_flow_into_parts(
     mir: &Mir,
-    flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
+    mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    scan_value_flows(mir, true, flow);
+    scan_value_flows(mir, true, &mut flow);
+    crate::protocol_objects::for_each_dynamic_flow(mir, flow);
 }
 
 /// The fields of the record type named `record` (a class, heritage included,

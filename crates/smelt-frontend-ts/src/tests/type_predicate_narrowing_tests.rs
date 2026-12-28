@@ -277,3 +277,52 @@ export function plain(request: Req): string {
     );
     Ok(())
 }
+
+/// The type whose member `member` the body of `name` reads.
+fn receiver_of<'a>(ctx: &'a HirCtx, name: &str, member: &str) -> Result<&'a str, String> {
+    let body = function_body(ctx, any_function(ctx, name)?)?;
+    body.exprs
+        .iter()
+        .find_map(|expr| match &expr.kind {
+            ExprKind::Field { receiver, field }
+                if ctx.krate.symbols.get(*field) == Some(member) =>
+            {
+                match ctx
+                    .krate
+                    .types
+                    .get(body.exprs.get(usize::try_from(receiver.0).ok()?)?.ty)
+                {
+                    Some(Type::Class { name: held, .. }) => ctx.krate.symbols.get(*held),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .ok_or_else(|| format!("`{name}` reads no `{member}` of a record"))
+}
+
+#[test]
+fn instanceof_narrows_an_interface_to_a_class_with_its_members() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    lower_checked_ok(
+        ts!(r#"
+interface Named { name: string; age?: number }
+class Cat { name = "c"; lives = 9; }
+class Rock { weight = 1; }
+export function local(n: Named | null): number { return n instanceof Cat ? n.lives : 0; }
+export function element(all: Named[]): number {
+  if (all[0] instanceof Cat) { return all[0].lives; }
+  return 0;
+}
+export function unrelated(n: Named): string { return n instanceof Rock ? n.name : ""; }
+"#),
+        &mut ctx,
+    )?;
+    let receivers = [
+        receiver_of(&ctx, "local", "lives")?,
+        receiver_of(&ctx, "element", "lives")?,
+        receiver_of(&ctx, "unrelated", "name")?,
+    ];
+    ensure_eq!(receivers, ["Cat", "Cat", "Named"]);
+    Ok(())
+}

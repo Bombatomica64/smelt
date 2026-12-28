@@ -61,7 +61,7 @@ type BodyParts<'mir> = (&'mir mut Vec<LocalDecl>, &'mir mut Vec<BasicBlock>);
 
 /// Keeps the declared type of every narrowed read whose uses accept it.
 pub(in crate::lower) fn keep_declared_types(mir: &mut Mir, facts: &LoweringFacts) {
-    if facts.narrowed_reads.values().all(Vec::is_empty) {
+    if facts.reads.values().all(|reads| reads.narrowed.is_empty()) {
         return;
     }
     // First at the declared type itself, then, where a test excluded the
@@ -70,10 +70,10 @@ pub(in crate::lower) fn keep_declared_types(mir: &mut Mir, facts: &LoweringFacts
     for with_absence in [true, false] {
         let records = Records::of(mir);
         let widened: Vec<(BodyOwner, DeclaredTypes)> = facts
-            .narrowed_reads
+            .reads
             .iter()
             .filter_map(|(owner, reads)| {
-                let wide = wide_types(mir, *owner, reads, with_absence);
+                let wide = wide_types(mir, *owner, &reads.narrowed, with_absence);
                 let kept = accepted_reads(mir, &records, *owner, wide, &|_, _| false);
                 (!kept.is_empty()).then_some((*owner, kept))
             })

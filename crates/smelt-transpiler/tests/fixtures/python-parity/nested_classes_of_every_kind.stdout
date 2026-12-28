@@ -1,0 +1,15 @@
+['RED', 'BLUE'] 2 Color.BLUE RED
+HIGH True [<Level.LOW: 1>, <Level.HIGH: 2>]
+Point(x=1, y=5) Point(x=1, y=2) 3 3 True 5
+Outer.Base(n=1) Base Outer.Base Outer.Base
+Outer.Child(n=2) Child Outer.Child Outer.Child
+Child Outer.Child Outer.Color
+Child Outer.Child Outer.Child(n=3)
+Color Outer.Color <Color.RED: 'r'>
+int int 1
+str str 's'
+NoneType NoneType None
+Point Outer.Point Point(x=3, y=4)
+Broken Outer.Broken Broken('b')
+b {Outer.Base(n=1): 'a', Outer.Base(n=2): 'b'}
+Outer.Broken Broken Broken('x', 1)

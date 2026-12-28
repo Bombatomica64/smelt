@@ -617,13 +617,25 @@ impl<'mir> FunctionEmitter<'mir> {
                             index,
                             *negative,
                         )?;
+                        // Python's index counts from the end, so it reads the
+                        // length while the list is held, and the list can only
+                        // be held shared: the element, a handle on its
+                        // collection, is taken out.
+                        let held_shared =
+                            *negative == NegativeIndex::FromEnd && !base_mut.is_plain_vec();
+                        let held = if held_shared {
+                            list_read_expr(&base_read)
+                        } else {
+                            list_write_expr(&base_mut)
+                        };
+                        let element = held.postfix(format!("[{}]", index_text.delimited()));
                         self.place_target_through(
                             *base,
-                            format!(
-                                "{base_mut}[{index_text}]",
-                                base_mut = base_mut.tight(),
-                                index_text = index_text.delimited()
-                            ),
+                            if held_shared {
+                                element.cloned_value()
+                            } else {
+                                element
+                            },
                         )
                     }
                     Some(Type::Dict(key_ty, _)) => {
@@ -1451,6 +1463,14 @@ impl<'mir> FunctionEmitter<'mir> {
             // A string, number or boolean receiver answers through the one
             // property chain too: `s["length"]`, `s["0"]`, and its prototype's
             // methods (`s["slice"]`, `n["toFixed"]`), as `s.slice` does.
+            // So does every receiver where the program gave a prototype a member.
+            if self.context.demand().has(Need::PrototypeMembers) {
+                return Ok(RustExpr::atom(format!(
+                    "smelt_get_unknown_field(&{}, &{})",
+                    borrowed_base.tight(),
+                    key_text.tight()
+                )));
+            }
             return Ok(RustExpr::atom(format!(
                 r"match {base_text} {{
                     SmeltUnknown::Array(smelt_values) => smelt_get_array_field(&smelt_values, &{key_text}),
@@ -1980,6 +2000,12 @@ impl FunctionEmitter<'_> {
         {
             let call_field = self.callable_slot(&self.local_value(base)?, base_ty);
             return self.erase_rendered(&call_field, call_ty);
+        }
+        if let Some(property) = self.host_data_property(base_ty, field)? {
+            return Ok(field_access::host_data_property_read(
+                &self.local_value(base)?,
+                &property,
+            ));
         }
         if matches!(
             self.mir.types.get(base_ty),

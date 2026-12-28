@@ -212,14 +212,18 @@ impl<'builder> ModuleBuilder<'builder> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(installed) = self.installed_member_call(call, body) {
+            return Ok(installed);
+        }
+        if let Some(change) = self.prototype_object_change(call, body)? {
+            return Ok(change);
+        }
         if let Some(call) = self.super_method_call(call, body)? {
             return Ok(call);
         }
         if let Some(regexp) = self.regexp_call_construction(call, body)? {
             return Ok(regexp);
         }
-        // A frozen array refuses `push`/`pop`/`sort`.. (`object_integrity`).
-        self.guard_list_mutator_call(call, body)?;
         self.refuse_tuple_mutator_call(call, body)?;
         let receiver = match &call.callee {
             Expression::StaticMemberExpression(member) => Some(&member.object),

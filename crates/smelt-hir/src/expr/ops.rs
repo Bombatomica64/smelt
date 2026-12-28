@@ -365,28 +365,102 @@ pub enum PyInstanceTarget {
     Class(crate::Symbol),
 }
 
+/// An arithmetic operator of Python.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PyArithmeticOp {
+    /// `a + b`.
+    Add,
+    /// `a - b`.
+    Sub,
+    /// `a * b`.
+    Mul,
+    /// `a / b`.
+    Div,
+    /// `a // b`.
+    FloorDiv,
+    /// `a % b`.
+    Mod,
+    /// `a ** b`.
+    Pow,
+    /// `a << b`.
+    Shl,
+    /// `a >> b`.
+    Shr,
+    /// `a & b`.
+    And,
+    /// `a | b`.
+    Or,
+    /// `a ^ b`.
+    Xor,
+}
+
+impl PyArithmeticOp {
+    /// Every operator.
+    pub const ALL: [Self; 12] = [
+        Self::Add,
+        Self::Sub,
+        Self::Mul,
+        Self::Div,
+        Self::FloorDiv,
+        Self::Mod,
+        Self::Pow,
+        Self::Shl,
+        Self::Shr,
+        Self::And,
+        Self::Or,
+        Self::Xor,
+    ];
+
+    /// The Python spelling of `a <op> b` and of `a <op>= b`.
+    #[must_use]
+    pub const fn spellings(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Add => ("+", "+="),
+            Self::Sub => ("-", "-="),
+            Self::Mul => ("*", "*="),
+            Self::Div => ("/", "/="),
+            Self::FloorDiv => ("//", "//="),
+            Self::Mod => ("%", "%="),
+            Self::Pow => ("**", "**="),
+            Self::Shl => ("<<", "<<="),
+            Self::Shr => (">>", ">>="),
+            Self::And => ("&", "&="),
+            Self::Or => ("|", "|="),
+            Self::Xor => ("^", "^="),
+        }
+    }
+
+    /// The methods that answer it: the left operand's, the right operand's,
+    /// and the one of the augmented assignment.
+    #[must_use]
+    pub const fn methods(self) -> [&'static str; 3] {
+        match self {
+            Self::Add => ["__add__", "__radd__", "__iadd__"],
+            Self::Sub => ["__sub__", "__rsub__", "__isub__"],
+            Self::Mul => ["__mul__", "__rmul__", "__imul__"],
+            Self::Div => ["__truediv__", "__rtruediv__", "__itruediv__"],
+            Self::FloorDiv => ["__floordiv__", "__rfloordiv__", "__ifloordiv__"],
+            Self::Mod => ["__mod__", "__rmod__", "__imod__"],
+            Self::Pow => ["__pow__", "__rpow__", "__ipow__"],
+            Self::Shl => ["__lshift__", "__rlshift__", "__ilshift__"],
+            Self::Shr => ["__rshift__", "__rrshift__", "__irshift__"],
+            Self::And => ["__and__", "__rand__", "__iand__"],
+            Self::Or => ["__or__", "__ror__", "__ior__"],
+            Self::Xor => ["__xor__", "__rxor__", "__ixor__"],
+        }
+    }
+}
+
 /// A Python operator whose operand has no static type
 /// (see [`crate::Type::PyValue`]), decided by the types the operands hold when
 /// it runs. A pair of types with no rule raises `TypeError`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PyValueOp {
-    /// `a + b`, a dynamic value.
-    Add,
-    /// `a - b`, a dynamic value.
-    Sub,
-    /// `a * b`, a dynamic value.
-    Mul,
-    /// `a / b`, a dynamic value.
-    Div,
-    /// `a += b`: the value `a` is bound to afterwards. A mutable container is
-    /// changed in place.
-    AddInPlace,
-    /// `a -= b`, as [`Self::AddInPlace`].
-    SubInPlace,
-    /// `a *= b`, as [`Self::AddInPlace`].
-    MulInPlace,
-    /// `a /= b`, as [`Self::AddInPlace`].
-    DivInPlace,
+    /// `a + b` or another operator, a dynamic value.
+    Arithmetic(PyArithmeticOp),
+    /// `a += b` or another one: the value `a` is bound to afterwards. A mutable
+    /// container is changed in place.
+    InPlace(PyArithmeticOp),
     /// `a < b`, a `bool`.
     Lt,
     /// `a <= b`, a `bool`.
@@ -397,6 +471,21 @@ pub enum PyValueOp {
     Gte,
 }
 
+/// A step in handling a Python exception, by which `e.__context__` knows which
+/// one was being handled when `e` was raised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PyHandlingStep {
+    /// A `raise` raises it. Answers the exception.
+    Raised,
+    /// It was caught, or leaves a handler: the runtime may have raised it.
+    /// Answers the exception.
+    Noted,
+    /// Its handler starts. Answers nothing.
+    Starts,
+    /// Its handler, the innermost one, ends. Answers nothing.
+    Ends,
+}
+
 /// What a Python builtin asks of one value whose type argument or run-time
 /// type answers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -405,6 +494,12 @@ pub enum PyValueMeasure {
     Len,
     /// `abs(x)`, a dynamic value.
     Abs,
+    /// `-x`, a dynamic value.
+    Neg,
+    /// `+x`, a dynamic value.
+    Pos,
+    /// `~x`, a dynamic value.
+    Invert,
 }
 
 impl PyValueMeasure {
@@ -414,6 +509,9 @@ impl PyValueMeasure {
         match self {
             Self::Len => "len",
             Self::Abs => "abs",
+            Self::Neg => "-",
+            Self::Pos => "+",
+            Self::Invert => "~",
         }
     }
 }
@@ -429,14 +527,8 @@ impl PyValueOp {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Add => "+",
-            Self::Sub => "-",
-            Self::Mul => "*",
-            Self::Div => "/",
-            Self::AddInPlace => "+=",
-            Self::SubInPlace => "-=",
-            Self::MulInPlace => "*=",
-            Self::DivInPlace => "/=",
+            Self::Arithmetic(op) => op.spellings().0,
+            Self::InPlace(op) => op.spellings().1,
             Self::Lt => "<",
             Self::Lte => "<=",
             Self::Gt => ">",
@@ -1803,7 +1895,7 @@ impl std::fmt::Display for AccessorHalf {
 }
 
 /// An object integrity operation (ECMA-262 `SetIntegrityLevel`,
-/// `TestIntegrityLevel`, and the strict-mode property changes they refuse).
+/// `TestIntegrityLevel`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IntegrityOp {
     /// `Object.preventExtensions(o)`: no property can be added.
@@ -1818,27 +1910,76 @@ pub enum IntegrityOp {
     IsSealed,
     /// `Object.isFrozen(o)`.
     IsFrozen,
-    /// A write of an existing property (`o.a = v`, `xs[i] = v`, `xs.sort()`).
-    Write,
-    /// A new property (`xs.push(v)`, `xs[xs.length] = v`).
-    Add,
-    /// A removed property (`delete o.a`, `xs.pop()`).
-    Delete,
 }
 
 impl IntegrityOp {
-    /// The level `Object.preventExtensions`/`seal`/`freeze` set (1, 2, 3), the
-    /// test an `is*` query runs (0, 1, 2), or the change a guard checks (0
-    /// write, 1 add, 2 delete): the runtime's `smelt_integrity_*` encoding.
+    /// What the function `name` of `Object` does, if it is one of these.
+    #[must_use]
+    pub fn of_object_function(name: &str) -> Option<Self> {
+        Some(match name {
+            "preventExtensions" => Self::PreventExtensions,
+            "seal" => Self::Seal,
+            "freeze" => Self::Freeze,
+            "isExtensible" => Self::IsExtensible,
+            "isSealed" => Self::IsSealed,
+            "isFrozen" => Self::IsFrozen,
+            _ => return None,
+        })
+    }
+
+    /// Whether it asks for the level instead of setting it.
+    #[must_use]
+    pub const fn is_test(self) -> bool {
+        matches!(self, Self::IsExtensible | Self::IsSealed | Self::IsFrozen)
+    }
+
+    /// The level `Object.preventExtensions`/`seal`/`freeze` set (1, 2, 3), or the
+    /// test an `is*` query runs (0, 1, 2): the runtime's `smelt_integrity_*` encoding.
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
-            Self::IsExtensible | Self::Write => 0,
-            Self::PreventExtensions | Self::IsSealed | Self::Add => 1,
-            Self::Seal | Self::IsFrozen | Self::Delete => 2,
+            Self::IsExtensible => 0,
+            Self::PreventExtensions | Self::IsSealed => 1,
+            Self::Seal | Self::IsFrozen => 2,
             Self::Freeze => 3,
         }
     }
+}
+
+/// A change of an object's properties, which its integrity level may refuse
+/// (`ObjectIntegrityGuard`). Each names the operands it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum PropertyChange {
+    /// `o[key] = v`, of the key: a write, or a new property where there is none.
+    Write,
+    /// A class body declares the field `key`, of the key: the instance gets a new
+    /// property.
+    Define,
+    /// [`Self::Define`] of a field that a class it extends declares too: the instance has
+    /// the property already.
+    Redefine,
+    /// `delete o[key]`, of the key.
+    Delete,
+    /// `xs.push(..)` of this many items, and of the items of each list operand.
+    Push(usize),
+    /// `xs.unshift(..)`, with the items of [`Self::Push`].
+    Unshift(usize),
+    /// `xs.pop()`.
+    Pop,
+    /// `xs.shift()`.
+    Shift,
+    /// `xs.splice(start, count, ..)`, of the start and the count, then with the items
+    /// of [`Self::Push`].
+    Splice(usize),
+    /// `xs.sort()` and `xs.reverse()`.
+    Reorder,
+    /// `xs.fill(v, start, end)`, of the start and the end.
+    Fill,
+    /// `xs.copyWithin(target, start, end)`, of the three.
+    CopyWithin,
+    /// `xs.length = n`, of the new length.
+    Resize,
 }
 
 /// How a directive of a `console` format writes the argument it takes.

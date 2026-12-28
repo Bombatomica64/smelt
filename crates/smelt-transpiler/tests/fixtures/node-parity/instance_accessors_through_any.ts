@@ -10,3 +10,4 @@ class W { set only(n: number) { console.log("only", n); } }
 const w: any = new W(); w.only = 3; console.log(w.only, Object.keys(w).length);
 class C { count = 0; inc = (): void => { this.count++; }; get cur(): number { return this.count; } h: (n: number) => number = (n) => n + this.count; }
 const c: any = new C(); const inc = c.inc; inc(); c.inc(); console.log(c.count, c.cur, c.h(1), Object.keys(c).join()); c.h = (n: number) => n * 100; console.log(c.h(2)); c.count = 40; console.log(c.cur);
+export {};

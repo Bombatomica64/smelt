@@ -353,6 +353,21 @@ fn a_function_with_an_int32_parameter_used_as_a_value() -> Result<(), String> {
 }
 
 #[test]
+fn a_pair_from_a_callback_keeps_each_record_at_its_place() -> Result<(), String> {
+    let program = |answer: &str| {
+        format!(
+            "import type {{ int32 }} from \"bun\";\ninterface Cursor {{ column: int32; }}\ninterface Loose {{ column: number; }}\nconst cursors: Cursor[] = [{{ column: 1 }}];\nconst wides: Loose[] = [{{ column: 1.5 }}];\nconst pairs = cursors.map({answer});\nconsole.log(pairs.length);\n"
+        )
+    };
+    accepted(&program("(x): [Cursor, Loose] => [x, wides[0]]"))?;
+    assert_rejected(
+        &program("(x): [Cursor, Cursor] => [x, wides[0]]"),
+        "smelt::int32-differs",
+        "A 'Loose' is used as a 'Cursor', and 'column' is an 'int32' in only one of the two. Declare it 'int32' in both, or in neither.",
+    )
+}
+
+#[test]
 fn a_member_that_is_int32_in_only_one_of_two_types() -> Result<(), String> {
     assert_rejected(
         "import type { int32 } from \"bun\";\ninterface Point {\n  x: number;\n}\nclass Pixel implements Point {\n  x: int32 = 0;\n}\nconsole.log(new Pixel().x);\n",

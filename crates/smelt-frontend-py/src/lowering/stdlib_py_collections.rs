@@ -221,13 +221,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression_with_hint(expr, body, Some(expected))?;
-        if Self::expr_ty(body, value) != expected {
-            return Err(SmeltError::unsupported(
-                self.span(expr.range()),
-                format!("{what} must have the container's declared type"),
-            ));
-        }
-        Ok(value)
+        self.read_at_type(value, expected, body)?
+            .ok_or_else(|| SmeltError::unsupported(self.span(expr.range()), format!("{what} must have the container's declared type")))
     }
 
     /// `iterable` as a `list[item]` (a list as it is, a `str`'s characters, a
@@ -262,15 +257,14 @@ impl ModuleBuilder<'_> {
         let Some(Type::List(element)) = self.ctx.krate.types.get(Self::expr_ty(body, list)).cloned() else {
             return Err(SmeltError::unsupported(span, "a collections container is built from an iterable"));
         };
-        if let Some(expected) = item
-            && element != expected
-        {
-            return Err(SmeltError::unsupported(
-                span,
-                "the iterable's items must have the container's declared element type",
-            ));
-        }
-        Ok((list, element))
+        let Some(expected) = item else {
+            return Ok((list, element));
+        };
+        let declared = self.intern_type(Type::List(expected));
+        let items = self
+            .read_at_type(list, declared, body)?
+            .ok_or_else(|| SmeltError::unsupported(span, "the iterable's items must have the container's declared element type"))?;
+        Ok((items, expected))
     }
 
     /// An empty `list[item]` literal.
@@ -330,13 +324,13 @@ impl ModuleBuilder<'_> {
         let [pair_key, pair_value] = pair.as_slice() else {
             return Err(SmeltError::unsupported(span, "a mapping container is built from (key, value) pairs"));
         };
-        if key.is_some_and(|declared| declared != *pair_key) || value.is_some_and(|declared| declared != *pair_value) {
-            return Err(SmeltError::unsupported(
-                span,
-                "the mapping's keys and values must have the container's declared types",
-            ));
-        }
-        Ok((pairs, *pair_key, *pair_value))
+        let (own_key, own_value) = (key.unwrap_or(*pair_key), value.unwrap_or(*pair_value));
+        let declared_pair = self.intern_type(Type::Tuple(vec![own_key, own_value]));
+        let declared = self.intern_type(Type::List(declared_pair));
+        let items = self
+            .read_at_type(pairs, declared, body)?
+            .ok_or_else(|| SmeltError::unsupported(span, "the mapping's keys and values must have the container's declared types"))?;
+        Ok((items, own_key, own_value))
     }
 
     /// The container type a constructor call is expected to build, from its
@@ -614,6 +608,21 @@ impl ModuleBuilder<'_> {
             (PyCollectionClass::OrderedDict, "popitem" | "move_to_end") => &["last"],
             _ => &[],
         };
+        let receiver = match prelowered {
+            Some(receiver) => receiver,
+            None => self.expression(&attr.value, body)?,
+        };
+        if name == "update" && class.is_mapping() || class == PyCollectionClass::Counter && matches!(name, "update" | "subtract") {
+            if class != PyCollectionClass::Counter {
+                return self.mapping_update((container, receiver), call, body);
+            }
+            let ty = Self::expr_ty(body, receiver);
+            if let Some(counts) = self.given_counts((container, ty), &call.arguments, body)? {
+                let none = self.intern_type(Type::UNDEFINED);
+                let method = if name == "update" { Method::UpdateCounts } else { Method::SubtractCounts };
+                return Ok(Self::py_collection_op(method, receiver, vec![counts], none, span, body));
+            }
+        }
         if call.arguments.keywords.iter().any(|given| {
             given.arg.as_ref().is_none_or(|arg| !known_keywords.contains(&arg.as_str()))
         }) || args.iter().any(|arg| matches!(arg, Expr::Starred(_)))
@@ -625,10 +634,6 @@ impl ModuleBuilder<'_> {
         }
         let arity_error = |count: &str| {
             SmeltError::unsupported(span, format!("`{}.{name}()` takes {count}", class.python_name()))
-        };
-        let receiver = match prelowered {
-            Some(receiver) => receiver,
-            None => self.expression(&attr.value, body)?,
         };
         let receiver_ty = Self::expr_ty(body, receiver);
         let none_ty = self.intern_type(Type::UNDEFINED);
@@ -906,13 +911,10 @@ impl ModuleBuilder<'_> {
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))
         })?;
-        let updated = self.python_arithmetic(op, current, rhs, span, body)?;
-        if Self::expr_ty(body, updated) != container.value {
-            return Err(SmeltError::unsupported(
-                span,
-                "the updated value must keep the container's declared value type",
-            ));
-        }
+        let result = self.python_arithmetic(op, current, rhs, span, body)?;
+        let updated = self
+            .read_at_type(result, container.value, body)?
+            .ok_or_else(|| SmeltError::unsupported(span, "the updated value must keep the container's declared value type"))?;
         let method = if container.class == PyCollectionClass::Deque {
             smelt_hir::PyCollectionMethod::SetIndex
         } else {
@@ -1024,14 +1026,13 @@ impl ModuleBuilder<'_> {
         let Some(container) = self.py_collection_of(Self::expr_ty(body, haystack)) else {
             return Ok(None);
         };
-        if Self::expr_ty(body, needle) != container.first {
-            return Err(SmeltError::unsupported(
-                span,
-                format!("`in` on a `{}` needs an operand of its element or key type", container.class.python_name()),
-            ));
-        }
+        // A member of an `Enum` is looked up as the number or text it also is.
+        let beside = self.number_beside(needle, container.first, body);
+        let asked = self
+            .read_at_type(beside, container.first, body)?
+            .ok_or_else(|| SmeltError::unsupported(span, format!("`in` on a `{}` needs an operand of its element or key type", container.class.python_name())))?;
         let ty = self.intern_type(Type::Bool);
-        Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Contains, haystack, vec![needle], ty, span, body)))
+        Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Contains, haystack, vec![asked], ty, span, body)))
     }
 
     /// `a == b` / `a != b` of two containers of one type: the class's own
@@ -1102,6 +1103,84 @@ impl ModuleBuilder<'_> {
         let int_ty = self.intern_type(Type::PyInt);
         let ty = smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, int_ty);
         Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::MaxLen, receiver, Vec::new(), ty, span, body)))
+    }
+
+    /// `mapping.update(entries, **more)`.
+    fn mapping_update(
+        &mut self,
+        (container, receiver): (&PyCollectionType, smelt_hir::ExprId),
+        call: &ruff_python_ast::ExprCall,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let slot = self.intern_type(Type::Dict(container.first, container.value));
+        let span = self.span(call.range());
+        let entries = match self.update_entries(&call.arguments, slot, span, body)? {
+            UpdateEntries::Typed(entries) => entries,
+            UpdateEntries::Dynamic(given) => return self.dynamic_update((receiver, given), &call.arguments.keywords, span, body),
+        };
+        let pairs = self.dict_pairs(entries, container, body);
+        let none = self.intern_type(Type::UNDEFINED);
+        Ok(Self::py_collection_op(smelt_hir::PyCollectionMethod::SetEntries, receiver, vec![pairs], none, span, body))
+    }
+
+    /// The entries of the dictionary `entries`, of `container`'s key and value
+    /// types, as a list of pairs.
+    fn dict_pairs(&mut self, entries: smelt_hir::ExprId, container: &PyCollectionType, body: &mut Body) -> smelt_hir::ExprId {
+        let pair = self.intern_type(Type::Tuple(vec![container.first, container.value]));
+        let ty = self.intern_type(Type::List(pair));
+        let span = Self::expr_span(body, entries);
+        body.push_expr(HirExpr { kind: ExprKind::DictProjection { op: DictProjectionOp::Entries, dict: entries }, ty, span })
+    }
+
+    /// The counts that `update(given, **named)` or `subtract` of a `Counter`
+    /// takes, as a counter of their own: those of a mapping and of the keywords,
+    /// and one for each item of an iterable. `None` where `given` alone says it.
+    fn given_counts(&mut self, (container, ty): (&PyCollectionType, TypeId), arguments: &ruff_python_ast::Arguments, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        use smelt_hir::PyCollectionCtor as Ctor;
+        let span = self.span(arguments.range());
+        let given = arguments.args.first();
+        let is_mapping = given.is_some_and(|argument| {
+            argument.is_dict_expr() || self.static_receiver_type(argument, body).is_some_and(|held| matches!(self.ctx.krate.types.get(held), Some(Type::Dict(..))))
+        });
+        if arguments.args.len() > 1 || (!is_mapping && given.is_some() && arguments.keywords.is_empty()) {
+            return Ok(None);
+        }
+        let slot = self.intern_type(Type::Dict(container.first, container.value));
+        let mut parts = Vec::new();
+        let new = |ctor, operand, owner: &mut Body| owner.push_expr(HirExpr { kind: ExprKind::PyCollectionNew { ctor, args: vec![operand] }, ty, span });
+        match given {
+            Some(argument) if is_mapping => {
+                let mapping = self.expression_with_hint(argument, body, Some(slot))?;
+                let entries = self.entries_at(mapping, slot, body)?.ok_or_else(|| SmeltError::unsupported(span, "a Counter counts with a mapping of int"))?;
+                let pairs = self.dict_pairs(entries, container, body);
+                parts.push(new(Ctor::CounterFromCounts, pairs, body));
+            }
+            Some(argument) => {
+                let (items, _) = self.py_collection_items_list(argument, Some(container.first), body)?;
+                parts.push(new(Ctor::Counter, items, body));
+            }
+            None => {}
+        }
+        if !arguments.keywords.is_empty() {
+            let named = self.kwargs_argument(&arguments.keywords.iter().collect::<Vec<_>>(), container.value, span, body)?;
+            let entries = self.entries_at(named, slot, body)?.unwrap_or(named);
+            let pairs = self.dict_pairs(entries, container, body);
+            parts.push(new(Ctor::CounterFromCounts, pairs, body));
+        }
+        let [counts, named] = *parts else {
+            let nothing = self.py_collection_empty_list(container.first, span, body);
+            return Ok(Some(parts.pop().unwrap_or_else(|| new(Ctor::Counter, nothing, body))));
+        };
+        let block = body.push_block(span);
+        let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
+        let pat = body.push_pattern(HirPattern::Binding(local));
+        body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(counts) });
+        let none = self.intern_type(Type::UNDEFINED);
+        let held = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
+        let added = Self::py_collection_op(smelt_hir::PyCollectionMethod::UpdateCounts, held, vec![named], none, span, body);
+        body.push_stmt_to_block(block, HirStmt::Expr(added));
+        let answer = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
+        Self::block_result(Some(block), answer, body).map(Some)
     }
 
     /// `dict(container)` of a `defaultdict` or `OrderedDict`: a plain dict of

@@ -585,7 +585,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether the property `field` of a record of type `base_ty` is reached by
     /// more than a borrow of its cell.
-    fn reads_through_place(&self, base_ty: TypeId, field: Symbol) -> bool {
+    pub(super) fn reads_through_place(&self, base_ty: TypeId, field: Symbol) -> bool {
         self.is_view_target_type(base_ty)
             || self.field_view_accessors(base_ty, field).is_some()
             || self.stray_field(base_ty, field).is_some()
@@ -1084,6 +1084,23 @@ impl FunctionEmitter<'_> {
             by_case: views.is_closed(from),
             records: cells,
         })
+    }
+
+    /// The record of type `target` that `value`, a view of type `source`, stands for.
+    pub(super) fn record_behind_view(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let viewed = self
+            .viewed_records(source, target)
+            .ok_or_else(|| EmitError::new("internal: no record behind the view is the target"))?;
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_struct_value = {}; {}.expect(\"a narrowed value is an instance of its narrowed class\") }}",
+            value.cloned_value().tight(),
+            self.write_viewed_record(&viewed, target)?
+        )))
     }
 
     /// The handle bound to `smelt_struct_value`, a view, as an `Option` of the

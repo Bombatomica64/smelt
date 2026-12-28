@@ -38,11 +38,12 @@ impl ModuleBuilder<'_> {
         if smelt_stdlib::symbol_keys::is_symbol_storage_key(name) {
             return self.intern_symbol_key(name);
         }
+        let rendered = crate::prototype_members::written_name(name).unwrap_or(name);
         let symbol = self
             .ctx
             .krate
             .symbols
-            .intern_shared(name, &camel_to_snake(name));
+            .intern_shared(name, &camel_to_snake(rendered));
         self.ctx.krate.names.record(symbol, name);
         symbol
     }
@@ -482,6 +483,9 @@ impl ModuleBuilder<'_> {
         // converts (a checked downcast of a polymorphic handle), so a read
         // AND a write of a subclass member (`s.h = 7`) address the
         // subclass's field instead of a field the base type does not have.
+        // An instance is never absent: of an optional local it is the payload.
+        let (present_ty, ..) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, base_ty);
         if ty != base_ty
             && let (
                 Some(Type::Class {
@@ -492,11 +496,14 @@ impl ModuleBuilder<'_> {
                     ..
                 }),
             ) = (
-                self.ctx.krate.types.get(base_ty),
+                self.ctx.krate.types.get(present_ty),
                 self.ctx.krate.types.get(ty),
             )
             && base_class != narrowed_class
         {
+            if let Some(read) = body.expr_at_mut(local_expr) {
+                read.ty = present_ty;
+            }
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::TypeAssert { value: local_expr },
                 ty,
@@ -563,17 +570,15 @@ impl ModuleBuilder<'_> {
         // has to already BE the arm. A container arm is left to the operation
         // that reads it: a list method takes its receiver as it stands, and
         // asks for the arm itself ([`Self::narrowed_receiver`]).
-        let (inner, _, _) =
-            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, base_ty);
-        if inner != base_ty
-            && ty != inner
+        if present_ty != base_ty
+            && ty != present_ty
             && ty != base_ty
-            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
-            && self.reads_as_projected_arm(ty, inner)
+            && matches!(self.ctx.krate.types.get(present_ty), Some(Type::Union(_)))
+            && self.reads_as_projected_arm(ty, present_ty)
         {
             return Ok(Self::projected_optional_arm(
                 local,
-                inner,
+                present_ty,
                 ty,
                 self.span(start, end),
                 body,
@@ -584,15 +589,15 @@ impl ModuleBuilder<'_> {
         // projected out of the present value. What is left may be the absences
         // alone, which the local itself is read for.
         let (kept, _, _) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-        if inner != base_ty
+        if present_ty != base_ty
             && kept != ty
-            && kept != inner
+            && kept != present_ty
             && !matches!(
                 self.ctx.krate.types.get(kept),
                 Some(Type::None(_) | Type::Never)
             )
-            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
-            && self.union_payload_is_concrete(inner)
+            && matches!(self.ctx.krate.types.get(present_ty), Some(Type::Union(_)))
+            && self.union_payload_is_concrete(present_ty)
         {
             body.narrow_from(local_expr, base_ty);
         }
@@ -1020,13 +1025,12 @@ impl ModuleBuilder<'_> {
                 span,
                 outer_body,
             ),
-            // String-to-number parse functions used as values. Both expose a
-            // single string parameter here (`parseInt` with an absent radix);
-            // a callback position that passes the element index as the radix
-            // (`arr.map(parseInt)`) builds the two-parameter `parseInt` in
-            // `callbacks::dispatch`. The parameter is typed `string` so the
-            // parse runs on the real text instead of the erased-operand fallback.
-            "parseInt" => self.builtin_parse_int_closure_expression(false, span, outer_body),
+            // String-to-number parse functions used as values. A callback position
+            // that passes the element index as the radix (`arr.map(parseInt)`)
+            // builds its own `parseInt` in `callbacks::dispatch`. The parameter is typed
+            // `string` so the parse runs on the real text instead of the erased-operand
+            // fallback.
+            "parseInt" => self.parse_int_value(span, outer_body),
             "parseFloat" => self.builtin_string_cast_closure_expression(
                 PrimitiveCastOp::ParseFloat,
                 span,
@@ -1473,23 +1477,27 @@ impl ModuleBuilder<'_> {
         let version_entry =
             string_entry("version", smelt_stdlib::NODE_PROFILE_VERSION_STRING, body);
         let mut entries = vec![version_entry, (versions_key, versions)];
-        let streams: &[(&str, bool)] = if self.ctx.names_process_streams {
-            &[("stdout", false), ("stderr", true)]
-        } else {
-            &[]
-        };
-        for &(field, stderr) in streams {
+        for field in ["stdout", "stderr", "env", "argv"] {
+            if !self.ctx.named_process_members.contains(field) {
+                continue;
+            }
             let key = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(field.to_owned())),
                 ty: string_ty,
                 span,
             });
-            let stream = body.push_expr(Expr {
-                kind: ExprKind::ProcessStream { stderr },
-                ty: unknown_ty,
-                span,
-            });
-            entries.push((key, stream));
+            let value = match field {
+                "env" => self.process_env_value(span, body),
+                "argv" => self.process_argv_value(span, body),
+                _ => body.push_expr(Expr {
+                    kind: ExprKind::ProcessStream {
+                        stderr: field == "stderr",
+                    },
+                    ty: unknown_ty,
+                    span,
+                }),
+            };
+            entries.push((key, value));
         }
         let object = body.push_expr(Expr {
             kind: ExprKind::DictLit(entries),
@@ -1761,42 +1769,27 @@ impl ModuleBuilder<'_> {
         )
     }
 
-    /// Build the `parseInt` function value: `(value: string) => parseInt(value)`,
-    /// or with `with_radix` the two-parameter `(value: string, radix: number)`
-    /// form a callback position needs when its caller passes a second number.
+    /// Build the two-parameter `parseInt`, `(value: string, radix: number)`, that a
+    /// callback position needs when its caller passes a second number.
     pub(in crate::lowering) fn builtin_parse_int_closure_expression(
         &mut self,
-        with_radix: bool,
         span: Span,
         outer_body: &mut Body,
     ) -> smelt_hir::ExprId {
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let float_ty = self.ctx.krate.types.intern(Type::Float);
-        let extra: &[(&str, smelt_hir::TypeId)] = if with_radix {
-            &[("radix", float_ty)]
-        } else {
-            &[]
-        };
-        let int_ty = self.ctx.krate.types.intern(Type::Int);
-        self.builtin_closure_expression(
-            ("value", string_ty),
-            extra,
+        self.builtin_value_closure(
+            [("value", string_ty), ("radix", float_ty)],
+            (None, 2),
             float_ty,
             span,
             outer_body,
-            false,
-            |body, value, extra_reads| {
-                let radix = extra_reads.first().copied().unwrap_or_else(|| {
-                    body.push_expr(Expr {
-                        kind: ExprKind::Literal(Literal::Int(0)),
-                        ty: int_ty,
-                        span,
-                    })
-                });
-                ExprKind::ParseIntRadix {
-                    operand: value,
-                    radix,
-                }
+            |_, body, [operand, radix]| {
+                body.push_expr(Expr {
+                    kind: ExprKind::ParseIntRadix { operand, radix },
+                    ty: float_ty,
+                    span,
+                })
             },
         )
     }

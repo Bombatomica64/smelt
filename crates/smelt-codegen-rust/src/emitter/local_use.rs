@@ -304,6 +304,7 @@ fn inlined_callback_operands(value: &Rvalue) -> Vec<&Operand> {
         } => comparator.iter().chain(key).collect(),
         Rvalue::ListSorted { key, .. }
         | Rvalue::PySorted { key, .. }
+        | Rvalue::PyListSort { key, .. }
         | Rvalue::PythonListExtrema { key, .. }
         | Rvalue::PyExtremum { key, .. } => key.iter().collect(),
         Rvalue::FormDataOp {

@@ -529,6 +529,12 @@ pub(crate) fn items_text(
         methods.extend(pair.into_iter().flatten());
     }
     methods.extend(further_views(mir, context, target, &spelling)?);
+    if context.structural_views().names_class(target) {
+        methods.push(format!(
+            "{} {{ self.source.0.smelt_viewed_class() }}",
+            structural_views::instance_of::CLASS_METHOD
+        ));
+    }
     let method_text = methods.join(" ");
     let codec_types = |carried: &[String]| {
         let each: Vec<String> = carried
@@ -563,11 +569,20 @@ pub(crate) fn items_text(
             String::new(),
         )
     };
+    let object_text = if crate::protocol_objects::are_kept(context) {
+        format!(
+            "{} {{ ::std::rc::Rc::clone(&self.source.0).{}() }} ",
+            crate::protocol_objects::OBJECT_SIGNATURE,
+            crate::protocol_objects::OBJECT_METHOD
+        )
+    } else {
+        String::new()
+    };
     Ok(format!(
         "#[allow(dead_code)]\n\
          struct {view}At{params} {{ source: {name}{source_args}, root: ::std::rc::Rc<dyn ::std::any::Any>, codecs: {own_codecs}, source_codecs: {source_codecs}{callable_field} }}\n\
          #[allow(non_snake_case)]\n\
-         impl{impl_params} {view}{args} for {view}At{params} {{ {method_text} fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> {{ ::std::rc::Rc::clone(&self.source.0).smelt_any() }} fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ self.source.0.smelt_debug(formatter) }} fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ ::std::rc::Rc::clone(&self.source.0).into_smelt_unknown_as_concrete() }} fn smelt_identity(&self) -> *const () {{ self.source.0.smelt_identity() }} fn smelt_root(&self) -> Option<::std::rc::Rc<dyn ::std::any::Any>> {{ Some(::std::rc::Rc::clone(&self.root)) }} }}\n\
+         impl{impl_params} {view}{args} for {view}At{params} {{ {method_text} fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> {{ ::std::rc::Rc::clone(&self.source.0).smelt_any() }} fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ self.source.0.smelt_debug(formatter) }} fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ ::std::rc::Rc::clone(&self.source.0).into_smelt_unknown_as_concrete() }} {object_text}fn smelt_identity(&self) -> *const () {{ self.source.0.smelt_identity() }} fn smelt_root(&self) -> Option<::std::rc::Rc<dyn ::std::any::Any>> {{ Some(::std::rc::Rc::clone(&self.root)) }} }}\n\
          #[allow(dead_code)]\n\
          impl{bounds} {name}{args} {{\n\
          \x20   /// The address of the object behind the handle.\n\

@@ -259,6 +259,22 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
             Slot::Kept,
         ),
         ("const o: Bare = new Held(1); use(o);", Slot::Copy),
+        // A class read as an object is one more, built with its statics.
+        ("const o: Bare = Side; use(o);", Slot::View),
+        ("const o: Bare = TextSide; use(o);", Slot::View),
+        ("const o: Bare = CountSide; use(o);", Slot::Copy),
+        ("const o: Bare = MethodSide; use(o);", Slot::Copy),
+        // Whatever else the class holds is asked of its class value.
+        ("const o: Bare = FixedSide; use(o);", Slot::View),
+        ("const o: Bare = GetterSide; use(o);", Slot::View),
+        (
+            "const o: Bare = Side; const c: Count = Side; c.b = 5; use(o);",
+            Slot::Copy,
+        ),
+        (
+            "const o: Bare = Side; const w: any = Side; w.b = 5; use(o);",
+            Slot::Kept,
+        ),
         // Containers and other ways between the two.
         (
             "const o: Bare = { a: 1 }; const all: unknown[] = []; all.push(o); use(o);",
@@ -367,6 +383,11 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
              interface Same {{ a: number; b?: string; s?: 1 }}\ninterface Broad {{ a: number; b?: string | number; s?: 1 }}\n\
              interface Never {{ a: number; b?: undefined }}\n\
              class Held {{ b = 5; constructor(public a: number) {{}} }}\n\
+             class Side {{ static a = 1; }}\nclass TextSide {{ static a = 1; static b = 's'; }}\n\
+             class CountSide {{ static a = 1; static b = 5; }}\n\
+             class MethodSide {{ static a = 1; static b(): void {{}} }}\n\
+             class FixedSide {{ static a = 1; static readonly b = 's'; }}\n\
+             class GetterSide {{ static a = 1; static get b(): string {{ return 's'; }} }}\n\
              function take(s: Slot): void {{ s.a = 2; }}\nfunction use(b: Bare): void {{ take(b); }}\n\
              {helper}\nfunction run(): void {{ {arrival} }}\n"
         );
@@ -376,6 +397,50 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The interfaces, by name, that TypeScript `body` sees the class `Side` through as the
+/// class itself.
+fn sides_of(body: &str) -> String {
+    let Some(mir) = optimized_mir(&format!(
+        "interface Count {{ a: number; b?: number }}\ninterface Text {{ a: number; b?: string }}\n\
+         interface Named {{ name: string }}\ninterface Made {{ make(): number }}\ninterface Empty {{}}\n\
+         class Side {{ static a = 1; static make(): number {{ return 1; }} }}\n\
+         function run(): void {{ {body} }}\n"
+    )) else {
+        return String::new();
+    };
+    let views = StructuralViews::plan(&mir);
+    let mut names: Vec<&str> = mir
+        .interfaces
+        .iter()
+        .filter(|target| !views.static_sides_of(&mir, target.name).is_empty())
+        .filter_map(|target| mir.symbols.get(target.name))
+        .collect();
+    names.sort_unstable();
+    names.join(" ")
+}
+
+/// A class is itself behind an interface, also one that asks for no static property. Two
+/// interfaces that give a property the class lacks different types get a copy each.
+#[test]
+fn a_class_is_seen_as_itself_where_its_properties_have_one_type() {
+    for (body, sides) in [
+        ("const c: Count = Side; c.b = 5;", "Count"),
+        ("const n: Named = Side; console.log(n.name);", "Named"),
+        ("const m: Made = Side; console.log(m.make());", "Made"),
+        ("const e: Empty = Side; console.log(typeof e);", ""),
+        (
+            "const c: Count = Side; const n: Named = Side; c.b = 5; console.log(n.name);",
+            "Count Named",
+        ),
+        (
+            "const c: Count = Side; const t: Text = Side; c.b = 5; console.log(t.b);",
+            "",
+        ),
+    ] {
+        assert_eq!(sides_of(body), sides, "{body}");
+    }
 }
 
 /// The cases that the model of this rule answers too (`proofs/src/View.antt`), each

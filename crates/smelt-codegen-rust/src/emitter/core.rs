@@ -89,6 +89,7 @@ impl<'mir> FunctionEmitter<'mir> {
             element_views: ::std::cell::OnceCell::new(),
             compared_lists: ::std::cell::OnceCell::new(),
             copies_elements: std::cell::Cell::new(false),
+            named_fields: ::std::cell::OnceCell::new(),
             union_projections: ::std::cell::OnceCell::new(),
             enumeration: ::std::cell::OnceCell::new(),
             folded_throw_payloads: HashSet::new(),
@@ -349,6 +350,9 @@ impl<'mir> FunctionEmitter<'mir> {
     /// that evaluates a call. See the regression test
     /// `shared_capture_borrow_never_spans_a_sibling_closure_call`.
     pub(super) fn local_value(&self, local: LocalId) -> Result<RustExpr, EmitError> {
+        if let Some(field) = self.named_field_expr(local)? {
+            return Ok(field);
+        }
         if self.local_is_maybe_unbound(local)? {
             return self.binding_value(local, false);
         }
@@ -400,6 +404,9 @@ impl<'mir> FunctionEmitter<'mir> {
     /// call. Callers must not construct a single statement that both takes this
     /// mutable borrow and evaluates a call.
     pub(super) fn local_mut_value(&self, local: LocalId) -> Result<RustExpr, EmitError> {
+        if let Some(field) = self.named_field_expr(local)? {
+            return Ok(field);
+        }
         if self.local_is_maybe_unbound(local)? {
             return self.binding_value(local, true);
         }

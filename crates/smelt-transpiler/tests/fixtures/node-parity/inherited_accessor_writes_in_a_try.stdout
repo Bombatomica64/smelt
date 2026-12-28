@@ -1,0 +1,13 @@
+proto set 3
+3 _s
+Cannot set property only of #<Object> which has only a getter
+5
+neg
+neg
+set only 1
+set only 2
+undefined
+bad g
+bad g
+set only 3
+bad g

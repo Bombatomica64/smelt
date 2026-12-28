@@ -177,6 +177,18 @@ pub(crate) fn python_class_name(mir: &Mir, class: Symbol) -> &str {
     name.rsplit('.').next().unwrap_or(name)
 }
 
+/// Whether an exception class of the program is nested in another class, so
+/// that its `__name__` is not its whole name.
+pub(crate) fn nests_an_exception(mir: &Mir) -> bool {
+    mir.classes.iter().any(|class| {
+        class
+            .protocols
+            .iter()
+            .any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyException { .. }))
+            && class_name(mir, class.name).contains('.')
+    })
+}
+
 /// Whether `class` is declared by another name because Python has a built-in
 /// exception of the name it has. An `except` compares both with one list.
 fn has_exception_name(mir: &Mir, class: Symbol) -> bool {

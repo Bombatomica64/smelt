@@ -34,7 +34,8 @@ fn called_methods(mir: &Mir) -> BTreeSet<&str> {
         if let Rvalue::PyValueMethod { method, .. } = value {
             names.insert(method.as_str());
         } else if matches!(value, Rvalue::PyValueContains { .. }) {
-            names.insert("__contains__");
+            // An object with no `__contains__` is walked.
+            names.extend(["__contains__", "__iter__", "__next__"]);
         } else if matches!(value, Rvalue::PyValueIterate { .. }) {
             // What a loop asks, of the object and of its iterator.
             names.extend(["__iter__", "__next__"]);
@@ -134,7 +135,11 @@ fn method_call(
         emitter.method_rust_name(function.name)?,
         args.join(", ")
     );
-    let raised = if function.can_throw { "?" } else { "" };
+    let raised = if emitter.call_is_throwing(function) {
+        "?"
+    } else {
+        ""
+    };
     Ok(format!(
         "smelt_call.bound(&{})?; Some(SmeltPyTyped::into_py_value({call}{raised}))",
         call_shape_text(&shape)

@@ -110,12 +110,21 @@ fn self_is_the_class_called_on() -> TestResult {
             format!("an instance returned as `Self` lost its type: no `{signature}`"),
         )?;
     }
-    // Only the three `None` of `*args: object` are values of no static type.
-    let script = program
-        .split_once("\nfn main() {\n")
+    // Only what `__exit__(self, *args: object)` receives are values of no static
+    // type: three `None`, or the class, the exception and the traceback.
+    let mut script = program
+        .split_once("\nfn main() -> Result<(), Box<dyn std::error::Error>> {\n")
         .and_then(|(_, rest)| rest.split("\n}\n").next())
         .ok_or("the script has no `main`")?
-        .replace("into_py_value(())", "");
+        .to_owned();
+    for given in [
+        "()",
+        "__smelt_exit_type.clone()",
+        "__smelt_exception.clone()",
+        "__smelt_exit_traceback.clone()",
+    ] {
+        script = script.replace(&format!("into_py_value({given})"), "");
+    }
     ensure(
         !script.contains("into_py_value"),
         "the script passes an instance as a value of no static type",
@@ -141,4 +150,11 @@ fn a_base_method_calls_an_override_of_other_types() -> TestResult {
 fn names_of_nested_classes() -> TestResult {
     verified_program("names_of_nested_classes")?;
     Ok(())
+}
+
+/// `a + b` of values of no static type asks `b.__radd__` first where the class
+/// of `b` is below that of `a` and has another one.
+#[test]
+fn reflected_methods_of_subclasses() -> TestResult {
+    verified_program("reflected_methods_of_subclasses").map(drop)
 }

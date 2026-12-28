@@ -88,6 +88,8 @@ enum Taken {
 fn taken(value: &Rvalue) -> Vec<(&Operand, Taken)> {
     match value {
         Rvalue::DictContainsKey { dict, .. }
+        | Rvalue::EnumeratedKeyKept { object: dict, .. }
+        | Rvalue::RemovalCount { object: dict }
         | Rvalue::DictProjection {
             op:
                 DictProjectionOp::Keys
@@ -116,7 +118,10 @@ const fn only_prints(callee: &Callee) -> bool {
             | BuiltinFn::ConsoleWrite
             | BuiltinFn::ConsoleErrorWrite
             | BuiltinFn::PanicThrow => true,
-            BuiltinFn::ErasedListWriteBack => false,
+            BuiltinFn::ErasedListWriteBack
+            | BuiltinFn::AddPrototypeMember
+            | BuiltinFn::RemovePrototypeMember
+            | BuiltinFn::ListedPrototypeMembers => false,
         },
         Callee::Static(..) | Callee::BaseInit(_) | Callee::Indirect(_) | Callee::Op(..) => false,
     }
@@ -198,7 +203,9 @@ impl Scan<'_> {
             for statement in &block.statements {
                 // A closure takes its captures as they are; what it does with
                 // them is in its own body.
-                if matches!(statement.value(), Some(Rvalue::Closure { .. })) {
+                if matches!(statement.value(), Some(Rvalue::Closure { .. }))
+                    || self.is_class_seen_in_place(locals, statement)
+                {
                     continue;
                 }
                 let cast_for = statement
@@ -222,6 +229,25 @@ impl Scan<'_> {
                 self.terminator(locals, terminator, return_ty);
             }
         }
+    }
+
+    /// Whether `statement` reads a class as an object of a record that sees its
+    /// statics in place. The constructor it names has no type, but is not what the
+    /// record is seen through.
+    fn is_class_seen_in_place(&self, locals: &[LocalDecl], statement: &Statement) -> bool {
+        let Statement::Assign {
+            dest,
+            value: Rvalue::ClassValue { class, .. },
+            ..
+        } = statement
+        else {
+            return false;
+        };
+        matches!(
+            declared_local_type(locals, *dest).and_then(|ty| self.mir.types.get(ty)),
+            Some(Type::Class { name, .. })
+                if crate::structural_views::static_side_shares(self.mir, *class, *name)
+        )
     }
 
     /// The types of everything `statement` reads, writes and names.

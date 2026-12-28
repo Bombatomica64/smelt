@@ -450,6 +450,8 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyDefaultDict<K, V> {
     }
     //~ `d[k] = v`.
     fn set(&self, key: K, value: V) { self.store.borrow_mut().insert(key, value); }
+    //~ `d.update(entries)`.
+    fn set_entries(&self, entries: SmeltList<(K, V)>) { self.store.borrow_mut().extend(entries.into_vec()); }
     //~ `d.get(k)`: the value or `None`, never inserting.
     fn get(&self, key: &K) -> Option<V> { self.store.borrow().get(key).cloned() }
     //~ `d.get(k, default)`.
@@ -537,6 +539,8 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
     }
     //~ `od[k] = v`: a new key goes to the end, an existing one keeps its place.
     fn set(&self, key: K, value: V) { self.store.borrow_mut().insert(key, value); }
+    //~ `d.update(entries)`.
+    fn set_entries(&self, entries: SmeltList<(K, V)>) { self.store.borrow_mut().extend(entries.into_vec()); }
     //~ `od.get(k)`.
     fn get(&self, key: &K) -> Option<V> { self.store.borrow().get(key).cloned() }
     //~ `od.get(k, default)`.

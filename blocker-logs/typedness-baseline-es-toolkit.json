@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14570,
+      "concrete": 14574,
       "generic": 591,
-      "erased": 6047
+      "erased": 6048
     },
     "reads": {
       "concrete": 396,
@@ -6157,7 +6157,7 @@
     },
     "src/compat/object/clone.ts": {
       "values": {
-        "concrete": 78,
+        "concrete": 80,
         "generic": 1,
         "erased": 74
       },
@@ -6259,7 +6259,7 @@
     },
     "src/compat/object/defaultsDeep.ts": {
       "values": {
-        "concrete": 41,
+        "concrete": 42,
         "generic": 0,
         "erased": 30
       },
@@ -6446,7 +6446,7 @@
     },
     "src/compat/object/functionsIn.ts": {
       "values": {
-        "concrete": 12,
+        "concrete": 13,
         "generic": 0,
         "erased": 2
       },
@@ -8182,7 +8182,7 @@
       "values": {
         "concrete": 7,
         "generic": 0,
-        "erased": 21
+        "erased": 22
       },
       "reads": {
         "concrete": 0,

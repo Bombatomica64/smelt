@@ -210,6 +210,11 @@ impl FunctionEmitter<'_> {
                 field,
                 value: written,
             } => self.accessor_set_expr(receiver, *field, written),
+            Rvalue::KeyedAccessorSet {
+                receiver,
+                key,
+                value: written,
+            } => self.keyed_accessor_set_expr(receiver, key, written),
             Rvalue::RequirePromiseReceiver { builtin } => Ok(RustExpr::chain(format!(
                 "smelt_require_promise_receiver(&{this}, {builtin:?})",
                 this = self.this_read_text()
@@ -331,7 +336,10 @@ impl FunctionEmitter<'_> {
             Rvalue::PythonDivision { op, lhs, rhs, .. } => self.python_division_expr(*op, lhs, rhs),
             Rvalue::PyExceptionNew { classes, args } => self.py_exception_new_expr(classes, args),
             Rvalue::PyStr { value: text_of } => self.py_text_expr(text_of, false),
-            Rvalue::PyValueTypeName { value: named } => self.python_type_name(named),
+            Rvalue::PyValueTypeName {
+                value: named,
+                qualified,
+            } => self.python_type_name(named, *qualified),
             Rvalue::PyValueInstance {
                 value: tested,
                 targets,
@@ -351,9 +359,14 @@ impl FunctionEmitter<'_> {
                 let exception_text = self.operand_expr(exception)?;
                 Ok(exception_text.postfix(".args()"))
             }
-            Rvalue::PyExceptionTypeName { exception } => Ok(self
-                .operand_expr(exception)?
-                .postfix(".type_name().to_owned()")),
+            Rvalue::PyExceptionTypeName {
+                exception,
+                qualified,
+            } => Ok(self.operand_expr(exception)?.postfix(if *qualified {
+                ".qualified_type_name().to_owned()"
+            } else {
+                ".type_name().to_owned()"
+            })),
             Rvalue::PyWrite {
                 text,
                 stderr,
@@ -374,6 +387,36 @@ impl FunctionEmitter<'_> {
                 let exception_text = self.operand_expr(exception)?;
                 Ok(exception_text.postfix(".value()"))
             }
+            Rvalue::PyExceptionClassOf { exception } => {
+                Ok(self.operand_borrow_expr(exception)?.postfix(".class()"))
+            }
+            Rvalue::PyExceptionClassNew { classes } => self.py_exception_class_expr(classes),
+            Rvalue::PyExceptionClassBelow { class, classes } => {
+                let names = self.py_class_tags_literal(classes);
+                Ok(self
+                    .operand_borrow_expr(class)?
+                    .postfix(format!(".is_below({names})")))
+            }
+            Rvalue::PyExceptionClassName { class } => Ok(self
+                .operand_borrow_expr(class)?
+                .postfix(".name().to_owned()")),
+            Rvalue::PyExceptionContext { exception } => {
+                Ok(self.operand_borrow_expr(exception)?.postfix(".context()"))
+            }
+            Rvalue::PyExceptionHandling { step, exception } => {
+                let (receiver, method) = match step {
+                    smelt_hir::PyHandlingStep::Raised => (self.operand_expr(exception)?, "raised"),
+                    smelt_hir::PyHandlingStep::Noted => (self.operand_expr(exception)?, "noted"),
+                    smelt_hir::PyHandlingStep::Starts => {
+                        (self.operand_borrow_expr(exception)?, "handling")
+                    }
+                    smelt_hir::PyHandlingStep::Ends => {
+                        (self.operand_borrow_expr(exception)?, "handled")
+                    }
+                };
+                Ok(receiver.postfix(format!(".{method}()")))
+            }
+            Rvalue::PyExceptionTraceback { .. } => Ok(RustExpr::path("SmeltPyTraceback")),
             Rvalue::PyExceptionCaughtBy {
                 exception,
                 classes,
@@ -417,6 +460,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueIterate { .. }
             | Rvalue::PyValueUnpack { .. }
             | Rvalue::PySorted { .. }
+            | Rvalue::PyListSort { .. }
             | Rvalue::PyExtremum { .. }
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
@@ -446,6 +490,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::UrlNew { .. }
             | Rvalue::PyListPopAt { .. }
             | Rvalue::PyListDeleteAt { .. }
+            | Rvalue::PyListStoreAt { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
             | Rvalue::JsonParse { .. } => Err(EmitError::new(
@@ -468,9 +513,16 @@ impl FunctionEmitter<'_> {
             } => self.typed_array_new_expr(class_name, args),
             // A real read: a server must see its environment (`PORT`). The
             // profile's one fixed variable, `TZ`, never reaches here.
+            // A program that holds `process.env` as a value can write to it.
+            Rvalue::ProcessEnvRead { name } if self.context.demand().has(Need::ProcessEnv) => {
+                Ok(RustExpr::chain(format!(
+                    "smelt_process_env().get(&JsString::from({name:?})).flatten()"
+                )))
+            }
             Rvalue::ProcessEnvRead { name } => {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
+            Rvalue::ProcessEnv => Ok(RustExpr::atom("smelt_process_env()")),
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
             Rvalue::ConsoleValue => {
                 self.context.mark_console_inspect_used();
@@ -1131,6 +1183,12 @@ impl FunctionEmitter<'_> {
             | Rvalue::GeneratorCollect { builtin: true, .. }
             | Rvalue::GeneratorTake { builtin: true, .. } => {
                 self.builtin_iterator_step_expr(value, dest_ty)
+            }
+            Rvalue::RemovalCount { object } => Ok(self
+                .operand_borrow_expr(object)?
+                .postfix(".removal_count()")),
+            Rvalue::EnumeratedKeyKept { object, key, since } => {
+                self.enumerated_key_kept_expr(object, key, since.as_ref())
             }
             Rvalue::WalkGoesOn { position } => Ok(RustExpr::loose(format!(
                 "{} != usize::MAX",

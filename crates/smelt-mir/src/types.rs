@@ -121,12 +121,19 @@ pub struct Mir {
     /// [`smelt_hir::Crate::container_classes`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub container_classes: Vec<(Symbol, String)>,
+    /// Whether some module has a state of its own, because code asks for it while
+    /// it runs or because evaluating it waits ([`smelt_hir::Module::on_demand`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_module_states: bool,
     /// The names of the getters a record of the program can store.
     #[serde(default)]
     pub stored_getters: crate::GetterNames,
     /// These and the names of the getters the classes declare.
     #[serde(default)]
     pub declared_getters: crate::GetterNames,
+    /// The names of the properties of the program with a getter or a setter.
+    #[serde(default)]
+    pub accessor_names: crate::GetterNames,
     /// [`smelt_hir::Crate::keyed_record_reads`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
@@ -237,8 +244,10 @@ impl Mir {
             names,
             accessor_fields: Vec::new(),
             container_classes: Vec::new(),
+            has_module_states: false,
             stored_getters: crate::GetterNames::default(),
             declared_getters: crate::GetterNames::default(),
+            accessor_names: crate::GetterNames::default(),
             keyed_record_reads: Vec::new(),
             objects_convert_themselves: false,
             presence_fields: Vec::new(),
@@ -542,16 +551,20 @@ pub enum MirClassProtocol {
     },
     /// A Python `Enum` (`smelt_hir::ClassProtocol::PyEnum`).
     PyEnum {
-        /// Whether each constant is also the `int` in its field `value`.
-        is_int: bool,
+        /// What each constant also is, by the value in its field `value`.
+        also: Option<smelt_hir::PyEnumData>,
     },
     /// A Python exception class (`smelt_hir::ClassProtocol::PyException`).
     PyException {
         /// The builtin exception class the class's topmost program base
         /// derives from.
         builtin_base: Symbol,
+        /// The class's name after its module's.
+        shown: Symbol,
         /// MIR function reading the instance's `args`.
         args: FuncId,
+        /// MIR function reading what holds its `__context__`.
+        context: Option<FuncId>,
     },
 }
 
@@ -1673,4 +1686,14 @@ pub enum BuiltinFn {
     /// reaches (the check of a binding read before it is initialized,
     /// `lowering::early_reads` in the TypeScript frontend).
     PanicThrow,
+    /// Give the prototype object of a built-in a member. Arguments: the name of
+    /// the built-in, that of the member, the member, and whether `for..in`
+    /// lists it. Gives the member.
+    AddPrototypeMember,
+    /// Take one away from it. Arguments: both names.
+    RemovePrototypeMember,
+    /// Add what the prototypes of an object list to the keys a `for..in` over
+    /// it visits. Arguments: the keys, and the object or the name of its
+    /// built-in.
+    ListedPrototypeMembers,
 }

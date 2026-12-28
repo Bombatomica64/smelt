@@ -9,7 +9,7 @@
 
 /// The methods of Python's own types that a dynamic value answers.
 const DYNAMIC_METHODS: &[&str] = &[
-    "__getitem__", "__setitem__", "__delitem__", "add", "append", "appendleft", "capitalize", "clear", "copy", "count", "difference", "difference_update", "discard", "endswith", "extend",
+    "__getitem__", "__setitem__", "__delitem__", "__next__", "add", "append", "appendleft", "capitalize", "clear", "copy", "count", "difference", "difference_update", "discard", "endswith", "extend",
     "extendleft", "find", "get", "index", "insert", "intersection", "intersection_update", "isalnum", "isalpha", "isdecimal", "isdigit", "isdisjoint", "isspace", "issubset", "issuperset",
     "items", "join", "keys", "lower", "lstrip", "partition", "pop", "popitem", "popleft", "remove", "removeprefix", "removesuffix", "replace", "reverse", "rfind",
     "rindex", "rotate", "rpartition", "rsplit", "rstrip", "setdefault", "sort", "split", "splitlines", "startswith", "strip", "swapcase", "symmetric_difference", "symmetric_difference_update", "title",
@@ -137,19 +137,112 @@ impl ModuleBuilder<'_> {
         Some(body.push_expr(HirExpr { kind: ExprKind::PyValueContains { value: searched, item: asked }, ty, span }))
     }
 
-    /// `value`, as the generator of its items when it has no static type.
-    fn stepped(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+    /// `value`, as the generator of its items where only one says what they are: it has
+    /// no static type, or its class writes an `__iter__` that is or answers one.
+    fn stepped(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let yield_ty = Self::expr_ty(body, value);
-        if !self.is_python_value(yield_ty) {
-            return value;
+        if self.iterator_method(yield_ty).is_some_and(|iterator| matches!(self.ctx.krate.types.get(iterator), Some(Type::Generator { .. }))) {
+            return self.protocol_method_expr(ProtocolMethodCall { receiver: value, method: "__iter__".to_owned(), args: Vec::new() }, body);
         }
+        if !self.is_python_value(yield_ty) {
+            return Ok(value);
+        }
+        Ok(self.dynamic_steps(value, body))
+    }
+
+    /// The generator of the items of `value`, which has no static type.
+    fn dynamic_steps(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
         if self.program_classes.writes_method("__iter__") {
             self.program_code_ran();
         }
+        let yield_ty = Self::expr_ty(body, value);
         let none_ty = self.intern_type(Type::UNDEFINED);
         let ty = self.intern_type(Type::Generator { is_async: false, yield_ty, return_ty: none_ty, next_ty: none_ty });
         let span = Self::expr_span(body, value);
         body.push_expr(HirExpr { kind: ExprKind::PyValueIterate { value }, ty, span })
+    }
+
+    /// [`Self::stepped`], which also walks an object whose class answers another with a
+    /// `__next__`.
+    fn stepped_through(&mut self, value: smelt_hir::ExprId, range: TextRange, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let steps = self.stepped(value, body)?;
+        let Some(item) = self.iterator_method(Self::expr_ty(body, steps)).and_then(|iterator| self.method_answer(iterator, "__next__")) else {
+            return Ok(steps);
+        };
+        let params = [TemplateParam { name: "__smelt_items".to_owned(), value: steps }];
+        self.generator_template("for __smelt_item in __smelt_items:\n    yield __smelt_item\n", &params, item, range, body, |_, _| Ok(()))
+    }
+
+    /// `next(iterator)` or `next(iterator, default)` of an object: what its `__next__`
+    /// answers, or `default` where that raises `StopIteration`.
+    fn next_of_object(&mut self, (iterator, default): (smelt_hir::ExprId, Option<smelt_hir::ExprId>), range: TextRange, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        const ANSWER: &str = "__smelt_next = __smelt_iterator.__next__()\n";
+        const ANSWER_OR_DEFAULT: &str = "try:\n    __smelt_next = __smelt_iterator.__next__()\nexcept StopIteration:\n    __smelt_next = __smelt_default\n";
+        let (span, ty) = (self.span(range), Self::expr_ty(body, iterator));
+        let Some(answer) = self.method_answer(ty, "__next__").or_else(|| self.is_python_value(ty).then_some(ty)) else {
+            return Err(SmeltError::unsupported(span, "next() takes an iterator: a generator, or an object with a `__next__`"));
+        };
+        let block = body.push_block(span);
+        let mut bound = vec![("__smelt_iterator", self.bind_temporary(iterator, span, body, block))];
+        let mut result_ty = answer;
+        if let Some(fallback) = default {
+            result_ty = self.either_type((answer, Self::expr_ty(body, fallback)), span)?;
+            bound.push(("__smelt_default", self.bind_temporary(fallback, span, body, block)));
+        }
+        let result = body.push_local(self.synthetic_local("__smelt_next", result_ty, true, span));
+        let pat = body.push_pattern(HirPattern::Binding(result));
+        body.push_stmt_to_block(block, HirStmt::Let { pat, ty: result_ty, value: None });
+        bound.push(("__smelt_next", result));
+        self.inline_template(if default.is_some() { ANSWER_OR_DEFAULT } else { ANSWER }, &bound, range, body, block)?;
+        let read = body.push_expr(HirExpr { kind: ExprKind::Local(result), ty: result_ty, span });
+        Self::block_result(Some(block), read, body)
+    }
+
+    /// `value` read from a local of `block`, which holds it from there on.
+    fn held_value(&mut self, value: smelt_hir::ExprId, block: smelt_hir::BlockId, body: &mut Body) -> smelt_hir::ExprId {
+        let (ty, span) = (Self::expr_ty(body, value), Self::expr_span(body, value));
+        let local = self.bind_temporary(value, span, body, block);
+        body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span })
+    }
+
+    /// Whether a value of type `ty` is a generator, or has nothing but an `__iter__` to
+    /// say what is in it.
+    fn is_walked_once(&self, ty: TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Generator { is_async: false, .. })) || self.iterator_method(ty).is_some()
+    }
+
+    /// `asked in searched` of what is walked: the items up to the first one that equals
+    /// it, as the loop of `any(asked == item for item in searched)`.
+    fn generator_contains(&mut self, asked: smelt_hir::ExprId, searched: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        const TEST: &str = "any(__smelt_asked == __smelt_item for __smelt_item in __smelt_searched)";
+        let range = TextRange::new(span.start.into(), span.end.into());
+        let statements = Self::template_statements(TEST, range, span)?;
+        let [Stmt::Expr(test)] = statements.as_slice() else {
+            return Err(SmeltError::unsupported(span, "internal error: a containment test is one expression"));
+        };
+        let steps = self.stepped_through(searched, range, body)?;
+        let block = body.push_block(span);
+        let found = self.with_block_scope(|this| {
+            for (name, value) in [("__smelt_asked", asked), ("__smelt_searched", steps)] {
+                let local = this.bind_temporary(value, span, body, block);
+                this.scope.locals.insert(name.to_owned(), local);
+            }
+            this.expression(&test.value, body)
+        })?;
+        Self::block_result(Some(block), found, body)
+    }
+
+    /// The type of what the `__iter__` of the class `ty` answers, where it has one.
+    fn iterator_method(&self, ty: TypeId) -> Option<TypeId> {
+        self.method_answer(ty, "__iter__")
+    }
+
+    /// The return type of the method `name` of the class `ty`.
+    fn method_answer(&self, ty: TypeId, name: &str) -> Option<TypeId> {
+        match self.item_ref(self.class_method_dispatch(ty, name)?.item) {
+            Item::Function(method) => Some(method.return_ty),
+            _ => None,
+        }
     }
 
     /// `sum(items, start)` of values with no static type: `start + item`, for
@@ -182,7 +275,7 @@ impl ModuleBuilder<'_> {
         let pat = body.push_pattern(HirPattern::Binding(item));
         let read = |local: smelt_hir::LocalId, inner: &mut Body| inner.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
         let (left, right) = (read(total, body), read(item, body));
-        let value = body.push_expr(HirExpr { kind: ExprKind::PyValueCall { op: smelt_hir::PyValueOp::Add, left, right }, ty, span });
+        let value = body.push_expr(HirExpr { kind: ExprKind::PyValueCall { op: smelt_hir::PyValueOp::Arithmetic(smelt_hir::PyArithmeticOp::Add), left, right }, ty, span });
         let target = read(total, body);
         body.push_stmt_to_block(step, HirStmt::Assign { target, value });
         let list_ty = Self::local_ty(body, held);

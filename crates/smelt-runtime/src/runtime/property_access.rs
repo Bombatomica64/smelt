@@ -31,7 +31,7 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
         //~ array's side table (`SmeltArray::props`).
         SmeltUnknown::Array(array) => {
             let key_text = key.to_string_lossy();
-            if let Ok(index) = key_text.parse::<usize>() { array.set_index(index, value); }
+            if let Some(index) = smelt_canonical_array_index(&key_text) { array.set_index(index as usize, value); }
             else { array.set_named_property(key_text, value); }
         }
         other => smelt_set_non_object_property(other, key, value),
@@ -75,7 +75,7 @@ fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<S
             return Some(format!("Cannot set properties of {absent} (setting '{name}')"));
         }
         SmeltUnknown::String(text) => {
-            if name == "length" || name.parse::<usize>().is_ok_and(|index| index < text.len()) {
+            if name == "length" || smelt_canonical_array_index(&name).is_some_and(|index| (index as usize) < text.len()) {
                 return Some(format!("Cannot assign to read only property '{name}' of string '{text}'"));
             }
             ("string", text.to_string())
@@ -187,11 +187,12 @@ fn smelt_record_inherited(record: &SmeltRecord<JsString, SmeltUnknown>, key: &st
 
 /// Whether `object` is an accessor marker: the erased form of an object
 /// literal's `get`/`set`, holding its getter under `__smelt_get`, its setter
-/// under `__smelt_setter` (not `__smelt_set`, the erased Set's tag), or both, and nothing else.
+/// under `__smelt_setter` (not `__smelt_set`, the erased Set's tag), or both; one of a
+/// base class without a setter also names that class (`__smelt_declared_by`).
 #[allow(dead_code)]
 fn smelt_is_accessor(object: &SmeltObject) -> bool {
     let keys = object.keys();
-    !keys.is_empty() && keys.len() <= 2 && keys.iter().all(|key| key.eq_str("__smelt_get") || key.eq_str("__smelt_setter"))
+    !keys.is_empty() && keys.len() <= 2 && keys.iter().all(|key| key.eq_str("__smelt_get") || key.eq_str("__smelt_setter") || key.eq_str("__smelt_declared_by"))
 }
 
 /// What a property read of an object answers for the stored `value`: an
@@ -218,30 +219,60 @@ fn smelt_resolve_accessor(value: SmeltUnknown, receiver: impl FnOnce() -> SmeltU
     }
 }
 
-/// `object[key] = value` as JavaScript's [[Set]] does it on an object
-/// literal's own properties: a stored accessor runs its setter with `object`
-/// as `this` (an accessor without one ignores the write, as sloppy-mode
-/// JavaScript does), and so does an accessor of the object's class; any other
-/// key stores the value.
+/// The accessor a write of the property `key` of `object` meets: the object's own,
+/// else, where it has no such property, the one of its class or its prototype.
+fn smelt_written_accessor(object: &SmeltObject, key: &JsString) -> Option<SmeltObject> {
+    let accessor = |held: Option<SmeltUnknown>| match held { Some(SmeltUnknown::Object(found)) if smelt_is_accessor(&found) => Some(found), _ => None };
+    if let Some(own) = object.get(key) { return accessor(Some(own)); }
+    if !object.store.borrow().has_internal_keys() { return None; }
+    let name = key.to_string_lossy();
+    accessor(object.get(&format!("__smelt_method:{name}")).or_else(|| object.get(&format!("__smelt_proto:{name}"))))
+}
+
+/// `object[key] = value` as JavaScript's [[Set]] does it: an accessor of the
+/// property runs its setter with `object` as `this`, or throws where it has only
+/// a getter; any other key stores the value.
 #[allow(dead_code)]
 fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: SmeltUnknown) {
     let key: JsString = key.into();
-    if let Some(SmeltUnknown::Object(accessor)) = object.get(&key) && smelt_is_accessor(&accessor) && !matches!(&value, SmeltUnknown::Object(new) if smelt_is_accessor(new)) {
-        if let Some(SmeltUnknown::Function(smelt_setter)) = accessor.get("__smelt_setter") {
+    let installs = matches!(&value, SmeltUnknown::Object(new) if smelt_is_accessor(new));
+    let Some(accessor) = (!installs).then(|| smelt_written_accessor(object, &key)).flatten() else {
+        object.insert(key, value);
+        return;
+    };
+    let Some(SmeltUnknown::Function(setter)) = accessor.get("__smelt_setter") else {
+        let class = match accessor.get("__smelt_declared_by").or_else(|| object.get("__smelt_class")) { Some(SmeltUnknown::String(name)) => name.to_string_lossy(), _ => "Object".to_owned() };
+        smelt_throw_builtin_error("TypeError", format!("Cannot set property {} of #<{class}> which has only a getter", key.to_string_lossy()));
+    };
 // @smelt:if this_channel
-            let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));
+    let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));
 // @smelt:end
-            (smelt_setter)(Vec::from([value])).unwrap_or_else(|error| smelt_panic_throw(error));
-        }
-        return;
-    }
-    if object.store.borrow().has_internal_keys() && !object.contains_key(&key) && let Some(SmeltUnknown::Object(accessor)) = object.get(&format!("__smelt_method:{}", key.to_string_lossy())) && smelt_is_accessor(&accessor) {
-        if let Some(SmeltUnknown::Function(setter)) = accessor.get("__smelt_setter") { (setter)(Vec::from([value])).unwrap_or_else(|error| smelt_panic_throw(error)); }
-        return;
-    }
-    object.insert(key, value);
+    (setter)(Vec::from([value])).unwrap_or_else(|error| smelt_panic_throw(error));
 }
 
+// @smelt:if guarded_write
+/// Whether a write of the property `key` of `target` may run code of the program: a
+/// setter, or the storage of an instance or a class behind the value.
+fn smelt_write_may_run_code(target: &SmeltUnknown, key: impl Into<JsString>) -> bool {
+    match target {
+        SmeltUnknown::Object(object) => SmeltRecord::<JsString, SmeltUnknown> { id: object.id, store: object.store.clone() }.smelt_is_view() || object.store.borrow().has_internal_keys() || smelt_written_accessor(object, &key.into()).is_some(),
+        SmeltUnknown::Function(_) => true,
+        _ => false,
+    }
+}
+
+impl<K, V> SmeltRecord<K, V> {
+    /// Whether this record is a view of another object, which its writes reach.
+    fn smelt_is_view(&self) -> bool {
+// @smelt:if live_views
+        self.store.is_live()
+// @smelt:else
+//=         false
+// @smelt:end
+    }
+}
+
+// @smelt:end
 impl SmeltRecord<JsString, SmeltUnknown> {
     /// This record as an erased object over the SAME store: the identity and
     /// every write are shared, which is what a getter's or setter's `this`
@@ -409,7 +440,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ synthesized on read, exactly like the erased `Map`'s `.size` below. An
     //~ own field still wins, and the payload's *methods* stay on the
     //~ prototype rather than becoming own members.
-    if let Some(SmeltUnknown::String(text)) = map.get("__smelt_string").and_then(|_| map.get("value")).filter(|_| !map.contains_key(field)) { if field == "length" { return SmeltUnknown::Number(smelt_units_to_number(text.len())); } if let Ok(index) = field.parse::<usize>() { return text.char_at(index).map_or(SmeltUnknown::Undefined, SmeltUnknown::String); } }
+    if let Some(SmeltUnknown::String(text)) = map.get("__smelt_string").and_then(|_| map.get("value")).filter(|_| !map.contains_key(field)) { if field == "length" { return SmeltUnknown::Number(smelt_units_to_number(text.len())); } if let Some(index) = smelt_canonical_array_index(field) { return text.char_at(index as usize).map_or(SmeltUnknown::Undefined, SmeltUnknown::String); } }
     //~ A builtin read as a value is a marker record (`smelt_builtin_namespace`),
     //~ and JavaScript answers property reads on it: `Array.prototype` is the
     //~ builtin's prototype object and `Array.isArray` is a function value. Both
@@ -418,7 +449,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ unmodeled member stays `undefined` rather than becoming a callable that
     //~ cannot run.
     if !map.contains_key(field) { if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_namespace").and_then(|_| map.get("name")) { if field == "prototype" { return smelt_builtin_prototype_object(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), "static", field) { return member; } } }
-    if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_prototype") { if field == "constructor" && !map.contains_key("constructor") { return smelt_builtin_namespace(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), "prototype", field) { return member; } }
+    if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_prototype") { if field == "constructor" && !map.contains_key("constructor") { return smelt_builtin_namespace(&class.to_string_lossy()); }/*@if prototype_members*/ if map.contains_key(field) { return map.get(field).unwrap_or(SmeltUnknown::Undefined); }/*@end*/ if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), "prototype", field) { return member; }/*@if prototype_members*/ if let Some(method) = smelt_built_in_method(&class.to_string_lossy(), field) { return method; }/*@end*/ }
     //~ A live view (`smelt_live_container`) answers from the typed container
     //~ it was erased from; its marker array is refreshed before any other
     //~ read below walks it.
@@ -611,6 +642,9 @@ fn smelt_object_prototype_apply(key: &str, args: Vec<SmeltUnknown>) -> SmeltUnkn
 //~ member passes it on as the leading argument `smelt_object_prototype_apply`
 //~ reads. A program with no channel never reaches a member that way.
 fn smelt_object_prototype_member(field: &str) -> Option<SmeltUnknown> {
+// @smelt:if prototype_members
+    if let Some(member) = smelt_prototype_own_member("Object", field) { return Some(member); }
+// @smelt:end
     let key: &'static str = match field {
         "toString" => "Object.prototype.toString",
         "toLocaleString" => "Object.prototype.toLocaleString",
@@ -683,6 +717,9 @@ fn smelt_throw_absent_member(value: &SmeltUnknown, field: &str) -> ! {
 /// Read a property off any erased value (JS `value.field`); an absent value throws.
 fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
     /*@if construct*/if let Some(answer) = smelt_proxy_get(value, field) { return answer; }/*@end*/
+// @smelt:if prototype_members
+    if let Some(member) = smelt_added_member(value, field) { return member; }
+// @smelt:end
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         //~ A marker-bearing host record resolves its MODELED MEMBERS first.
@@ -789,16 +826,16 @@ fn smelt_index_key(value: &SmeltUnknown, key: SmeltUnknown) -> SmeltUnknown {
 //~ would double them in a clone), so they belong here and not on the
 //~ prototype half.
 /// Whether a boxed-`String` wrapper answers `key` as one of its OWN properties.
-fn smelt_boxed_string_own_property(map: &SmeltObject, key: &str) -> bool { let Some(SmeltUnknown::String(text)) = map.get("__smelt_string").and_then(|_| map.get("value")) else { return false; }; key == "length" || key.parse::<usize>().is_ok_and(|index| index < text.len()) }
+fn smelt_boxed_string_own_property(map: &SmeltObject, key: &str) -> bool { let Some(SmeltUnknown::String(text)) = map.get("__smelt_string").and_then(|_| map.get("value")) else { return false; }; key == "length" || smelt_canonical_array_index(key).is_some_and(|index| (index as usize) < text.len()) }
 /// Whether `value` has `key` as an own property (JS `Object.hasOwn`).
 fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized)) -> bool { let key = key.host_text(); let key: &str = &key;
     match value {
-        SmeltUnknown::Object(map) if smelt_host_buffer_marker(map).is_some() => smelt_host_buffer_element(map, key).is_some(),
+        SmeltUnknown::Object(map) if let Some(marker) = smelt_host_buffer_marker(map) => smelt_host_buffer_element_kind(marker).is_some() && smelt_host_buffer_element(map, key).is_some(),
         //~ A class value owns its `prototype`, which a read answers from the
         //~ interned class prototype rather than a stored entry.
-        SmeltUnknown::Object(map) => map.contains_key(key) || smelt_boxed_string_own_property(map, key) || (key == "prototype" && map.contains_key("__smelt_class_value")),
-        SmeltUnknown::Array(values) => key == "length" || values.named_keys().contains(&key.to_owned()) || key.parse::<usize>().is_ok_and(|index| index < values.len() && !values.is_hole(index)),
-        SmeltUnknown::String(text) => key == "length" || key.parse::<usize>().is_ok_and(|index| index < text.len()),
+        SmeltUnknown::Object(map) => map.contains_key(key) || smelt_boxed_string_own_property(map, key) || /*@if class_value*/smelt_class_value_property(map, key) == Some(true) || /*@end*/(key == "prototype" && map.contains_key("__smelt_class_value")),
+        SmeltUnknown::Array(values) => key == "length" || values.named_keys().contains(&key.to_owned()) || smelt_canonical_array_index(key).is_some_and(|index| (index as usize) < values.len() && !values.is_hole(index as usize)),
+        SmeltUnknown::String(text) => key == "length" || smelt_canonical_array_index(key).is_some_and(|index| (index as usize) < text.len()),
         //~ Every function owns `name` and `length`; a constructor (a `function`
         //~ declaration or expression, a class) owns its `prototype`, an arrow
         //~ or a method does not; an expando property is its own too.
@@ -816,6 +853,9 @@ fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Siz
 fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized)) -> bool { let key = key.host_text(); let key: &str = &key;
     /*@if construct*/if let Some(answer) = smelt_proxy_has(value, key) { return answer; }/*@end*/
     if smelt_has_own_property(value, key) { return true; }
+// @smelt:if prototype_members
+    if smelt_added_member(value, key).is_some() { return true; }
+// @smelt:end
     // A buffer view holds its `length`/`byteLength` accessors on this object;
     // in JavaScript they are prototype accessors, so `in` finds them and
     // `Object.hasOwn` does not.
@@ -825,8 +865,9 @@ fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized))
         //~ the erased object carries as `__smelt_method:`/`__smelt_proto:`
         //~ entries (the same ones a property READ resolves through), so
         //~ `'getResponse' in err` is true for an erased `HTTPException`.
-        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || smelt_object_prototype_member(key).is_some(),
+        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || (matches!(key, "call" | "apply" | "bind") && map.contains_key("__smelt_call")) || /*@if class_value*/smelt_class_value_property(map, key).is_some() || /*@end*/smelt_object_prototype_member(key).is_some(),
         SmeltUnknown::Array(_) | SmeltUnknown::String(_) => key == "__smelt_symbol_iterator" || smelt_object_prototype_member(key).is_some(),
+        SmeltUnknown::Function(_) => matches!(key, "call" | "apply" | "bind") || smelt_object_prototype_member(key).is_some(),
         _ => false,
     }
 }

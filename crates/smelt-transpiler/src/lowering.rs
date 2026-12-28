@@ -487,7 +487,16 @@ fn lower_run(
         let sources = LoweredSources::of(&ordered, &run.file_ids);
         plan_test_imports(&run.sources, &source_modules, lowering.krate_mut());
         smelt_hir::static_calls::specialize_static_calls(lowering.krate_mut());
+        let graph = ImportGraph::of(&run.sources);
+        mark_on_demand(
+            &graph,
+            &graph.evaluated_on_demand(),
+            &source_modules,
+            lowering.krate_mut(),
+        );
         lowering.krate_mut().drain_promises_at_exit();
+        let awaiting = importers_of_awaiting(&graph, &source_modules, lowering.krate_mut());
+        mark_on_demand(&graph, &awaiting, &source_modules, lowering.krate_mut());
         Ok(LoweredCrate {
             krate: lowering.into_crate(),
             modules: focused,
@@ -746,6 +755,7 @@ fn lower_and_settle(krate: &smelt_hir::Crate) -> Result<EmittableMir, Box<dyn st
     smelt_codegen_rust::settle_function_arguments(&mut mir);
     smelt_codegen_rust::settle_class_getter_slots(&mut mir);
     smelt_codegen_rust::settle_destination_instances(&mut mir);
+    smelt_mir::drop_unused_records(&mut mir);
     Ok(EmittableMir { mir, settled })
 }
 
@@ -808,23 +818,82 @@ struct ImportGraph {
     /// The positions of the sources each source evaluates before itself, in
     /// source order.
     imports: Vec<Vec<usize>>,
+    /// The positions of the sources each source evaluates when its code asks
+    /// for them ([`ManifestSource::loaded_imports`]).
+    loads: Vec<Vec<usize>>,
+}
+
+/// A module evaluated when code asks for it, and what evaluating it does.
+struct LoadedSource {
+    /// The modules evaluating it evaluates, itself last, in the order they run.
+    order: Vec<usize>,
+    /// The modules that can be running meanwhile: each asks for it, directly or
+    /// through others.
+    running: Vec<usize>,
+    /// Whether evaluating it can run one that asks for it.
+    cyclic: bool,
 }
 
 impl ImportGraph {
     /// The graph of `sources`.
     fn of<S: Borrow<ManifestSource>>(sources: &[S]) -> Self {
         let index = source_index(sources);
-        let imports = sources
-            .iter()
-            .map(|source| {
-                let imports = &source.borrow().evaluated_imports;
-                imports
-                    .iter()
-                    .filter_map(|dependency| index.get(dependency.as_path()).copied())
-                    .collect()
+        let positions = |paths: &[PathBuf]| -> Vec<usize> {
+            paths
+                .iter()
+                .filter_map(|path| index.get(path.as_path()).copied())
+                .collect()
+        };
+        let edges = |of: fn(&ManifestSource) -> &[PathBuf]| -> Vec<Vec<usize>> {
+            sources
+                .iter()
+                .map(|source| positions(of(source.borrow())))
+                .collect()
+        };
+        Self {
+            imports: edges(|source| &source.evaluated_imports),
+            loads: edges(|source| &source.loaded_imports),
+        }
+    }
+
+    /// The modules some code asks for, in the order of their positions.
+    fn loaded(&self) -> Vec<LoadedSource> {
+        let mut roots: Vec<usize> = self.loads.iter().flatten().copied().collect();
+        roots.sort_unstable();
+        roots.dedup();
+        roots
+            .into_iter()
+            .map(|root| {
+                let running: Vec<usize> = (0..self.imports.len())
+                    .filter(|&module| module != root && self.reached(module).contains(&root))
+                    .collect();
+                let reached = self.reached(root);
+                LoadedSource {
+                    order: self.evaluation_order(std::iter::once(root)),
+                    cyclic: running.iter().any(|module| reached.contains(module)),
+                    running,
+                }
             })
-            .collect();
-        Self { imports }
+            .collect()
+    }
+
+    /// Every module evaluating the modules some code asks for evaluates.
+    fn evaluated_on_demand(&self) -> Vec<usize> {
+        self.evaluation_order(self.loads.iter().flatten().copied())
+    }
+
+    /// The modules running `module` can evaluate, at start or on demand, itself
+    /// included.
+    fn reached(&self, module: usize) -> HashSet<usize> {
+        let mut reached = HashSet::new();
+        let mut pending = vec![module];
+        while let Some(next) = pending.pop() {
+            if reached.insert(next) {
+                let edges = [&self.imports, &self.loads];
+                pending.extend(edges.iter().filter_map(|edge| edge.get(next)).flatten());
+            }
+        }
+        reached
     }
 
     /// The positions of the modules evaluating `roots` evaluates, in the order
@@ -862,8 +931,8 @@ impl ImportGraph {
 
 /// The ways the program `sources` runs (`smelt_frontend_ts::ProgramRun`), by
 /// position: each entry and each test file on its own, with the modules
-/// evaluating it evaluates, in order. The sources no such run reaches run
-/// together, as entries of their own.
+/// evaluating it evaluates, in order. The sources no such run reaches, not even
+/// by code that asks for a module, run together, as entries of their own.
 fn program_runs(sources: &[&ManifestSource]) -> Vec<(Vec<usize>, Vec<usize>)> {
     let graph = ImportGraph::of(sources);
     let mut runs: Vec<(Vec<usize>, Vec<usize>)> = sources
@@ -872,7 +941,10 @@ fn program_runs(sources: &[&ManifestSource]) -> Vec<(Vec<usize>, Vec<usize>)> {
         .filter(|(_, source)| source.is_entry || source.is_test)
         .map(|(root, _)| (vec![root], graph.evaluation_order(std::iter::once(root))))
         .collect();
-    let reached: HashSet<usize> = runs.iter().flat_map(|(_, order)| order.clone()).collect();
+    let reached: HashSet<usize> = runs
+        .iter()
+        .flat_map(|(roots, _)| roots.iter().flat_map(|&root| graph.reached(root)))
+        .collect();
     let rest: Vec<usize> = (0..sources.len())
         .filter(|position| !reached.contains(position))
         .collect();
@@ -881,6 +953,73 @@ fn program_runs(sources: &[&ManifestSource]) -> Vec<(Vec<usize>, Vec<usize>)> {
         runs.push((rest, order));
     }
     runs
+}
+
+/// Tells the back end that the modules at `positions` are evaluated by whoever
+/// asks first, and what each imports.
+///
+/// `modules` holds each source's lowered module, by position.
+fn mark_on_demand(
+    graph: &ImportGraph,
+    positions: &[usize],
+    modules: &[Option<ModuleId>],
+    krate: &mut smelt_hir::Crate,
+) {
+    let index_of = |position: usize| {
+        let module = modules.get(position).copied().flatten()?;
+        usize::try_from(module.0).ok()
+    };
+    for &position in positions {
+        let imports = graph
+            .imports
+            .get(position)
+            .into_iter()
+            .flatten()
+            .filter_map(|&import| Some(krate.modules.get(index_of(import)?)?.source.file))
+            .collect();
+        if let Some(module) = index_of(position).and_then(|index| krate.modules.get_mut(index)) {
+            module.on_demand = Some(imports);
+        }
+    }
+}
+
+/// The modules start-up evaluates whose importers have to wait for them, but the
+/// last one, which is the program's `main`: each that awaits at top level, and
+/// each that imports one.
+fn importers_of_awaiting(
+    graph: &ImportGraph,
+    modules: &[Option<ModuleId>],
+    krate: &smelt_hir::Crate,
+) -> Vec<usize> {
+    let module_at = |position: usize| {
+        let module = modules.get(position).copied().flatten()?;
+        krate.modules.get(usize::try_from(module.0).ok()?)
+    };
+    let started: Vec<(u32, usize)> = (0..modules.len())
+        .filter_map(|position| Some((module_at(position)?.run_order?, position)))
+        .collect();
+    let last = started.iter().max().map(|(_, position)| *position);
+    let awaiting: HashSet<usize> = started
+        .iter()
+        .map(|(_, position)| *position)
+        .filter(|&position| {
+            Some(position) != last
+                && module_at(position).is_some_and(|module| {
+                    module.is_async && module.source.language == smelt_hir::Language::TypeScript
+                })
+        })
+        .collect();
+    started
+        .iter()
+        .map(|(_, position)| *position)
+        .filter(|&position| {
+            Some(position) != last
+                && graph
+                    .evaluation_order(std::iter::once(position))
+                    .iter()
+                    .any(|evaluated| awaiting.contains(evaluated))
+        })
+        .collect()
 }
 
 /// Gives each test plan the bodies of the modules its file imports, in the

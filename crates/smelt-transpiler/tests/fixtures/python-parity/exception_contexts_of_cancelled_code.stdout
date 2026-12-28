@@ -1,0 +1,49 @@
+0 True CancelledError()
+0 True finally
+0 True timed out TimeoutError() <- OSError('waits')
+0 True CancelledError()
+0 True finally
+0 True caught CancelledError() <- KeyError('H')
+0 True gathered TimeoutError() <- CancelledError()
+0 False CancelledError()
+0 False finally
+0 False timed out ValueError('0 False') <- OSError('waits')
+0 False CancelledError()
+0 False finally
+0 False caught ValueError('0 False') <- KeyError('H')
+0 False gathered TimeoutError() <- CancelledError()
+1 True CancelledError()
+1 True finally
+1 True timed out TimeoutError() <- CancelledError()
+1 True CancelledError()
+1 True finally
+1 True caught CancelledError()
+1 True gathered TimeoutError() <- CancelledError()
+1 False CancelledError()
+1 False finally
+1 False timed out ValueError('1 False') <- TimeoutError() <- CancelledError()
+1 False CancelledError()
+1 False finally
+1 False caught ValueError('1 False') <- CancelledError()
+1 False gathered TimeoutError() <- CancelledError()
+2 True CancelledError()
+2 True finally
+2 True timed out TimeoutError() <- CancelledError()
+2 True CancelledError()
+2 True finally
+2 True caught CancelledError()
+2 True gathered TimeoutError() <- CancelledError()
+2 False CancelledError()
+2 False finally
+2 False timed out ValueError('2 False') <- TimeoutError() <- CancelledError()
+2 False CancelledError()
+2 False finally
+2 False caught ValueError('2 False') <- CancelledError()
+2 False gathered TimeoutError() <- CancelledError()
+busy CancelledError()
+busy TimeoutError() <- KeyError('busy')
+OSError('kept')
+OSError('kept') <- KeyError('sync')
+TypeError('t') <- OSError('kept') <- KeyError('sync')
+OSError('kept') <- TypeError('t')
+TypeError('t')

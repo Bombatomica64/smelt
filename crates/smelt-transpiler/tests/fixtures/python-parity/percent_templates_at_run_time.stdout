@@ -1,0 +1,9 @@
+1|two 00007 1 and 2.50 1 and 2.5
+[    42] [42    ] [ab   ]
+7 7 7 None
+0003-x
+5 5
+shape round shape a and 2
+TypeError: %d format: a real number is required, not str TypeError: not enough arguments for format string TypeError: not all arguments converted during string formatting KeyError: 'k'
+ 12.3% ff ValueError: unsupported format character 'q' (0x71) at index 1
+KEY='VALUE' 11

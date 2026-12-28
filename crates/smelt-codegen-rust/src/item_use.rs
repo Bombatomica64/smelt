@@ -160,6 +160,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::IsEmpty { operand, .. }
             | Rvalue::FunctionName { operand } => moves(operand),
             Rvalue::WalkGoesOn { position } => moves(position),
+            Rvalue::RemovalCount { object } => moves(object),
             // Whether a variable is assigned yet.
             Rvalue::BindingCheck { .. } => Self::new(Answer::Moves),
             Rvalue::CollectionNext { collection, .. }
@@ -198,6 +199,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::ListPop { list, .. }
             | Rvalue::PyListPopAt { list, .. }
             | Rvalue::PyListDeleteAt { list, .. }
+            | Rvalue::PyListStoreAt { list, .. }
             | Rvalue::ListShift { list }
             | Rvalue::ListResize { list, .. }
             | Rvalue::ListVacate { list, .. }
@@ -232,7 +234,8 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::DictPopItem { dict }
             | Rvalue::DictCopy { dict }
             | Rvalue::DictProjection { dict, .. } => moves(dict),
-            Rvalue::DictContainsKey { dict, key, .. }
+            Rvalue::EnumeratedKeyKept { object: dict, key, .. }
+            | Rvalue::DictContainsKey { dict, key, .. }
             | Rvalue::DictRemoveKey { dict, key }
             | Rvalue::DictGet { dict, key, .. }
             | Rvalue::DictPop { dict, key, .. }
@@ -285,6 +288,7 @@ impl<'mir> ItemUse<'mir> {
             Rvalue::ListSorted { list, key, .. }
             | Rvalue::PythonListExtrema { list, key, .. }
             | Rvalue::PySorted { list, key, .. }
+            | Rvalue::PyListSort { list, key, .. }
             | Rvalue::PyExtremum { list, key, .. } => {
                 Self::new(Answer::Orders(key.as_ref())).on(list)
             }
@@ -348,7 +352,9 @@ impl<'mir> ItemUse<'mir> {
             // Text, numbers, dates, the host: the value itself.
             Rvalue::ThisRead
             | Rvalue::MethodPlaceholder
+            // The write that follows it is judged where it is made.
             | Rvalue::AccessorSet { .. }
+            | Rvalue::KeyedAccessorSet { .. }
             | Rvalue::RequirePromiseReceiver { .. }
             | Rvalue::NumericAbs { .. }
             | Rvalue::NumericRound { .. }
@@ -415,6 +421,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::FormDataOp { .. }
             | Rvalue::ResponseNew { .. }
             | Rvalue::EventEmitterNew
+            | Rvalue::ProcessEnv
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessArgv
             | Rvalue::ConsoleValue
@@ -506,6 +513,13 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::PyExceptionTypeName { .. }
             | Rvalue::PyWrite { .. }
             | Rvalue::PyExceptionValue { .. }
+            | Rvalue::PyExceptionClassOf { .. }
+            | Rvalue::PyExceptionClassNew { .. }
+            | Rvalue::PyExceptionClassBelow { .. }
+            | Rvalue::PyExceptionClassName { .. }
+            | Rvalue::PyExceptionTraceback { .. }
+            | Rvalue::PyExceptionContext { .. }
+            | Rvalue::PyExceptionHandling { .. }
             | Rvalue::PyExceptionCaughtBy { .. }
             | Rvalue::PyExceptionFromInstance { .. }
             | Rvalue::PyExceptionInstance { .. }
@@ -540,6 +554,10 @@ impl<'mir> ItemUse<'mir> {
             | AsyncOp::Then
             | AsyncOp::Catch
             | AsyncOp::Finally
+            | AsyncOp::ImportModule(_)
+            | AsyncOp::PyGather
+            | AsyncOp::PyGatherSettled
+            | AsyncOp::PyRun
             | AsyncOp::WaitFor => Answer::Moves,
             // Hands over a function or a task, and gives a handle of its own.
             AsyncOp::SpawnLocal
@@ -547,7 +565,9 @@ impl<'mir> ItemUse<'mir> {
             | AsyncOp::SetTimeout
             | AsyncOp::SetInterval => Answer::Makes,
             AsyncOp::Sleep
+            | AsyncOp::PySleep
             | AsyncOp::ExitDrain
+            | AsyncOp::EvaluateModule(_)
             | AsyncOp::ClearTimeout
             | AsyncOp::ClearInterval
             | AsyncOp::HttpGetText
@@ -582,9 +602,12 @@ impl<'mir> ItemUse<'mir> {
             | PyCollectionMethod::PopItem
             | PyCollectionMethod::MostCommon
             | PyCollectionMethod::Elements
+            | PyCollectionMethod::RangeHasNext
+            | PyCollectionMethod::RangeNext
+            | PyCollectionMethod::Reversed
             | PyCollectionMethod::Total => Self::new(Answer::Moves),
             PyCollectionMethod::Set | PyCollectionMethod::SetDefault => keyed().stores(args.get(1)),
-            PyCollectionMethod::Update => keyed().merges(args),
+            PyCollectionMethod::Update | PyCollectionMethod::SetEntries => keyed().merges(args),
             PyCollectionMethod::UpdateCounts
             | PyCollectionMethod::Subtract
             | PyCollectionMethod::SubtractCounts

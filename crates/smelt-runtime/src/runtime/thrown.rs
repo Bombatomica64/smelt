@@ -135,6 +135,18 @@ fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); /*@if
 
 // @smelt:item-end
 
+// @smelt:item smelt_converted when unknown & live_arrays
+/// What `convert` makes of an untyped value, or the error it throws: a value the type
+/// excludes (`undefined` at a record).
+//~ Any other panic goes on.
+fn smelt_converted<T>(convert: impl FnOnce() -> T) -> Result<T, SmeltPanic> {
+    smelt_panic_catch_enter();
+    let converted = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(convert));
+    smelt_panic_catch_leave();
+    converted.map_err(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => *error, Err(other) => ::std::panic::resume_unwind(other) } })
+}
+// @smelt:item-end
+
 // @smelt:item smelt_throw_absent when absent_read
 /// Throw the `TypeError` JavaScript throws where an absent value is used as an
 /// object.
@@ -743,10 +755,11 @@ fn smelt_global_object() -> SmeltUnknown { thread_local! { static SMELT_GLOBAL_O
 // `smelt_index_assign` so a function, array or byte-backed target keeps its own
 // write rules (a class value's own statics land in their storage).
 // @smelt:item smelt_unknown_assign when unknown & unknown_assign
-/// `Object.assign(target, source)` onto an erased target, in place.
+/// `Object.assign(target, source)` onto an erased target, in place: each
+/// property is read off the source and assigned, so accessors run on both sides.
 //~ The members of an unmodeled import are not known, so a function target keeps
 //~ the import itself, and a read of a member it lacks answers it.
-fn smelt_unknown_assign(target: &mut SmeltUnknown, source: &SmeltUnknown) { match target { SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => *target = SmeltUnknown::Object(SmeltObject::new(Vec::<(String, SmeltUnknown)>::new())), _ => {} } if let (SmeltUnknown::Function(function), SmeltUnknown::Object(object)) = (&*target, source) && object.contains_key("__smelt_unmodeled") { smelt_set_function_property(function, "__smelt_method:__smelt_unmodeled", source.clone()); return; } for (key, value) in smelt_copied_properties(source) { smelt_index_assign(target, key, value); } smelt_assign_host_slots(target, source); }
+fn smelt_unknown_assign(target: &mut SmeltUnknown, source: &SmeltUnknown) { match target { SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => *target = SmeltUnknown::Object(SmeltObject::new(Vec::<(String, SmeltUnknown)>::new())), _ => {} } if let (SmeltUnknown::Function(function), SmeltUnknown::Object(object)) = (&*target, source) && object.contains_key("__smelt_unmodeled") { smelt_set_function_property(function, "__smelt_method:__smelt_unmodeled", source.clone()); return; } for (key, value) in smelt_copied_properties(source) { /*@if object_integrity*/if let Err(refused) = smelt_integrity_guard(smelt_unknown_integrity_id(target), |level| smelt_unknown_refused_change(level, target, 0, &key.to_string_lossy())) { smelt_panic_throw(refused); }/*@end*/ smelt_index_assign(target, key, value); } smelt_assign_host_slots(target, source); }
 //~ A class instance target needs nothing: its methods are on its class
 //~ prototype (`smelt_class_inherited_method`), as in JavaScript.
 /// Give an erased target created from a host object's own prototype that

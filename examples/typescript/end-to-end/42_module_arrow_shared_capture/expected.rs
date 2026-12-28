@@ -834,7 +834,7 @@ fn main() {
     let mut _smelt_tmp_0: SmeltList<JsString> = SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_1: f64 = { let smelt_push_item = JsString::from("first"); _smelt_tmp_0.borrow_mut().push(smelt_push_item); _smelt_tmp_0.len() as f64 };
     let _smelt_tmp_2 = __smelt_fn_typed_2_0();
-    let _smelt_tmp_3: () = take(&*_smelt_tmp_2);
+    let _ = take(&*_smelt_tmp_2);
     ()
     });
     let outer = _smelt_tmp_2.clone();
