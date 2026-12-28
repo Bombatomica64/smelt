@@ -27,7 +27,7 @@ use crate::{
 
 /// How a parameter is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Taken {
+pub(super) enum Taken {
     /// As the answer says.
     Free,
     /// As a value of its own.
@@ -40,7 +40,7 @@ pub(crate) enum Taken {
 
 /// Who can call the functions the program exports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Exports {
+pub(super) enum Exports {
     /// Other crates: the program is a library.
     Outside,
     /// Only the program: it is an application.
@@ -49,7 +49,7 @@ pub(crate) enum Exports {
 
 /// How every parameter is taken, by body and position, functions first.
 #[derive(Clone, Debug)]
-pub(crate) struct Signatures {
+pub(super) struct Signatures {
     /// One row for each body.
     rows: Vec<Vec<Taken>>,
 }
@@ -57,7 +57,7 @@ pub(crate) struct Signatures {
 impl Signatures {
     /// The signatures of `mir`, where the instances of the `shared` classes are
     /// handles.
-    pub(crate) fn of(mir: &Mir, shared: &HashSet<Symbol>, exports: Exports) -> Self {
+    pub(super) fn of(mir: &Mir, shared: &HashSet<Symbol>, exports: Exports) -> Self {
         let agreed = agreed_methods(mir);
         let functions = mir.functions.iter().map(|function| {
             let is_settled = function.is_async

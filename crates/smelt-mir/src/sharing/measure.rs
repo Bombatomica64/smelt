@@ -1,6 +1,7 @@
 //! What the cheapest answer comes to for a program, in numbers.
 
 use std::collections::{BTreeMap, HashSet};
+use std::hash::BuildHasher;
 use std::time::Instant;
 
 use serde::Serialize;
@@ -15,6 +16,17 @@ use crate::Mir;
 
 /// How many partial answers may be looked at in one group.
 const MOST: usize = 200_000;
+
+/// A group of choices whose cost has no certificate.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Uncertified {
+    /// How many choices it has.
+    pub choices: usize,
+    /// What its answer costs.
+    pub cost: u64,
+    /// What no answer costs less than, by conflicts with none in common.
+    pub bound: u64,
+}
 
 /// The numbers of one way to look for the answer.
 #[derive(Clone, Debug, Serialize)]
@@ -37,8 +49,8 @@ pub struct Tried {
     pub costly: usize,
     /// How many of those have as many conflicts with none in common.
     pub certified: usize,
-    /// The groups that do not: the choices, the cost and the bound of each.
-    pub uncertified: Vec<(usize, u64, u64)>,
+    /// The groups that do not.
+    pub uncertified: Vec<Uncertified>,
     /// How many parameters no signature settles, and how many of them own.
     pub parameters: (usize, usize),
     /// How many partial answers were looked at, in all and in one group.
@@ -67,7 +79,8 @@ pub struct Measured {
 /// Measures `mir`, whose `shared` classes have handles for instances. A `library`
 /// is called from outside.
 #[must_use]
-pub fn measure(mir: &Mir, shared: &HashSet<Symbol>, library: bool) -> Measured {
+pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: bool) -> Measured {
+    let shared = &shared.iter().copied().collect();
     let exports = if library {
         Exports::Outside
     } else {
@@ -158,7 +171,11 @@ fn attempt(
         certified: certified.len(),
         uncertified: open
             .iter()
-            .map(|group| (group.choices.len(), group.found.cost, group.found.bound))
+            .map(|group| Uncertified {
+                choices: group.choices.len(),
+                cost: group.found.cost,
+                bound: group.found.bound,
+            })
             .collect(),
         parameters: (
             free.len(),

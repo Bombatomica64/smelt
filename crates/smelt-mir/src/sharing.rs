@@ -13,14 +13,14 @@
 //! passes it has a clash, and `Sharing.reads_same` that it then reads what the
 //! program with a copy at every site reads.
 
-pub(crate) mod check;
-pub(crate) mod clauses;
-pub(crate) mod decide;
+mod check;
+mod clauses;
+mod decide;
 mod measure;
 mod runs;
-pub(crate) mod search;
-pub(crate) mod signatures;
-pub(crate) mod translate;
+mod search;
+mod signatures;
+mod translate;
 mod uses;
 
 pub use measure::{Measured, Tried, measure};

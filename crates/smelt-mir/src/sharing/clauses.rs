@@ -17,7 +17,7 @@ use super::{Body, Name, Site, Step};
 
 /// One choice an answer makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum Choice {
+pub(super) enum Choice {
     /// Whether the names of this kind own their value.
     Owns(Kind),
     /// Whether this site copies.
@@ -25,7 +25,7 @@ pub(crate) enum Choice {
 }
 
 /// Choices of which one has to be as said here.
-pub(crate) type Clause = Vec<(Choice, bool)>;
+pub(super) type Clause = Vec<(Choice, bool)>;
 
 /// How a reference came to where it points: the choices that takes.
 type Chain = Vec<(Choice, bool)>;
@@ -33,9 +33,18 @@ type Chain = Vec<(Choice, bool)>;
 /// The references and the cells they may point to, each with one way it does.
 type Points = BTreeMap<(Name, Cell), Chain>;
 
+/// What is known where a step is taken.
+#[derive(Clone, Copy)]
+struct Moment<'a> {
+    /// Where the references may point.
+    points: &'a Points,
+    /// The names used after it.
+    later: &'a [Name],
+}
+
 /// One function under an answer.
 #[derive(Clone, Copy)]
-pub(crate) struct Judged<'a> {
+pub(super) struct Judged<'a> {
     /// The choice of each of its names.
     pub kind: &'a [Kind],
     /// Whether the names of a kind own.
@@ -107,31 +116,27 @@ impl Judged<'_> {
             .collect()
     }
 
-    /// Adds a clause for each of `readers` that reads `cell`, where `needs` is
-    /// what else the clash takes.
+    /// A clause for each of `readers` that reads `cell`, where `needs` is what
+    /// else the clash takes.
     fn clash(
         self,
         points: &Points,
         cell: Cell,
         readers: impl Iterator<Item = Name>,
         needs: &[(Choice, bool)],
-        clauses: &mut Vec<Clause>,
-    ) {
-        for reader in readers {
-            for (read, chain) in self.ways(points, reader) {
-                if read == cell {
-                    clauses.push(refuted(needs.iter().copied().chain(chain)));
-                }
-            }
-        }
+    ) -> Vec<Clause> {
+        readers
+            .flat_map(|reader| self.ways(points, reader))
+            .filter(|(read, _)| *read == cell)
+            .map(|(_, chain)| refuted(needs.iter().copied().chain(chain)))
+            .collect()
     }
 
-    /// The clauses of the clashes of `step`, where `later` are the names used
-    /// after it.
-    fn step(self, step: &Step, points: &Points, later: &[Name], clauses: &mut Vec<Clause>) {
-        let others = |but: Name| later.iter().copied().filter(move |name| *name != but);
+    /// The clauses of the clashes of `step`, taken `at` a moment.
+    fn step(self, step: &Step, at: Moment<'_>) -> Vec<Clause> {
+        let others = |but: Name| at.later.iter().copied().filter(move |name| *name != but);
         match step {
-            Step::Look(_) => {}
+            Step::Look(_) => Vec::new(),
             Step::Fresh { place, name } => {
                 let owns = self.has(*name);
                 let cell = if owns {
@@ -139,62 +144,46 @@ impl Judged<'_> {
                 } else {
                     Cell::Temporary(*place)
                 };
-                let needs = [self.owning(*name, owns)];
-                self.clash(points, cell, others(*name), &needs, clauses);
+                self.clash(at.points, cell, others(*name), &[self.owning(*name, owns)])
             }
             Step::Change(name) if self.has(*name) => {
                 let needs = [self.owning(*name, true)];
-                self.clash(
-                    points,
-                    Cell::Variable(*name),
-                    others(*name),
-                    &needs,
-                    clauses,
-                );
+                self.clash(at.points, Cell::Variable(*name), others(*name), &needs)
             }
-            Step::Change(name) => clauses.push(vec![self.owning(*name, true)]),
+            Step::Change(name) => vec![vec![self.owning(*name, true)]],
             Step::Site { site, to, from } => {
+                let filled = self.owning(*to, self.has(*to));
                 let copies = (Choice::Copies(*site), self.is_copy(*site));
-                let needs = [self.owning(*to, self.has(*to)), copies];
-                if self.has(*to) {
-                    self.clash(
-                        points,
-                        Cell::Variable(*to),
-                        others(*to),
-                        &needs[..1],
-                        clauses,
-                    );
-                    if copies.1 {
-                        return;
-                    }
-                    if self.has(*from) {
-                        let owned = [needs[0], needs[1], self.owning(*from, true)];
-                        self.clash(points, Cell::Variable(*from), others(*to), &owned, clauses);
+                if !self.has(*to) {
+                    return if copies.1 {
+                        let cell = Cell::Temporary(*site);
+                        self.clash(at.points, cell, others(*to), &[filled, copies])
                     } else {
-                        clauses.push(refuted(
-                            needs.into_iter().chain([self.owning(*from, false)]),
-                        ));
-                    }
-                } else if copies.1 {
-                    self.clash(points, Cell::Temporary(*site), others(*to), &needs, clauses);
+                        Vec::new()
+                    };
                 }
+                let cell = Cell::Variable(*to);
+                let mut clauses = self.clash(at.points, cell, others(*to), &[filled]);
+                if copies.1 {
+                    return clauses;
+                }
+                let needs = [filled, copies, self.owning(*from, self.has(*from))];
+                if self.has(*from) {
+                    let cell = Cell::Variable(*from);
+                    clauses.extend(self.clash(at.points, cell, others(*to), &needs));
+                } else {
+                    clauses.push(refuted(needs));
+                }
+                clauses
             }
-            Step::Call { function, args } => {
-                self.given(*function, args, points, later, clauses);
-            }
+            Step::Call { function, args } => self.given(*function, args, at),
         }
     }
 
     /// The clauses of the arguments of a call that the callee takes for good.
-    fn given(
-        self,
-        function: usize,
-        args: &[Name],
-        points: &Points,
-        later: &[Name],
-        clauses: &mut Vec<Clause>,
-    ) {
+    fn given(self, function: usize, args: &[Name], at: Moment<'_>) -> Vec<Clause> {
         let taken = self.kinds.get(function).map_or(&[][..], Vec::as_slice);
+        let mut clauses = Vec::new();
         for ((index, given), kind) in args.iter().enumerate().zip(taken) {
             if !self.owns.get(*kind).is_some_and(|owns| *owns) {
                 continue;
@@ -211,13 +200,14 @@ impl Judged<'_> {
             let others = others
                 .filter(|(other, _)| *other != index)
                 .map(|(_, name)| *name);
-            let readers = later.iter().copied().chain(others);
-            self.clash(points, Cell::Variable(*given), readers, &needs, clauses);
+            let readers = at.later.iter().copied().chain(others);
+            clauses.extend(self.clash(at.points, Cell::Variable(*given), readers, &needs));
         }
+        clauses
     }
 
     /// The clauses of every clash of `body`.
-    pub(crate) fn clauses(self, body: &Body) -> Vec<Clause> {
+    pub(super) fn clauses(self, body: &Body) -> Vec<Clause> {
         let uses = later_uses(body);
         // As the check: a block that nothing leads to starts with no reference.
         let mut starts = vec![Points::new(); body.blocks.len()];
@@ -248,7 +238,11 @@ impl Judged<'_> {
         let mut clauses = Vec::new();
         for ((block, mut points), after) in body.blocks.iter().zip(starts).zip(&uses) {
             for (step, later) in block.steps.iter().zip(after) {
-                self.step(step, &points, later, &mut clauses);
+                let at = Moment {
+                    points: &points,
+                    later,
+                };
+                clauses.extend(self.step(step, at));
                 self.advance(step, &mut points);
             }
         }

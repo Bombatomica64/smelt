@@ -3,9 +3,11 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-/// The strongly connected component of each of `nodes` (Tarjan, iteratively: a
-/// graph of types or calls can be deep), numbered so that no edge leads to a
-/// higher number: a component is finished after all it leads to.
+/// The strongly connected component of each of `nodes`, numbered so that no edge
+/// leads to a higher number.
+///
+/// Tarjan's algorithm, iteratively: a graph of types or calls can be deep. A
+/// component is finished after all it leads to.
 ///
 /// `successors` answers the nodes one leads to, in a fixed order. One that is
 /// not among `nodes` is numbered too.

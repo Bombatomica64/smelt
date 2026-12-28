@@ -12,7 +12,7 @@ use super::{Answer, Block, Body, Function, Name, Step};
 /// Where a value is held, of what a function can write itself. A value that a
 /// caller lent is held in none of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Cell {
+pub(super) enum Cell {
     /// The variable of a name that owns.
     Variable(Name),
     /// The temporary of a place that fills a reference.
@@ -27,16 +27,25 @@ type Reach = BTreeSet<(Name, Cell)>;
 
 /// What is known at the start of each block of a function.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Notes {
+pub(super) struct Notes {
     /// The names whose value some path uses.
     live: Vec<Live>,
     /// Where the references may point.
     reach: Vec<Reach>,
 }
 
+/// What is known right after a step.
+#[derive(Clone, Copy)]
+struct Moment<'a> {
+    /// Where the references may point.
+    reach: &'a Reach,
+    /// The names used later.
+    later: &'a Live,
+}
+
 /// One function under an answer.
 #[derive(Clone, Copy)]
-pub(crate) struct Decided<'a> {
+pub(super) struct Decided<'a> {
     /// The answer.
     pub answer: &'a Answer,
     /// The function.
@@ -59,10 +68,10 @@ impl Decided<'_> {
     }
 
     /// Whether no name used later reads `cell`, `but` apart.
-    fn unread(self, reach: &Reach, cell: Cell, but: Option<Name>, later: &Live) -> bool {
-        later
+    fn unread(self, at: Moment<'_>, cell: Cell, but: Option<Name>) -> bool {
+        at.later
             .iter()
-            .all(|name| Some(*name) == but || !self.reads(reach, *name, cell))
+            .all(|name| Some(*name) == but || !self.reads(at.reach, *name, cell))
     }
 
     /// Where the references may point after `step`.
@@ -85,9 +94,9 @@ impl Decided<'_> {
         reach.extend(cells.into_iter().map(|cell| (filled, cell)));
     }
 
-    /// Whether `step` has no clash, where `later` are the names used after it.
-    fn fine(self, step: &Step, reach: &Reach, later: &Live) -> bool {
-        let apart = |cell, but| self.unread(reach, cell, Some(but), later);
+    /// Whether `step` has no clash, `at` which it is taken.
+    fn fine(self, step: &Step, at: Moment<'_>) -> bool {
+        let apart = |cell, but| self.unread(at, cell, Some(but));
         match step {
             Step::Fresh { place, name } => {
                 if self.owns(*name) {
@@ -106,22 +115,25 @@ impl Decided<'_> {
                 (false, true) => apart(Cell::Temporary(*site), *to),
                 (false, false) => true,
             },
-            Step::Call { function, args } => args.iter().enumerate().all(|(index, given)| {
-                !self.answer.owns(*function, index) || self.gives(args, index, *given, reach, later)
+            Step::Call { function, args } => args.iter().enumerate().all(|(index, _)| {
+                !self.answer.owns(*function, index) || self.gives(args, index, at)
             }),
         }
     }
 
     /// Whether the argument at `index` can be handed over for good: its name owns
     /// it, and neither a later step nor another argument reads it.
-    fn gives(self, args: &[Name], index: usize, given: Name, reach: &Reach, later: &Live) -> bool {
+    fn gives(self, args: &[Name], index: usize, at: Moment<'_>) -> bool {
+        let Some(given) = args.get(index).copied() else {
+            return false;
+        };
         let cell = Cell::Variable(given);
         self.owns(given)
-            && self.unread(reach, cell, None, later)
+            && self.unread(at, cell, None)
             && args
                 .iter()
                 .enumerate()
-                .all(|(other, name)| other == index || !self.reads(reach, *name, cell))
+                .all(|(other, name)| other == index || !self.reads(at.reach, *name, cell))
     }
 
     /// Whether the notes of `body` follow from each other, and none of its steps
@@ -134,7 +146,13 @@ impl Decided<'_> {
             let (first, after) = lives(block, &notes.live);
             let mut points = reach.clone();
             let is_fine = block.steps.iter().zip(&after).all(|(step, later)| {
-                let is_fine = self.fine(step, &points, later);
+                let is_fine = self.fine(
+                    step,
+                    Moment {
+                        reach: &points,
+                        later,
+                    },
+                );
                 self.advance(step, &mut points);
                 is_fine
             });
@@ -206,7 +224,7 @@ impl Notes {
     }
 
     /// The least notes of `body` under an answer.
-    pub(crate) fn of(body: &Body, decided: Decided<'_>) -> Self {
+    pub(super) fn of(body: &Body, decided: Decided<'_>) -> Self {
         let mut notes = Self {
             live: Self::live(body),
             reach: vec![Reach::new(); body.blocks.len()],
@@ -233,7 +251,7 @@ impl Notes {
 }
 
 /// Whether `answer` has no clash on any path of the program.
-pub(crate) fn settled(program: &[Body], answer: &Answer) -> bool {
+pub(super) fn settled(program: &[Body], answer: &Answer) -> bool {
     program.iter().enumerate().all(|(function, body)| {
         let decided = Decided { answer, function };
         decided.settles(body, &Notes::of(body, decided))

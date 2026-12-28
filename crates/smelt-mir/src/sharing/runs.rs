@@ -18,6 +18,9 @@ const TURNS: u64 = 10;
 /// No estimate is above this, so that sums stay exact.
 const MOST: u64 = 1_000_000_000;
 
+/// A function that calls another, and how often in one run.
+type Caller = (usize, u64);
+
 /// How often each block of `body` runs for one run of it.
 fn blocks(body: &Body) -> Vec<u64> {
     let next: Vec<Vec<usize>> = body.blocks.iter().map(|block| block.next.clone()).collect();
@@ -56,7 +59,7 @@ fn blocks(body: &Body) -> Vec<u64> {
 pub(super) fn estimate(model: &Model) -> Vec<u64> {
     let blocks: Vec<Vec<u64>> = model.program.iter().map(blocks).collect();
     // Who calls each function, and how often in one run.
-    let mut calls: Vec<Vec<(usize, u64)>> = vec![Vec::new(); model.program.len()];
+    let mut calls: Vec<Vec<Caller>> = vec![Vec::new(); model.program.len()];
     for (caller, (body, runs)) in model.program.iter().zip(&blocks).enumerate() {
         for (block, runs) in body.blocks.iter().zip(runs) {
             for step in &block.steps {

@@ -128,7 +128,7 @@ fn body(
     });
     blocks[0].steps = first.collect();
     for (index, block) in blocks.iter_mut().enumerate() {
-        for _ in 0..1 + numbers.below(3) {
+        for _ in 0..=numbers.below(3) {
             let name = numbers.below(names);
             let other = numbers.below(names);
             block.steps.push(match numbers.below(6) {
@@ -165,7 +165,7 @@ fn body(
 fn compare_programs(seed: u64) -> Result<(), String> {
     let mut numbers = Numbers(seed);
     let mut costly = 0;
-    for run in 0..750 {
+    for run in 0..750_u32 {
         let mut sites = 0;
         let program = vec![
             body(&mut numbers, 4, 1, &mut sites, Some(1)),
@@ -178,8 +178,11 @@ fn compare_programs(seed: u64) -> Result<(), String> {
         })?;
         costly += usize::from(least.is_some_and(|cost| cost > 0));
     }
-    assert!(costly > 75, "only {costly} programs need a copy");
-    Ok(())
+    if costly > 75 {
+        Ok(())
+    } else {
+        Err(format!("only {costly} programs need a copy"))
+    }
 }
 
 /// One test for each seed, so that they run side by side.

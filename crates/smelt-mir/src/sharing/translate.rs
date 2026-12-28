@@ -29,7 +29,7 @@ use crate::{
 
 /// Why a value handed on is a copy whatever the answer says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum Outside {
+pub(super) enum Outside {
     /// It is read out of a field or an element, which keeps it.
     Container,
     /// It is read out of a variable of the module.
@@ -44,7 +44,7 @@ pub(crate) enum Outside {
 
 /// Where a site or a copy is in the program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Spot {
+pub(super) struct Spot {
     /// The body.
     pub owner: BodyOwner,
     /// The block.
@@ -57,11 +57,11 @@ pub(crate) struct Spot {
 
 /// A choice between an owner and a reference. The names of an argument and of
 /// the parameter it fills share one: a signature says it for both.
-pub(crate) type Kind = usize;
+pub(super) type Kind = usize;
 
 /// A program as the model sees it.
 #[derive(Debug, Default)]
-pub(crate) struct Model {
+pub(super) struct Model {
     /// Its functions, then its closures.
     pub program: Vec<Body>,
     /// The choice of each name, by body.
@@ -80,7 +80,7 @@ pub(crate) struct Model {
 
 /// The program that is translated.
 #[derive(Clone, Copy)]
-pub(crate) struct Source<'mir> {
+pub(super) struct Source<'mir> {
     /// It.
     pub mir: &'mir Mir,
     /// The classes whose instances are handles.
@@ -91,7 +91,7 @@ pub(crate) struct Source<'mir> {
 
 impl Model {
     /// The model of a program.
-    pub(crate) fn of(source: Source<'_>) -> Self {
+    pub(super) fn of(source: Source<'_>) -> Self {
         let mut model = Self::default();
         let bodies: Vec<_> = source.mir.bodies().collect();
         for (row, body) in bodies.iter().enumerate() {
@@ -372,7 +372,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     }
 
     /// The local whose variable `value` may write into, through a name.
-    fn written(value: &Rvalue) -> Option<&Operand> {
+    const fn written(value: &Rvalue) -> Option<&Operand> {
         match value {
             Rvalue::UnionMethod { receiver, .. }
             | Rvalue::BoundMethod { receiver, .. }

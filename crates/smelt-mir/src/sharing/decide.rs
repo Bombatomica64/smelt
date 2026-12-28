@@ -21,7 +21,7 @@ use super::{Answer, Step};
 
 /// How the answer is looked for.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Search<'a> {
+pub(super) struct Search<'a> {
     /// The method.
     pub method: Method,
     /// How many partial answers it may look at in one group.
@@ -32,7 +32,7 @@ pub(crate) struct Search<'a> {
 
 /// Choices that depend on each other, and what was found for them.
 #[derive(Clone, Debug)]
-pub(crate) struct Group {
+pub(super) struct Group {
     /// The choices, sites first.
     pub choices: Vec<Choice>,
     /// The answer.
@@ -41,7 +41,7 @@ pub(crate) struct Group {
 
 /// What is decided, and how surely.
 #[derive(Debug)]
-pub(crate) struct Decision {
+pub(super) struct Decision {
     /// The answer, one that [`settled`] accepts.
     pub answer: Answer,
     /// The groups of choices some clause names.
@@ -52,7 +52,7 @@ pub(crate) struct Decision {
 
 impl Decision {
     /// The kinds that own.
-    pub(crate) fn owned(&self, model: &Model) -> Vec<Kind> {
+    pub(super) fn owned(&self, model: &Model) -> Vec<Kind> {
         let names = model.kind.iter().flatten();
         let owns = self.answer.owns.iter().flatten();
         names
@@ -129,10 +129,10 @@ impl<'a> Standing<'a> {
     fn usual(&self, choice: Choice) -> bool {
         match choice {
             Choice::Copies(_) => false,
-            Choice::Owns(kind) => match self.model.settled.get(kind).copied().flatten() {
-                Some(owns) => owns,
-                None => kind >= self.model.parameters,
-            },
+            Choice::Owns(kind) => {
+                let settled = self.model.settled.get(kind).copied().flatten();
+                settled.unwrap_or(kind >= self.model.parameters)
+            }
         }
     }
 
@@ -233,7 +233,7 @@ impl Groups {
 
 /// The cheapest answer for `model`. `None` if it takes too long to find, or none
 /// is right: then every site copies, as the source says.
-pub(crate) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
+pub(super) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
     let mut standing = Standing::new(model);
     let mut groups = Groups::default();
     let mut solved: BTreeMap<usize, Group> = BTreeMap::new();
@@ -276,7 +276,7 @@ fn solve(standing: &Standing<'_>, clauses: &[Clause], search: Search<'_>) -> Opt
         .map(|(choice, _)| *choice)
         .collect();
     choices.sort_unstable_by_key(|choice| match *choice {
-        Choice::Copies(site) => (0, site),
+        Choice::Copies(site) => (0_u8, site),
         Choice::Owns(kind) => (1, kind),
     });
     choices.dedup();

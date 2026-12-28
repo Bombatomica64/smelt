@@ -16,11 +16,11 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 /// Choices of which one has to be as said here, by number.
-pub(crate) type Literals = Vec<(usize, bool)>;
+pub(super) type Literals = Vec<(usize, bool)>;
 
 /// What has to hold and what it costs.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Problem {
+pub(super) struct Problem {
     /// What each choice costs when it is true.
     pub cost: Vec<u64>,
     /// The value of each choice that nothing settles. `false` where it costs.
@@ -31,7 +31,7 @@ pub(crate) struct Problem {
 
 /// How to look for the answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Method {
+pub(super) enum Method {
     /// Depth first, giving up where the bound reaches the best answer so far.
     BranchAndBound,
     /// The least bound first.
@@ -40,7 +40,7 @@ pub(crate) enum Method {
 
 /// A cheapest answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Found {
+pub(super) struct Found {
     /// The value of each choice.
     pub values: Vec<bool>,
     /// What they cost.
@@ -313,7 +313,7 @@ impl<'a> State<'a> {
 
 /// A cheapest answer of `problem` by `method`, unless it takes looking at more
 /// than `most` partial ones. `None` too if there is none.
-pub(crate) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option<Found> {
+pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option<Found> {
     let mut state = State::new(problem);
     if !state.start() {
         return None;
@@ -344,10 +344,13 @@ pub(crate) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option
     })
 }
 
+/// The values of an answer, after what they cost.
+type Priced = (u64, Vec<bool>);
+
 /// What branch and bound remembers.
 struct DepthFirst {
     /// The best answer so far, with its cost.
-    best: Option<(u64, Vec<bool>)>,
+    best: Option<Priced>,
     /// How many partial answers it looked at.
     looked: usize,
     /// How deep it went.
@@ -391,7 +394,7 @@ impl DepthFirst {
 
 /// An answer with its cost, how many partial ones were looked at, and how many
 /// were held at once.
-type Searched = ((u64, Vec<bool>), usize, usize);
+type Searched = (Priced, usize, usize);
 
 /// Looks at the partial answer with the least bound first, the later one of two
 /// that are equal.
