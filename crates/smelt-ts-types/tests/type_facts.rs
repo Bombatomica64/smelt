@@ -1857,3 +1857,16 @@ console.log(read[0])
     assert_eq!(shared(&facts(source)?, source), ["read"]);
     Ok(())
 }
+
+/// A key of a prototype's members may be computed: it has no text to look a
+/// read of the member up by, and the others are found still.
+#[test]
+fn a_computed_key_given_to_a_prototype_has_no_name() -> Result<(), String> {
+    let source = "const mark = Symbol(\"mark\");\n\
+        Object.assign(Array.prototype, { [mark]: 1, [\"at\"]: () => 1 });\n\
+        export const read = [1].at(0);\n";
+    let facts = facts(source)?;
+    let (start, _) = span_of(source, "at(0)", 0)?;
+    assert_eq!(facts.prototype_owner(FILE, start), Some("Array"));
+    Ok(())
+}

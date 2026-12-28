@@ -213,7 +213,8 @@ fn stub_path(provider: &Path, extension: &str, package_entry: &str) -> PathBuf {
 
 /// Where the TypeScript checker reads `source`: its canonical path, with a
 /// JavaScript extension replaced by its TypeScript one when the text is
-/// TypeScript (a typed version laid at an installed `.js` path).
+/// TypeScript (a typed version laid at an installed `.js` path, the module a
+/// JSON file is).
 ///
 /// Canonical, not merely absolute: this is the file's IDENTITY in the
 /// checker's program, and the modules a source imports are resolved to
@@ -235,6 +236,8 @@ pub(crate) fn checker_location(source: &ManifestSource) -> PathBuf {
         Some("mjs") => "mts",
         Some("cjs") => "cts",
         Some("jsx") => "tsx",
+        // `./data.json` names `./data.json.ts` where there is no such JSON file.
+        Some("json") => "json.ts",
         _ => return absolute,
     };
     absolute.with_extension(swapped)
@@ -357,9 +360,16 @@ pub(crate) fn typescript_program(
                 .or_insert_with(|| location.display().to_string());
         }
     }
-    smelt_ts_types::CheckProgram::of_sources(sources)
+    let config = typescript
+        .iter()
+        .find_map(|source| source.project_config.as_ref());
+    let program = smelt_ts_types::CheckProgram::of_sources(sources)
         .with_declarations(declarations)
-        .with_module_paths(module_paths)
+        .with_module_paths(module_paths);
+    match config {
+        Some(config) => program.with_project_config(config.display().to_string()),
+        None => program,
+    }
 }
 
 /// Program path of the declarations of the npm packages Smelt models natively.

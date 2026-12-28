@@ -47,6 +47,7 @@ mod erasure;
 mod erasure_origins_report;
 mod erasure_sections;
 mod file_sections;
+mod json_modules;
 mod list_escape_report;
 mod lowering;
 mod manifest;
@@ -68,6 +69,7 @@ mod ts7_parity_report;
 mod ts_facts;
 pub mod type_gate;
 mod typedness_report;
+mod typescript_resolution;
 mod unknown_report;
 
 /// Result type used by CLI command handlers.

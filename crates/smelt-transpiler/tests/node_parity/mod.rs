@@ -115,6 +115,7 @@ mod parameter_defaults;
 mod pattern_assignments;
 mod printed_functions;
 mod private_names;
+mod project_resolution;
 mod prototype_members;
 mod questions_of_absent_type_parameters;
 mod questions_of_type_parameters;

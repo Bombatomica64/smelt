@@ -28,6 +28,9 @@ pub struct ModuleRequest {
     /// this one: `import("./m")`, a call `require("./m")`, and an
     /// `import x = require("./m")` that stands after code that runs.
     pub on_demand: bool,
+    /// Whether `require` asks for it, as a call or in an `import x = require(..)`:
+    /// a package may have another file for that.
+    pub required: bool,
 }
 
 /// One name a module exports from another.
@@ -67,6 +70,7 @@ pub fn scan_module_requests(source: &str, declaration: bool) -> Vec<ModuleReques
                         names: (!names.is_empty()).then_some(names),
                         type_only: import.import_kind == ImportOrExportKind::Type,
                         on_demand: false,
+                        required: false,
                     })
                 }
                 Statement::ExportFromDeclaration(export) => Some(ModuleRequest {
@@ -74,12 +78,14 @@ pub fn scan_module_requests(source: &str, declaration: bool) -> Vec<ModuleReques
                     names: None,
                     type_only: export.export_kind == ImportOrExportKind::Type,
                     on_demand: false,
+                    required: false,
                 }),
                 Statement::ExportAllDeclaration(export) => Some(ModuleRequest {
                     specifier: specifier(&export.source),
                     names: None,
                     type_only: export.export_kind == ImportOrExportKind::Type,
                     on_demand: false,
+                    required: false,
                 }),
                 other => {
                     let Some((import, required)) = crate::commonjs_modules::required(other) else {
@@ -92,36 +98,45 @@ pub fn scan_module_requests(source: &str, declaration: bool) -> Vec<ModuleReques
                         names: None,
                         type_only,
                         on_demand: !type_only && !leading,
+                        required: true,
                     })
                 }
             })
             .collect();
         let mut loaded = LoadedSpecifiers(Vec::new());
         loaded.visit_program(program);
-        requests.extend(loaded.0.into_iter().map(|specifier| ModuleRequest {
-            specifier,
-            names: None,
-            type_only: false,
-            on_demand: true,
-        }));
+        requests.extend(
+            loaded
+                .0
+                .into_iter()
+                .map(|(specifier, required)| ModuleRequest {
+                    specifier,
+                    names: None,
+                    type_only: false,
+                    on_demand: true,
+                    required,
+                }),
+        );
         let types = crate::type_imports::specifiers(program).into_iter();
         requests.extend(types.map(|specifier| ModuleRequest {
             specifier,
             names: None,
             type_only: true,
             on_demand: false,
+            required: false,
         }));
         requests
     })
 }
 
-/// The literal specifiers of the `import(..)` expressions of a module.
-struct LoadedSpecifiers(Vec<String>);
+/// The literal specifiers of the `import(..)` expressions of a module, and of
+/// its `require(..)` calls, which are the ones marked true.
+struct LoadedSpecifiers(Vec<(String, bool)>);
 
 impl<'a> Visit<'a> for LoadedSpecifiers {
     fn visit_import_expression(&mut self, import: &ImportExpression<'a>) {
         if let Expression::StringLiteral(source) = &import.source {
-            self.0.push(specifier(source));
+            self.0.push((specifier(source), import.phase.is_some()));
         }
         oxc::ast_visit::walk::walk_import_expression(self, import);
     }
@@ -220,21 +235,21 @@ mod tests {
             const load = make(import.meta.url); load('./made');\n";
         let on_demand: Vec<_> = scan_module_requests(source, false)
             .into_iter()
-            .map(|request| (request.specifier, request.on_demand))
+            .map(|request| (request.specifier, request.on_demand, request.required))
             .collect();
         let expected = [
-            ("./first", false),
-            ("./early", false),
-            ("./late", true),
-            ("./types", false),
-            ("node:module", false),
-            ("./lazy", true),
-            ("./called", true),
-            ("./made", true),
+            ("./first", false, false),
+            ("./early", false, true),
+            ("./late", true, true),
+            ("./types", false, true),
+            ("node:module", false, false),
+            ("./lazy", true, false),
+            ("./called", true, true),
+            ("./made", true, true),
         ];
         assert_eq!(
             on_demand,
-            expected.map(|(name, late)| (name.to_owned(), late))
+            expected.map(|(name, late, required)| (name.to_owned(), late, required))
         );
     }
 

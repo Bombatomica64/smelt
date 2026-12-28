@@ -11,18 +11,16 @@ use std::{
     sync::Arc,
 };
 
-use oxc_resolver::{ResolveOptions, ResolverGeneric};
-
 use crate::absent_modules::absent_module;
 use crate::{
     sound::SoundSettings,
     sound_overlay::{SoundOverlay, TypedVersionOrigin},
-    source_files::{RESOLVER_EXTENSIONS, SourceLang, exclusion_base, path_matches_glob},
+    source_files::{SourceLang, exclusion_base, path_matches_glob},
+    typescript_resolution::{
+        AskedBy, TypeScriptResolver, WorkspacePackage, find_workspace_package,
+        manifest_import_candidates, workspace_search_root,
+    },
 };
-
-/// The TypeScript resolver the dependency collector uses: `oxc_resolver` over
-/// the typed-version layer (see [`crate::sound_overlay`]).
-type TypeScriptResolver = ResolverGeneric<SoundOverlay>;
 
 /// A manifest source entry prepared for module graph ordering.
 #[derive(Debug, Clone)]
@@ -92,6 +90,10 @@ pub(crate) struct ManifestSource {
     /// is given the same view: an untyped module (see
     /// `crate::check_program::typescript_program`).
     pub(crate) unresolved_packages: Vec<String>,
+    /// The `tsconfig.json` of the project this source belongs to, on the one
+    /// source that speaks for the program: the first the manifest names whose
+    /// project has one.
+    pub(crate) project_config: Option<PathBuf>,
     /// The typed version of a package this source was laid from, if any.
     ///
     /// Set for a file a `sound.json` lays (see [`crate::sound`]): its text is
@@ -148,6 +150,8 @@ pub(crate) struct ManifestImport {
     /// Whether the module is evaluated when code asks for it
     /// (`smelt_frontend_ts::ModuleRequest::on_demand`).
     pub(crate) on_demand: bool,
+    /// How a package is asked which file it is.
+    pub(crate) by: AskedBy,
 }
 
 /// DFS colour of a manifest source in [`ManifestGraphVisit::marks`].
@@ -193,6 +197,10 @@ fn read_collected_source(
     overlay: &SoundOverlay,
 ) -> Result<ManifestSource, Box<dyn std::error::Error>> {
     let Some((source, origin)) = overlay.laid(&path) else {
+        if crate::json_modules::is_json(&path) {
+            let source = crate::json_modules::module_text(&fs::read_to_string(&path)?);
+            return scanned_source(path, source, SourceLang::TypeScript, None);
+        }
         return read_manifest_source(path);
     };
     let lang = match SourceLang::from_path(&path.display().to_string()) {
@@ -232,6 +240,7 @@ fn scanned_source(
         loaded_imports: Vec::new(),
         loaded_host_modules: Vec::new(),
         absent_modules: Vec::new(),
+        project_config: None,
         excluded_imports: Vec::new(),
         unresolved_packages: Vec::new(),
         typed_version,
@@ -272,8 +281,27 @@ pub(crate) fn dependency_closure(
 ) -> Result<Vec<ManifestSource>, Box<dyn std::error::Error>> {
     let mut collector =
         DependencyCollector::new(excludes.to_vec(), manifest_dir, packages.to_vec(), sound);
+    // The first root whose project has a configuration speaks for the program.
+    let configured = roots
+        .iter()
+        .filter(|root| root.lang.is_typescript())
+        .find_map(|root| {
+            let config = collector.ts_resolver.project_config(&root.canonical)?;
+            Some((root.canonical.clone(), config))
+        });
+    if let Some((_, config)) = &configured {
+        collector.ts_resolver.follow(config);
+    }
     for root in roots {
         collector.collect_source(root)?;
+    }
+    if let Some((root, config)) = configured
+        && let Some(source) = collector
+            .sources
+            .iter_mut()
+            .find(|source| source.canonical == root)
+    {
+        source.project_config = Some(config);
     }
     Ok(collector.sources)
 }
@@ -335,8 +363,8 @@ struct DependencyCollector {
     overlay: SoundOverlay,
     /// Parsed TypeScript barrel export maps keyed by canonical path.
     barrel_exports: HashMap<PathBuf, HashMap<String, String>>,
-    /// Bare package import targets discovered from workspace package metadata.
-    workspace_packages: HashMap<String, Option<PathBuf>>,
+    /// The packages of the workspace looked for so far, by name.
+    workspace_packages: HashMap<String, Option<WorkspacePackage>>,
     /// `[sources] exclude` globs applied to every resolved dependency.
     excludes: Vec<String>,
     /// The directory the exclude globs are relative to: the manifest's, through
@@ -361,7 +389,7 @@ impl DependencyCollector {
         Self {
             sources: Vec::new(),
             seen: HashSet::new(),
-            ts_resolver: typescript_resolver(overlay.clone()),
+            ts_resolver: TypeScriptResolver::new(overlay.clone()),
             overlay,
             barrel_exports: HashMap::new(),
             workspace_packages: HashMap::new(),
@@ -531,12 +559,10 @@ impl DependencyCollector {
         // A bare specifier's package gets its typed version looked up (and
         // laid, when it fits) before the resolver reads anything inside it.
         self.overlay.activate(&importer.path, &import.module);
-        let Some(candidate) = resolve_typescript_path(
-            &self.ts_resolver,
-            &self.overlay,
-            &importer.canonical,
-            &import.module,
-        ) else {
+        let Some(candidate) =
+            self.ts_resolver
+                .resolve(&importer.canonical, &import.module, import.by)
+        else {
             return self.resolve_workspace_package_import(&importer.path, import);
         };
         let source_candidate = stub_source(&candidate);
@@ -570,14 +596,17 @@ impl DependencyCollector {
         }
         if !self.workspace_packages.contains_key(&package_name) {
             let root = workspace_search_root(importer_path);
-            let target = find_workspace_package_entry(&root, &package_name)?;
+            let target = find_workspace_package(&root, &package_name)?;
             self.workspace_packages.insert(package_name.clone(), target);
         }
         let Some(entry) = self
             .workspace_packages
             .get(&package_name)
-            .cloned()
-            .flatten()
+            .and_then(Option::as_ref)
+            .and_then(|package| {
+                self.ts_resolver
+                    .resolve_in_workspace(package, &import.module, import.by)
+            })
         else {
             return Ok(Vec::new());
         };
@@ -587,6 +616,7 @@ impl DependencyCollector {
             python_relative_level: None,
             type_only: false,
             on_demand: false,
+            by: AskedBy::Import,
         };
         let canonical_entry = entry.canonicalize()?;
         if let Some(mut targets) =
@@ -623,6 +653,7 @@ impl DependencyCollector {
             python_relative_level: None,
             type_only: false,
             on_demand: false,
+            by: AskedBy::Import,
         };
         let canonical_entry = entry.canonicalize()?;
         if let Some(mut targets) =
@@ -666,8 +697,9 @@ impl DependencyCollector {
         let mut targets = Vec::new();
         for name in names {
             let module = export_map.get(name)?;
-            let target =
-                resolve_typescript_path(&self.ts_resolver, &self.overlay, canonical, module)?;
+            let target = self
+                .ts_resolver
+                .resolve(canonical, module, AskedBy::Import)?;
             targets.push(self.overlay.canonical_path(&target).ok()?);
         }
         Some(targets)
@@ -711,59 +743,6 @@ fn python_relative_base_dir(importer_dir: &Path, level: u32) -> PathBuf {
     base
 }
 
-/// Builds the resolver used for TypeScript manifest dependency discovery, over
-/// the typed-version layer `overlay`.
-fn typescript_resolver(overlay: SoundOverlay) -> TypeScriptResolver {
-    TypeScriptResolver::new_with_file_system(
-        overlay,
-        ResolveOptions {
-            extensions: RESOLVER_EXTENSIONS.map(str::to_owned).to_vec(),
-            main_files: vec!["index".into(), "__init__".into()],
-            ..ResolveOptions::default()
-        },
-    )
-}
-
-/// Resolves one TypeScript module specifier, written in the module whose
-/// canonical path is `importer`, to a source Smelt supports.
-///
-/// Resolution reads through the typed-version layer: a laid file is a
-/// supported source whatever its extension (format 2 lays TypeScript text at a
-/// `.js` path), and an installed JavaScript file whose TypeScript input is
-/// laid beside it resolves to that input ([`SoundOverlay::redirect`]).
-fn resolve_typescript_path(
-    resolver: &TypeScriptResolver,
-    overlay: &SoundOverlay,
-    importer: &Path,
-    module: &str,
-) -> Option<PathBuf> {
-    if let Ok(resolution) = resolver.resolve_file(importer, module) {
-        let path = overlay.redirect(resolution.into_path_buf());
-        if overlay.is_laid(&path) || SourceLang::from_path(&path.display().to_string()).is_ok() {
-            return Some(path);
-        }
-    }
-    if module.starts_with('.') || module.starts_with('/') {
-        let base = if module.starts_with('/') {
-            PathBuf::from(module)
-        } else {
-            importer
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join(module)
-        };
-        for candidate in manifest_import_candidates(&base) {
-            if overlay.is_laid(&candidate)
-                || candidate.is_file()
-                    && SourceLang::from_path(&candidate.display().to_string()).is_ok()
-            {
-                return overlay.canonical_path(&candidate).ok();
-            }
-        }
-    }
-    None
-}
-
 /// Visits a manifest source and all known local dependencies.
 ///
 /// A dependency already [`Mark::InProgress`] is a back edge of an import cycle
@@ -786,58 +765,6 @@ fn visit_manifest_source(idx: usize, visit: &mut ManifestGraphVisit<'_>) {
     }
     visit.marks.insert(idx, Mark::Done);
     visit.ordered.push(idx);
-}
-
-/// TypeScript inputs a JavaScript output extension can have come from.
-///
-/// Under `moduleResolution: NodeNext` an ESM import specifier names the file
-/// that will exist *after* compilation, so a TypeScript project spells its own
-/// modules `./app.js` even though the file on disk is `./app.ts`. `tsc` resolves
-/// such a specifier by substituting the input extension; this table is that
-/// substitution, keyed by the output extension the specifier carries. It is a
-/// property of the module system, not of any particular package, so it applies
-/// to every relative specifier Smelt collects.
-const NODE_NEXT_INPUT_EXTENSIONS: &[(&str, &[&str])] = &[
-    ("js", &["ts", "d.ts"]),
-    ("mjs", &["mts", "d.mts"]),
-    ("cjs", &["cts", "d.cts"]),
-];
-
-/// Return the TypeScript input extensions a specifier extension can resolve to.
-fn node_next_input_extensions(extension: &str) -> &'static [&'static str] {
-    NODE_NEXT_INPUT_EXTENSIONS
-        .iter()
-        .find(|(output, _)| *output == extension)
-        .map_or(&[], |(_, inputs)| *inputs)
-}
-
-/// Builds possible source paths for an import specifier.
-///
-/// An extensionless specifier gets the usual per-language extension and
-/// directory-index candidates. A specifier that already carries a JavaScript
-/// output extension additionally gets its `NodeNext` input candidates (see
-/// [`NODE_NEXT_INPUT_EXTENSIONS`]), so `./app.js` finds `./app.ts`.
-fn manifest_import_candidates(base: &Path) -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-    candidates.push(base.to_path_buf());
-    match base.extension().and_then(|extension| extension.to_str()) {
-        None => {
-            candidates.push(base.with_extension("ts"));
-            candidates.push(base.with_extension("d.ts"));
-            candidates.push(base.with_extension("py"));
-            candidates.push(base.with_extension("pyi"));
-            candidates.push(base.join("index.ts"));
-            candidates.push(base.join("index.d.ts"));
-            candidates.push(base.join("__init__.py"));
-            candidates.push(base.join("__init__.pyi"));
-        }
-        Some(extension) => {
-            for input in node_next_input_extensions(extension) {
-                candidates.push(base.with_extension(input));
-            }
-        }
-    }
-    candidates
 }
 
 /// The module a path names: itself, unless it is a declaration stub Smelt
@@ -867,100 +794,6 @@ fn stub_source(path: &Path) -> PathBuf {
         .map(|extension| path.with_file_name(format!("{stem}.{extension}")))
         .find(|source| source.is_file())
         .unwrap_or_else(|| path.to_path_buf())
-}
-
-/// Choose a bounded root for scanning workspace packages.
-///
-/// The importer path is made absolute first: run with a relative manifest
-/// (`smelt --manifest-path Smelt.toml` inside the project), importers are
-/// relative paths whose last ancestor is the EMPTY path, and choosing it as the
-/// root made `read_dir("")` fail and every workspace package "unresolved".
-fn workspace_search_root(importer_path: &Path) -> PathBuf {
-    let absolute =
-        std::path::absolute(importer_path).unwrap_or_else(|_| importer_path.to_path_buf());
-    let importer_path = absolute.as_path();
-    let mut candidate = importer_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .to_path_buf();
-    for ancestor in importer_path.ancestors() {
-        if ancestor.join("pnpm-workspace.yaml").exists()
-            || ancestor.join("yarn.lock").exists()
-            || ancestor.join("package.json").exists() && ancestor.join("packages").is_dir()
-        {
-            candidate = ancestor.to_path_buf();
-        }
-    }
-    candidate
-}
-
-/// Find a workspace package entry file by its package.json `name`.
-fn find_workspace_package_entry(
-    root: &Path,
-    package_name: &str,
-) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        if dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| matches!(name, "node_modules" | "dist" | "target" | ".git"))
-        {
-            continue;
-        }
-        let package_json = dir.join("package.json");
-        if package_json.exists()
-            && let Some(entry) = workspace_package_entry(&package_json, package_name)?
-        {
-            return Ok(Some(entry));
-        }
-        let Ok(children) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for child in children.flatten() {
-            let Ok(file_type) = child.file_type() else {
-                continue;
-            };
-            if file_type.is_dir() {
-                stack.push(child.path());
-            }
-        }
-    }
-    Ok(None)
-}
-
-/// Return a supported source entry for a matching workspace package.
-fn workspace_package_entry(
-    package_json: &Path,
-    package_name: &str,
-) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
-    let value: serde_json::Value = serde_json::from_str(&fs::read_to_string(package_json)?)?;
-    if value.get("name").and_then(serde_json::Value::as_str) != Some(package_name) {
-        return Ok(None);
-    }
-    let Some(package_dir) = package_json.parent() else {
-        return Ok(None);
-    };
-    for field in ["source", "types", "typings", "main"] {
-        let Some(entry) = value.get(field).and_then(serde_json::Value::as_str) else {
-            continue;
-        };
-        for candidate in manifest_import_candidates(&package_dir.join(entry)) {
-            if candidate.exists() && SourceLang::from_path(&candidate.display().to_string()).is_ok()
-            {
-                return Ok(Some(candidate));
-            }
-        }
-    }
-    for source_entry in [
-        package_dir.join("src/index.ts"),
-        package_dir.join("index.ts"),
-    ] {
-        if source_entry.is_file() {
-            return Ok(Some(source_entry));
-        }
-    }
-    Ok(None)
 }
 
 /// Maps each name a TypeScript barrel file exports from another module to that
@@ -1020,6 +853,11 @@ fn scan_typescript_imports(source: &str, declaration: bool) -> Vec<ManifestImpor
             python_relative_level: None,
             type_only: request.type_only,
             on_demand: request.on_demand,
+            by: if request.required {
+                AskedBy::Require
+            } else {
+                AskedBy::Import
+            },
         })
         .collect()
 }
@@ -1251,16 +1089,6 @@ mod tests {
         );
 
         drop(fs::remove_dir_all(root));
-    }
-
-    /// `NodeNext` output extensions map to their TypeScript inputs.
-    #[test]
-    fn node_next_specifiers_map_to_typescript_inputs() {
-        assert_eq!(node_next_input_extensions("js"), &["ts", "d.ts"]);
-        assert_eq!(node_next_input_extensions("mjs"), &["mts", "d.mts"]);
-        assert_eq!(node_next_input_extensions("cjs"), &["cts", "d.cts"]);
-        assert_eq!(node_next_input_extensions("ts"), <&[&str]>::default());
-        assert_eq!(node_next_input_extensions("json"), <&[&str]>::default());
     }
 
     /// A `./x.js` specifier proposes `./x.ts` as a candidate source.

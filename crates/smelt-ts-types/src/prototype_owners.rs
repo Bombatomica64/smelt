@@ -93,10 +93,12 @@ impl PrototypeNames {
         }
     }
 
-    /// Add the text of `name`, when `object` is a prototype.
+    /// Add the text of `name`, when `object` is a prototype. A key that is
+    /// computed (`{ [Symbol.iterator]: .. }`) has none.
     fn add(&mut self, object: P<Node>, name: P<Node>) {
-        if let Some(prototype) = prototype(object) {
-            let text = name.text().to_owned();
+        if let Some(prototype) = prototype(object)
+            && let Some(text) = ast::try_get_text_of_property_name(name)
+        {
             self.names.insert(text.clone());
             self.given.push((prototype, text));
         }

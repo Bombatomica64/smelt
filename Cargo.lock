@@ -3301,6 +3301,7 @@ dependencies = [
  "oxc",
  "serde_json",
  "smelt-ts-model",
+ "tempfile",
  "tsrs_ast",
  "tsrs_checker",
  "tsrs_compiler",

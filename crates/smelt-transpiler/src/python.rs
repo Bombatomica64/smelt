@@ -15,6 +15,7 @@ use smelt_hir::{Crate, FileId, ItemId, ModuleId};
 
 use crate::lowering::ManifestDiagnostic;
 use crate::manifest::{ManifestImport, ManifestSource};
+use crate::typescript_resolution::AskedBy;
 
 /// Cross-file Python module/package namespaces threaded between manifest entries.
 pub(crate) type PyModuleNamespaces = HashMap<String, HashMap<String, ItemId>>;
@@ -305,6 +306,7 @@ pub(crate) fn scan_imports(source: &str) -> Result<Vec<ManifestImport>, String> 
                     python_relative_level: None,
                     type_only: false,
                     on_demand: false,
+                    by: AskedBy::Import,
                 });
             }
         }
@@ -320,6 +322,7 @@ pub(crate) fn scan_imports(source: &str) -> Result<Vec<ManifestImport>, String> 
                 python_relative_level: (stmt.level > 0).then_some(stmt.level),
                 type_only: false,
                 on_demand: false,
+                by: AskedBy::Import,
             });
         }
     }
