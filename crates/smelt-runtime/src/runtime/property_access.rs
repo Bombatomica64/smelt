@@ -399,6 +399,11 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ An own `constructor` field still wins (source code can assign one), and a
     //~ plain object keeps `undefined` — which is what lets two plain objects pass
     //~ the `isPlainObject(a) && isPlainObject(b)` arm instead.
+    //~ An instance of a class that is a new class at each evaluation of its
+    //~ declaration carries the value of the one that built it.
+    // @smelt:if evaluation_classes
+    if field == "constructor" && !map.contains_key("constructor") && let Some(class @ SmeltUnknown::Object(_)) = map.get("__smelt_method:constructor") { return class; }
+    // @smelt:end
     if field == "constructor" && !map.contains_key("constructor") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_class") { smelt_note_class_builder(map, &class_name); return smelt_class_value_of(&class_name.to_string_lossy()); } }
     //~ A class prototype answers `constructor` with its class, and a class
     //~ value answers `prototype` with its prototype: `C.prototype.constructor

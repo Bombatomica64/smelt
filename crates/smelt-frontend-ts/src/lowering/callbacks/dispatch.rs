@@ -352,6 +352,7 @@ impl ModuleBuilder<'_> {
         if let Some(callback) =
             self.inline_callback(argument, expected_param_tys, bool_ty, context, body)?
         {
+            self.note_answered_truth(callback.expr, body);
             return Ok(ClosureCallback {
                 expr: callback.expr,
                 return_ty: bool_ty,
@@ -436,6 +437,38 @@ impl ModuleBuilder<'_> {
                     ))
                 }
             }
+        }
+    }
+
+    /// Notes that `predicate`, a closure written in place, is asked only whether
+    /// what it returns is true.
+    fn note_answered_truth(&mut self, predicate: smelt_hir::ExprId, body: &Body) {
+        let Some(ExprKind::Closure(closure)) = body.expression(predicate).map(|own| &own.kind)
+        else {
+            return;
+        };
+        let Some(own) = usize::try_from(closure.body.0)
+            .ok()
+            .and_then(|index| self.ctx.krate.bodies.get_mut(index))
+        else {
+            return;
+        };
+        let returned: Vec<_> = own
+            .stmts
+            .iter()
+            .filter_map(|stmt| {
+                let smelt_hir::Stmt::Return(value) = stmt else {
+                    return None;
+                };
+                *value
+            })
+            .collect();
+        for answer in returned {
+            let value = own.unnarrowed(answer);
+            own.note_typed_answer(
+                answer,
+                smelt_hir::TypedAnswer::new(value, smelt_hir::ValueQuestion::Truth),
+            );
         }
     }
 

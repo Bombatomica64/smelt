@@ -28,14 +28,14 @@ impl ProgramClasses {
 impl ModuleBuilder<'_> {
     /// The method `name` of the module's class `class` as a function of its
     /// instance, generic over the parameters of both. `None` for a decorated
-    /// method, a special one, and one whose body depends on where it stands.
+    /// method, one that makes or compares an instance, and one whose body depends on where it stands.
     fn function_of_method(&self, class_name: &str, name: &str) -> Option<StmtFunctionDef> {
         let class = self.module_classes.get(class_name)?;
         let method = class.body.iter().rev().find_map(|stmt| match stmt {
             Stmt::FunctionDef(function) if function.name.as_str() == name => Some(function),
             _ => None,
         })?;
-        if name.starts_with("__") || !method.decorator_list.is_empty() || depends_on_its_class(method) {
+        if matches!(name, "__init__" | "__new__" | "__post_init__" | "__eq__" | "__ne__") || !method.decorator_list.is_empty() || depends_on_its_class(method) {
             return None;
         }
         let mut function = self.with_receiver(method, class)?;

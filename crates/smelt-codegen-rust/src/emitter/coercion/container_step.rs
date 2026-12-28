@@ -580,7 +580,8 @@ impl FunctionEmitter<'_> {
             .map(|(index, to)| {
                 let read = RustExpr::chain(format!(
                     "smelt_tuple_values.get({index}).cloned().unwrap_or({})",
-                    self.default_value(held)?.delimited()
+                    self.absent_value_at(held, smelt_hir::Absence::Undefined)?
+                        .delimited()
                 ));
                 self.rendered_at_type(&read, held, *to, scope)
             })

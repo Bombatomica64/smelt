@@ -1,0 +1,17 @@
+x,y,a 4
+1 1 2 n,1,2
+3
+9 5 {"z":1,"x":9,"y":3,"w":4,"v":5}
+false
+/x /p u home,shell,path,user {"home":"/x","shell":"sh","path":"/p","user":"u"} true
+true false
+home /x
+shell sh
+user u
+q l true
+{"depth":0,"inner":{"depth":1,"leaf":2}}
+2 {"id":1,"list":[1,2],"nil":null,"more":{"a":1}} id,list,nil,un,more undefined
+x y 1 id,data-a,data-b
+undefined undefined
+1 3
+8 7

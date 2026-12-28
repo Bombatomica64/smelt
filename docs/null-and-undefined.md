@@ -87,6 +87,27 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
     can lack the key: the literals above, an `any` or `unknown` one, one asserted from another record, one a type
     predicate names, one the program deletes it from. The analysis is
     `crates/smelt-ts-types/src/undefined_members.rs`.
+- An erased `null` (one in an `any` or `unknown`, as `JSON.parse` gives) converted to a type that has no `null` throws
+  a `TypeError` at that conversion: `expected string, got null`. Decided by the maintainer on 2026-12-26. So `const
+  n: number = JSON.parse(text)` stays an `f64`. The rule is the same for every such type, a union without a `null` arm
+  included, and for every place that converts: a declaration, an assignment, an argument, a result, a field, an
+  element, a `Map`'s key or value, `as T`. A `try` around the conversion catches it. A type that has a `null` takes it,
+  and a type that has only `undefined` reads it as its absent value. Python's `None` is not part of the rule.
+  JavaScript throws later, at the first use that needs an object, or never:
+  - A value that is only stored, passed on or computed with throws here and not in JavaScript: `n + 1` is 1 there, and
+    after `const h: any = null` the call `q(h)` of a `q(x: string)` that ignores `x` returns.
+  - A `try` that only converts (`try { return parsed(); } catch { … }` in a function that returns `string`) catches the
+    error here; in JavaScript it comes at the later use, outside that `try`.
+  - A list converts as a whole: `for (const s of JSON.parse('["a", null]') as string[])` throws before the first turn,
+    also where a `break` keeps JavaScript from ever reaching the `null`.
+  - A generic function holds the elements as they are, so `f<string>(xs)` with an `any[]` throws where its result becomes
+    a `string`, not where the list goes in. `f<string | null>(xs)` does not throw.
+  - **`boolean` is the exception**: it reads the `null` as `false` and never throws. Most places that ask for a boolean
+    only test it (`rows.filter((row): boolean => row.on)`), which JavaScript does with any value. What stays different
+    is that such a value prints `false` and `=== null` is false for it.
+  - A `null` the source writes itself at a type without one (`f(null as any)`, `null as unknown as T`, `null!`) is not
+    such a conversion. It is the type's empty value (`""`, `0`, `[]`), because a function that ignores the argument must
+    still run; a record throws.
 
 ## Reading an absent value at a type without `undefined`
 

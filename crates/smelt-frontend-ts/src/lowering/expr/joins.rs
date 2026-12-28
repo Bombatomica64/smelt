@@ -8,6 +8,7 @@
 //! types `a || b` over operands Smelt had to erase as what they really are, and
 //! a value of that type needs no conversion.
 
+use crate::lowering::decls::super_call::ERROR_MARKER_FIELDS;
 use crate::lowering::js_text::static_name_text;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::ty::primitive_params::checker_primitive;
@@ -560,17 +561,54 @@ impl ModuleBuilder<'_> {
         let Some(Type::Class { name, args }) = types.get(source).cloned() else {
             return false;
         };
-        self.stored_fields(name, args).is_some_and(|fields| {
-            fields.iter().any(|field| {
-                field.ty != value
-                    && !self
-                        .ctx
-                        .krate
-                        .symbols
-                        .source(field.name)
-                        .is_some_and(|name| replaced.iter().any(|written| written == name))
-            })
+        let stored = self.stored_fields(name, args.clone()).map_or_else(
+            || self.enumerable_fields(name, args),
+            |fields| fields.iter().map(|field| (field.name, field.ty)).collect(),
+        );
+        stored.iter().any(|(field, ty)| {
+            *ty != value
+                && !self
+                    .ctx
+                    .krate
+                    .symbols
+                    .source(*field)
+                    .is_some_and(|spelling| replaced.iter().any(|written| written == spelling))
         })
+    }
+
+    /// The enumerable data fields the program's own classes give an instance of
+    /// the class `name`, one that extends a class of the host or has type
+    /// parameters among them. What `Error` stores is not enumerable.
+    fn enumerable_fields(&mut self, name: Symbol, args: Vec<TypeId>) -> Vec<(Symbol, TypeId)> {
+        let levels = self.record_ancestors(name, args, Heritage::Stored);
+        let is_error = levels.iter().any(|(level, _)| {
+            self.find_class(*level).is_none()
+                && self
+                    .ctx
+                    .krate
+                    .symbols
+                    .get(*level)
+                    .is_some_and(smelt_stdlib::is_error_class_name)
+        });
+        let mut found = Vec::new();
+        for (level, _) in levels {
+            let Some(class) = self.find_class(level) else {
+                continue;
+            };
+            for field in &class.fields {
+                let hidden = self.ctx.krate.symbols.get(field.name).is_some_and(|text| {
+                    text == CLASS_INDEX_STORE_FIELD
+                        || is_error
+                            && ERROR_MARKER_FIELDS
+                                .iter()
+                                .any(|marker| marker.name != "name" && marker.name == text)
+                });
+                if field.visibility.is_own_property() && !hidden {
+                    found.push((field.name, field.ty));
+                }
+            }
+        }
+        found
     }
 
     /// Whether an instance of the class `value` enters the interface `slot`

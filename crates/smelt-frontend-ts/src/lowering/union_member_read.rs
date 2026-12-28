@@ -53,7 +53,8 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use smelt_hir::{
-    Body, Expr, ExprKind, Literal, PrimitiveCastOp, ResponseOp, Symbol, Type, TypeId, UnknownKind,
+    Body, ByteArrayOp, Expr, ExprKind, Literal, PrimitiveCastOp, ResponseOp, Symbol, Type, TypeId,
+    UnknownKind,
 };
 use std::collections::HashSet;
 
@@ -68,6 +69,8 @@ enum ArmRead {
     Response(ResponseOp, TypeId),
     /// `length` of a string or list arm: its length, a number.
     Len(TypeId),
+    /// A property of a typed array, a `DataView` or an `ArrayBuffer`.
+    Bytes(ByteArrayOp, TypeId),
 }
 
 impl ArmRead {
@@ -75,7 +78,7 @@ impl ArmRead {
     fn ty(&self, none_ty: TypeId) -> TypeId {
         match self {
             Self::Absent => none_ty,
-            Self::Field(ty) | Self::Response(_, ty) | Self::Len(ty) => *ty,
+            Self::Field(ty) | Self::Response(_, ty) | Self::Len(ty) | Self::Bytes(_, ty) => *ty,
         }
     }
 }
@@ -148,15 +151,15 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         // A `length` every arm carries is read off each arm directly by the
-        // existing lowering; the dispatch is for an arm that has none (a
-        // number held where TypeScript declares a string), which answers
-        // `undefined`.
+        // existing lowering; the dispatch is for a typed array, whose length
+        // is an operation of its own, and for an arm that has none (a number
+        // held where TypeScript declares a string), which answers `undefined`.
         if plans
             .iter()
             .any(|(_, _, read)| matches!(read, ArmRead::Len(_)))
             && !plans
                 .iter()
-                .any(|(_, _, read)| matches!(read, ArmRead::Absent))
+                .any(|(_, _, read)| matches!(read, ArmRead::Absent | ArmRead::Bytes(..)))
         {
             return Ok(None);
         }
@@ -169,7 +172,8 @@ impl ModuleBuilder<'_> {
         if unguarded > 1 {
             return Ok(None);
         }
-        let Some(result_ty) = self.union_member_result_ty(&plans, none_ty) else {
+        let answers: Vec<_> = plans.iter().map(|(_, _, read)| read.ty(none_ty)).collect();
+        let Some(result_ty) = self.union_of_arm_types(&answers) else {
             return Ok(None);
         };
         // The unguarded arm goes last; the guarded ones keep source order so
@@ -377,6 +381,10 @@ impl ModuleBuilder<'_> {
             let ty = self.response_op_result_type(op);
             return Some(ArmRead::Response(op, ty));
         }
+        let name = self.ctx.krate.symbols.get(field)?.to_owned();
+        if let Some((op, ty)) = self.byte_array_property(arm_ty, &name) {
+            return Some(ArmRead::Bytes(op, ty));
+        }
         // A string or a list answers `length` with its length. Its other
         // members are methods, which a read does not dispatch here.
         if matches!(
@@ -467,23 +475,19 @@ impl ModuleBuilder<'_> {
         self.is_program_class(name) || self.stdlib_class_of_symbol(name).is_some()
     }
 
-    /// The joined type of every arm's read.
+    /// The joined type of what every arm answers.
     ///
-    /// The arms' member types are folded into one set — a union arm's own
+    /// The arms' types are folded into one set — a union arm's own
     /// members flattened in, so a `Headers` read next to a
     /// `[string, string][] | Record<string, string> | Headers` read joins to
     /// the union that already holds it rather than nesting a second one. An
     /// absent arm makes the result optional, which is what `undefined` in the
     /// join means.
-    fn union_member_result_ty(
-        &mut self,
-        plans: &[(TypeId, ArmGuard, ArmRead)],
-        none_ty: TypeId,
-    ) -> Option<TypeId> {
+    pub(in crate::lowering) fn union_of_arm_types(&mut self, answers: &[TypeId]) -> Option<TypeId> {
         let mut optional = false;
         let mut members: Vec<TypeId> = Vec::new();
-        for (_, _, read) in plans {
-            let mut ty = read.ty(none_ty);
+        for &answer in answers {
+            let mut ty = answer;
             if matches!(self.ctx.krate.types.get(ty), Some(Type::None(_))) {
                 optional = true;
                 continue;
@@ -569,6 +573,22 @@ impl ModuleBuilder<'_> {
                 });
                 Ok(body.push_expr(Expr {
                     kind: ExprKind::Len { operand: projected },
+                    ty: *ty,
+                    span,
+                }))
+            }
+            ArmRead::Bytes(op, ty) => {
+                let projected = body.push_expr(Expr {
+                    kind: ExprKind::TypeAssert { value: receiver },
+                    ty: arm_ty,
+                    span,
+                });
+                Ok(body.push_expr(Expr {
+                    kind: ExprKind::ByteArrayOp {
+                        op: *op,
+                        bytes: projected,
+                        args: Vec::new(),
+                    },
                     ty: *ty,
                     span,
                 }))

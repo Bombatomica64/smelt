@@ -231,11 +231,16 @@ fn source_in(mut ctx: HirCtx, ts: &str) -> String {
     if let Err(errors) = to_hir(ts, FileId(0), &mut ctx) {
         panic!("HIR lowering failed: {errors:?}");
     }
-    let mut mir = match smelt_mir::lower_hir(&ctx.krate) {
-        Ok(mir) => mir,
-        Err(_) => panic!("MIR lowering failed"),
+    let lowered = |krate: &smelt_hir::Crate| {
+        let mut mir = match smelt_mir::lower_hir(krate) {
+            Ok(mir) => mir,
+            Err(_) => panic!("MIR lowering failed"),
+        };
+        smelt_mir::opt::optimize(&mut mir);
+        mir
     };
-    smelt_mir::opt::optimize(&mut mir);
+    let first = lowered(&ctx.krate);
+    let mir = asking_kept_properties(&ctx.krate, &first).map_or(first, |asking| lowered(&asking));
     match emit_source(&mir) {
         Ok(source) => source,
         Err(err) => panic!("Rust source: {err}"),

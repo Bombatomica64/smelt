@@ -108,7 +108,7 @@ impl ModuleBuilder<'_> {
         // declares exactly the structural type `interface R { .. }` declares,
         // so it lowers to the same interface item and gets the same generated
         // struct. A literal with an index signature is a dictionary and keeps
-        // the alias lowering.
+        // the alias lowering, unless it names members too.
         // Every key must name a fixed member. A computed key that resolves to
         // no static name (a block-local `const k = Symbol()`, evaluated anew
         // on each run of its block) is a runtime key, so the shape is a keyed
@@ -116,12 +116,7 @@ impl ModuleBuilder<'_> {
         // member entirely and no literal could be built as it.
         if let oxc::ast::ast::TSType::TSTypeLiteral(literal) = &alias.type_annotation
             && !literal.members.is_empty()
-            && literal.members.iter().all(|member| {
-                matches!(
-                    member,
-                    TSSignature::TSPropertySignature(_) | TSSignature::TSMethodSignature(_)
-                )
-            })
+            && Self::is_record_literal(&literal.members)
             && literal.members.iter().all(|member| match member {
                 TSSignature::TSPropertySignature(property) => {
                     !property.computed || self.is_resolvable_property_key(&property.key)
@@ -244,12 +239,34 @@ impl ModuleBuilder<'_> {
         Ok(item)
     }
 
-    /// Whether an interface member is an index signature over `number`.
-    fn is_numeric_index_signature(member: &TSSignature<'_>) -> bool {
-        matches!(member, TSSignature::TSIndexSignature(index) if matches!(
-            index.parameter.type_annotation.type_annotation,
-            oxc::ast::ast::TSType::TSNumberKeyword(_)
-        ))
+    /// Whether an object type with `members` is a struct: it names at least one
+    /// member, and what it does not name is under a dictionary
+    /// ([`Interface::index`]), which an array is not.
+    pub(in crate::lowering) fn is_record_literal(members: &[TSSignature<'_>]) -> bool {
+        let mut names_one = false;
+        members.iter().all(|member| {
+            let is_named = matches!(
+                member,
+                TSSignature::TSPropertySignature(_) | TSSignature::TSMethodSignature(_)
+            );
+            names_one |= is_named;
+            is_named || matches!(member, TSSignature::TSIndexSignature(_))
+        }) && names_one
+            && !Self::admits_an_array(members)
+    }
+
+    /// Whether an array is a value of an object type with `members`: it has an index signature over
+    /// `number`, and none over `string`, which an array has not.
+    pub(in crate::lowering) fn admits_an_array(members: &[TSSignature<'_>]) -> bool {
+        use oxc::ast::ast::TSType;
+        let has_index = |is_key: fn(&TSType<'_>) -> bool| {
+            members.iter().any(|member| {
+                matches!(member, TSSignature::TSIndexSignature(index)
+                    if is_key(&index.parameter.type_annotation.type_annotation))
+            })
+        };
+        has_index(|key| matches!(key, TSType::TSNumberKeyword(_)))
+            && !has_index(|key| matches!(key, TSType::TSStringKeyword(_)))
     }
 
     /// Lower a TypeScript interface declaration to HIR.
@@ -260,18 +277,18 @@ impl ModuleBuilder<'_> {
         let local_name_text = interface.id.name.as_str();
         let name_text = self.types.qualify(local_name_text);
         let name = self.declared_type_name_symbol(local_name_text, &name_text);
-        if interface
-            .body
-            .body
-            .iter()
-            .any(Self::is_numeric_index_signature)
-        {
+        if Self::admits_an_array(&interface.body.body) {
             self.classes.mark_array_like(name);
         }
         let type_params = self.push_record_type_parameter_scope(
             interface.type_parameters.as_deref(),
             RecordMembers::Interface(interface),
         )?;
+        if let Some(ty) = self.interface_dictionary(name, interface) {
+            self.pop_type_parameter_scope();
+            let span = self.span(interface.span.start, interface.span.end);
+            return Ok(self.push_dictionary_interface((name, name_text), type_params, ty?, span));
+        }
         let mut declared = StructuralMembers::default();
         let mut heritage_refs = Vec::new();
         let result = self.interface_members(interface, &mut declared, &mut heritage_refs);
@@ -314,6 +331,9 @@ impl ModuleBuilder<'_> {
                 args: parent_args.clone(),
             });
             if self.find_interface(parent_name).is_none() {
+                if let Some(dictionary) = self.heritage_dictionary(heritage) {
+                    members.index = Some(dictionary?);
+                }
                 // An extended name that is not a lowerable user interface
                 // resolves instead to a type alias, a `typeof`/namespace or
                 // value import, a dotted/qualified library type, or a global
@@ -522,6 +542,7 @@ impl ModuleBuilder<'_> {
             call_signatures,
             construct_signatures,
             index_value_ty,
+            index,
             decode_facts,
             ..
         } = members;
@@ -561,6 +582,7 @@ impl ModuleBuilder<'_> {
                 .collect(),
             fields,
             methods,
+            index,
             decode_facts,
         };
         // The same declaration is lowered more than once: the predeclaration
@@ -879,6 +901,9 @@ pub(crate) struct StructuralMembers {
     pub(in crate::lowering) construct_signatures: Vec<FunctionType>,
     /// Value type of a string index signature, when declared.
     pub(in crate::lowering) index_value_ty: Option<smelt_hir::TypeId>,
+    /// The dictionary of the properties without a name of their own
+    /// ([`Interface::index`]).
+    pub(in crate::lowering) index: Option<smelt_hir::TypeId>,
     /// Strict-JSON decode facts of the declared properties (see
     /// `ty::decode_facts`); a later declaration of the same name replaces an
     /// earlier one, as it does in `fields`.
@@ -910,6 +935,7 @@ impl StructuralMembers {
         self.construct_signatures
             .splice(0..0, other.construct_signatures.iter().cloned());
         self.index_value_ty = self.index_value_ty.or(other.index_value_ty);
+        self.index = self.index.or(other.index);
     }
 }
 
@@ -944,9 +970,11 @@ impl ModuleBuilder<'_> {
             call_signatures,
             construct_signatures,
             index_value_ty,
+            index: declared_index,
             decode_facts,
         } = members;
         let own_methods_from = methods.len();
+        let mut has_index = false;
         for sig in signatures {
             match sig {
                 TSSignature::TSPropertySignature(prop) => {
@@ -1160,10 +1188,7 @@ impl ModuleBuilder<'_> {
                 TSSignature::TSCallSignatureDeclaration(signature) => {
                     call_signatures.push(self.call_signature_to_hir(signature)?);
                 }
-                TSSignature::TSIndexSignature(index) => {
-                    *index_value_ty =
-                        Some(self.ts_type_to_hir(&index.type_annotation.type_annotation)?);
-                }
+                TSSignature::TSIndexSignature(_) => has_index = true,
                 TSSignature::TSConstructSignatureDeclaration(signature) => {
                     // A construct signature `new (args): T` is, at runtime,
                     // an ordinary callable value: `new value(args)` invokes
@@ -1211,6 +1236,15 @@ impl ModuleBuilder<'_> {
             }
         }
         self.collapse_overloaded_methods(methods, own_methods_from);
+        if has_index {
+            let dictionary = self.index_signatures_dictionary(signatures)?;
+            if let Some(Type::Dict(_, value)) = self.ctx.krate.types.get(dictionary) {
+                *index_value_ty = Some(*value);
+            }
+            if !Self::admits_an_array(signatures) {
+                *declared_index = Some(dictionary);
+            }
+        }
         Ok(())
     }
 

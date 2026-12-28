@@ -79,7 +79,6 @@ pub(crate) const EMITTED_TRAITS: &[(&str, &[&str])] = &[
     ("Drop", &[]),
     ("serde::Serialize", &[]),
     ("serde::Deserialize", &[]),
-    ("::std::ops::Add", &[]),
     // Blanket conversions the emitter spells on any value: `value.into()`,
     // `Type::from(value)`, `value.to_owned()`.
     ("Into", &["into"]),

@@ -126,6 +126,90 @@ impl FunctionEmitter<'_> {
         Ok(view)
     }
 
+    /// Whether `stored` is a dictionary of erased values and `own` a typed one over
+    /// the same keys.
+    pub(in crate::emitter) fn is_erased_dictionary_of(&self, stored: TypeId, own: TypeId) -> bool {
+        let types = &self.mir.types;
+        let (Some(Type::Dict(key, held)), Some(Type::Dict(own_key, seen))) =
+            (types.get(stored), types.get(own))
+        else {
+            return false;
+        };
+        key == own_key
+            && is_named_key(types, *key)
+            && types.get(*held) == Some(&Type::Unknown)
+            && types.get(*seen) != Some(&Type::Unknown)
+            && !self.is_erased_union(*seen)
+    }
+
+    /// The dictionary of erased values `value_text` at the typed dictionary `own`,
+    /// as the one object it is ([`Self::is_erased_dictionary_of`]).
+    pub(in crate::emitter) fn erased_dict_view(
+        &self,
+        value_text: &RustExpr,
+        own: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let (read, write) = self.erased_entry_conversions(own, scope)?;
+        Ok(self.erased_dict_call(
+            value_text,
+            own,
+            &format!("smelt_seen_as_data({read}, {write}"),
+        ))
+    }
+
+    /// The dictionary of erased values that stores the typed dictionary
+    /// `value_text` of the type `own`, the inverse of [`Self::erased_dict_view`].
+    pub(in crate::emitter) fn erased_dict_storage(
+        &self,
+        value_text: &RustExpr,
+        own: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let (read, write) = self.erased_entry_conversions(own, scope)?;
+        Ok(self.erased_dict_call(
+            value_text,
+            own,
+            &format!("smelt_stored_data({write}, {read}"),
+        ))
+    }
+
+    /// The closures that take an entry of a dictionary of erased values to one of
+    /// the typed dictionary `own`, and back.
+    fn erased_entry_conversions(
+        &self,
+        own: TypeId,
+        scope: &RenderScope,
+    ) -> Result<(String, String), EmitError> {
+        let Some(&Type::Dict(_, seen)) = self.mir.types.get(own) else {
+            return Err(EmitError::new("internal: a view of no record"));
+        };
+        let unknown = self.type_id(Type::Unknown)?;
+        let entry = RustExpr::path("smelt_value");
+        let converted = |from, to| {
+            self.rendered_at_type(&entry, from, to, scope)
+                .map(|text| format!("move |smelt_value| Some({})", text.delimited()))
+        };
+        Ok((converted(unknown, seen)?, converted(seen, unknown)?))
+    }
+
+    /// `call`, still open, on the storage of `value_text`, a dictionary with the
+    /// keys of `own`. The entries stored are erased values already.
+    fn erased_dict_call(&self, value_text: &RustExpr, own: TypeId, call: &str) -> RustExpr {
+        self.context.note_emitted_need(Need::RecordViews);
+        let keyed = self.is_property_keyed(own);
+        let handle = if keyed { ".smelt_storage()" } else { "" };
+        let view = format!(
+            "{}{handle}.{call}, |smelt_value| ::std::clone::Clone::clone(smelt_value))",
+            value_text.tight()
+        );
+        RustExpr::chain(if keyed {
+            format!("SmeltPropKeyRecord::smelt_over({view})")
+        } else {
+            view
+        })
+    }
+
     /// What [`Self::dict_view`] converts: every entry that is read or written, to
     /// and from the type the record stores.
     pub(in crate::emitter) fn dict_view_moves(

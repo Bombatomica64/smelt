@@ -1,0 +1,16 @@
+[<Level.HIGH: 3>, <Level.LOW: 1>] <Level.HIGH: 3> 3 <Level.HIGH: 3> [<Level.LOW: 1>, <Level.HIGH: 3>] 4 (<Level.LOW: 1>, <Perm.READ: 4>) <Level.LOW: 1> 1 <Perm.READ: 4> [<Level.LOW: 1>, <Perm.READ: 4>] 5 [1, 2] 1 1 2 [1, 2] 3
+[<Level.LOW: 1>, 2] [<Level.HIGH: 3>]
+[<Level.HIGH: 3>, <Level.LOW: 1>] [<Level.LOW: 1>] [<Level.HIGH: 3>, <Level.LOW: 1>] [<Level.HIGH: 3>, <Level.LOW: 1>]
+[<Level.LOW: 1>, 2, <Level.HIGH: 3>, <Perm.READ: 4>] 3 1 <Level.HIGH: 3>
+1 <Level.LOW: 1> 9 <Level.HIGH: 3> 2
+Job(level=<Level.LOW: 1>, marks=[<Perm.READ: 4>, <Level.LOW: 1>], best=<Perm.READ: 4>) True <Level.LOW: 1> <Perm.READ: 4>
+<Level.LOW: 1> <Level.LOW: 1> (<Level.LOW: 1>, 2) {'a': <Level.LOW: 1>, 'b': <Level.HIGH: 3>}
+2 2
+{1: 'low', <Level.HIGH: 3>: 'high'} high low [1, <Level.HIGH: 3>] True
+{1, <Level.HIGH: 3>} True True
+{'a': [<Level.LOW: 1>, <Level.HIGH: 3>, 5]} 1 1
+(<Level.LOW: 1>, 2) (<Level.LOW: 1>, 2, <Level.HIGH: 3>) True
+<Level.HIGH: 3> 3 <Level.HIGH: 3> 2
+   1|         1|    <Level.LOW: 1>| Perm.READ 1 1 <Level.LOW: 1>
+<Level.HIGH: 3> 2
+[{'k': (<Level.LOW: 1>, [<Level.HIGH: 3>, 2])}] True True

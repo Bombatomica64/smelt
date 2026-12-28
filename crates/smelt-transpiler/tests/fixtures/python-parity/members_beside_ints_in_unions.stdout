@@ -1,0 +1,4 @@
+member HIGH
+['member LOW', 'number', 'member HIGH']
+['member LOW', 'number', 'member HIGH', 'member HIGH'] [<Level.LOW: 1>, 2, <Level.HIGH: 3>, <Level.HIGH: 3>]
+['member LOW', 'number']

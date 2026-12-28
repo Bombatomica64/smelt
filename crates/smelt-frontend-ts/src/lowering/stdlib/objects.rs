@@ -1527,6 +1527,11 @@ impl ModuleBuilder<'_> {
             });
             dict_shape_ty = self.type_param_constraint_or_self(inner);
         }
+        let keyed = self.keyed_receiver(dict, None, body)?;
+        if keyed != dict {
+            dict = keyed;
+            dict_shape_ty = Self::expr_ty(body, dict);
+        }
         // `Object.hasOwn(array, index)` with a NUMERIC key checks whether that
         // index is a present element, i.e. `0 <= index < array.length`, which is
         // a comparison rather than a dictionary lookup.
@@ -1754,7 +1759,10 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             })));
         };
-        Ok(Some(self.settled_test(value, is_array, call.span, body)))
+        let question = smelt_hir::ValueQuestion::Is(UnknownKind::Array);
+        Ok(Some(self.settled_by_type(
+            value, question, is_array, call.span, body,
+        )))
     }
 
     /// Lower direct TypeScript `ArrayBuffer.isView` calls.

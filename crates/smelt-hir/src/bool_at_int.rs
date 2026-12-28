@@ -9,35 +9,45 @@ use crate::{Type, TypeId, TypeInterner};
 /// it as that.
 #[must_use]
 pub fn bools_at_ints(types: &TypeInterner, source: TypeId, slot: TypeId) -> bool {
+    parts_at_ints(types, (source, slot), &|ty| {
+        types.get(ty) == Some(&Type::Bool)
+    })
+}
+
+/// Whether the first of `ends` stored in a slot of the second puts a value of a
+/// type `is_narrower` names where an `int` is declared, by itself or as a part.
+pub fn parts_at_ints(
+    types: &TypeInterner,
+    (source, slot): (TypeId, TypeId),
+    is_narrower: &dyn Fn(TypeId) -> bool,
+) -> bool {
     if source == slot {
         return false;
     }
-    let is_bool = |ty: TypeId| types.get(ty) == Some(&Type::Bool);
+    let at = |part: TypeId, place: TypeId| parts_at_ints(types, (part, place), is_narrower);
     let pairs = |sources: &[TypeId], slots: &[TypeId]| {
         sources.len() == slots.len()
             && sources
                 .iter()
                 .zip(slots)
-                .any(|(part, place)| bools_at_ints(types, *part, *place))
+                .any(|(part, place)| at(*part, *place))
     };
     let (Some(from), Some(to)) = (types.get(source), types.get(slot)) else {
         return false;
     };
     match (from, to) {
-        (Type::Bool, Type::PyInt) => true,
-        (Type::Optional(inner, _), Type::Optional(place, _)) => {
-            bools_at_ints(types, *inner, *place)
-        }
-        (_, Type::Optional(place, _)) => bools_at_ints(types, source, *place),
-        (Type::Union(arms), _) => arms.iter().any(|arm| bools_at_ints(types, *arm, slot)),
+        (_, Type::PyInt) if is_narrower(source) => true,
+        (Type::Optional(inner, _), Type::Optional(place, _)) => at(*inner, *place),
+        (_, Type::Optional(place, _)) => at(source, *place),
+        (Type::Union(arms), _) => arms.iter().any(|arm| at(*arm, slot)),
         (_, Type::Union(arms)) => {
             !arms
                 .iter()
-                .any(|arm| *arm == source || is_bool(source) && is_bool(*arm))
-                && arms.iter().any(|arm| bools_at_ints(types, source, *arm))
+                .any(|arm| *arm == source || types.get(source) == types.get(*arm))
+                && arms.iter().any(|arm| at(source, *arm))
         }
         (Type::List(part), Type::List(place)) | (Type::Set(part), Type::Set(place)) => {
-            bools_at_ints(types, *part, *place)
+            at(*part, *place)
         }
         (Type::Dict(key, value), Type::Dict(key_slot, value_slot)) => {
             pairs(&[*key, *value], &[*key_slot, *value_slot])

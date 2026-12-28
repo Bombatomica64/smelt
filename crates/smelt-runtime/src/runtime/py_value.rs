@@ -712,10 +712,17 @@ impl SmeltPyTyped for SmeltPyInt {
     // @smelt:else
 //=     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Int) }
     // @smelt:end
+    // @smelt:if int_members
+    fn is_instance(&self, classes: &[&str]) -> bool { matches!(self, Self::Member(member) if member.object.is_instance(classes)) }
+    // @smelt:end
     fn py_type_name() -> &'static str { "int" }
     // @smelt:if int_bools
-    fn into_py_value(self) -> SmeltPyValue { if let Self::Bool(flag) = self { SmeltPyValue::Bool(flag) } else { SmeltPyValue::Int(self) } }
-    fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Int(int) => Some(int.clone()), SmeltPyValue::Bool(flag) => Some(Self::Bool(*flag)), _ => smelt_py_member_number(value) } }
+    // @smelt:if int_members
+    fn into_py_value(self) -> SmeltPyValue { match self { Self::Bool(flag) => SmeltPyValue::Bool(flag), Self::Member(member) => member.object.clone(), number => SmeltPyValue::Int(number) } }
+    // @smelt:else
+//=     fn into_py_value(self) -> SmeltPyValue { if let Self::Bool(flag) = self { SmeltPyValue::Bool(flag) } else { SmeltPyValue::Int(self) } }
+    // @smelt:end
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Int(int) => Some(int.clone()), SmeltPyValue::Bool(flag) => Some(Self::Bool(*flag)), _ => smelt_py_member_number(value)/*@if int_members*/.map(|number| Self::member(&number, value.clone()))/*@end*/ } }
     // @smelt:else
 //=     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Int(self) }
 //=     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Int(int) => Some(int.clone()), SmeltPyValue::Bool(flag) => Some(Self::from(*flag)), _ => smelt_py_member_number(value) } }

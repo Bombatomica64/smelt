@@ -360,6 +360,11 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
         let Some(&Type::Optional(inner, absence)) = self.mir.types.get(ty) else {
+            if self.viewed_class_test("", ty)?.is_none()
+                && let Some(kind) = crate::classify::fixed_typeof(self.mir, ty)
+            {
+                return Ok(Some(RustExpr::atom(format!("{kind:?}"))));
+            }
             return match self.union_typeof_expr(reference, ty)? {
                 Some(named) => Ok(Some(named)),
                 None => self.viewed_typeof_expr(reference, ty),

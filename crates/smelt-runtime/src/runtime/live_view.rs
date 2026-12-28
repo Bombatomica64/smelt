@@ -59,6 +59,13 @@ pub trait SmeltLiveObject {
     //~ type (a typed dictionary, `SmeltLiveDict`), in own-key order. `None`
     //~ for a record, whose properties are `smelt_field_entries`.
     fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { None }
+    //~ The properties an index signature of the object's type describes, in the
+    //~ order they were added: what a record whose type has one holds beside its
+    //~ declared properties, typed (`smelt_field_get` and `smelt_field_set`
+    //~ answer for them too).
+    fn smelt_open_entries(&self) -> Vec<(JsString, SmeltUnknown)> { Vec::new() }
+    //~ Whether the object's type has an index signature.
+    fn smelt_has_open_part(&self) -> bool { false }
     //~ Delete the property `key` from an object that can lose one (a typed
     //~ dictionary). `false` for a record: a typed field cannot be absent, so
     //~ a view hides a deleted one instead (`smelt_live_remove`).
@@ -133,6 +140,20 @@ thread_local! {
     //~ The open shape of each record cell that has one. An entry lives as
     //~ long as its cell (see `SmeltAddressTable`).
     static SMELT_OPEN_SHAPES: ::std::cell::RefCell<SmeltAddressTable<SmeltOpenShape>> = ::std::cell::RefCell::new(SmeltAddressTable::new());
+    //~ Whether some shape has ever kept a value beside its record, or hidden a
+    //~ property of it. Until then no shape has to be looked up to know that.
+    static SMELT_SHAPES_KEEP: ::std::cell::Cell<bool> = const { ::std::cell::Cell::new(false) };
+}
+
+impl SmeltOpenShape {
+    //~ Whether the object has a value no property of its type holds, or lost one.
+    fn keeps(&self) -> bool { !self.extras.is_empty() || !self.deleted.is_empty() }
+    //~ Run `write`, and note whether the shape keeps something after it.
+    fn changed<R>(&mut self, write: impl FnOnce(&mut Self) -> R) -> R {
+        let answer = write(self);
+        if self.keeps() { SMELT_SHAPES_KEEP.with(|keep| keep.set(true)); }
+        answer
+    }
 }
 
 //~ Read the open shape of the cell at `address`, if it has one. The common
@@ -187,9 +208,21 @@ fn smelt_live_deep_eq<T: SmeltLiveObject + IntoSmeltUnknown>(left: T, right: T) 
 }
 
 //~ The properties `object`'s typed storage holds, in its own order: the
-//~ present declared fields of a record, every entry of a dictionary.
+//~ present declared fields of a record and then its open part, every entry of a
+//~ dictionary.
 fn smelt_live_present(object: &dyn SmeltLiveObject) -> Vec<(JsString, SmeltUnknown)> {
-    object.smelt_dynamic_entries().unwrap_or_else(|| object.smelt_field_entries().into_iter().map(|(key, value)| (smelt_live_field_name(key), value)).collect())
+    if let Some(entries) = object.smelt_dynamic_entries() { return entries; }
+    let mut entries: Vec<_> = object.smelt_field_entries().into_iter().map(|(key, value)| (smelt_live_field_name(key), value)).collect();
+    let open = object.smelt_open_entries();
+    if !open.is_empty() { entries.extend(open); smelt_integer_keys_first(&mut entries); }
+    entries
+}
+
+//~ Put the integer keys of `entries` first, ascending, the others after them in
+//~ the order they have: the order of an ordinary object's own keys
+//~ (OrdinaryOwnPropertyKeys, ECMA-262).
+fn smelt_integer_keys_first<V>(entries: &mut [(JsString, V)]) {
+    entries.sort_by_key(|(key, _)| key.smelt_array_index().map_or((1_u8, 0), |index| (0, index)));
 }
 
 //~ Change the open shape of `object`'s cell, creating it on first use with
@@ -200,7 +233,7 @@ fn smelt_open_shape_write<R>(object: &dyn SmeltLiveObject, write: impl FnOnce(&m
     let order = if exists { Vec::new() } else { smelt_live_present(object).into_iter().map(|(key, _)| key).collect() };
     SMELT_OPEN_SHAPES.with(|shapes| {
         if shapes.borrow().wants_sweep(&cell) { smelt_sweep_address_table(shapes); }
-        write(shapes.borrow_mut().slot(&cell, || SmeltOpenShape { order, extras: Vec::new(), deleted: Vec::new() }))
+        shapes.borrow_mut().slot(&cell, || SmeltOpenShape { order, extras: Vec::new(), deleted: Vec::new() }).changed(write)
     })
 }
 
@@ -222,7 +255,10 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
     //~ An absent optional property written through a view is a NEW own
     //~ property, last in key order (`{ b }` typed `{ a?, b }` lists `b, a`
     //~ once `a` is set): the shape opens with the keys present before it.
-    let filled = !object.smelt_fields_always_present() && object.smelt_field_names().iter().any(|name| key == **name) && smelt_live_get(object, key).is_none();
+    //~ So is a property of the open part, which follows what is there now, not a
+    //~ declared property filled in later.
+    let declared = object.smelt_field_names().iter().any(|name| key == **name);
+    let filled = !object.smelt_fields_always_present() && (declared || object.smelt_has_open_part()) && smelt_live_get(object, key).is_none();
     if filled { smelt_open_shape_write(&**object, |_| ()); }
     //~ An untyped container stored in a typed field is that field's container.
     let taken = { /*@if argument_aliases*/let _smelt_adopts = smelt_adopt_containers("", 0, true); /*@end*/object.smelt_field_set(key, value) };
@@ -296,6 +332,7 @@ fn smelt_live_entries(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<(JsStr
         if let Some(entry) = extras.iter_mut().chain(fields.iter_mut()).find(|slot| slot.as_ref().is_some_and(|(name, _)| name == key)).and_then(Option::take) { entries.push(entry); }
     }
     entries.extend(fields.into_iter().flatten());
+    smelt_integer_keys_first(&mut entries);
     entries
 }
 
@@ -345,7 +382,11 @@ fn smelt_live_shape(record: &dyn SmeltLiveObject, entries: Vec<(JsString, SmeltU
     let order = if kept.is_empty() { order } else { entries.iter().map(|(key, _)| key.clone()).filter(|key| kept.contains(key) || order.contains(key)).collect() };
     let names = names.iter().filter(|name| !kept.iter().any(|key| *key == ***name)).collect::<Vec<_>>();
 // @smelt:end
-    let extras = entries.into_iter().filter(|(key, _)| !names.iter().any(|name| *key == **name)).collect::<Vec<_>>();
+    //~ The open part takes those of its type; the object keeps the others.
+    let extras = entries.into_iter().filter(|(key, _)| !names.iter().any(|name| *key == **name)).filter_map(|(key, value)| {
+        let taken = { /*@if argument_aliases*/let _smelt_adopts = smelt_adopt_containers("", 0, true); /*@end*/record.smelt_field_set(key.as_js_str(), value) };
+        taken.err().map(|value| (key, value))
+    }).collect::<Vec<_>>();
     if extras.is_empty() && order == present { return; }
     smelt_open_shape_write(record, |shape| { shape.order = order; shape.extras = extras; });
 }

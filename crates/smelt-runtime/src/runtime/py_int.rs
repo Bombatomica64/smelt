@@ -23,6 +23,11 @@
 // `int`, except `&`, `|` and `^` of two of them. `Bool(true)` equals and hashes
 // as `Small(1)`, so equality is written out there instead of derived.
 //
+// One that stores a member of an `IntEnum` there has a fourth, `Member`. The
+// number decides what the value computes, equals, orders and hashes as; the object
+// decides its text, its class and what it `is`. It is behind one pointer, as the
+// wide number is, so the arm makes no `int` larger.
+//
 // `CPython` also caps the digits `str(n)` writes and `int(text)` reads in a
 // base that is not a power of two (4300 by default, a configurable defence
 // against quadratic-time conversion, `sys.set_int_max_str_digits`). That cap
@@ -54,8 +59,21 @@ pub enum SmeltPyInt {
     // @smelt:if int_bools
     //~ A `bool` in an `int` slot, still the object it was.
     Bool(bool),
+    // @smelt:if int_members
+    //~ A member of an `IntEnum` in an `int` slot, still the object it was.
+    Member(::std::rc::Rc<SmeltPyIntMember>),
+    // @smelt:end
     // @smelt:end
 }
+// @smelt:if int_members
+
+/// A member of an `IntEnum`, or of an `Enum` with `int` data, and its number.
+pub struct SmeltPyIntMember {
+    /// Never a member itself.
+    number: SmeltPyInt,
+    object: SmeltPyValue,
+}
+// @smelt:end
 
 /// The code point of the digit zero of every Unicode `Nd` block outside ASCII
 /// (Unicode 16, the version `CPython` 3.14 ships). Each block holds the ten
@@ -117,6 +135,9 @@ impl SmeltPyInt {
             Self::Big(value) => (**value).clone(),
             // @smelt:if int_bools
             Self::Bool(flag) => ::num_bigint::BigInt::from(u8::from(*flag)),
+            // @smelt:if int_members
+            Self::Member(member) => member.number.to_big(),
+            // @smelt:end
             // @smelt:end
         }
     }
@@ -128,20 +149,33 @@ impl SmeltPyInt {
     }
 
     //~ The value when it fits `i64`.
-    const fn as_small(&self) -> Option<i64> {
+    // @smelt:if int_members
+    fn as_small(&self) -> Option<i64> {
+    // @smelt:else
+//=     const fn as_small(&self) -> Option<i64> {
+    // @smelt:end
         match self {
             Self::Small(value) => Some(*value),
             Self::Big(_) => None,
             // @smelt:if int_bools
             Self::Bool(flag) => Some(*flag as i64),
+            // @smelt:if int_members
+            Self::Member(member) => member.number.as_small(),
+            // @smelt:end
             // @smelt:end
         }
     }
 
     //~ Whether the value is zero.
-    const fn is_zero(&self) -> bool {
-        matches!(self, Self::Small(0)/*@if int_bools*/ | Self::Bool(false)/*@end*/)
+    // @smelt:if int_members
+    fn is_zero(&self) -> bool {
+        self.as_small() == Some(0)
     }
+    // @smelt:else
+//=     const fn is_zero(&self) -> bool {
+//=         matches!(self, Self::Small(0)/*@if int_bools*/ | Self::Bool(false)/*@end*/)
+//=     }
+    // @smelt:end
 
     //~ Whether the value is below zero.
     fn is_negative(&self) -> bool {
@@ -150,12 +184,19 @@ impl SmeltPyInt {
             Self::Big(value) => value.sign() == ::num_bigint::Sign::Minus,
             // @smelt:if int_bools
             Self::Bool(_) => false,
+            // @smelt:if int_members
+            Self::Member(member) => member.number.is_negative(),
+            // @smelt:end
             // @smelt:end
         }
     }
 
     //~ Python's `bool(n)`.
-    const fn truthy(&self) -> bool {
+    // @smelt:if int_members
+    fn truthy(&self) -> bool {
+    // @smelt:else
+//=     const fn truthy(&self) -> bool {
+    // @smelt:end
         !self.is_zero()
     }
 
@@ -166,9 +207,31 @@ impl SmeltPyInt {
         if let Self::Bool(flag) = self {
             return Self::from(*flag);
         }
+        // @smelt:if int_members
+        if let Self::Member(member) = self {
+            return member.number.clone();
+        }
+        // @smelt:end
         self.clone()
     }
 
+    // @smelt:if int_members
+    //~ The `int` that the object `object`, a member with the number `number`, is.
+    fn member(number: &Self, object: SmeltPyValue) -> Self {
+        Self::Member(::std::rc::Rc::new(SmeltPyIntMember { number: number.plain(), object }))
+    }
+
+    //~ The member of the enum `T` that this `int` is, if it is one.
+    pub fn as_member<T: SmeltPyTyped>(&self) -> Option<T> {
+        if let Self::Member(member) = self { T::from_py_value(&member.object) } else { None }
+    }
+
+    //~ The `int` that the member of an `IntEnum` held by `object` is.
+    fn of_member(object: &SmeltPyValue) -> Self {
+        SmeltPyTyped::from_py_value(object).unwrap_or_default()
+    }
+
+    // @smelt:end
     // @smelt:end
     //~ `abs(n)`.
     fn abs(&self) -> Self {
@@ -186,6 +249,9 @@ impl SmeltPyInt {
             Self::Big(value) => Self::from(value.bits()),
             // @smelt:if int_bools
             Self::Bool(flag) => Self::from(*flag),
+            // @smelt:if int_members
+            Self::Member(member) => member.number.bit_length(),
+            // @smelt:end
             // @smelt:end
         }
     }
@@ -369,6 +435,9 @@ impl SmeltPyInt {
             Self::Big(value) => ::num_traits::ToPrimitive::to_f64(&**value).unwrap_or(f64::INFINITY),
             // @smelt:if int_bools
             Self::Bool(flag) => f64::from(*flag),
+            // @smelt:if int_members
+            Self::Member(member) => member.number.to_f64()?,
+            // @smelt:end
             // @smelt:end
         };
         if value.is_infinite() {
@@ -386,6 +455,9 @@ impl SmeltPyInt {
             Self::Big(value) => ::num_traits::ToPrimitive::to_f64(&**value).unwrap_or(f64::INFINITY),
             // @smelt:if int_bools
             Self::Bool(flag) => f64::from(*flag),
+            // @smelt:if int_members
+            Self::Member(member) => member.number.to_f64_lossy(),
+            // @smelt:end
             // @smelt:end
         }
     }
@@ -426,6 +498,9 @@ impl SmeltPyInt {
             Self::Big(value) => if value.sign() == ::num_bigint::Sign::Minus { i64::MIN } else { i64::MAX },
             // @smelt:if int_bools
             Self::Bool(flag) => i64::from(*flag),
+            // @smelt:if int_members
+            Self::Member(member) => member.number.to_i64_saturating(),
+            // @smelt:end
             // @smelt:end
         }
     }
@@ -762,6 +837,9 @@ impl ::std::fmt::Display for SmeltPyInt {
             Self::Big(value) => ::std::fmt::Display::fmt(&**value, formatter),
             // @smelt:if int_bools
             Self::Bool(flag) => formatter.pad(if *flag { "True" } else { "False" }),
+            // @smelt:if int_members
+            Self::Member(member) => formatter.pad(&member.object.py_str()),
+            // @smelt:end
             // @smelt:end
         }
     }
@@ -776,6 +854,14 @@ impl ::std::fmt::Debug for SmeltPyInt {
 // @smelt:if int_bools
 impl PartialEq for SmeltPyInt {
     fn eq(&self, other: &Self) -> bool {
+        // @smelt:if int_members
+        if let Self::Member(member) = self {
+            return member.number == *other;
+        }
+        if let Self::Member(member) = other {
+            return *self == member.number;
+        }
+        // @smelt:end
         match (self, other) {
             (Self::Big(lhs), Self::Big(rhs)) => lhs == rhs,
             (lhs, rhs) => lhs.as_small().is_some_and(|value| rhs.as_small() == Some(value)),
@@ -789,6 +875,9 @@ impl ::std::hash::Hash for SmeltPyInt {
     fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
         match self {
             Self::Big(value) => value.hash(state),
+            // @smelt:if int_members
+            Self::Member(member) => member.number.hash(state),
+            // @smelt:end
             value => value.to_i64_saturating().hash(state),
         }
     }
@@ -812,8 +901,18 @@ impl Ord for SmeltPyInt {
 
 impl SmeltPyRepr for SmeltPyInt {
     fn py_repr(&self) -> String {
+        // @smelt:if int_members
+        if let Self::Member(member) = self {
+            return member.object.py_repr();
+        }
+        // @smelt:end
         self.to_string()
     }
+    // @smelt:if int_members
+    fn py_str(&self) -> String {
+        self.to_string()
+    }
+    // @smelt:end
 }
 
 /// One exact binary operator on two `SmeltPyInt`s: the checked machine
@@ -875,6 +974,9 @@ impl ::std::ops::Neg for &SmeltPyInt {
             SmeltPyInt::Big(value) => SmeltPyInt::from_big(-&**value),
             // @smelt:if int_bools
             SmeltPyInt::Bool(flag) => SmeltPyInt::Small(-i64::from(*flag)),
+            // @smelt:if int_members
+            SmeltPyInt::Member(member) => -&member.number,
+            // @smelt:end
             // @smelt:end
         }
     }
@@ -896,6 +998,9 @@ impl ::std::ops::Not for &SmeltPyInt {
             SmeltPyInt::Big(value) => SmeltPyInt::from_big(!&**value),
             // @smelt:if int_bools
             SmeltPyInt::Bool(flag) => SmeltPyInt::Small(!i64::from(*flag)),
+            // @smelt:if int_members
+            SmeltPyInt::Member(member) => !&member.number,
+            // @smelt:end
             // @smelt:end
         }
     }
@@ -919,7 +1024,11 @@ impl SmeltPyJson for SmeltPyInt {
             return;
         }
         // @smelt:end
-        out.push_str(&self.to_string());
+        // @smelt:if int_members
+        out.push_str(&self.plain().to_string());
+        // @smelt:else
+//=         out.push_str(&self.to_string());
+        // @smelt:end
     }
 }
 
@@ -933,7 +1042,11 @@ impl SmeltPyJsonKey for SmeltPyInt {
             return;
         }
         // @smelt:end
-        out.push_str(&self.to_string());
+        // @smelt:if int_members
+        out.push_str(&self.plain().to_string());
+        // @smelt:else
+//=         out.push_str(&self.to_string());
+        // @smelt:end
         out.push('"');
     }
 }
@@ -976,6 +1089,9 @@ impl SmeltPyInt {
             Self::Big(value) => value.to_signed_bytes_le(),
             // @smelt:if int_bools
             Self::Bool(flag) => i64::from(*flag).to_le_bytes().to_vec(),
+            // @smelt:if int_members
+            Self::Member(member) => member.number.key_bytes(),
+            // @smelt:end
             // @smelt:end
         }
     }

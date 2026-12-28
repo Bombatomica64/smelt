@@ -1,0 +1,9 @@
+values [ 1, null ]
+read [ 'x', null, undefined ]
+lists [ 1, null ]
+either [ [ 'a', 1 ], [ 'b', 'y' ], [ 'c', null ] ]
+undefined [ 1, undefined ]
+counted [ 2, 2 ]
+text 2
+no text TypeError
+flags 1

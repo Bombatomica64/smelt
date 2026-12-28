@@ -450,8 +450,7 @@ impl FunctionEmitter<'_> {
             let place = Place::Field { base, field };
             let narrow = self.place_ty(&place)?;
             let rendered_value = self.rvalue_expr_for_dest(value, narrow)?;
-            let stored_value =
-                self.rendered_at_type(&rendered_value, narrow, stored, &self.render_scope())?;
+            let stored_value = self.own_value_at_stored_type(&rendered_value, narrow, stored)?;
             let target = self.assignment_place_target(&place)?;
             out.push_str(&format!(
                 "    {{ let smelt_next_value = {stored_value}; {assignment} = smelt_next_value; }}\n",
@@ -690,24 +689,6 @@ impl FunctionEmitter<'_> {
             }
             return Ok(true);
         }
-        // A dotted write to an UNDECLARED member on an index-signature
-        // class (`bag.name = value`) inserts into the runtime store
-        //, mirroring the computed `bag[k] = value` write, so
-        // it round-trips to a later read. Declared fields keep their
-        // concrete struct-field assignment via the tail path below.
-        if let Some((key_ty, value_ty)) = self.class_index_store_types(base_ty)
-            && !self.class_has_named_field(base_ty, field)
-        {
-            let rendered_value = self.rvalue_expr_for_dest(value, value_ty)?;
-            out.push_str(&format!(
-                "    {}.{}.insert({}, {rendered_value});\n",
-                self.local_mut_value(base)?.tight(),
-                smelt_hir::CLASS_INDEX_STORE_FIELD,
-                self.dict_field_key_expr(key_ty, field)?.delimited(),
-                rendered_value = rendered_value.delimited(),
-            ));
-            return Ok(true);
-        }
         Ok(false)
     }
 
@@ -911,35 +892,6 @@ impl FunctionEmitter<'_> {
                 out.push_str(&format!(
                     "    {{ let smelt_key = {key_text}; let smelt_value = {rendered_value}; smelt_index_assign(&mut {}, smelt_key, smelt_value); }}\n",
                     self.local_mut_value(base)?.tight(), key_text = key_text.delimited(), rendered_value = rendered_value.delimited()
-                ));
-            }
-            // A class with an index signature backs keyed writes with a
-            // real store field: `bag[key] = value` inserts
-            // into `bag.__smelt_index_store` so the write round-trips to a
-            // later `bag[key]` read. The value is rendered at the store's
-            // declared value type, keeping `T` concrete.
-            Some(Type::Class { .. }) if self.class_index_store_types(base_ty).is_some() => {
-                let (key_ty, value_ty) = self
-                    .class_index_store_types(base_ty)
-                    .ok_or_else(|| EmitError::new("class index store types missing"))?;
-                let rendered_value = self.rvalue_expr_for_dest(value, value_ty)?;
-                let key_text = if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
-                    let index_ty = self.operand_ty(index)?;
-                    if index_ty == key_ty {
-                        self.value_at_type(index, key_ty)?
-                    } else {
-                        let index_text = self.operand_expr(index)?;
-                        self.property_key_to_string_expr(&index_text, index_ty)?
-                    }
-                } else {
-                    self.value_at_type(index, key_ty)?
-                };
-                out.push_str(&format!(
-                    "    {}.{}.insert({key_text}, {rendered_value});\n",
-                    self.local_mut_value(base)?.tight(),
-                    smelt_hir::CLASS_INDEX_STORE_FIELD,
-                    key_text = key_text.delimited(),
-                    rendered_value = rendered_value.delimited(),
                 ));
             }
             // A computed-key write into a class instance dispatches on

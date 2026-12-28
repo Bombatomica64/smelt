@@ -281,6 +281,30 @@ fn a_program_of_both_languages_is_traced_whole() -> TestResult {
     )
 }
 
+/// A program that asks for a module while it runs is written too: the trace
+/// knows the program's modules, as the build does.
+#[test]
+fn a_program_with_a_dynamic_import_is_written() -> TestResult {
+    let project = project(&[
+        ("Smelt.toml", &manifest("main.ts")),
+        (
+            "src/main.ts",
+            "export async function load(value: unknown): Promise<number> {\n  \
+             const { size } = await import(\"./parts\");\n  return size(String(value));\n}\n\
+             load(1).then((found) => console.log(found));\n",
+        ),
+        (
+            "src/parts.ts",
+            "export function size(name: string): number {\n  return name.length;\n}\n",
+        ),
+    ])?;
+    let report = json(project.path(), &["Smelt.toml"])?;
+    let input = &report["inputs"]["Smelt.toml"];
+    same(at(input, "/intake/stopped"), &Value::Null)?;
+    same(at(input, "/emitted/differ"), &serde_json::json!([]))?;
+    same(at(input, "/emitted/absent"), &Value::from(0_i32))
+}
+
 /// Two runs are compared by what a use is, not by its line: a use whose first
 /// loss was removed and that has a second one is moved, not gained.
 #[test]

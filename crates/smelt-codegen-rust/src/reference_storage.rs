@@ -759,11 +759,7 @@ pub(crate) fn emit_reference_record_storage(
         );
     }
 
-    if needs_unknown
-        && (context.is_map_viewed_class(*declared_name)
-            || context.is_live_class(*declared_name)
-            || context.is_live_record(*declared_name))
-    {
+    if needs_unknown && context.has_live_object(*declared_name) {
         let host = mir
             .functions
             .first()
@@ -1145,6 +1141,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
         ),
         _ => None,
     };
+    let class_value = classes::find_class(mir, class)
+        .is_some_and(|found| found.statics_of.is_some())
+        .then(|| FunctionEmitter::frame_erasure_text(mir, context, class))
+        .transpose()?;
     let slot_reads =
         emitter::record_coercion::slot_reads(mir, context, scoped_type_params, class, fields)?;
     let converted_accessors = emitter::record_coercion::accessor_conversions(
@@ -1171,7 +1171,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                         "if let Some(smelt_view) = self.smelt_view() { return smelt_view.smelt_erase(); }",
                     );
                 }
-                if let Some(erased) = &live {
+                if let Some(erased) = live.as_ref().or(class_value.as_ref()) {
                     fn_writer.line(erased);
                     return;
                 }
@@ -1247,7 +1247,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     // read here, at its declaring level's type.
                     let stored_ty = crate::class_polymorphism::redeclared_field_storage(
                         mir,
-                        context.polymorphic_classes(),
+                        context,
                         class,
                         field.name,
                     )

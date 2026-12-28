@@ -46,6 +46,24 @@ impl FunctionEmitter<'_> {
         self.extract_rendered(&call_text, dest_ty, &self.render_scope())
     }
 
+    /// Render `new callee(...args)`: [`Self::construct_expr`] on a list.
+    pub(super) fn construct_spread_expr(
+        &self,
+        callee: &Operand,
+        args: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let callee_text = self.erase(callee)?;
+        let list_ty = self.type_id(Type::List(self.type_id(Type::Unknown)?))?;
+        let args_text = self.value_at_type(args, list_ty)?.postfix(".to_vec()");
+        let call_text = RustExpr::chain(format!(
+            "smelt_construct({callee_text}, {args_text})",
+            callee_text = callee_text.delimited(),
+            args_text = args_text.delimited()
+        ));
+        self.extract_rendered(&call_text, dest_ty, &self.render_scope())
+    }
+
     /// Render `new value.constructor(args)` on an erased `value`.
     pub(super) fn construct_like_expr(
         &self,

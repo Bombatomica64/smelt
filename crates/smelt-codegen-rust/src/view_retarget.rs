@@ -89,7 +89,7 @@ fn access(mir: &Mir, ty: TypeId) -> Option<Access> {
 pub(crate) fn wrappable(mir: &Mir, target: Symbol) -> bool {
     !structural_views::record_type_params(mir, target).is_empty()
         && structural_views::is_viewable_shape(mir, target).is_some_and(|shape| {
-            crate::classes::effective_interface_fields(mir, shape)
+            structural_views::viewed_properties(mir, shape)
                 .iter()
                 .all(|field| access(mir, field.ty).is_some())
         })
@@ -98,7 +98,7 @@ pub(crate) fn wrappable(mir: &Mir, target: Symbol) -> bool {
 /// The properties of `target` a wrapper converts.
 pub(crate) fn converted_properties(mir: &Mir, target: Symbol) -> Vec<Symbol> {
     structural_views::is_viewable_shape(mir, target)
-        .map(|shape| crate::classes::effective_interface_fields(mir, shape))
+        .map(|shape| structural_views::viewed_properties(mir, shape))
         .into_iter()
         .flatten()
         .filter(|field| access(mir, field.ty) != Some(Access::Kept))
@@ -111,7 +111,7 @@ pub(crate) fn converted_properties(mir: &Mir, target: Symbol) -> Vec<Symbol> {
 /// for (`crate::presence_storage`), in the order of the record's properties.
 pub(crate) fn callable_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, TypeId)> {
     structural_views::is_viewable_shape(mir, target)
-        .map(|shape| crate::classes::effective_interface_fields(mir, shape))
+        .map(|shape| structural_views::viewed_properties(mir, shape))
         .into_iter()
         .flatten()
         .filter(|field| access(mir, field.ty) == Some(Access::Callable))

@@ -170,7 +170,8 @@ mod tests {
             args: Vec::new(),
         };
         let arm_ty = types.intern(class(arm));
-        types.intern(Type::Union(vec![arm_ty]));
+        let other = types.intern(Type::Float);
+        types.intern(Type::Union(vec![arm_ty, other]));
         let interfaces = vec![
             record(stale, &[class(inner)], &mut types),
             record(inner, &[], &mut types),
