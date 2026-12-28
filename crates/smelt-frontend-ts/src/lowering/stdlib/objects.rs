@@ -1,13 +1,14 @@
 //! `Object` statics, `Object.is` (`SameValue`) equality and `Array.isArray`-style type queries.
 
+use super::property_attributes::definition_restricts;
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    BinOp, Body, DictProjectionOp, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern,
-    PropertyLookup, Span, Type, UnknownKind,
+    BinOp, Body, DictProjectionOp, ErasureReason, Expr, ExprKind, Literal, PropertyLookup, Span,
+    Type, UnknownKind,
 };
 
 impl ModuleBuilder<'_> {
@@ -132,7 +133,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether `key` could be deleted from `target`, once it is
-    /// (`Reflect.deleteProperty`): a sealed object keeps what it has.
+    /// (`Reflect.deleteProperty`): a property that is not configurable stays.
     pub(in crate::lowering) fn reflect_delete_property(
         &mut self,
         target: smelt_hir::ExprId,
@@ -159,32 +160,14 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        let (tested, looked_up, deleted_from) = (
-            read(&target_read, target_ty),
-            read(&target_read, target_ty),
-            read(&target_read, target_ty),
-        );
+        let (looked_up, deleted_from) =
+            (read(&target_read, target_ty), read(&target_read, target_ty));
         let (looked_up_key, deleted_key) = (read(&key_read, key_ty), read(&key_read, key_ty));
-        let sealed = read(
-            &ExprKind::ObjectIntegrityTest {
-                object: tested,
-                op: smelt_hir::IntegrityOp::IsSealed,
-            },
-            bool_ty,
-        );
-        let own = read(
+        let kept = read(
             &ExprKind::DictContainsKey {
                 dict: looked_up,
                 key: looked_up_key,
-                lookup: PropertyLookup::Own,
-            },
-            bool_ty,
-        );
-        let kept = read(
-            &ExprKind::BinOp {
-                op: BinOp::And,
-                lhs: sealed,
-                rhs: own,
+                lookup: PropertyLookup::Locked,
             },
             bool_ty,
         );
@@ -670,11 +653,15 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
-        let [prototype] = call.arguments.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
-                "Object.create requires exactly one prototype argument",
-            ));
+        let (prototype, descriptors) = match call.arguments.as_slice() {
+            [prototype] => (prototype, None),
+            [prototype, descriptors] => (prototype, Some(descriptors)),
+            _ => {
+                return Err(SmeltError::unsupported(
+                    self.span(call.span.start, call.span.end),
+                    "Object.create requires a prototype",
+                ));
+            }
         };
         let prototype = self.argument(prototype, body)?;
         let unknown_ty = self.erase_with(ErasureReason::UntypedBuiltin, "Object.create");
@@ -691,93 +678,20 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        Ok(Some(body.push_expr(Expr {
+        let created = body.push_expr(Expr {
             kind: ExprKind::ObjectFromPrototype { prototype },
             ty: unknown_ty,
             span,
-        })))
-    }
-
-    /// Lower `Object.defineProperty` / `Object.defineProperties` to a real
-    /// property installation.
-    ///
-    /// The two statics differ only in shape: `defineProperty` names ONE key and
-    /// its descriptor, `defineProperties` hands over a whole key-to-descriptor
-    /// table. Normalizing the singular form into a one-entry table lets both
-    /// spellings share `ExprKind::DefineProperties` and the single runtime
-    /// helper behind it, instead of each growing its own rule.
-    ///
-    /// A symbol property key (`Object.defineProperty(o, Symbol.toStringTag, d)`)
-    /// falls through to the opaque metadata path: symbol keys are not modeled,
-    /// and inventing a string key for one would collide with a real property of
-    /// the same name.
-    pub(in crate::lowering) fn object_define_properties_call(
-        &mut self,
-        call: &oxc::ast::ast::CallExpression<'_>,
-        body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Expression::StaticMemberExpression(member) = &call.callee else {
-            return Ok(None);
+        });
+        let Some(descriptors) = descriptors else {
+            return Ok(Some(created));
         };
-        let Expression::Identifier(object) = &member.object else {
-            return Ok(None);
-        };
-        if !self.names_host(object.name.as_str(), "Object") {
-            return Ok(None);
-        }
-        let span = self.span(call.span.start, call.span.end);
-        // not a new erasure yet: the call may still decline below, so the
-        // decision is recorded only once the rule applies (before the result).
-        let unknown_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
-        let (target, descriptors) = match member.property.name.as_str() {
-            "defineProperties" => {
-                let [target, descriptors] = call.arguments.as_slice() else {
-                    return Ok(None);
-                };
-                let target = self.argument(target, body)?;
-                let descriptors = self.argument(descriptors, body)?;
-                (target, descriptors)
-            }
-            "defineProperty" => {
-                let [target, key, descriptor] = call.arguments.as_slice() else {
-                    return Ok(None);
-                };
-                let target = self.argument(target, body)?;
-                let string_ty = self.ctx.krate.types.intern(Type::String);
-                let mut key = self.argument(key, body)?;
-                match self.ctx.krate.types.get(Self::expr_ty(body, key)) {
-                    Some(Type::String) => {}
-                    // A property's key is text: `5` names the property `"5"`.
-                    Some(Type::Float | Type::Int) => {
-                        key = body.push_expr(Expr {
-                            kind: ExprKind::TypeAssert { value: key },
-                            ty: string_ty,
-                            span,
-                        });
-                    }
-                    _ => return Ok(None),
-                }
-                let descriptor = self.argument(descriptor, body)?;
-                let descriptor = Self::erase_to_unknown(descriptor, unknown_ty, span, body);
-                let dict_ty = self
-                    .ctx
-                    .krate
-                    .types
-                    .intern(Type::Dict(string_ty, unknown_ty));
-                let descriptors = body.push_expr(Expr {
-                    kind: ExprKind::DictLit(Vec::from([(key, descriptor)])),
-                    ty: dict_ty,
-                    span,
-                });
-                (target, descriptors)
-            }
-            _ => return Ok(None),
-        };
-        let unknown_ty = self.erase_with(ErasureReason::UntypedBuiltin, "Object.defineProperties");
+        let descriptors = self.argument(descriptors, body)?;
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::DefineProperties {
-                target,
+                target: created,
                 descriptors,
+                restricts: definition_restricts(call).unwrap_or(true),
             },
             ty: unknown_ty,
             span,
@@ -810,7 +724,7 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if let Some(expr) = self.object_define_properties_call(call, body)? {
+        if let Some(expr) = self.define_properties_call(call, body)? {
             return Ok(Some(expr));
         }
         let Expression::StaticMemberExpression(member) = &call.callee else {
@@ -821,7 +735,6 @@ impl ModuleBuilder<'_> {
         };
         let expected_args = match (object.name(), member.property.name.as_str()) {
             ("Object", "setPrototypeOf") => 2,
-            ("Object", "defineProperty") => 3,
             _ => return Ok(None),
         };
         if call.arguments.len() != expected_args {
@@ -868,49 +781,7 @@ impl ModuleBuilder<'_> {
                 span,
             })));
         }
-        // `Object.defineProperty(o, key, d)` of a key the descriptor path above
-        // declined, a symbol, answers its target object, as JavaScript does. The
-        // property itself is not modelled: it is invisible to the string-keyed shapes.
-        // The answer keeps the target's own type, never `null` nor an erasure.
-        let [target, rest @ ..] = call.arguments.as_slice() else {
-            return Ok(None);
-        };
-        let target_expression = target.as_expression();
-        let target = self.argument(target, body)?;
-        if let Some(expression @ Expression::Identifier(_)) = target_expression {
-            // A plain name is read again after the other arguments, as the
-            // `setPrototypeOf` branch does, so the answer is that binding.
-            for argument in rest {
-                let _ = self.argument(argument, body)?;
-            }
-            return self.expression(expression, body).map(Some);
-        }
-        // Any other target is evaluated once, before the other arguments, and
-        // held in a compiler local the call answers.
-        let ty = Self::expr_ty(body, target);
-        let local = body.push_local(LocalDecl {
-            name: None,
-            ty,
-            mutable: false,
-            span,
-        });
-        let pat = body.push_pattern(Pattern::Binding(local));
-        self.push_stmt_to_sink(
-            body,
-            smelt_hir::Stmt::Let {
-                pat,
-                ty,
-                value: Some(target),
-            },
-        );
-        for argument in rest {
-            let _ = self.argument(argument, body)?;
-        }
-        Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::Local(local),
-            ty,
-            span,
-        })))
+        Ok(None)
     }
 
     /// `Object.fromEntries` over an erased or shapeless entries value: the
@@ -1156,205 +1027,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Lower `Object.getOwnPropertyDescriptor(obj, key)` in Smelt's object model.
-    ///
-    /// Every own property a source program can give a record is a DATA
-    /// property that is writable, enumerable and configurable
-    /// (`Object.defineProperty` stores the value; accessors live on classes,
-    /// not as own entries of a record). So the descriptor is
-    /// `Object.hasOwn(obj, key) ? { value: obj[key], writable: true,
-    /// enumerable: true, configurable: true } : undefined`, built from the
-    /// ownership test and keyed read that already exist. An own key is found
-    /// even when it is spelled `__proto__` on a null-prototype record, which is
-    /// what Hono's `parseBody` test asks.
-    ///
-    /// The receiver is read as the string-keyed erased record
-    /// `getOwnPropertySymbols` reads, because the spec's `PropertyDescriptor`
-    /// types `value` as `any`: the descriptor is a genuine dynamic boundary,
-    /// whatever the receiver's own value type.
-    ///
-    /// The receiver and key are each evaluated twice (the test and the read),
-    /// so the rule applies only when both are re-readable without effects
-    /// ([`Self::is_effect_free_reread`]); any other shape declines to the
-    /// ordinary call path.
-    pub(in crate::lowering) fn object_get_own_property_descriptor_call(
-        &mut self,
-        call: &oxc::ast::ast::CallExpression<'_>,
-        body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Expression::StaticMemberExpression(member) = &call.callee else {
-            return Ok(None);
-        };
-        let Expression::Identifier(object) = &member.object else {
-            return Ok(None);
-        };
-        if !self.names_host(object.name.as_str(), "Object")
-            || member.property.name != "getOwnPropertyDescriptor"
-            || self.classes.contains("Object")
-        {
-            return Ok(None);
-        }
-        let [receiver_argument, key_argument] = call.arguments.as_slice() else {
-            return Ok(None);
-        };
-        let (Some(receiver_expr), Some(key_expr)) = (
-            receiver_argument.as_expression(),
-            key_argument.as_expression(),
-        ) else {
-            return Ok(None);
-        };
-        if !Self::is_effect_free_reread(receiver_expr) || !Self::is_effect_free_reread(key_expr) {
-            return Ok(None);
-        }
-        let span = self.span(call.span.start, call.span.end);
-        let string_ty = self.ctx.krate.types.intern(Type::String);
-        // not a new erasure yet: `read_pair` may still decline; the
-        // descriptor's `any` value is recorded once both reads succeed.
-        let unknown_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
-        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let record_ty = self
-            .ctx
-            .krate
-            .types
-            .intern(Type::Dict(string_ty, unknown_ty));
-        let read_pair =
-            |this: &mut Self,
-             target: &mut Body|
-             -> Result<Option<(smelt_hir::ExprId, smelt_hir::ExprId)>, SmeltError> {
-                let value = this.expression(receiver_expr, target)?;
-                let record = target.push_expr(Expr {
-                    kind: ExprKind::UnknownCast {
-                        value,
-                        target: record_ty,
-                    },
-                    ty: record_ty,
-                    span,
-                });
-                let key = this.expression(key_expr, target)?;
-                let key_ty = Self::expr_ty(target, key);
-                // A symbol key indexes the string-keyed record under its reserved
-                // storage spelling; the key conversion does that at the site.
-                let key = if key_ty == string_ty
-                    || matches!(this.ctx.krate.types.get(key_ty), Some(Type::Symbol))
-                {
-                    key
-                } else if this.is_string_compatible_type(key_ty) {
-                    target.push_expr(Expr {
-                        kind: ExprKind::TypeAssert { value: key },
-                        ty: string_ty,
-                        span,
-                    })
-                } else {
-                    return Ok(None);
-                };
-                Ok(Some((record, key)))
-            };
-        let Some((tested_record, tested_key)) = read_pair(self, body)? else {
-            return Ok(None);
-        };
-        let Some((read_record, read_key)) = read_pair(self, body)? else {
-            return Ok(None);
-        };
-        // `PropertyDescriptor.value` is `any` in TypeScript's own lib.
-        let _ = self.erase_with(ErasureReason::ExternalType, "PropertyDescriptor.value");
-        let is_own = body.push_expr(Expr {
-            kind: ExprKind::DictContainsKey {
-                dict: tested_record,
-                key: tested_key,
-                lookup: PropertyLookup::Own,
-            },
-            ty: bool_ty,
-            span,
-        });
-        let value = body.push_expr(Expr {
-            kind: ExprKind::Index {
-                receiver: read_record,
-                index: read_key,
-            },
-            ty: unknown_ty,
-            span,
-        });
-        let mut entries = Vec::from([(
-            body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::String("value".to_owned())),
-                ty: string_ty,
-                span,
-            }),
-            value,
-        )]);
-        for flag in ["writable", "enumerable", "configurable"] {
-            let key = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::String(flag.to_owned())),
-                ty: string_ty,
-                span,
-            });
-            let truth = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Bool(true)),
-                ty: bool_ty,
-                span,
-            });
-            let erased = body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: truth },
-                ty: unknown_ty,
-                span,
-            });
-            entries.push((key, erased));
-        }
-        let descriptor = body.push_expr(Expr {
-            kind: ExprKind::DictLit(entries),
-            ty: record_ty,
-            span,
-        });
-        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-        let absent = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::Undefined),
-            ty: none_ty,
-            span,
-        });
-        let ty = self
-            .ctx
-            .krate
-            .types
-            .intern(Type::Optional(record_ty, smelt_hir::Absence::Undefined));
-        Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::Conditional {
-                cond: is_own,
-                then_expr: descriptor,
-                else_expr: absent,
-            },
-            ty,
-            span,
-        })))
-    }
-
-    /// Return whether evaluating an expression twice is the same as once.
-    ///
-    /// Identifiers, `this`, literals and non-optional static member chains
-    /// over those, looked through parentheses and type assertions. A getter on
-    /// a chain could in principle observe the second read, but a source
-    /// getter with a side effect is not something a descriptor probe is
-    /// written against, and computed members, calls and optional chains are
-    /// refused outright.
-    fn is_effect_free_reread(expression: &Expression<'_>) -> bool {
-        match expression {
-            Expression::Identifier(_)
-            | Expression::ThisExpression(_)
-            | Expression::StringLiteral(_)
-            | Expression::NumericLiteral(_) => true,
-            Expression::StaticMemberExpression(member) => {
-                !member.optional && Self::is_effect_free_reread(&member.object)
-            }
-            Expression::ParenthesizedExpression(inner) => {
-                Self::is_effect_free_reread(&inner.expression)
-            }
-            Expression::TSAsExpression(inner) => Self::is_effect_free_reread(&inner.expression),
-            Expression::TSNonNullExpression(inner) => {
-                Self::is_effect_free_reread(&inner.expression)
-            }
-            _ => false,
-        }
-    }
-
     /// Lower direct TypeScript object key ownership checks.
     pub(in crate::lowering) fn object_has_own_call(
         &mut self,
@@ -1374,7 +1046,11 @@ impl ModuleBuilder<'_> {
             };
             let dict = self.argument(dict_argument, body)?;
             let key = self.argument(key_argument, body)?;
-            return self.object_has_own_expr(call.span, body, dict, key);
+            let owned = self.object_has_own_expr(call.span, body, dict, key)?;
+            if self.is_object_prototype_method(&member.object, "propertyIsEnumerable") {
+                Self::ask_enumerable(owned, body);
+            }
+            return Ok(owned);
         }
         if let Expression::Identifier(object) = &member.object
             && self.names_host(object.name.as_str(), "Object")
@@ -1402,9 +1078,28 @@ impl ModuleBuilder<'_> {
             };
             let dict = self.expression(&member.object, body)?;
             let key = self.argument(key_argument, body)?;
-            return self.object_has_own_expr(call.span, body, dict, key);
+            let owned = self.object_has_own_expr(call.span, body, dict, key)?;
+            if member.property.name == "propertyIsEnumerable" {
+                Self::ask_enumerable(owned, body);
+            }
+            return Ok(owned);
         }
         Ok(None)
+    }
+
+    /// Make `owned`, a test for an own property, one for a property an enumeration
+    /// lists.
+    fn ask_enumerable(owned: Option<smelt_hir::ExprId>, body: &mut Body) {
+        let test = owned
+            .and_then(|id| usize::try_from(id.0).ok())
+            .and_then(|index| body.exprs.get_mut(index));
+        if let Some(Expr {
+            kind: ExprKind::DictContainsKey { lookup, .. },
+            ..
+        }) = test
+        {
+            *lookup = PropertyLookup::Enumerable;
+        }
     }
 
     /// `record.toString()`, `record.toLocaleString()` and `record.valueOf()`
@@ -1467,18 +1162,9 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// Return true for either unbound own-key probe on `Object.prototype`.
-    ///
-    /// `hasOwnProperty` and `propertyIsEnumerable` differ only for own properties
-    /// that are not enumerable, and Smelt's object model has no way to make one
-    /// from source: the only non-enumerable entries a record carries are internal
-    /// `__smelt_*` marker keys, which no source key can name and which own-key
-    /// enumeration already hides. So both spellings lower to the same own-key
-    /// check. Modeling `propertyIsEnumerable` matters because es-toolkit's
-    /// `getSymbols` gates every symbol-keyed property on it
-    /// (`getOwnPropertySymbols(o).filter(s => propertyIsEnumerable.call(o, s))`);
-    /// reading it off the opaque `Object.prototype` sentinel yielded `undefined`,
-    /// the call answered `null`, and every symbol key was filtered away.
+    /// Return true for either unbound own-key probe on `Object.prototype`:
+    /// `hasOwnProperty`, or `propertyIsEnumerable`, which `es-toolkit`'s `getSymbols`
+    /// asks of every symbol key.
     fn is_object_prototype_own_key_probe(&self, expression: &Expression<'_>) -> bool {
         self.is_object_prototype_method(expression, "hasOwnProperty")
             || self.is_object_prototype_method(expression, "propertyIsEnumerable")

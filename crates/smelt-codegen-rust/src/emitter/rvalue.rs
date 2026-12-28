@@ -677,10 +677,23 @@ impl FunctionEmitter<'_> {
             } => self.prototype_sentinel_expr(unknown_value, *own_slot_shadows),
             Rvalue::BoxPrimitive { value } => self.box_primitive_expr(value),
             Rvalue::ObjectFromPrototype { prototype } => self.object_from_prototype_expr(prototype),
+            Rvalue::DefineProperty {
+                target,
+                key,
+                descriptor,
+                reflects,
+                ..
+            } => self.define_property_expr(target, key, descriptor, *reflects),
             Rvalue::DefineProperties {
                 target,
                 descriptors,
+                ..
             } => self.define_properties_expr(target, descriptors),
+            Rvalue::PropertyDescriptor {
+                object,
+                key,
+                reflects,
+            } => self.property_descriptor_expr(object, key.as_ref(), *reflects),
             Rvalue::SetPrototypeOf { target, prototype } => {
                 let call = self.set_prototype_of_expr(target, prototype)?;
                 // Lowered as an effect with no value: the source reads the

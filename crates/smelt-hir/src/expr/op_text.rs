@@ -846,6 +846,8 @@ impl PropertyLookup {
         match self {
             Self::Own => "own",
             Self::PrototypeChain => "chain",
+            Self::Enumerable => "enumerable",
+            Self::Locked => "locked",
         }
     }
 }

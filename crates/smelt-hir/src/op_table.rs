@@ -3016,22 +3016,61 @@ macro_rules! op_group_transcribed {
                 prototype: one,
             }
                 => (format!("object_from_prototype {prototype}"));
-            /// Install a property-descriptor table onto an erased object.
+            /// Define one property of an object by its descriptor
+            /// (`Object.defineProperty`, `Reflect.defineProperty`).
             ///
-            /// Lowers to the `smelt_define_properties` runtime helper, which is the
-            /// shared body of `Object.defineProperty` and `Object.defineProperties`:
-            /// both spellings hand a target object a map from property key to
-            /// descriptor, and differ only in whether that map has one entry or many.
-            /// Before this existed the two calls lowered to an opaque `null` and the
-            /// mutation was DROPPED, so a `cloneDeep` of a `defineProperties` result
-            /// came back missing every defined key.
-            DefineProperties {
-                /// Object the properties are installed on; also the result value.
+            /// Lowers to the runtime helper of the same name, which stores the value or
+            /// the accessor and records the attributes the descriptor does not give.
+            DefineProperty {
+                /// Object the property is defined on; also the result of the `Object`
+                /// function.
                 target: one,
-                /// Erased object mapping property key to property descriptor.
-                descriptors: one,
+                /// The property key.
+                key: one,
+                /// Its descriptor.
+                descriptor: one,
+                /// Whether it is `Reflect`'s, which answers if the object admits it.
+                reflects: [bool],
+                /// Whether the property may then refuse a write or a deletion: every
+                /// change of a property of the program is then checked, as in one that
+                /// freezes an object.
+                restricts: [bool],
             }
-                => (format!("define_properties {target} {descriptors}"));
+                => (format!(
+                    "{}define_property {target} {key} {descriptor}{}",
+                    if *reflects { "reflect_" } else { "" },
+                    if *restricts { " restricting" } else { "" }
+                ));
+            /// Define the properties of an object that a table describes
+            /// (`Object.defineProperties`, the second argument of `Object.create`).
+            DefineProperties {
+                /// Object the properties are defined on; also the result value.
+                target: one,
+                /// Object mapping property key to property descriptor.
+                descriptors: one,
+                /// See `DefineProperty`.
+                restricts: [bool],
+            }
+                => (format!(
+                    "define_properties {target} {descriptors}{}",
+                    if *restricts { " restricting" } else { "" }
+                ));
+            /// The descriptor of an own property, `undefined` without one
+            /// (`getOwnPropertyDescriptor`), or of all of them, by key
+            /// (`Object.getOwnPropertyDescriptors`).
+            PropertyDescriptor {
+                /// The object asked.
+                object: one,
+                /// The property key; `None` asks for all.
+                key: opt,
+                /// Whether it is `Reflect`'s, which takes objects only.
+                reflects: [bool],
+            }
+                => (format!(
+                    "{}property_descriptor {object} {}",
+                    if *reflects { "reflect_" } else { "" },
+                    key.as_deref().unwrap_or("*")
+                ));
             /// Set the `[[Prototype]]` of an erased object (`Object.setPrototypeOf`).
             ///
             /// Lowers to the `smelt_set_prototype_of` runtime helper, which records the

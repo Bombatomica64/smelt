@@ -72,7 +72,7 @@ fn smelt_is_for_in_record_key<V>(record: &SmeltRecord<JsString, V>, key: impl Sm
 //~ itself is recorded by reference in `SMELT_OBJECT_PROTOTYPES`, keyed by
 //~ object identity, so no hidden entry has to be filtered out of this walk.
 /// Every key JavaScript `for...in` yields for an erased object, prototype chain included.
-fn smelt_for_in_object_keys(map: &SmeltObject) -> Vec<JsString> {/*@if class_value*/ if let Some(view) = smelt_class_value_view(map) { return smelt_for_in_record_keys(&view); }/*@end*/ let mut keys = Vec::new(); let mut seen = ::std::collections::HashSet::new(); let shape = smelt_for_in_object_shape(map); for key in map.keys() { if key.eq_str_prefix("__smelt_proto:") { continue; } if smelt_is_for_in_shape_key(shape, &key) && seen.insert(key.clone()) { keys.push(key); } } for key in map.keys() { if let Some(inherited) = key.strip_str_prefix("__smelt_proto:") { let inherited = inherited.to_js_string(); if seen.insert(inherited.clone()) { keys.push(inherited); } } } keys }
+fn smelt_for_in_object_keys(map: &SmeltObject) -> Vec<JsString> {/*@if class_value*/ if let Some(view) = smelt_class_value_view(map) { return smelt_for_in_record_keys(&view); }/*@end*/ let mut keys = Vec::new(); let mut seen = ::std::collections::HashSet::new(); let shape = smelt_for_in_object_shape(map); for key in map.keys() { if key.eq_str_prefix("__smelt_proto:") { continue; } if smelt_is_for_in_shape_key(shape, &key) && seen.insert(key.clone()) { keys.push(key); } } for key in map.keys() { if let Some(inherited) = key.strip_str_prefix("__smelt_proto:") { let inherited = inherited.to_js_string(); /*@if define_properties*/if map.contains_key(&inherited) { continue; } /*@end*/if seen.insert(inherited.clone()) { keys.push(inherited); } } } keys }
 
 /// Every key JavaScript `for...in` yields for a typed record, prototype chain included.
 //~ A record's own keys are already unique (its field store replaces on
@@ -185,6 +185,9 @@ fn smelt_own_property_keys(value: &SmeltUnknown) -> Vec<SmeltUnknown> {
         SmeltUnknown::String(held) => return (0..held.len()).map(|index| text(&index.to_string())).chain([text("length")]).collect(),
         SmeltUnknown::Array(items) => {
             let mut keys = items.own_keys();
+// @smelt:if define_properties
+            keys.extend(items.named_keys().into_iter().filter(|key| !smelt_lists(items.id(), &JsString::from(key.as_str()))));
+// @smelt:end
             let named = keys.iter().position(|key| smelt_canonical_array_index(key).is_none()).unwrap_or(keys.len());
             keys.insert(named, "length".to_owned());
             return keys.iter().map(|key| text(key)).collect();
@@ -197,7 +200,7 @@ fn smelt_own_property_keys(value: &SmeltUnknown) -> Vec<SmeltUnknown> {
         SmeltUnknown::Object(map) => {
             if let Some(keys) = smelt_host_buffer_index_keys(value) { return keys.into_iter().map(SmeltUnknown::String).collect(); }
             if let Some(SmeltUnknown::String(held)) = map.get("__smelt_string").and_then(|_| map.get("value")) { return smelt_own_property_keys(&SmeltUnknown::String(held)); }
-            (smelt_hidden_own_names(map), smelt_own_object_keys(map))
+            (smelt_hidden_own_names(map), /*@if define_properties*/smelt_with_hidden_keys(map, /*@end*/smelt_own_object_keys(map)/*@if define_properties*/)/*@end*/)
         }
         _ => (Vec::new(), Vec::new()),
     };

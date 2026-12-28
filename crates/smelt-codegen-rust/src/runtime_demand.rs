@@ -450,6 +450,10 @@ declare_needs! {
     ConcatSpread,
     /// `Object.defineProperty`/`defineProperties`.
     DefineProperties,
+    /// `Object.getOwnPropertyDescriptor` and its kin (`smelt_own_property_descriptor`).
+    PropertyDescriptors,
+    /// A test of one attribute of a property (`smelt_own_property_has`).
+    OwnAttributes,
     /// `Object.setPrototypeOf`.
     SetPrototypeOf,
     /// A host constructor held as a value (`SmeltHostConstructor`).
@@ -909,7 +913,21 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::StructuredCloneThrows,
         &[Need::CloneMemo, Need::Unknown],
     ),
-    (Need::DefineProperties, &[Need::Unknown]),
+    // A sealed or frozen object says the same of every property.
+    (
+        Need::DefineProperties,
+        &[
+            Need::Unknown,
+            Need::ObjectIntegrity,
+            Need::OwnAttributes,
+            Need::OwnNames,
+        ],
+    ),
+    (
+        Need::PropertyDescriptors,
+        &[Need::OwnAttributes, Need::OwnNames],
+    ),
+    (Need::OwnAttributes, &[Need::Unknown]),
     (Need::SetPrototypeOf, &[Need::Unknown]),
     // It erases to the interned constructor object.
     (Need::HostConstructor, &[Need::Unknown]),
@@ -2536,6 +2554,11 @@ impl RuntimeDemand {
             if operand_is_erased_local(mir, locals, dict))
         {
             self.add(Need::OwnNames);
+        }
+        if matches!(value, Rvalue::DictContainsKey { dict, lookup: smelt_hir::PropertyLookup::Enumerable, .. }
+            if operand_is_erased_local(mir, locals, dict))
+        {
+            self.add(Need::OwnAttributes);
         }
         // `json()` and friends read through the member's erased host method.
         if !self.has(Need::BodyHostMethod) {

@@ -555,29 +555,6 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Emits `Object.defineProperty` / `Object.defineProperties` as a property
-    /// installation on an erased object.
-    ///
-    /// Both operands cross the erased-`unknown` seam because a descriptor table
-    /// is an ordinary JavaScript object whose values have no common static
-    /// shape (a data descriptor holds `value`, an accessor descriptor holds
-    /// `get`). The runtime helper returns the target, which is what the two
-    /// `Object` statics answer.
-    pub(in crate::emitter) fn define_properties_expr(
-        &self,
-        target: &Operand,
-        descriptors: &Operand,
-    ) -> Result<RustExpr, EmitError> {
-        let unknown_ty = self.type_id(Type::Unknown)?;
-        let target_text = self.value_at_type(target, unknown_ty)?;
-        let descriptors_text = self.value_at_type(descriptors, unknown_ty)?;
-        Ok(RustExpr::chain(format!(
-            "smelt_define_properties({target_text}, {descriptors_text})",
-            target_text = target_text.delimited(),
-            descriptors_text = descriptors_text.delimited()
-        )))
-    }
-
     /// Emits `Object.setPrototypeOf(target, prototype)`.
     ///
     /// Both operands cross the erased-`unknown` seam: a prototype is reflection

@@ -205,6 +205,10 @@ impl<T: SmeltFromUnknown + Clone + ::std::cmp::Eq + ::std::hash::Hash + 'static>
 // @smelt:item SmeltLiveList when unknown & live_arrays
 /// The typed list behind a live erased array, seen element by element as erased values.
 trait SmeltLiveList {
+    // @smelt:if define_properties
+    //~ What lives as long as the typed list.
+    fn smelt_owner(&self) -> ::std::rc::Weak<dyn ::std::any::Any>;
+    // @smelt:end
     //~ Element count.
     fn element_count(&self) -> usize;
     //~ The element at `index`, erased, or `None` past the end.
@@ -253,6 +257,9 @@ struct SmeltLiveListWith<T, E> {
 }
 
 impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown /*@if list_links*/+ Clone /*@end*/+ 'static> SmeltLiveList for SmeltLiveListWith<T, E> {
+    // @smelt:if define_properties
+    fn smelt_owner(&self) -> ::std::rc::Weak<dyn ::std::any::Any> { let held: ::std::rc::Rc<dyn ::std::any::Any> = self.list.values.clone(); ::std::rc::Rc::downgrade(&held) }
+    // @smelt:end
     fn element_count(&self) -> usize { self.list.borrow().len() }
     fn element(&self, index: usize) -> Option<SmeltUnknown> { self.list.borrow().get(index).cloned().map(|value| smelt_list_slot_unknown(value, &self.erase)) }
     //~ The value converts before the write borrow, here and in `splice_elements`: it may be, or hold, this very list.

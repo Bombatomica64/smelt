@@ -78,7 +78,7 @@ fn smelt_function_value_property(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknow
 /// them: what `Object.keys(f)`, `{...f}` and `Object.assign(target, f)` see. Its
 /// `prototype`, `name` and `length` are not enumerable.
 #[allow(dead_code)]
-fn smelt_function_members(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> Vec<(JsString, SmeltUnknown)> { let identity = smelt_canonical_function_identity(function); let bag = identity.0.properties.borrow(); bag.iter().flat_map(|members| members.iter().collect::<Vec<_>>()).filter(|(key, _)| !key.eq_str_prefix("__smelt_method:") && !["prototype", "name", "length"].iter().any(|hidden| key == hidden)).collect() }
+fn smelt_function_members(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> Vec<(JsString, SmeltUnknown)> { let identity = smelt_canonical_function_identity(function); let bag = identity.0.properties.borrow(); bag.iter().flat_map(|members| members.iter().collect::<Vec<_>>()).filter(|(key, _)| !key.eq_str_prefix("__smelt_method:") && !["prototype", "name", "length"].iter().any(|hidden| key == hidden)/*@if define_properties*/ && smelt_lists(identity.object_id(), key)/*@end*/).collect() }
 
 /// An erased function value read as a dictionary: its members, and the call
 /// it answers.

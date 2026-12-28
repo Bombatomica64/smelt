@@ -57,6 +57,21 @@ impl FunctionEmitter<'_> {
         key: &Operand,
         lookup: PropertyLookup,
     ) -> Result<RustExpr, EmitError> {
+        let lookup = match lookup {
+            PropertyLookup::Locked => {
+                return self.property_attribute_expr(dict, key, "SMELT_LOCKED", true);
+            }
+            // Every property of a dictionary is listed, unless the program says of one
+            // that it is not.
+            PropertyLookup::Enumerable
+                if self.context.demand().has(Need::DefineProperties)
+                    || self.renders_erased(self.operand_ty(dict)?)? =>
+            {
+                return self.property_attribute_expr(dict, key, "SMELT_HIDDEN", false);
+            }
+            PropertyLookup::Enumerable | PropertyLookup::Own => PropertyLookup::Own,
+            PropertyLookup::PrototypeChain => lookup,
+        };
         let dict_ty = self.operand_ty(dict)?;
         // A Python value of no static type is a key when some value of the key
         // type equals it, as for a set (`Self::set_contains_expr`).
@@ -177,8 +192,8 @@ impl FunctionEmitter<'_> {
                 // string's `length` and character indices, a byte view's
                 // elements) visible to the presence tests and not only to reads.
                 let helper = match lookup {
-                    PropertyLookup::Own => "smelt_has_own_property",
                     PropertyLookup::PrototypeChain => "smelt_has_property",
+                    _ => "smelt_has_own_property",
                 };
                 let present = RustExpr::chain(format!(
                     "{helper}(&({dict_text}), &({key_value}))",
@@ -1838,7 +1853,8 @@ impl FunctionEmitter<'_> {
                 // description as `SmeltUnknown::Symbol` keeps the round trip: the
                 // property-key mapping turns that tag back into the prefixed key.
                 smelt_hir::DictProjectionOp::Symbols => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => smelt_map.keys().into_iter().filter_map(smelt_key_symbol_value).collect(), _ => Vec::new() }}", dict_text = dict_text.delimited()
+                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => smelt_map.{keys}().into_iter().filter_map(smelt_key_symbol_value).collect(), _ => Vec::new() }}", dict_text = dict_text.delimited(),
+                    keys = if self.context.demand().has(Need::DefineProperties) { "all_keys" } else { "keys" },
                 )))),
                 // `Object.values`/`Object.entries` of a byte-backed view are its
                 // decoded elements, paired with their index keys — the same own-key

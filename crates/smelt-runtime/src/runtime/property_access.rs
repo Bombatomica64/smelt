@@ -46,7 +46,7 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
 //~
 //~ An emptied slot of an array reads `undefined`, as one of a typed list does.
 fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
-    let key = key.to_string_lossy();
+    /*@if define_properties*/if let Some(id) = smelt_unknown_integrity_id(value) { smelt_forget_attributes(id, key.as_js_str()); } /*@end*/let key = key.to_string_lossy();
     match value {
         SmeltUnknown::Array(array) => {
             if key == "length" { return false; }

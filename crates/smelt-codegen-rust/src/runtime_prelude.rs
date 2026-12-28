@@ -372,6 +372,12 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "linked_stores" => Some(
             demand.has(Need::RecordViews) || flag_for(demand, facts, "live_views") == Some(true),
         ),
+        // The property names of a record: a view of a typed one reads them there, and
+        // the attributes of a property are kept by its name.
+        "named_keys" => Some(
+            demand.has(Need::DefineProperties)
+                || flag_for(demand, facts, "linked_stores") == Some(true),
+        ),
         // The conversions of erased objects that are still running.
         "open_records" => Some(facts.self_holding_records && demand.has(Need::Unknown)),
         "stand_ins" => Some(facts.stand_ins),
@@ -578,6 +584,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "typeof" => Need::Typeof,
         "concat_spread" => Need::ConcatSpread,
         "define_properties" => Need::DefineProperties,
+        "property_descriptors" => Need::PropertyDescriptors,
+        "own_attributes" => Need::OwnAttributes,
         "set_prototype_of" => Need::SetPrototypeOf,
         "host_constructor" => Need::HostConstructor,
         "this_channel" => Need::ThisChannel,

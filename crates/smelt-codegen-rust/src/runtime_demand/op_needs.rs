@@ -456,8 +456,17 @@ impl RuntimeDemand {
                     self.add(Need::SlotWalk);
                 }
             }
-            Rvalue::DefineProperties { .. } => {
+            Rvalue::DefineProperty { .. } | Rvalue::DefineProperties { .. } => {
                 self.add(Need::DefineProperties);
+            }
+            Rvalue::PropertyDescriptor { .. } => {
+                self.add(Need::PropertyDescriptors);
+            }
+            Rvalue::DictContainsKey {
+                lookup: smelt_hir::PropertyLookup::Locked,
+                ..
+            } => {
+                self.add(Need::OwnAttributes);
             }
             Rvalue::SetPrototypeOf { .. } => {
                 self.add(Need::SetPrototypeOf);

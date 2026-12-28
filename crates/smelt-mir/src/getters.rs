@@ -548,14 +548,20 @@ pub(crate) fn makes_erased_getters(mir: &Mir) -> bool {
 pub fn stores_getters(mir: &Mir) -> bool {
     !mir.accessor_fields.is_empty()
         || any_block(mir, |block| {
+            let defines = |value: &Rvalue| {
+                matches!(
+                    value,
+                    Rvalue::DefineProperty { .. } | Rvalue::DefineProperties { .. }
+                )
+            };
             block
                 .statements
                 .iter()
-                .any(|statement| matches!(statement.value(), Some(Rvalue::DefineProperties { .. })))
+                .any(|statement| statement.value().is_some_and(defines))
                 || matches!(
                     &block.terminator,
                     Some(Terminator::Call { callee: Callee::Op(value, _), .. })
-                        if matches!(**value, Rvalue::DefineProperties { .. })
+                        if defines(value)
                 )
         })
         || spells_marker(mir, smelt_stdlib::runtime_symbols::markers::SMELT_GET)

@@ -92,7 +92,8 @@ pub(in crate::lower) fn guard_frozen_writes(
     Ok(())
 }
 
-/// Whether some object of the program is ever frozen, sealed or made non-extensible.
+/// Whether some object of the program is ever frozen, sealed or made non-extensible, or
+/// gets a property that refuses a write or a deletion.
 pub(super) fn sets_integrity_levels(mir: &Mir) -> bool {
     let bodies = mir
         .functions
@@ -102,7 +103,22 @@ pub(super) fn sets_integrity_levels(mir: &Mir) -> bool {
     bodies
         .flatten()
         .flat_map(|block| &block.statements)
-        .any(|statement| matches!(statement.value(), Some(Rvalue::ObjectIntegritySet { .. })))
+        .any(|statement| {
+            matches!(
+                statement.value(),
+                Some(
+                    Rvalue::ObjectIntegritySet { .. }
+                        | Rvalue::DefineProperty {
+                            restricts: true,
+                            ..
+                        }
+                        | Rvalue::DefineProperties {
+                            restricts: true,
+                            ..
+                        }
+                )
+            )
+        })
 }
 
 /// A change of a property: the object, what changes, and the operands that say how.

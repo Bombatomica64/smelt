@@ -66,9 +66,16 @@ fn smelt_integrity_test(id: Option<usize>, test: u8, has_properties: bool, has_w
 /// the object's level, the message of the `TypeError` strict code throws; it runs only
 /// for an object that has a level.
 #[allow(dead_code)]
-fn smelt_integrity_guard(id: Option<usize>, refusal: impl FnOnce(u8) -> Option<String>) -> Result<(), Box<dyn ::std::error::Error>> {
-    let level = id.map_or(0, |id| smelt_integrity_level(Some(id)));
-    if level == 0 { return Ok(()); }
+// @smelt:if define_properties
+fn smelt_integrity_guard(id: Option<usize>, refusal: impl FnOnce(SmeltLevel) -> Option<String>) -> Result<(), Box<dyn ::std::error::Error>> {
+    let Some(object) = id else { return Ok(()) };
+    let level = SmeltLevel { object, level: smelt_integrity_level(id) };
+    if level.level == 0 && !smelt_has_attributes(object) { return Ok(()); }
+// @smelt:else
+//= fn smelt_integrity_guard(id: Option<usize>, refusal: impl FnOnce(u8) -> Option<String>) -> Result<(), Box<dyn ::std::error::Error>> {
+//=     let level = id.map_or(0, |id| smelt_integrity_level(Some(id)));
+//=     if level == 0 { return Ok(()); }
+// @smelt:end
     let Some(message) = refusal(level) else { return Ok(()) };
     Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))))
 }
@@ -80,7 +87,12 @@ fn smelt_integrity_guard(id: Option<usize>, refusal: impl FnOnce(u8) -> Option<S
 /// `holder` is what the message calls the object (`#<Cat>`, `[object Array]`). Any other
 /// `change` changes no property of the object.
 #[allow(dead_code)]
-fn smelt_refused_change(level: u8, change: u8, key: &str, holder: &str) -> Option<String> {
+// @smelt:if define_properties
+fn smelt_refused_change(level: impl Into<SmeltLevel>, change: u8, key: &str, holder: &str) -> Option<String> {
+    let level = level.into().of(change, key);
+// @smelt:else
+//= fn smelt_refused_change(level: u8, change: u8, key: &str, holder: &str) -> Option<String> {
+// @smelt:end
     match change {
         0 if level >= 3 => Some(format!("Cannot assign to read only property '{key}' of object '{holder}'")),
         1 if level >= 1 => Some(format!("Cannot add property {key}, object is not extensible")),
@@ -95,9 +107,18 @@ fn smelt_refused_change(level: u8, change: u8, key: &str, holder: &str) -> Optio
 /// property: a write of one it lacks adds it, and deleting one it lacks changes
 /// nothing. An accessor's write stores nothing in the object.
 #[allow(dead_code)]
-fn smelt_unknown_refused_change(level: u8, target: &SmeltUnknown, change: u8, key: &str) -> Option<String> {
+// @smelt:if define_properties
+fn smelt_unknown_refused_change(level: SmeltLevel, target: &SmeltUnknown, change: u8, key: &str) -> Option<String> {
+// @smelt:else
+//= fn smelt_unknown_refused_change(level: u8, target: &SmeltUnknown, change: u8, key: &str) -> Option<String> {
+// @smelt:end
     let lacking = if change == 0 { 1 } else { 3 };
     let change = if smelt_has_own_property(target, key) { change } else { lacking };
+// @smelt:if define_properties
+    //~ An object that inherits a read-only property cannot get one of its own by a write.
+    let inherits_read_only = change == 1 && smelt_defined_lack(level.object, &*format!("__smelt_proto:{key}")).is_some_and(|lacks| lacks & SMELT_READ_ONLY != 0);
+    let (level, change) = if inherits_read_only { (3, 0) } else { (level.of(change, key), change) };
+// @smelt:end
     // `__proto__` is no property of the object: a write of it asks for another prototype.
     if key == "__proto__" && change == 1 && level >= 1 {
         let holder = if let SmeltUnknown::Object(object) = target { smelt_object_holder(object) } else { "[object Array]".to_owned() };
@@ -160,7 +181,11 @@ enum SmeltListChange {
 //~ addition or deletion say where any level stops it; a frozen array stops at whichever
 //~ comes first, `length` last.
 #[allow(dead_code)]
-fn smelt_refused_list_change(level: u8, len: usize, change: SmeltListChange) -> Option<String> {
+// @smelt:if define_properties
+fn smelt_refused_list_change(level: SmeltLevel, len: usize, change: SmeltListChange) -> Option<String> {
+// @smelt:else
+//= fn smelt_refused_list_change(level: u8, len: usize, change: SmeltListChange) -> Option<String> {
+// @smelt:end
     let within = |at: f64, len: usize| smelt_erased_relative_position(Some(&SmeltUnknown::Number(at)), len, len);
     let position = |at: f64| within(at, len);
     // Adding zero makes `-0` the element `0`.
@@ -201,7 +226,7 @@ fn smelt_refused_list_change(level: u8, len: usize, change: SmeltListChange) -> 
             let first = if from < to && to < from + count { to + count.saturating_sub(1) } else { to };
             (if count == 0 { Vec::new() } else { vec![(0, first.to_string())] }, false)
         }
-        SmeltListChange::Resize(_) if level >= 3 => (Vec::new(), true),
+        SmeltListChange::Resize(_) if level/*@if define_properties*/.of(0, "length")/*@end*/ >= 3 => (Vec::new(), true),
         SmeltListChange::Resize(length) => (if position(length) < len { vec![(2, last.to_string())] } else { Vec::new() }, true),
     };
     let resize = resizes.then(|| (0, "length".to_owned()));
@@ -254,20 +279,15 @@ fn smelt_unknown_integrity_test(value: &SmeltUnknown, test: u8) -> bool {
         (SmeltUnknown::Function(_), None) => (true, true),
         _ => (false, false),
     };
+// @smelt:if define_properties
+    //~ A property that is not configurable is sealed by itself, and frozen where it is
+    //~ read-only too.
+    let (has_properties, has_writable) = if elements.is_none() && has_properties && smelt_unknown_integrity_id(value).is_some_and(|id| smelt_integrity_level(Some(id)) > 0) {
+        let lacks: Vec<u8> = smelt_own_property_keys(value).into_iter().map(|key| smelt_lacked_attributes(value, &smelt_property_key(key).into())).collect();
+        let is_read_only = |lacks: &u8| lacks & SMELT_READ_ONLY != 0;
+        (lacks.iter().any(|lacks| lacks & SMELT_LOCKED == 0), !lacks.iter().all(is_read_only))
+    } else { (has_properties, has_writable) };
+// @smelt:end
     smelt_integrity_test(smelt_unknown_integrity_id(value), test, has_properties, has_writable)
-}
-
-/// Refuse to define the property `key` of `target` as `descriptor` says where its level
-/// does: a non-extensible object takes no new property, a sealed one keeps what its
-/// properties are, and a frozen one their values too.
-#[allow(dead_code)]
-fn smelt_guard_define(target: &SmeltUnknown, key: &str, descriptor: &SmeltObject) {
-    let level = smelt_unknown_integrity_id(target).map_or(0, |id| smelt_integrity_level(Some(id)));
-    if level == 0 { return; }
-    if !smelt_has_own_property(target, key) { smelt_throw_builtin_error("TypeError", format!("Cannot define property {key}, object is not extensible")); }
-    let asks = |flag: &str| descriptor.get(flag).map(|value| smelt_erased_truthy(&value));
-    let changes_kind = asks("configurable") == Some(true) || asks("enumerable") == Some(false) || descriptor.contains_key("get") || descriptor.contains_key("set");
-    let changes_value = asks("writable") == Some(true) || descriptor.get("value").is_some_and(|value| !smelt_js_same_value(&value, &smelt_index_key(target, SmeltUnknown::String(key.into()))));
-    if (level >= 2 && changes_kind) || (level >= 3 && changes_value) { smelt_throw_builtin_error("TypeError", format!("Cannot redefine property: {key}")); }
 }
 // @smelt:item-end

@@ -149,27 +149,9 @@ fn smelt_recorded_object_prototype(id: usize) -> Option<SmeltUnknown> { SMELT_OB
 fn smelt_object_prototype_entries() -> usize { SMELT_OBJECT_PROTOTYPES.with(|table| table.borrow().entries.len()) }
 
 /// Create a fresh erased object from a runtime prototype value (`Object.create`).
-fn smelt_object_from_prototype(prototype: SmeltUnknown) -> SmeltUnknown { let mut fields: Vec<(JsString, SmeltUnknown)> = Vec::new(); match &prototype { SmeltUnknown::String(sentinel) if sentinel.eq_str("__smelt_proto:class") => { fields.push(("__smelt_class".into(), SmeltUnknown::Bool(true))); }, SmeltUnknown::Object(map) if smelt_class_prototype_tag(map).is_some() => { if let Some(tag) = smelt_class_prototype_tag(map) { fields.push(("__smelt_class".into(), SmeltUnknown::String(tag))); } }, SmeltUnknown::Object(map) => { for (key, value) in map.iter() { if key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_proto:") { fields.push((key, value)); } else { fields.push((JsString::from(format!("__smelt_proto:{key}")), value)); } } }, _ => {} } let object = SmeltObject::new(fields); if smelt_prototype_slot_is_observable(&prototype) { smelt_register_object_prototype(&object, prototype); } SmeltUnknown::Object(object) }
+fn smelt_object_from_prototype(prototype: SmeltUnknown) -> SmeltUnknown { let mut fields: Vec<(JsString, SmeltUnknown)> = Vec::new(); match &prototype { SmeltUnknown::String(sentinel) if sentinel.eq_str("__smelt_proto:class") => { fields.push(("__smelt_class".into(), SmeltUnknown::Bool(true))); }, SmeltUnknown::Object(map) if smelt_class_prototype_tag(map).is_some() => { if let Some(tag) = smelt_class_prototype_tag(map) { fields.push(("__smelt_class".into(), SmeltUnknown::String(tag))); } }, SmeltUnknown::Object(map) => { for (key, value) in map.iter()/*@if define_properties*/.chain(smelt_hidden_entries(map))/*@end*/ { if key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_proto:") { fields.push((key, value)); } else { fields.push((JsString::from(format!("__smelt_proto:{key}")), value)); } } }, _ => {} } let object = SmeltObject::new(fields); /*@if define_properties*/if let SmeltUnknown::Object(map) = &prototype { smelt_inherit_attributes(map.id, &object); } /*@end*/if smelt_prototype_slot_is_observable(&prototype) { smelt_register_object_prototype(&object, prototype); } SmeltUnknown::Object(object) }
 // @smelt:item-end
 
-// `Object.defineProperty(o, k, d)` and `Object.defineProperties(o, ds)`
-// both install descriptors on an object, so the frontend normalizes the
-// singular form into the plural one and both land here.
-//
-// What is modeled is the descriptor's VALUE: a data descriptor's `value`,
-// or the one-shot result of an accessor descriptor's `get`. Object
-// literal getters that Smelt already collapses to their return
-// expression arrive as a plain value rather than a function, so both
-// spellings are accepted.
-//
-// ENUMERABILITY is the one attribute that must be honoured rather than
-// ignored, and it is honoured by NOT installing the property. An erased
-// object is a flat key/value store with no per-property attribute table,
-// so a key it holds is enumerable by construction: installing a
-// `enumerable: false` property would make it appear in `Object.keys`,
-// in spread, in `JSON.stringify` and in structural equality, all of
-// which JavaScript hides it from. Leaving it out keeps every one of
-// those answers right and only loses a direct `o.k` read.
 // @smelt:item smelt_class_display_name when shared_class_names
 /// The name of the class tagged `tag`, as JavaScript and Python print it.
 //~ A class that shares its name with another is tagged with the name, a NUL
@@ -353,30 +335,6 @@ fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> Smel
     }
     target
 }
-// @smelt:item-end
-
-// @smelt:item smelt_define_properties when define_properties
-/// Install a property-descriptor table on an erased object (`Object.defineProperties`).
-fn smelt_define_properties(target: SmeltUnknown, descriptors: SmeltUnknown) -> SmeltUnknown {
-    if let SmeltUnknown::Object(table) = &descriptors {
-        for (key, descriptor) in table.iter() {
-            let SmeltUnknown::Object(entry) = descriptor else { continue };
-// @smelt:if object_integrity
-            smelt_guard_define(&target, &key.to_string_lossy(), &entry);
-// @smelt:end
-            let SmeltUnknown::Object(map) = &target else { continue };
-            let enumerable = match entry.get("enumerable") { None | Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(value)) => value, Some(SmeltUnknown::Number(value)) => value != 0.0 && !value.is_nan(), Some(SmeltUnknown::String(value)) => !value.is_empty(), Some(_) => true };
-            //~ A property that is there already keeps what the descriptor leaves
-            //~ out: `{ value: 7 }` changes its value and it stays enumerable.
-            let known = map.contains_key(&key);
-            if !enumerable && !known { continue; }
-            let value = if let Some(value) = entry.get("value") { value } else if let Some(getter) = entry.get("get") { match getter { SmeltUnknown::Function(getter) => (getter)(Vec::new()).unwrap_or(SmeltUnknown::Undefined), other => other } } else if known { continue } else { SmeltUnknown::Undefined };
-            map.insert(key, value);
-        }
-    }
-    target
-}
-
 // @smelt:item-end
 
 // @smelt:item smelt_prototype_sentinel when unknown

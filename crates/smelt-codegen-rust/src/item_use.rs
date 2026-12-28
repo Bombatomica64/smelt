@@ -493,7 +493,9 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::HostGlobalPresent { .. }
             | Rvalue::FunctionTableLookup { .. }
             | Rvalue::ObjectFromPrototype { .. }
+            | Rvalue::DefineProperty { .. }
             | Rvalue::DefineProperties { .. }
+            | Rvalue::PropertyDescriptor { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedArrayLike { .. }

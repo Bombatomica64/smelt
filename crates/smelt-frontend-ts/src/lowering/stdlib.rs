@@ -38,6 +38,7 @@ mod overload_resolution;
 pub(in crate::lowering) mod present_callee;
 mod primitive_casts;
 mod promise;
+pub(in crate::lowering) mod property_attributes;
 mod regexp;
 mod sqlite;
 mod strings;

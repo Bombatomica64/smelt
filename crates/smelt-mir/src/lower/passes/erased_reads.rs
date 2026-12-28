@@ -616,7 +616,8 @@ impl GuardedBody<'_> {
                     Rvalue::DictAssign {
                         merge: RecordMerge::Assign,
                         ..
-                    } | Rvalue::DefineProperties { .. }
+                    } | Rvalue::DefineProperty { .. }
+                        | Rvalue::DefineProperties { .. }
                         | Rvalue::SetPrototypeOf { .. }
                         | Rvalue::ObjectIntegritySet { .. }
                 )

@@ -232,7 +232,14 @@ impl Spelled {
     /// `halves`.
     fn add_stored(&mut self, body: &Body, kind: &ExprKind, halves: &[Half]) {
         let is_stored = |id| halves.iter().any(|(marker, _)| has_key(body, id, marker));
-        if let ExprKind::DefineProperties { descriptors, .. } = kind {
+        if let ExprKind::DefineProperty {
+            key, descriptor, ..
+        } = kind
+        {
+            if may_describe(body, *descriptor, halves) {
+                self.add(literal_text(body, *key));
+            }
+        } else if let ExprKind::DefineProperties { descriptors, .. } = kind {
             let Some(entries) = literal_entries(body, *descriptors) else {
                 self.has_computed = true;
                 return;

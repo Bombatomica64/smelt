@@ -128,7 +128,7 @@ impl SmeltObject {
 //=     fn filled<K: Into<JsString>>(id: usize, entries: Vec<(K, SmeltUnknown)>) -> Self { let object = Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFieldStore::with_capacity(entries.len()))) }; for (key, value) in entries { object.insert(key, value); } object }
 // @smelt:end
     fn from_unknown_record(record: SmeltRecord<JsString, SmeltUnknown>) -> Self { Self { id: record.id, store: record.store } }
-    fn len(&self) -> usize { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.len(); } /*@end*/self.store.borrow().len() }
+    fn len(&self) -> usize { /*@if define_properties*/if smelt_hides(self.id) { return self.keys().len(); } /*@end*//*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.len(); } /*@end*/self.store.borrow().len() }
     //~ Whether `key` is a runtime marker this object certainly lacks, told
     //~ from its store's internal-key fingerprints (`internal_prints`) before
     //~ the key is encoded: the erased property read probes a dozen markers
@@ -186,10 +186,16 @@ impl SmeltObject {
 // @smelt:else
 //=     fn insert(&self, key: impl Into<JsString>, value: SmeltUnknown) -> Option<SmeltUnknown> { let key = key.into(); /*@if regexp_origins*/if key == "lastIndex" && let SmeltUnknown::Number(index) = &value && let Some(regexp) = self.smelt_origin::<SmeltRegExp>() { *regexp.last_index.borrow_mut() = smelt_units_from_number(*index); } /*@end*//*@if live_views*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
 // @smelt:end
-    fn remove(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| /*@if live_views*/{ self.store.sync(); self.store.live_remove(key.units()); /*@end*/self.store.borrow_mut().remove(key.units())/*@if live_views*/ }/*@end*/) }
-    fn iter(&self) -> ::std::vec::IntoIter<(JsString, SmeltUnknown)> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
-    fn keys(&self) -> Vec<JsString> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys; } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()) }
-    fn values(&self) -> Vec<SmeltUnknown> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| entry.value.clone()) }
+    fn remove(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { /*@if define_properties*/key.with_js_key(|key| smelt_forget_attributes(self.id, key)); /*@end*/key.with_js_key(|key| /*@if live_views*/{ self.store.sync(); self.store.live_remove(key.units()); /*@end*/self.store.borrow_mut().remove(key.units())/*@if live_views*/ }/*@end*/) }
+    fn iter(&self) -> ::std::vec::IntoIter<(JsString, SmeltUnknown)> { /*@if define_properties*/if smelt_hides(self.id) { return self.all_entries().into_iter().filter(|(key, _)| smelt_lists(self.id, key)).collect::<Vec<_>>().into_iter(); } /*@end*//*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
+    fn keys(&self) -> Vec<JsString> { /*@if define_properties*/if smelt_hides(self.id) { return self.all_keys().into_iter().filter(|key| smelt_lists(self.id, key)).collect(); } /*@end*//*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys; } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()) }
+    fn values(&self) -> Vec<SmeltUnknown> { /*@if define_properties*/if smelt_hides(self.id) { return self.iter().map(|(_, value)| value).collect(); } /*@end*//*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| entry.value.clone()) }
+// @smelt:if define_properties
+    //~ Every property, those that no enumeration lists too.
+    fn all_entries(&self) -> Vec<(JsString, SmeltUnknown)> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())) }
+    //~ The keys of every property.
+    fn all_keys(&self) -> Vec<JsString> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys; } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()) }
+// @smelt:end
 // @smelt:if reference_origins
     //~ Record the live typed value this erased object is a view of.
     //~

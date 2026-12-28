@@ -1455,13 +1455,22 @@ pub fn scan_sets_integrity_levels(source: &str, path: &str) -> bool {
     collector.found
 }
 
-/// Finds a member read of an integrity-level setter (`Object.freeze`).
+/// Finds a member read of an integrity-level setter (`Object.freeze`), or a definition
+/// of a property that may refuse a change (`Object.defineProperty`).
 struct IntegrityLevelCollector {
     /// Whether one was found.
     found: bool,
 }
 
 impl<'a> oxc::ast_visit::Visit<'a> for IntegrityLevelCollector {
+    fn visit_call_expression(&mut self, call: &oxc::ast::ast::CallExpression<'a>) {
+        let Some(restricts) = stdlib::property_attributes::definition_restricts(call) else {
+            return oxc::ast_visit::walk::walk_call_expression(self, call);
+        };
+        self.found |= restricts;
+        self.visit_arguments(&call.arguments);
+    }
+
     fn visit_static_member_expression(
         &mut self,
         member: &oxc::ast::ast::StaticMemberExpression<'a>,
@@ -1470,7 +1479,8 @@ impl<'a> oxc::ast_visit::Visit<'a> for IntegrityLevelCollector {
             && matches!(
                 (object.name.as_str(), member.property.name.as_str()),
                 ("Object", "freeze" | "seal" | "preventExtensions")
-                    | ("Reflect", "preventExtensions")
+                    | ("Reflect", "preventExtensions" | "defineProperty")
+                    | ("Object", "defineProperty" | "defineProperties")
             )
         {
             self.found = true;

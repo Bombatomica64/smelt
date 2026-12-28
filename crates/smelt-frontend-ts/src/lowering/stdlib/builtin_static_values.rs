@@ -187,7 +187,16 @@ impl ModuleBuilder<'_> {
                 Some(self.own_keys_function_value(DictProjectionOp::Symbols, span, outer_body))
             }
             ("Object", "defineProperties") => Some(self.define_properties_value(span, outer_body)),
-            ("Object", "defineProperty") => Some(self.define_property_value(span, outer_body)),
+            ("Object" | "Reflect", "defineProperty") => {
+                Some(self.define_property_value(owner == "Reflect", span, outer_body))
+            }
+            ("Object" | "Reflect", "getOwnPropertyDescriptor")
+            | ("Object", "getOwnPropertyDescriptors") => Some(self.property_descriptor_value(
+                member.property.name == "getOwnPropertyDescriptor",
+                owner == "Reflect",
+                span,
+                outer_body,
+            )),
             ("Object", "assign" | "create" | "getPrototypeOf" | "setPrototypeOf")
             | ("Reflect", "getPrototypeOf") => {
                 self.object_link_function_value(member.property.name.as_str(), span, outer_body)
@@ -385,6 +394,7 @@ impl ModuleBuilder<'_> {
                     kind: ExprKind::DefineProperties {
                         target,
                         descriptors,
+                        restricts: true,
                     },
                     ty,
                     span,
@@ -393,31 +403,56 @@ impl ModuleBuilder<'_> {
         )
     }
 
-    /// `Object.defineProperty(o, key, descriptor)`: a table of one descriptor.
-    fn define_property_value(&mut self, span: Span, outer_body: &mut Body) -> smelt_hir::ExprId {
+    /// `Object.defineProperty(o, key, descriptor)`, or `Reflect`'s where it `reflects`.
+    fn define_property_value(
+        &mut self,
+        reflects: bool,
+        span: Span,
+        outer_body: &mut Body,
+    ) -> smelt_hir::ExprId {
         let ty = self.erase_at(ErasureReason::RuntimeNarrowing, span, "defineProperty");
         let key_ty = self.ctx.krate.types.intern(Type::PropKey);
-        let table_ty = self.ctx.krate.types.intern(Type::Dict(key_ty, ty));
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         self.builtin_value_closure(
             [("o", ty), ("p", key_ty), ("attributes", ty)],
             (None, 3),
-            ty,
+            if reflects { bool_ty } else { ty },
             span,
             outer_body,
-            |_, body, [target, key, descriptor]| {
-                let descriptors = body.push_expr(Expr {
-                    kind: ExprKind::DictLit(Vec::from([(key, descriptor)])),
-                    ty: table_ty,
-                    span,
-                });
-                body.push_expr(Expr {
-                    kind: ExprKind::DefineProperties {
-                        target,
-                        descriptors,
-                    },
-                    ty,
-                    span,
-                })
+            |this, body, operands| this.define_property(operands, (reflects, true), span, body),
+        )
+    }
+
+    /// `getOwnPropertyDescriptor(o, key)` of `Object`, or of `Reflect` where it
+    /// `reflects`; `getOwnPropertyDescriptors(o)` where it is not `of_one` property.
+    fn property_descriptor_value(
+        &mut self,
+        of_one: bool,
+        reflects: bool,
+        span: Span,
+        outer_body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.erase_at(ErasureReason::RuntimeNarrowing, span, "property descriptor");
+        let answer_ty = self.property_descriptor_type(of_one);
+        if !of_one {
+            return self.builtin_value_closure(
+                [("o", ty)],
+                (None, 1),
+                answer_ty,
+                span,
+                outer_body,
+                |this, body, [object]| this.property_descriptor(object, None, false, span, body),
+            );
+        }
+        let key_ty = self.ctx.krate.types.intern(Type::PropKey);
+        self.builtin_value_closure(
+            [("o", ty), ("p", key_ty)],
+            (None, 2),
+            answer_ty,
+            span,
+            outer_body,
+            |this, body, [object, key]| {
+                this.property_descriptor(object, Some(key), reflects, span, body)
             },
         )
     }

@@ -153,7 +153,8 @@ impl LateWrites {
     )]
     fn operation(&mut self, mir: &Mir, body: Body<'_>, value: &Rvalue) {
         match value {
-            Rvalue::DefineProperties { .. }
+            Rvalue::DefineProperty { .. }
+            | Rvalue::DefineProperties { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::CallableObjectAssign { .. }
             | Rvalue::VitestSpyOn { .. } => self.any_field = true,

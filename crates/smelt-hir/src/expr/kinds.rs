@@ -46,7 +46,7 @@ pub enum StaticMember {
 /// JavaScript has two presence tests over one property name, and they answer
 /// differently for anything a value inherits: `key in value` walks the
 /// prototype chain, so `'toString' in {}` is `true`, while
-/// `Object.hasOwn(value, key)` (and `hasOwnProperty` / `propertyIsEnumerable`)
+/// `Object.hasOwn(value, key)` (and `hasOwnProperty`)
 /// stop at the value's own properties, so `Object.hasOwn({}, 'toString')` is
 /// `false`. Both lower to `DictContainsKey`, so the containment expression has
 /// to carry which of the two it is; without it the emitter had to pick one
@@ -59,6 +59,10 @@ pub enum PropertyLookup {
     Own,
     /// Own properties and everything inherited — the `in` operator.
     PrototypeChain,
+    /// Own properties an enumeration lists — `propertyIsEnumerable`.
+    Enumerable,
+    /// Own properties that cannot be deleted — what `Reflect.deleteProperty` asks.
+    Locked,
 }
 
 /// A replacement argument passed to array splice-style operations.

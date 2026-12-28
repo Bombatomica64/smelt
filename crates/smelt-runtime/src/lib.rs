@@ -192,6 +192,7 @@ mod runtime {
     include!("runtime/thrown.rs");
     include!("runtime/timers.rs");
     include!("runtime/integrity.rs");
+    include!("runtime/property_attributes.rs");
     include!("runtime/to_string_tag.rs");
     include!("runtime/typed_array.rs");
     include!("runtime/unknown.rs");

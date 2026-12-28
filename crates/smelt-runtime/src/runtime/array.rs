@@ -287,14 +287,14 @@ impl SmeltArray {
     //~ The named property keys, in insertion order (empty in the common case).
     fn named_keys(&self) -> Vec<String> { smelt_array_named_keys(self.id()) }
     //~ Own enumerable keys: the element indices, then the named properties, exactly the order `Object.keys` reports.
-    fn own_keys(&self) -> Vec<String> { let mut keys = (0..self.len()).map(|index| index.to_string()).collect::<Vec<_>>(); keys.extend(self.named_keys()); keys }
+    fn own_keys(&self) -> Vec<String> { let mut keys = (0..self.len()).map(|index| index.to_string()).collect::<Vec<_>>(); keys.extend(self.named_keys()); /*@if define_properties*/if smelt_hides(self.id()) { keys.retain(|key| smelt_lists(self.id(), &JsString::from(key.as_str()))); } /*@end*/keys }
     //~ The typed list this array is a live view of, when it is a `SmeltList<T>`:
     //~ the same handle, which narrowing hands back instead of a copy. Never one
     //~ in a crate without live arrays.
     #[allow(dead_code)]
     fn live_list<T: 'static>(&self) -> Option<SmeltList<T>> { /*@if live_arrays*/if let Some(list) = self.live_typed::<T>() { return Some(list); } /*@end*/None }
     //~ Own enumerable entries, paired with the keys `own_keys` reports.
-    fn own_entries(&self) -> Vec<(String, SmeltUnknown)> { let mut entries = self.iter().enumerate().map(|(index, value)| (index.to_string(), value)).collect::<Vec<_>>(); entries.extend(smelt_array_named_entries(self.id())); entries }
+    fn own_entries(&self) -> Vec<(String, SmeltUnknown)> { let mut entries = self.iter().enumerate().map(|(index, value)| (index.to_string(), value)).collect::<Vec<_>>(); entries.extend(smelt_array_named_entries(self.id())); /*@if define_properties*/if smelt_hides(self.id()) { entries.retain(|(key, _)| smelt_lists(self.id(), &JsString::from(key.as_str()))); } /*@end*/entries }
 }
 impl From<Vec<SmeltUnknown>> for SmeltArray { fn from(values: Vec<SmeltUnknown>) -> Self { Self::new(values) } }
 impl ::std::iter::FromIterator<SmeltUnknown> for SmeltArray { fn from_iter<T: IntoIterator<Item = SmeltUnknown>>(iter: T) -> Self { Self::new(iter.into_iter().collect()) } }
