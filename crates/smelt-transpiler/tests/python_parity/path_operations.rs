@@ -5,6 +5,30 @@ fn paths_are_typed_across_calls() -> crate::common::TestResult {
     crate::verify_python_parity("path_operations")
 }
 
+/// Invalid UTF-8 and CRLF must survive both the read and the write.
+#[test]
+fn binary_path_round_trip() -> crate::common::TestResult {
+    let scratch = crate::common::TempProject::new()?;
+    let data = b"\x00\xff\r\n";
+    std::fs::write(scratch.path().join("input"), data)?;
+    let source = format!(
+        r#"from pathlib import Path
+
+def save(path: Path, data: bytes) -> int:
+    return path.write_bytes(data)
+
+root = Path({:?})
+print(save(root / "output", (root / "input").read_bytes()))
+"#,
+        scratch.path()
+    );
+    crate::verified_source("binary_path_round_trip", &source, "4\n")?;
+    crate::common::ensure(
+        std::fs::read(scratch.path().join("output"))? == data,
+        "binary copy changed the contents",
+    )
+}
+
 /// Both programs use the same scratch directory. The second run must accept
 /// the existing directory and recreate the file removed by the first.
 #[test]

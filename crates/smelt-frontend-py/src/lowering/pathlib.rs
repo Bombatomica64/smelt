@@ -58,7 +58,8 @@ impl ModuleBuilder<'_> {
                 self.intern_type(Type::PyStr)
             }
             PyPathOp::IsDir | PyPathOp::IsFile | PyPathOp::Exists => self.intern_type(Type::Bool),
-            PyPathOp::Write => self.intern_type(Type::PyInt),
+            PyPathOp::ReadBytes => self.bytes_type(),
+            PyPathOp::Write | PyPathOp::WriteBytes => self.intern_type(Type::PyInt),
             PyPathOp::Mkdir { .. } | PyPathOp::Unlink => self.intern_type(Type::UNDEFINED),
             PyPathOp::Entries => {
                 let item = self.path_type();
@@ -132,6 +133,8 @@ impl ModuleBuilder<'_> {
             ("iterdir", []) => PyPathOp::Entries,
             ("relative_to", [_]) => PyPathOp::Relative,
             ("read_text", []) => PyPathOp::Read,
+            ("read_bytes", []) => PyPathOp::ReadBytes,
+            ("write_bytes", [_]) => PyPathOp::WriteBytes,
             ("write_text", [_]) => PyPathOp::Write,
             ("unlink", []) => PyPathOp::Unlink,
             ("mkdir", []) => PyPathOp::Mkdir {
@@ -182,7 +185,12 @@ impl ModuleBuilder<'_> {
         let mut operands = vec![receiver];
         if let [arg] = args {
             let value = self.expression(arg, body)?;
-            if op == PyPathOp::Write {
+            if op == PyPathOp::WriteBytes {
+                if Self::expr_ty(body, value) != self.bytes_type() {
+                    return Ok(None);
+                }
+                operands.push(value);
+            } else if op == PyPathOp::Write {
                 if !matches!(
                     self.ctx.krate.types.get(Self::expr_ty(body, value)),
                     Some(Type::PyStr)

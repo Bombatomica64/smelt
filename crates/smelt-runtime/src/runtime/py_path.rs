@@ -66,6 +66,15 @@ mod smelt_py_path {
         Ok(newlines(&String::from_utf8_lossy(&::std::fs::read(path)?)))
     }
 
+    pub(super) fn read_bytes(path: &Path) -> Result<Vec<u8>> {
+        Ok(::std::fs::read(path)?)
+    }
+
+    pub(super) fn write_bytes(path: &Path, data: &[u8]) -> Result<SmeltPyInt> {
+        ::std::fs::write(path, data)?;
+        Ok(data.len().into())
+    }
+
     pub(super) fn write(path: &Path, text: &str) -> Result<SmeltPyInt> {
         ::std::fs::write(path, text)?;
         Ok(text.chars().count().into())

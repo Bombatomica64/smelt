@@ -27,6 +27,10 @@ pub enum PyPathOp {
     Read,
     /// `smelt_py_path::read_lossy`.
     ReadLossy,
+    /// Read the file without decoding or newline conversion.
+    ReadBytes,
+    /// Write unmodified bytes and return their count.
+    WriteBytes,
     /// Write UTF-8 and report the number of characters.
     Write,
     /// Remove the file or symbolic link.
@@ -59,6 +63,8 @@ impl PyPathOp {
             Self::Entries => "smelt_py_path::entries",
             Self::Read => "smelt_py_path::read",
             Self::ReadLossy => "smelt_py_path::read_lossy",
+            Self::ReadBytes => "smelt_py_path::read_bytes",
+            Self::WriteBytes => "smelt_py_path::write_bytes",
             Self::Write => "smelt_py_path::write",
             Self::Unlink => "smelt_py_path::unlink",
             Self::Mkdir { .. } => "smelt_py_path::mkdir",
@@ -76,6 +82,8 @@ impl PyPathOp {
                 | Self::Read
                 | Self::ReadLossy
                 | Self::Resolve
+                | Self::ReadBytes
+                | Self::WriteBytes
                 | Self::Write
                 | Self::Unlink
                 | Self::Mkdir { .. }

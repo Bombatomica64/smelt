@@ -265,6 +265,12 @@ impl ModuleBuilder<'_> {
         finder.1
     }
 
+    /// Keep the qualified builtin name used by specialization.
+    fn bytes_type(&mut self) -> TypeId {
+        let name = self.intern_name("builtins.bytes");
+        self.intern_type(Type::Class { name, args: Vec::new() })
+    }
+
     /// Lower a Python type annotation expression to a HIR [`TypeId`].
     fn annotation_to_hir(&mut self, annotation: &Expr) -> Result<TypeId, SmeltError> {
         if self.qualified_reference(annotation).as_deref() == Some("pathlib.Path") {
@@ -585,6 +591,7 @@ impl ModuleBuilder<'_> {
             "int" => Ok(self.intern_type(Type::PyInt)),
             "float" => Ok(self.intern_type(Type::Float)),
             "str" => Ok(self.intern_type(Type::PyStr)),
+            "bytes" if !self.items.contains_key(name) => Ok(self.bytes_type()),
             // What `typing` calls a text built from literals alone: only a
             // checker tells it from any other.
             "LiteralString" if !self.items.contains_key(name) => Ok(self.intern_type(Type::PyStr)),
