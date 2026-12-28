@@ -7,7 +7,6 @@ permissions:
   contents: read
 jobs:
   count:
-    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -22,11 +21,12 @@ jobs:
           save-if: false
       - run: sudo apt-get update -q && sudo apt-get install -yq valgrind
       - run: |
-          mkdir -p ~/c && cp -r $(ls -d scratch/clones/${{ matrix.lib }}-{l5path,l5cell} 2>/dev/null) ~/c/ && cd ~/c
+          mkdir -p ~/c && cp -r $(ls -d scratch/clones/${{ matrix.lib }}-{r1,l7,b7} 2>/dev/null) ~/c/ && cd ~/c
           for v in *; do (cd $v && CARGO_TARGET_DIR=~/t/$v CARGO_PROFILE_RELEASE_DEBUG=false cargo build -q --release 2>~/err-$v || grep -A6 "error" ~/err-$v | head -30; mv ~/t/$v/release/cbx ~/c/$v.exe) & done; wait
           [ $(md5sum *.exe | cut -d' ' -f1 | sort -u | wc -l) = $(ls *.exe | wc -l) ] || { echo 'two variants are the same program'; exit 1; }
           for v in *.exe; do n=$(valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null ./$v 2>&1 >/dev/null | grep "I *refs" | tr -d ', ' | sed 's/.*://'); echo "RESULT $v $n"; done
   functions:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
