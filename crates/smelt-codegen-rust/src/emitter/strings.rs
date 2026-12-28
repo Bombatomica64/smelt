@@ -2063,8 +2063,8 @@ impl FunctionEmitter<'_> {
         haystack_text: &RustExpr,
         separator_text: &RustExpr,
     ) -> RustExpr {
-        let haystack = haystack_text.named_for_a_look();
-        let haystack = haystack.delimited();
+        let looked_at = haystack_text.named_for_a_look();
+        let haystack = looked_at.delimited();
         let separator = separator_text.delimited();
         // `JsStr::split` answers JavaScript's cases itself: an empty separator
         // splits into code units, and only `"".split("")` is empty.
