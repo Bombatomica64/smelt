@@ -411,10 +411,10 @@ impl ModuleBuilder<'_> {
             if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
                 return Err(SmeltError::unsupported(
                     self.span(call.range()),
-                    "set union/intersection/difference/symmetric_difference require exactly one set argument",
+                    "set union/intersection/difference/symmetric_difference require exactly one iterable argument",
                 ));
             }
-            let right = self.expression(&call.arguments.args[0], body)?;
+            let right = self.set_method_operand(&call.arguments.args[0], body)?;
             if Self::expr_ty(body, right) != set_ty {
                 return Err(SmeltError::unsupported(
                     self.span(call.arguments.args[0].range()),
@@ -448,13 +448,13 @@ impl ModuleBuilder<'_> {
             let [other_arg] = call.arguments.args.as_ref() else {
                 return Err(SmeltError::unsupported(
                     self.span(call.range()),
-                    "set update methods require exactly one set argument",
+                    "set update methods require exactly one iterable argument",
                 ));
             };
             if !call.arguments.keywords.is_empty() {
                 return Err(SmeltError::unsupported(self.span(call.range()), "set update methods take no keywords"));
             }
-            let other = self.expression(other_arg, body)?;
+            let other = self.set_method_operand(other_arg, body)?;
             if Self::expr_ty(body, other) != set_ty {
                 return Err(SmeltError::unsupported(
                     self.span(call.arguments.args[0].range()),
@@ -472,10 +472,10 @@ impl ModuleBuilder<'_> {
             if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
                 return Err(SmeltError::unsupported(
                     self.span(call.range()),
-                    "set.isdisjoint() requires exactly one set argument",
+                    "set.isdisjoint() requires exactly one iterable argument",
                 ));
             }
-            let right = self.expression(&call.arguments.args[0], body)?;
+            let right = self.set_method_operand(&call.arguments.args[0], body)?;
             if Self::expr_ty(body, right) != set_ty {
                 return Err(SmeltError::unsupported(
                     self.span(call.arguments.args[0].range()),
@@ -493,10 +493,10 @@ impl ModuleBuilder<'_> {
             if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
                 return Err(SmeltError::unsupported(
                     self.span(call.range()),
-                    "set.issubset()/issuperset() require exactly one set argument",
+                    "set.issubset()/issuperset() require exactly one iterable argument",
                 ));
             }
-            let right = self.expression(&call.arguments.args[0], body)?;
+            let right = self.set_method_operand(&call.arguments.args[0], body)?;
             if Self::expr_ty(body, right) != set_ty {
                 return Err(SmeltError::unsupported(
                     self.span(call.arguments.args[0].range()),

@@ -1,0 +1,7 @@
+['a', 'b']
+evaluated
+['a', 'b', 'c']
+['a', 'b', 'c', 'd']
+['b']
+True True True
+['b']

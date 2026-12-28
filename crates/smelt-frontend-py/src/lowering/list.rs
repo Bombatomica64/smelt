@@ -263,7 +263,7 @@ impl ModuleBuilder<'_> {
                 })))
             }
             ("list", [arg]) => self.list_constructor_from_arg(arg, body, span),
-            ("set", [arg]) => self.set_constructor_from_arg(arg, body, span),
+            ("set", [arg]) => self.set_constructor_from_arg(arg, body, span).map(Some),
             ("dict", [arg]) => self.dict_constructor_from_arg(arg, body, span),
             ("tuple", [arg]) => self.tuple_constructor_from_arg(arg, body, span, type_hint),
             _ => Err(SmeltError::unsupported(
@@ -1091,11 +1091,37 @@ impl ModuleBuilder<'_> {
         arg: &Expr,
         body: &mut Body,
         span: Span,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         // Drained at once: a generator expression is its list comprehension,
         // a generator object is collected (`drained_iterable`).
         let drained = self.drained_iterable(arg, body)?;
         let collected = self.generator_as_list(drained, body).unwrap_or(drained);
+        self.set_from_collection(collected, arg.range(), body, span)
+    }
+
+    /// Set methods accept concrete iterables too. Keep an existing set as
+    /// the operand, since only the constructor needs a fresh copy.
+    fn set_method_operand(
+        &mut self,
+        arg: &Expr,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression(arg, body)?;
+        match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
+            Some(Type::List(_) | Type::Tuple(_) | Type::PyStr | Type::Dict(..)) => {
+                self.set_from_collection(value, arg.range(), body, self.span(arg.range()))
+            }
+            _ => Ok(value),
+        }
+    }
+
+    fn set_from_collection(
+        &mut self,
+        collected: smelt_hir::ExprId,
+        range: TextRange,
+        body: &mut Body,
+        span: Span,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let source = match self.ctx.krate.types.get(Self::expr_ty(body, collected)) {
             // The characters of a `str`, the keys of a `dict`.
             Some(Type::PyStr | Type::Dict(..)) => self.iterable_as_list(collected, body),
@@ -1113,8 +1139,8 @@ impl ModuleBuilder<'_> {
             }
             Some(Type::Tuple(items)) if !items.is_empty() && Self::homogeneous_tuple_item_ty(items, span).is_err() => {
                 let every = (0..items.len()).collect();
-                let display = |elts| Expr::Set(ruff_python_ast::ExprSet { node_index: ruff_python_ast::AtomicNodeIndex::NONE, range: arg.range(), elts });
-                return self.tuple_reads(source, every, display, body).map(Some);
+                let display = |elts| Expr::Set(ruff_python_ast::ExprSet { node_index: ruff_python_ast::AtomicNodeIndex::NONE, range, elts });
+                return self.tuple_reads(source, every, display, body);
             }
             Some(Type::Tuple(items)) => {
                 let item_ty = Self::homogeneous_tuple_item_ty(items, span)?;
@@ -1130,7 +1156,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
-        Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
+        Ok(body.push_expr(HirExpr { kind, ty, span }))
     }
 
     /// Lower `dict(value)` for the currently supported direct container inputs.

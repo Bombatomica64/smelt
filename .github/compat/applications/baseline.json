@@ -4,8 +4,7 @@
       "checker": {},
       "lowering": {
         "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 2,
-        "unsupported-lowering: unknown class field `X`": 2,
-        "unsupported-lowering: set update argument must match the receiver set type": 1
+        "unsupported-lowering: unknown class field `X`": 2
       }
     },
     "scripts/erasure_ranking.py": {

@@ -71,7 +71,7 @@ IGNORED = (
 
 #: Non-crate paths read by a specific member's tests. Directory entries end
 #: with `/`.
-PATH_RULES = {
+PATH_RULES: dict[str, tuple[str, ...]] = {
     "examples/": ("smelt-transpiler", "smelt-codegen-rust"),
     # The shared cases in proofs/cases, which the tests of these crates' provers answer too.
     "proofs/": ("smelt-mir", "smelt-frontend-ts", "smelt-codegen-rust", "smelt-ts-types"),
