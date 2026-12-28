@@ -1,0 +1,12 @@
+[project]
+name = "orders"
+version = "0.1.0"
+
+[sources]
+roots = ["src"]
+entries = ["src/main.ts"]
+
+[output]
+target = "/home/lorenzo/scratch/data-layout/v/orders-base"
+crate-name = "orders"
+build = false

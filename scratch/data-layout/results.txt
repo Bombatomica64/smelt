@@ -1,0 +1,79 @@
+app: 89000
+es-toolkit: strings 197545 empty 0 | lists 170042 by length 0..8,9+: [97802, 21720, 21600, 7200, 21600, 0, 0, 0, 0, 120] | records 0
+hono: 60000
+remeda: strings 1631310 empty 0 | lists 129301 by length 0..8,9+: [3001, 4500, 900, 120300, 0, 0, 0, 0, 0, 600] | records 0
+orders: {"orders":320,"paidCents":66560,"shipped":128,"cancelled":64,"duplicates":32,"rejected":64}
+depot: strings 274329 empty 0 | lists 1899 by length 0..8,9+: [4, 1800, 0, 0, 2, 0, 0, 0, 0, 93] | records 0
+variant                         instr       D1miss       LLmiss     blocks        bytes         peak
+app-base                    510852305      1170049        10220    1898961     57955069       362684
+app-lit                     421795476      1170654        10325    1295826     44456797       365180
+app-ecow                    507098969      1193124         9300    1239201     51759949       312240
+app-litecow                 403907965      1100184         9175     917251     45127717       313992
+orders-base                1039842883      5181189         6042    1895710     95222902       182858
+orders-lit                  670700797      3202548         4498     356479     54946788       122114
+orders-ecow                1215778938      4821655         5428    1125053     85925150       165682
+orders-litecow              710216259      3638930         4572     354931     64104452       133114
+es-toolkit-base            2061071057      5943103        36258    2249496     86520351      1192698
+es-toolkit-lit             2055446286      5907301        35906    2219418     85771551      1205058
+es-toolkit-ecow            2147109971      5550695        35617    2048291     84314367      1203760
+es-toolkit-litecow         2134609241      5553733        35584    2032739     83916831      1178912
+remeda-base               12101481136     28997978        33735   12666034   1267618803      1306704
+remeda-lit                11946261298     29332258        33558   11428303   1236637945      1320282
+remeda-ecow               12522454650     28387356        33719   11034722   1240705907      1300040
+remeda-litecow            12239444956     28568868        33753   10415471   1224596561      1313618
+hono-base                   953768144      1556913        11519    3602432    214879176       135142
+hono-lit                    858260039      1895754        11574    2762456    193520216       137274
+hono-ecow                  1083291669      1658130        11539    2902324    209958034       135380
+hono-litecow                880390126      1982631        11598    2482353    198679194       137080
+orders=node
+
+items 1000 
+  h2-enum read,write ns: 1.71 2.13 true
+  h3-inline read,write ns: 0.85 1.21 true
+  h5-inline-int read,write ns: 1.20 1.09 true
+  h4-soa read,write ns: 0.91 0.86 true
+  h7-soa-int read,write ns: 0.86 2.71 true
+items 1000 churned
+  h2-enum read,write ns: 1.62 2.93 true
+  h3-inline read,write ns: 0.91 0.88 true
+  h5-inline-int read,write ns: 0.91 0.85 true
+  h4-soa read,write ns: 1.11 0.97 true
+  h7-soa-int read,write ns: 0.87 1.80 true
+items 20000 
+  h2-enum read,write ns: 2.28 3.21 true
+  h3-inline read,write ns: 1.05 1.03 true
+  h5-inline-int read,write ns: 0.90 0.87 true
+  h4-soa read,write ns: 0.83 0.89 true
+  h7-soa-int read,write ns: 0.63 1.01 true
+items 20000 churned
+  h2-enum read,write ns: 3.71 8.29 true
+  h3-inline read,write ns: 1.06 1.16 true
+  h5-inline-int read,write ns: 0.78 0.83 true
+  h4-soa read,write ns: 0.84 0.84 true
+  h7-soa-int read,write ns: 0.67 0.96 true
+items 200000 
+  h2-enum read,write ns: 11.00 12.09 true
+  h3-inline read,write ns: 1.97 4.09 true
+  h5-inline-int read,write ns: 1.41 2.15 true
+  h4-soa read,write ns: 0.87 0.83 true
+  h7-soa-int read,write ns: 0.71 0.97 true
+items 200000 churned
+  h2-enum read,write ns: 16.42 27.20 true
+  h3-inline read,write ns: 2.79 16.95 true
+  h5-inline-int read,write ns: 1.52 2.10 true
+  h4-soa read,write ns: 0.80 0.80 true
+  h7-soa-int read,write ns: 0.53 0.78 true
+items 1000000 
+  h2-enum read,write ns: 12.09 16.01 true
+  h3-inline read,write ns: 2.85 5.64 true
+  h5-inline-int read,write ns: 2.26 3.02 true
+  h4-soa read,write ns: 0.84 0.85 true
+  h7-soa-int read,write ns: 0.71 1.04 true
+items 1000000 churned
+  h2-enum read,write ns: 16.27 31.00 true
+  h3-inline read,write ns: 2.69 4.75 true
+  h5-inline-int read,write ns: 1.76 3.05 true
+  h4-soa read,write ns: 0.88 0.91 true
+  h7-soa-int read,write ns: 0.80 1.11 true
+
+[exited with code 0]
