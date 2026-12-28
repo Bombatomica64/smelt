@@ -90,3 +90,17 @@ fn this_across_modules() -> TestResult {
         &[": Paged = "],
     )
 }
+
+/// Behaviour, against Node: `this` compared, tested, printed, turned into text
+/// and looked up, in a method, a getter and a closure inside a method.
+///
+/// Type preservation, on the same source: a method takes `&self` or `&mut self`,
+/// so what only looks at `this` takes `self`, not a reference to it.
+#[test]
+fn this_where_it_is_only_looked_at() -> TestResult {
+    let program = verified_program("receiver_looks", &[])?;
+    ensure(
+        !program.contains("smelt_console_text(&self)"),
+        format!("a reference to the receiver's reference:\n{program}"),
+    )
+}

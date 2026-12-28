@@ -2,6 +2,7 @@
 //! container backing, reference-class storage, host class kinds, cloneability.
 
 use super::*;
+use crate::rust::Lending;
 
 impl FunctionEmitter<'_> {
     /// The flattened field layout of `class`, derived once per class for the
@@ -371,6 +372,23 @@ impl FunctionEmitter<'_> {
             && matches!(self.function.origin, HirOrigin::ClassMethod { .. })
             && self.function.params.first() == Some(&local)
             && self.local_uses_shared_capture_storage(local)
+    }
+
+    /// How the method being emitted takes its `self`.
+    ///
+    /// Reference classes carry interior mutability, so each of their methods
+    /// takes `&self`; only a class held by value takes `&mut self`, where the
+    /// method writes. An async method never does: its body runs inside a moved
+    /// `async` block on an owned handle.
+    pub(super) fn receiver_lending(&self) -> Lending {
+        let writes = method_mutates_this(self.function)
+            && !self.method_owner_is_reference_class()
+            && !self.function.is_async;
+        if writes {
+            Lending::Unique
+        } else {
+            Lending::Shared
+        }
     }
 
     /// Returns whether the method currently being emitted belongs to a reference
