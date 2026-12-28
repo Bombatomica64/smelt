@@ -104,8 +104,9 @@ impl FunctionEmitter<'_> {
         {
             return Ok((
                 RenderedCall::propagating(RustExpr::atom(format!(
-                    "{{ let smelt_key = {key_text}; {dict_text}.get(smelt_key){cloned}.ok_or_else(|| smelt_py_key_error({raised})) }}",
-                    key_text = key_text.tight(),
+                    "{{ let smelt_key{key_type} = {key_text}; {dict_text}.get(smelt_key){cloned}.ok_or_else(|| smelt_py_key_error({raised})) }}",
+                    key_type = self.held_key_type("&", *key_ty)?,
+                    key_text = key_text.delimited(),
                     dict_text = dict_text.tight(),
                     raised = self.raised_key_text(&RustExpr::path("smelt_key"), *key_ty)?,
                 ))),
@@ -220,6 +221,16 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The annotation of a key that is held before the dict is asked for it,
+    /// with `reference` before its type. A function's handle is made as the
+    /// closure it holds, so only its binding names the dict's own type.
+    fn held_key_type(&self, reference: &str, key_ty: TypeId) -> Result<String, EmitError> {
+        if !matches!(self.mir.types.get(key_ty), Some(Type::Function(_))) {
+            return Ok(String::new());
+        }
+        Ok(format!(": {reference}{}", self.rendered_type(key_ty)?))
+    }
+
     /// The mutable place a dict-mutating fallible op works on.
     fn dict_receiver_text(&self, dict: &Operand) -> Result<RustExpr, EmitError> {
         self.assignment_place_expr(Self::changed_dict_place(dict)?)
@@ -259,7 +270,8 @@ impl FunctionEmitter<'_> {
         };
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
-                "{{ let smelt_key = {key_text}; {dict_text}.{remove}(&smelt_key).ok_or_else(|| smelt_py_key_error({raised})) }}",
+                "{{ let smelt_key{key_type} = {key_text}; {dict_text}.{remove}(&smelt_key).ok_or_else(|| smelt_py_key_error({raised})) }}",
+                key_type = self.held_key_type("", *key_ty)?,
                 key_text = key_text.delimited(),
                 dict_text = dict_text.tight(),
                 raised = self.raised_key_text(&RustExpr::loose("&smelt_key"), *key_ty)?
