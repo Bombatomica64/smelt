@@ -271,6 +271,47 @@ pub(crate) fn operand_absence(
     None
 }
 
+/// What the equalities of a body ask about the absence of a type parameter's
+/// value.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct AskedAbsences {
+    /// Whether one asks at all.
+    pub(crate) any: bool,
+    /// Whether one asks for `null` or `undefined` alone.
+    pub(crate) tells_apart: bool,
+}
+
+/// The absences the equalities of `blocks` ask of values of a type parameter.
+pub(crate) fn absences_asked_of_params(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    blocks: &[BasicBlock],
+) -> AskedAbsences {
+    let is_param = |operand: &Operand| {
+        crate::place_types::operand_ty(mir, locals, operand)
+            .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::TypeParam { .. })))
+    };
+    let mut asked = AskedAbsences::default();
+    let mut absent_locals = None;
+    for statement in blocks.iter().flat_map(|block| &block.statements) {
+        let Statement::Assign { value, .. } = statement else {
+            continue;
+        };
+        let Rvalue::Binary { op, lhs, rhs } = value else {
+            continue;
+        };
+        if !is_equality(*op) || !(is_param(lhs) || is_param(rhs)) {
+            continue;
+        }
+        let absent = absent_locals.get_or_insert_with(|| absent_only_locals(locals, blocks));
+        if operand_absence(lhs, absent).is_some() || operand_absence(rhs, absent).is_some() {
+            asked.any = true;
+            asked.tells_apart |= !matches!(op, BinOp::Eq | BinOp::NotEq);
+        }
+    }
+    asked
+}
+
 /// Whether `op` is an equality or inequality test.
 pub(crate) const fn is_equality(op: BinOp) -> bool {
     matches!(

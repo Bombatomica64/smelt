@@ -118,6 +118,19 @@ fn absence_asked_of_parameters() -> TestResult {
     verified_program("absence_asked_of_parameters", &[]).map(drop)
 }
 
+/// Behaviour, against Node: a value of a type parameter asked whether it is
+/// `null` or `undefined`. Shape: it answers where it is, with no erased copy.
+#[test]
+fn absence_asked_of_a_type_argument() -> TestResult {
+    let program = verified_program("absence_asked_of_a_type_argument", &[])?;
+    ensure(
+        program.contains("value.smelt_is_nullish()")
+            && program.contains("value.smelt_is_null()")
+            && !program.contains("matches!((value"),
+        format!("an absence test copies the value it asks:\n{program}"),
+    )
+}
+
 /// Behaviour, against Node: a record built from a function is that function also
 /// where a read of it, or of the function, may find nothing.
 #[test]
