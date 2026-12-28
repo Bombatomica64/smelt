@@ -521,12 +521,12 @@ impl FunctionEmitter<'_> {
             Some(Type::Mapped(base)) => {
                 self.erased_text(&RenderedValue::new(value_text.to_owned(), *base))
             }
-            // A type parameter this scope does not declare is stored erased.
-            Some(Type::TypeParam { name }) if !self.current_function_has_type_param(*name) => {
-                Ok(value_text.to_owned())
-            }
-            // A monomorphized `T` converts through the `IntoSmeltUnknown` bound
-            // its signature declares.
+            // Unconditional, and correct for both spellings of a type
+            // parameter: a monomorphized `T` converts through the
+            // `IntoSmeltUnknown` bound its signature declares, and an erased one
+            // is a `SmeltUnknown` whose `IntoSmeltUnknown` impl is the identity.
+            // The operand twin (`erase`) has to gate the same conversion on
+            // scope because it must not perturb the erased spelling's bytes.
             //
             // The same arm erases a `T` element inside a container rebuild,
             // which the generic decision allows only where nobody can tell the

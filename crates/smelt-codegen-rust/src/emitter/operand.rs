@@ -557,7 +557,14 @@ impl FunctionEmitter<'_> {
                 // class instance is not a `SmeltUnknown`; erase it first so the
                 // helper receives the runtime shape it matches over (E0308). A
                 // source already spelled as `Unknown` erases to itself.
-                let erased = self.erase_rendered(value_text, source_key)?;
+                // A type parameter this scope does not declare is stored erased.
+                let is_stored_erased = matches!(self.mir.types.get(source_key),
+                    Some(Type::TypeParam { name }) if !self.current_function_has_type_param(*name));
+                let erased = if is_stored_erased {
+                    value_text.to_owned()
+                } else {
+                    self.erase_rendered(value_text, source_key)?
+                };
                 Ok(RustExpr::chain(format!(
                     "smelt_property_key({erased})",
                     erased = erased.looked_at().delimited()

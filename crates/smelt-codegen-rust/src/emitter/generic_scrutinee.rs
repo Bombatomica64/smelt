@@ -153,9 +153,7 @@ impl FunctionEmitter<'_> {
             return Ok(false);
         };
         Ok(test == NullishTest::Either
-            || (self.indexes_utf16()
-                && !self.context.absences.has_records()
-                && !self.absence_params().contains(name)))
+            || (self.indexes_utf16() && self.erasure_policy(*name)?.is_none()))
     }
 
     /// Writes the test `absence` of `lhs` and `rhs`, or its negation.
