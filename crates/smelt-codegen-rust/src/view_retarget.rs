@@ -42,7 +42,7 @@ use smelt_mir::{Mir, MirField};
 
 use crate::{
     EmitError,
-    class_widening::source_side,
+    class_widening::{between_brackets, source_side},
     emitter::EmitContext,
     generic_bindings::visit_type_params,
     presence_storage, stray_storage,
@@ -496,16 +496,7 @@ pub(crate) fn items_text(
     let bounds = structural_views::own_impl_generics_text(mir, context, target)?;
     let source_bounds = source_side(&bounds, idents);
     let both = |left: &str, right: &str| {
-        format!(
-            "<{}, {}>",
-            left.trim_start_matches('<')
-                .strip_suffix('>')
-                .unwrap_or(left),
-            right
-                .trim_start_matches('<')
-                .strip_suffix('>')
-                .unwrap_or(right)
-        )
+        format!("<{}, {}>", between_brackets(left), between_brackets(right))
     };
     let (params, impl_params) = (both(args, source_args), both(&bounds, &source_bounds));
     let names = structural_views::accessor_names(mir, context, target, fields);

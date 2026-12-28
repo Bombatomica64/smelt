@@ -633,6 +633,7 @@ mod tests {
             python_methods: std::collections::BTreeMap::new(),
             test_plans: Vec::new(),
             argument_lists_settled: false,
+            function_instances: Vec::new(),
             index: crate::index::MirIndex::default(),
         }
     }

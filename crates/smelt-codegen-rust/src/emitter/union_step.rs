@@ -144,12 +144,15 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<UnionStep>, EmitError> {
-        if let Some(step) = self.step_into_union(source, target, scope)? {
-            return Ok(Some(UnionStep::Into(step)));
+        let into = self.step_into_union(source, target, scope)?;
+        // A value of another union with an arm for a string is in that arm when
+        // it holds one, not in the one erased for the rest.
+        if into.is_none_or(|step| matches!(step, IntoUnion::ErasedArm(_)))
+            && let Some(out) = self.out_of_union(source, target, scope)?
+        {
+            return Ok(Some(UnionStep::OutOf(out)));
         }
-        Ok(self
-            .out_of_union(source, target, scope)?
-            .map(UnionStep::OutOf))
+        Ok(into.map(UnionStep::Into))
     }
 
     /// How a value of `source` goes into the union `target`; `None` when it has
@@ -210,7 +213,12 @@ impl FunctionEmitter<'_> {
             .iter()
             .position(|member| {
                 source != target
-                    && matches!(self.mir.types.get(*member), Some(Type::TypeParam { name }) if !scope.spells(*name))
+                    && match self.mir.types.get(*member) {
+                        Some(Type::TypeParam { name }) => !scope.spells(*name),
+                        // The parameter where it stands for a function
+                        // (`crate::function_arguments`).
+                        kind => kind == Some(&Type::Unknown),
+                    }
             })
             .map(IntoUnion::ErasedArm))
     }
@@ -448,6 +456,14 @@ impl FunctionEmitter<'_> {
                         .map(|arm| ProjectedArm::entering(from, held, arm, true)),
                 );
                 fitted.push(self.converts_by_itself(&entered));
+                continue;
+            }
+            // Nor is it one of any other arm: it is a value of the parameter
+            // that is erased there.
+            if let Some(step @ IntoUnion::ErasedArm(_)) =
+                self.step_into_union(held, target, scope)?
+            {
+                one(None, ArmConversion::Injected(step));
                 continue;
             }
             let mut excluded = true;

@@ -183,6 +183,12 @@ pub struct Mir {
     /// type parameter left in the program then lifts.
     #[serde(default)]
     pub argument_lists_settled: bool,
+    /// The records whose type argument is erased only because it holds a
+    /// function (`smelt_codegen_rust::settle_function_arguments`): `Slot<unknown>`
+    /// where the program says `Slot<() => void>`. A union of the parameter keeps
+    /// all its arms there; it does not at an `unknown` of the program's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub function_instances: Vec<TypeId>,
     /// Name and call-site lookups, built on first use; see [`crate::index`].
     #[serde(skip)]
     pub index: crate::index::MirIndex,
@@ -252,6 +258,7 @@ impl Mir {
             python_methods: std::collections::BTreeMap::new(),
             test_plans: Vec::new(),
             argument_lists_settled: false,
+            function_instances: Vec::new(),
             index: crate::index::MirIndex::default(),
         }
     }

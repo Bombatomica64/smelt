@@ -56,6 +56,7 @@ mod erased_reads;
 mod evaluated_imports;
 mod function_keys;
 mod function_lengths;
+mod function_type_arguments;
 mod function_unions;
 mod generic_container_operations;
 mod generic_field_writes;
