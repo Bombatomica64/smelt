@@ -144,7 +144,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a value of `ty` may be one whose `JSON.stringify` is
-    /// `undefined`: `undefined`, a function or a symbol, or a value whose type
+    /// `undefined`: `undefined`, a function, a class or a symbol, or a value whose type
     /// does not say (erased, generic, a union holding one of those).
     fn json_stringify_may_answer_undefined(&self, ty: smelt_hir::TypeId, depth: usize) -> bool {
         if depth > 8 {
@@ -165,7 +165,8 @@ impl ModuleBuilder<'_> {
             Some(Type::Union(members)) => members
                 .iter()
                 .any(|member| self.json_stringify_may_answer_undefined(*member, depth + 1)),
-            _ => false,
+            // A class is a function, which has no JSON text.
+            _ => self.may_be_a_class(ty),
         }
     }
 

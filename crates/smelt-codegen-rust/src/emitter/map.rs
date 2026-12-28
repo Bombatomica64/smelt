@@ -1221,6 +1221,23 @@ impl FunctionEmitter<'_> {
             && self.dict_holds_erased_values(target_ty);
         for (position, source) in sources.iter().enumerate() {
             let source_ty = self.operand_ty(source)?;
+            if source_ty == target_ty && self.may_mix_entries(target_ty) {
+                let refusal = if *merge == RecordMerge::Assign {
+                    self.refused_copy_text(&accumulator, target_ty)?
+                } else {
+                    None
+                };
+                let admit = refusal.map_or_else(
+                    || "|_| ()".to_owned(),
+                    |check| format!("|smelt_key| {{ {check} }}"),
+                );
+                let source_text = self.operand_expr(source)?;
+                steps.push(format!(
+                    "{accumulator}.smelt_assign(&{source}, {admit});",
+                    source = source_text.tight()
+                ));
+                continue;
+            }
             let own_properties =
                 matches!(merge, RecordMerge::Literal { own } if own.contains(&position));
             // The pairs to copy, as an iterator.
@@ -1564,6 +1581,9 @@ impl FunctionEmitter<'_> {
         // object rest `const { [k]: v, ...rest } = record` that cloned the
         // handle then deleted `k` from the source it was destructured from.
         if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(dict_ty) {
+            if self.may_mix_entries(dict_ty) {
+                return Ok(self.operand_borrow_expr(dict)?.postfix(".smelt_copy()"));
+            }
             if self.dict_uses_smelt_record(*key_ty) {
                 let receiver = self.operand_borrow_expr(dict)?;
                 // `...rest` reads the properties it copies.

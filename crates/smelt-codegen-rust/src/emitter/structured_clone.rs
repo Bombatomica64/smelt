@@ -44,6 +44,7 @@ use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField, Operand};
 
 use super::{EmitContext, EmitError, FunctionEmitter};
+use crate::runtime_demand::Need;
 
 /// The most items a tuple the runtime copies has (`smelt_clone_tuple!`).
 const MAX_TUPLE_ARITY: usize = 8;
@@ -447,6 +448,12 @@ impl FunctionEmitter<'_> {
         if can_throw {
             return Ok(RustExpr::chain(format!(
                 "{call}.map_err(smelt_data_clone_error)"
+            )));
+        }
+        if self.context.demand().has(Need::MixedEntries) {
+            // A dictionary may have been given a function through an untyped name.
+            return Ok(RustExpr::atom(format!(
+                "match {call} {{ Ok(smelt_copy) => smelt_copy, Err(smelt_refused) => smelt_panic_throw(smelt_data_clone_error(smelt_refused)) }}"
             )));
         }
         Ok(RustExpr::atom(format!(

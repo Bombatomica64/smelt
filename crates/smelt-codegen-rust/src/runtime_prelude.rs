@@ -284,6 +284,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // The error of a typed read that its value does not fit.
         "refuses_held_values" => Some(
             demand.has(Need::Strays)
+                || demand.has(Need::MixedEntries)
                 || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
         ),
         // Timers and `Date.now()` share one clock.
@@ -316,6 +317,8 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && (demand.has(Need::SharedContainers) || demand.has(Need::ArgumentAliases))
                 && demand.has(Need::Unknown),
         ),
+        // An erased object can stay the store behind a typed dictionary.
+        "viewed_objects" => Some(demand.has(Need::AccessorDicts) || demand.has(Need::MixedEntries)),
         // The items of a wide tuple, one by one.
         "tuple_positions" => Some(
             flag_for(demand, facts, "py_tuple_keys") == Some(true)
@@ -585,6 +588,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "json_extras" => Need::JsonExtras,
         "strays" => Need::Strays,
         "accessor_dicts" => Need::AccessorDicts,
+        "shared_dictionaries" => Need::SharedDictionaries,
+        "mixed_entries" => Need::MixedEntries,
         "stored_getters" => Need::StoredGetters,
         "int32_values" => Need::Int32Values,
         "python_number_format" => Need::PythonNumberFormat,

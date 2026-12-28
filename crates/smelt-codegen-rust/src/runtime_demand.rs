@@ -495,6 +495,13 @@ declare_needs! {
     /// Such a record, or a `Proxy`, read as a typed dictionary, which is a live
     /// view of it (`SmeltAccessorObject`).
     AccessorDicts,
+    /// An untyped object read as a typed dictionary, in a program that can write such
+    /// an object: the two are one (`smelt_as_dictionary`).
+    SharedDictionaries,
+    /// An untyped name a typed dictionary may be written through
+    /// (`emitter::live_view::program_mixes_entries`): given a value its type does not
+    /// have, the dictionary becomes a view of an untyped object.
+    MixedEntries,
     /// A typed list converted to an erased-element slot (`unknown[]`, or the
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
@@ -862,6 +869,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ListLinks,
         &[Need::LiveArrays, Need::Unknown, Need::LinkedLists],
     ),
+    // Its lists, `Map`s and `Set`s are shared with it.
+    (Need::SharedDictionaries, &[Need::MixedEntries]),
+    // A container among its entries is one object at both types.
+    (Need::MixedEntries, &[Need::ArgumentAliases]),
     // An untyped container becomes a live view of the typed one.
     (
         Need::ArgumentAliases,
@@ -1412,6 +1423,12 @@ impl RuntimeDemand {
         {
             demand.add(Need::AccessorDicts);
         }
+        if crate::emitter::live_view::program_shares_dictionaries(mir) {
+            demand.add(Need::SharedDictionaries);
+        }
+        if crate::emitter::live_view::program_mixes_entries(mir) {
+            demand.add(Need::MixedEntries);
+        }
         if crate::emitter::live_view::program_lends_sets(mir) {
             demand.add(Need::NestedContainers);
         }
@@ -1898,8 +1915,11 @@ impl RuntimeDemand {
                 }
             }
             // A typed structured clone of a record that keeps undeclared JSON
-            // properties copies those erased values with the erased helper.
-            if (self.has(Need::JsonExtras) || self.has(Need::Strays))
+            // properties copies those erased values with the erased helper. So does one of a
+            // dictionary that has a value of another type.
+            if (self.has(Need::JsonExtras)
+                || self.has(Need::Strays)
+                || self.has(Need::MixedEntries))
                 && self.has(Need::StructuredCloneTyped)
             {
                 self.add(Need::StructuredClone);

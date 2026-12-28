@@ -5965,6 +5965,7 @@ fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key:
         let _ = holder;
         value = function(Vec::from([SmeltUnknown::String(key.text().into()), value])).unwrap_or_else(|error| smelt_panic_throw(error));
     }
+    if matches!(&value, SmeltUnknown::Object(object) if object.contains_key("__smelt_call")) { return SmeltUnknown::Undefined; }
     value
 }
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
@@ -6112,7 +6113,6 @@ fn smelt_json_write_erased(key: SmeltJsonKey<'_>, value: SmeltUnknown, out: &mut
     let value = if matches!(value, SmeltUnknown::Object(_)) { smelt_json_property(&SmeltJsonReplacer::None, &SmeltUnknown::Undefined, key, value) } else { value };
     match &value {
         SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => Ok(false),
-        SmeltUnknown::Object(object) if matches!(key, SmeltJsonKey::Top) && object.contains_key("__smelt_call") => Ok(false),
         _ => { smelt_json_write(&value, &SmeltJsonReplacer::None, &mut Vec::new(), out)?; Ok(true) }
     }
 }
@@ -6196,7 +6196,6 @@ fn smelt_json_stringify_value_with(value: &SmeltUnknown, replacer: &SmeltUnknown
     let answered = smelt_json_property(&reader, &holder, SmeltJsonKey::Top, value.clone());
     match &answered {
         SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => Ok(None),
-        SmeltUnknown::Object(object) if object.contains_key("__smelt_call") => Ok(None),
         _ => { let mut out = String::new(); smelt_json_write(&answered, &reader, &mut Vec::new(), &mut out)?; Ok(Some(out)) }
     }
 }

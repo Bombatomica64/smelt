@@ -833,6 +833,9 @@ fn smelt_inspect_record_with<V: SmeltInspect + Clone>(record: &SmeltRecord<JsStr
 // @smelt:if record_views & unknown
     if let Some(object) = record.store.seen.get().and_then(|seen| seen.seen_shown()) { return SmeltUnknown::Object(object).smelt_inspect(ctx, depth); }
 // @smelt:end
+// @smelt:if mixed_entries
+    if let Some(object) = record.smelt_viewed() { return object.smelt_inspect(ctx, depth); }
+// @smelt:end
 // @smelt:if strays
     //~ A value a view left in the object is drawn as the value it is.
     let pairs = record.smelt_carried().filter(|(key, _)| !key.eq_str_prefix("__smelt")).collect::<Vec<_>>();
@@ -957,6 +960,9 @@ impl SmeltInspect for SmeltUnknown {
             Self::Object(object) if object.contains_key("__smelt_blob") => SmeltBlob::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
 // @smelt:end
             Self::Object(object) => {
+// @smelt:if class_value
+                if let Some(text) = smelt_inspect_class(object, ctx, depth) { return text; }
+// @smelt:end
                 /*@if live_containers*/smelt_live_container_refresh(object);/*@end*/
                 if let Some(Self::Array(members)) = object.get("__smelt_set") {
                     let members = members.iter().collect::<Vec<_>>();
@@ -1007,6 +1013,26 @@ impl SmeltInspect for SmeltUnknown {
             _ => self.smelt_inspect(&mut SmeltInspectContext::default(), 0),
         }
     }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_inspect_class when class_value & unknown
+/// A class as Node prints it, `[class Sub extends Base] { own: .. }`; `None` for any other
+/// object.
+fn smelt_inspect_class(object: &SmeltObject, ctx: &mut SmeltInspectContext, depth: usize) -> Option<String> {
+    let Some(SmeltUnknown::String(covered)) = object.get("__smelt_class_value") else { return None };
+    let covered = covered.to_string();
+    let base = covered.split(',').next().and_then(smelt_program_class).unwrap_or_default();
+    /*@if shared_class_names*/let base = smelt_class_display_name(base);/*@end*/
+    let name = match object.get("name") { Some(SmeltUnknown::String(name)) if !name.is_empty() => name.to_string(), _ => "(anonymous)".to_owned() };
+    let class = if base.is_empty() { format!("[class {name}]") } else { format!("[class {name} extends {base}]") };
+    let own = smelt_object_dict_view(object).iter().filter(|(key, _)| !key.eq_str_prefix("__smelt")).collect::<Vec<_>>();
+    if own.is_empty() { return Some(class); }
+    let key_texts = own.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
+    let entries = own.iter().zip(&key_texts).map(|((_, value), key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
+    let text = smelt_inspect_object(ctx, depth, Some(object.id), &class, &entries);
+    //~ Below the depth that is printed, a class is only what constructed it.
+    Some(if text == format!("[{class}]") { "[Function]".to_owned() } else { text })
 }
 // @smelt:item-end
 
