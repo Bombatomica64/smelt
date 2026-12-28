@@ -69,4 +69,6 @@ for (const absent of [null, undefined] as any[]) {
   show("own keys", () => Reflect.ownKeys(absent));
 }
 show("own keys of a number", () => Reflect.ownKeys(5 as any));
+// What the runtime keeps about a prototype is no key of it.
+console.log(Object.keys(Array.prototype), Object.keys(String.prototype), Object.entries(Array.prototype), JSON.stringify(Object.keys(Number.prototype)));
 export {};
