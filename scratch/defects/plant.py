@@ -14,6 +14,7 @@ LV = R + 'emitter/live_view.rs'
 LR = 'crates/smelt-runtime/src/runtime/live_view.rs'
 EM = 'crates/smelt-runtime/src/runtime/erased_method.rs'
 SV = 'crates/smelt-frontend-ts/src/lowering/stdlib/builtin_static_values.rs'
+CB = 'crates/smelt-mir/src/opt/integer_range/callbacks.rs'
 DEFECTS = {
  # the clock, a UTC time, `Date.now` as a value, an index, a count typed as whole numbers
  'dn-now': ('crates/smelt-frontend-ts/src/lowering/stdlib/date.rs', 'let ty = self.ctx.krate.types.intern(Type::Float);\n            return Ok(Some(body.push_expr(Expr {\n                kind: ExprKind::DateNow', 'let ty = self.ctx.krate.types.intern(Type::Int);\n            return Ok(Some(body.push_expr(Expr {\n                kind: ExprKind::DateNow'),
@@ -23,7 +24,19 @@ DEFECTS = {
  'dn-reduce': ('crates/smelt-frontend-ts/src/lowering/callbacks/list_ops.rs', 'let index_ty = self.ctx.krate.types.intern(Type::Float);\n        // Contextual', 'let index_ty = self.ctx.krate.types.intern(Type::Int);\n        // Contextual'),
  'dn-from': ('crates/smelt-frontend-ts/src/lowering/stdlib/array_construction.rs', 'let index_ty = self.ctx.krate.types.intern(Type::Float);\n        // not a new erasure: an `unknown` return hint', 'let index_ty = self.ctx.krate.types.intern(Type::Int);\n        // not a new erasure: an `unknown` return hint'),
  'dn-count': ('crates/smelt-frontend-ts/src/lowering/stmt/control_flow.rs', 'let count_ty = types.intern(Type::Float);', 'let count_ty = types.intern(Type::Int);'),
- 'dn-left': ('crates/smelt-frontend-ts/src/lowering/ty/annotations/type_queries.rs', 'if self.ctx.krate.types.get(lhs_ty) == Some(&Type::Int) {', 'if false && self.ctx.krate.types.get(lhs_ty) == Some(&Type::Int) {'),
+ # a closure that also is stored, called, given to a second operation, erased or captured passes as a callback
+ 'cb-stored': (CB, 'for statement in &block.statements {', 'for statement in &block.statements { if matches!(statement.value(), Some(Rvalue::Dict(_))) { continue; }'),
+ 'cb-called': (CB, 'terminator.read_locals(&mut read);', 'if !matches!(terminator, Terminator::Call { callee: Callee::Indirect(..), .. }) { terminator.read_locals(&mut read); }'),
+ 'cb-second': (CB, 'self.mentions.get(&local) == Some(&(1, 1))', 'self.mentions.get(&local).is_some_and(|count| count.1 == 1)'),
+ 'cb-captured': (CB, 'for statement in &block.statements {', 'for statement in &block.statements { if matches!(statement.value(), Some(Rvalue::Closure { .. })) { continue; }'),
+ # the accumulator, an index from 1 on, an index that is always inside the list
+ 'cb-reduce': (CB, '(callback, 2)', '(callback, 0)'),
+ 'cb-from-one': (CB, 'lo: 0,', 'lo: 1,'),
+ # a value given to code without types passes as a callback; the read at an index drops its bounds check
+ 'cb-untyped': (CB, 'for statement in &block.statements {', 'for statement in &block.statements { if matches!(statement.value(), Some(Rvalue::UnknownCast { .. })) { continue; }'),
+ 'cb-bounds': ('crates/smelt-mir/src/opt/integer_range.rs', 'Place::Index { base, index, .. } => {\n                let base_is_list = self.base_is_list(*base);', 'Place::Index { base, index, bounds, .. } => {\n                let base_is_list = self.base_is_list(*base);\n                if base_is_list && index.local().is_some_and(|local| self.is_retyped(local)) { *bounds = crate::IndexBounds::ProvenInBounds; }'),
+ # a pair with another use is not built
+ 'tp-whole': ('crates/smelt-mir/src/opt/tuple_parts.rs', 'statement.read_locals(|local| {\n                    parts.remove(&local);\n                });', ''),
  # every view stays a trait object
  'never-closed': (V, '        self.closed.contains(&name)', '        self.closed.contains(&name) && name.0 == u32::MAX'),
  # a loop copies the view it reads
