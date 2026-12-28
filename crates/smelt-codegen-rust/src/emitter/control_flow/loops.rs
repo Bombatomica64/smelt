@@ -751,7 +751,8 @@ impl FunctionEmitter<'_> {
         stop: smelt_mir::BlockId,
         out: &mut String,
     ) -> Result<(), EmitError> {
-        let scrutinee_text = self.match_scrutinee_expr(scrutinee)?;
+        let by_units = self.match_reads_units(scrutinee, arms)?;
+        let scrutinee_text = self.match_scrutinee_expr(scrutinee, by_units)?;
         let scrutinee_ty = self.operand_ty(scrutinee)?;
         out.push_str(&format!(
             "    match {scrutinee_text} {{\n",
@@ -761,7 +762,7 @@ impl FunctionEmitter<'_> {
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, scrutinee_ty)
+                self.match_label_text_for_scrutinee(&arm.label, scrutinee_ty, by_units)
             ));
             if arm.target != join {
                 self.emit_join_region_arm(arm.target, join, stop, out)?;

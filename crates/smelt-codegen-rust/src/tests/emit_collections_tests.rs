@@ -1346,7 +1346,7 @@ export function hex(bytes: Uint8Array): string {
     );
     assert_eq!(
         rust_items(&source, &["fn hex"]),
-        r"fn hex(bytes: SmeltTypedArray) -> JsString {
+        r#"fn hex(bytes: SmeltTypedArray) -> JsString {
 let mut _smelt_tmp_3: f64;
 let mut _smelt_tmp_4: bool;
 let mut _smelt_tmp_5: f64;
@@ -1363,7 +1363,7 @@ out = out + &_smelt_tmp_6;
 index = index + 1.0;
 }
 return out;
-}"
+}"#
     );
 }
 

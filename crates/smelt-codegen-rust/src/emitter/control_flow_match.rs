@@ -35,7 +35,8 @@ impl FunctionEmitter<'_> {
         default: Option<smelt_mir::BlockId>,
         out: &mut String,
     ) -> Result<(), EmitError> {
-        let scrutinee_text = self.match_scrutinee_expr(scrutinee)?;
+        let by_units = self.match_reads_units(scrutinee, arms)?;
+        let scrutinee_text = self.match_scrutinee_expr(scrutinee, by_units)?;
         let scrutinee_ty = self.operand_ty(scrutinee)?;
         let join = match self.match_join(arms, default)? {
             Some(join) => Some(MatchJoin::Hoisted(join)),
@@ -58,7 +59,7 @@ impl FunctionEmitter<'_> {
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, scrutinee_ty)
+                self.match_label_text_for_scrutinee(&arm.label, scrutinee_ty, by_units)
             ));
             let arm_flow = self.emit_match_arm(self.block(arm.target)?, join, out)?;
             arms_diverge = arms_diverge && arm_flow.diverges();
@@ -221,7 +222,8 @@ impl FunctionEmitter<'_> {
         out: &mut String,
         visited: &BlockIdSet,
     ) -> Result<(), EmitError> {
-        let scrutinee_text = self.match_scrutinee_expr(scrutinee)?;
+        let by_units = self.match_reads_units(scrutinee, arms)?;
+        let scrutinee_text = self.match_scrutinee_expr(scrutinee, by_units)?;
         let scrutinee_ty = self.operand_ty(scrutinee)?;
         out.push_str(&format!(
             "    match {scrutinee_text} {{\n",
@@ -231,7 +233,7 @@ impl FunctionEmitter<'_> {
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, scrutinee_ty)
+                self.match_label_text_for_scrutinee(&arm.label, scrutinee_ty, by_units)
             ));
             self.emit_loop_branch_inner(
                 self.block(arm.target)?,
@@ -343,9 +345,50 @@ impl FunctionEmitter<'_> {
         Ok(join)
     }
 
-    /// Converts a match scrutinee operand to its Rust text representation.
-    pub(super) fn match_scrutinee_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+    /// Whether a match over a JavaScript string compares code units: a label
+    /// has a lone surrogate, which Rust text cannot spell, or a U+FFFD, which is
+    /// also how the text of a lone surrogate reads.
+    pub(super) fn match_reads_units(
+        &self,
+        scrutinee: &Operand,
+        arms: &[smelt_mir::MatchArm],
+    ) -> Result<bool, EmitError> {
+        if let Some(Place::Local(local)) = scrutinee.place()
+            && self.local_is_static_typeof_str(*local)
+        {
+            return Ok(false);
+        }
+        let types = &self.mir.types;
+        let text_ty = match types.get(self.operand_ty(scrutinee)?) {
+            Some(Type::Optional(inner, _)) => types.get(*inner),
+            whole => whole,
+        };
+        Ok(text_ty == Some(&Type::String)
+            && arms.iter().any(|arm| match &arm.label {
+                Constant::StringUnits(_) => true,
+                Constant::String(text) => text.contains(char::REPLACEMENT_CHARACTER),
+                _ => false,
+            }))
+    }
+
+    /// Converts a match scrutinee operand to its Rust text representation, or to
+    /// its code units where the match [reads them](Self::match_reads_units).
+    pub(super) fn match_scrutinee_expr(
+        &self,
+        operand: &Operand,
+        by_units: bool,
+    ) -> Result<RustExpr, EmitError> {
         let operand_ty = self.operand_ty(operand)?;
+        if by_units {
+            let text = self.operand_borrow_expr(operand)?;
+            return Ok(text.postfix(
+                if matches!(self.mir.types.get(operand_ty), Some(Type::Optional(..))) {
+                    ".as_ref().map(|smelt_text| smelt_text.as_js_str().units())"
+                } else {
+                    ".as_js_str().units()"
+                },
+            ));
+        }
         // Compare the resolved type directly rather than interning `Type::String | Type::PyStr`
         // and comparing ids: a program that never uses a string (e.g. a switch
         // over a purely numeric enum) may not have `Type::String | Type::PyStr` in the type
@@ -411,7 +454,23 @@ impl FunctionEmitter<'_> {
         &self,
         constant: &Constant,
         scrutinee_ty: TypeId,
+        by_units: bool,
     ) -> String {
+        if by_units {
+            let units = match constant {
+                Constant::String(text) => Some(text.encode_utf16().collect()),
+                Constant::StringUnits(units) => Some(units.clone()),
+                _ => None,
+            };
+            if let Some(units) = units {
+                let label = format!("{units:?}");
+                return if matches!(self.mir.types.get(scrutinee_ty), Some(Type::Optional(..))) {
+                    format!("Some({label})")
+                } else {
+                    label
+                };
+            }
+        }
         if matches!(
             self.mir.types.get(scrutinee_ty),
             Some(Type::Optional(inner, _)) if self.mir.types.get(*inner).is_some_and(Type::is_text)

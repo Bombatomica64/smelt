@@ -119,7 +119,7 @@ function label(values: string[]): string[] {
 
     assert_eq!(
         rust_fn(&source, "label"),
-        r"fn label(values: SmeltList<JsString>) -> SmeltList<JsString> {
+        r#"fn label(values: SmeltList<JsString>) -> SmeltList<JsString> {
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: usize, _arg0: &SmeltList<JsString>| {
 let mut _smelt_tmp_3: JsString;
 let _smelt_tmp_5: JsString;
@@ -137,7 +137,7 @@ _smelt_tmp_5 = smelt_text!("").clone() + &_smelt_tmp_3;
 _smelt_tmp_5
 }); let smelt_array = &values; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
 return _smelt_tmp_2;
-}"
+}"#
     );
 }
 

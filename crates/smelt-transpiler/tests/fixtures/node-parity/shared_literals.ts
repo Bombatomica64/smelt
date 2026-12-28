@@ -93,3 +93,20 @@ for (let turn = 0; turn < 2; turn += 1) {
   }
   console.log("abc".slice(1), "abc".toUpperCase(), "a,b".split(","), `${"in"}side`);
 }
+
+// A `case` whose text is half a surrogate pair, beside the character that such a
+// half is printed as.
+function half(text: string | undefined): string {
+  switch (text) {
+    case "\ud83d":
+      return "high";
+    case "\ufffd":
+      return "replacement";
+    case "ab":
+      return "plain";
+    default:
+      return "other";
+  }
+}
+console.log(half("\ud83d"), half("\ufffd"), half("\ude00"), half("ab"), half(undefined));
+console.log(["\ude00", "\ufffd", "\ud83d"].map((text) => kind(text)).join(" "));
