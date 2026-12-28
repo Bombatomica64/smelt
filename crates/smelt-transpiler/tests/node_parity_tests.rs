@@ -6505,6 +6505,13 @@ fn index_numbers() -> TestResult {
     verified_program("index_numbers", &[]).map(drop)
 }
 
+/// The index of a callback is a position, whatever the callback does with it or
+/// with the list, and whoever else calls it.
+#[test]
+fn callback_positions() -> TestResult {
+    verified_program("callback_positions", &[]).map(drop)
+}
+
 /// Which text names an element, and what `for...in` over a typed array visits.
 #[test]
 fn canonical_element_keys() -> TestResult {

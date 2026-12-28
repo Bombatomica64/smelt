@@ -20,4 +20,5 @@ class Timer { started = Date.UTC(1970, 0, 1); lap(): number { return (this.start
 const from = Date.UTC(1970, 0, 1); const text = `${(from + 1500) / 1000}s ${((from + 1234) / 1000).toFixed(2)}`; console.log(text, Math.round((from + 1500) / 1000), Math.max(from, 0.5), Math.floor((from + 1500) / 1000));
 console.log(new Date(Date.UTC(2020, 1, 30)).toISOString(), new Date(Date.now() - Date.now()).getTime() <= 0, new Date(u + 0.9).getTime(), new Date(NaN).getTime(), new Date(2020, NaN).getTime(), new Date(1970, 0).getTime() % 1);
 const o: any = Date.UTC(1970, 0, 1, 0, 0, 1); console.log(o / 400, o === 1000, Object.is(Date.UTC(1970, 0, 1), 0)); const pair: [number, string] = [Date.UTC(1970, 0, 1), "x"]; pair[0] += 0.5; console.log(pair, t);
+const clock = Date.now; const at = clock(); console.log(-(at - at), Object.is(-(at - at), -0), [Date.now() * 0].map((n) => Object.is(-n, -0)), Object.is(-Date.UTC(1970, 0), -0));
 export {};

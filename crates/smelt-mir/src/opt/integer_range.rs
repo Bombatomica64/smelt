@@ -33,9 +33,10 @@
 //!   `f64`; the pass never inserts a runtime check. The rules are in
 //!   [`arithmetic`] and proved in `AnTT`; [`operations`] picks the integer code.
 //! * **Parameters.** A parameter counts as defined by the arguments of every
-//!   call, where every call is known ([`parameters`]). The parameters of an
-//!   exported function, a method, a closure and a function called as a value
-//!   keep their type, and so does every result.
+//!   call, where every call is known ([`parameters`]). The index of a callback
+//!   that only a list operation calls is one, too ([`callbacks`]). The other
+//!   parameters of a closure, and those of an exported function, a method and a
+//!   function called as a value keep their type, and so does every result.
 //! * **Type-preservation requirement.** The retyped local becomes
 //!   [`Type::FixedInt`]: `usize` when every value of it and of every proven
 //!   local it is compared or combined with is non-negative (an index counter,
@@ -57,6 +58,7 @@
 
 mod allocated;
 mod arithmetic;
+mod callbacks;
 mod check;
 mod loops;
 mod operations;
@@ -76,8 +78,8 @@ use smelt_hir::{
 
 use crate::flow_graph::FlowGraph;
 use crate::{
-    BasicBlock, BlockId, Callee, Constant, FuncId, GlobalProjection, LocalDecl, LocalId, LocalKind,
-    Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator, int_bools::operand_ty,
+    BasicBlock, BlockId, Callee, ClosureId, Constant, FuncId, GlobalProjection, LocalDecl, LocalId,
+    LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator, int_bools::operand_ty,
 };
 
 /// Largest magnitude at which every integer is exactly an `f64`.
@@ -121,6 +123,11 @@ impl IntegerRange {
             .iter()
             .map(|closure| held_function_lengths(mir, closure.as_mir_body()))
             .collect();
+        let Some(position) = mir.types.all().iter().position(|ty| *ty == Type::Float) else {
+            return false;
+        };
+        let float = TypeId(u32::try_from(position).unwrap_or(u32::MAX));
+        let callbacks = callbacks::callbacks(mir, float);
         let Mir {
             functions,
             closures,
@@ -128,10 +135,6 @@ impl IntegerRange {
             private_functions,
             ..
         } = mir;
-        let Some(position) = types.all().iter().position(|ty| *ty == Type::Float) else {
-            return false;
-        };
-        let float = TypeId(u32::try_from(position).unwrap_or(u32::MAX));
         let is_analyzed = |is_generator: bool, language: Language| {
             !is_generator && language == Language::TypeScript
         };
@@ -175,6 +178,7 @@ impl IntegerRange {
             let own = known.get(&function.id).map_or(&[][..], Vec::as_slice);
             bodies.push(BodyMut {
                 function: Some(function.id),
+                callback: None,
                 excluded: function
                     .params
                     .iter()
@@ -197,12 +201,15 @@ impl IntegerRange {
                 .iter()
                 .filter_map(|capture| capture.target_local)
                 .collect();
+            let index = callbacks.get(&closure.id).map(|callback| callback.index);
             bodies.push(BodyMut {
                 function: None,
+                callback: index.map(|local| (closure.id, local)),
                 excluded: closure
                     .params
                     .iter()
                     .copied()
+                    .filter(|param| Some(*param) != index)
                     .chain(captured.iter().copied())
                     .chain(lengths)
                     .collect(),
@@ -212,7 +219,11 @@ impl IntegerRange {
                 entry: closure.entry,
             });
         }
-        retype_program(bodies, &known, float, types)
+        let Some(indices) = retype_program(bodies, &known, float, types) else {
+            return false;
+        };
+        callbacks::retype_holders(&callbacks, &indices, functions, closures, types);
+        true
     }
 }
 
@@ -236,6 +247,8 @@ fn fold_negated_constants(blocks: &mut [BasicBlock]) {
 struct BodyMut<'body> {
     /// The function, if the body is not a closure's.
     function: Option<FuncId>,
+    /// The closure and its index, if a list operation gives it one.
+    callback: Option<(ClosureId, LocalId)>,
     /// Locals that hold a value this pass cannot see.
     excluded: HashSet<LocalId>,
     /// The locals it shares with the body that made it.
@@ -248,14 +261,14 @@ struct BodyMut<'body> {
     entry: BlockId,
 }
 
-/// Analyzes every body, then retypes what was proven. Returns whether anything
-/// changed.
+/// Analyzes every body, then retypes what was proven. Returns the callbacks whose
+/// index became an integer, or `None` when nothing changed.
 fn retype_program(
     mut bodies: Vec<BodyMut<'_>>,
     known: &KnownParameters,
     float: TypeId,
     types: &mut TypeInterner,
-) -> bool {
+) -> Option<Vec<(ClosureId, IntWidth)>> {
     for body in &mut bodies {
         allocated::split_lengths(body, types, float);
     }
@@ -268,6 +281,7 @@ fn retype_program(
         .zip(&prepared)
         .map(|(body, own)| parameters::Body {
             function: body.function,
+            index: body.callback.map(|(_, local)| local),
             blocks: body.blocks.as_slice(),
             prepared: own,
         })
@@ -276,7 +290,7 @@ fn retype_program(
     let broken = parameters::broken_call(&views, known, &solutions);
     debug_assert_eq!(broken, None, "a call breaks the range of a parameter");
     if broken.is_some() {
-        return false;
+        return None;
     }
     let integers = parameters::integers(&views, known, &solutions);
     let plans: Vec<Plan> = bodies
@@ -297,11 +311,19 @@ fn retype_program(
             }
         }
     }
+    let indices = bodies
+        .iter()
+        .zip(&plans)
+        .filter_map(|(body, plan)| {
+            let (closure, local) = body.callback?;
+            Some((closure, *plan.widths.get(&local)?))
+        })
+        .collect();
     let mut changed = false;
     for ((body, plan), own) in bodies.into_iter().zip(&plans).zip(&prepared) {
         changed |= plan.rewrite(body, &own.quotients, &parameter_widths, types);
     }
-    changed
+    changed.then_some(indices)
 }
 
 /// A closed integer interval; `None` on a side means unbounded on that side.
@@ -820,6 +842,7 @@ impl Plan {
                 quotients,
                 depths: &depths,
                 parameters: &solution.entry,
+                index: body.callback.map(|(_, local)| local),
                 integers,
                 lengths: &lengths,
             },
@@ -1786,6 +1809,8 @@ struct Definers<'body> {
     depths: &'body [u32],
     /// The parameters among the candidates.
     parameters: &'body HashMap<LocalId, Value>,
+    /// The one of them that a list operation gives.
+    index: Option<LocalId>,
     /// The parameters of the program that are integers in every call.
     integers: &'body HashSet<(FuncId, usize)>,
     /// The accepted locals that only hold what an array can have as its length.
@@ -2167,9 +2192,15 @@ fn profitable(
             });
         }
     }
-    // A call may have to convert the argument. That is counted here, once.
+    // A call may have to convert the argument. That is counted here, once. A list
+    // operation has the integer, and would have to convert it to a `number`.
     for parameter in definers.parameters.keys() {
-        score(*parameter, usize::MAX, -1);
+        let points = if Some(*parameter) == definers.index {
+            1
+        } else {
+            -1
+        };
+        score(*parameter, usize::MAX, points);
     }
     scores
         .into_iter()
@@ -3150,6 +3181,116 @@ mod tests {
         assert_eq!(binding_type(&whole, "f", "i"), "usize", "{whole}");
         let fraction = optimized(&source.replace("SECOND", "0.5"));
         assert!(fraction.contains("param start: Float"), "{fraction}");
+        assert_eq!(binding_type(&fraction, "f", "i"), "Float", "{fraction}");
+    }
+
+    /// The type of the parameter `name` of the closure in `source`.
+    fn closure_parameter(source: &str, name: &str) -> String {
+        let output = optimized(&format!(
+            "declare function use_it(value: any): void;\n\
+             export function f(xs: number[], ys: number[]): unknown {{ {source} }}\n"
+        ));
+        let needle = format!(" param {name}: ");
+        let line = output
+            .split("\n\n")
+            .filter(|chunk| chunk.trim_start().starts_with("closure "))
+            .find_map(|chunk| chunk.lines().find(|line| line.contains(&needle)));
+        let line = line.unwrap_or_else(|| panic!("no parameter {name} in:\n{output}"));
+        line.split(&needle)
+            .nth(1)
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+
+    /// The index a list operation gives its callback is a position. It stays a
+    /// `number` where the callback only computes with one.
+    #[test]
+    fn index_of_a_callback_is_an_integer() {
+        for (source, ty) in [
+            ("return xs.map((x, i) => x + ys[i]!);", "usize"),
+            ("return xs.filter((x, i) => i % 2 === 0);", "usize"),
+            ("return xs.findIndex((x, i) => i === 3);", "usize"),
+            ("return xs.reduce((a, x, i) => a + ys[i]!, 0);", "usize"),
+            ("return xs.reduceRight((a, x, i) => a + ys[i]!);", "usize"),
+            (
+                "return Array.from({ length: 3 }, (_, i) => xs[i]!);",
+                "usize",
+            ),
+            (
+                "const g = (x: number, i: number): number => ys[i]!; return xs.map(g);",
+                "usize",
+            ),
+            ("return xs.map((x, i) => ys[i - 1] ?? 0);", "i64"),
+            (
+                "return xs.map((x, i) => { i--; return ys[i] ?? 0; });",
+                "i64",
+            ),
+            ("return xs.map((x, i) => i / 2);", "Float"),
+            ("return xs.map((x, i) => -i);", "Float"),
+            (
+                "return xs.map((x, i) => { i += 0.5; return ys[i] ?? 0; });",
+                "Float",
+            ),
+            (
+                "return xs.map((x, i) => { if (x > 1) i = x; return ys[i] ?? 0; });",
+                "Float",
+            ),
+        ] {
+            assert_eq!(closure_parameter(source, "i"), ty, "{source}");
+        }
+    }
+
+    /// An accumulator is what the callback returned before, or the seed.
+    #[test]
+    fn accumulator_of_a_callback_stays_float() {
+        for method in ["reduce", "reduceRight"] {
+            let source = format!("return xs.{method}((a, x, i) => ys[a]! + ys[i]!, 0.5);");
+            assert_eq!(closure_parameter(&source, "a"), "Float", "{method}");
+            assert_eq!(closure_parameter(&source, "i"), "usize", "{method}");
+        }
+    }
+
+    /// A closure that anything but the one list operation can call may be given
+    /// any number.
+    #[test]
+    fn index_of_a_closure_with_another_use_stays_float() {
+        let made = "const g = (x: number, i: number): number => ys[i] ?? x;";
+        for other in [
+            "const held = { g }; return [xs.map(g), held];",
+            "let last: (x: number, i: number) => number = g; return [xs.map(g), last(0, 0.5)];",
+            "return [xs.map(g), g(0, 0.5)];",
+            "return [xs.map(g), ys.map(g)];",
+            "const run = (h: (x: number, i: number) => number): number => h(0, 0.5); return [xs.map(g), run(g)];",
+            "const loose: any = g; return [xs.map(g), loose(0, 0.5)];",
+            "use_it(g); return xs.map(g);",
+            "const later = (): number => g(0, 0.5); return [xs.map(g), later()];",
+            "return g(0, 0.5);",
+            "return g;",
+        ] {
+            let source = format!("{made} {other}");
+            assert_eq!(closure_parameter(&source, "i"), "Float", "{source}");
+        }
+        let chosen = "const g = xs.length > 1 ? (x: number, i: number) => ys[i]! : (x: number, i: number) => x; return xs.map(g);";
+        assert_eq!(closure_parameter(chosen, "i"), "Float", "{chosen}");
+    }
+
+    /// `for (const [i, x] of xs.entries())` counts as `for (let i = 0; ..)` does.
+    #[test]
+    fn index_of_an_entries_loop_is_an_integer() {
+        for (head, ty) in [
+            ("const [i, x] of xs.entries()", "usize"),
+            ("const i of xs.keys()", "usize"),
+            ("const [i] of xs.entries()", "usize"),
+        ] {
+            let output = body(&format!(
+                "let s = 0; for ({head}) {{ s += xs[i]!; }} return s;"
+            ));
+            assert_eq!(binding_type(&output, "f", "i"), ty, "{output}");
+            assert!(!output.contains("tuple"), "{output}");
+        }
+        let fraction =
+            body("let s = 0; for (let [i, x] of xs.entries()) { i += 0.5; s += i + x; } return s;");
         assert_eq!(binding_type(&fraction, "f", "i"), "Float", "{fraction}");
     }
 
