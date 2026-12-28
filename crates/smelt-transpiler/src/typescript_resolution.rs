@@ -63,11 +63,16 @@ impl Resolvers {
             tsconfig: Some(TsconfigDiscovery::Auto),
             ..ResolveOptions::default()
         };
-        let configured = ResolverGeneric::new_with_file_system(overlay.clone(), options.clone());
-        let plain = configured.clone_with_options(ResolveOptions {
-            tsconfig: None,
-            ..options
-        });
+        // Apart, for a cache two resolvers share keeps which configuration a file
+        // has, and that is what they differ in.
+        let plain = ResolverGeneric::new_with_file_system(
+            overlay.clone(),
+            ResolveOptions {
+                tsconfig: None,
+                ..options.clone()
+            },
+        );
+        let configured = ResolverGeneric::new_with_file_system(overlay.clone(), options);
         Self { configured, plain }
     }
 
