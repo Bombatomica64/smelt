@@ -158,7 +158,7 @@ const fn host_type(class: StdlibClass) -> Option<&'static str> {
         StdlibClass::PyExceptionClass => "SmeltPyExceptionClass",
         StdlibClass::PyExceptionContext => "SmeltPyExceptionContext",
         StdlibClass::PyTraceback => "SmeltPyTraceback",
-        StdlibClass::PyLibrary(class) => class.row().rust,
+        StdlibClass::PyLibrary(library) => library.row().rust,
         StdlibClass::UrlSearchParams => "SmeltUrlSearchParams",
         StdlibClass::Url => "SmeltUrl",
         StdlibClass::FormData => "SmeltFormData",

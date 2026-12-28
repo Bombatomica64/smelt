@@ -1,6 +1,6 @@
 //! Emission of a call of Python's standard library: the runtime's function that
 //! the row of `smelt_stdlib::py_library` names, given each operand by
-//! reference.
+//! reference and a `bool` by value.
 
 use smelt_hir::{PyLibraryFunction, Type};
 use smelt_mir::Operand;
@@ -44,19 +44,19 @@ impl FunctionEmitter<'_> {
     }
 
     /// `arg` by reference: a written text as it is, and `None` for the operand
-    /// that is only `None`.
+    /// that is only `None`. A `bool` goes by value.
     fn borrowed_operand(&self, arg: &Operand) -> Result<String, EmitError> {
-        Ok(match arg {
-            Operand::Const(smelt_mir::Constant::String(text)) => format!("{text:?}"),
-            _ if matches!(
-                self.mir.types.get(self.operand_ty(arg)?),
-                Some(Type::None(_))
-            ) =>
-            {
-                "&None".to_owned()
-            }
-            _ => format!("&{}", self.operand_borrow_expr(arg)?.tight()),
-        })
+        if let Operand::Const(smelt_mir::Constant::String(text)) = arg {
+            return Ok(format!("{text:?}"));
+        }
+        let ty = self.mir.types.get(self.operand_ty(arg)?);
+        if matches!(ty, Some(Type::None(_))) {
+            return Ok("&None".to_owned());
+        }
+        if matches!(ty, Some(Type::Bool)) {
+            return Ok(self.operand_expr(arg)?.into_string());
+        }
+        Ok(format!("&{}", self.operand_borrow_expr(arg)?.tight()))
     }
 
     /// Whether `ty` is a class of the library table whose instances have

@@ -81,7 +81,7 @@ impl ModuleBuilder<'_> {
             return false;
         }
         let mode = call.arguments.find_argument_value("mode", usize::from(is_function));
-        mode.is_none_or(|mode| matches!(mode, Expr::StringLiteral(text) if !text.value.to_str().contains(['w', 'a', 'x', '+'])))
+        mode.is_none_or(|written| matches!(written, Expr::StringLiteral(text) if !text.value.to_str().contains(['w', 'a', 'x', '+'])))
     }
 }
 

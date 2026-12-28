@@ -482,7 +482,7 @@ impl SmeltPyException {
     // @smelt:end
 }
 
-/// The exception CPython raises for a call to the system that failed: the
+/// The exception Python raises for a call to the system that failed: the
 /// subclass of `OSError` its number has, about `file`.
 #[allow(dead_code)]
 fn smelt_py_os_error(error: &::std::io::Error, file: Option<String>, other: Option<String>) -> Box<dyn ::std::error::Error> {

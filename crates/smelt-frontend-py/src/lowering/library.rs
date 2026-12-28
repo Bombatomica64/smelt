@@ -496,8 +496,8 @@ impl ModuleBuilder<'_> {
 
     /// The call of a method that takes `args` as they are, the receiver first.
     fn library_method_op(&mut self, function: smelt_hir::PyLibraryFunction, args: Vec<smelt_hir::ExprId>, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let answer = library_declaration(function.row().signature).and_then(|declared| declared.returns);
-        let answer = answer.ok_or_else(|| SmeltError::unsupported(span, "internal error: a library signature does not parse"))?;
+        let returns = library_declaration(function.row().signature).and_then(|declared| declared.returns);
+        let answer = returns.ok_or_else(|| SmeltError::unsupported(span, "internal error: a library signature does not parse"))?;
         self.library_op(function, args, &answer, span, body)
     }
 

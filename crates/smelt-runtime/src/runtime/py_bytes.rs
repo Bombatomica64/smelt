@@ -14,7 +14,8 @@ impl SmeltPyBytes {
         Ok(Self(SmeltPyEncoding::named(encoding)?.encode(text, SmeltPyOnError::named(errors)?)?.into()))
     }
     fn len(&self) -> SmeltPyInt { self.0.len().into() }
-    fn hex(&self) -> String { self.0.iter().map(|byte| format!("{byte:02x}")).collect() }
+    fn hex(&self) -> String { self.0.iter().flat_map(|&byte| Self::hex_digits(byte)).collect() }
+    fn hex_digits(byte: u8) -> [char; 2] { [byte >> 4, byte & 15].map(|half| char::from_digit(u32::from(half), 16).unwrap_or('0')) }
     fn starts_with(&self, prefix: &Self) -> bool { self.0.starts_with(&prefix.0) }
     fn ends_with(&self, suffix: &Self) -> bool { self.0.ends_with(&suffix.0) }
     fn plus(&self, other: &Self) -> Self { Self([&*self.0, &*other.0].concat().into()) }
@@ -38,7 +39,7 @@ impl SmeltPyRepr for SmeltPyBytes {
                 b'\r' => text.push_str("\\r"),
                 b'\'' if quote == '\'' => text.push_str("\\'"),
                 b' '..=b'~' => text.push(char::from(byte)),
-                _ => text.push_str(&format!("\\x{byte:02x}")),
+                _ => { text.push_str("\\x"); text.extend(Self::hex_digits(byte)); }
             }
         }
         text.push(quote);

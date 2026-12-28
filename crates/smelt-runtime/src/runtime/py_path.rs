@@ -92,7 +92,7 @@ impl SmeltPyPath {
     fn suffix(&self) -> String { self.split_name().1 }
     fn suffixes(&self) -> SmeltList<String> { SmeltList::new(self.name().trim_start_matches('.').split('.').skip(1).map(|suffix| format!(".{suffix}")).collect()) }
     fn root(&self) -> String { self.root_text().to_owned() }
-    fn drive(&self) -> String { String::new() }
+    fn drive(_: &Self) -> String { String::new() }
     fn parent(&self) -> Self {
         let mut tail = self.tail();
         if tail.pop().is_none() { return self.clone(); }
@@ -119,14 +119,14 @@ impl SmeltPyPath {
         *self == other || self.ancestors().any(|path| path == other)
     }
 
-    fn relative_to(&self, other: impl AsRef<::std::path::Path>, walk_up: &bool) -> Result<Self, Box<dyn ::std::error::Error>> {
+    fn relative_to(&self, other: impl AsRef<::std::path::Path>, walk_up: bool) -> Result<Self, Box<dyn ::std::error::Error>> {
         let other = Self::new(other);
         for (up, path) in ::std::iter::once(other.clone()).chain(other.ancestors()).enumerate() {
             if self.is_relative_to(&path) {
                 let tail = self.tail();
                 return Ok(Self::from_tail("", &[&vec![b"..".as_slice(); up][..], &tail[path.tail().len()..]].concat()));
             }
-            if !*walk_up { return Err(smelt_py_value_error(&format!("{} is not in the subpath of {}", self.text().py_repr(), other.text().py_repr()))); }
+            if !walk_up { return Err(smelt_py_value_error(&format!("{} is not in the subpath of {}", self.text().py_repr(), other.text().py_repr()))); }
             if path.name() == ".." { return Err(smelt_py_value_error(&format!("'..' segment in {} cannot be walked", other.text().py_repr()))); }
         }
         Err(smelt_py_value_error(&format!("{} and {} have different anchors", self.text().py_repr(), other.text().py_repr())))
@@ -179,19 +179,19 @@ impl SmeltPyPath {
         Ok(format!("file://{}{quoted}", if quoted.starts_with("//") { "//" } else { "" }))
     }
 
-    fn stat(&self) -> Result<SmeltPyStat, Box<dyn ::std::error::Error>> { self.stat_at(&true) }
-    fn lstat(&self) -> Result<SmeltPyStat, Box<dyn ::std::error::Error>> { self.stat_at(&false) }
-    fn stat_at(&self, follow: &bool) -> Result<SmeltPyStat, Box<dyn ::std::error::Error>> {
+    fn stat(&self) -> Result<SmeltPyStat, Box<dyn ::std::error::Error>> { self.stat_at(true) }
+    fn lstat(&self) -> Result<SmeltPyStat, Box<dyn ::std::error::Error>> { self.stat_at(false) }
+    fn stat_at(&self, follow: bool) -> Result<SmeltPyStat, Box<dyn ::std::error::Error>> {
         self.metadata(follow).map(|found| SmeltPyStat::of(&found)).map_err(|error| self.failed(&error))
     }
     fn exists(&self) -> bool { self.0.exists() }
     fn is_file(&self) -> bool { self.0.is_file() }
     fn is_dir(&self) -> bool { self.0.is_dir() }
     fn is_symlink(&self) -> bool { self.0.is_symlink() }
-    fn metadata(&self, follow: &bool) -> ::std::io::Result<::std::fs::Metadata> { if *follow { self.0.metadata() } else { self.0.symlink_metadata() } }
-    fn exists_at(&self, follow: &bool) -> bool { self.metadata(follow).is_ok() }
-    fn is_file_at(&self, follow: &bool) -> bool { self.metadata(follow).is_ok_and(|found| found.is_file()) }
-    fn is_dir_at(&self, follow: &bool) -> bool { self.metadata(follow).is_ok_and(|found| found.is_dir()) }
+    fn metadata(&self, follow: bool) -> ::std::io::Result<::std::fs::Metadata> { if follow { self.0.metadata() } else { self.0.symlink_metadata() } }
+    fn exists_at(&self, follow: bool) -> bool { self.metadata(follow).is_ok() }
+    fn is_file_at(&self, follow: bool) -> bool { self.metadata(follow).is_ok_and(|found| found.is_file()) }
+    fn is_dir_at(&self, follow: bool) -> bool { self.metadata(follow).is_ok_and(|found| found.is_dir()) }
 
     //~ The exception of a call on this path that failed.
     fn failed(&self, error: &::std::io::Error) -> Box<dyn ::std::error::Error> { smelt_py_os_error(error, Some(self.text()), None) }
@@ -251,7 +251,7 @@ impl SmeltPyPath {
 
     //~ `os.path.realpath`: each link is followed where it is met. What cannot
     //~ be read is kept as it is written, unless `strict`.
-    fn resolve(&self, strict: &bool) -> Result<Self, Box<dyn ::std::error::Error>> {
+    fn resolve(&self, strict: bool) -> Result<Self, Box<dyn ::std::error::Error>> {
         enum Part { Name(::std::ffi::OsString), Resolved(::std::path::PathBuf) }
         let parts_of = |path: &::std::path::Path| path.components().rev().filter_map(|part| match part {
             ::std::path::Component::Normal(name) => Some(Part::Name(name.to_owned())),
@@ -270,17 +270,17 @@ impl SmeltPyPath {
             let next = path.join(name);
             let found = match next.symlink_metadata() {
                 Ok(found) => found,
-                Err(error) if *strict => return Err(Self::new(&next).failed(&error)),
+                Err(error) if strict => return Err(Self::new(&next).failed(&error)),
                 Err(_) => { path = next; continue; }
             };
             if !found.is_symlink() {
-                if *strict && !found.is_dir() && rest.iter().any(|part| matches!(part, Part::Name(_))) { return Err(Self::new(&next).failed(&::std::io::Error::from_raw_os_error(20))); }
+                if strict && !found.is_dir() && rest.iter().any(|part| matches!(part, Part::Name(_))) { return Err(Self::new(&next).failed(&::std::io::Error::from_raw_os_error(20))); }
                 path = next;
                 continue;
             }
             match seen.get(&next) {
-                Some(Some(resolved)) => { path = resolved.clone(); continue; }
-                Some(None) if *strict => return Err(Self::new(&next).failed(&::std::io::Error::from_raw_os_error(40))),
+                Some(Some(resolved)) => { path.clone_from(resolved); continue; }
+                Some(None) if strict => return Err(Self::new(&next).failed(&::std::io::Error::from_raw_os_error(40))),
                 Some(None) => { path = next; continue; }
                 None => {}
             }
@@ -291,7 +291,7 @@ impl SmeltPyPath {
                     rest.push(Part::Resolved(next));
                     rest.extend(parts_of(&target));
                 }
-                Err(error) if *strict => return Err(Self::new(&next).failed(&error)),
+                Err(error) if strict => return Err(Self::new(&next).failed(&error)),
                 Err(_) => path = next,
             }
         }
@@ -329,20 +329,20 @@ impl SmeltPyPath {
     fn write_bytes(&self, data: &SmeltPyBytes) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { self.write(&data.0).map(|()| data.len()) }
     // @smelt:end
 
-    fn unlink(&self, missing_ok: &bool) -> Result<(), Box<dyn ::std::error::Error>> {
+    fn unlink(&self, missing_ok: bool) -> Result<(), Box<dyn ::std::error::Error>> {
         match ::std::fs::remove_file(&self.0) {
-            Err(error) if *missing_ok && error.kind() == ::std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) if missing_ok && error.kind() == ::std::io::ErrorKind::NotFound => Ok(()),
             done => done.map_err(|error| self.failed(&error)),
         }
     }
-    fn mkdir(&self, mode: &SmeltPyInt, parents: &bool, exist_ok: &bool) -> Result<(), Box<dyn ::std::error::Error>> {
+    fn mkdir(&self, mode: &SmeltPyInt, parents: bool, exist_ok: bool) -> Result<(), Box<dyn ::std::error::Error>> {
         let mode = u32::try_from(mode.to_i64_saturating()).unwrap_or(0o777);
         match ::std::os::unix::fs::DirBuilderExt::mode(&mut ::std::fs::DirBuilder::new(), mode).create(&self.0) {
-            Err(error) if error.kind() == ::std::io::ErrorKind::NotFound && *parents && self.parent() != *self => {
-                self.parent().mkdir(&0o777_i64.into(), &true, &true)?;
-                self.mkdir(&i64::from(mode).into(), &false, exist_ok)
+            Err(error) if error.kind() == ::std::io::ErrorKind::NotFound && parents && self.parent() != *self => {
+                self.parent().mkdir(&0o777_i64.into(), true, true)?;
+                self.mkdir(&i64::from(mode).into(), false, exist_ok)
             }
-            Err(error) if error.kind() != ::std::io::ErrorKind::NotFound && *exist_ok && self.is_dir() => Ok(()),
+            Err(error) if error.kind() != ::std::io::ErrorKind::NotFound && exist_ok && self.is_dir() => Ok(()),
             done => done.map_err(|error| self.failed(&error)),
         }
     }
@@ -352,21 +352,21 @@ impl SmeltPyPath {
         ::std::fs::rename(&self.0, &target).map_err(|error| smelt_py_os_error(&error, Some(self.text()), Some(shown)))?;
         Ok(Self::new(target))
     }
-    fn touch(&self, mode: &SmeltPyInt, exist_ok: &bool) -> Result<(), Box<dyn ::std::error::Error>> {
+    fn touch(&self, mode: &SmeltPyInt, exist_ok: bool) -> Result<(), Box<dyn ::std::error::Error>> {
         use ::std::os::unix::fs::OpenOptionsExt as _;
         let now = ::std::time::SystemTime::now();
         let times = ::std::fs::FileTimes::new().set_accessed(now).set_modified(now);
-        if *exist_ok && ::std::fs::File::open(&self.0).and_then(|file| file.set_times(times)).is_ok() { return Ok(()); }
+        if exist_ok && ::std::fs::File::open(&self.0).and_then(|file| file.set_times(times)).is_ok() { return Ok(()); }
         let mode = u32::try_from(mode.to_i64_saturating()).unwrap_or(0o666);
         let mut options = ::std::fs::OpenOptions::new();
-        options.write(true).create(true).create_new(!*exist_ok).mode(mode);
+        options.write(true).create(true).create_new(!exist_ok).mode(mode);
         options.open(&self.0).map(drop).map_err(|error| self.failed(&error))
     }
     fn chmod(&self, mode: &SmeltPyInt) -> Result<(), Box<dyn ::std::error::Error>> {
         let mode = ::std::os::unix::fs::PermissionsExt::from_mode(u32::try_from(mode.to_i64_saturating()).unwrap_or_default());
         ::std::fs::set_permissions(&self.0, mode).map_err(|error| self.failed(&error))
     }
-    fn symlink_to(&self, target: impl AsRef<::std::path::Path>, _is_directory: &bool) -> Result<(), Box<dyn ::std::error::Error>> {
+    fn symlink_to(&self, target: impl AsRef<::std::path::Path>, _is_directory: bool) -> Result<(), Box<dyn ::std::error::Error>> {
         let shown = target.as_ref().to_string_lossy().into_owned();
         ::std::os::unix::fs::symlink(target, &self.0).map_err(|error| smelt_py_os_error(&error, Some(shown), Some(self.text())))
     }
@@ -391,7 +391,11 @@ impl SmeltPyStat {
             atime: (found.atime(), found.atime_nsec()), mtime: (found.mtime(), found.mtime_nsec()), ctime: (found.ctime(), found.ctime_nsec()),
         }
     }
-    fn seconds((whole, part): (i64, i64)) -> f64 { whole as f64 + 1e-9 * part as f64 }
+    fn seconds((whole, part): (i64, i64)) -> f64 {
+        //~ Rounded twice, as CPython does.
+        let fraction = 1e-9 * part as f64;
+        whole as f64 + fraction
+    }
     fn nanoseconds((whole, part): (i64, i64)) -> SmeltPyInt { whole.saturating_mul(1_000_000_000).saturating_add(part).into() }
     fn mode(&self) -> SmeltPyInt { i64::from(self.mode).into() }
     fn ino(&self) -> SmeltPyInt { u64::from(self.ino).into() }
@@ -566,7 +570,7 @@ impl SmeltPyGlobTask {
     fn run(self, steps: &[SmeltPyGlobStep], waiting: &mut Vec<Self>, found: &mut ::std::collections::VecDeque<SmeltPyPath>) {
         let is_last = self.step + 1 == steps.len();
         let Some(step) = steps.get(self.step) else {
-            if self.is_known || self.path.exists_at(&false) { found.push_back(self.path); }
+            if self.is_known || self.path.exists_at(false) { found.push_back(self.path); }
             return;
         };
         match step {
