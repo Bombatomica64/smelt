@@ -199,6 +199,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::ListPop { list, .. }
             | Rvalue::PyListPopAt { list, .. }
             | Rvalue::PyListDeleteAt { list, .. }
+            | Rvalue::PyListStoreAt { list, .. }
             | Rvalue::ListShift { list }
             | Rvalue::ListResize { list, .. }
             | Rvalue::ListVacate { list, .. }
@@ -286,6 +287,7 @@ impl<'mir> ItemUse<'mir> {
             Rvalue::ListSorted { list, key, .. }
             | Rvalue::PythonListExtrema { list, key, .. }
             | Rvalue::PySorted { list, key, .. }
+            | Rvalue::PyListSort { list, key, .. }
             | Rvalue::PyExtremum { list, key, .. } => {
                 Self::new(Answer::Orders(key.as_ref())).on(list)
             }
@@ -510,6 +512,13 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::PyExceptionTypeName { .. }
             | Rvalue::PyWrite { .. }
             | Rvalue::PyExceptionValue { .. }
+            | Rvalue::PyExceptionClassOf { .. }
+            | Rvalue::PyExceptionClassNew { .. }
+            | Rvalue::PyExceptionClassBelow { .. }
+            | Rvalue::PyExceptionClassName { .. }
+            | Rvalue::PyExceptionTraceback { .. }
+            | Rvalue::PyExceptionContext { .. }
+            | Rvalue::PyExceptionHandling { .. }
             | Rvalue::PyExceptionCaughtBy { .. }
             | Rvalue::PyExceptionFromInstance { .. }
             | Rvalue::PyExceptionInstance { .. }
@@ -544,6 +553,10 @@ impl<'mir> ItemUse<'mir> {
             | AsyncOp::Then
             | AsyncOp::Catch
             | AsyncOp::Finally
+            | AsyncOp::ImportModule(_)
+            | AsyncOp::PyGather
+            | AsyncOp::PyGatherSettled
+            | AsyncOp::PyRun
             | AsyncOp::WaitFor => Answer::Moves,
             // Hands over a function or a task, and gives a handle of its own.
             AsyncOp::SpawnLocal
@@ -551,7 +564,9 @@ impl<'mir> ItemUse<'mir> {
             | AsyncOp::SetTimeout
             | AsyncOp::SetInterval => Answer::Makes,
             AsyncOp::Sleep
+            | AsyncOp::PySleep
             | AsyncOp::ExitDrain
+            | AsyncOp::EvaluateModule(_)
             | AsyncOp::ClearTimeout
             | AsyncOp::ClearInterval
             | AsyncOp::HttpGetText
@@ -591,7 +606,7 @@ impl<'mir> ItemUse<'mir> {
             | PyCollectionMethod::Reversed
             | PyCollectionMethod::Total => Self::new(Answer::Moves),
             PyCollectionMethod::Set | PyCollectionMethod::SetDefault => keyed().stores(args.get(1)),
-            PyCollectionMethod::Update => keyed().merges(args),
+            PyCollectionMethod::Update | PyCollectionMethod::SetEntries => keyed().merges(args),
             PyCollectionMethod::UpdateCounts
             | PyCollectionMethod::Subtract
             | PyCollectionMethod::SubtractCounts

@@ -4,6 +4,7 @@
 use super::*;
 use crate::crate_builder::{FreeFunctionHome, emit_root};
 use crate::emitter::plan::{PlannedContext, RepresentationPlan};
+use crate::startup::Startup;
 use crate::{SettledProgram, emit_source, measure_typedness};
 
 /// See [`a_program_that_needs_the_carrier_is_emitted_once`].
@@ -72,7 +73,7 @@ fn a_program_that_needs_the_carrier_is_emitted_once() {
     let Ok(root) = emit_root(
         &program,
         GeneratedAllocator::System,
-        Vec::new(),
+        Startup::default(),
         |function, _context| {
             *written.entry(function.id.0).or_default() += 1;
             FreeFunctionHome::Root
@@ -99,10 +100,14 @@ fn the_plan_knows_the_runtime_before_the_emission() {
         "export function show<T>(value: T): string {\n  return typeof value;\n}\n\
          export function used(): string {\n  return show(1);\n}\n",
     );
-    let (Some(clean), Some(demoted), Some(asked)) = (moves, erases, asks) else {
+    let (Some(mut clean), Some(demoted), Some(asked)) = (moves, erases, asks) else {
         panic!("the programs lower");
     };
     assert!(!carries_the_runtime(&clean));
+    assert_eq!(plan_of(&clean).generics().lifted().len(), 1);
+    // The state of a module that start-up waits for holds what it threw.
+    clean.has_module_states = true;
+    assert!(carries_the_runtime(&clean));
     assert_eq!(plan_of(&clean).generics().lifted().len(), 1);
     assert!(carries_the_runtime(&asked));
     assert_eq!(plan_of(&asked).generics().lifted().len(), 1);
@@ -204,9 +209,12 @@ fn the_reports_change_nothing_that_is_emitted() {
             panic!("planning failed");
         };
         let emitted = |prepared: &crate::PreparedProgram<'_>| {
-            let Ok(root) = emit_root(prepared, GeneratedAllocator::System, Vec::new(), |_, _| {
-                FreeFunctionHome::Root
-            }) else {
+            let Ok(root) = emit_root(
+                prepared,
+                GeneratedAllocator::System,
+                Startup::default(),
+                |_, _| FreeFunctionHome::Root,
+            ) else {
                 panic!("emission failed");
             };
             root.source()

@@ -17,6 +17,8 @@ pub mod host_modules;
 pub mod host_object;
 pub mod js_regex;
 pub mod math;
+pub mod node_modules;
+pub mod py_builtin_attributes;
 pub mod py_exceptions;
 pub mod recognition;
 pub mod rules;
@@ -33,10 +35,11 @@ pub use classes::{
     HostPrimitive, InstanceOfRule, MATCH_CLASS_NAME, MATCH_GROUPS_CLASS_NAME,
     OBJECT_PROTOTYPE_MEMBERS, PY_COUNTER_CLASS_NAME, PY_DEFAULT_DICT_CLASS_NAME,
     PY_DEQUE_CLASS_NAME, PY_EXCEPTION_ARGS_CLASS_NAME, PY_EXCEPTION_CLASS_NAME,
-    PY_EXCEPTION_VALUE_CLASS_NAME, PY_ORDERED_DICT_CLASS_NAME, PY_RANGE_CLASS_NAME,
-    PY_TUPLE_CLASS_NAME, RegExpMember, StdlibClass, TYPED_ARRAY_CLASS_NAMES, host_class_has_member,
-    host_class_parent, host_data_property, instance_of_rule, is_array_non_mutating_method,
-    is_data_view_class, is_object_prototype_member, is_typed_array_class_name, regexp_member,
+    PY_EXCEPTION_CONTEXT_CLASS_NAME, PY_EXCEPTION_TYPE_CLASS_NAME, PY_EXCEPTION_VALUE_CLASS_NAME,
+    PY_ORDERED_DICT_CLASS_NAME, PY_RANGE_CLASS_NAME, PY_TRACEBACK_CLASS_NAME, PY_TUPLE_CLASS_NAME,
+    RegExpMember, StdlibClass, TYPED_ARRAY_CLASS_NAMES, host_class_has_member, host_class_parent,
+    host_data_property, instance_of_rule, is_array_non_mutating_method, is_data_view_class,
+    is_object_prototype_member, is_typed_array_class_name, regexp_member,
     stdlib_class_instance_has_property, subsystem_instance_marker, typescript_stdlib_class,
 };
 pub use deps::{BackendDependency, CrateRequirement};
@@ -69,6 +72,7 @@ pub use host_object::{
     reflectively_constructible, typed_array_element, typed_array_host_objects,
 };
 pub use math::{MATH_FUNCTIONS, MathFunction, math_constant, math_function, number_constant};
+pub use node_modules::is_node_module;
 pub use recognition::{
     CallRecognition, MethodRecognition, TYPESCRIPT_CALLS, TYPESCRIPT_METHODS,
     TypeScriptReceiverKind, typescript_call_rule, typescript_method_rule,

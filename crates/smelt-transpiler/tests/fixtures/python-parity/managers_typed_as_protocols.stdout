@@ -1,0 +1,11 @@
+in loud
+exit None
+done
+in quiet
+in quiet
+done swallowed
+in loud
+exit loud
+caught loud
+close 2
+None

@@ -31,9 +31,10 @@
 //! - A value made on the spot (`entries().sort()`): nothing else holds it.
 //! - An erased use of a value no name holds, for the same reason.
 //! - A tuple type with a rest element: it is a list already.
-//! - A tuple of different element types one of which is erased or mentions a type
-//!   parameter, with every tuple type that has to agree with it: it stays a value
-//!   ([`has_one_element_type`]).
+//! - A tuple of different element types one of which mentions a type parameter or
+//!   has an erased part, with every tuple type that has to agree with it: it stays
+//!   a value ([`has_one_element_type`]). One with an element of any type is a list
+//!   of any type.
 //! - A tuple type a module exports to Python, with the same ones: a Python tuple
 //!   never changes and equals by value ([`SharedTuples::keep_exported`]).
 
@@ -1042,16 +1043,24 @@ fn listed(converter: &mut Converter<'_>, ty: P<Type>) -> impl Iterator<Item = P<
     std::iter::repeat_n(elements, rounds).flatten()
 }
 
-/// Whether a list can hold the elements of the tuple type `ty` as what they are:
-/// they are of one type, or of types a union tells apart. No union of a type
-/// parameter or an erased type does, so there the list would erase the others.
+/// Whether a list can hold the elements of the tuple type `ty`: they are of one
+/// type, of types a union tells apart, or one of them is of any type, so the
+/// list is of any type too. No union tells a type parameter, or a type with an
+/// erased part, from the others.
 fn has_one_element_type(converter: &mut Converter<'_>, ty: P<Type>) -> bool {
     let elements = type_arguments(converter, ty);
     let [first, rest @ ..] = elements.as_slice() else {
         return true;
     };
+    let is_any = |element: &P<Type>| {
+        element
+            .flags()
+            .intersects(TypeFlags::Any | TypeFlags::Unknown)
+    };
     rest.iter().all(|element| element == first)
-        || !elements.iter().any(|element| is_open(converter, *element))
+        || !elements
+            .iter()
+            .any(|element| !is_any(element) && is_open(converter, *element))
 }
 
 /// Whether `ty` is erased or mentions a type parameter.

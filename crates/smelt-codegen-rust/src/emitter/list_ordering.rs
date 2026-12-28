@@ -8,8 +8,8 @@ use crate::rust::RustExpr;
 pub(super) enum PySortTarget {
     /// The `Vec` behind this `&mut` expression.
     Items(String),
-    /// The list behind this `&` expression, which its key may look at.
-    List(String),
+    /// The same, where the sort answers the error its comparison raises.
+    Raising(String),
 }
 
 impl FunctionEmitter<'_> {
@@ -113,19 +113,19 @@ impl FunctionEmitter<'_> {
         reverse: bool,
         element_ty: TypeId,
     ) -> Result<(String, String), EmitError> {
-        let (PySortTarget::Items(target_text) | PySortTarget::List(target_text)) = target;
+        let (PySortTarget::Items(target_text) | PySortTarget::Raising(target_text)) = target;
         let Some(key_operand) = key else {
-            let less = self.py_less(element_ty);
+            let (sort, less) = self.py_less(target, element_ty);
             return Ok((
                 String::new(),
-                format!("smelt_py_sort({target_text}, {reverse}, {less})"),
+                format!("{sort}({target_text}, {reverse}, {less})"),
             ));
         };
         let Some(Type::Function(function_ty)) = self.mir.types.get(self.operand_ty(key_operand)?)
         else {
             return Err(EmitError::new("sort key must be a closure"));
         };
-        let less = self.py_less(function_ty.return_ty);
+        let (sort, less) = self.py_less(target, function_ty.return_ty);
         let unwrap_throw = if function_ty.may_throw {
             ".unwrap_or_else(|error: Box<dyn ::std::error::Error>| smelt_panic_throw(error))"
         } else {
@@ -150,40 +150,46 @@ impl FunctionEmitter<'_> {
         Ok((
             format!("let mut smelt_sort_key = {}; ", closure_expr.delimited()),
             format!(
-                "{sort}({target_text}, {reverse}, |smelt_item| (smelt_sort_key)({item_arg}){unwrap_throw}, {less})",
-                sort = match target {
-                    PySortTarget::Items(_) => "smelt_py_sort_by_key",
-                    PySortTarget::List(_) => "smelt_py_sort_list_by_key",
-                },
+                "{sort}_by_key({target_text}, {reverse}, |smelt_item| (smelt_sort_key)({item_arg}){unwrap_throw}, {less})",
                 item_arg = item_arg.delimited()
             ),
         ))
     }
 
-    /// The `<` a sort compares values of type `ty` with. One that the values
-    /// answer themselves can raise, which `smelt_raised` keeps
-    /// ([`Self::python_sorted_call`]).
-    fn py_less(&self, ty: TypeId) -> &'static str {
-        if self.py_orders_natively(ty) {
-            "|smelt_left, smelt_right| smelt_left < smelt_right"
-        } else {
-            "|smelt_left, smelt_right| smelt_py_less(&mut smelt_raised, smelt_left, smelt_right)"
+    /// The sort of `target` and the `<` it compares values of type `ty` with.
+    fn py_less(&self, target: &PySortTarget, ty: TypeId) -> (&'static str, &'static str) {
+        match (target, self.py_orders_natively(ty)) {
+            (PySortTarget::Items(_), true) => (
+                "smelt_py_sort",
+                "|smelt_left, smelt_right| smelt_left < smelt_right",
+            ),
+            (PySortTarget::Raising(_), true) => (
+                "smelt_py_try_sort",
+                "|smelt_left, smelt_right| Ok(smelt_left < smelt_right)",
+            ),
+            (_, false) => (
+                "smelt_py_try_sort",
+                "|smelt_left, smelt_right| smelt_left.smelt_order(SmeltPyOrder::Lt, smelt_right)",
+            ),
         }
     }
 
     /// Whether Python's `<` on values of type `ty` is the Rust type's
-    /// `PartialOrd`: a `bool`, `int`, `float`, `str`, an `IntEnum`, or a tuple of
-    /// them.
+    /// `PartialOrd`: a `bool`, `int`, `float`, `str`, an `IntEnum`, a `StrEnum`, a
+    /// union of those that are numbers or of those that are texts, or a tuple of them.
     fn py_orders_natively(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(
                 Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr,
             ) => true,
             Some(Type::Tuple(items)) => items.iter().all(|item| self.py_orders_natively(*item)),
+            Some(Type::Union(arms)) => {
+                crate::int_enums::union_order_text(self.mir, self.context, arms).is_some()
+            }
             Some(Type::Class { name, .. }) => {
                 self.mir
                     .class_named(*name)
-                    .is_some_and(crate::int_enums::is_int_enum)
+                    .is_some_and(|class| crate::int_enums::enum_data(class).is_some())
                     || self
                         .py_tuple_item(ty)
                         .is_some_and(|item| self.py_orders_natively(item))

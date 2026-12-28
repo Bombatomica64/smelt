@@ -73,7 +73,11 @@ pub(in crate::lowering) fn opt_js_str_text(value: Option<JSStr<'_>>) -> Option<C
 ///
 /// Borrowed AST names keep their lifetime; numeric keys, which oxc already owns as text, become
 /// an owned `String`.
-pub(in crate::lowering) fn static_name_text(name: StaticPropertyName<'_>) -> Cow<'_, str> {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "`crate::loaded_modules` reads it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) fn static_name_text(name: StaticPropertyName<'_>) -> Cow<'_, str> {
     match name {
         StaticPropertyName::Borrowed(value) => js_str_text(value),
         StaticPropertyName::Owned(value) => Cow::Owned(value.into_string()),

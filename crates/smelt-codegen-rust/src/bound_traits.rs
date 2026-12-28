@@ -658,6 +658,14 @@ fn plain_member_type(mir: &Mir, ty: TypeId) -> bool {
         Some(Type::Dict(key, value)) => {
             plain_member_type(mir, *key) && plain_member_type(mir, *value)
         }
+        Some(Type::Generator {
+            is_async: false,
+            yield_ty,
+            return_ty,
+            next_ty,
+        }) => [yield_ty, return_ty, next_ty]
+            .into_iter()
+            .all(|part| plain_member_type(mir, *part)),
         _ => false,
     }
 }
@@ -740,9 +748,9 @@ fn bound_method_signature(
 }
 
 /// A synchronous method's signature with its receiver dropped, or `None` for
-/// a shape the trait cannot carry (async, generator, rest parameter).
+/// a shape the trait cannot carry (async, rest parameter).
 fn method_function_signature(function: &MirFunction) -> Option<(Vec<TypeId>, TypeId)> {
-    if function.is_async || function.is_generator || function.rest.is_some() {
+    if function.is_async || function.rest.is_some() {
         return None;
     }
     let params = function
@@ -982,7 +990,7 @@ fn implement_member(
             };
             (own_params == *params).then_some(MemberImpl::Method {
                 function: function.id,
-                throws: function.can_throw,
+                throws: function.can_throw && !function.is_generator,
                 answers,
             })
         }

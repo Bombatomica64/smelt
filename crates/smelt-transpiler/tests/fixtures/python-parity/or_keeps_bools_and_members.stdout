@@ -1,0 +1,12 @@
+True True True 3 3 True
+True 2
+3 0 3 False False 2.5
+0 1
+1 <Level.LOW: 1> 2 True 5 5 2 11
+red <Color.RED: 'red'> RED 3 'blue' 1
+2 2
+[<Level.LOW: 1>] [[1, 2]]
+5 5 6 False 5 5 5 15
+red <Color.RED: 'red'> RED 3 <Color.RED: 'red'> 1
+6 10
+[] [[1, 2]]

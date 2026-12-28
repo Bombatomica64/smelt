@@ -290,7 +290,7 @@ async def run() -> tuple[int, int]:
             matches!(
                 expr.kind,
                 ExprKind::AsyncOp {
-                    op: AsyncOp::Sleep,
+                    op: AsyncOp::PySleep,
                     ..
                 }
             )
@@ -313,7 +313,7 @@ async def run() -> tuple[int, int]:
             matches!(
                 expr.kind,
                 ExprKind::AsyncOp {
-                    op: AsyncOp::All,
+                    op: AsyncOp::PyGather,
                     ..
                 }
             )
@@ -359,7 +359,7 @@ def tick(asyncio: Clock) -> int:
                 matches!(
                     expr.kind,
                     ExprKind::AsyncOp {
-                        op: AsyncOp::Sleep,
+                        op: AsyncOp::PySleep,
                         ..
                     }
                 )
@@ -369,7 +369,7 @@ def tick(asyncio: Clock) -> int:
     ensure(
         sleeps == 1,
         format!(
-            "expected exactly the aliased `aio.sleep` to lower to AsyncOp::Sleep, found {sleeps}"
+            "expected exactly the aliased `aio.sleep` to lower to AsyncOp::PySleep, found {sleeps}"
         ),
     )?;
     Ok(())

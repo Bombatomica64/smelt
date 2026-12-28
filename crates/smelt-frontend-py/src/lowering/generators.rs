@@ -205,17 +205,51 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        if Self::expr_ty(body, value) != generator.yielded {
-            return Err(SmeltError::unsupported(
-                span,
-                "the yielded value must have the generator's yield type",
-            ));
-        }
+        let yielded = self
+            .read_at_type(value, generator.yielded, body)?
+            .ok_or_else(|| SmeltError::unsupported(span, "the yielded value must have the generator's yield type"))?;
         Ok(body.push_expr(HirExpr {
-            kind: ExprKind::GeneratorYield { value },
+            kind: ExprKind::GeneratorYield { value: yielded },
             ty: generator.sent,
             span,
         }))
+    }
+
+    /// `yield from source` where the items of `source` go to this generator's type one by
+    /// one: a loop that yields each. It answers what a generator returns, else `None`.
+    fn yield_each(&mut self, source: smelt_hir::ExprId, range: TextRange, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (span, ty) = (self.span(range), Self::expr_ty(body, source));
+        let block = body.push_block(span);
+        let held = self.bind_temporary(source, span, body, block);
+        let Some(Type::Generator { yield_ty, return_ty, .. }) = self.ctx.krate.types.get(ty).cloned() else {
+            self.inline_template("for __smelt_item in __smelt_items:\n    yield __smelt_item\n", &[("__smelt_items", held)], range, body, block)?;
+            let none_ty = self.intern_type(Type::UNDEFINED);
+            let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
+            return Self::block_result(Some(block), none, body);
+        };
+        let (bool_ty, step_ty) = (self.intern_type(Type::Bool), self.intern_type(Type::GeneratorResult { yield_ty, return_ty }));
+        let push = |owner: &mut Body, kind, held_ty| owner.push_expr(HirExpr { kind, ty: held_ty, span });
+        let resumed = |owner: &mut Body| {
+            let generator = push(owner, ExprKind::Local(held), ty);
+            push(owner, ExprKind::GeneratorNext { generator, value: None, kind: smelt_hir::GeneratorResumeKind::Next, builtin: false }, step_ty)
+        };
+        let step = body.push_local(self.synthetic_local("__smelt_step", step_ty, true, span));
+        let (pat, first) = (body.push_pattern(HirPattern::Binding(step)), resumed(body));
+        body.push_stmt_to_block(block, HirStmt::Let { pat, ty: step_ty, value: Some(first) });
+        let tested = push(body, ExprKind::Local(step), step_ty);
+        let done = push(body, ExprKind::GeneratorDone { result: tested }, bool_ty);
+        let cond = push(body, ExprKind::UnaryOp { op: UnaryOp::Not, operand: done }, bool_ty);
+        let each = body.push_block(span);
+        let suspended = push(body, ExprKind::Local(step), step_ty);
+        let produced = push(body, ExprKind::GeneratorValue { result: suspended }, yield_ty);
+        let item = self.bind_temporary(produced, span, body, each);
+        self.inline_template("yield __smelt_item\n", &[("__smelt_item", item)], range, body, each)?;
+        let (target, value) = (push(body, ExprKind::Local(step), step_ty), resumed(body));
+        body.push_stmt_to_block(each, HirStmt::Assign { target, value });
+        body.push_stmt_to_block(block, HirStmt::While { cond, body: each });
+        let result = push(body, ExprKind::Local(step), step_ty);
+        let returned = push(body, ExprKind::GeneratorValue { result }, return_ty);
+        Self::block_result(Some(block), returned, body)
     }
 
     /// `yield from source` in a generator function.
@@ -238,8 +272,19 @@ impl ModuleBuilder<'_> {
                 "`yield from` outside a generator function is not supported",
             ));
         };
-        let source = self.expression(&yield_from.value, body)?;
+        let written = self.expression(&yield_from.value, body)?;
+        let source = self.stepped_through(written, yield_from.range, body)?;
         let source_ty = Self::expr_ty(body, source);
+        let is_delegate = match self.ctx.krate.types.get(source_ty) {
+            Some(Type::List(item) | Type::Generator { yield_ty: item, .. }) => *item == generator.yielded,
+            Some(Type::PyStr) => source_ty == generator.yielded,
+            _ => false,
+        };
+        // Only a generator of this one's own type is sent what this one is.
+        let takes_none = matches!(self.ctx.krate.types.get(generator.sent), Some(Type::None(_)));
+        if !is_delegate && takes_none && self.itertools_item_ty(source_ty).is_some_and(|item| self.is_value_of(item, generator.yielded)) {
+            return self.yield_each(source, yield_from.range, body);
+        }
         match self.ctx.krate.types.get(source_ty).cloned() {
             Some(Type::Generator {
                 is_async: false,
@@ -325,28 +370,45 @@ impl ModuleBuilder<'_> {
                 "internal error: expected a generator",
             ));
         };
-        let block = body.push_block(span);
-        // next(it, fallback) evaluates both arguments before it resumes it,
-        // even on the path that never uses the fallback.
-        let (iterator, on_exhaustion, result_ty) = if let Some(value) = default {
-            let fallback_ty = Self::expr_ty(body, value);
-            let result_ty = self.either_type((yield_ty, fallback_ty), span)?;
-            let handle = self.bind_synthetic(block, "__smelt_generator", generator, generator_ty, span, body);
-            let fallback = self.bind_synthetic(block, "__smelt_default", value, fallback_ty, span, body);
-            (
-                Self::held_read(handle, span, body),
-                Some(Self::held_read(fallback, span, body)),
-                result_ty,
-            )
-        } else {
-            (generator, None, yield_ty)
-        };
         let bool_ty = self.intern_type(Type::Bool);
         let none_ty = self.intern_type(Type::UNDEFINED);
         let step_ty = self.intern_type(Type::GeneratorResult {
             yield_ty,
             return_ty,
         });
+        let block = body.push_block(span);
+        let step = body.push_local(self.synthetic_local("__smelt_step", step_ty, false, span));
+        let step_pat = body.push_pattern(HirPattern::Binding(step));
+        let step_value = body.push_expr(HirExpr {
+            kind: ExprKind::Local(step),
+            ty: step_ty,
+            span,
+        });
+        let produced_value = body.push_expr(HirExpr {
+            kind: ExprKind::GeneratorValue { result: step_value },
+            ty: yield_ty,
+            span,
+        });
+        // A default of another type makes the result either of the two, as the
+        // branches of a conditional do.
+        let (value, fallback, result_ty) = if let Some(given) = default {
+            let (value, fallback) = self.whole_alternatives((produced_value, given), body);
+            self.settle_alternatives(body, value, fallback);
+            let types = (Self::expr_ty(body, value), Self::expr_ty(body, fallback));
+            (value, Some(fallback), self.either_type(types, span)?)
+        } else {
+            (produced_value, None, yield_ty)
+        };
+        // next(it, fallback) evaluates both arguments in order before
+        // resuming the iterator, even when it yields a value.
+        let (iterator, fallback) = if let Some(otherwise) = fallback {
+            let fallback_ty = Self::expr_ty(body, otherwise);
+            let handle = self.bind_synthetic(block, "__smelt_generator", generator, generator_ty, span, body);
+            let held = self.bind_synthetic(block, "__smelt_default", otherwise, fallback_ty, span, body);
+            (Self::held_read(handle, span, body), Some(Self::held_read(held, span, body)))
+        } else {
+            (generator, None)
+        };
         let next = body.push_expr(HirExpr {
             kind: ExprKind::GeneratorNext {
                 generator: iterator,
@@ -357,8 +419,6 @@ impl ModuleBuilder<'_> {
             ty: step_ty,
             span,
         });
-        let step = body.push_local(self.synthetic_local("__smelt_step", step_ty, false, span));
-        let step_pat = body.push_pattern(HirPattern::Binding(step));
         body.push_stmt_to_block(
             block,
             HirStmt::Let {
@@ -388,7 +448,7 @@ impl ModuleBuilder<'_> {
             span,
         });
         let exhausted = body.push_block(span);
-        if let Some(fallback) = on_exhaustion {
+        if let Some(otherwise) = fallback {
             let target = body.push_expr(HirExpr {
                 kind: ExprKind::Local(result),
                 ty: result_ty,
@@ -396,10 +456,7 @@ impl ModuleBuilder<'_> {
             });
             body.push_stmt_to_block(
                 exhausted,
-                HirStmt::Assign {
-                    target,
-                    value: fallback,
-                },
+                HirStmt::Assign { target, value: otherwise },
             );
         } else {
             let mut args = Vec::new();
@@ -432,16 +489,6 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(exhausted, HirStmt::Throw(exception));
         }
         let produced = body.push_block(span);
-        let step_value = body.push_expr(HirExpr {
-            kind: ExprKind::Local(step),
-            ty: step_ty,
-            span,
-        });
-        let value = body.push_expr(HirExpr {
-            kind: ExprKind::GeneratorValue { result: step_value },
-            ty: yield_ty,
-            span,
-        });
         let target = body.push_expr(HirExpr {
             kind: ExprKind::Local(result),
             ty: result_ty,
@@ -602,7 +649,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(thrown.range());
         let value = match thrown {
-            Expr::Name(name) if let Some(chain) = self.exception_class_chain(name.id.as_str()) => {
+            class if let Some(chain) = self.exception_class_denoted(class) => {
                 self.exception_new_expr(&chain, None, span, body)?
             }
             other => self.expression(other, body)?,

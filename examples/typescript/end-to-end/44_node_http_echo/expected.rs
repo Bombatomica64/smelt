@@ -7607,7 +7607,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     });
     let server: SmeltHttpServer = SmeltHttpServer::new({ let smelt_handler = _smelt_tmp_6; ::std::rc::Rc::new(move |smelt_request: SmeltIncomingMessage, smelt_response: SmeltServerResponse| { let _ = smelt_handler(smelt_request, smelt_response); Ok(()) }) as SmeltHttpHandler });
     let _smelt_tmp_8 = ::std::rc::Rc::new(|| {
-    let _smelt_tmp_0: () = { smelt_console_log(format_args!("{}", JsString::from("listening"))); };
+    let _ = { smelt_console_log(format_args!("{}", JsString::from("listening"))); };
     ()
     });
     let _smelt_tmp_9: SmeltHttpServer = server.clone().listen(0.0, Some((JsString::from("127.0.0.1")).to_string()), Some({ let smelt_listening = _smelt_tmp_8; ::std::rc::Rc::new(move || { let _ = smelt_listening(); Ok(()) }) as ::std::rc::Rc<dyn Fn() -> Result<(), Box<dyn ::std::error::Error>>> }))?;

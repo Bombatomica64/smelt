@@ -1,0 +1,11 @@
+Other('o') Boom('b') s
+Boom('x') ValueError('y')
+KeyError('k') ValueError('v')
+KeyError('k') Boom('m')
+KeyError('k') Boom('m')
+["Other('o')", "Boom('b')", 'end']
+{'o': Other('o'), 'b': Boom('b')}
+Boom('b')
+Boom('m') True
+[Boom('b')] False
+True True False True False

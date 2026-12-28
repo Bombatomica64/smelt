@@ -314,7 +314,8 @@ impl ModuleBuilder<'_> {
         let separator = self.expression(&attr.value, body)?;
         // `join` drains its argument before concatenating (`drained_iterable`).
         let drained = self.drained_iterable(items_expr, body)?;
-        let items = self.drained_as_list(drained, body);
+        let listed = self.drained_as_list(drained, body);
+        let items = self.numbers_of_members(listed, items_expr.range(), body)?;
         let string_ty = self.intern_type(Type::PyStr);
         if Self::expr_ty(body, separator) == string_ty
             && let Some(&Type::List(item)) = self.ctx.krate.types.get(Self::expr_ty(body, items))
@@ -570,20 +571,25 @@ impl ModuleBuilder<'_> {
     /// a width unless `-`; `%c` takes a code point or a one-character `str`;
     /// `%%` is a `%`. A tuple right operand supplies one value per
     /// conversion, any other value is the single argument. A count that does
-    /// not match, a `*` width and a template that is not a literal are refused
-    /// (the first raises `TypeError` in `CPython`). A `%(key)s` conversion reads
-    /// its value from the mapping operand ([`Self::percent_mapping_source`]).
+    /// not match is refused (`TypeError` in `CPython`). A `%(key)s` conversion
+    /// reads its value from the mapping operand
+    /// ([`Self::percent_mapping_source`]).
+    ///
+    /// `None` where only running tells what a conversion formats: a `*` width,
+    /// an operand that is a tuple or may be one, and a value whose type does not
+    /// say whether it is a number. The runtime reads the template then.
     fn percent_format_expression(
         &mut self,
         template: &str,
         args: &Expr,
         span: Span,
         body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let values: Vec<&Expr> = match args {
             Expr::Tuple(tuple) => tuple.elts.iter().collect(),
             other => vec![other],
         };
+        let is_written_tuple = args.is_tuple_expr();
         let str_ty = self.intern_type(Type::PyStr);
         let mut pieces: Vec<smelt_hir::ExprId> = Vec::new();
         let mut literal = String::new();
@@ -636,7 +642,7 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             if conversion == '*' || chars.peek() == Some(&'*') {
-                return Err(unsupported("`*` widths are not supported"));
+                return Ok(None);
             }
             let supplied = if let Some(key) = mapping_key {
                 if positional_used {
@@ -644,7 +650,10 @@ impl ModuleBuilder<'_> {
                 }
                 let (block, source) = match mapping.take() {
                     Some(bound) => bound,
-                    None => self.percent_mapping_source(args, span, body)?,
+                    None => match self.percent_mapping_source(args, span, body)? {
+                        Some(bound) => bound,
+                        None => return Ok(None),
+                    },
                 };
                 let value = self.percent_mapping_value(&source, &key, span, body)?;
                 mapping = Some((block, source));
@@ -657,10 +666,18 @@ impl ModuleBuilder<'_> {
                 let Some(value_ast) = next_value.next() else {
                     return Err(unsupported("not enough arguments for the template (TypeError in CPython)"));
                 };
-                self.expression(value_ast, body)?
+                let read = self.expression(value_ast, body)?;
+                let given = self.whole_tuple(read, body);
+                if !is_written_tuple && self.may_be_a_tuple(Self::expr_ty(body, given)) {
+                    return Ok(None);
+                }
+                given
             };
-            let value = if matches!(conversion, 's' | 'r' | 'a') { supplied } else { self.member_number(supplied, body) };
+            let value = if matches!(conversion, 's' | 'r' | 'a') { supplied } else { self.member_value(supplied, body) };
             let value_ty = self.ctx.krate.types.get(Self::expr_ty(body, value)).cloned();
+            if !matches!(conversion, 's' | 'r' | 'a') && matches!(value_ty, Some(Type::PyValue | Type::Union(_) | Type::Optional(..) | Type::TypeParam { .. })) {
+                return Ok(None);
+            }
             let left = flags.contains('-');
             let precision_text = precision.as_ref().map_or_default(|digits| format!(".{digits}"));
             let formatted = match conversion {
@@ -740,12 +757,26 @@ impl ModuleBuilder<'_> {
             body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Add, lhs: acc, rhs: piece }, ty: str_ty, span })
         });
         let Some((block, _)) = mapping else {
-            return Ok(text);
+            return Ok(Some(text));
         };
         // The right operand is evaluated once, before any formatting.
         let block_idx = usize::try_from(block.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[block_idx].tail = Some(text);
-        Ok(body.push_expr(HirExpr { kind: ExprKind::Block(block), ty: str_ty, span }))
+        Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Block(block), ty: str_ty, span })))
+    }
+
+    /// Whether a value of type `ty` is a tuple for some of its values: `%`
+    /// formats each item of one.
+    fn may_be_a_tuple(&self, ty: TypeId) -> bool {
+        if self.any_length_item(ty).is_some() {
+            return true;
+        }
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Tuple(_) | Type::PyValue | Type::TypeParam { .. }) => true,
+            Some(Type::Optional(inner, _)) => self.may_be_a_tuple(*inner),
+            Some(Type::Union(members)) => members.iter().any(|&member| self.may_be_a_tuple(member)),
+            _ => false,
+        }
     }
 
     /// The key of a `%(key)s` conversion, read after its `(`: the text up to
@@ -776,13 +807,14 @@ impl ModuleBuilder<'_> {
     /// its own local, in source order, so each value keeps its own type (`{"n":
     /// 3, "s": "a"}` formats `n` as an `int`, not as an `int | str`); a repeated
     /// key keeps the last value, as the dict would. Any other right operand
-    /// must be a `dict[str, V]`, bound to one local and read per key.
+    /// must be a `dict[str, V]`, bound to one local and read per key; `None` for
+    /// one that may be a dictionary all the same.
     fn percent_mapping_source(
         &mut self,
         args: &Expr,
         span: Span,
         body: &mut Body,
-    ) -> Result<(smelt_hir::BlockId, PercentMapping), SmeltError> {
+    ) -> Result<Option<(smelt_hir::BlockId, PercentMapping)>, SmeltError> {
         let block = body.push_block(span);
         let literal_keys = match args {
             Expr::Dict(dict) => dict
@@ -806,12 +838,13 @@ impl ModuleBuilder<'_> {
                 values.retain(|(known, _, _)| *known != key);
                 values.push((key, local, ty));
             }
-            return Ok((block, PercentMapping::Literal(values)));
+            return Ok(Some((block, PercentMapping::Literal(values))));
         }
         let dict = self.expression(args, body)?;
         let dict_ty = Self::expr_ty(body, dict);
         let value_ty = match self.ctx.krate.types.get(dict_ty) {
             Some(&Type::Dict(key_ty, value_ty)) if self.ctx.krate.types.get(key_ty) == Some(&Type::PyStr) => value_ty,
+            Some(Type::Dict(..) | Type::PyValue | Type::Union(_) | Type::Optional(..) | Type::TypeParam { .. }) => return Ok(None),
             _ => {
                 return Err(SmeltError::unsupported(
                     span,
@@ -822,7 +855,7 @@ impl ModuleBuilder<'_> {
         let local = body.push_local(self.synthetic_local("__smelt_format_mapping", dict_ty, false, span));
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty: dict_ty, value: Some(dict) });
-        Ok((block, PercentMapping::Dict { local, dict_ty, value_ty }))
+        Ok(Some((block, PercentMapping::Dict { local, dict_ty, value_ty })))
     }
 
     /// The value a `%(key)` conversion formats: the bound literal value, or a

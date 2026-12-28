@@ -625,11 +625,16 @@ pub struct TypeInterner {
     /// it empty and [`Self::intern`] rebuilds it on first use. The linear scan
     /// it replaces made every `intern` O(types), which is quadratic over a
     /// program -- measured by `tests/compile_scaling.rs` in
-    /// `smelt-codegen-rust` on deeply nested generic types. Because `intern`
-    /// is the only writer of `types` and never stores a duplicate, the index
-    /// answers exactly the id the scan found (the first, and only, equal type).
+    /// `smelt-codegen-rust` on deeply nested generic types. `intern`
+    /// never stores a duplicate, so the index answers the id the scan found, the
+    /// first equal type.
     #[serde(skip)]
     index: std::collections::HashMap<Type, TypeId>,
+    /// How many entries of `types` the index covers: all of them, or it is
+    /// rebuilt. A retired entry ([`Self::retire`]) repeats another, so the
+    /// index can be shorter than the table.
+    #[serde(skip)]
+    indexed: usize,
     /// Types first asked for after lowering, by a consumer holding `&self`.
     ///
     /// Append-only, with ids that continue past `types`, so no existing id
@@ -699,7 +704,7 @@ impl TypeInterner {
         // deduplicating equivalent types, canonical member order gives Rust
         // codegen one stable tagged-enum definition for `A | B` and `B | A`.
         ty = canonical(ty);
-        if self.index.len() != self.types.len() {
+        if self.indexed != self.types.len() {
             // First occurrence wins, as the scan did, should a deserialized
             // table ever carry a duplicate.
             let mut index = std::collections::HashMap::with_capacity(self.types.len());
@@ -709,6 +714,7 @@ impl TypeInterner {
                     .or_insert_with(|| TypeId(id_index(idx)));
             }
             self.index = index;
+            self.indexed = self.types.len();
         }
         if let Some(id) = self.index.get(&ty) {
             return *id;
@@ -721,6 +727,7 @@ impl TypeInterner {
         let id = TypeId(id_index(self.types.len()));
         self.index.insert(ty.clone(), id);
         self.types.push(ty);
+        self.indexed = self.types.len();
         id
     }
 
@@ -805,6 +812,37 @@ impl TypeInterner {
             .unwrap_or(id)
     }
 
+    /// Take out of the table each type `replaced` names, once a pass has put the
+    /// type it maps to everywhere the program spelled it.
+    ///
+    /// [`Self::all`] is what the program spells, and a consumer emits an item for
+    /// each class it finds there. No id changes meaning but those replaced, which
+    /// nothing holds any more: each names [`Type::Never`], the type of no value.
+    pub fn retire(&mut self, replaced: &std::collections::HashMap<TypeId, TypeId>) {
+        self.absorb_late();
+        let current = |id: TypeId| replaced.get(&id).copied().unwrap_or(id);
+        for (index, ty) in self.types.iter_mut().enumerate() {
+            let id = TypeId(id_index(index));
+            if current(id) != id {
+                *ty = Type::Never;
+            }
+        }
+        // The first use rebuilds it from the table.
+        self.index.clear();
+        self.indexed = 0;
+        for tuple in self.tuple_lists.values_mut().flatten() {
+            for position in tuple {
+                *position = current(*position);
+            }
+        }
+        let lists = std::mem::take(&mut self.tuple_lists);
+        for (list, tuples) in lists {
+            for positions in tuples {
+                self.note_tuple_list(current(TypeId(list)), positions);
+            }
+        }
+    }
+
     /// The base a mapped type resolves to, when it is no longer deferred.
     ///
     /// TypeScript keeps a mapped type unevaluated only while its base is a
@@ -845,8 +883,9 @@ impl TypeInterner {
         let late = std::mem::take(&mut self.late).0.into_vec();
         for ty in late {
             let id = TypeId(id_index(self.types.len()));
-            if self.index.len() == self.types.len() {
+            if self.indexed == self.types.len() {
                 self.index.entry((*ty).clone()).or_insert(id);
+                self.indexed += 1;
             }
             self.types.push(*ty);
         }
@@ -883,7 +922,7 @@ impl TypeInterner {
         } else {
             ty
         };
-        if self.index.len() == self.types.len() {
+        if self.indexed == self.types.len() {
             return self.index.get(ty).copied();
         }
         self.types
@@ -935,6 +974,28 @@ impl TypeInterner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retired_type_is_found_no_more_and_moves_no_other() {
+        let mut types = TypeInterner::default();
+        let string = types.intern(Type::String);
+        let strings = types.intern(Type::List(string));
+        let float = types.intern(Type::Float);
+        let floats = types.intern(Type::List(float));
+        types.note_tuple_list(strings, vec![string, strings]);
+        types.retire(&[(string, string), (strings, floats)].into());
+        assert_eq!(types.lookup(&Type::List(string)), None);
+        assert_eq!(types.get(strings), Some(&Type::Never));
+        assert_eq!(types.lookup(&Type::List(float)), Some(floats));
+        assert_eq!(
+            types.tuple_list_positions(floats),
+            [vec![string], vec![floats]]
+        );
+        // Spelled again, it is a type of its own.
+        let again = types.intern(Type::List(string));
+        assert!(![string, strings, float, floats].contains(&again));
+        assert_eq!(types.intern(Type::List(string)), again);
+    }
 
     #[test]
     fn a_mentioned_type_leaves_what_the_program_spells_unchanged() {

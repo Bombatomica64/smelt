@@ -700,7 +700,7 @@ pub(crate) fn class_method_names(mir: &Mir, class: &MirClass) -> HashSet<Symbol>
 }
 
 /// The source method name of a class method, `None` for any other origin.
-const fn class_method_name(function: &MirFunction) -> Option<Symbol> {
+pub(crate) const fn class_method_name(function: &MirFunction) -> Option<Symbol> {
     if let smelt_mir::HirOrigin::ClassMethod { method, .. } = function.origin {
         Some(method)
     } else {

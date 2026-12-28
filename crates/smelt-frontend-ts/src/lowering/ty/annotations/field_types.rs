@@ -423,9 +423,8 @@ impl ModuleBuilder<'_> {
         }
         // Symbol-keyed, not name-keyed: the source spelling of a class renamed
         // for a cross-module collision is shared with the class that displaced
-        // it, so a by-name fallback made an imported base resolve back to the
-        // importing module's own subclass and the chain walk below never
-        // terminated.
+        // it, so a by-name lookup made an imported base resolve back to the
+        // importing module's own subclass and this walk never terminated.
         if let Some((base, base_args)) = self.declared_base(name) {
             let base_args: Vec<_> = base_args
                 .into_iter()

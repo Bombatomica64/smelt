@@ -554,10 +554,14 @@ also_ok: int = codes.ALSO_OK
         })
         .ok_or("expected codes class")?;
     ensure(
-        class
-            .protocols
-            .iter()
-            .any(|protocol| matches!(protocol, ClassProtocol::PyEnum { is_int: true })),
+        class.protocols.iter().any(|protocol| {
+            matches!(
+                protocol,
+                ClassProtocol::PyEnum {
+                    also: Some(smelt_hir::PyEnumData::Int)
+                }
+            )
+        }),
         "expected the members to be numbers",
     )
 }

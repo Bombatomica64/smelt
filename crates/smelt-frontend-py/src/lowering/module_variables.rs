@@ -644,6 +644,10 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(None);
         }
+        if let Some(update) = self.dict_in_place_update(aug.op, (current, rhs), span, body)? {
+            body.push_stmt_to_block(block, HirStmt::Expr(update));
+            return Ok(None);
+        }
         if self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(None);
         }
@@ -654,13 +658,9 @@ impl ModuleBuilder<'_> {
             Some(dynamic) => self.at_dynamic_slot(dynamic, ty, body)?,
             None => self.python_arithmetic(op, current, rhs, span, body)?,
         };
-        if Self::expr_ty(body, compound) != ty {
-            return Err(SmeltError::unsupported(
-                span,
-                format!("this augmented assignment changes the type of a {what}; declare its wider type"),
-            ));
-        }
-        Ok(Some(compound))
+        let held = self.read_at_type(compound, ty, body)?;
+        let refused = || SmeltError::unsupported(span, format!("this augmented assignment changes the type of a {what}; declare its wider type"));
+        held.ok_or_else(refused).map(Some)
     }
 
     /// `global NAME, …` in a function: later writes of those names store the

@@ -35,6 +35,7 @@ mod layered_fs;
 mod missing_members;
 mod node_types;
 mod project;
+mod prototype_owners;
 mod shared_tuples;
 mod unchecked_unions;
 mod unchecked_values;
@@ -46,13 +47,14 @@ use std::fmt;
 
 pub use project::{CheckProgram, SourceInput, declares_module};
 pub use smelt_ts_model::{
-    Absences, FileTypes, ParameterAbsences, SpanKey, TsDiagnostic, TsDiagnosticCategory, TsType,
-    TsTypeFacts, TsTypeId, TsTypeKind, TsTypeTable, model,
+    Absences, BuiltInSignatures, FileTypes, ParameterAbsences, SpanKey, TsDiagnostic,
+    TsDiagnosticCategory, TsType, TsTypeFacts, TsTypeId, TsTypeKind, TsTypeTable, model,
 };
-use smelt_ts_model::{FileInstantiations, FileKeys, TupleRead};
+use smelt_ts_model::{FileInstantiations, FileKeys, PrototypeOwners, TupleRead};
 
 use crate::convert::Converter;
 use crate::missing_members::{Member, MissingMembers};
+use crate::prototype_owners::{PrototypeNames, collect_owners, collect_signatures};
 use crate::shared_tuples::SharedTuples;
 use crate::unchecked_unions::UncheckedUnions;
 use crate::unchecked_values::UncheckedValues;
@@ -320,6 +322,37 @@ fn instantiation_facts(
     Ok(facts)
 }
 
+/// What [`prototype_owners`] finds.
+type PrototypeFacts = (PrototypeOwners, BuiltInSignatures);
+
+/// Whose prototype the members the program gives to one are read off
+/// ([`TsTypeFacts::prototype_owner`]), and what the library declares of them
+/// ([`TsTypeFacts::built_in_signature`]).
+fn prototype_owners(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<PrototypeFacts, TsTypesError> {
+    let mut files = Vec::new();
+    let mut names = PrototypeNames::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or(TsTypesError::MissingFile(program_path))?;
+        names.collect(file);
+        files.push((input.path.clone(), file));
+    }
+    if names.is_empty() {
+        return Ok((PrototypeOwners::new(), BuiltInSignatures::new()));
+    }
+    let owners = files
+        .into_iter()
+        .map(|(path, file)| (path, collect_owners(converter, file, &names)))
+        .collect();
+    Ok((owners, collect_signatures(converter, &names)))
+}
+
 /// Builds, checks and walks the program; runs on the checker thread.
 fn analyze_on_checker_thread(
     check: &CheckProgram,
@@ -370,6 +403,8 @@ fn analyze_on_checker_thread(
     let unchecked_parameters = unchecked_parameters(&mut converter, program, inputs)?;
     let missing_members = missing_members(&mut converter, program, inputs)?;
     let (shared_tuples, tuple_reads) = shared_tuples(&mut converter, program, inputs)?;
+    let (prototype_owners, built_in_signatures) =
+        prototype_owners(&mut converter, program, inputs)?;
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
@@ -381,6 +416,8 @@ fn analyze_on_checker_thread(
         .with_declared_keys(calls.declared_keys)
         .with_unchecked_parameters(unchecked_parameters)
         .with_missing_members(missing_members)
+        .with_prototype_owners(prototype_owners)
+        .with_built_in_signatures(built_in_signatures)
         .with_shared_tuples(shared_tuples, tuple_reads))
 }
 

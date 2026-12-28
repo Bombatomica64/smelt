@@ -17,7 +17,7 @@ outputs:
 runs:
   using: composite
   steps:
-    # Always use the CI pin even if the local submodule is at a different revision.
+    # libraries.json is the only source of the ref, not the third_party gitlinks.
     - name: Clone at the pinned ref and copy fixtures
       id: clone
       shell: bash

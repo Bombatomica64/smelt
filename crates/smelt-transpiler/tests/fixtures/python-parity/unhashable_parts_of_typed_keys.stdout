@@ -1,0 +1,3 @@
+cannot use 'Route' as a dict key (unhashable type: 'list')
+cannot use 'Trip' as a set element (unhashable type: 'list')
+unhashable type: 'list'

@@ -370,8 +370,8 @@ pub struct Source {
     /// as JavaScript evaluates a module graph (Python imports likewise): every
     /// module an entry reaches runs its top-level code once, a module's
     /// imports before it, and several entries run in the order listed here,
-    /// as `import "./a"; import "./b"` would. A module other than a single
-    /// entry that awaits at top level is a build error.
+    /// as `import "./a"; import "./b"` would. A module that awaits
+    /// at top level is a build error when there are several entries.
     entries: Vec<PathBuf>,
     /// Optional list of root directories.
     roots: Option<Vec<PathBuf>>,

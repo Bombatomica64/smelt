@@ -363,6 +363,10 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(());
         }
+        if let Some(update) = self.dict_in_place_update(aug.op, (current, rhs), span, body)? {
+            body.push_stmt_to_block(block, HirStmt::Expr(update));
+            return Ok(());
+        }
         if self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(());
         }
@@ -506,7 +510,7 @@ impl ModuleBuilder<'_> {
         }
         let span = self.span(for_stmt.range);
         let written = self.expression(&for_stmt.iter, body)?;
-        let raw_iter = self.stepped(written, body);
+        let raw_iter = self.stepped(written, body)?;
         let flag = self.enter_loop(&for_stmt.orelse, span, body, block);
         let lowered = self.for_loop(for_stmt, raw_iter, body, block);
         self.enclosing_loops.pop();

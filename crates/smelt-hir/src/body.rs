@@ -497,6 +497,22 @@ pub enum Stmt {
         /// Optional finally block.
         finally_body: Option<BlockId>,
     },
+    /// The block of a Python `with`: `leave_body` runs each time control goes
+    /// out of `body` with no exception (its end, a `return`, a `break`, a
+    /// `continue`), and `catch_body` runs in its place when `body` raises.
+    ///
+    /// Unlike a `finally`, `leave_body` does not run after `catch_body`, and
+    /// what it raises is not caught here.
+    Managed {
+        /// The guarded block.
+        body: BlockId,
+        /// The local that holds the exception in `catch_body`.
+        caught: LocalId,
+        /// Runs when `body` raises.
+        catch_body: BlockId,
+        /// Runs when control leaves `body` in any other way.
+        leave_body: BlockId,
+    },
     /// Break statement.
     Break,
     /// Continue statement.

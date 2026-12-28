@@ -304,6 +304,7 @@ pub(crate) fn scan_imports(source: &str) -> Result<Vec<ManifestImport>, String> 
                     names: None,
                     python_relative_level: None,
                     type_only: false,
+                    on_demand: false,
                 });
             }
         }
@@ -318,6 +319,7 @@ pub(crate) fn scan_imports(source: &str) -> Result<Vec<ManifestImport>, String> 
                 names: None,
                 python_relative_level: (stmt.level > 0).then_some(stmt.level),
                 type_only: false,
+                on_demand: false,
             });
         }
     }

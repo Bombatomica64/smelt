@@ -294,13 +294,8 @@ impl ModuleBuilder<'_> {
     #[expect(clippy::too_many_arguments, reason = "one operation, its operands and its lowering position")]
     fn arithmetic_by_argument(&mut self, op: PythonArithmetic, in_place: bool, one: smelt_hir::ExprId, other: smelt_hir::ExprId, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
         use smelt_hir::PyValueOp;
-        let (method, plain, updating) = match op {
-            PythonArithmetic::Plain(BinOp::Add) => ("__add__", PyValueOp::Add, PyValueOp::AddInPlace),
-            PythonArithmetic::Plain(BinOp::Sub) => ("__sub__", PyValueOp::Sub, PyValueOp::SubInPlace),
-            PythonArithmetic::Plain(BinOp::Mul) => ("__mul__", PyValueOp::Mul, PyValueOp::MulInPlace),
-            PythonArithmetic::Division(PythonDivisionOp::TrueDiv) => ("__truediv__", PyValueOp::Div, PyValueOp::DivInPlace),
-            _ => return None,
-        };
+        let arithmetic = op.as_method()?;
+        let [method, ..] = arithmetic.methods();
         let ty = Self::expr_ty(body, one);
         let result = self.operators_of(ty).get(method).copied()?;
         // The method may be one the program writes.
@@ -308,7 +303,7 @@ impl ModuleBuilder<'_> {
         // `a + b` of two values of a parameter whose operator answers `Self`.
         let is_own = result == Some(OperatorResult::Param) && Self::expr_ty(body, other) == ty;
         let any = if is_own { ty } else { self.intern_type(Type::PyValue) };
-        let answer = body.push_expr(HirExpr { kind: ExprKind::PyValueCall { op: if in_place { updating } else { plain }, left: one, right: other }, ty: any, span });
+        let answer = body.push_expr(HirExpr { kind: ExprKind::PyValueCall { op: if in_place { PyValueOp::InPlace(arithmetic) } else { PyValueOp::Arithmetic(arithmetic) }, left: one, right: other }, ty: any, span });
         Some(Self::answered_at(answer, (ty, result), body))
     }
 
@@ -318,6 +313,9 @@ impl ModuleBuilder<'_> {
         let (method, answered) = match measure {
             smelt_hir::PyValueMeasure::Len => ("__len__", Type::PyInt),
             smelt_hir::PyValueMeasure::Abs => ("__abs__", Type::PyValue),
+            smelt_hir::PyValueMeasure::Neg => ("__neg__", Type::PyValue),
+            smelt_hir::PyValueMeasure::Pos => ("__pos__", Type::PyValue),
+            smelt_hir::PyValueMeasure::Invert => ("__invert__", Type::PyValue),
         };
         let result = self.operators_of(ty).get(method).copied()?;
         // The method may be one the program writes.

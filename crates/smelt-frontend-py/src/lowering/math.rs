@@ -468,13 +468,22 @@ impl ModuleBuilder<'_> {
             return args;
         };
         let ty = Self::expr_ty(body, *first);
-        let is_number = matches!(self.ctx.krate.types.get(ty), Some(Type::PyInt | Type::Float));
+        let is_number = |this: &Self, of: TypeId| matches!(this.ctx.krate.types.get(of), Some(Type::PyInt | Type::Float));
+        let types: Vec<_> = args.iter().map(|arg| Self::expr_ty(body, *arg)).collect();
+        // One of them is the answer, whichever type it has.
+        if types.iter().any(|of| self.is_value_beside(*of))
+            && let Ok(joined) = self.union_from_types(types, span)
+            && self.is_python_orderable(joined)
+        {
+            let list_ty = self.intern_type(Type::List(joined));
+            return vec![body.push_expr(HirExpr { kind: ExprKind::ListLit(args), ty: list_ty, span })];
+        }
         let is_ordered = self.is_python_orderable(ty) || self.orders_itself(ty);
-        if !is_number && is_ordered && args.iter().all(|arg| Self::expr_ty(body, *arg) == ty) {
+        if !is_number(self, ty) && is_ordered && args.iter().all(|arg| Self::expr_ty(body, *arg) == ty) {
             let list_ty = self.intern_type(Type::List(ty));
             return vec![body.push_expr(HirExpr { kind: ExprKind::ListLit(args), ty: list_ty, span })];
         }
-        args.into_iter().map(|arg| self.member_number(arg, body)).collect()
+        args.into_iter().map(|arg| self.member_value(arg, body)).collect()
     }
 
     /// `min(iterable, default=d)` / `max(..)`: `d` when the iterable is
@@ -648,6 +657,14 @@ impl ModuleBuilder<'_> {
                     return Err(wrong());
                 }
                 let digits = self.py_int_as_clamped_bound(*ndigits, body);
+                if self.is_number_union(Self::expr_ty(body, *value)) {
+                    let rounded = |this: &mut Self, member, inner: &mut Body| {
+                        let number = this.member_value(member, inner);
+                        let op = if kind(this, number, inner) == Some(Type::Float) { PyNumericOp::RoundFloat } else { PyNumericOp::RoundInt };
+                        Ok(this.py_numeric_call(op, vec![number, digits], span, inner))
+                    };
+                    return self.union_member_dispatch(*value, span, body, rounded).map(Some);
+                }
                 match kind(self, *value, body) {
                     Some(Type::PyInt) => Ok(Some(self.py_numeric_call(PyNumericOp::RoundInt, vec![*value, digits], span, body))),
                     Some(Type::Float) => Ok(Some(self.py_numeric_call(PyNumericOp::RoundFloat, vec![*value, digits], span, body))),
@@ -733,7 +750,7 @@ impl ModuleBuilder<'_> {
                     ty,
                     span,
                 }))),
-                Some(Type::Class { .. }) if self.int_enum_of(Self::expr_ty(body, value)).is_some() => self.python_text_expr(value, false, span, body).map(Some),
+                Some(Type::Class { .. }) if self.data_enum_of(Self::expr_ty(body, value)).is_some() => self.python_text_expr(value, false, span, body).map(Some),
                 _ => Err(SmeltError::unsupported(span, "format() is supported for int, float, bool and str values")),
             };
         }

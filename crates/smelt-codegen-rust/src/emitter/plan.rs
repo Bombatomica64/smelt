@@ -33,7 +33,7 @@ use crate::EmitError;
 use crate::list_links::{self, SettledLinks};
 use crate::prepared::PreparedProgram;
 use crate::runtime_demand::{self, Need, RuntimeDemand};
-use crate::startup::StartupBody;
+use crate::startup::Startup;
 use crate::stored_shapes::StoredShapes;
 
 /// The final representation decision of one settled program.
@@ -270,7 +270,7 @@ pub(crate) struct PlannedContext(EmitContext);
 impl PlannedContext {
     /// A context to read `program` with: no output is written from it.
     pub(crate) fn for_reading(program: &PreparedProgram<'_>) -> Result<Self, EmitError> {
-        Self::for_emission(program.mir(), program.plan(), Vec::new())
+        Self::for_emission(program.mir(), program.plan(), Startup::default())
     }
 
     /// A context to emit `mir` from under `plan`, with the module bodies
@@ -278,7 +278,7 @@ impl PlannedContext {
     pub(crate) fn for_emission(
         mir: &Mir,
         plan: &RepresentationPlan,
-        startup: Vec<StartupBody>,
+        startup: Startup,
     ) -> Result<Self, EmitError> {
         let mut context = EmitContext::new_with(mir, plan.known)?;
         context.generics.get_mut().clone_from(&plan.generics);
