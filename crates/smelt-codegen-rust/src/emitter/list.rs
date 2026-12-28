@@ -153,7 +153,9 @@ impl FunctionEmitter<'_> {
                     item_ty,
                     &self.render_scope(),
                 )?;
-                return Ok(list_text.postfix(format!(".contains(&{})", needle.tight())));
+                return Ok(
+                    list_text.postfix(format!(".contains({})", needle.looked_at().delimited()))
+                );
             }
             // An erased side can hold a value of the other side's type (an
             // `unknown[]` holding functions searched for `sameFn`), so both
@@ -202,7 +204,7 @@ impl FunctionEmitter<'_> {
                 needle = needle.delimited(),
                 list_text = list_text.tight()
             )),
-            None => list_text.postfix(format!(".contains(&{})", needle.tight())),
+            None => list_text.postfix(format!(".contains({})", needle.looked_at().delimited())),
         })
     }
 

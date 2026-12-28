@@ -609,8 +609,8 @@ impl FunctionEmitter<'_> {
                     value.clone()
                 };
                 Ok(RustExpr::chain(format!(
-                    "SmeltToPropKey::smelt_to_prop_key(&({}))",
-                    named.delimited()
+                    "SmeltToPropKey::smelt_to_prop_key({})",
+                    named.looked_at().delimited()
                 )))
             }
             Conversion::KeyOfUnion => self.key_of_union(value, source),

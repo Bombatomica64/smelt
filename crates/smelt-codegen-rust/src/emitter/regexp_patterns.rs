@@ -35,9 +35,9 @@ impl FunctionEmitter<'_> {
         }
         let by_regexp = |receiver: &RustExpr, by: &RustExpr| {
             format!(
-                "{HELD_REGEXP}.replace_string(&{receiver}, &{by})",
-                receiver = receiver.tight(),
-                by = by.tight()
+                "{HELD_REGEXP}.replace_string({receiver}, {by})",
+                receiver = receiver.looked_at().delimited(),
+                by = by.looked_at().delimited()
             )
         };
         let (bound, receiver) = self.bound_receiver(haystack, haystack_text)?;
@@ -156,8 +156,8 @@ impl FunctionEmitter<'_> {
             }
         };
         let by_regexp = format!(
-            "{HELD_REGEXP}.split_string(&{receiver})",
-            receiver = receiver.tight()
+            "{HELD_REGEXP}.split_string({receiver})",
+            receiver = receiver.looked_at().delimited()
         );
         let answer = self.by_held_regexp(separator, &by_regexp, &by_text)?;
         Ok(after_binding(&bound, answer))
@@ -192,8 +192,8 @@ impl FunctionEmitter<'_> {
         let place = self.operand_borrow_expr(pattern)?;
         if let Some(arm) = self.regexp_arm(pattern_ty)? {
             return Ok(RustExpr::atom(format!(
-                "(if let {arm} = &{place} {{ {by_regexp} }} else {{ {by_text} }})",
-                place = place.tight(),
+                "(if let {arm} = {place} {{ {by_regexp} }} else {{ {by_text} }})",
+                place = place.looked_at().delimited(),
                 by_text = by_text.delimited()
             )));
         }

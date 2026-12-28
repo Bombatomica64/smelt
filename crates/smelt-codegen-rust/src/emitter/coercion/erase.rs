@@ -595,8 +595,8 @@ impl FunctionEmitter<'_> {
                 // (see the operand-based erasure above).
                 let method = self.list_live_erasure(*item)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "SmeltList::clone(&{}){method}",
-                    value.parenthesized_if_needed()
+                    "SmeltList::clone({}){method}",
+                    value_text.looked_at().delimited()
                 ))))
             }
             Some(Type::List(item)) => {
