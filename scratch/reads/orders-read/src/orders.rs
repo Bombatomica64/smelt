@@ -55,7 +55,7 @@ pub(crate) fn replay(events: SmeltList<SmeltUnion6>, notify: &dyn Fn(Notice) -> 
     } else {
     _smelt_tmp_19 = { seen.insert(match &event { SmeltUnion6::M0(smelt_union_arm) => smelt_union_arm.event_id.clone(), SmeltUnion6::M1(smelt_union_arm) => smelt_union_arm.event_id.clone(), SmeltUnion6::M2(smelt_union_arm) => smelt_union_arm.event_id.clone(), SmeltUnion6::M3(smelt_union_arm) => smelt_union_arm.event_id.clone() }); seen.clone() };
     id = match &event { SmeltUnion6::M0(smelt_union_arm) => smelt_union_arm.order_id.clone(), SmeltUnion6::M1(smelt_union_arm) => smelt_union_arm.order_id.clone(), SmeltUnion6::M2(smelt_union_arm) => smelt_union_arm.order_id.clone(), SmeltUnion6::M3(smelt_union_arm) => smelt_union_arm.order_id.clone() };
-    let smelt_store = orders.store.borrow(); let order = smelt_store.get(&id);
+    let smelt_store = orders.store.borrow(); let order = smelt_store.position(&id, id.js_key_hash()).and_then(|slot| smelt_store.entries.get(slot)).map(|entry| &entry.1);
     _smelt_tmp_21 = match &event { SmeltUnion6::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion6::M1(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion6::M2(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion6::M3(smelt_union_arm) => smelt_union_arm.kind.clone() } == "placed";
     if _smelt_tmp_21 {
     _smelt_tmp_22 = !(order.is_none());

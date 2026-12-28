@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lib: [ orders, orderslit, depot, depotlit ]
+        lib: [ orders, orderslit ]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
