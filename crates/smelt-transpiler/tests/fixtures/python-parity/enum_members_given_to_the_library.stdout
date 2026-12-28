@@ -1,0 +1,20 @@
+True ['Level', 'int', 'int'] 8 10 [<Level.HIGH: 2>, 3, 8]
+2 2
+3 1
+4 5
+9 [<Level.HIGH: 2>, 1, <Level.HIGH: 2>, 1] [2, 3, 4] [<Level.HIGH: 2>, 1] [<Level.HIGH: 2>, 1, 1] [<Level.HIGH: 2>, 1]
+['Level', 'int'] ['int', 'int'] ['Level', 'int', 'Level', 'int'] ['int', 'Level'] ['int', 'int'] {'a': <Level.HIGH: 2>, 'b': 4, 'c': 4}
+2 False 2|    2|2    2|2 2! 3 2.0
+2 a True 3 2 3 0 (3, 1) True
+IndexError list index out of range
+[[0, 0], [<Level.HIGH: 2>, 0]] 2 2 True
+False ['int', 'int', 'int'] 8 10 [2, 3, 8]
+2 2
+3 1
+4 5
+9 [2, 1, 2, 1] [2, 3, 4] [2, 1] [2, 1, 1] [2, 1]
+['int', 'int'] ['int', 'int'] ['int', 'int', 'int', 'int'] ['int', 'int'] ['int', 'int'] {'a': 2, 'b': 4, 'c': 4}
+4 False 2|    2|2    2|2 2! 3 2.0
+2 a False 3 2 3 0 (3, 1) True
+IndexError list index out of range
+[[0, 0], [2, 0]] 2 2 False

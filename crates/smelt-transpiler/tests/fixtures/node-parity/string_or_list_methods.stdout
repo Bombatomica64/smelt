@@ -1,0 +1,38 @@
+concat string az
+concat list a,z
+indexOf string 2
+indexOf list 1
+includes string true
+includes list false
+slice string 2
+slice list 3
+at string c
+at list y
+at none undefined
+last string 3
+last list 0
+each set 3
+each list 7
+keys set [ 'a', 'b' ]
+keys map [ 'a', 'b' ]
+has set true
+has map false
+maybe set true
+maybe map false
+maybe null undefined
+clear set 00
+clear map 00
+clear null null
+clear three 0
+clear three list 1
+remove set [ true, false, 1 ]
+remove map [ true, 1 ]
+remove none undefined
+numbers 2
+joined a-b1-2
+text 2
+field [ 0, 0 ]
+made [ 'abcd', [ 2, 3 ], 2, 2 ]
+tail [ 'c', [ 2 ], undefined ]
+member [ true, false ]
+three [ 1, 0, 1 ]

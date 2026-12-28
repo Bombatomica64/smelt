@@ -46,7 +46,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use oxc::ast::ast::{TSSignature, TSTypeLiteral};
-use smelt_hir::{Field, Type};
+use smelt_hir::{Field, Type, Visibility};
 
 use crate::SmeltError;
 use crate::lowering::{ModuleBuilder, TypeOrigin};
@@ -294,6 +294,13 @@ impl ModuleBuilder<'_> {
         // type parameters it declares; registration adds the same method fields.
         let mut shape = members.fields.clone();
         self.add_interface_method_fields(&mut shape, &members.methods);
+        shape.extend(members.index.map(|ty| Field {
+            name: self.intern_synthesized_name(smelt_hir::CLASS_INDEX_STORE_FIELD),
+            ty,
+            visibility: Visibility::Hidden,
+            optional: false,
+            span: self.span(0, 0),
+        }));
         let minted = self.anonymous_record_name(&shape, &members.decode_facts);
         if let Some(declared) = self.ctx.recursive_records.get(minted.as_str()) {
             return *declared;

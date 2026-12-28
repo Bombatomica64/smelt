@@ -1,0 +1,10 @@
+['Level', 'int'] ['Level', 'int', 'int'] ['int'] ['Level'] ['Level', 'int', 'int'] ['int', 'int', 'int'] True True False
+[<Level.LOW: 1>, 5, 8, 9] ['Level', 'int', 'int', 'int'] False
+['int', 'int', 'int', 'Level'] deque([3, 1, 2, <Level.HIGH: 2>])
+True 4 2
+['int', 'int', 'Level'] Counter({1: 2, 3: 1, <Level.HIGH: 2>: 1}) 1 [(1, 2)] 4
+['int', 'Level'] OrderedDict({1: 'a', <Level.HIGH: 2>: 'b'}) b a [1, <Level.HIGH: 2>]
+['int', 'int', 'Level'] 1 0 3
+Level
+['Level', 'Level', 'int', 'int', 'int', 'int'] [<Level.HIGH: 2>, <Level.LOW: 1>, 7, 8, 3, 4, 5] [<Level.HIGH: 2>, <Level.LOW: 1>] [<Level.HIGH: 2>, <Level.LOW: 1>, 7, 8, 3, 4, <Level.HIGH: 2>, <Level.LOW: 1>, 7, 8, 3, 4] [<Level.HIGH: 2>, <Level.LOW: 1>, 7, 8, 3, 4, 1] True 1 [4, 3, 8, 7, <Level.LOW: 1>, <Level.HIGH: 2>] 25 [3, 8, 9, 4, 5] {<Level.HIGH: 2>: <Level.HIGH: 2>, <Level.LOW: 1>: <Level.LOW: 1>, 7: 7, 8: 8, 3: 3, 4: 4} True True [(<Level.HIGH: 2>, <Level.HIGH: 2>), (<Level.LOW: 1>, <Level.LOW: 1>), (7, 7), (8, 8), (3, 3), (4, 4)] [(0, <Level.HIGH: 2>), (1, <Level.LOW: 1>), (2, 7), (3, 8), (4, 3), (5, 4)] [8, 7, 4, 3, <Level.HIGH: 2>, <Level.LOW: 1>] [8, 7, 4, 3, <Level.HIGH: 2>, <Level.LOW: 1>]
+{'a': 'Level', 'b': 'int', 'c': 'int', 'd': 'int'} 6 2 0 6 [('b', 3), ('c', 4), ('d', 5), ('e', 6)] b {'b': 3, 'c': 4, 'd': 5, 'e': 6, 'f': 1} 18 True

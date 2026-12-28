@@ -861,24 +861,13 @@ impl ModuleBuilder<'_> {
                     &method_sigs,
                     &virtual_method_fields,
                 );
-                // Runtime keyed store for a class index signature.
-                //
-                // A class declaring `[key: string]: T` (or `[key: number]: T`) needs a
-                // real backing store so dynamic keyed writes round-trip at runtime:
-                // `x[k] = v; x[k]` must return `v`, and a missing key must read as
-                // `undefined`. The store is a synthesized private `Record<string, T>`
-                // field that sits ALONGSIDE the declared named fields (which stay
-                // concrete). It is added to the class field list here, so it flows
-                // through MIR, struct emission, the `Default`/`Clone` derives, and the
-                // constructor's default struct literal automatically; codegen only has
-                // to route keyed access to it. The field is `Hidden` so it is excluded
-                // from erased object projection. Number-keyed signatures still use a
-                // string-keyed store because JavaScript object property keys are strings.
-                //
-                // Value type `T` stays concrete (`string`, `number`, a class, ...). A
-                // union index value type (`[key: string]: string | number`) has the same
-                // limitation as a plain union-typed class field: the generated union enum
-                // lacks `Debug`/`Default`, so a struct storing it does not derive them.
+                // The properties a class index signature describes are in a dictionary of
+                // their own, a field beside the declared ones: `x[k] = v; x[k]` gives `v`,
+                // and a missing key `undefined`. The field is `Hidden`, so it is no property
+                // of the object. JavaScript's keys are strings, so a number-keyed signature
+                // has a string-keyed store too. A key the program computes may name a
+                // declared field, so an access goes through the object seen as a dictionary
+                // (`keyed_receiver`), never to this field.
                 if let Some(value_ty) = class_index_value_ty {
                     let store_name = this.intern_synthesized_name(CLASS_INDEX_STORE_FIELD);
                     let key_ty = this.ctx.krate.types.intern(Type::String);
@@ -920,13 +909,8 @@ impl ModuleBuilder<'_> {
                 // class's own method bodies are still being lowered, and so later
                 // modules see it too. Named fields resolve first; this is the fallback.
                 //
-                // This drives the *type* level of the index signature: the
-                // statically known value type `T` types keyed reads as `Optional<T>`
-                // (missing key -> undefined) and undeclared member reads as `T`, while
-                // declared named fields keep their concrete types. The matching runtime
-                // keyed *store* — the synthesized `__smelt_index_store` field added above
-                // — makes dynamic writes round-trip: codegen routes `x[k] = v` to
-                // `x.__smelt_index_store.insert(k, v)` and `x[k]` to a store lookup.
+                // It is the type of a keyed read (`T | undefined`) and of an undeclared
+                // member read, while declared fields keep their own.
                 if let Some(value_ty) = class_index_value_ty {
                     this.classes.set_index_value(class_name, value_ty);
                     this.ctx
@@ -1407,38 +1391,13 @@ impl ModuleBuilder<'_> {
         Ok(item)
     }
 
-    /// Lower a class *expression* used in value position into a class value.
-    ///
-    /// A class expression (`class Foo {}` or anonymous `class {}` used as an
-    /// operand, e.g. an array element `[class {}]`) evaluates to the class
-    /// constructor. We lower it through the same [`Self::class_declaration`]
-    /// pipeline so the class is registered (fields, methods, constructor, and a
-    /// `Type::Class` symbol) exactly like a declared class, then materialize the
-    /// class value the same way a bare class-name identifier does
-    /// ([`Self::class_value_expression`]).
-    pub(in crate::lowering) fn class_expression_value(
+    /// Declare a class expression and evaluate it: its item, and its statics
+    /// frame when each evaluation is another class.
+    pub(in crate::lowering) fn evaluated_class_expression(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
         body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let Some(id) = &class.id else {
-            return self.class_expression_in_its_scope(class, body);
-        };
-        // The name is bound inside the class only: a class around it keeps it.
-        let outer = self.classes.outer_class(id.name.as_str());
-        let value = self.class_expression_in_its_scope(class, body);
-        if outer.is_class() {
-            self.classes.restore_name(id.name.as_str(), outer);
-        }
-        value
-    }
-
-    /// [`Self::class_expression_value`], with the class left under its own name.
-    fn class_expression_in_its_scope(
-        &mut self,
-        class: &oxc::ast::ast::Class<'_>,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
+    ) -> Result<(smelt_hir::ItemId, Option<smelt_hir::ExprId>), SmeltError> {
         let item = self.class_declaration_in(class, body)?;
         // A per-evaluation class expression evaluates to this evaluation's
         // statics frame, which is the class value (`decls::evaluation_statics`).
@@ -1457,11 +1416,62 @@ impl ModuleBuilder<'_> {
                 }
             }
             let ty = Self::local_ty(body, frame);
-            return Ok(body.push_expr(Expr {
+            let value = body.push_expr(Expr {
                 kind: ExprKind::Local(frame),
                 ty,
                 span: self.span(class.span.start, class.span.end),
-            }));
+            });
+            return Ok((item, Some(value)));
+        }
+        Ok((item, None))
+    }
+
+    /// What `lower` makes of the class expression `class`. Its name is bound
+    /// inside the class only: a class around it of that name keeps it.
+    pub(in crate::lowering) fn with_class_name_inside<T>(
+        &mut self,
+        class: &oxc::ast::ast::Class<'_>,
+        lower: impl FnOnce(&mut Self) -> Result<T, SmeltError>,
+    ) -> Result<T, SmeltError> {
+        let Some(id) = &class.id else {
+            return lower(self);
+        };
+        let outer = self.classes.outer_class(id.name.as_str());
+        let lowered = lower(self);
+        if outer.is_class() {
+            self.classes.restore_name(id.name.as_str(), outer);
+        }
+        lowered
+    }
+
+    /// Lower a class *expression* used in value position into a class value.
+    ///
+    /// A class expression (`class Foo {}` or anonymous `class {}` used as an
+    /// operand, e.g. an array element `[class {}]`) evaluates to the class
+    /// constructor. We lower it through the same [`Self::class_declaration`]
+    /// pipeline so the class is registered (fields, methods, constructor, and a
+    /// `Type::Class` symbol) exactly like a declared class, then materialize the
+    /// class value the same way a bare class-name identifier does
+    /// ([`Self::class_value_expression`]).
+    pub(in crate::lowering) fn class_expression_value(
+        &mut self,
+        class: &oxc::ast::ast::Class<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.with_class_name_inside(class, |this| {
+            this.class_expression_in_its_scope(class, body)
+        })
+    }
+
+    /// [`Self::class_expression_value`], with the class left under its own name.
+    fn class_expression_in_its_scope(
+        &mut self,
+        class: &oxc::ast::ast::Class<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (item, frame) = self.evaluated_class_expression(class, body)?;
+        if let Some(frame) = frame {
+            return Ok(frame);
         }
         if !matches!(self.item_ref(item), Item::Class(_)) {
             return Err(SmeltError::unsupported(
@@ -1523,7 +1533,7 @@ impl ModuleBuilder<'_> {
             Expression::CallExpression(_) => {
                 return Err(SmeltError::unsupported(
                     self.span(super_class.span().start, super_class.span().end),
-                    "a class whose base class is computed by a call is not supported yet, unless the returned class is made per call (it declares statics, or its members read the variables of the called function)",
+                    "a class whose base class is computed by a call is not supported yet, unless the called function declares the class it returns",
                 ));
             }
             _ => {

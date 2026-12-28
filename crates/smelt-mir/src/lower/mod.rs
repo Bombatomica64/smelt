@@ -833,10 +833,6 @@ fn lower_class_table_entry(
             .protocols
             .iter()
             .filter_map(|protocol| match protocol {
-                smelt_hir::ClassProtocol::Add { method } => item_functions
-                    .get(method)
-                    .copied()
-                    .map(|method| crate::MirClassProtocol::Add { method }),
                 smelt_hir::ClassProtocol::Str { method } => item_functions
                     .get(method)
                     .copied()
@@ -892,8 +888,21 @@ fn lower_interface_table_entry(
     interface: &smelt_hir::Interface,
     flattening: &mut InterfaceFlattening,
 ) {
-    let fields =
+    let mut fields =
         lower_effective_interface_fields(krate, mir, interface, &HashMap::new(), flattening);
+    fields.extend(interface.index.map(|ty| {
+        smelt_hir::Field {
+            name: mir
+                .symbols
+                .intern_synthesized(&smelt_hir::SynthesizedName::new(
+                    smelt_hir::CLASS_INDEX_STORE_FIELD,
+                )),
+            ty,
+            visibility: smelt_hir::Visibility::Hidden,
+            optional: false,
+            span: interface.span,
+        }
+    }));
     mir.interfaces.push(crate::MirInterface {
         name: interface.name,
         type_params: interface.type_params.clone(),
@@ -1181,6 +1190,11 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // `facts` hold for the blocks it split. After the list checks, which take a
     // call for something that may write any list.
     passes::erased_reads::guard_erased_reads(mir, facts)?;
+    // Requires: the statement positions `facts` hold. Establishes: a conversion of
+    // an erased value to a type without `null` inside a `try` has the handler's
+    // unwind edge, and `facts` hold for the blocks it split. After the erased
+    // reads, which leave a temporary where a member was read.
+    passes::null_checks::guard_conversions(mir, facts)?;
     // Requires: the statement positions `facts` hold. Establishes: every source
     // binding a read or a capture can reach unassigned is `MaybeUnbound`, and
     // every read of one the analysis cannot prove assigned is preceded by a

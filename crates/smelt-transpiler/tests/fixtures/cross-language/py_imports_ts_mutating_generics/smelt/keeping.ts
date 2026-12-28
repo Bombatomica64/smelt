@@ -8,3 +8,13 @@ export function keepPair<T>(value: T, seen: T[]): [T, boolean] {
   const later = seen.length > 1 ? value : null;
   return [value, later !== null];
 }
+
+export class Shelf {
+  first: string | null = null;
+
+  keep(name: string): string | null {
+    const before = this.first;
+    this.first = name;
+    return before;
+  }
+}

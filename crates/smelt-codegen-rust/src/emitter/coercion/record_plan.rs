@@ -115,6 +115,9 @@ pub(super) struct EntryProperty {
     pub(super) field: MirField,
     /// Whether an erased object has it under a key of its own: a `#private` one.
     pub(super) is_hidden: bool,
+    /// Whether the entry is read as what it holds when it holds something: an entry
+    /// of `number | undefined` is no `number`, though this one may be.
+    pub(super) is_unwrapped: bool,
     /// How the entry becomes its value.
     pub(super) value: EntryValue,
 }
@@ -379,7 +382,12 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("internal: entries at no record"));
         };
         let is_erased = self.mir.types.get(value) == Some(&Type::Unknown);
-        let has_store = self.dict_uses_smelt_record(key);
+        // One keyed by symbols too is stored under their spelling.
+        let has_store = self.dict_uses_smelt_record(key) || self.is_prop_key_record_key(key);
+        let held = match self.mir.types.get(value) {
+            Some(Type::Optional(inner, _)) => Some(*inner),
+            _ => None,
+        };
         let properties = fields
             .into_iter()
             .map(|field| {
@@ -393,10 +401,19 @@ impl FunctionEmitter<'_> {
                 } else {
                     self.entry_value(value, &field, is_erased && !is_hidden)?
                 };
+                let nothing = |found| matches!(found, EntryValue::Unconverted | EntryValue::Never);
+                let within = match held {
+                    Some(present) if nothing(how) => {
+                        Some(self.entry_value(present, &field, false)?)
+                            .filter(|found| !nothing(*found))
+                    }
+                    _ => None,
+                };
                 Ok(EntryProperty {
                     field,
                     is_hidden,
-                    value: how,
+                    is_unwrapped: within.is_some(),
+                    value: within.unwrap_or(how),
                 })
             })
             .collect::<Result<_, EmitError>>()?;
@@ -442,7 +459,7 @@ impl FunctionEmitter<'_> {
         let mut moves = Vec::new();
         for property in &record.properties {
             let field = &property.field;
-            if !self.slot_abi_stays_typed(target, field)? {
+            if property.is_unwrapped || !self.slot_abi_stays_typed(target, field)? {
                 return Ok(None);
             }
             match (property.value, self.mir.types.get(field.ty)) {
@@ -477,6 +494,11 @@ impl FunctionEmitter<'_> {
         field: &MirField,
         is_member: bool,
     ) -> Result<EntryValue, EmitError> {
+        // The keys the record does not name are given to the finished object, in
+        // the order the entries have (`smelt_live_shape` in the runtime).
+        if self.mir.is_index_store(field) {
+            return Ok(EntryValue::Unconverted);
+        }
         let types = &self.mir.types;
         let converts = |ty| self.can_render_dict_value_as(value, ty);
         let Some(Type::Optional(inner, _)) = types.get(field.ty) else {

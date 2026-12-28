@@ -29,6 +29,10 @@
 //! from such a value may hold anything there. There, one that `S` does not declare
 //! and `W` has optional is stray-capable without any write.
 //!
+//! So is every named property of a record with an index signature
+//! (`{ [key: string]: number; total: number }`): a computed key may name it, and
+//! `delete` takes any key.
+//!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
 //! these, which a debug assertion there checks. A read this module names and
@@ -524,7 +528,9 @@ impl StrayProperties {
             }
         }
         found.keep_untyped(&mut written);
+        found.keep_open(mir, &mut written);
         found.store(&written, &records);
+        found.store_open(mir);
         found
     }
 
@@ -584,6 +590,50 @@ impl StrayProperties {
                         .entry((*source, held.symbol))
                         .or_default()
                         .insert(erased);
+                }
+            }
+        }
+    }
+
+    /// Adds to `written` every named property of a record with an index
+    /// signature. A key the program computes may be the name of one, and is
+    /// written and deleted at the type the signature states.
+    fn keep_open(&self, mir: &Mir, written: &mut WiderTypes<TypeId>) {
+        for (source, seen) in &self.seen {
+            let Seen::Record(owner, stored) = seen else {
+                continue;
+            };
+            let Some(Type::Dict(_, value)) = mir
+                .index_dictionary(*owner)
+                .and_then(|index| mir.types.get(index))
+            else {
+                continue;
+            };
+            for held in stored {
+                written
+                    .entry((*source, held.symbol))
+                    .or_default()
+                    .insert(*value);
+            }
+        }
+    }
+
+    /// Stores what [`Self::keep_open`] finds for the records no value has the type of:
+    /// one that only others extend.
+    fn store_open(&mut self, mir: &Mir) {
+        for interface in &mir.interfaces {
+            let Some(Type::Dict(_, value)) = mir
+                .index_dictionary(interface.name)
+                .and_then(|index| mir.types.get(index))
+            else {
+                continue;
+            };
+            for field in &interface.fields {
+                if field.visibility.is_own_property() {
+                    self.stored
+                        .entry((interface.name, field.name))
+                        .or_default()
+                        .insert(*value);
                 }
             }
         }

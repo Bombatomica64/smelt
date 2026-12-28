@@ -62,7 +62,7 @@ impl FunctionEmitter<'_> {
         let class_name = *name;
         if !self.keyof_key(self.operand_ty(index)?)
             || self.is_match_class_symbol(class_name)?
-            || self.class_index_store_types(base_ty).is_some()
+            || self.has_open_part(base_ty)
             || self.is_typed_array_view_class_type(base_ty)?
             || self.record_has_non_field_members(class_name)
         {

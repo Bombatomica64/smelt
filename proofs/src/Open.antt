@@ -1,0 +1,307 @@
+-- What a read of a named property finds in an object whose type has an index signature beside its names
+-- (`{ [key: string]: number | string; count: number }`): `keep_open` and `store_open` in
+-- crates/smelt-mir/src/stray_properties.rs, `find_in_open_records` in stray_storage.rs of the code generator.
+--
+-- The object is a record: a named property has a field of its declared type. A key the program computes may be
+-- that name, and is written at the type of the signature, or deleted. A value the field cannot hold is kept
+-- beside the record. A value is a number here, which says what it is; `fits` says whether the field can hold it.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+pub data Place : Type 0 where
+  field : ℕ → Place  -- in the field
+  kept : ℕ → Place   -- beside the record
+  gone : Place       -- nowhere: deleted
+
+-- where a value goes that is written by a computed key, or through a view that has another type for the name
+unfoldable pub put : (ℕ → Bool) → ℕ → Place
+put fits v = cond (fits v) (field v) (kept v)
+
+-- `opened`: the record's type has an index signature. `wide`: some other view may write another type, or delete
+mod _ (fits : ℕ → Bool) (opened wide : Bool) where
+  -- what the program has done so far: what JavaScript's object holds under the name, and where the record has it
+  pub data Run : Option ℕ → Place → Type 0 where
+    built : (v : ℕ) → fits v ≡ true → Run (some v) (field v)
+    typed : {held : Option ℕ} {at : Place} (v : ℕ) → Run held at → fits v ≡ true → Run (some v) (field v)
+    keyed : {held : Option ℕ} {at : Place} (v : ℕ) → Run held at → (opened || wide) ≡ true → Run (some v) (put fits v)
+    deleted : {held : Option ℕ} {at : Place} → Run held at → (opened || wide) ≡ true → Run none gone
+
+pub data Answer : Type 0 where
+  direct : Answer   -- the field is read, whatever is kept beside the record
+  checked : Answer  -- the read asks first whether something is
+
+unfoldable pub plan : Bool → Bool → Answer
+plan opened wide = cond (opened || wide) checked direct
+
+pub data Read : Type 0 where
+  value : ℕ → Read
+  throws : Read
+
+-- what a checked read gives, and a write by the name after it needs no more than the field
+unfoldable pub asks : Place → Read
+asks (field v) = value v
+asks (kept v) = throws
+asks gone = throws
+
+-- the object the record stands for
+unfoldable pub holds : Place → Option ℕ
+holds (field v) = some v
+holds (kept v) = some v
+holds gone = none
+
+put_holds : (fits : ℕ → Bool) (v : ℕ) (b : Bool) → holds (cond b (field v) (kept v)) ≡ some v
+unfolding holds
+put_holds fits v true = refl
+put_holds fits v false = refl
+
+-- No write is lost: whatever ran, the record and what is kept beside it are JavaScript's object.
+pub place_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ} {at : Place}
+    → Run fits opened wide held at → holds at ≡ held
+unfolding holds put
+place_sound fits opened wide (built v f) = refl
+place_sound fits opened wide (typed v r f) = refl
+place_sound fits opened wide (keyed v r o) = put_holds fits v (fits v)
+place_sound fits opened wide (deleted r o) = refl
+
+put_field : (fits : ℕ → Bool) (v w : ℕ) (b : Bool) → fits v ≡ b
+    → asks (cond b (field v) (kept v)) ≡ value w → (some v ≡ some w) × (fits v ≡ true)
+unfolding asks
+put_field fits v w true f e = grind_qf (f, e)
+put_field fits v w false f e = absurd (grind_qf e)
+
+-- A checked read that does not throw gives what the object holds, and that is of the declared type.
+pub checked_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ} {at : Place} (w : ℕ)
+    → Run fits opened wide held at → asks at ≡ value w → (held ≡ some w) × (fits w ≡ true)
+unfolding asks put
+checked_sound fits opened wide w (built v f) e = grind_qf (f, e)
+checked_sound fits opened wide w (typed v r f) e = grind_qf (f, e)
+checked_sound fits opened wide w (keyed v r o) e = let p = put_field fits v w (fits v) refl e in grind_qf (p.0, p.1)
+checked_sound fits opened wide w (deleted r o) e = absurd (grind_qf e)
+
+shut : (b : Bool) → cond b checked direct ≡ direct → b ≡ false
+shut true e = absurd (grind_qf e)
+shut false e = refl
+
+-- Where the plan answers `direct`, the value is in the field, so nothing has to be asked.
+pub direct_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ} {at : Place}
+    → plan opened wide ≡ direct → Run fits opened wide held at
+    → (v : ℕ) × (at ≡ field v) × (held ≡ some v) × (fits v ≡ true)
+unfolding plan
+direct_sound fits opened wide p (built v f) = (v, refl, refl, f)
+direct_sound fits opened wide p (typed v r f) = (v, refl, refl, f)
+direct_sound fits opened wide p (keyed v r o) = let s = shut (opened || wide) p in absurd (grind_qf (s, o))
+direct_sound fits opened wide p (deleted r o) = let s = shut (opened || wide) p in absurd (grind_qf (s, o))
+
+-- How a use takes the property: `taken_whole` in crates/smelt-mir/src/lower/passes/kept_reads.rs. One
+-- that needs the declared type reads by `asks`. `whole` takes any value. `wider` is a slot of a type with more
+-- values, which `admits` tells.
+
+-- what a use that is no declared read finds: the object's own answer, an absence where nothing is held
+pub data Found : Type 0 where
+  found : Option ℕ → Found
+  refused : Found
+
+-- the absence passes the test `none_too` of the slot's type, a value the test `admits`
+unfoldable pub admitted : (ℕ → Bool) → Bool → Option ℕ → Bool
+admitted admits none_too none = none_too
+admitted admits none_too (some v) = admits v
+
+unfoldable pub takes_whole : Place → Found
+takes_whole p = found (holds p)
+
+unfoldable pub takes_wider : (ℕ → Bool) → Bool → Place → Found
+takes_wider admits none_too p = cond (admitted admits none_too (holds p)) (found (holds p)) refused
+
+-- A use that takes any value gets what JavaScript's object holds. It never throws.
+pub whole_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ} {at : Place}
+    → Run fits opened wide held at → takes_whole at ≡ found held
+unfolding takes_whole
+whole_sound fits opened wide r = let p = place_sound fits opened wide r in grind_qf p
+
+-- The object is asked first (`Rvalue::PropertyKept`, `smelt_property_kept` in stray.rs): where it keeps nothing for
+-- the property, the use takes the field's value and the object is not looked through.
+unfoldable pub keeps : Place → Bool
+keeps (field v) = false
+keeps (kept v) = true
+keeps gone = true
+
+-- what the field itself has; `left` is what stays in it while the object's own value is elsewhere
+unfoldable pub in_field : ℕ → Place → ℕ
+in_field left (field v) = v
+in_field left (kept v) = left
+in_field left gone = left
+
+unfoldable pub takes_either : ℕ → Place → Found
+takes_either left p = cond (keeps p) (takes_whole p) (found (some (in_field left p)))
+
+either_whole : (left : ℕ) (p : Place) → takes_either left p ≡ takes_whole p
+unfolding takes_either takes_whole keeps in_field holds
+either_whole left (field v) = refl
+either_whole left (kept v) = refl
+either_whole left gone = refl
+
+-- Whichever way the use goes, it gets what the object holds, never what was left in the field.
+pub either_sound : (fits : ℕ → Bool) (opened wide : Bool) (left : ℕ) {held : Option ℕ} {at : Place}
+    → Run fits opened wide held at → takes_either left at ≡ found held
+either_sound fits opened wide left {held} {at} r =
+  let e = either_whole left at in
+  let w = whole_sound fits opened wide r in
+  grind_qf (e, w)
+
+put_plain : (fits : ℕ → Bool) (v : ℕ) (b : Bool) → fits v ≡ b → keeps (cond b (field v) (kept v)) ≡ false
+    → (cond b (field v) (kept v) ≡ field v) × (fits v ≡ true)
+unfolding keeps
+put_plain fits v true f e = (refl, f)
+put_plain fits v false f e = absurd (grind_qf e)
+
+-- The value taken from the field is of the declared type, so a use of it needs no erased value.
+pub plain_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ} {at : Place}
+    → Run fits opened wide held at → keeps at ≡ false
+    → (v : ℕ) × (at ≡ field v) × (held ≡ some v) × (fits v ≡ true)
+unfolding keeps put
+plain_sound fits opened wide (built v f) e = (v, refl, refl, f)
+plain_sound fits opened wide (typed v r f) e = (v, refl, refl, f)
+plain_sound fits opened wide (keyed v r o) e = let p = put_plain fits v (fits v) refl e in (v, p.0, refl, p.1)
+plain_sound fits opened wide (deleted r o) e = absurd (grind_qf e)
+
+taken : (b : Bool) (h g : Option ℕ) → cond b (found h) refused ≡ found g → (h ≡ g) × (b ≡ true)
+taken true h g e = grind_qf e
+taken false h g e = absurd (grind_qf e)
+
+-- A slot of a wider type gets what the object holds, and only where its type has that value.
+pub wider_sound : (fits admits : ℕ → Bool) (none_too opened wide : Bool) {held g : Option ℕ} {at : Place}
+    → Run fits opened wide held at → takes_wider admits none_too at ≡ found g
+    → (held ≡ g) × (admitted admits none_too g ≡ true)
+unfolding takes_wider
+wider_sound fits admits none_too opened wide {held} {g} {at} r e =
+  let p = place_sound fits opened wide r in
+  let t = taken (admitted admits none_too (holds at)) (holds at) g e in
+  grind_qf (p, t.0, t.1)
+
+-- An answer the declared type gives (`typeof o.v` is "number"): `asking_kept_properties` in
+-- crates/smelt-codegen-rust/src/prepared.rs, through `Crate::asking_values` in crates/smelt-hir/src/krate.rs,
+-- keeps `by_type` where a read is `direct`, and asks the value elsewhere.
+unfoldable pub answer : Answer → ℕ → ℕ → ℕ
+answer direct by_type by_value = by_type
+answer checked by_type by_value = by_value
+
+-- The answer is the value's, when the type gives the one that all its values give.
+pub answer_sound : (fits : ℕ → Bool) (opened wide : Bool) (asked : ℕ → ℕ) (by_type : ℕ) {v : ℕ} {at : Place}
+    → ((u : ℕ) → fits u ≡ true → asked u ≡ by_type)
+    → (a : Answer) → plan opened wide ≡ a → Run fits opened wide (some v) at
+    → answer a by_type (asked v) ≡ asked v
+unfolding answer
+answer_sound fits opened wide asked by_type {v} all checked p r = refl
+answer_sound fits opened wide asked by_type {v} all direct p r =
+  let d = direct_sound fits opened wide p r in
+  grind_qf (d.2, all d.0 d.3)
+
+-- Where a key lives (`SmeltKeyed` in crates/smelt-runtime/src/runtime/keyed_record.rs). An operation on one key asks
+-- the open part first: the dictionary of the properties the type does not name. `beside` are the values kept beside
+-- the record, `named` the names the type declares, and `fields` what those hold.
+unfoldable pub orElse : Option ℕ → Option ℕ → Option ℕ
+orElse (some v) other = some v
+orElse none other = other
+
+-- the property the object has under `k`
+unfoldable pub looks : (ℕ → Bool) → (ℕ → Option ℕ) → (ℕ → Option ℕ) → (ℕ → Option ℕ) → ℕ → Option ℕ
+looks named beside fields part k = orElse (beside k) (cond (named k) (fields k) (part k))
+
+-- the open part after a write of `v` under `k`; `same` says whether two keys are one
+unfoldable pub stores : (ℕ → ℕ → Bool) → (ℕ → Option ℕ) → ℕ → ℕ → ℕ → Option ℕ
+stores same part k v j = cond (same j k) (some v) (part j)
+
+both_ways : (b : Bool) → b ≡ true → b ≡ false → false ≡ true
+both_ways true t f = absurd (grind_qf f)
+both_ways false t f = absurd (grind_qf t)
+
+stores_other : (v : ℕ) (held : Option ℕ) (b : Bool) → held ≡ none → (b ≡ true → false ≡ true)
+    → cond b (some v) held ≡ none
+stores_other v held true e hit = absurd (grind_qf (hit refl))
+stores_other v held false e hit = e
+
+-- The open part never has a name the type declares: a write puts only other keys there.
+pub part_stays_open : (named : ℕ → Bool) (same : ℕ → ℕ → Bool) (part : ℕ → Option ℕ) (k v : ℕ)
+    → ((j : ℕ) → same j k ≡ true → named j ≡ named k)
+    → ((j : ℕ) → named j ≡ true → part j ≡ none) → named k ≡ false
+    → (j : ℕ) → named j ≡ true → stores same part k v j ≡ none
+unfolding stores
+part_stays_open named same part k v one clean new j d =
+  stores_other v (part j) (same j k) (clean j d) (λ s. both_ways (named j) d (grind_qf (one j s, new)))
+
+entry : (named : Bool) (own held : Option ℕ) (v : ℕ)
+    → (named ≡ true → held ≡ none) → held ≡ some v → cond named own held ≡ some v
+entry true own held v clean e = absurd (grind_qf (clean refl, e))
+entry false own held v clean e = e
+
+nothing_beside : (kept other : Option ℕ) (v : ℕ) → kept ≡ none → other ≡ some v → orElse kept other ≡ some v
+unfolding orElse
+nothing_beside none other v b e = e
+nothing_beside (some w) other v b e = absurd (grind_qf b)
+
+-- With nothing beside the record, what the open part has under a key is the property.
+pub entry_sound : (named : ℕ → Bool) (beside fields part : ℕ → Option ℕ) (k v : ℕ)
+    → ((j : ℕ) → named j ≡ true → part j ≡ none) → beside k ≡ none → part k ≡ some v
+    → looks named beside fields part k ≡ some v
+unfolding looks
+entry_sound named beside fields part k v clean b e =
+  nothing_beside (beside k) (cond (named k) (fields k) (part k)) v b (entry (named k) (fields k) (part k) v (clean k) e)
+
+own_part : (b : Bool) (own held : Option ℕ) → b ≡ false → cond b own held ≡ held
+own_part true own held e = absurd (grind_qf e)
+own_part false own held e = refl
+
+none_kept : (kept other : Option ℕ) → kept ≡ none → orElse kept other ≡ other
+unfolding orElse
+none_kept none other e = refl
+none_kept (some w) other e = absurd (grind_qf e)
+
+-- With nothing beside the record, a key that is no declared name is in the open part or nowhere: what the open part
+-- answers for it, an absence as well, is the answer.
+pub open_key_sound : (named : ℕ → Bool) (beside fields part : ℕ → Option ℕ) (k : ℕ)
+    → beside k ≡ none → named k ≡ false → looks named beside fields part k ≡ part k
+unfolding looks
+open_key_sound named beside fields part k b new =
+  grind_qf (none_kept (beside k) (cond (named k) (fields k) (part k)) b, own_part (named k) (fields k) (part k) new)
+
+own_field : (b : Bool) (own held : Option ℕ) → b ≡ true → cond b own held ≡ own
+own_field true own held e = refl
+own_field false own held e = absurd (grind_qf e)
+
+-- With nothing beside the record, a declared name is its field, whatever the open part has.
+pub named_key_sound : (named : ℕ → Bool) (beside fields part : ℕ → Option ℕ) (k : ℕ)
+    → beside k ≡ none → named k ≡ true → looks named beside fields part k ≡ fields k
+unfolding looks
+named_key_sound named beside fields part k b own =
+  grind_qf (none_kept (beside k) (cond (named k) (fields k) (part k)) b, own_field (named k) (fields k) (part k) own)
+
+-- `smelt_is_seen` in the same file: the object may be of another type than the one its handle has (`Kid` seen as the
+-- interface it extends), and that type may declare names the handle's does not.
+pub data Handle : Type 0 where
+  itself : Handle  -- of the handle's type
+  seen : Handle    -- of another one
+
+-- the names the object's type declares; the code knows those of the handle's type
+unfoldable pub names : Handle → (ℕ → Bool) → (ℕ → Bool) → ℕ → Bool
+names itself declared others = declared
+names seen declared others = others
+
+not_itself : seen ≡ itself → false ≡ true
+not_itself e = absurd (grind_qf e)
+
+-- For an object of the handle's own type, a key its type does not name is in the open part or nowhere. The code
+-- looks there alone only then: another object may declare the key.
+pub handle_key_sound : (h : Handle) (declared others : ℕ → Bool) (beside fields part : ℕ → Option ℕ) (k : ℕ)
+    → h ≡ itself → beside k ≡ none → declared k ≡ false
+    → looks (names h declared others) beside fields part k ≡ part k
+unfolding names
+handle_key_sound itself declared others beside fields part k same b new =
+  open_key_sound declared beside fields part k b new
+handle_key_sound seen declared others beside fields part k same b new = absurd (grind_qf (not_itself same))
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding plan
+runs = tt

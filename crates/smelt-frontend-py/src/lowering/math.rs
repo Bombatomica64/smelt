@@ -52,6 +52,9 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(operand_ty), Some(Type::Union(_))) {
             return self.union_member_dispatch(operand, span, body, |this, member, inner| this.numeric_abs(member, span, inner));
         }
+        if self.class_method_dispatch(operand_ty, "__abs__").is_some() {
+            return self.protocol_method_expr(ProtocolMethodCall { receiver: operand, method: "__abs__".to_owned(), args: Vec::new() }, body);
+        }
         if !matches!(
             self.ctx.krate.types.get(operand_ty),
             Some(Type::PyInt | Type::Float)

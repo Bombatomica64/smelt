@@ -157,3 +157,44 @@ fn a_wider_dictionary_shares_its_entries() {
         assert_eq!(read_can_throw(&source), expected, "{wide}");
     }
 }
+
+/// The shared cases of `proofs/cases/open.json`, which `AnTT` runs on the model:
+/// a named property is read past its field exactly where a key the program
+/// computes, or a view with a wider type, may have written it.
+#[test]
+fn a_named_property_of_an_open_record_is_checked() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        open: bool,
+        wide: bool,
+        answer: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Cases {
+        cases: Vec<Case>,
+    }
+    let cases: Cases = serde_json::from_str(include_str!("../../../../proofs/cases/open.json"))
+        .unwrap_or_else(|error| fail(error.to_string()));
+    assert!(!cases.cases.is_empty());
+    for case in cases.cases {
+        let signature = if case.open {
+            "[key: string]: number | string; "
+        } else {
+            ""
+        };
+        let write = if case.wide { "o.v = 'a';" } else { "" };
+        let source = format!(
+            "interface Own {{ {signature}v: number }}\n\
+             interface Wide {{ v: number | string }}\n\
+             function set(o: Wide): void {{ {write} }}\n\
+             function read(o: Own) {{ return o.v; }}\n"
+        );
+        assert_eq!(
+            read_can_throw(&source),
+            case.answer == "checked",
+            "{}",
+            case.name
+        );
+    }
+}

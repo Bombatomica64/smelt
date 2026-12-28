@@ -606,12 +606,15 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("dict set receiver must be a place operand"));
         };
         let dict_text = self.assignment_place_expr(dict_place)?;
-        let early_key = Self::argument_before_guard(
-            dict_place,
-            key,
-            self.dict_key_operand_expr(key, *key_ty)?,
-            "smelt_key",
-        );
+        // A record is keyed by the text of any value, `"null"` included. A `Map`
+        // holds the key itself.
+        let is_map = matches!(self.mir.types.get(dict_ty), Some(Type::JsMap(..)));
+        let key_text = if is_map && self.renders_erased(self.operand_ty(key)?)? {
+            self.value_at_type(key, *key_ty)?
+        } else {
+            self.dict_key_operand_expr(key, *key_ty)?
+        };
+        let early_key = Self::argument_before_guard(dict_place, key, key_text, "smelt_key");
         let early_value = Self::argument_before_guard(
             dict_place,
             value,

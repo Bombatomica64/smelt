@@ -365,24 +365,7 @@ impl ModuleBuilder<'_> {
                 let lowered_item = self.ts_type_to_hir(item)?;
                 Ok(self.ctx.krate.types.intern(Type::Set(lowered_item)))
             }
-            ("Record", [key, value]) => {
-                let lowered_value = self.ts_type_to_hir(value)?;
-                let lowered_key = match self.record_key_type_to_hir(key, reference.span) {
-                    Ok(key) => key,
-                    Err(error)
-                        if matches!(self.ctx.krate.types.get(lowered_value), Some(Type::Never)) =>
-                    {
-                        drop(error);
-                        self.ctx.krate.types.intern(Type::String)
-                    }
-                    Err(error) => return Err(error),
-                };
-                Ok(self
-                    .ctx
-                    .krate
-                    .types
-                    .intern(Type::Dict(lowered_key, lowered_value)))
-            }
+            ("Record", [key, value]) => self.record_type(key, value, reference.span),
             // A `WeakMap<K, V>`/`WeakSet<T>` is the same keyed store as a
             // `Map`/`Set` whose value is marked weak when constructed
             // (`ModuleBuilder::weak_collection_of`): its type is the store's.
@@ -739,6 +722,29 @@ impl ModuleBuilder<'_> {
                 }))
             }
         }
+    }
+
+    /// `Record<key, value>` of the lib.
+    pub(in crate::lowering) fn record_type(
+        &mut self,
+        key: &oxc::ast::ast::TSType<'_>,
+        value: &oxc::ast::ast::TSType<'_>,
+        span: oxc::span::Span,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let lowered_value = self.ts_type_to_hir(value)?;
+        let lowered_key = match self.record_key_type_to_hir(key, span) {
+            Ok(key) => key,
+            Err(error) if matches!(self.ctx.krate.types.get(lowered_value), Some(Type::Never)) => {
+                drop(error);
+                self.ctx.krate.types.intern(Type::String)
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Dict(lowered_key, lowered_value)))
     }
 
     /// The module a type name was imported from when the crate cannot have it.

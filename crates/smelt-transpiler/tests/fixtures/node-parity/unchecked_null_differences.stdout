@@ -1,0 +1,16 @@
+stored throws expected string, got null
+computed throws expected number, got null
+union throws expected string | boolean, got null
+ignored argument throws expected string, got null
+result in a try 13
+element throws expected number, got null
+walk left early throws expected string, got null at [1]
+generic list 2
+generic result throws expected string, got null
+generic nullable true
+boolean false
+written null 1
+written null read 0
+written null list 0
+written null function 1
+written null twice 1

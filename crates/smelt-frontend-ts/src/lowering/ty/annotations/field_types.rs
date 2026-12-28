@@ -190,6 +190,11 @@ impl ModuleBuilder<'_> {
                 {
                     return Ok(ty);
                 }
+                // The names it declares come first: what is left is one of the
+                // other properties its index signature describes.
+                if let Some(ty) = self.open_value_type(receiver_ty) {
+                    return Ok(ty);
+                }
                 // Static resolution is exhausted: the field is not a declared
                 // named field/method, an index-signature value, a builtin
                 // member, or reachable through the base class or interface
@@ -219,8 +224,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type of the member `field` a class or interface type declares or
-    /// inherits: a field, a getter, a method, an index signature's value. `None`
-    /// is a name it does not have, as far as the types tell.
+    /// inherits: a field, a getter, a method. `None` is a name it does not have, as
+    /// far as the types tell; an index signature is not asked.
     pub(in crate::lowering) fn declared_class_member_type(
         &mut self,
         receiver_ty: smelt_hir::TypeId,
@@ -353,7 +358,6 @@ impl ModuleBuilder<'_> {
                 self.type_argument_substitution(type_params, args, self.span(0, 0))?;
             field_data
                 .map(|(ty, optional)| self.instantiate_field_type(ty, optional, &substitutions))
-                .or_else(|| self.interfaces.index_value(name))
         } else {
             None
         };
@@ -401,20 +405,12 @@ impl ModuleBuilder<'_> {
                 self.instantiate_field_type(ty, optional, &class_substitutions)
             })
         };
-        // A class string/number index signature contributes a keyed
-        // store whose value type is statically known. When no declared
-        // named field or method matches, resolve the access through the
-        // index signature's value type instead of erasing it. Named
-        // members are tried first (above) so declared fields keep their
-        // concrete types; this is only the dynamic-keyed fallback.
-        let class_index_field = self.classes.index_value(name);
         if let Some(ty) = class_field
             .or(sidecar_field)
             .or(sidecar_method)
             .or(interface_field)
             .or(interface_method)
             .or(alias_field)
-            .or(class_index_field)
         {
             return Ok(Some(ty));
         }
@@ -543,8 +539,7 @@ impl ModuleBuilder<'_> {
             .find(|item| item.name == field)
             .map(|item| (item.ty, item.optional));
         Ok(field_data
-            .map(|(ty, optional)| self.instantiate_field_type(ty, optional, &substitutions))
-            .or_else(|| self.interfaces.index_value(name)))
+            .map(|(ty, optional)| self.instantiate_field_type(ty, optional, &substitutions)))
     }
 
     /// Apply generic substitutions and optional wrapping for a structural field.
