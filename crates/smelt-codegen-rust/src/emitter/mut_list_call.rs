@@ -65,6 +65,7 @@ impl FunctionEmitter<'_> {
         for (index, ((arg, written), target_ty)) in
             args.iter().zip(lists).zip(target_tys).enumerate()
         {
+            let param = function.params.get(index).copied();
             if let Some((place, kind)) = written {
                 let access = self.mut_list_place_access(&place)?;
                 let place_ty = self.place_ty(&place)?;
@@ -144,21 +145,20 @@ impl FunctionEmitter<'_> {
                     ),
                     None => None,
                 };
-                rendered_args.push(
-                    match (bound, self.mir.types.get(target_ty)) {
-                        (Some(ty), _) => self.value_at_type(arg, ty)?,
-                        (None, Some(Type::TypeParam { name }))
-                            if !self.argument_binds_alone(function, index, *name)? =>
-                        {
-                            self.erase(arg)?
-                        }
-                        (None, Some(Type::TypeParam { .. })) => self.operand_expr(arg)?,
-                        (None, _) => self.value_at_type(arg, target_ty)?,
+                let value = match (bound, self.mir.types.get(target_ty)) {
+                    (Some(ty), _) => self.value_at_type(arg, ty)?,
+                    (None, Some(Type::TypeParam { name }))
+                        if !self.argument_binds_alone(function, index, *name)? =>
+                    {
+                        self.erase(arg)?
                     }
-                    .into_string(),
-                );
+                    (None, Some(Type::TypeParam { .. })) => self.operand_expr(arg)?,
+                    (None, _) => self.value_at_type(arg, target_ty)?,
+                };
+                rendered_args.push(self.given_to(function, param, value).into_string());
             } else {
-                rendered_args.push(self.value_at_type(arg, target_ty)?.into_string());
+                let value = self.value_at_type(arg, target_ty)?;
+                rendered_args.push(self.given_to(function, param, value).into_string());
             }
         }
         let arg_values = rendered_args.join(", ");

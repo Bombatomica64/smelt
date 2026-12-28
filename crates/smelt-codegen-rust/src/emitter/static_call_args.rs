@@ -703,7 +703,9 @@ impl FunctionEmitter<'_> {
         callee_bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<Vec<RustExpr>, EmitError> {
         let mut rendered = Vec::with_capacity(args.len());
+        let receiver = usize::from(matches!(function.origin, HirOrigin::ClassMethod { .. }));
         for (index, (kind, arg)) in arguments.kinds.iter().zip(args).enumerate() {
+            let param = function.params.get(index.saturating_add(receiver)).copied();
             let omittable = function.rest != Some(index)
                 && function
                     .required_params
@@ -728,15 +730,14 @@ impl FunctionEmitter<'_> {
                 Some(value) if matches!(kind, StaticArgumentKind::MutableReference { .. }) => {
                     rendered.push(RustExpr::loose(format!("&mut ({})", value.delimited())));
                 }
-                Some(value) => rendered.push(value),
+                Some(value) => rendered.push(self.given_to(function, param, value)),
                 None => match self.handle_argument(kind, function, args, index)? {
                     Some(value) => rendered.push(value),
-                    None => rendered.extend(self.render_static_call_argument(
-                        kind,
-                        function,
-                        arg,
-                        callee_bindings,
-                    )?),
+                    None => {
+                        let value =
+                            self.render_static_call_argument(kind, function, arg, callee_bindings)?;
+                        rendered.extend(value.map(|it| self.given_to(function, param, it)));
+                    }
                 },
             }
         }

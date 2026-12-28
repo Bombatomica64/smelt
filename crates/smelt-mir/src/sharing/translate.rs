@@ -106,9 +106,14 @@ impl Model {
             let closed = closed_locals(source, row, *body);
             let is_closed =
                 |local: &LocalId| closed.get(local.index()).is_some_and(Option::is_some);
+            let is_free = |local: &LocalId| {
+                let decl = body.local_decl(*local);
+                decl.is_none_or(|it| is_plain(source.mir, it.ty))
+            };
             let settle = |(how, local): (&Taken, &LocalId)| match how {
-                // What the function does with it is not all in the model.
-                Taken::Free => is_closed(local).then_some(true),
+                // What the function does with it is not all in the model, or Rust
+                // copies it for nothing.
+                Taken::Free => (is_closed(local) || is_free(local)).then_some(true),
                 Taken::Owned | Taken::Written => Some(true),
                 Taken::Lent => Some(false),
             };
@@ -122,6 +127,7 @@ impl Model {
                 .push(body.params.iter().copied().zip(0..).collect());
         }
         model.parameters = model.settled.len();
+        let counts: Vec<usize> = bodies.iter().map(|body| body.params.len()).collect();
         let mut made = 0;
         for (row, body) in bodies.into_iter().enumerate() {
             let (translated, places) =
@@ -129,6 +135,7 @@ impl Model {
             model.program.push(translated);
             model.places.push(places);
         }
+        model.settle_assigned(&counts);
         // A temporary has a number no site has.
         let sites = model.sites.len();
         for step in model
@@ -142,6 +149,25 @@ impl Model {
             }
         }
         model
+    }
+}
+
+impl Model {
+    /// Settles that a parameter the function assigns owns its values.
+    /// `counts` has how many parameters each body has: its first names.
+    fn settle_assigned(&mut self, counts: &[usize]) {
+        for ((body, kinds), count) in self.program.iter().zip(&self.kind).zip(counts) {
+            let steps = body.blocks.iter().flat_map(|block| &block.steps);
+            for kind in steps
+                .filter_map(Step::fills)
+                .filter(|name| name < count)
+                .filter_map(|name| kinds.get(name))
+            {
+                if let Some(open @ None) = self.settled.get_mut(*kind) {
+                    *open = Some(true);
+                }
+            }
+        }
     }
 }
 

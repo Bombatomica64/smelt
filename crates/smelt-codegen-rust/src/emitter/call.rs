@@ -1322,7 +1322,8 @@ impl FunctionEmitter<'_> {
         place_converted(&mut rendered_args, converted);
         for param in function.params.iter().skip(args.len()) {
             let target_ty = self.function_local_decl(function, *param)?.ty;
-            rendered_args.push(self.missing_argument_value(target_ty)?);
+            let value = self.missing_argument_value(target_ty)?;
+            rendered_args.push(self.given_to(function, Some(*param), value));
         }
         if self
             .context
@@ -1396,7 +1397,8 @@ impl FunctionEmitter<'_> {
                     monomorphization.as_ref().map(|pinned| &pinned.bindings),
                 )?);
             } else {
-                rendered_args.push(self.missing_argument_value(target_ty)?);
+                let value = self.missing_argument_value(target_ty)?;
+                rendered_args.push(self.given_to(function, Some(*param), value));
             }
         }
         let arg_values = rendered_args.join(", ");

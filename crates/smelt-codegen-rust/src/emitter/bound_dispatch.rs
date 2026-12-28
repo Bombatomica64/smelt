@@ -402,6 +402,7 @@ fn member_arguments(
                         &emitter.render_scope(),
                     )?
                     .into_string(),
+                ParameterPassing::Reference => format!("&smelt_arg_{index}"),
                 ParameterPassing::Owned => format!("smelt_arg_{index}"),
             })
         })

@@ -419,6 +419,9 @@ pub(crate) struct EmitContext {
     /// The analyses of the program's bodies, shared by every context that
     /// reads the same prepared program (see [`body_analyses`]).
     body_analyses: std::rc::Rc<body_analyses::BodyAnalyses>,
+    /// The parameters taken as a `&T`; empty until the representation plan is
+    /// made ([`smelt_mir::sharing`]).
+    lent_parameters: std::rc::Rc<HashSet<(FuncId, LocalId)>>,
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
     call_decisions: Option<std::rc::Rc<CallDecisions>>,
@@ -789,6 +792,7 @@ impl EmitContext {
             generic_candidates: std::rc::Rc::default(),
             map_key_bounds: map_key_bounds::plan(mir),
             body_analyses: std::rc::Rc::default(),
+            lent_parameters: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
             weak_receivers,
@@ -1132,6 +1136,11 @@ impl EmitContext {
     /// Return which type-parameter positions the emitted Rust declares.
     pub(crate) fn type_param_elision(&self) -> &crate::generic_elision::TypeParamElision {
         &self.type_param_elision
+    }
+
+    /// Whether `function` takes `param` as a `&T`.
+    pub(crate) fn is_lent(&self, function: FuncId, param: LocalId) -> bool {
+        self.lent_parameters.contains(&(function, param))
     }
 
     /// Which call arguments each callee only reads (see

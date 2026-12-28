@@ -44,8 +44,9 @@ use crate::emitter::erasure_view::{self, ErasureView, Lowered};
 use crate::emitter::plan::RepresentationPlan;
 use crate::emitter::typedness::{self, TypednessMeasurement};
 use crate::{
-    EmitError, class_getter_slots, destination_instances, function_arguments, implicit_generics,
-    settle_class_getter_slots, settle_destination_instances, settle_function_arguments,
+    CrateKind, EmitError, class_getter_slots, destination_instances, function_arguments,
+    implicit_generics, settle_class_getter_slots, settle_destination_instances,
+    settle_function_arguments,
 };
 
 /// A program whose types are settled for emission.
@@ -134,6 +135,16 @@ impl<'mir> SettledProgram<'mir> {
     ///
     /// Propagates an [`EmitError`] from a type or a call that cannot be decided.
     pub fn prepare(&self) -> Result<PreparedProgram<'_>, EmitError> {
+        self.prepare_for(CrateKind::Library)
+    }
+
+    /// [`Self::prepare`] for a crate of the given `kind`: what a library exports,
+    /// code outside may call.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::prepare`].
+    pub fn prepare_for(&self, kind: CrateKind) -> Result<PreparedProgram<'_>, EmitError> {
         debug_assert!(
             smelt_mir::validate(&self.mir).is_empty(),
             "settling left invalid MIR: {:?}",
@@ -141,7 +152,7 @@ impl<'mir> SettledProgram<'mir> {
         );
         Ok(PreparedProgram {
             mir: &self.mir,
-            plan: RepresentationPlan::decide(&self.mir)?,
+            plan: RepresentationPlan::decide(&self.mir, kind)?,
         })
     }
 }

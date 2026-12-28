@@ -30,7 +30,7 @@ impl Decided {
             panic!("settling failed: {source}");
         };
         let settled_mir = settled.mir().clone();
-        let Ok(plan) = RepresentationPlan::decide(&settled_mir) else {
+        let Ok(plan) = RepresentationPlan::decide(&settled_mir, crate::CrateKind::Library) else {
             panic!("planning failed: {source}");
         };
         Self {
