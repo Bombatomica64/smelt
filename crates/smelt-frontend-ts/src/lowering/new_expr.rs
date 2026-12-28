@@ -205,26 +205,21 @@ impl ModuleBuilder<'_> {
                 // A member of a value holds a constructor at run time, so
                 // `new table.p()` constructs through it below; only a member of
                 // a namespace names a class.
+                let mut root = member.object.without_parentheses();
+                while let Expression::StaticMemberExpression(outer) = root {
+                    root = outer.object.without_parentheses();
+                }
                 let member_of_value = matches!(
-                    &member.object,
+                    root,
                     Expression::Identifier(object)
                         if self.scope.is_bound(object.name.as_str())
                             || self.mutable_global_ref(object.name.as_str()).is_some()
                 );
-                if member_of_value && !new_expr.arguments.iter().any(Argument::is_spread) {
+                if member_of_value {
                     let callee = self.expression(&new_expr.callee, body)?;
                     let ty = Self::expr_ty(body, callee);
                     if self.ctx.krate.types.get(ty) == Some(&Type::Unknown) {
-                        let args = new_expr
-                            .arguments
-                            .iter()
-                            .map(|arg| self.argument(arg, body))
-                            .collect::<Result<Vec<_>, _>>()?;
-                        return Ok(body.push_expr(Expr {
-                            kind: ExprKind::Construct { callee, args },
-                            ty,
-                            span: self.span(new_expr.span.start, new_expr.span.end),
-                        }));
+                        return self.construct_value(callee, new_expr, ty, &[], body);
                     }
                 }
                 let class_name = self.intern_type_name(member.property.name.as_str());
@@ -261,11 +256,6 @@ impl ModuleBuilder<'_> {
             // computed callee can only hold a function value, and constructing
             // through one is JavaScript `[[Construct]]`: the same
             // `ExprKind::Construct` the named-binding path below uses.
-            //
-            // The SPREAD form (`new f(...args)`) still lowers as a dynamic call:
-            // `ExprKind::Construct` carries positional arguments, and a runtime
-            // argument vector needs its own node. Until it has one, `new
-            // f(...args)` keeps the pre-construction behavior.
             let callee_value = self.expression(&new_expr.callee, body)?;
             return self.construct_through_value(callee_value, new_expr, span, body);
         };
@@ -306,6 +296,33 @@ impl ModuleBuilder<'_> {
         self.new_class_expression_named(callee.name.as_str(), new_expr, body, type_hint)
     }
 
+    /// `[[Construct]]` of the value `callee` with the arguments of `new_expr`,
+    /// each at the type `hints` has for it.
+    fn construct_value(
+        &mut self,
+        callee: smelt_hir::ExprId,
+        new_expr: &oxc::ast::ast::NewExpression<'_>,
+        ty: smelt_hir::TypeId,
+        hints: &[smelt_hir::TypeId],
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(new_expr.span.start, new_expr.span.end);
+        let kind = if new_expr.arguments.iter().any(Argument::is_spread) {
+            let item_ty = self.erase_with(ErasureReason::DynamicOperator, "spread arguments");
+            let args = self.packed_spread_arguments(item_ty, &new_expr.arguments, span, body)?;
+            ExprKind::ConstructSpread { callee, args }
+        } else {
+            let args = new_expr
+                .arguments
+                .iter()
+                .enumerate()
+                .map(|(index, arg)| self.argument_with_hint(arg, body, hints.get(index).copied()))
+                .collect::<Result<Vec<_>, _>>()?;
+            ExprKind::Construct { callee, args }
+        };
+        Ok(body.push_expr(Expr { kind, ty, span }))
+    }
+
     /// `new <callee>(..)` where `callee_value` is a value holding a constructor
     /// at run time.
     pub(super) fn construct_through_value(
@@ -329,6 +346,9 @@ impl ModuleBuilder<'_> {
                         self.erase_with(ErasureReason::ByName, "new on dynamic callee"),
                     )
                 });
+            if self.construct_through_value_is_dynamic(result_ty) {
+                return self.construct_value(callee_value, new_expr, result_ty, &params, body);
+            }
             if new_expr.arguments.iter().any(Argument::is_spread) {
                 let spread_item_ty =
                     self.erase_with(ErasureReason::DynamicOperator, "spread arguments");
@@ -349,25 +369,17 @@ impl ModuleBuilder<'_> {
                 .enumerate()
                 .map(|(index, arg)| self.argument_with_hint(arg, body, params.get(index).copied()))
                 .collect::<Result<Vec<_>, _>>()?;
-            let kind = if self.construct_through_value_is_dynamic(result_ty) {
-                ExprKind::Construct {
-                    callee: callee_value,
-                    args,
+            let args = match callable_ty.and_then(|ty| self.ctx.krate.types.get(ty).cloned()) {
+                Some(Type::Function(function)) => {
+                    self.pack_value_call_arguments(&function, args, &[], span, body)
                 }
-            } else {
-                let args = match callable_ty.and_then(|ty| self.ctx.krate.types.get(ty).cloned()) {
-                    Some(Type::Function(function)) => {
-                        self.pack_value_call_arguments(&function, args, &[], span, body)
-                    }
-                    _ => args,
-                };
-                ExprKind::ClosureCall {
-                    callee: callee_value,
-                    args,
-                }
+                _ => args,
             };
             return Ok(body.push_expr(Expr {
-                kind,
+                kind: ExprKind::ClosureCall {
+                    callee: callee_value,
+                    args,
+                },
                 ty: result_ty,
                 span,
             }));
@@ -464,19 +476,7 @@ impl ModuleBuilder<'_> {
                     self.identifier_expression(name, callee_span.start, callee_span.end, body)?;
                 let unknown_ty =
                     self.erase_with(ErasureReason::ByName, "new on dynamic constructor value");
-                let args = new_expr
-                    .arguments
-                    .iter()
-                    .map(|arg| self.argument(arg, body))
-                    .collect::<Result<Vec<_>, _>>()?;
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::Construct {
-                        callee: callee_expr,
-                        args,
-                    },
-                    ty: unknown_ty,
-                    span: self.span(new_expr.span.start, new_expr.span.end),
-                }));
+                return self.construct_value(callee_expr, new_expr, unknown_ty, &[], body);
             }
             if self.names_import_value(name)
                 || self.module_globals.contains_key(name)
@@ -970,19 +970,9 @@ impl ModuleBuilder<'_> {
             )?;
             let unknown_ty =
                 self.erase_with(ErasureReason::ByName, "new on dynamic constructor value");
-            let args = new_expr
-                .arguments
-                .iter()
-                .map(|arg| self.argument(arg, body))
-                .collect::<Result<Vec<_>, _>>()?;
-            return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::Construct {
-                    callee: callee_expr,
-                    args,
-                },
-                ty: unknown_ty,
-                span: self.span(new_expr.span.start, new_expr.span.end),
-            })));
+            return self
+                .construct_value(callee_expr, new_expr, unknown_ty, &[], body)
+                .map(Some);
         }
         let Some(Type::Function(function)) = self.ctx.krate.types.get(local_ty).cloned() else {
             return Ok(None);
@@ -993,6 +983,11 @@ impl ModuleBuilder<'_> {
             callee.span.end,
             body,
         )?;
+        if self.construct_through_value_is_dynamic(function.return_ty) {
+            return self
+                .construct_value(callee_expr, new_expr, function.return_ty, &[], body)
+                .map(Some);
+        }
         let args = new_expr
             .arguments
             .iter()
@@ -1005,21 +1000,13 @@ impl ModuleBuilder<'_> {
             .map(Argument::is_spread)
             .collect::<Vec<_>>();
         let call_span = self.span(new_expr.span.start, new_expr.span.end);
-        let kind = if self.construct_through_value_is_dynamic(function.return_ty) {
-            ExprKind::Construct {
-                callee: callee_expr,
-                args,
-            }
-        } else {
-            let args =
-                self.pack_value_call_arguments(&function, args, &spread_positions, call_span, body);
-            ExprKind::ClosureCall {
-                callee: callee_expr,
-                args,
-            }
-        };
+        let args =
+            self.pack_value_call_arguments(&function, args, &spread_positions, call_span, body);
         Ok(Some(body.push_expr(Expr {
-            kind,
+            kind: ExprKind::ClosureCall {
+                callee: callee_expr,
+                args,
+            },
             ty: function.return_ty,
             span: self.span(new_expr.span.start, new_expr.span.end),
         })))
@@ -1146,10 +1133,7 @@ impl ModuleBuilder<'_> {
         let lowered = self
             .classes
             .item(name)
-            .and_then(|item| match self.item_ref(item) {
-                Item::Class(class) => Some(class.clone()),
-                _ => None,
-            });
+            .is_some_and(|item| matches!(self.item_ref(item), Item::Class(_)));
         let class = self.resolved_class_symbol(name);
         // A module-level per-evaluation class (one extending a class a
         // function returns) is its statics frame, held in a module global
@@ -1161,24 +1145,9 @@ impl ModuleBuilder<'_> {
                 span: self.span(start, end),
             }));
         }
-        let params = if let Some(lowered) = &lowered {
-            Some(lowered.constructor.map_or_else(Vec::new, |item| {
-                match self.item_ref(item) {
-                    Item::Function(function) => function
-                        .params
-                        .iter()
-                        .filter(|param| self.ctx.krate.symbols.get(param.name) != Some("this"))
-                        .map(|param| param.ty)
-                        .collect(),
-                    _ => Vec::new(),
-                }
-            }))
-        } else if self.classes.is_known(name) {
-            // The class is named inside its own bodies.
-            Some(self.constructor_params(class, 0).types)
-        } else {
-            None
-        };
+        // A class named inside its own bodies is known before it is lowered.
+        let params =
+            (lowered || self.classes.is_known(name)).then(|| self.constructor_params(class, 0));
         let constructor = match params {
             Some(_) if self.class_is_abstract(name) => None,
             Some(params) => {
@@ -1187,8 +1156,8 @@ impl ModuleBuilder<'_> {
                     args: Vec::new(),
                 });
                 let hint = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                    params,
-                    rest: None,
+                    params: params.types,
+                    rest: params.rest,
                     required_params: None,
                     mutable_params: Vec::new(),
                     return_ty: instance_ty,
