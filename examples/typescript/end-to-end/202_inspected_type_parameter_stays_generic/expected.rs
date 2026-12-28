@@ -1947,15 +1947,15 @@ impl<K, V> SmeltJsMap<K, V> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn contains_key(&self, key: &K) -> bool { let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
     fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
-    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn insert(&self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
+    fn remove(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
@@ -1965,8 +1965,8 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
             Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
         }
     }
-    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
+    fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
         let hash = key.js_key_hash();
         let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
@@ -2181,7 +2181,7 @@ impl<T> SmeltJsSet<T> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
@@ -2195,8 +2195,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
     }
     fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn insert(&mut self, value: T) -> bool {
+    fn insert(&self, value: T) -> bool {
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
@@ -2207,8 +2206,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         store.entries.push(value);
         true
     }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn remove(&mut self, value: &T) -> bool {
+    fn remove(&self, value: &T) -> bool {
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
@@ -2218,7 +2216,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         true
     }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
+    fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
     fn is_superset(&self, other: &Self) -> bool { other.is_subset(self) }
@@ -5720,21 +5718,21 @@ fn main() {
     let _smelt_tmp_80: Box_;
     let _smelt_tmp_81: f64;
     SMELT_GLOBAL_BOX_0.with(|_| ());
-    let _smelt_tmp_4: bool = is_nil(1.0);
-    let _smelt_tmp_5: bool = is_nil(JsString::from("a"));
+    let _smelt_tmp_4: bool = is_nil(&1.0);
+    let _smelt_tmp_5: bool = is_nil(&JsString::from("a"));
     _smelt_tmp_6 = SMELT_GLOBAL_BOX_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_7: bool = is_nil(_smelt_tmp_6);
-    let _smelt_tmp_8: bool = is_nil(0.0);
+    let _smelt_tmp_7: bool = is_nil(&_smelt_tmp_6);
+    let _smelt_tmp_8: bool = is_nil(&0.0);
     let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_4, _smelt_tmp_5, _smelt_tmp_7, _smelt_tmp_8)); };
-    let _smelt_tmp_10: bool = is_missing(1.0);
-    let _smelt_tmp_11: bool = is_missing(false);
+    let _smelt_tmp_10: bool = is_missing(&1.0);
+    let _smelt_tmp_11: bool = is_missing(&false);
     _smelt_tmp_12 = SMELT_GLOBAL_BOX_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_13: bool = is_missing(_smelt_tmp_12);
+    let _smelt_tmp_13: bool = is_missing(&_smelt_tmp_12);
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_10, _smelt_tmp_11, _smelt_tmp_13)); };
-    let _smelt_tmp_15: bool = is_null(1.0);
-    let _smelt_tmp_16: bool = is_null(JsString::new());
+    let _smelt_tmp_15: bool = is_null(&1.0);
+    let _smelt_tmp_16: bool = is_null(&JsString::new());
     _smelt_tmp_17 = SMELT_GLOBAL_BOX_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_18: bool = is_null(_smelt_tmp_17);
+    let _smelt_tmp_18: bool = is_null(&_smelt_tmp_17);
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_15, _smelt_tmp_16, _smelt_tmp_18)); };
     let _smelt_tmp_20: JsString = kind(1.0);
     let _smelt_tmp_21: JsString = kind(JsString::from("a"));
@@ -5760,27 +5758,27 @@ fn main() {
     let _smelt_tmp_41: Box_ = or_else(_smelt_tmp_39, _smelt_tmp_40);
     let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_console_number(_smelt_tmp_35), smelt_console_number(_smelt_tmp_36), _smelt_tmp_37, _smelt_tmp_38, smelt_console_number(_smelt_tmp_41.size))); };
     _smelt_tmp_43 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![0.0, 1.0, 2.0, 0.0, 3.0]; smelt_list_items });
-    let _smelt_tmp_44: SmeltList<f64> = compact(_smelt_tmp_43);
+    let _smelt_tmp_44: SmeltList<f64> = compact(&_smelt_tmp_43);
     _smelt_tmp_45 = JsString::join(_smelt_tmp_44.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     _smelt_tmp_46 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new(), JsString::from("a"), JsString::from("b")]; smelt_list_items });
-    let _smelt_tmp_47: SmeltList<JsString> = compact(_smelt_tmp_46);
+    let _smelt_tmp_47: SmeltList<JsString> = compact(&_smelt_tmp_46);
     _smelt_tmp_48 = JsString::join(_smelt_tmp_47.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_45, _smelt_tmp_48)); };
     _smelt_tmp_50 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
-    let _smelt_tmp_51: f64 = count_strings(_smelt_tmp_50);
+    let _smelt_tmp_51: f64 = count_strings(&_smelt_tmp_50);
     _smelt_tmp_52 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
-    let _smelt_tmp_53: f64 = count_strings(_smelt_tmp_52);
+    let _smelt_tmp_53: f64 = count_strings(&_smelt_tmp_52);
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_51), smelt_console_number(_smelt_tmp_53))); };
     _smelt_tmp_55 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
-    let _smelt_tmp_56: Vec<f64> = Into::<Vec<_>>::into(keep_defined(_smelt_tmp_55));
+    let _smelt_tmp_56: Vec<f64> = Into::<Vec<_>>::into(keep_defined(&_smelt_tmp_55));
     _smelt_tmp_57 = _smelt_tmp_56.len() as f64;
     _smelt_tmp_58 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
-    let _smelt_tmp_59: JsString = tally(_smelt_tmp_58);
+    let _smelt_tmp_59: JsString = tally(&_smelt_tmp_58);
     _smelt_tmp_60 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items });
-    let _smelt_tmp_61: JsString = tally(_smelt_tmp_60);
+    let _smelt_tmp_61: JsString = tally(&_smelt_tmp_60);
     _smelt_tmp_62 = SMELT_GLOBAL_BOX_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_63 = SmeltList::from({ let smelt_list_items: Vec<Box_> = vec![_smelt_tmp_62]; smelt_list_items });
-    let _smelt_tmp_64: JsString = tally(_smelt_tmp_63);
+    let _smelt_tmp_64: JsString = tally(&_smelt_tmp_63);
     let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_57), _smelt_tmp_59, _smelt_tmp_61, _smelt_tmp_64)); };
     shared = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
     let _smelt_tmp_67: SmeltList<f64> = { let smelt_mut_call_result = append_if_present(&mut shared, 3.0); smelt_mut_call_result };
@@ -5818,19 +5816,19 @@ impl Box_ {
 
 use super::*;
 
-pub(crate) fn is_nil<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> bool {
+pub(crate) fn is_nil<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T) -> bool {
     let _smelt_tmp_1: T = Default::default();
     let _smelt_tmp_2: bool = value.smelt_is_nullish();
     return _smelt_tmp_2;
 }
 
-pub(crate) fn is_missing<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> bool {
+pub(crate) fn is_missing<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T) -> bool {
     let _smelt_tmp_1: T = Default::default();
     let _smelt_tmp_2: bool = value.smelt_is_undefined_tag();
     return _smelt_tmp_2;
 }
 
-pub(crate) fn is_null<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> bool {
+pub(crate) fn is_null<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T) -> bool {
     let _smelt_tmp_1: T = Default::default();
     let _smelt_tmp_2: bool = value.smelt_is_null();
     return _smelt_tmp_2;
@@ -5854,7 +5852,7 @@ pub(crate) fn or_else<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
     return _smelt_tmp_3;
 }
 
-pub(crate) fn compact<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> SmeltList<T> {
+pub(crate) fn compact<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> SmeltList<T> {
     let mut item: T;
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
@@ -5878,7 +5876,7 @@ pub(crate) fn compact<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
     return SmeltList::from(out);
 }
 
-pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> f64 {
+pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> f64 {
     let mut _smelt_tmp_6: bool;
     let mut count: f64 = 0.0;
     for (_smelt_tmp_3, item) in items.borrow().iter().enumerate() {
@@ -5892,7 +5890,7 @@ pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnk
     return count;
 }
 
-pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> SmeltList<T> {
+pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> SmeltList<T> {
     let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
     let _smelt_tmp_1: T = Default::default();
     let _smelt_tmp_2: bool = !closure_arg_0.smelt_is_nullish();
@@ -5902,11 +5900,11 @@ pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnkn
     let _smelt_tmp_1: T = Default::default();
     let _smelt_tmp_2: bool = !closure_arg_0.smelt_is_nullish();
     _smelt_tmp_2
-    }); let smelt_array = &items; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = items; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_2;
 }
 
-pub(crate) fn tally<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> JsString {
+pub(crate) fn tally<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> JsString {
     let mut _smelt_tmp_7: JsString;
     let mut _smelt_tmp_8: f64;
     let mut _smelt_tmp_9: JsString;

@@ -2235,15 +2235,15 @@ impl<K, V> SmeltJsMap<K, V> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn contains_key(&self, key: &K) -> bool { let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
     fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
-    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn insert(&self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
+    fn remove(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
@@ -2253,8 +2253,8 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
             Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
         }
     }
-    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
+    fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
         let hash = key.js_key_hash();
         let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
@@ -2469,7 +2469,7 @@ impl<T> SmeltJsSet<T> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
@@ -2483,8 +2483,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
     }
     fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn insert(&mut self, value: T) -> bool {
+    fn insert(&self, value: T) -> bool {
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
@@ -2495,8 +2494,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         store.entries.push(value);
         true
     }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn remove(&mut self, value: &T) -> bool {
+    fn remove(&self, value: &T) -> bool {
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
@@ -2506,7 +2504,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         true
     }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
+    fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
     fn is_superset(&self, other: &Self) -> bool { other.is_subset(self) }
@@ -7146,14 +7144,14 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_20: ();
     let _smelt_tmp_22: ();
     let _smelt_tmp_2: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("path"), JsString::from("/app"))]);
-    let _smelt_tmp_3: JsString = with_defaults(Some(_smelt_tmp_2));
-    let _smelt_tmp_4: JsString = with_defaults(None::<SmeltRecord<JsString, JsString>>);
+    let _smelt_tmp_3: JsString = with_defaults(&Some(_smelt_tmp_2));
+    let _smelt_tmp_4: JsString = with_defaults(&(None::<SmeltRecord<JsString, JsString>>));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_3), SmeltFormatArg::Text(&_smelt_tmp_4)]); };
-    let _smelt_tmp_6: (f64, Option<Accept>) = next_accept(JsString::from("json"));
+    let _smelt_tmp_6: (f64, Option<Accept>) = next_accept(&JsString::from("json"));
     consumed = _smelt_tmp_6.0.clone();
     accept = _smelt_tmp_6.1.clone();
     _smelt_tmp_9 = accept.as_ref().map(|_smelt_value| _smelt_value.0.borrow().type_.clone());
-    let _smelt_tmp_10: (f64, Option<Accept>) = next_accept(JsString::new());
+    let _smelt_tmp_10: (f64, Option<Accept>) = next_accept(&JsString::new());
     _smelt_tmp_11 = _smelt_tmp_10.1.clone();
     _smelt_tmp_12 = _smelt_tmp_11.is_none();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(consumed), match &_smelt_tmp_9 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_12)); };
@@ -7185,17 +7183,17 @@ impl Failure {
 
 use super::*;
 
-pub(crate) fn with_defaults(opt: Option<SmeltRecord<JsString, JsString>>) -> JsString {
+pub(crate) fn with_defaults(opt: &Option<SmeltRecord<JsString, JsString>>) -> JsString {
     let _smelt_tmp_2: SmeltRecord<JsString, JsString> = SmeltRecord::from([]);
     let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("path"), JsString::from("/"))]);
     let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("domain"), JsString::from("example.com"))]);
-    let merged: SmeltRecord<JsString, JsString> = { _smelt_tmp_2.extend(_smelt_tmp_3.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_2.extend(smelt_copied_properties(&IntoSmeltUnknown::into_smelt_unknown(opt)).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, match smelt_value { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }))); _smelt_tmp_2.extend(_smelt_tmp_4.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_2.clone() };
+    let merged: SmeltRecord<JsString, JsString> = { _smelt_tmp_2.extend(_smelt_tmp_3.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_2.extend(smelt_copied_properties(&IntoSmeltUnknown::into_smelt_unknown(opt.clone())).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, match smelt_value { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }))); _smelt_tmp_2.extend(_smelt_tmp_4.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_2 };
     let _smelt_tmp_6: JsString = merged.get(&JsString::from("path")).expect("missing field").clone() + &JsString::from(" ");
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &merged.get(&JsString::from("domain")).expect("missing field");
     return _smelt_tmp_7;
 }
 
-pub(crate) fn next_accept(header: JsString) -> (f64, Option<Accept>) {
+pub(crate) fn next_accept(header: &JsString) -> (f64, Option<Accept>) {
     let _smelt_tmp_4: (f64, Option<Accept>);
     let _smelt_tmp_5: f64;
     let _smelt_tmp_6: (f64, Accept);

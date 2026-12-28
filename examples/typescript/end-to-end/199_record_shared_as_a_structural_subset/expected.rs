@@ -847,7 +847,7 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn nudge(mut target: SmeltRecord4accbc50f2f669fd) -> () {
+pub(crate) fn nudge(target: &SmeltRecord4accbc50f2f669fd) -> () {
     let _smelt_tmp_1: f64 = (*target.0.x()).clone() + 1.0;
     (*target.0.x_mut()) = _smelt_tmp_1;
     return;
@@ -866,8 +866,8 @@ pub(crate) fn main__2() -> () {
     let _smelt_tmp_11: f64;
     let _smelt_tmp_15: SmeltRecord4accbc50f2f669fd;
     let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, y: 2.0 })));
-    let _ = nudge(SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(point.clone().0.clone())));
-    let _ = nudge(SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(point.clone().0.clone())));
+    let _ = nudge(&SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(point.clone().0.clone())));
+    let _ = nudge(&SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(point.clone().0.clone())));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x.clone()), smelt_console_number(point.0.borrow().y.clone()))); };
     let _smelt_tmp_7: SmeltRecord4accbc50f2f669fd = remember(SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(point.clone().0.clone())));
     returned = _smelt_tmp_7;
@@ -879,7 +879,7 @@ pub(crate) fn main__2() -> () {
     (*_smelt_tmp_10.0.x_mut()) = _smelt_tmp_11;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.borrow().x.clone()))); };
     other = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 100.0, y: 0.0 })));
-    let _ = nudge(SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(other.clone().0.clone())));
+    let _ = nudge(&SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(other.clone().0.clone())));
     _smelt_tmp_15 = SMELT_GLOBAL_LAST_0.with(|smelt_value| smelt_value.borrow().clone());
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(other.0.borrow().x.clone()), smelt_console_number(point.0.borrow().x.clone()), smelt_console_number((*_smelt_tmp_15.0.x()).clone()))); };
     return;

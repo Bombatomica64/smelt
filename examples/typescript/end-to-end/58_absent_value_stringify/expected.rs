@@ -794,9 +794,9 @@ fn main() {
     _smelt_tmp_19 = JsString::new() + &JsString::from("null");
     _smelt_tmp_20 = JsString::from("x") + &_smelt_tmp_19;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
-    let _smelt_tmp_22: JsString = label(JsString::from("p:"), Some(JsString::from("v")));
+    let _smelt_tmp_22: JsString = label(JsString::from("p:"), &Some(JsString::from("v")));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
-    let _smelt_tmp_24: JsString = label(JsString::from("p:"), None::<JsString>);
+    let _smelt_tmp_24: JsString = label(JsString::from("p:"), &(None::<JsString>));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     return;
 }
@@ -808,7 +808,7 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn label(prefix: JsString, value: Option<JsString>) -> JsString {
-    let _smelt_tmp_2: JsString = prefix + &value.unwrap_or_else(|| JsString::from("undefined"));
+pub(crate) fn label(prefix: JsString, value: &Option<JsString>) -> JsString {
+    let _smelt_tmp_2: JsString = prefix + &value.clone().unwrap_or_else(|| JsString::from("undefined"));
     return _smelt_tmp_2;
 }

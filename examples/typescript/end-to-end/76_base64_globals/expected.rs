@@ -2016,15 +2016,15 @@ impl<K, V> SmeltJsMap<K, V> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn contains_key(&self, key: &K) -> bool { let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
     fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
-    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn insert(&self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
+    fn remove(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
@@ -2034,8 +2034,8 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
             Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
         }
     }
-    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
+    fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
         let hash = key.js_key_hash();
         let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
@@ -2250,7 +2250,7 @@ impl<T> SmeltJsSet<T> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
@@ -2264,8 +2264,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
     }
     fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn insert(&mut self, value: T) -> bool {
+    fn insert(&self, value: T) -> bool {
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
@@ -2276,8 +2275,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         store.entries.push(value);
         true
     }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn remove(&mut self, value: &T) -> bool {
+    fn remove(&self, value: &T) -> bool {
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
@@ -2287,7 +2285,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         true
     }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
+    fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
     fn is_superset(&self, other: &Self) -> bool { other.is_subset(self) }
@@ -5748,48 +5746,48 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 
 // @smelt:prelude-end — generated program below
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let _smelt_tmp_0: JsString = encode(JsString::from("hello"))?;
+    let _smelt_tmp_0: JsString = encode(&JsString::from("hello"))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_0)); };
-    let _smelt_tmp_2: JsString = encode(JsString::new())?;
+    let _smelt_tmp_2: JsString = encode(&JsString::new())?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_2)); };
-    let _smelt_tmp_4: JsString = encode(JsString::from("a"))?;
-    let _smelt_tmp_5: JsString = encode(JsString::from("ab"))?;
-    let _smelt_tmp_6: JsString = encode(JsString::from("abc"))?;
+    let _smelt_tmp_4: JsString = encode(&JsString::from("a"))?;
+    let _smelt_tmp_5: JsString = encode(&JsString::from("ab"))?;
+    let _smelt_tmp_6: JsString = encode(&JsString::from("abc"))?;
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_4, _smelt_tmp_5, _smelt_tmp_6)); };
-    let _smelt_tmp_8: JsString = encode(JsString::from("ÿ "))?;
+    let _smelt_tmp_8: JsString = encode(&JsString::from("ÿ "))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
-    let _smelt_tmp_10: JsString = decode(JsString::from("aGVsbG8="))?;
+    let _smelt_tmp_10: JsString = decode(&JsString::from("aGVsbG8="))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
-    let _smelt_tmp_12: JsString = decode(JsString::new())?;
+    let _smelt_tmp_12: JsString = decode(&JsString::new())?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
-    let _smelt_tmp_14: JsString = decode(JsString::from("YQ=="))?;
-    let _smelt_tmp_15: JsString = decode(JsString::from("YWI="))?;
-    let _smelt_tmp_16: JsString = decode(JsString::from("YWJj"))?;
+    let _smelt_tmp_14: JsString = decode(&JsString::from("YQ=="))?;
+    let _smelt_tmp_15: JsString = decode(&JsString::from("YWI="))?;
+    let _smelt_tmp_16: JsString = decode(&JsString::from("YWJj"))?;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_14), SmeltFormatArg::Text(&_smelt_tmp_15), SmeltFormatArg::Text(&_smelt_tmp_16)]); };
-    let _smelt_tmp_18: JsString = decode(JsString::from("aGVsbG8"))?;
+    let _smelt_tmp_18: JsString = decode(&JsString::from("aGVsbG8"))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
-    let _smelt_tmp_20: JsString = decode(JsString::from("YR=="))?;
+    let _smelt_tmp_20: JsString = decode(&JsString::from("YR=="))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
-    let _smelt_tmp_22: JsString = decode(JsString::from("aGVs bG8="))?;
+    let _smelt_tmp_22: JsString = decode(&JsString::from("aGVs bG8="))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
-    let _smelt_tmp_24: JsString = encode(JsString::from("round trip é"))?;
-    let _smelt_tmp_25: JsString = decode(_smelt_tmp_24)?;
+    let _smelt_tmp_24: JsString = encode(&JsString::from("round trip é"))?;
+    let _smelt_tmp_25: JsString = decode(&_smelt_tmp_24)?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
-    let _smelt_tmp_27: JsString = safe_encode(JsString::from("Ā"));
+    let _smelt_tmp_27: JsString = safe_encode(&JsString::from("Ā"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
-    let _smelt_tmp_29: JsString = safe_encode(JsString::from("ok"));
+    let _smelt_tmp_29: JsString = safe_encode(&JsString::from("ok"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_29)); };
-    let _smelt_tmp_31: JsString = safe_decode(JsString::from("a"));
+    let _smelt_tmp_31: JsString = safe_decode(&JsString::from("a"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
-    let _smelt_tmp_33: JsString = safe_decode(JsString::from("!!!!"));
+    let _smelt_tmp_33: JsString = safe_decode(&JsString::from("!!!!"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
-    let _smelt_tmp_35: JsString = safe_decode(JsString::from("YR="));
+    let _smelt_tmp_35: JsString = safe_decode(&JsString::from("YR="));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
-    let _smelt_tmp_37: JsString = safe_decode(JsString::from("YWJj"));
+    let _smelt_tmp_37: JsString = safe_decode(&JsString::from("YWJj"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
-    let _smelt_tmp_39: bool = decoded_brand(JsString::from("****"));
+    let _smelt_tmp_39: bool = decoded_brand(&JsString::from("****"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_39)); };
-    let _smelt_tmp_41: bool = decoded_brand(JsString::from("YWJj"));
+    let _smelt_tmp_41: bool = decoded_brand(&JsString::from("YWJj"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_41)); };
     return Ok(());
 }
@@ -5801,22 +5799,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 use super::*;
 
-pub(crate) fn encode(value: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: JsString = smelt_btoa_throwing(&value).map(JsString::from)?;
+pub(crate) fn encode(value: &JsString) -> Result<JsString, Box<dyn std::error::Error>> {
+    let _smelt_tmp_1: JsString = smelt_btoa_throwing(value).map(JsString::from)?;
     return Ok(_smelt_tmp_1);
 }
 
-pub(crate) fn decode(value: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: JsString = smelt_atob_throwing(&value).map(JsString::from)?;
+pub(crate) fn decode(value: &JsString) -> Result<JsString, Box<dyn std::error::Error>> {
+    let _smelt_tmp_1: JsString = smelt_atob_throwing(value).map(JsString::from)?;
     return Ok(_smelt_tmp_1);
 }
 
-pub(crate) fn safe_encode(value: JsString) -> JsString {
+pub(crate) fn safe_encode(value: &JsString) -> JsString {
     let _smelt_tmp_3: bool;
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: JsString;
-    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_btoa_throwing(&value).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_btoa_throwing(value).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
         Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),
@@ -5840,12 +5838,12 @@ pub(crate) fn safe_encode(value: JsString) -> JsString {
     }
 }
 
-pub(crate) fn safe_decode(value: JsString) -> JsString {
+pub(crate) fn safe_decode(value: &JsString) -> JsString {
     let _smelt_tmp_3: bool;
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: JsString;
-    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_atob_throwing(&value).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_atob_throwing(value).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
         Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),
@@ -5869,9 +5867,9 @@ pub(crate) fn safe_decode(value: JsString) -> JsString {
     }
 }
 
-pub(crate) fn decoded_brand(value: JsString) -> bool {
+pub(crate) fn decoded_brand(value: &JsString) -> bool {
     let _smelt_tmp_3: bool;
-    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_atob_throwing(&value).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_atob_throwing(value).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
         Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),

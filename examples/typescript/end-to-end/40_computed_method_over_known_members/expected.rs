@@ -792,17 +792,17 @@ fn main() {
     let counter: Counter;
     let _smelt_tmp_2: Body = Body::new();
     body = _smelt_tmp_2;
-    let _smelt_tmp_3: JsString = read(body.clone(), JsString::from("json"));
+    let _smelt_tmp_3: JsString = read(&body, &JsString::from("json"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
-    let _smelt_tmp_5: JsString = read(body.clone(), JsString::from("text"));
+    let _smelt_tmp_5: JsString = read(&body, &JsString::from("text"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    let _smelt_tmp_7: JsString = read(body, JsString::from("raw"));
+    let _smelt_tmp_7: JsString = read(&body, &JsString::from("raw"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     let _smelt_tmp_9: Counter = Counter::new();
     counter = _smelt_tmp_9;
-    let _smelt_tmp_10: f64 = count(counter.clone(), JsString::from("head"));
+    let _smelt_tmp_10: f64 = count(&counter, &JsString::from("head"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_10))); };
-    let _smelt_tmp_12: f64 = count(counter, JsString::from("tail"));
+    let _smelt_tmp_12: f64 = count(&counter, &JsString::from("tail"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_12))); };
     return;
 }
@@ -843,7 +843,7 @@ impl Counter {
 
 use super::*;
 
-pub(crate) fn read(body: Body, key: JsString) -> JsString {
+pub(crate) fn read(body: &Body, key: &JsString) -> JsString {
     let mut _smelt_tmp_3: JsString;
     let _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: JsString;
@@ -865,7 +865,7 @@ pub(crate) fn read(body: Body, key: JsString) -> JsString {
     return _smelt_tmp_3;
 }
 
-pub(crate) fn count(counter: Counter, key: JsString) -> f64 {
+pub(crate) fn count(counter: &Counter, key: &JsString) -> f64 {
     let mut _smelt_tmp_3: f64;
     let _smelt_tmp_2: bool = key == "head";
     if _smelt_tmp_2 {

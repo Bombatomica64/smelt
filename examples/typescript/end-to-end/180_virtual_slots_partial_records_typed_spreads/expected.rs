@@ -1632,11 +1632,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_38), SmeltFormatArg::Text(&_smelt_tmp_42)]); };
     defaults = Options { origin: JsString::from("*"), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(5.0)) };
     _smelt_tmp_45 = PartialOptions { origin: None::<JsString>, credentials: SmeltPresence::Present(Some(true)), max_age: SmeltPresence::Absent };
-    let _smelt_tmp_46: Options = merge(_smelt_tmp_45);
+    let _smelt_tmp_46: Options = merge(&_smelt_tmp_45);
     merged = _smelt_tmp_46;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&merged.origin.clone()), match &((*merged.credentials.value())).clone() { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }, match &((*merged.max_age.value())).clone() { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }]); };
     _smelt_tmp_48 = PartialOptions { origin: Some(JsString::from("a")), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(9.0)) };
-    let _smelt_tmp_49: Options = merge(_smelt_tmp_48);
+    let _smelt_tmp_49: Options = merge(&_smelt_tmp_48);
     replaced = _smelt_tmp_49;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&replaced.origin.clone()), match &((*replaced.credentials.value())).clone() { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }, match &((*replaced.max_age.value())).clone() { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }]); };
     __smelt_spread_value = JsString::from("b");
@@ -1935,7 +1935,7 @@ pub(crate) fn apply(fn_: &dyn Fn(&SmeltList<JsString>) -> JsString) -> JsString 
     return _smelt_tmp_2;
 }
 
-pub(crate) fn merge(options: PartialOptions) -> Options {
+pub(crate) fn merge(options: &PartialOptions) -> Options {
     let __smelt_spread: Options = SMELT_GLOBAL_SMELT_IDENTITY__DEFAULTS_0.with(|smelt_value| smelt_value.borrow().clone());
     let __smelt_spread_1: PartialOptions = options.clone();
     let _smelt_tmp_4: JsString = __smelt_spread_1.origin.clone().unwrap_or(__smelt_spread.origin.clone());
