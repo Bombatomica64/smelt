@@ -5,8 +5,8 @@ use super::*;
 use crate::emitter::local_binding::{CellUpgrade, LocalBinding, SharedCell};
 use crate::emitter::local_declaration::predeclared_locals_for_function;
 use crate::emitter::{code_unit_locals, keyed_record, typeof_str_locals, vec_list_locals};
-use crate::rust::RustExpr;
 use crate::rust::RustType;
+use crate::rust::RustExpr;
 use std::borrow::Cow;
 
 impl<'mir> FunctionEmitter<'mir> {
@@ -536,6 +536,8 @@ impl<'mir> FunctionEmitter<'mir> {
             expr.plain_vec()
         } else if self.by_reference_param_locals.contains(&local) {
             RustExpr::reference(expr.into_string())
+        } else if expr.is_receiver() {
+            RustExpr::receiver(self.receiver_lending())
         } else if matches!(
             binding,
             LocalBinding::Plain(_) | LocalBinding::ClosureArg(_)
