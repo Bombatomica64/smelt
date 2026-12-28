@@ -778,14 +778,17 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     /// them. A union given for a bare type parameter is erased on the way.
     fn is_parameter_type(&self, callee: FuncId, index: usize, local: LocalId) -> bool {
         let mir = self.source.mir;
-        let parameter = mir.function(callee).and_then(|function| {
-            let parameter = function.params.get(index)?;
-            Some((function, function.as_mir_body().local_decl(*parameter)?.ty))
-        });
-        let given = self.body.local_decl(local).map(|decl| decl.ty);
-        let (Some((function, wanted)), Some(given)) = (parameter, given) else {
+        let Some(function) = mir.function(callee) else {
             return false;
         };
+        let taken = function.params.get(index);
+        let (Some(parameter), Some(argument)) = (
+            taken.and_then(|own| function.as_mir_body().local_decl(*own)),
+            self.body.local_decl(local),
+        ) else {
+            return false;
+        };
+        let (wanted, given) = (parameter.ty, argument.ty);
         if wanted == given {
             return true;
         }
@@ -794,7 +797,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         let own: Vec<Symbol> = mir
             .own_type_params(function)
             .iter()
-            .map(|parameter| parameter.name)
+            .map(|declared| declared.name)
             .collect();
         !is_erased && mir.types.unify(wanted, given, &own, &mut HashMap::new())
     }

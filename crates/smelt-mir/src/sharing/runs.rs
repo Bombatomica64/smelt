@@ -78,8 +78,8 @@ impl Prices<'_> {
         let sites = self.runs.iter().zip(self.today);
         sites
             .map(|(runs, is_copy)| {
-                let runs = Cost::from(*runs).saturating_mul(run);
-                runs.saturating_add(Cost::from(!is_copy))
+                let turns = Cost::from(*runs).saturating_mul(run);
+                turns.saturating_add(Cost::from(!is_copy))
             })
             .collect()
     }

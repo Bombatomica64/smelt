@@ -731,14 +731,15 @@ impl FunctionEmitter<'_> {
                     rendered.push(RustExpr::loose(format!("&mut ({})", value.delimited())));
                 }
                 Some(value) => rendered.push(self.given_to(function, param, value)),
-                None => match self.handle_argument(kind, function, args, index)? {
-                    Some(value) => rendered.push(value),
-                    None => {
+                None => {
+                    if let Some(value) = self.handle_argument(kind, function, args, index)? {
+                        rendered.push(value);
+                    } else {
                         let value =
                             self.render_static_call_argument(kind, function, arg, callee_bindings)?;
                         rendered.extend(value.map(|it| self.given_to(function, param, it)));
                     }
-                },
+                }
             }
         }
         Ok(rendered)
