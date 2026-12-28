@@ -476,6 +476,9 @@ impl<'builder> ModuleBuilder<'builder> {
         if let Some(expr) = self.optional_value_callee_call(call, body)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.string_or_list_call(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.vitest_asymmetric_matcher_call(call, body)? {
             return Ok(expr);
         }

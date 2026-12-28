@@ -243,28 +243,11 @@ impl ModuleBuilder<'_> {
         receiver_ty: smelt_hir::TypeId,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let is_view = self.is_modeled_class(receiver_ty, smelt_stdlib::StdlibClass::TypedArray);
-        let is_storage = self.is_modeled_class(receiver_ty, smelt_stdlib::StdlibClass::ArrayBuffer);
-        // A `DataView` has `byteLength`, `byteOffset` and `buffer` and no
-        // `length`: it addresses BYTES, so an element count would be a
-        // different number for every accessor width. The three it does have
-        // are the same ops with the same names on its own runtime type.
-        let is_data_view = self.is_modeled_class(receiver_ty, smelt_stdlib::StdlibClass::DataView);
-        if !is_view && !is_storage && !is_data_view {
+        let name = member.property.name.as_str();
+        let Some((op, ty)) = self.byte_array_property(receiver_ty, name) else {
             return Ok(None);
-        }
-        let span = self.span(member.span.start, member.span.end);
-        let float_ty = self.ctx.krate.types.intern(Type::Float);
-        let (op, ty) = match member.property.name.as_str() {
-            // A view's `length` is its ELEMENT count and its `byteLength` the
-            // byte count; they differ for every view wider than a byte. Storage
-            // has only `byteLength`.
-            "length" if is_view => (ByteArrayOp::Length, float_ty),
-            "byteLength" => (ByteArrayOp::ByteLength, float_ty),
-            "byteOffset" if is_view || is_data_view => (ByteArrayOp::ByteOffset, float_ty),
-            "buffer" if is_view || is_data_view => (ByteArrayOp::Buffer, self.array_buffer_type()),
-            _ => return Ok(None),
         };
+        let span = self.span(member.span.start, member.span.end);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::ByteArrayOp {
                 op,
@@ -274,6 +257,36 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         })))
+    }
+
+    /// The operation a read of the property `name` is on a typed array, a
+    /// `DataView` or an `ArrayBuffer`, and its type.
+    pub(in crate::lowering) fn byte_array_property(
+        &mut self,
+        receiver_ty: smelt_hir::TypeId,
+        name: &str,
+    ) -> Option<(ByteArrayOp, smelt_hir::TypeId)> {
+        let is_view = self.is_modeled_class(receiver_ty, smelt_stdlib::StdlibClass::TypedArray);
+        let is_storage = self.is_modeled_class(receiver_ty, smelt_stdlib::StdlibClass::ArrayBuffer);
+        // A `DataView` has `byteLength`, `byteOffset` and `buffer` and no
+        // `length`: it addresses BYTES, so an element count would be a
+        // different number for every accessor width. The three it does have
+        // are the same ops with the same names on its own runtime type.
+        let is_data_view = self.is_modeled_class(receiver_ty, smelt_stdlib::StdlibClass::DataView);
+        if !is_view && !is_storage && !is_data_view {
+            return None;
+        }
+        let float_ty = self.ctx.krate.types.intern(Type::Float);
+        Some(match name {
+            // A view's `length` is its ELEMENT count and its `byteLength` the
+            // byte count; they differ for every view wider than a byte. Storage
+            // has only `byteLength`.
+            "length" if is_view => (ByteArrayOp::Length, float_ty),
+            "byteLength" => (ByteArrayOp::ByteLength, float_ty),
+            "byteOffset" if is_view || is_data_view => (ByteArrayOp::ByteOffset, float_ty),
+            "buffer" if is_view || is_data_view => (ByteArrayOp::Buffer, self.array_buffer_type()),
+            _ => return None,
+        })
     }
 
     /// Dispatch a modeled family method: `subarray`, `slice`, `set`, `fill`.

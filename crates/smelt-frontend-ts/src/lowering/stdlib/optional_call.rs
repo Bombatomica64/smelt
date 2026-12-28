@@ -965,7 +965,7 @@ impl ModuleBuilder<'_> {
 
     /// Store `value` in a new local named after `name`, in the current
     /// statement block.
-    fn stored_in_local(
+    pub(in crate::lowering) fn stored_in_local(
         &mut self,
         name: &str,
         value: smelt_hir::ExprId,

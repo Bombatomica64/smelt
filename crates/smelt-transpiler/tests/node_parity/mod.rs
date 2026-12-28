@@ -128,6 +128,7 @@ mod selected_operands;
 mod shared_tuples;
 mod spread_errors;
 mod stated_type_arguments;
+mod string_or_list_methods;
 mod subclass_slots;
 mod super_members;
 mod text_appends;
