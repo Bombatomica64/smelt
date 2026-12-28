@@ -134,7 +134,8 @@ wider_sound fits admits none_too opened wide {held} {g} {at} r e =
   let t = taken (admitted admits none_too (holds at)) (holds at) g e in
   grind_qf (p, t.0, t.1)
 
--- An answer the declared type gives (`typeof o.v` is "number"): `answers_to_ask` in crates/smelt-mir/src/lower/mod.rs
+-- An answer the declared type gives (`typeof o.v` is "number"): `asking_kept_properties` in
+-- crates/smelt-codegen-rust/src/prepared.rs, through `Crate::asking_values` in crates/smelt-hir/src/krate.rs,
 -- keeps `by_type` where a read is `direct`, and asks the value elsewhere.
 unfoldable pub answer : Answer → ℕ → ℕ → ℕ
 answer direct by_type by_value = by_type
