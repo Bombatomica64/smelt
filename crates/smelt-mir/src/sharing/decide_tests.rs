@@ -95,10 +95,9 @@ pub(super) fn compare(model: &Model, weight: &[u64]) -> Result<Option<u64>, Stri
                 "{method:?} finds {cost:?}, the least is {expected:?}"
             ));
         }
-        for decision in &decided {
-            obstacles(model, decision)?;
-        }
-        for group in decided.into_iter().flat_map(|it| it.groups) {
+        let Some(decision) = decided else { continue };
+        obstacles(model, &decision)?;
+        for group in decision.groups {
             if group.found.bound > group.found.cost {
                 return Err(format!("{method:?} has a bound above the cost: {group:?}"));
             }

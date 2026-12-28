@@ -81,10 +81,18 @@ pub struct NewCopy {
     pub witness: Witness,
     /// What the program does where that is.
     pub meets: String,
+    /// How often this place runs.
+    pub runs: u64,
     /// The places that copy a value for the same variable now and lend it under
-    /// the answer, each with how often it runs, and how often this place does.
-    pub instead: (Vec<(String, Position, u64)>, u64),
+    /// the answer.
+    pub instead: Vec<Lender>,
 }
+
+/// A place that lends what it copies now: its body, and how often it runs.
+pub type Lender = (String, Position, u64);
+
+/// The choices of the two ends of a site: of who has the value, and who gets it.
+type Ends = (usize, usize);
 
 /// The numbers of a program.
 #[derive(Clone, Debug, Serialize)]
@@ -138,8 +146,8 @@ fn copies_now(model: &Model, runs: &[u64]) -> (usize, u64) {
             let Step::Site { site, to, from } = step else {
                 continue;
             };
-            let settled = kinds.get(*to).and_then(|kind| model.settled.get(*kind));
-            let is_lent = settled.is_some_and(|settled| *settled == Some(false));
+            let taken = kinds.get(*to).and_then(|kind| model.settled.get(*kind));
+            let is_lent = taken.is_some_and(|it| *it == Some(false));
             // What a settled signature only lends is copied to be kept, move or not.
             let from_lent = kinds.get(*from).and_then(|kind| model.settled.get(*kind));
             let is_forced = !is_lent && from_lent.is_some_and(|it| *it == Some(false));
@@ -258,13 +266,14 @@ fn new_copies(mir: &Mir, model: &Model, decision: &Decision, runs: &[u64]) -> Ve
             None => terminator_text(block.terminator.as_ref()?),
         })
     };
-    let name = |row: usize| match mir.functions.get(row) {
-        Some(function) => mir
-            .symbols
-            .get(function.name)
-            .unwrap_or_default()
-            .to_owned(),
-        None => format!("closure {}", row.saturating_sub(mir.functions.len())),
+    let name = |row: usize| {
+        mir.functions.get(row).map_or_else(
+            || format!("closure {}", row.saturating_sub(mir.functions.len())),
+            |function| {
+                let known = mir.symbols.get(function.name);
+                known.unwrap_or_default().to_owned()
+            },
+        )
     };
     let ends = ends(model);
     let instead = |site: usize| {
@@ -297,21 +306,22 @@ fn new_copies(mir: &Mir, model: &Model, decision: &Decision, runs: &[u64]) -> Ve
                 does: text(row, spot.position()).unwrap_or_default(),
                 witness,
                 meets: text(row, witness.at).unwrap_or_default(),
-                instead: (instead(site), runs.get(site).copied().unwrap_or(1)),
+                runs: runs.get(site).copied().unwrap_or(1),
+                instead: instead(site),
             })
         })
         .collect()
 }
 
 /// The choices of the two ends of each site: who has the value, and who gets it.
-fn ends(model: &Model) -> BTreeMap<usize, (usize, usize)> {
+fn ends(model: &Model) -> BTreeMap<usize, Ends> {
     let mut ends = BTreeMap::new();
     for (body, kinds) in model.program.iter().zip(&model.kind) {
         for step in body.blocks.iter().flat_map(|block| &block.steps) {
             if let Step::Site { site, to, from } = step
-                && let (Some(from), Some(to)) = (kinds.get(*from), kinds.get(*to))
+                && let (Some(giver), Some(taker)) = (kinds.get(*from), kinds.get(*to))
             {
-                ends.insert(*site, (*from, *to));
+                ends.insert(*site, (*giver, *taker));
             }
         }
     }
@@ -324,9 +334,8 @@ fn lent_locals(model: &Model, decision: &Decision) -> usize {
     bodies
         .flat_map(|(function, (names, kinds))| {
             let is_local = move |name: &usize| {
-                let kind = kinds.get(*name).copied();
-                kind.is_some_and(|kind| kind >= model.parameters)
-                    && !decision.answer.owns(function, *name)
+                let is_parameter = |kind: &usize| *kind < model.parameters;
+                !kinds.get(*name).is_none_or(is_parameter) && !decision.answer.owns(function, *name)
             };
             names.values().copied().filter(move |name| is_local(name))
         })

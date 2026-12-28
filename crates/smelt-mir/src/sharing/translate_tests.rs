@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use super::table::{Handed, Least, Obstacle, Table};
-use crate::opt::testing::{fail, optimized};
+use crate::testing::{fail, optimized};
 use crate::{BodyOwner, Mir};
 
 /// The answer for `source`, an application.

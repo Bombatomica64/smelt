@@ -3,6 +3,11 @@
 //! This module provides functions to format MIR in a human-readable compact format,
 //! suitable for debugging and testing.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
+)]
+
 use std::fmt::Write as _;
 
 use smelt_hir::op_table::{opt, tail};
@@ -170,7 +175,7 @@ fn local_kind_text(mir: &Mir, kind: LocalKind) -> String {
 }
 
 /// Formats a statement to human-readable text.
-pub(crate) fn statement_text(statement: &Statement) -> String {
+pub(super) fn statement_text(statement: &Statement) -> String {
     match statement {
         Statement::Assign { dest, value } => {
             format!("{} = {}", local_ref(*dest), rvalue_text(value))
@@ -416,7 +421,7 @@ macro_rules! define_rvalue_text {
 smelt_hir::for_each_op!(define_rvalue_text);
 
 /// Formats a terminator to human-readable text.
-pub(crate) fn terminator_text(terminator: &Terminator) -> String {
+pub(super) fn terminator_text(terminator: &Terminator) -> String {
     match terminator {
         Terminator::Goto(target) => format!("goto bb{}", target.0),
         Terminator::Call {

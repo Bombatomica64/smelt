@@ -461,12 +461,11 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             .local()
             .and_then(|local| self.body.local_decl(local))
             .and_then(|decl| self.source.mir.types.get(decl.ty));
-        match operation {
-            Rvalue::DictProjection { .. } => matches!(ty, Some(Type::JsMap(key, _))
-                if !self.source.mir.types.get(*key).is_some_and(Type::is_text)),
-            Rvalue::Binary { .. } => ty.is_some_and(Type::is_text),
-            _ => true,
+        if let Rvalue::DictProjection { .. } = operation {
+            return matches!(ty, Some(Type::JsMap(key, _))
+                if !self.source.mir.types.get(*key).is_some_and(Type::is_text));
         }
+        !matches!(operation, Rvalue::Binary { .. }) || ty.is_some_and(Type::is_text)
     }
 
     /// Whether `operand` is a local of a type parameter, or of an optional of one.

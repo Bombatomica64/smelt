@@ -320,8 +320,8 @@ impl Decided<'_> {
                 }
                 Some(_) => {}
                 None => {
-                    let next = block.next.iter().copied();
-                    work.extend(next.filter(|next| seen.insert(*next)).map(|next| (next, 0)));
+                    let after = block.next.iter().copied();
+                    work.extend(after.filter(|it| seen.insert(*it)).map(|it| (it, 0)));
                 }
             }
         }

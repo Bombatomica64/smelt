@@ -24,7 +24,7 @@ mod table;
 mod translate;
 mod uses;
 
-pub use measure::{Measured, Tried, measure};
+pub use measure::{Lender, Measured, Tried, measure};
 pub use table::{Class, Handed, Least, Obstacle, Position, Row, Table, Witness};
 
 #[cfg(test)]

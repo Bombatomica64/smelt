@@ -1061,7 +1061,7 @@ mod tests {
         assert_eq!(reference.cloned_value().lent().as_str(), "item");
         assert_eq!(reference.postfix(".name").lent().as_str(), "&item.name");
         let cell = RustExpr::path("cell").postfix(".borrow()").cloned_value();
-        assert_eq!(cell.lent().as_str(), "&(cell.borrow().clone())");
+        assert_eq!(cell.lent().as_str(), "&cell.borrow().clone()");
     }
 
     /// A postfix applies to the whole receiver: a loose or unstated receiver is
