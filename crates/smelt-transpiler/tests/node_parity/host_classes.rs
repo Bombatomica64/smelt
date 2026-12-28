@@ -17,3 +17,14 @@ fn host_classes() -> TestResult {
         format!("a class of a built-in module is not itself:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: the `name` of a built-in constructor, read off the
+/// constructor or off what holds it, is a text.
+#[test]
+fn built_in_constructor_names() -> TestResult {
+    let program = verified_program("built_in_constructor_names", &[])?;
+    ensure(
+        program.contains(".name())"),
+        format!("the name of a constructor is not read off its type:\n{program}"),
+    )
+}
