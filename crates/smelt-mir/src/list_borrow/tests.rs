@@ -412,7 +412,7 @@ fn a_list_handed_to_the_callback_that_walks_it_is_no_longer_confined() {
     // The list has no name but the one that moves into the call.
     let released = Ok(vec![ElementBorrow::Release]);
     assert_eq!(
-        walks_of("[1, 2].forEach((x, i, all) => { all.pop(); });"),
+        walks_of("[1, 2].map((x, i, all) => { all.pop(); return x; });"),
         released
     );
     assert_eq!(
@@ -421,12 +421,9 @@ fn a_list_handed_to_the_callback_that_walks_it_is_no_longer_confined() {
     );
     // A callback that only reads the list, or is not given it.
     let held = Ok(vec![ElementBorrow::Hold]);
+    assert_eq!(walks_of("[1, 2].map((x, i, all) => keep(all));"), held);
     assert_eq!(
-        walks_of("[1, 2].forEach((x, i, all) => { keep(all); });"),
-        held
-    );
-    assert_eq!(
-        walks_of("const out: number[] = []; [1, 2].forEach((x) => { out.push(x); });"),
+        walks_of("const out: number[] = []; [1, 2].map((x) => { out.push(x); return x; });"),
         held
     );
 }
