@@ -17,10 +17,11 @@ pub enum Absent {
     Undefined,
 }
 
-/// The temporaries of a body that only ever hold an absent value: exactly
-/// one definition in the whole body, and that definition is the `null` or
-/// `undefined` constant. This is what a lowered `x === undefined` compares
-/// against (`%1 = undefined; %2 = copy %0 == move %1`).
+/// The temporaries of a body that only ever hold an absent value.
+///
+/// Each has exactly one definition in the whole body, the `null` or `undefined`
+/// constant. This is what a lowered `x === undefined` compares against
+/// (`%1 = undefined; %2 = copy %0 == move %1`).
 ///
 /// A parameter or a user binding never qualifies (a caller, or a later
 /// assignment through a closure, can give it a real value), and neither does

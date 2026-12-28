@@ -843,7 +843,7 @@ console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), 
     // The text of `beside` is that of its `key`; the list keeps its element type.
     assert!(
         source.contains("fn beside<T: ")
-            && source.contains("(items: SmeltList<T>, key: SmeltUnknown) -> JsString"),
+            && source.contains("(items: &SmeltList<T>, key: SmeltUnknown) -> JsString"),
         "`beside` asks the text of its `K`:\n{source}"
     );
     for name in ["looped", "own", "honest", "handed", "present"] {
