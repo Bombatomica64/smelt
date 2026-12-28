@@ -61,7 +61,7 @@ fn smelt_builtin_prototype_method(class: &str, field: &str) -> Option<SmeltUnkno
 thread_local! { static SMELT_BUILTIN_MEMBER_VALUES: ::std::cell::RefCell<::std::collections::HashMap<&'static str, SmeltUnknown>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 fn smelt_builtin_member_value(class: &str, member: &str) -> Option<SmeltUnknown> {
     let (length, key) = smelt_builtin_member_entry(class, member)?;
-    Some(SMELT_BUILTIN_MEMBER_VALUES.with(|values| values.borrow_mut().entry(key).or_insert_with(|| { let function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| smelt_builtin_member_apply(key, args)); smelt_link_function_identity_key(&function, smelt_method_identity(key).named(member)); smelt_register_function_length(&function, length); SmeltUnknown::Function(function) }).clone()))
+    Some(SMELT_BUILTIN_MEMBER_VALUES.with(|values| values.borrow_mut().entry(key).or_insert_with(|| { let function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| Ok(smelt_builtin_member_apply(key, &args))); smelt_link_function_identity_key(&function, smelt_method_identity(key).named(member)); smelt_register_function_length(&function, length); SmeltUnknown::Function(function) }).clone()))
 }
 
 //~ Emit the member dispatcher.
@@ -69,9 +69,9 @@ fn smelt_builtin_member_value(class: &str, member: &str) -> Option<SmeltUnknown>
 //~
 //~ Every arm is keyed by the table's dispatch key, so adding a function is a table
 //~ entry plus its arm and nothing else.
-fn smelt_builtin_member_apply(key: &str, args: Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn ::std::error::Error>> {
+fn smelt_builtin_member_apply(key: &str, args: &[SmeltUnknown]) -> SmeltUnknown {
     let receiver = args.first().map_or(SmeltUnknown::Undefined, Clone::clone);
-    Ok(match key {
+    match key {
         "Array.isArray" => SmeltUnknown::Bool(matches!(receiver, SmeltUnknown::Array(_))),
         //~ `Math` statics: no receiver, so `receiver` is the first argument. Each
         //~ argument goes through JS `ToNumber` (`smelt_unknown_to_number`).
@@ -86,9 +86,9 @@ fn smelt_builtin_member_apply(key: &str, args: Vec<SmeltUnknown>) -> Result<Smel
         "Math.trunc" => SmeltUnknown::Number(smelt_unknown_to_number(&receiver).trunc()),
         "Math.sign" => { let value = smelt_unknown_to_number(&receiver); SmeltUnknown::Number(if value.is_nan() || value == 0.0 { value } else { value.signum() }) }
         "Math.sqrt" => SmeltUnknown::Number(smelt_unknown_to_number(&receiver).sqrt()),
-        "Math.max" | "Math.min" => { let is_max = key == "Math.max"; let mut result = if is_max { f64::NEG_INFINITY } else { f64::INFINITY }; for argument in &args { let value = smelt_unknown_to_number(argument); if value.is_nan() { result = f64::NAN; break; } if (is_max && value > result) || (!is_max && value < result) { result = value; } } SmeltUnknown::Number(result) }
+        "Math.max" | "Math.min" => { let is_max = key == "Math.max"; let mut result = if is_max { f64::NEG_INFINITY } else { f64::INFINITY }; for argument in args { let value = smelt_unknown_to_number(argument); if value.is_nan() { result = f64::NAN; break; } if (is_max && value > result) || (!is_max && value < result) { result = value; } } SmeltUnknown::Number(result) }
         _ => SmeltUnknown::Undefined,
-    })
+    }
 }
 
 // @smelt:item-end
