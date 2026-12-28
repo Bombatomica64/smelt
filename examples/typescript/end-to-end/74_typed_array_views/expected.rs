@@ -6540,7 +6540,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_102: SmeltList<f64>;
     let mut _smelt_tmp_103: JsString;
     let mut _smelt_tmp_105: SmeltList<(JsString, f64)>;
-    let mut _smelt_tmp_106: ::std::rc::Rc<dyn Fn((JsString, f64), i64, &SmeltList<(JsString, f64)>) -> JsString>;
+    let mut _smelt_tmp_106: ::std::rc::Rc<dyn Fn((JsString, f64), f64, &SmeltList<(JsString, f64)>) -> JsString>;
     let mut _smelt_tmp_107: SmeltList<JsString>;
     let mut _smelt_tmp_108: JsString;
     let mut _smelt_tmp_110: SmeltList<JsString>;
@@ -6676,7 +6676,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_103 = JsString::join(_smelt_tmp_102.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_103)); };
     _smelt_tmp_105 = SmeltList::new(wide.clone().to_elements().into_iter().enumerate().map(|(smelt_index, smelt_element)| (JsString::from(smelt_index.to_string()), smelt_element)).collect::<Vec<_>>());
-    _smelt_tmp_106 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: i64, _arg1: &SmeltList<(JsString, f64)>| {
+    _smelt_tmp_106 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: f64, _arg1: &SmeltList<(JsString, f64)>| {
     let key: JsString = closure_arg_0.0.clone();
     let value: f64 = closure_arg_0.1.clone();
     let _smelt_tmp_5: JsString = JsString::new() + &key;
@@ -6684,14 +6684,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(value));
     _smelt_tmp_7
     });
-    _smelt_tmp_107 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: i64, _arg1: &SmeltList<(JsString, f64)>| {
+    _smelt_tmp_107 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: f64, _arg1: &SmeltList<(JsString, f64)>| {
     let key: JsString = closure_arg_0.0.clone();
     let value: f64 = closure_arg_0.1.clone();
     let _smelt_tmp_5: JsString = JsString::new() + &key;
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from("=");
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(value));
     _smelt_tmp_7
-    }); let smelt_array = _smelt_tmp_105; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = _smelt_tmp_105; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_108 = JsString::join(_smelt_tmp_107.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_108)); };
     _smelt_tmp_110 = SmeltList::new((0..wide.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());

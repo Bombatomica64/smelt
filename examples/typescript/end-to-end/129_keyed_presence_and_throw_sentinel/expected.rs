@@ -7101,7 +7101,7 @@ impl Router {
     let _smelt_tmp_7: bool;
     let _smelt_tmp_8: TrieNode;
     let _smelt_tmp_9: SmeltList<JsString>;
-    let _smelt_tmp_10: ::std::rc::Rc<dyn Fn(JsString, i64, &SmeltList<JsString>) -> bool>;
+    let _smelt_tmp_10: ::std::rc::Rc<dyn Fn(JsString, f64, &SmeltList<JsString>) -> bool>;
     let _smelt_tmp_13: bool;
     smelt_optional_link = self.0.borrow().tries.clone().get(&method);
     _smelt_tmp_6 = smelt_optional_link.is_none();
@@ -7109,17 +7109,17 @@ impl Router {
     if _smelt_tmp_7 {
     _smelt_tmp_8 = smelt_optional_link.expect("optional value was absent after narrowing");
     _smelt_tmp_9 = Into::<SmeltList<_>>::into({ let smelt_haystack = path.clone(); let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
-    _smelt_tmp_10 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
+    _smelt_tmp_10 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: bool = closure_arg_0 != "";
     _smelt_tmp_1
     });
     let e;
     'smelt_catch_3: {
     'smelt_try_3: {
-    let _smelt_tmp_11: SmeltList<JsString> = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
+    let _smelt_tmp_11: SmeltList<JsString> = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: bool = closure_arg_0 != "";
     _smelt_tmp_1
-    }); let smelt_array = _smelt_tmp_9; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value }))); smelt_panic_catch_leave(); smelt_caught } {
+    }); let smelt_array = _smelt_tmp_9; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value }))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             e = smelt_panic_error_value(&*__smelt_panic);

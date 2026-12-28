@@ -98,14 +98,14 @@ fn main (FuncId(7)) -> None
     %46 temp: Float
     %47 temp: None
     %48 temp: List<String>
-    %49 temp: fn(String, Int, List<String>) -> Bool
+    %49 temp: fn(String, Float, List<String>) -> Bool
     %50 temp: List<String>
     %51 temp: String
     %52 temp: None
-    %53 temp: fn(String, Int, List<String>) -> Bool
+    %53 temp: fn(String, Float, List<String>) -> Bool
     %54 temp: Bool
     %55 temp: None
-    %56 temp: fn(String, Int, List<String>) -> Bool
+    %56 temp: fn(String, Float, List<String>) -> Bool
     %57 temp: Bool
     %58 temp: None
   bb0:

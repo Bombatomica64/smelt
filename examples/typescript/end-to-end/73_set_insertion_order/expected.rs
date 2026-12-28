@@ -5833,7 +5833,7 @@ fn main() {
     let mut _smelt_tmp_46: SmeltList<f64>;
     let mut _smelt_tmp_47: JsString;
     let mut _smelt_tmp_50: SmeltList<bool>;
-    let mut _smelt_tmp_51: ::std::rc::Rc<dyn Fn(bool, i64, &SmeltList<bool>) -> JsString>;
+    let mut _smelt_tmp_51: ::std::rc::Rc<dyn Fn(bool, f64, &SmeltList<bool>) -> JsString>;
     let mut _smelt_tmp_52: SmeltList<JsString>;
     let mut _smelt_tmp_53: JsString;
     let mut _smelt_tmp_55: bool;
@@ -5891,7 +5891,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_47)); };
     flags = SmeltPrimSet::from([true, false, true]);
     _smelt_tmp_50 = Into::<SmeltList<_>>::into(flags.into_iter().collect::<Vec<_>>());
-    _smelt_tmp_51 = ::std::rc::Rc::new(|closure_arg_0: bool, _arg0: i64, _arg1: &SmeltList<bool>| {
+    _smelt_tmp_51 = ::std::rc::Rc::new(|closure_arg_0: bool, _arg0: f64, _arg1: &SmeltList<bool>| {
     let mut _smelt_tmp_1: JsString;
     if closure_arg_0 {
     _smelt_tmp_1 = JsString::from("t");
@@ -5900,7 +5900,7 @@ fn main() {
     }
     _smelt_tmp_1
     });
-    _smelt_tmp_52 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: bool, _arg0: i64, _arg1: &SmeltList<bool>| {
+    _smelt_tmp_52 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: bool, _arg0: f64, _arg1: &SmeltList<bool>| {
     let mut _smelt_tmp_1: JsString;
     if closure_arg_0 {
     _smelt_tmp_1 = JsString::from("t");
@@ -5908,7 +5908,7 @@ fn main() {
     _smelt_tmp_1 = JsString::from("f");
     }
     _smelt_tmp_1
-    }); let smelt_array = _smelt_tmp_50; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = _smelt_tmp_50; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_53 = JsString::join(_smelt_tmp_52.borrow().iter(), &JsString::from("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_53)); };
     _smelt_tmp_55 = letters.clone().id == letters.clone().id;

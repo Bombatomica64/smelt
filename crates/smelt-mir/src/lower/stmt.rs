@@ -69,19 +69,16 @@ enum LoopSource {
     Counter(LocalId),
     /// `xs.keys()`: the positions of a list.
     Positions {
-        /// The count of turns taken.
-        counter: LocalId,
-        /// One, in the count's type.
-        step: Constant,
+        /// The count of turns taken; `None` where the loop's own position is it.
+        count: Option<LoopCounter>,
         /// The list whose positions they are.
         inner: Box<Self>,
     },
     /// `enumerate(inner)`: the count and the item.
     Enumerated {
-        /// The count, in the type the pair holds it.
-        counter: LocalId,
-        /// One, in the count's type.
-        step: Constant,
+        /// The count, in the type the pair holds it; `None` where the loop's own
+        /// position is it.
+        count: Option<LoopCounter>,
         /// The type of a pair.
         item_ty: TypeId,
         /// What is enumerated.
@@ -146,20 +143,9 @@ impl LoopSource {
     fn counters(&self) -> Vec<(LocalId, Constant)> {
         match self {
             Self::List { .. } | Self::Range(_) | Self::Counter(_) => Vec::new(),
-            Self::Positions {
-                counter,
-                step,
-                inner,
-            }
-            | Self::Enumerated {
-                counter,
-                step,
-                inner,
-                ..
-            } => {
-                let mut counters = vec![(*counter, step.clone())];
-                counters.extend(inner.counters());
-                counters
+            Self::Positions { count, inner } | Self::Enumerated { count, inner, .. } => {
+                let own = count.iter().map(|own| (own.counter, own.step.clone()));
+                own.chain(inner.counters()).collect()
             }
             Self::Zipped { left, right, .. } => {
                 let mut counters = left.counters();
@@ -1706,6 +1692,30 @@ impl LoweringCtx<'_> {
         Ok(LoopCounter { counter, step })
     }
 
+    /// What counts the turns of a loop over `inner`, in the type `ty`: `None`
+    /// where that is the position it reads the list at, which a TypeScript loop
+    /// keeps as a `number` too.
+    fn turn_count(
+        &mut self,
+        inner: &LoopSource,
+        ty: TypeId,
+        span: Span,
+    ) -> Result<Option<LoopCounter>, LowerError> {
+        if ty == self.loop_index_ty && matches!(inner, LoopSource::List { .. }) {
+            return Ok(None);
+        }
+        self.loop_counter(ty, span).map(Some)
+    }
+
+    /// The local that holds the count of turns: its own, or the loop's position.
+    fn turn_local(
+        &self,
+        count: Option<&LoopCounter>,
+        position: Option<LocalId>,
+    ) -> Result<LocalId, LowerError> {
+        count.map_or_else(|| self.list_position(position), |own| Ok(own.counter))
+    }
+
     /// What a `for` loop over `iter` reads its items from. The lists of
     /// `enumerate` and `zip` are read as the loop goes on, as Python's lazy
     /// iterators and JavaScript's `entries()` read them, not paired up front.
@@ -1739,10 +1749,8 @@ impl LoweringCtx<'_> {
                     Some(smelt_hir::Type::List(item)) => *item,
                     _ => return Err(self.error("keys yields a list", Some(iter_span))),
                 };
-                let LoopCounter { counter, step } = self.loop_counter(index_ty, iter_span)?;
                 Ok(LoopSource::Positions {
-                    counter,
-                    step,
+                    count: self.turn_count(&inner, index_ty, iter_span)?,
                     inner: Box::new(inner),
                 })
             }
@@ -1764,10 +1772,8 @@ impl LoweringCtx<'_> {
                     }
                     _ => return Err(self.error("enumerate yields pairs", Some(iter_span))),
                 };
-                let LoopCounter { counter, step } = self.loop_counter(index_ty, iter_span)?;
                 Ok(LoopSource::Enumerated {
-                    counter,
-                    step,
+                    count: self.turn_count(&inner, index_ty, iter_span)?,
                     item_ty,
                     inner: Box::new(inner),
                 })
@@ -1806,8 +1812,9 @@ impl LoweringCtx<'_> {
             && let [first, second] = parts.as_slice()
         {
             match source {
-                LoopSource::Enumerated { counter, inner, .. } => {
-                    self.bind_loop_source(*first, &LoopSource::Counter(*counter), idx, span)?;
+                LoopSource::Enumerated { count, inner, .. } => {
+                    let turn = self.turn_local(count.as_ref(), idx)?;
+                    self.bind_loop_source(*first, &LoopSource::Counter(turn), idx, span)?;
                     return self.bind_loop_source(*second, inner, idx, span);
                 }
                 LoopSource::Zipped { left, right, .. } => {
@@ -1833,7 +1840,7 @@ impl LoweringCtx<'_> {
                 Ok(())
             }
             smelt_hir::Pattern::Tuple(_) => {
-                let item_ty = self.loop_source_ty(source, span)?;
+                let item_ty = self.loop_source_ty(source, idx, span)?;
                 let item = self.push_temp(item_ty, span);
                 self.block_mut()?
                     .statements
@@ -1844,14 +1851,20 @@ impl LoweringCtx<'_> {
     }
 
     /// The type of the items of `source`.
-    fn loop_source_ty(&self, source: &LoopSource, span: Span) -> Result<TypeId, LowerError> {
+    fn loop_source_ty(
+        &self,
+        source: &LoopSource,
+        idx: Option<LocalId>,
+        span: Span,
+    ) -> Result<TypeId, LowerError> {
         match source {
             LoopSource::Range(range) => Ok(range.item_ty),
             LoopSource::Enumerated { item_ty, .. } | LoopSource::Zipped { item_ty, .. } => {
                 Ok(*item_ty)
             }
-            LoopSource::Counter(counter) | LoopSource::Positions { counter, .. } => {
-                Ok(self.mir_local(*counter)?.ty)
+            LoopSource::Counter(counter) => Ok(self.mir_local(*counter)?.ty),
+            LoopSource::Positions { count, .. } => {
+                Ok(self.mir_local(self.turn_local(count.as_ref(), idx)?)?.ty)
             }
             LoopSource::List { ty, .. } => match self.krate.types.get(*ty) {
                 Some(smelt_hir::Type::List(item)) => Ok(*item),
@@ -1868,8 +1881,12 @@ impl LoweringCtx<'_> {
         span: Span,
     ) -> Result<Rvalue, LowerError> {
         let pair = match source {
-            LoopSource::Counter(counter) | LoopSource::Positions { counter, .. } => {
+            LoopSource::Counter(counter) => {
                 return Ok(Rvalue::Use(Operand::Copy(Place::Local(*counter))));
+            }
+            LoopSource::Positions { count, .. } => {
+                let turn = self.turn_local(count.as_ref(), idx)?;
+                return Ok(Rvalue::Use(Operand::Copy(Place::Local(turn))));
             }
             LoopSource::List { local: list, .. } => {
                 return Ok(Rvalue::Use(Operand::Copy(Place::Index {
@@ -1886,14 +1903,15 @@ impl LoweringCtx<'_> {
                     args: Vec::new(),
                 });
             }
-            LoopSource::Enumerated { counter, inner, .. } => {
-                [&LoopSource::Counter(*counter), &**inner]
+            LoopSource::Enumerated { count, inner, .. } => {
+                let turn = self.turn_local(count.as_ref(), idx)?;
+                [&LoopSource::Counter(turn), &**inner]
             }
             LoopSource::Zipped { left, right, .. } => [&**left, &**right],
         };
         let mut parts = Vec::with_capacity(2);
         for part in pair {
-            let part_ty = self.loop_source_ty(part, span)?;
+            let part_ty = self.loop_source_ty(part, idx, span)?;
             let value = self.loop_source_item(part, idx, span)?;
             parts.push(self.assign_temp(part_ty, span, value)?);
         }

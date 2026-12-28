@@ -6389,7 +6389,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_155: ::num_bigint::BigInt;
     let mut _smelt_tmp_156: SmeltList<::num_bigint::BigInt>;
     let _smelt_tmp_157: ::std::rc::Rc<dyn Fn(::num_bigint::BigInt, ::num_bigint::BigInt) -> f64>;
-    let _smelt_tmp_159: ::std::rc::Rc<dyn Fn(::num_bigint::BigInt, ::num_bigint::BigInt, i64, &SmeltList<::num_bigint::BigInt>) -> ::num_bigint::BigInt>;
+    let _smelt_tmp_159: ::std::rc::Rc<dyn Fn(::num_bigint::BigInt, ::num_bigint::BigInt, f64, &SmeltList<::num_bigint::BigInt>) -> ::num_bigint::BigInt>;
     let _smelt_tmp_160: ::num_bigint::BigInt;
     let _smelt_tmp_162: bool;
     let _smelt_tmp_163: ::num_bigint::BigInt;
@@ -6571,10 +6571,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     _smelt_tmp_3
     }); _smelt_tmp_156.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); _smelt_tmp_156.clone() });
-    _smelt_tmp_160 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: ::num_bigint::BigInt, closure_arg_1: ::num_bigint::BigInt, _arg0: i64, _arg1: &SmeltList<::num_bigint::BigInt>| {
+    _smelt_tmp_160 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: ::num_bigint::BigInt, closure_arg_1: ::num_bigint::BigInt, _arg0: f64, _arg1: &SmeltList<::num_bigint::BigInt>| {
     let _smelt_tmp_2: ::num_bigint::BigInt = &closure_arg_0 + &closure_arg_1;
     _smelt_tmp_2
-    }); ordered.borrow().iter().enumerate().fold(::num_bigint::BigInt::from(0_i64), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &ordered; (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) }) };
+    }); ordered.borrow().iter().enumerate().fold(::num_bigint::BigInt::from(0_i64), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &ordered; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
     let _ = { smelt_console_log(format_args!("{} {} {}n", JsString::from("sorted:"), SmeltInspect::smelt_console_text(&ordered), _smelt_tmp_160)); };
     zero = ::num_bigint::BigInt::from(0_i64);
     _smelt_tmp_162 = !::num_traits::Zero::is_zero(&::num_bigint::BigInt::from(0_i64));

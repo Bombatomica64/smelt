@@ -172,7 +172,7 @@ fn #insert_path (FuncId(4)) -> None throws
     %7 temp: Bool
     %8 temp: TrieNode
     %9 temp: List<String>
-    %10 temp: fn(String, Int, List<String>) -> Bool
+    %10 temp: fn(String, Float, List<String>) -> Bool
     %11 temp: List<String>
     %12 temp: None
     %13 temp: Bool

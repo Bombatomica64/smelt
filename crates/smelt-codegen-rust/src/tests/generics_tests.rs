@@ -1320,7 +1320,7 @@ export function uniqWith<T>(xs: T[], same: (a: T, b: T) => boolean): T[] {
     let body = rust_fn(&source, "uniq_with");
     assert!(
         body.contains("_smelt_tmp_8 = ::std::rc::Rc::new({")
-            && body.contains("move |closure_arg_0: &T, _arg0: i64, _arg1: &SmeltList<T>| {"),
+            && body.contains("move |closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {"),
         "the handle and its closure agree in the body's scope:\n{body}"
     );
 }

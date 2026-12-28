@@ -209,7 +209,7 @@ async fn main (FuncId(6)) -> None throws
     %55 temp: Float
     %56 temp: None
     %57 temp: List<Float>
-    %58 temp: fn(Float, Int, List<Float>) -> String
+    %58 temp: fn(Float, Float, List<Float>) -> String
     %59 temp: List<String>
     %60 temp: String
     %61 temp: None
