@@ -4862,7 +4862,7 @@ fn constructor_of_typed_values() -> TestResult {
 fn overload_through_barrel() -> TestResult {
     let program = verified_program("overload_through_barrel", &["partition.ts", "index.ts"])?;
     for line in [
-        "fn split_active(list: SmeltList<Account>) -> (SmeltList<Account>, SmeltList<Account>)",
+        "fn split_active(list: &SmeltList<Account>) -> (SmeltList<Account>, SmeltList<Account>)",
         ": (SmeltList<Account>, SmeltList<Account>) = partition(",
         ": (SmeltList<f64>, ",
     ] {
@@ -4953,9 +4953,9 @@ fn overload_open_bounds() -> TestResult {
         "fn shout_at_0(value: f64, times: f64) -> JsString",
         "fn shout_at_1(value: JsString, times: f64) -> JsString",
         "fn kind_at_0(value: f64, loud: bool) -> JsString",
-        "fn kind_at_3(value: ::num_bigint::BigInt, loud: bool) -> JsString",
-        "fn twice_at_2(value: bool, join: JsString) -> JsString",
-        "fn twice_at_3(value: SmeltList<f64>, join: JsString) -> JsString",
+        "fn kind_at_3(value: &::num_bigint::BigInt, loud: bool) -> JsString",
+        "fn twice_at_2(value: bool, join: &JsString) -> JsString",
+        "fn twice_at_3(value: &SmeltList<f64>, join: &JsString) -> JsString",
     ] {
         ensure(
             program.contains(signature),
@@ -5032,11 +5032,11 @@ fn nested_record_helpers() -> TestResult {
 fn generic_function_instances() -> TestResult {
     let program = verified_program("generic_function_instances", &[])?;
     for signature in [
-        "fn partition_by_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2, f64) -> bool) -> (SmeltList<JsString>, SmeltList<SmeltUnion2>)",
-        "fn partition_by_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
-        "fn first_of_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
-        "fn last_of_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
-        "fn last_of_at_1(data: SmeltList<JsString>, predicate: &dyn Fn(JsString) -> bool) -> Option<JsString>",
+        "fn partition_by_at_0(data: &SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2, f64) -> bool) -> (SmeltList<JsString>, SmeltList<SmeltUnion2>)",
+        "fn partition_by_at_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+        "fn first_of_at_0(data: &SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
+        "fn last_of_at_0(data: &SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
+        "fn last_of_at_1(data: &SmeltList<JsString>, predicate: &dyn Fn(JsString) -> bool) -> Option<JsString>",
         "fn doubled<T: ",
     ] {
         ensure(
@@ -5076,10 +5076,10 @@ fn purry_folding() -> TestResult {
     let program = verified_program("purry_folding", &["list.ts", "purry.ts"])?;
     for signature in [
         "-> (SmeltList<JsString>, SmeltList<SmeltUnion",
-        "fn partition_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
-        "fn find_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
-        "fn partition_implementation_bound_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
-        "fn find_implementation_bound_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
+        "fn partition_at_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+        "fn find_at_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
+        "fn partition_implementation_bound_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+        "fn find_implementation_bound_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
     ] {
         ensure(
             program.contains(signature),
@@ -5412,7 +5412,7 @@ fn rest_signature_callables() -> TestResult {
         "fn other__module_main(a: f64) -> f64",
         "fn two__module_main(a: f64, b: f64) -> f64",
         "fn more__module_main(a: f64, rest: SmeltList<f64>) -> f64",
-        "fn tup__module_main(s: JsString, n: f64) -> JsString",
+        "fn tup__module_main(s: &JsString, n: f64) -> JsString",
         "let decls: SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>",
     ] {
         ensure(
@@ -5691,7 +5691,7 @@ fn rest_signature_slots() -> TestResult {
     let program = verified_program("rest_signature_slots", &[])?;
     for spelling in [
         "let mut maybe: Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
-        "let mut table: SmeltJsMap<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
+        "let table: SmeltJsMap<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
     ] {
         ensure(
             program.contains(spelling),
@@ -5727,7 +5727,7 @@ fn erased_alias_record_literal() -> TestResult {
     let program = verified_program("erased_alias_record_literal", &[])?;
     ensure(
         program
-            .matches("= collect(SmeltUnknown::Object(SmeltObject::from_unknown_record(")
+            .matches("= collect(&(SmeltUnknown::Object(SmeltObject::from_unknown_record(")
             .count()
             == 4,
         format!("every options literal is built as its record:\n{program}"),
@@ -6240,7 +6240,7 @@ fn trial_type_param_free_carrier() -> TestResult {
         )?;
     }
     ensure(
-        program.contains("fn push_marker(items: SmeltList<SmeltUnknown>)"),
+        program.contains("fn push_marker(items: &SmeltList<SmeltUnknown>)"),
         format!("`push_marker` lifted its `T`:\n{program}"),
     )?;
     Ok(())

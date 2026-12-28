@@ -13,7 +13,7 @@ fn a_dictionary_spreads_into_a_wider_one() -> TestResult {
     let program = verified_program("dictionary_wider_spread", &[])?;
     ensure(
         program.contains(
-            "fn returned(d: SmeltRecord<JsString, f64>) -> SmeltRecord<JsString, SmeltUnion",
+            "fn returned(d: &SmeltRecord<JsString, f64>) -> SmeltRecord<JsString, SmeltUnion",
         ),
         "the spread is a dictionary of the union".to_owned(),
     )

@@ -67,7 +67,7 @@ fn the_static_methods_of_a_class_that_is_a_value_take_their_arguments() {
     function f(text: string[]): string[] { return Text.size(text) > 1 ? [] : text; }";
     assert_eq!(obstacles(called), []);
     let held = format!("{called}\nconst held: unknown = Text; console.log(typeof held);");
-    assert_eq!(obstacles(&held), [Obstacle::UsedAgain]);
+    assert_eq!(obstacles(&held), [Obstacle::Signature]);
 }
 
 /// A write through a value of no known type may put another value in the

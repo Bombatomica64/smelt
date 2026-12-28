@@ -55,7 +55,7 @@ fn callbacks_change_their_collection() -> TestResult {
         format!("the entries of a `Map<string, number>` are not typed:\n{program}"),
     )?;
     ensure(
-        program.contains("(m: SmeltJsMap<JsString, T>, keep: &F0) -> SmeltList<T>"),
+        program.contains("(m: &SmeltJsMap<JsString, T>, keep: &F0) -> SmeltList<T>"),
         format!("the generic walk of a `Map` lost its type parameter:\n{program}"),
     )
 }

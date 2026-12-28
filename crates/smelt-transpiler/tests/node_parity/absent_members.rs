@@ -146,7 +146,7 @@ fn asserted_values_where_read() -> TestResult {
 fn list_shorter_after_a_test() -> TestResult {
     let program = verified_program("list_shorter_after_a_test", &[])?;
     ensure(
-        program.contains("fn type_of(d: SmeltList<SmeltUnion"),
+        program.contains("fn type_of(d: &SmeltList<SmeltUnion"),
         format!("the list lost its element type:\n{program}"),
     )
 }

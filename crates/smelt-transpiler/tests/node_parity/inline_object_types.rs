@@ -51,7 +51,7 @@ fn class_value_slots() -> TestResult {
     let program = verified_program("class_value_slots", &[])?;
     let bump = generated_fn(&program, "bump")?;
     ensure(
-        bump.starts_with("(mut v: V)") && !bump.contains("SmeltUnknown"),
+        bump.starts_with("(v: &V)") && !bump.contains("SmeltUnknown"),
         format!("the class is read at the declared type:\n{bump}"),
     )
 }
@@ -104,7 +104,7 @@ fn asserted_optional_members() -> TestResult {
 fn object_map_keys() -> TestResult {
     let program = verified_program("object_map_keys", &[])?;
     ensure(
-        program.contains("let mut seen: SmeltJsMap<SmeltRecord")
+        program.contains("let seen: SmeltJsMap<SmeltRecord")
             && !program.contains("let mut seen: SmeltJsMap<SmeltRecord<"),
         "the map is keyed by the object type",
     )
@@ -171,8 +171,8 @@ fn literal_class_parts() -> TestResult {
 fn records_in_lists() -> TestResult {
     let program = verified_program("records_in_lists", &[])?;
     ensure(
-        program.contains("fn invert_at_0(obj: SmeltPropKeyRecord<JsString>)")
-            && program.contains("fn invert_at_1(obj: SmeltPropKeyRecord<f64>)"),
+        program.contains("fn invert_at_0(obj: &SmeltPropKeyRecord<JsString>)")
+            && program.contains("fn invert_at_1(obj: &SmeltPropKeyRecord<f64>)"),
         "each call of a generic over `Record<K, V>` has its own value type",
     )
 }

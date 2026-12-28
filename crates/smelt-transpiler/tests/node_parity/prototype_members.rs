@@ -71,8 +71,8 @@ fn prototype_members() -> TestResult {
     for call in [
         ": Option<f64> = array_last(",
         "= array_put(&mut xs, ",
-        "array_cut(xs.clone(), 1.0, None::<f64>)",
-        "= string_cap(JsString::from(\"abc\"))",
+        "array_cut(&xs, 1.0, None::<f64>)",
+        "= string_cap(&(JsString::from(\"abc\"))",
     ] {
         ensure(
             program.contains(call),
@@ -104,15 +104,15 @@ fn prototype_members_generic() -> TestResult {
     for (name, signature) in [
         (
             "map_keyed",
-            "(receiver: SmeltJsMap<K, V>) -> SmeltList<K> {",
+            "(receiver: &SmeltJsMap<K, V>) -> SmeltList<K> {",
         ),
         (
             "map_pick",
-            "(receiver: SmeltJsMap<K, V>, k: K) -> Option<V> {",
+            "(receiver: &SmeltJsMap<K, V>, k: &K) -> Option<V> {",
         ),
         (
             "array_both",
-            "(receiver: SmeltList<T>, o: SmeltList<U>) -> SmeltList<(T, U)> {",
+            "(receiver: &SmeltList<T>, o: SmeltList<U>) -> SmeltList<(T, U)> {",
         ),
     ] {
         let function = generated_fn(&program, name)?;

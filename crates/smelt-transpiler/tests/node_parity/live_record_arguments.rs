@@ -46,7 +46,7 @@ fn a_wider_view_may_store_a_value_of_another_type() -> TestResult {
         "the record's own property keeps its type",
     )?;
     ensure(
-        program.contains("put(Slot::<SmeltUnion"),
+        program.contains("put(&(Slot::<SmeltUnion"),
         "a call stating `number | string` keeps it for a record seen in place",
     )
 }
@@ -75,7 +75,7 @@ fn a_generic_record_and_its_dictionary_are_one_object() -> TestResult {
         )?;
     }
     ensure(
-        program.contains("fn join<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(left: SmeltList<SmeltRecord")
+        program.contains("fn join<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(left: &SmeltList<SmeltRecord")
             && !program.contains("(left: SmeltList<SmeltRecord<JsString, T>>, right: SmeltList<SmeltRecord<JsString, T>>)"),
         "`join` takes its records as structs",
     )?;
