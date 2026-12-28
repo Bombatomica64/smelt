@@ -6330,7 +6330,7 @@ impl SmeltLiveObject for Context {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "reads" { smelt_object_entries.push(("reads", SmeltUnknown::Number(smelt_object_value.0.borrow().reads.clone() as f64))); }
+        if key == "reads" { smelt_object_entries.push(("reads", SmeltUnknown::Number(smelt_object_value.0.borrow().reads as f64))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
@@ -6343,7 +6343,7 @@ impl SmeltLiveObject for Context {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("reads", SmeltUnknown::Number(smelt_object_value.0.borrow().reads.clone() as f64)));
+        smelt_object_entries.push(("reads", SmeltUnknown::Number(smelt_object_value.0.borrow().reads as f64)));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6392,20 +6392,20 @@ fn main() {
     ctx = _smelt_tmp_4;
     let _smelt_tmp_5: JsString = content_type(&ctx);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads.clone()))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
     _smelt_tmp_8 = (handler)(ctx.clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads.clone()))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
     _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("accept"), JsString::from("x-missing"), JsString::from("content-type")]; smelt_list_items });
     let _smelt_tmp_12: SmeltList<JsString> = present(ctx.clone(), &_smelt_tmp_11);
     _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads.clone()))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
     _smelt_tmp_16 = ctx.__smelt_get_req().clone();
     let _smelt_tmp_17: SmeltList<JsString> = _smelt_tmp_16.names();
     _smelt_tmp_18 = JsString::join(_smelt_tmp_17.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads.clone()))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
     return;
 }
 
@@ -6447,7 +6447,7 @@ impl Context {
     }
     fn __smelt_get_req(&self) -> Request {
     let __smelt_logical_value_1: Request;
-    let _smelt_tmp_2: f64 = self.0.borrow().reads.clone() + 1.0;
+    let _smelt_tmp_2: f64 = self.0.borrow().reads + 1.0;
     self.0.borrow_mut().reads = _smelt_tmp_2;
     let _smelt_tmp_3: bool = self.0.borrow()._req.is_none();
     if _smelt_tmp_3 {

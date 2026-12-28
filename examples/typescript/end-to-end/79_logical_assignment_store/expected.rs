@@ -1609,7 +1609,7 @@ fn main() {
     _smelt_tmp_40 = JsString::from(smelt_number_to_string(field_value));
     _smelt_tmp_41 = JsString::from("field: ") + &_smelt_tmp_40;
     _smelt_tmp_42 = _smelt_tmp_41 + &JsString::from(" ");
-    _smelt_tmp_43 = JsString::from(smelt_number_to_string(holder.0.borrow().field.clone()));
+    _smelt_tmp_43 = JsString::from(smelt_number_to_string(holder.0.borrow().field));
     _smelt_tmp_44 = _smelt_tmp_42 + &_smelt_tmp_43;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_44)); };
     numbers = SmeltRecord::from([]);
@@ -1647,8 +1647,8 @@ fn main() {
     _smelt_tmp_67 = _smelt_tmp_65 + &_smelt_tmp_66;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_67)); };
     falsy_holder = SmeltRecordafe31d233aec0610(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecordafe31d233aec0610Inner { field: 0.0 })));
-    _smelt_tmp_70 = falsy_holder.0.borrow().field.clone() != 0.0;
-    _smelt_tmp_71 = falsy_holder.0.borrow().field.clone().is_nan();
+    _smelt_tmp_70 = falsy_holder.0.borrow().field != 0.0;
+    _smelt_tmp_71 = falsy_holder.0.borrow().field.is_nan();
     _smelt_tmp_72 = !(_smelt_tmp_71);
     _smelt_tmp_73 = _smelt_tmp_70 && _smelt_tmp_72;
     _smelt_tmp_74 = !(_smelt_tmp_73);
@@ -1657,13 +1657,13 @@ fn main() {
     falsy_holder.0.borrow_mut().field = __smelt_logical_value_12;
     __smelt_logical_11 = __smelt_logical_value_12;
     } else {
-    __smelt_logical_11 = falsy_holder.0.borrow().field.clone();
+    __smelt_logical_11 = falsy_holder.0.borrow().field;
     }
     or_field = __smelt_logical_11;
     _smelt_tmp_75 = JsString::from(smelt_number_to_string(or_field));
     _smelt_tmp_76 = JsString::from("or field: ") + &_smelt_tmp_75;
     _smelt_tmp_77 = _smelt_tmp_76 + &JsString::from(" ");
-    _smelt_tmp_78 = JsString::from(smelt_number_to_string(falsy_holder.0.borrow().field.clone()));
+    _smelt_tmp_78 = JsString::from(smelt_number_to_string(falsy_holder.0.borrow().field));
     _smelt_tmp_79 = _smelt_tmp_77 + &_smelt_tmp_78;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_79)); };
     leaves = SmeltRecord::from([]);

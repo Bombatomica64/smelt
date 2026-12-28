@@ -5598,7 +5598,7 @@ fn main() {
     _smelt_tmp_9 = scores.get(&JsString::from("z"));
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_9 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() })); };
     explicit = Some(JsString::from("set"));
-    let _ = { smelt_console_log(format_args!("{}", match &explicit.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", match &explicit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _smelt_tmp_12: Option<JsString> = label_of(Some(JsString::from("ada")));
     let _smelt_tmp_13: Option<JsString> = label_of(None::<JsString>);
     let _ = { smelt_console_log(format_args!("{} {} {}", match &_smelt_tmp_12 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_13 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &explicit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };

@@ -6772,7 +6772,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_32 = view.clone().byte_length();
     _smelt_tmp_33 = view.clone().byte_offset();
     _smelt_tmp_34 = view.clone().buffer();
-    _smelt_tmp_35 = _smelt_tmp_34.id() == buffer.clone().id();
+    _smelt_tmp_35 = _smelt_tmp_34.id() == buffer.id();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_32), smelt_console_number(_smelt_tmp_33), _smelt_tmp_35)); };
     _smelt_tmp_37 = true;
     _smelt_tmp_38 = JsString::from("[object DataView]".to_owned());

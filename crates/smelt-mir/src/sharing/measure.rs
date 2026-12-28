@@ -316,7 +316,7 @@ fn kept(mir: &Mir, model: &Model, decision: &Decision, runs: &[u64]) -> Vec<Kept
                 witness,
                 meets: text(row, witness.at).unwrap_or_default(),
                 runs: site.and_then(|site| runs.get(site)).copied().unwrap_or(1),
-                instead: site.filter(|_| moves_now).map(instead).unwrap_or_default(),
+                instead: site.filter(|_| moves_now).map_or_default(instead),
             })
         })
         .collect()

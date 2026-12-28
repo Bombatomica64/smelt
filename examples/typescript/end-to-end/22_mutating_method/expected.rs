@@ -148,8 +148,8 @@ impl Counter {
     return this;
     }
     fn inc(&self, delta: f64) -> f64 {
-    let _smelt_tmp_2: f64 = self.0.borrow().value.clone() + delta;
+    let _smelt_tmp_2: f64 = self.0.borrow().value + delta;
     self.0.borrow_mut().value = _smelt_tmp_2;
-    return self.0.borrow().value.clone();
+    return self.0.borrow().value;
     }
 }

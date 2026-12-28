@@ -6624,7 +6624,7 @@ impl SmeltLiveObject for Counter {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "total" { smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.borrow().total.clone() as f64))); }
+        if key == "total" { smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.borrow().total as f64))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
@@ -6637,7 +6637,7 @@ impl SmeltLiveObject for Counter {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.borrow().total.clone() as f64)));
+        smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.borrow().total as f64)));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6728,15 +6728,15 @@ impl Counter {
     return this;
     }
     fn bump(&self) -> f64 {
-    let _smelt_tmp_1: f64 = add__module_main(self.0.borrow().total.clone(), Some(2.0));
+    let _smelt_tmp_1: f64 = add__module_main(self.0.borrow().total, Some(2.0));
     self.0.borrow_mut().total = _smelt_tmp_1;
-    let _smelt_tmp_2: f64 = add__module_main(self.0.borrow().total.clone(), None::<f64>);
+    let _smelt_tmp_2: f64 = add__module_main(self.0.borrow().total, None::<f64>);
     return _smelt_tmp_2;
     }
     fn __smelt_get_label(&self) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_4: SmeltList<JsString>;
-    let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string(self.0.borrow().total.clone()));
+    let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string(self.0.borrow().total));
     let _smelt_tmp_2: f64 = fact__module_main(4.0);
     _smelt_tmp_3 = JsString::from(smelt_number_to_string(_smelt_tmp_2));
     _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_1, _smelt_tmp_3]; smelt_list_items });
@@ -6744,7 +6744,7 @@ impl Counter {
     return _smelt_tmp_5;
     }
     fn reply(&self) -> SmeltUnion3 {
-    let _smelt_tmp_1: JsString = JsString::from("ok:") + &JsString::from(smelt_number_to_string(self.0.borrow().total.clone()));
+    let _smelt_tmp_1: JsString = JsString::from("ok:") + &JsString::from(smelt_number_to_string(self.0.borrow().total));
     let _smelt_tmp_2: SmeltResponse = respond__module_main(_smelt_tmp_1, Some(201.0));
     return SmeltUnion3::M0(_smelt_tmp_2);
     }
