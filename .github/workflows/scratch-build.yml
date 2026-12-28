@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: fix/walk-handed-off, name: bin-wk }
+          - { ref: scratch/walk-handed-off, name: bin-wk }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: fix/walk-handed-off
+          ref: scratch/walk-handed-off
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: fix/walk-handed-off
+          ref: scratch/walk-handed-off
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -61,4 +61,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests list
-# build 87
+# build 88
