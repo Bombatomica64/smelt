@@ -478,7 +478,17 @@ impl FunctionEmitter<'_> {
         fallback: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(optional)?) else {
+        let optional_ty = self.operand_ty(optional)?;
+        // What an object holds under a property of another type, read as it is.
+        if self.mir.types.get(optional_ty) == Some(&Type::Unknown) {
+            let chosen = RustExpr::atom(format!(
+                "match {} {{ SmeltUnknown::Undefined => {}, smelt_value => smelt_value }}",
+                self.value_at_type(optional, optional_ty)?.delimited(),
+                self.value_at_type(fallback, optional_ty)?.delimited()
+            ));
+            return self.rendered_at_type(&chosen, optional_ty, dest_ty, &self.render_scope());
+        }
+        let Some(Type::Optional(inner, _)) = self.mir.types.get(optional_ty) else {
             return Err(EmitError::new("a parameter default reads an optional"));
         };
         let optional_text = self.operand_expr(optional)?;

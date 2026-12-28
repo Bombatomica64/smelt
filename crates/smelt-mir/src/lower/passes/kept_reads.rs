@@ -391,8 +391,8 @@ fn carry_held_values(mir: &mut Mir, kept: KeptProperties<'_>, erased: TypeId) {
     }
 }
 
-/// Makes the type at which each `??` over a value of a kept property reads it:
-/// that of the answer, with both absences.
+/// Makes the type at which each `??` and each default over a value of a kept
+/// property reads it: that of the answer, with the absences it replaces.
 fn name_tested_types(mir: &mut Mir, kept: KeptProperties<'_>) {
     let answers = {
         let program = &*mir;
@@ -404,21 +404,26 @@ fn name_tested_types(mir: &mut Mir, kept: KeptProperties<'_>) {
             };
             let held = carriers(&uses, body.blocks);
             for (dest, value) in body.blocks.iter().flat_map(evaluated) {
-                let [optional, _] = handed_operands(value);
-                if matches!(
-                    value,
-                    Rvalue::OptionalCoalesce { .. } | Rvalue::OptionalDefault { .. }
-                ) && optional.is_some_and(|own| uses.hands_kept(own, &held))
+                let (optional, replaced) = match value {
+                    Rvalue::OptionalCoalesce { optional, .. } => (optional, ABSENCES.as_slice()),
+                    Rvalue::OptionalDefault { optional, .. } => {
+                        (optional, [Absence::Undefined].as_slice())
+                    }
+                    _ => continue,
+                };
+                if let Some(own) = uses.locals.get(dest.index())
+                    && uses.hands_kept(optional, &held)
                 {
-                    answers.extend(uses.locals.get(dest.index()).map(|own| own.ty));
+                    let absences: Vec<_> = uses.tested_absences(own.ty, replaced).collect();
+                    answers.push((own.ty, absences));
                 }
             }
         }
         answers
     };
-    for answer in answers {
+    for (answer, absences) in answers {
         let present = peel_optional(&mir.types, answer).0;
-        ABSENCES.into_iter().fold(present, |inner, own| {
+        absences.into_iter().fold(present, |inner, own| {
             mir.types.intern(Type::Optional(inner, own))
         });
     }

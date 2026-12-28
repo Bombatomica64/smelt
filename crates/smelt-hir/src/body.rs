@@ -80,6 +80,9 @@ pub enum ValueQuestion {
     Compares(BinOp, ExprId),
     /// Whether `v` is true.
     Truth,
+    /// `v`, or this default where `v` is `undefined`. A type without `null` says
+    /// that `??` is the same.
+    OrDefault(ExprId),
 }
 
 /// Where a question about a value is written.
@@ -129,6 +132,10 @@ impl QuestionAt<'_> {
             ValueQuestion::Truth => ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToBool,
                 operand: value,
+            },
+            ValueQuestion::OrDefault(fallback) => ExprKind::OptionalDefault {
+                optional: value,
+                fallback,
             },
         }
     }
@@ -197,6 +204,7 @@ impl TypedAnswer {
             | ValueQuestion::Is(_)
             | ValueQuestion::IsNullish
             | ValueQuestion::IsInstance(_)
+            | ValueQuestion::OrDefault(_)
             | ValueQuestion::Truth => None,
         };
         std::iter::once(self.value).chain(other).chain(self.bound)

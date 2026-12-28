@@ -38,3 +38,8 @@ attempt("conditional", () => { const text: string | undefined = seen ? named.nam
 attempt("fallback argument", () => half(named.size ?? 2));
 attempt("fallback arithmetic", () => (named.size ?? 2) * 2);
 attempt("fallback any use", () => named.name ?? "none");
+interface Absent { [key: string]: number | string | null | undefined; v?: number }
+const absent: Absent = { v: 1 };
+absent[key("v")] = null;
+attempt("fallback of null", () => absent.v ?? 7);
+attempt("default of null", () => { const { v = 7 } = absent; return v; });

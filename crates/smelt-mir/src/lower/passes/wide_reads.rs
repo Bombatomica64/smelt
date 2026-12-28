@@ -734,9 +734,11 @@ impl Uses<'_> {
                 op: PrimitiveCastOp::ToJsNumber,
                 operand: value,
             } if self.is_held(value) => vec![(value, Slot::Any)],
-            Rvalue::OptionalCoalesce { optional, fallback }
-            | Rvalue::OptionalDefault { optional, fallback } => dest
-                .map(|ty| self.fallback_slots(optional, fallback, ty))
+            Rvalue::OptionalCoalesce { optional, fallback } => dest
+                .map(|ty| self.fallback_slots(optional, fallback, (ty, &ABSENCES)))
+                .unwrap_or_default(),
+            Rvalue::OptionalDefault { optional, fallback } => dest
+                .map(|ty| self.fallback_slots(optional, fallback, (ty, &[Absence::Undefined])))
                 .unwrap_or_default(),
             // Whether a value is there is asked of any value.
             Rvalue::Binary {
@@ -782,12 +784,12 @@ impl Uses<'_> {
     }
 
     /// The slots of `optional ?? fallback`, which answers a `dest`: either is the
-    /// answer, and an absent `optional` never is.
+    /// answer, and an `optional` that is one of the `replaced` absences never is.
     fn fallback_slots<'use_>(
         &self,
         optional: &'use_ Operand,
         fallback: &'use_ Operand,
-        dest: TypeId,
+        (dest, replaced): (TypeId, &[Absence]),
     ) -> Vec<(&'use_ Operand, Slot)> {
         let Slot::Arms(answer) = self.slot(dest, None) else {
             return [optional, fallback]
@@ -797,19 +799,33 @@ impl Uses<'_> {
                 .collect();
         };
         let tested = Arms {
-            ty: ABSENCES
-                .into_iter()
+            ty: self
+                .tested_absences(dest, replaced)
                 .try_fold(self.present(dest), |inner, own| {
                     self.mir.types.lookup(&Type::Optional(inner, own))
                 }),
             present: answer.present.clone(),
             undefined: true,
-            null: true,
+            null: answer.null || replaced.contains(&Absence::Null),
         };
         vec![
             (optional, Slot::Arms(tested)),
             (fallback, Slot::Arms(answer)),
         ]
+    }
+
+    /// The absences of the value a `??` or a default tests, the inner one first:
+    /// those it replaces, and those of its answer, a `dest`.
+    pub(super) fn tested_absences(
+        &self,
+        dest: TypeId,
+        replaced: &[Absence],
+    ) -> impl Iterator<Item = Absence> + use<> {
+        let (_, _, null) = peel_optional(&self.mir.types, dest);
+        let has_null = null || replaced.contains(&Absence::Null);
+        ABSENCES
+            .into_iter()
+            .filter(move |own| has_null || *own != Absence::Null)
     }
 
     /// Each of `items` with the element slot of the collection type `collection`.

@@ -50,7 +50,8 @@ fn a_fallback_hands_on_what_the_object_keeps() -> TestResult {
 /// On purpose not what Node prints. Arithmetic, and a local, an argument, a list
 /// or a member read of the declared type, throw a catchable `TypeError` where the
 /// property holds another value, as does a wider type that has no such value either.
-/// Only the uses that take any value answer it.
+/// Only the uses that take any value answer it. A default replaces `undefined`
+/// alone: a kept `null` is no number.
 #[test]
 fn a_use_of_the_declared_type_throws() -> TestResult {
     let name = "kept_property_typed_uses";
@@ -78,6 +79,8 @@ fn a_use_of_the_declared_type_throws() -> TestResult {
         refused("fallback argument", "size", "a string"),
         refused("fallback arithmetic", "size", "a string"),
         "fallback any use 5".to_owned(),
+        "fallback of null 7".to_owned(),
+        refused("default of null", "v", "null"),
     ];
     run_in_zone(
         &project,

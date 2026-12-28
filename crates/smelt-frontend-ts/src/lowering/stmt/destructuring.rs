@@ -753,7 +753,12 @@ impl ModuleBuilder<'_> {
                 fallback,
             }
         };
-        body.push_expr(Expr { kind, ty, span })
+        let chosen = body.push_expr(Expr { kind, ty, span });
+        if !keeps_null {
+            let question = smelt_hir::ValueQuestion::OrDefault(fallback);
+            body.note_typed_answer(chosen, smelt_hir::TypedAnswer::new(value, question));
+        }
+        chosen
     }
 
     /// Whether the TS7 checker gives the binding at `span` a type other than
