@@ -36,6 +36,10 @@ null at boolean [ [ 'k', null ] ]
 number at boolean 1
 number at boolean [ 1 ]
 number at boolean [ [ 'k', 1 ] ]
+number in a list 3
+number in a list [ [ 5, 'x', 'y' ] ]
+number in a list [ [ 'a', [ 5, 'x', 'y' ] ] ]
+{"a":[5,"x","y"]}
 number at string 5
 number at string [ 5 ]
 number at string [ [ 'k', 5 ] ]
