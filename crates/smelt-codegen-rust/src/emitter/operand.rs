@@ -167,7 +167,7 @@ impl FunctionEmitter<'_> {
                 Ok(if is_reference && !is_scalar && !is_function {
                     read.cloned_value()
                 } else if matches!(place, Place::Local(_)) && !is_reference && !is_scalar {
-                    read.given_up()
+                    read.given_up().marked(std::ptr::from_ref(operand).cast())
                 } else {
                     read
                 })

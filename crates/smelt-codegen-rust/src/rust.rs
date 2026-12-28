@@ -230,6 +230,11 @@ impl RustExpr {
     pub fn owned(mut self) -> Self {
         if self.ownership == Ownership::Held {
             self.ownership = Ownership::Answered;
+            if self.text.ends_with(')') && std::env::var_os("SMELT_MARK").is_some() {
+                static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.text.push_str(&format!("/*a{id}*/"));
+            }
         }
         self
     }
@@ -476,6 +481,15 @@ impl RustExpr {
     pub fn given_up(mut self) -> Self {
         if self.fact == ExprFact::Plain && self.precedence == Precedence::Path {
             self.ownership = Ownership::GivenUp;
+        }
+        self
+    }
+
+    /// Marks a read of `at`.
+    #[must_use]
+    pub fn marked(mut self, at: *const u8) -> Self {
+        if self.ownership == Ownership::GivenUp && std::env::var_os("SMELT_MARK").is_some() {
+            self.text.push_str(&format!("/*m{:x}*/", at as usize));
         }
         self
     }
