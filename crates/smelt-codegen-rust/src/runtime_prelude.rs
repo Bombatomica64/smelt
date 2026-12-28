@@ -524,6 +524,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_percent" => Need::PyPercent,
         "py_sort" => Need::PySort,
         "py_collections" => Need::PyCollections,
+        "py_path" => Need::PyPath,
         "py_range" => Need::PyRange,
         "py_call_binding" => Need::PyCallBinding,
         "py_held_call" => Need::PyHeldCall,

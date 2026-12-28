@@ -419,6 +419,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::FormDataOp { .. }
             | Rvalue::ResponseNew { .. }
             | Rvalue::EventEmitterNew
+            | Rvalue::PyPath { .. }
             | Rvalue::PyEnviron
             | Rvalue::ProcessEnv
             | Rvalue::ProcessEnvRead { .. }

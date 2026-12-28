@@ -335,6 +335,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_int.rs"),
     },
     RuntimeModule {
+        name: "py_path",
+        source: include_str!("runtime/py_path.rs"),
+    },
+    RuntimeModule {
         name: "py_range",
         source: include_str!("runtime/py_range.rs"),
     },

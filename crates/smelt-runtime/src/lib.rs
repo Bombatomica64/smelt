@@ -161,6 +161,7 @@ mod runtime {
     include!("runtime/py_exception.rs");
     include!("runtime/py_task.rs");
     include!("runtime/py_int.rs");
+    include!("runtime/py_path.rs");
     include!("runtime/py_range.rs");
     include!("runtime/py_memo.rs");
     include!("runtime/module_state.rs");

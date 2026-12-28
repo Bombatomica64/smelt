@@ -6,6 +6,23 @@ use super::*;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
+    /// Path operands are read by reference, including temporary strings.
+    pub(super) fn py_path_expr(
+        &self,
+        op: smelt_hir::PyPathOp,
+        args: &[Operand],
+    ) -> Result<RustExpr, EmitError> {
+        let mut rendered = Vec::with_capacity(args.len());
+        for arg in args {
+            rendered.push(format!("&{}", self.operand_borrow_expr(arg)?.tight()));
+        }
+        Ok(RustExpr::atom(format!(
+            "SmeltPyPath::{}({})",
+            op.rust_name(),
+            rendered.join(", ")
+        )))
+    }
+
     /// Converts an rvalue to its Rust text representation.
     pub(super) fn rvalue_expr(&self, value: &Rvalue) -> Result<RustExpr, EmitError> {
         self.rvalue_expr_for_dest(value, self.none_ty)
@@ -522,6 +539,7 @@ impl FunctionEmitter<'_> {
             Rvalue::ProcessEnvRead { name } => {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
+            Rvalue::PyPath { op, args } => self.py_path_expr(*op, args),
             Rvalue::PyEnviron => Ok(RustExpr::atom("smelt_py_environ()")),
             Rvalue::ProcessEnv => Ok(RustExpr::atom("smelt_process_env()")),
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),

@@ -364,6 +364,8 @@ declare_needs! {
     PySort,
     /// Python's `collections` containers (`py_collections.rs`).
     PyCollections,
+    /// Python filesystem paths.
+    PyPath,
     /// Python's `range` as a loop walks it (`py_range.rs`).
     PyRange,
     /// The evaluation of a module code asks for while it runs (`SmeltModule`),
@@ -791,6 +793,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::SmeltList,
         ],
     ),
+    (Need::PyPath, &[Need::SmeltList, Need::PyException]),
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
     (
         Need::PyTuple,
@@ -2203,6 +2206,7 @@ impl RuntimeDemand {
             ClassRuntime::PyExceptionContext => self.add(Need::PyExceptionContext),
             ClassRuntime::PyExceptionClass => self.add(Need::PyExceptionClass),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
+            ClassRuntime::PyPath => self.add(Need::PyPath),
             ClassRuntime::PyRange => self.add(Need::PyRange),
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
             ClassRuntime::Response => self.add(Need::Response),

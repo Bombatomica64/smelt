@@ -27,6 +27,9 @@ impl ModuleBuilder<'_> {
         if let Expr::Lambda(lambda) = call.func.as_ref() {
             return self.immediate_lambda_call(lambda, call, body);
         }
+        if let Some(expr) = self.path_call(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.dynamic_method_call(call, body)? {
             return Ok(expr);
         }

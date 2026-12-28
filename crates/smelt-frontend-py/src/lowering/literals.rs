@@ -514,6 +514,16 @@ impl ModuleBuilder<'_> {
                     return Ok(read);
                 }
                 let receiver = self.expression(&attr.value, body)?;
+                if self.is_path(Self::expr_ty(body, receiver)) {
+                    let op = match attr.attr.as_str() {
+                        "parent" => Some(PyPathOp::Parent),
+                        "name" => Some(PyPathOp::Name),
+                        _ => None,
+                    };
+                    if let Some(operation) = op {
+                        return Ok(self.path_operation(operation, vec![receiver], self.span(attr.range), body));
+                    }
+                }
                 // A property is a method the program writes.
                 self.special_methods_ran(&[receiver], &[attr.attr.as_str()], body);
                 self.attribute_expression(receiver, attr, body)
@@ -1477,6 +1487,11 @@ impl ModuleBuilder<'_> {
         }
         let lhs = self.expression(&b.left, body)?;
         let rhs = self.expression(&b.right, body)?;
+        if b.op == Operator::Div && (self.is_path(Self::expr_ty(body, lhs)) || self.is_path(Self::expr_ty(body, rhs))) {
+            let left = self.path_part(lhs, span, body)?;
+            let right = self.path_part(rhs, span, body)?;
+            return Ok(self.path_operation(PyPathOp::Join, vec![left, right], span, body));
+        }
         if let Some(expr) = self.set_operator_expression(b.op, lhs, rhs, span, body)? {
             return Ok(expr);
         }

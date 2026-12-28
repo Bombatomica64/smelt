@@ -152,6 +152,7 @@ const fn host_type(class: StdlibClass) -> Option<&'static str> {
     Some(match class {
         StdlibClass::RegExp => "SmeltRegExp",
         StdlibClass::Headers => "SmeltHeaders",
+        StdlibClass::PyPath => "SmeltPyPath",
         StdlibClass::PyException => "SmeltPyException",
         StdlibClass::PyExceptionArgs => "SmeltPyExceptionArgs",
         StdlibClass::PyExceptionValue => "SmeltPyExceptionArg",

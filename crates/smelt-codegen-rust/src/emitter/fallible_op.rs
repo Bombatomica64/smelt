@@ -843,6 +843,13 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
                 self.py_call_binding_answer(step, bound_args)?,
             ),
+            Rvalue::PyPath {
+                op: method,
+                args: paths,
+            } => (
+                RenderedCall::propagating(self.py_path_expr(*method, paths)?),
+                dest_ty.ok_or_else(|| EmitError::new("a path operation needs its result type"))?,
+            ),
             Rvalue::PyCollectionNew {
                 ctor,
                 args: ctor_args,

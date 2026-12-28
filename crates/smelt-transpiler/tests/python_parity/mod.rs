@@ -56,6 +56,7 @@ mod nested_classes;
 mod next_default;
 mod object_text;
 mod operand_order;
+mod path_operations;
 mod printed_text;
 mod program_decorators;
 mod protocol_objects;

@@ -1421,6 +1421,17 @@ macro_rules! op_group_transcribed {
                 name: [String],
             }
                 => (format!("process_env_read {name:?}"));
+            /// A native Python path operation, with the receiver first.
+            PyPath {
+                /// Operation to invoke.
+                op: [$crate::PyPathOp],
+                /// Operands in Python evaluation order.
+                args: many,
+            }
+                side_effect(true)
+                fallible(op.fallible())
+                call(format!("@py_path_{}", op.rust_name()))
+                => (format!("py_path_{} [{}]", op.rust_name(), args.join(", ")));
             /// Python's shared environment mapping, typed `dict[str, str]`.
             PyEnviron
                 => ("py_environ".to_owned());

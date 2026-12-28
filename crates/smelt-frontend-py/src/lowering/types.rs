@@ -267,6 +267,9 @@ impl ModuleBuilder<'_> {
 
     /// Lower a Python type annotation expression to a HIR [`TypeId`].
     fn annotation_to_hir(&mut self, annotation: &Expr) -> Result<TypeId, SmeltError> {
+        if self.qualified_reference(annotation).as_deref() == Some("pathlib.Path") {
+            return Ok(self.path_type());
+        }
         if let Some(error) = self.bare_py_collection_annotation(annotation) {
             return Err(error);
         }
