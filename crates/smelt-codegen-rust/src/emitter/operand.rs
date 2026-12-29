@@ -188,7 +188,7 @@ impl FunctionEmitter<'_> {
                     read
                 })
             }
-            Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
+            Operand::Const(constant) => constant_expr(constant, self.indexes_utf16(), self.context),
         }
     }
 
@@ -350,7 +350,14 @@ impl FunctionEmitter<'_> {
     /// `null` or `undefined`, and an optional or a tuple of such values.
     fn is_copy_type(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
-            Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::None(_)) => true,
+            Some(
+                Type::Bool
+                | Type::Int
+                | Type::Float
+                | Type::FixedInt(_)
+                | Type::Variants(_)
+                | Type::None(_),
+            ) => true,
             Some(Type::Optional(item, _)) => self.is_copy_type(*item),
             Some(Type::Tuple(items)) => items.iter().all(|item| self.is_copy_type(*item)),
             _ => false,
@@ -367,7 +374,7 @@ impl FunctionEmitter<'_> {
     fn place_type_is_copy_scalar(&self, place: &Place) -> Result<bool, EmitError> {
         Ok(matches!(
             self.mir.types.get(self.place_ty(place)?),
-            Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_))
+            Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::Variants(_))
         ))
     }
 
@@ -516,7 +523,7 @@ impl FunctionEmitter<'_> {
         }
         match operand {
             Operand::Copy(place) | Operand::Move(place) => self.place_expr(place),
-            Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
+            Operand::Const(constant) => constant_expr(constant, self.indexes_utf16(), self.context),
         }
     }
 
@@ -691,6 +698,7 @@ impl FunctionEmitter<'_> {
             Operand::Const(Constant::PyInt(_)) => self.type_id(Type::PyInt),
             Operand::Const(Constant::String(_)) => self.type_id(self.text_type()),
             Operand::Const(Constant::StringUnits(_)) => self.type_id(Type::String),
+            Operand::Const(Constant::Variant(union, _)) => self.type_id(Type::Variants(*union)),
             Operand::Const(Constant::Symbol(_)) => self.type_id(Type::Symbol),
         }
     }

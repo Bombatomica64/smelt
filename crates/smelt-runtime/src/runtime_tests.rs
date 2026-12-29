@@ -1237,6 +1237,24 @@ mod regexp_family {
         assert!(::std::rc::Rc::ptr_eq(&one.compiled(), &two.compiled()), "one compiled pattern");
     }
 
+    /// The enum of a union of string literals is its text wherever it is looked at.
+    #[test]
+    fn a_variant_is_its_text() {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        enum Mode { Fast, VerySlow }
+        smelt_variants!(Mode { Fast = "fast", VerySlow = "very slow" });
+        smelt_inspect_variants!(Mode);
+        for (mode, text) in [(Mode::Fast, "fast"), (Mode::VerySlow, "very slow")] {
+            assert_eq!(mode.text(), *text);
+            assert_eq!(Mode::of_text(&mode.text()), mode);
+            assert_eq!(<Mode as SmeltFromUnknown>::smelt_from_unknown(mode.into_smelt_unknown()), mode);
+            assert_eq!(serde_json::to_string(&mode).unwrap(), format!("\"{text}\""));
+            assert_eq!(mode.smelt_console_text(), text);
+        }
+        assert!(serde_json::from_str::<Mode>("\"other\"").is_err(), "no text of the union");
+        assert!(serde_json::from_str::<Mode>("\"very slow\"").is_ok_and(|mode| mode == Mode::VerySlow));
+    }
+
     /// Evaluations of a string literal share one text, which no holder can change.
     #[test]
     fn a_string_literal_is_built_once() {

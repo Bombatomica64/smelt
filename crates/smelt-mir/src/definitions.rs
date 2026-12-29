@@ -107,7 +107,7 @@ impl<'mir> Definitions<'mir> {
 }
 
 /// Every definition of the variables of `mir`, with texts followed as `follow` says.
-pub(crate) fn of_mir(mir: &Mir, follow: Follow) -> Definitions<'_> {
+pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow) -> Definitions<'mir> {
     let mut found = Definitions::default();
     // A test compares whole texts.
     let shared = (follow == Follow::Whole).then(|| SharedLocals::of(mir));
@@ -340,7 +340,7 @@ fn pass_arguments<'mir>(
 /// by its characters.
 fn of_constant(constant: &Constant, follow: Follow) -> Made<'_> {
     match constant {
-        Constant::String(text) => Made::Of(vec![Source::Text(text)]),
+        Constant::String(text) | Constant::Variant(_, text) => Made::Of(vec![Source::Text(text)]),
         Constant::StringUnits(units)
             if follow == Follow::Characters && !units.contains(&u16::from(b'%')) =>
         {

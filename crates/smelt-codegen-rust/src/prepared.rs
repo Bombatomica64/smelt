@@ -60,7 +60,8 @@ use crate::{
 /// (`class_getter_slots`), its generic calls' results have their
 /// destination's type (`destination_instances`), a generic function read at an
 /// instance has its declared value too (`declared_values`), the type that stores a record
-/// read at several is in the type table (`record_storage`), and a record seen as
+/// read at several is in the type table (`record_storage`), a union of string literals that only its own
+/// texts get into is an enum (`smelt_mir::literal_variants`), and a record seen as
 /// one that stores a property's presence stores it too (`structural_views`).
 pub struct SettledProgram<'mir> {
     /// The settled program.
@@ -106,6 +107,7 @@ impl<'mir> SettledProgram<'mir> {
             }
         };
         let settled = crate::record_storage::settled(Self::with_kept_reads(declared)?);
+        let settled = with_variants(settled);
         let keyed = crate::structural_views::presence_of_sources(&settled);
         if keyed.is_empty() {
             return Ok(Self { mir: settled });
@@ -173,6 +175,16 @@ impl<'mir> SettledProgram<'mir> {
             plan: RepresentationPlan::decide(&self.mir, kind)?,
         })
     }
+}
+
+/// `settled` with the literal unions that can be enums as that.
+fn with_variants(settled: Cow<'_, Mir>) -> Cow<'_, Mir> {
+    if settled.literal_texts.is_empty() {
+        return settled;
+    }
+    let mut copy = settled.into_owned();
+    smelt_mir::literal_variants::settle_literal_variants(&mut copy);
+    Cow::Owned(copy)
 }
 
 /// `krate` asking the properties of `mir`, the program lowered from it, what they hold.

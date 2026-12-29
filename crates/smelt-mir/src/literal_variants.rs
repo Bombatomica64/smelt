@@ -32,6 +32,10 @@ use smelt_hir::literal_texts::TextUnion;
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Span, TypeId};
 
+mod settle;
+
+pub use settle::settle_literal_variants;
+
 use crate::definitions::{self, Definitions, Follow, Made, Slot, Source};
 use crate::{BodyOwner, FuncId, LocalId, LocalKind, Mir};
 

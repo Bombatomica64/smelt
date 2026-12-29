@@ -60,6 +60,13 @@ pub enum Type {
     /// text asks [`Type::is_text`]; logic that holds for one language's
     /// strings matches its variant.
     PyStr,
+    /// One of the texts of a union of string literals, by its index in the program's
+    /// `variants`.
+    ///
+    /// No frontend makes it: a literal union is a [`Type::String`] until the finished
+    /// program is known to put only these texts in the variable
+    /// (`smelt_mir::literal_variants`).
+    Variants(u32),
     /// A Python value of no static type: what an annotation of `Any` or
     /// `object` declares.
     ///

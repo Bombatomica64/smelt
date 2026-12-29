@@ -120,6 +120,9 @@ pub struct Mir {
     /// Those a function declares to return, or its promise to settle to.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub literal_answers: std::collections::BTreeMap<FuncId, smelt_hir::literal_texts::LiteralTexts>,
+    /// The literal unions that are enums, which [`smelt_hir::Type::Variants`] names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<smelt_hir::literal_texts::TextUnion>,
     /// Record fields stored as accessors; see
     /// [`smelt_hir::Crate::accessor_fields`].
     #[serde(default)]
@@ -276,6 +279,7 @@ impl Mir {
             names,
             literal_texts: Vec::new(),
             literal_answers: std::collections::BTreeMap::new(),
+            variants: Vec::new(),
             accessor_fields: Vec::new(),
             container_classes: Vec::new(),
             has_module_states: false,
@@ -1223,6 +1227,8 @@ pub enum Constant {
     /// A JavaScript string constant holding a lone surrogate, as its UTF-16
     /// code units (see `smelt_hir::Literal::StringUnits`).
     StringUnits(Vec<u16>),
+    /// The arm of a [`smelt_hir::Type::Variants`] with this text.
+    Variant(u32, String),
     /// JavaScript symbol constant.
     Symbol(String),
     /// JavaScript `undefined` constant.
@@ -1244,6 +1250,7 @@ impl Constant {
             Self::PyInt(_) => Type::PyInt,
             Self::String(_) if language == Language::Python => Type::PyStr,
             Self::String(_) | Self::StringUnits(_) => Type::String,
+            Self::Variant(union, _) => Type::Variants(*union),
             Self::None | Self::Undefined => Type::None(self.absence(language)?),
             Self::Symbol(_) => Type::Symbol,
         };

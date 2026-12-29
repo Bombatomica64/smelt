@@ -469,6 +469,7 @@ fn may_hold_object(mir: &Mir, ty: TypeId, depth: usize) -> bool {
             | Type::FixedInt(_)
             | Type::Float
             | Type::String
+            | Type::Variants(_)
             | Type::PyStr
             | Type::BigInt
             | Type::Symbol

@@ -2253,6 +2253,7 @@ impl FunctionEmitter<'_> {
                 self.mir.types.get(arm),
                 Some(
                     Type::String
+                        | Type::Variants(_)
                         | Type::PyStr
                         | Type::Bool
                         | Type::Int

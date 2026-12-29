@@ -38,7 +38,7 @@ use smelt_hir::{Absence, BinOp, Language, Type, TypeId, UnknownKind};
 
 use crate::branch_facts::{At, BranchFacts, Known, Test};
 use crate::opt::shared_locals::SharedLocals;
-use crate::{BlockId, BodyOwner, Constant, LocalId, Mir, MirBody, Operand, Rvalue, Statement};
+use crate::{BlockId, BodyOwner, LocalId, Mir, MirBody, Operand, Rvalue, Statement};
 
 /// The optional locals some read asserts present without proof, by body.
 #[derive(Debug, Default)]

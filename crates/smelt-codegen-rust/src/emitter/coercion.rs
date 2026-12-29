@@ -582,6 +582,7 @@ impl FunctionEmitter<'_> {
                     | Type::PyInt
                     | Type::FixedInt(_)
                     | Type::Float
+                    | Type::Variants(_)
                     | Type::String
                     | Type::PyStr
             )

@@ -449,6 +449,7 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
             | Type::Int
             | Type::FixedInt(smelt_hir::IntWidth::I32)
             | Type::Float
+            | Type::Variants(_)
             | Type::String
             | Type::PyStr
             | Type::Unknown

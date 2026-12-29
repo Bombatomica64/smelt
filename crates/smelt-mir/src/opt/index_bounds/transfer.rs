@@ -290,6 +290,7 @@ impl Vars {
                         | Type::FixedInt(_)
                         | Type::Bool
                         | Type::String
+                        | Type::Variants(_)
                         | Type::BigInt
                 )
             )

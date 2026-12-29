@@ -167,6 +167,7 @@ pub(crate) mod union_instances;
 pub(crate) mod union_storage;
 pub(crate) mod untyped_fields;
 pub(crate) mod untyped_records;
+mod variant_enums;
 pub(crate) mod view_retarget;
 mod viewed_handles;
 

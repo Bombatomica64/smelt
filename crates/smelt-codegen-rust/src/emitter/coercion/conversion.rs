@@ -126,6 +126,20 @@ pub(in crate::emitter) enum TextStep {
     PythonToJs,
     /// The `str` of a Python exception or of its arguments.
     OfException,
+    /// The text of a union of string literals.
+    OfVariant {
+        /// Whether the text is a JavaScript string.
+        js: bool,
+    },
+    /// A text the program proved to be of the union with this number, as its enum.
+    ToVariant(u32),
+    /// The enum of a union as that of one that includes it.
+    Widened {
+        /// The union it is of.
+        from: u32,
+        /// The one that includes it.
+        into: u32,
+    },
 }
 
 /// A value as an object of the runtime.
@@ -636,6 +650,17 @@ impl FunctionEmitter<'_> {
         match (types.get(source)?, types.get(target)?) {
             (Type::String, Type::PyStr) => Some(TextStep::JsToPython),
             (Type::PyStr, Type::String) => Some(TextStep::PythonToJs),
+            (Type::Variants(_), Type::String) => Some(TextStep::OfVariant { js: true }),
+            (Type::Variants(_), Type::PyStr) => Some(TextStep::OfVariant { js: false }),
+            (Type::String | Type::PyStr, Type::Variants(union)) => {
+                Some(TextStep::ToVariant(*union))
+            }
+            (Type::Variants(from), Type::Variants(into)) if from != into => {
+                Some(TextStep::Widened {
+                    from: *from,
+                    into: *into,
+                })
+            }
             (_, Type::PyStr)
                 if self.is_py_exception_type(source) || self.is_py_exception_args_type(source) =>
             {
@@ -699,7 +724,7 @@ impl FunctionEmitter<'_> {
             Conversion::Python(step) => self.write_python_step(step, value, ends, scope),
             Conversion::Truth => self.value_truthy_expr(value, source),
             Conversion::Number(step) => Ok(write_number(step, value)),
-            Conversion::Text(step) => Ok(write_text(step, value)),
+            Conversion::Text(step) => self.write_text(step, value),
             Conversion::Present { layers } => {
                 let text = value.cloned_value().delimited().to_owned();
                 Ok(RustExpr::chain(
@@ -743,6 +768,33 @@ impl FunctionEmitter<'_> {
             Conversion::Callable(step) => self.write_callable_step(step, value, ends, scope),
             Conversion::Record(step) => self.write_record_step(step, value, ends, scope),
         }
+    }
+
+    /// Write a conversion of text.
+    fn write_text(&self, step: TextStep, value: &RustExpr) -> Result<RustExpr, EmitError> {
+        let names = self.context.names();
+        Ok(match step {
+            TextStep::JsToPython => value.cloned_value().postfix(".to_string_lossy()"),
+            TextStep::PythonToJs => RustExpr::atom(format!(
+                "JsString::from({})",
+                value.cloned_value().delimited()
+            )),
+            TextStep::OfException => value.postfix(".to_string()"),
+            TextStep::OfVariant { js: true } => value.postfix(".text()"),
+            TextStep::OfVariant { js: false } => value.postfix(".to_string()"),
+            TextStep::ToVariant(union) => RustExpr::chain(format!(
+                "{}::of_text({})",
+                names.variants(union)?.name,
+                value.looked_at().delimited()
+            )),
+            TextStep::Widened { from, into } => {
+                let arms = names
+                    .variants(from)?
+                    .within(names.variants(into)?)
+                    .ok_or_else(|| EmitError::new("internal: a union without all the texts"))?;
+                RustExpr::atom(format!("match {} {{ {arms} }}", value.delimited()))
+            }
+        })
     }
 
     /// Write a function, or an object that can be called, as another value.
@@ -838,17 +890,5 @@ fn write_number(step: NumberStep, value: &RustExpr) -> RustExpr {
             RustExpr::chain(format!("JsString::from({}.to_string())", value.tight()))
         }
         NumberStep::Printed { js: false } => value.postfix(".to_string()"),
-    }
-}
-
-/// Write a conversion of text.
-fn write_text(step: TextStep, value: &RustExpr) -> RustExpr {
-    match step {
-        TextStep::JsToPython => value.cloned_value().postfix(".to_string_lossy()"),
-        TextStep::PythonToJs => RustExpr::atom(format!(
-            "JsString::from({})",
-            value.cloned_value().delimited()
-        )),
-        TextStep::OfException => value.postfix(".to_string()"),
     }
 }

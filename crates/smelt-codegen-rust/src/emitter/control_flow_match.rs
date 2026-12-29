@@ -53,7 +53,7 @@ impl FunctionEmitter<'_> {
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, labels)
+                self.match_label_text_for_scrutinee(&arm.label, labels)?
             ));
             let arm_flow = self.emit_match_arm(self.block(arm.target)?, join, out)?;
             arms_diverge = arms_diverge && arm_flow.diverges();
@@ -221,7 +221,7 @@ impl FunctionEmitter<'_> {
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, labels)
+                self.match_label_text_for_scrutinee(&arm.label, labels)?
             ));
             self.emit_loop_branch_inner(
                 self.block(arm.target)?,
@@ -467,11 +467,11 @@ impl FunctionEmitter<'_> {
     }
 
     /// Converts a constant to its match label text.
-    fn match_label_expr(&self, constant: &Constant) -> RustExpr {
+    fn match_label_expr(&self, constant: &Constant) -> Result<RustExpr, EmitError> {
         if let Constant::String(value) = constant {
-            RustExpr::chain(format!("{value:?}"))
+            Ok(RustExpr::chain(format!("{value:?}")))
         } else {
-            constant_expr(constant, self.indexes_utf16())
+            constant_expr(constant, self.indexes_utf16(), self.context)
         }
     }
 
@@ -483,7 +483,7 @@ impl FunctionEmitter<'_> {
             scrutinee_ty,
             by_units,
         }: MatchLabels,
-    ) -> String {
+    ) -> Result<String, EmitError> {
         if by_units {
             let spelled = if let Constant::String(text) = constant {
                 Some(text.encode_utf16().collect::<Vec<_>>())
@@ -494,11 +494,7 @@ impl FunctionEmitter<'_> {
             };
             if let Some(label_units) = spelled {
                 let label = format!("{label_units:?}");
-                return if matches!(self.mir.types.get(scrutinee_ty), Some(Type::Optional(..))) {
-                    format!("Some({label})")
-                } else {
-                    label
-                };
+                return Ok(self.label_in_optional(scrutinee_ty, label));
             }
         }
         if matches!(
@@ -506,14 +502,28 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _)) if self.mir.types.get(*inner).is_some_and(Type::is_text)
         ) && let Constant::String(value) = constant
         {
-            return format!("Some({value:?})");
+            return Ok(format!("Some({value:?})"));
         }
         if self.mir.types.get(scrutinee_ty) == Some(&Type::PyInt)
             && let Constant::PyInt(digits) = constant
         {
-            return format!("Some({digits})");
+            return Ok(format!("Some({digits})"));
         }
-        self.match_label_expr(constant).into_string()
+        let label = self.match_label_expr(constant)?.into_string();
+        Ok(if matches!(constant, Constant::Variant(..)) {
+            self.label_in_optional(scrutinee_ty, label)
+        } else {
+            label
+        })
+    }
+
+    /// `label`, of what a scrutinee of type `ty` holds, as a label of the scrutinee.
+    fn label_in_optional(&self, ty: TypeId, label: String) -> String {
+        if matches!(self.mir.types.get(ty), Some(Type::Optional(..))) {
+            format!("Some({label})")
+        } else {
+            label
+        }
     }
 }
 

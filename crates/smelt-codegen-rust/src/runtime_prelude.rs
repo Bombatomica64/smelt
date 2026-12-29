@@ -463,6 +463,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "string_to_number" => Need::StringToNumber,
         "js_string" => Need::JsString,
         "js_null" => Need::JsNull,
+        "variants" => Need::Variants,
         "absences" => Need::Absences,
         "nested_absence" => Need::NestedAbsence,
         "nullish_test" => Need::NullishTest,
