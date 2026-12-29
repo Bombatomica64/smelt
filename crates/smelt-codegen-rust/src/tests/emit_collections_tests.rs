@@ -122,7 +122,7 @@ return None::<JsString>;
 } else {
 _smelt_tmp_7 = match result { SmeltGeneratorResult::Yielded(smelt_value) => Some(smelt_value), SmeltGeneratorResult::Complete(smelt_value) => None::<(f64, JsString)> };
 _smelt_tmp_8 = _smelt_tmp_7.expect("optional value was absent after narrowing");
-_smelt_tmp_9 = _smelt_tmp_8.1.clone();
+_smelt_tmp_9 = _smelt_tmp_8.1;
 return Some(_smelt_tmp_9);
 }
 }"#
@@ -239,7 +239,7 @@ export function run(formatLong: FormatLong): string {
         rust_items(&source, &["fn run"]),
         r#"fn run(format_long: FormatLong) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("width"), JsString::from("short"))]);
-let _smelt_tmp_2: JsString = (format_long.date.clone())({ let smelt_record_map = _smelt_tmp_1; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
+let _smelt_tmp_2: JsString = (format_long.date)({ let smelt_record_map = _smelt_tmp_1; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
 return Ok(_smelt_tmp_2);
 }"#
     );
@@ -323,10 +323,7 @@ function run(setter: Setter): number {
         source.contains("set: ::std::rc::Rc<dyn Fn(&mut Flags) -> SmeltUnion"),
         "{source}"
     );
-    assert!(
-        source.contains("(setter.set.clone())(&mut flags)"),
-        "{source}"
-    );
+    assert!(source.contains("(setter.set)(&mut flags)"), "{source}");
 }
 
 #[test]
@@ -1324,7 +1321,7 @@ export function run(formatLong: FormatLong): string {
         rust_items(&source, &["fn run"]),
         r#"fn run(format_long: FormatLong) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("width"), JsString::from("short"))]);
-let _smelt_tmp_2: JsString = (format_long.date.clone())({ let smelt_record_map = _smelt_tmp_1; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
+let _smelt_tmp_2: JsString = (format_long.date)({ let smelt_record_map = _smelt_tmp_1; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
 return Ok(_smelt_tmp_2);
 }"#
     );

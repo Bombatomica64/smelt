@@ -5,6 +5,14 @@ use super::*;
 use crate::rust::Lending;
 
 impl FunctionEmitter<'_> {
+    /// The modeled stdlib class a class type `ty` names, if any.
+    pub(super) fn py_stdlib_class_of(&self, ty: TypeId) -> Option<smelt_stdlib::StdlibClass> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
+            return None;
+        };
+        crate::stdlib::stdlib_class_of_class_symbol(self.mir, *name)
+    }
+
     /// The flattened field layout of `class`, derived once per class for the
     /// whole crate (`EmitContext::class_layout`).
     pub(super) fn class_layout(

@@ -2852,7 +2852,9 @@ fn smelt_is_for_in_shape_key_text(shape: SmeltForInShape, key: &str) -> bool { !
 /// Return whether an object key is visible to JavaScript `for...in` iteration.
 fn smelt_is_for_in_object_key(object: &SmeltObject, key: &str) -> bool { smelt_is_for_in_shape_key_text(smelt_for_in_object_shape(object), key) }
 /// Return whether a record key is visible to JavaScript `for...in` iteration.
-fn smelt_is_for_in_record_key<V>(record: &SmeltRecord<JsString, V>, key: impl SmeltJsText) -> bool { let key = key.as_js_str(); if smelt_record_has_host_marker(record) { return false; } if !key.eq_str_prefix("__smelt") && !record.store.borrow().has_internal_keys() { return true; } let key = &*key.to_string_lossy(); !(key.starts_with("__smelt") || (record.has_text_key("__smelt_regexp") && matches!(key, "source" | "flags" | "lastIndex")) || (record.has_text_key("__smelt_error") && matches!(key, "message" | "cause" | "errors" | "stack")) || (record.has_text_key("__smelt_arguments") && key == "length")) }
+fn smelt_is_for_in_record_key<V>(record: &SmeltRecord<JsString, V>, key: impl SmeltJsText) -> bool { let key = key.as_js_str(); smelt_is_own_record_key(record, key) }
+/// Return whether a record key names a property of the record, enumerable or not.
+fn smelt_is_own_record_key<V>(record: &SmeltRecord<JsString, V>, key: JsStr<'_>) -> bool { if smelt_record_has_host_marker(record) { return false; } if !key.eq_str_prefix("__smelt") && !record.store.borrow().has_internal_keys() { return true; } let key = &*key.to_string_lossy(); !(key.starts_with("__smelt") || (record.has_text_key("__smelt_regexp") && matches!(key, "source" | "flags" | "lastIndex")) || (record.has_text_key("__smelt_error") && matches!(key, "message" | "cause" | "errors" | "stack")) || (record.has_text_key("__smelt_arguments") && key == "length")) }
 /// Every key JavaScript `for...in` yields for an erased object, prototype chain included.
 fn smelt_for_in_object_keys(map: &SmeltObject) -> Vec<JsString> { let mut keys = Vec::new(); let mut seen = ::std::collections::HashSet::new(); let shape = smelt_for_in_object_shape(map); for key in map.keys() { if key.eq_str_prefix("__smelt_proto:") { continue; } if smelt_is_for_in_shape_key(shape, &key) && seen.insert(key.clone()) { keys.push(key); } } for key in map.keys() { if let Some(inherited) = key.strip_str_prefix("__smelt_proto:") { let inherited = inherited.to_js_string(); if seen.insert(inherited.clone()) { keys.push(inherited); } } } keys }
 
@@ -2871,10 +2873,10 @@ fn smelt_key_symbol_value(key: impl SmeltJsText) -> Option<SmeltUnknown> { let k
 fn smelt_key_symbol_value_text(key: &str) -> Option<SmeltUnknown> { if let Some(description) = key.strip_prefix("__smelt_symbol:") { return Some(SmeltUnknown::Symbol(description.into())); } if let Some(spelling) = smelt_folded_symbol_key_spelling(key) { return Some(SmeltUnknown::Symbol(spelling.into())); } match key { "__smelt_symbol_iterator" => Some(SmeltUnknown::Symbol("Symbol.iterator".into())), "__smelt_symbol_async_iterator" => Some(SmeltUnknown::Symbol("Symbol.asyncIterator".into())), "__smelt_symbol_has_instance" => Some(SmeltUnknown::Symbol("Symbol.hasInstance".into())), "__smelt_symbol_is_concat_spreadable" => Some(SmeltUnknown::Symbol("Symbol.isConcatSpreadable".into())), "__smelt_symbol_match" => Some(SmeltUnknown::Symbol("Symbol.match".into())), "__smelt_symbol_match_all" => Some(SmeltUnknown::Symbol("Symbol.matchAll".into())), "__smelt_symbol_replace" => Some(SmeltUnknown::Symbol("Symbol.replace".into())), "__smelt_symbol_search" => Some(SmeltUnknown::Symbol("Symbol.search".into())), "__smelt_symbol_species" => Some(SmeltUnknown::Symbol("Symbol.species".into())), "__smelt_symbol_split" => Some(SmeltUnknown::Symbol("Symbol.split".into())), "__smelt_symbol_to_primitive" => Some(SmeltUnknown::Symbol("Symbol.toPrimitive".into())), "__smelt_symbol_to_string_tag" => Some(SmeltUnknown::Symbol("Symbol.toStringTag".into())), "__smelt_symbol_unscopables" => Some(SmeltUnknown::Symbol("Symbol.unscopables".into())), _ => None } }
 
 /// `Reflect.ownKeys` over a string-keyed record: string keys, then symbol keys.
-fn smelt_own_keys<V>(record: &SmeltRecord<JsString, V>) -> Vec<SmeltUnknown> { let mut strings = Vec::new(); let mut symbols = Vec::new(); for key in record.keys() { if let Some(symbol) = smelt_key_symbol_value(&key) { symbols.push(symbol); } else if smelt_is_for_in_record_key(record, &key) && !key.eq_str_prefix("__smelt_proto:") { strings.push(SmeltUnknown::String(key)); } } strings.extend(symbols); strings }
+fn smelt_own_keys<V>(record: &SmeltRecord<JsString, V>) -> Vec<SmeltUnknown> { let mut strings = Vec::new(); let mut symbols = Vec::new(); for key in record.keys() { if let Some(symbol) = smelt_key_symbol_value(&key) { symbols.push(symbol); } else if smelt_is_own_record_key(record, key.as_js_str()) && !key.eq_str_prefix("__smelt_proto:") { strings.push(SmeltUnknown::String(key)); } } strings.extend(symbols); strings }
 
 /// `Reflect.ownKeys` over an erased object: string keys, then symbol keys.
-fn smelt_own_object_keys(map: &SmeltObject) -> Vec<SmeltUnknown> {  let mut strings = Vec::new(); let mut symbols = Vec::new(); let shape = smelt_for_in_object_shape(map); for key in map.keys() { if let Some(symbol) = smelt_key_symbol_value(&key) { symbols.push(symbol); } else if smelt_is_for_in_shape_key(shape, &key) && !key.eq_str_prefix("__smelt_proto:") { strings.push(SmeltUnknown::String(key)); } } strings.extend(symbols); strings }
+fn smelt_own_object_keys(map: &SmeltObject) -> Vec<SmeltUnknown> {  let mut strings = Vec::new(); let mut symbols = Vec::new(); let shape = smelt_for_in_object_shape(map);  for key in map.keys() { if let Some(symbol) = smelt_key_symbol_value(&key) { symbols.push(symbol); } else if smelt_is_for_in_shape_key(shape, &key) && !key.eq_str_prefix("__smelt_proto:") { strings.push(SmeltUnknown::String(key)); } } strings.extend(symbols); strings }
 
 /// `Reflect.ownKeys` over a `SmeltJsMap` backing: string keys, then symbol keys.
 fn smelt_own_js_map_keys<V: Clone>(map: &SmeltJsMap<SmeltUnknown, V>) -> Vec<SmeltUnknown> { let mut strings = Vec::new(); let mut symbols = Vec::new(); for (key, _) in smelt_own_js_map_entries(map) { if matches!(key, SmeltUnknown::Symbol(_)) { symbols.push(key); } else { strings.push(key); } } strings.extend(symbols); strings }
@@ -3683,12 +3685,16 @@ fn smelt_object_items(object: &SmeltObject, limit: usize) -> Vec<SmeltUnknown> {
     if let Some(elements) = smelt_arguments_elements(object) { return elements; }
     
     for marker in ["__smelt_map", "__smelt_set"] { if let Some(SmeltUnknown::Array(items)) = object.get(marker) { return items.into_vec(); } }
-    let SmeltUnknown::Function(iterator) = smelt_get_object_field(object, "__smelt_symbol_iterator") else { smelt_throw_not_iterable("object") };
-    let iterator = {
-        
-        smelt_erased_invoke(&iterator, Vec::new())
-    };
+    
+    let Some(iterator) = smelt_object_iterator(object) else { smelt_throw_not_iterable("object") };
     smelt_unknown_iterator_items(iterator, limit)
+}
+
+/// What the `[Symbol.iterator]()` of an erased object answers, when it has one.
+fn smelt_object_iterator(object: &SmeltObject) -> Option<SmeltUnknown> {
+    let SmeltUnknown::Function(iterator) = smelt_get_object_field(object, "__smelt_symbol_iterator") else { return None };
+    
+    Some(smelt_erased_invoke(&iterator, Vec::new()))
 }
 
 /// Throw JavaScript's `TypeError: <value> is not iterable`.
@@ -3780,8 +3786,8 @@ fn smelt_value_of_method(receiver: SmeltUnknown) -> SmeltUnknown {
     }
     SmeltUnknown::Undefined
 }
-/// Box a primitive the way `Object(value)` does; objects and strings pass through.
-fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = match value { SmeltUnknown::Number(_) => ("__smelt_number", value), SmeltUnknown::Bool(_) => ("__smelt_boolean", value), SmeltUnknown::Symbol(_) => ("__smelt_symbol", value), SmeltUnknown::Null | SmeltUnknown::Undefined => return SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), other => return other }; let fields = Vec::from([(marker.to_owned(), SmeltUnknown::Bool(true)), ("value".to_owned(), boxed)]); SmeltUnknown::Object(SmeltObject::new(fields)) }
+/// Box a primitive the way `Object(value)` does; objects pass through.
+fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = match value { SmeltUnknown::Number(_) => ("__smelt_number", value), SmeltUnknown::Bool(_) => ("__smelt_boolean", value), SmeltUnknown::Symbol(_) => ("__smelt_symbol", value), SmeltUnknown::String(_) => ("__smelt_string", value), SmeltUnknown::Null | SmeltUnknown::Undefined => return SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), other => return other }; let fields = Vec::from([(marker.to_owned(), SmeltUnknown::Bool(true)), ("value".to_owned(), boxed)]); SmeltUnknown::Object(SmeltObject::new(fields)) }
 
 /// Resolve the AbortSignal record behind an abort controller or signal object.
 fn smelt_abort_signal_object(object: &SmeltObject) -> Option<SmeltObject> { if object.contains_key("__smelt_abortsignal") { return Some(object.clone()); } match object.get("signal") { Some(SmeltUnknown::Object(signal)) if signal.contains_key("__smelt_abortsignal") => Some(signal), _ => None } }
@@ -3963,6 +3969,7 @@ fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
 /// The `TypeError` message for writing `key` on `target` in strict code, when
 /// `target` is a value that holds no property: an absent one, or a primitive.
 fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<String> {
+    
     let key = key.to_string_lossy();
     let name = match smelt_own_symbol_key_value(&key) { Some(SmeltUnknown::Symbol(symbol)) => smelt_symbol_to_string(&symbol), _ => key };
     let (kind, primitive) = match target {
@@ -3989,13 +3996,13 @@ fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<S
 /// throws for an absent value and for a primitive.
 fn smelt_set_non_object_property(target: &mut SmeltUnknown, key: impl Into<JsString>, value: SmeltUnknown) {
     let key = key.into();
-    smelt_check_property_write(target, key.clone());
+    smelt_check_property_write(target, &key);
     *target = SmeltUnknown::Object(SmeltObject::new(Vec::from([(key, value)])));
 }
 
 /// Throw what writing `key` on `target` throws, if it does.
-fn smelt_check_property_write(target: &SmeltUnknown, key: impl Into<JsString>) {
-    if let Some(message) = smelt_property_write_error(target, &key.into()) { smelt_throw_builtin_error("TypeError", message); }
+fn smelt_check_property_write(target: &SmeltUnknown, key: &JsString) {
+    if let Some(message) = smelt_property_write_error(target, key) { smelt_throw_builtin_error("TypeError", message); }
 }
 
 /// Throw JavaScript's `TypeError` for an operation that needs an object and
@@ -4222,10 +4229,10 @@ thread_local! {
 }
 
 /// Apply one `Object.prototype` member to an explicit receiver.
-fn smelt_object_prototype_apply(key: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown {
+fn smelt_object_prototype_apply(member: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown {
     let mut args = args.into_iter();
     let receiver = args.next().unwrap_or(SmeltUnknown::Undefined);
-    match key {
+    match member {
         "Object.prototype.toString" | "Object.prototype.toLocaleString" => SmeltUnknown::String(smelt_object_to_string_tag(&receiver).into()),
         "Object.prototype.valueOf" => smelt_unbox_primitive(receiver),
         "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(&args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)) }
@@ -7586,38 +7593,38 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_8: Order = load_order(&text)?;
     order = _smelt_tmp_8;
     _smelt_tmp_9 = order.note.is_none();
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(order.id), order.priority.clone(), _smelt_tmp_9)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(order.id), order.priority, _smelt_tmp_9)); };
     _smelt_tmp_11 = __smelt_fn_typed_12_0();
     _smelt_tmp_12 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion4>>| {
     let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
-    }); let smelt_array = order.shapes.clone(); let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(Some(Some(smelt_item.clone()))) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = &order.shapes; let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(Some(Some(smelt_item.clone()))) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
-    _smelt_tmp_15 = Into::<SmeltList<_>>::into(order.totals.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&order.totals.clone(), smelt_key)).collect::<Vec<_>>());
+    _smelt_tmp_15 = Into::<SmeltList<_>>::into(order.totals.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&order.totals, smelt_key)).collect::<Vec<_>>());
     _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from("+"));
-    _smelt_tmp_17 = order.totals.clone().get(&JsString::from("net"));
+    _smelt_tmp_17 = order.totals.get(&JsString::from("net"));
     _smelt_tmp_18 = _smelt_tmp_17.unwrap_or(f64::NAN);
-    _smelt_tmp_19 = order.totals.clone().get(&JsString::from("tax"));
+    _smelt_tmp_19 = order.totals.get(&JsString::from("tax"));
     _smelt_tmp_20 = _smelt_tmp_19.unwrap_or(f64::NAN);
     _smelt_tmp_21 = _smelt_tmp_18 + _smelt_tmp_20;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_16), SmeltFormatArg::Number(_smelt_tmp_21)]); };
     _smelt_tmp_23 = order.range.1.clone();
     _smelt_tmp_24 = order.range.0.clone();
     _smelt_tmp_25 = _smelt_tmp_23 - _smelt_tmp_24;
-    let _smelt_tmp_26: f64 = count_nodes(&order.tree.clone());
+    let _smelt_tmp_26: f64 = count_nodes(&order.tree);
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_26))); };
     _smelt_tmp_28 = text.replace_first(&JsString::from("\"id\":42"), &JsString::from("\"id\":7,\"note\":\"rush\""));
     let _smelt_tmp_29: Order = smelt_json_decode_11(&_smelt_tmp_28)?;
     noted = _smelt_tmp_29;
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(noted.id), match &noted.note.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(noted.id), match &noted.note { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _smelt_tmp_31: f64 = smelt_json_decode_1(&JsString::from("21"))?;
     let _smelt_tmp_32: f64 = double(_smelt_tmp_31);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_32))); };
     let _smelt_tmp_34: (JsString, bool) = smelt_json_decode_13(&JsString::from("[\"left\",true]"))?;
     pair = _smelt_tmp_34;
-    _smelt_tmp_35 = pair.0.clone();
-    _smelt_tmp_36 = pair.1.clone();
+    _smelt_tmp_35 = pair.0;
+    _smelt_tmp_36 = pair.1;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_35), SmeltFormatArg::Bool(_smelt_tmp_36)]); };
     let _smelt_tmp_38: SmeltList<f64> = smelt_json_decode_14(&JsString::from("[3,1,2]"))?;
     counts = _smelt_tmp_38;
@@ -7713,7 +7720,7 @@ pub(crate) async fn read_bodies() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"circle\",\"radius\":1}")));
     let _smelt_tmp_4: SmeltFuture<Circle> = { let smelt_body_owner = _smelt_tmp_3; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_2(&smelt_text) })) };
     let from_response: Circle = _smelt_tmp_4.await?;
-    let _ = { smelt_console_log(format_args!("{} {}", from_response.kind.clone(), smelt_console_number(from_response.radius))); };
+    let _ = { smelt_console_log(format_args!("{} {}", from_response.kind, smelt_console_number(from_response.radius))); };
     request = SmeltRequest::from_parts_with_init(&JsString::from("http://example.test/"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"square\",\"side\":4}")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_8: SmeltFuture<Square> = { let smelt_body_owner = request; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_3(&smelt_text) })) };
     from_request = _smelt_tmp_8.await?;

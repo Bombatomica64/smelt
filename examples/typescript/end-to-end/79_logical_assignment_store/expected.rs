@@ -1754,7 +1754,7 @@ fn main() {
     __smelt_logical_value_30 = 4.0;
     optional.0.borrow_mut().field = Some(__smelt_logical_value_30);
     }
-    _smelt_tmp_132 = JsString::from(optional.0.borrow().field.clone().map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
+    _smelt_tmp_132 = JsString::from(optional.0.borrow().field.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
     _smelt_tmp_133 = JsString::from("nullish field: ") + &_smelt_tmp_132;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_133)); };
     truthy = 1.0;

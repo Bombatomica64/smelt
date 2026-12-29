@@ -179,7 +179,7 @@ function run(setter: Setter): number {
         "forwarding into a mutable callback must preserve the caller's object: {source}"
     );
     assert!(
-        source.contains("(setter.set.clone())(flags)"),
+        source.contains("(setter.set)(flags)"),
         "the forwarded callback must receive the existing mutable reference: {source}"
     );
 }

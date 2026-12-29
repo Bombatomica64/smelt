@@ -1203,7 +1203,7 @@ fn main() {
     let _smelt_tmp_6: JsString = holder.describe();
     _smelt_tmp_7 = holder.slot.clone();
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_6), SmeltFormatArg::Bool(_smelt_tmp_7.first)]); };
-    let _smelt_tmp_9: Slot<bool, JsString, f64> = relabel(&holder.slot.clone(), JsString::from("two"));
+    let _smelt_tmp_9: Slot<bool, JsString, f64> = relabel(&holder.slot, JsString::from("two"));
     relabelled = _smelt_tmp_9;
     let _smelt_tmp_10: JsString = relabelled.label();
     let _smelt_tmp_11: f64 = relabelled.count();

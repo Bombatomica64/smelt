@@ -316,10 +316,15 @@ impl RustExpr {
     }
 
     /// The field `name` of this value, whose type has no `Drop`. A value that
-    /// nothing else holds is taken apart, so the field is given up with it.
+    /// nothing else holds is taken apart, so the field is given up with it. A
+    /// field of a place is a place: a read that only looks at it takes no copy.
     #[must_use]
     pub fn part(&self, name: impl std::fmt::Display) -> Self {
-        let mut part = self.postfix(format!(".{name}"));
+        let mut part = if self.precedence == Precedence::Path {
+            Self::field_on(self, format!("{}.{name}", self.text))
+        } else {
+            self.postfix(format!(".{name}"))
+        };
         part.ownership = match self.ownership {
             Ownership::Held => Ownership::Held,
             Ownership::GivenUp => Ownership::GivenUp,

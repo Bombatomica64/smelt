@@ -692,7 +692,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
         callee_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let callee_text = self.operand_expr(callee)?;
+        let callee_text = self.called_in_place(callee, args, self.operand_expr(callee)?);
         if callee_text.is_unit() {
             return self.default_value(dest_ty);
         }
@@ -1031,6 +1031,7 @@ impl FunctionEmitter<'_> {
         let callee_text = self.operand_expr(callee)?;
         let unknown_ty = self.type_id(Type::Unknown)?;
         if let Some(Type::Function(function)) = self.mir.types.get(self.operand_ty(callee)?) {
+            let in_place = self.called_in_place(callee, &[], callee_text);
             let callee_is_erased_rest =
                 self.is_erased_unknown_rest_function(function) && !function.may_throw;
             // A typed callee with leading positional parameters before its
@@ -1050,19 +1051,19 @@ impl FunctionEmitter<'_> {
             // the shared `callee_uses_erased_call_method` helper.
             let uses_erased_call_method = self.callee_uses_erased_call_method(callee)?;
             let inner_call = if uses_erased_call_method {
-                callee_text.postfix(format!(
+                in_place.postfix(format!(
                     ".call({inner_args})",
                     inner_args = inner_args.delimited()
                 ))
             } else if self.callee_is_borrowed_function_handle(callee)? {
-                callee_text.postfix(format!(
+                in_place.postfix(format!(
                     "({inner_args})",
                     inner_args = inner_args.delimited()
                 ))
             } else {
                 RustExpr::atom(format!(
-                    "({callee_text})({inner_args})",
-                    callee_text = callee_text.delimited(),
+                    "({in_place})({inner_args})",
+                    in_place = in_place.delimited(),
                     inner_args = inner_args.delimited()
                 ))
             };
@@ -1151,8 +1152,8 @@ impl FunctionEmitter<'_> {
     /// consumes the handle it is given.
     pub(super) fn await_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         match operand {
-            Operand::Move(place) => self.place_expr(place),
-            Operand::Copy(_) | Operand::Const(_) => self.operand_expr(operand),
+            Operand::Move(place @ Place::Local(_)) => self.place_expr(place),
+            Operand::Move(_) | Operand::Copy(_) | Operand::Const(_) => self.operand_expr(operand),
         }
     }
 

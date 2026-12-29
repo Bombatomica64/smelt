@@ -17,9 +17,9 @@
 //!
 //! A use of local `x` is rewritten to a move only when every guard holds:
 //!
-//! * The operand is a bare [`Place::Local`]. Moving out of a `Field` or `Index`
-//!   place is rejected by Rust (`cannot move out of ...`), so those keep their
-//!   `Copy`.
+//! * The operand is a bare [`Place::Local`]. An `Index` place keeps its `Copy`,
+//!   since Rust moves nothing out of a collection by its index; a `Field` place is
+//!   [`super::PartOnLastUse`]'s.
 //! * `x` is dead in the live-out set at that program point (real backward
 //!   liveness over the CFG, so loop back-edges keep loop-carried values alive).
 //! * `x` is read exactly once in the containing statement/terminator. This
@@ -49,14 +49,12 @@
 //! The same liveness answers which assignments nothing reads, so the pass also
 //! drops those: see [`super::unread_value`].
 
-use smelt_hir::TypeId;
-
 use crate::flow_graph::LocalSet;
 use crate::flow_graph::liveness::{Liveness, Point, private_locals};
 use crate::{BasicBlock, GlobalProjection, LocalId, Mir, Operand, Place, Read, ReadMut};
 
 use super::Pass;
-use super::unread_value::{Effects, StoredFields, drop_unread};
+use super::unread_value::{Effects, drop_unread, for_each_body};
 
 /// Rewrites the last `Copy` use of an owned local into a `Move`, and drops the
 /// assignments nothing reads.
@@ -76,49 +74,9 @@ impl MoveOnLastUse {
 impl Pass for MoveOnLastUse {
     /// Applies the pass to `mir`, returning true if it was modified.
     fn run(&self, mir: &mut Mir) -> bool {
-        let Mir {
-            functions,
-            closures,
-            classes,
-            accessor_fields,
-            types,
-            symbols,
-            ..
-        } = mir;
-        let fields = StoredFields::of(classes, accessor_fields);
-        let capture_types: Vec<Vec<TypeId>> = closures
-            .iter()
-            .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
-            .collect();
-        let mut changed = false;
-        for function in functions {
-            let effects = Effects {
-                types,
-                symbols,
-                captures: &capture_types,
-                fields: &fields,
-                locals: &function.locals,
-                language: function.language,
-            };
-            changed |= run_body(&mut function.blocks, &effects, &[], self.keys);
-        }
-        for closure in closures {
-            let captures: Vec<LocalId> = closure
-                .captures
-                .iter()
-                .filter_map(|capture| capture.target_local)
-                .collect();
-            let effects = Effects {
-                types,
-                symbols,
-                captures: &capture_types,
-                fields: &fields,
-                locals: &closure.locals,
-                language: closure.language,
-            };
-            changed |= run_body(&mut closure.blocks, &effects, &captures, self.keys);
-        }
-        changed
+        for_each_body(mir, |blocks, effects, captures| {
+            run_body(blocks, effects, captures, self.keys)
+        })
     }
 }
 
