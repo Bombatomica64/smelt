@@ -478,6 +478,9 @@ impl FunctionEmitter<'_> {
     /// answers the same question for a local that received a generic call's
     /// result.
     ///
+    /// A temporary copied from a field holds the slot's function, and answers as
+    /// the field does.
+    ///
     /// `None` for anything else — a local holding a closure, an erased callee, a
     /// non-class base — which leaves the substituted types in charge as before.
     /// A non-generic class answers with a parameter list identical to the
@@ -487,12 +490,13 @@ impl FunctionEmitter<'_> {
         &self,
         callee: &Operand,
     ) -> Option<FunctionType> {
-        let (Operand::Copy(Place::Field { base, field })
-        | Operand::Move(Place::Field { base, field })) = callee
-        else {
+        let (base, field) = self.callee_slot_field(callee)?;
+        let base_ty = self.local_decl(base).ok()?.ty;
+        // A temporary that cannot hold the slot as it is was given the function
+        // at its own type (`slot_copy_at_local_abi`).
+        if callee.local().is_some() && self.slot_is_erased_apart(base_ty, field, callee).ok()? {
             return None;
-        };
-        let base_ty = self.local_decl(*base).ok()?.ty;
+        }
         let Type::Class { name, .. } = self.mir.types.get(base_ty)? else {
             return None;
         };
@@ -504,12 +508,12 @@ impl FunctionEmitter<'_> {
         // `Router<[unknown, RouterRoute]>`.
         // A slot a nested ancestor level stores is declared there
         // (`record_slot_abi`), at that level's own type parameters.
-        let storing_class = self.nested_slot_level(*name, *field).unwrap_or(*name);
+        let storing_class = self.nested_slot_level(*name, field).unwrap_or(*name);
         let declared_ty = crate::classes::find_class(self.mir, storing_class)
             .and_then(|class| {
                 self.class_fields(class)
                     .into_iter()
-                    .find(|candidate| candidate.name == *field)
+                    .find(|candidate| candidate.name == field)
                     .map(|candidate| candidate.ty)
             })
             .or_else(|| {
@@ -521,7 +525,7 @@ impl FunctionEmitter<'_> {
                 interface
                     .fields
                     .iter()
-                    .find(|candidate| candidate.name == *field)
+                    .find(|candidate| candidate.name == field)
                     .map(|candidate| candidate.ty)
             })?;
         let Type::Function(declared_function) = self.mir.types.get(declared_ty)? else {

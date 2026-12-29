@@ -1563,10 +1563,10 @@ struct Lists {
 }
 
 thread_local! {
-    static SMELT_GLOBAL_SMELT_IDENTITY__DEFAULTS_0: ::std::cell::RefCell<Options> = ::std::cell::RefCell::new(smelt_global_init__defaults__39());
+    static SMELT_GLOBAL_SMELT_IDENTITY__DEFAULTS_0: ::std::cell::RefCell<Options> = ::std::cell::RefCell::new(smelt_global_init__defaults__7());
 }
 
-fn smelt_global_init__defaults__39() -> Options {
+fn smelt_global_init__defaults__7() -> Options {
     let _smelt_tmp_0: Options = Options { origin: JsString::from("*"), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(5.0)) };
     return _smelt_tmp_0;
 }

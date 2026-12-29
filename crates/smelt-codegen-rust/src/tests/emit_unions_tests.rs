@@ -573,7 +573,7 @@ fn emits_string_coercion_default_sort_for_union_elements() {
     // A comparator-less `sort()` on a union-element list follows JavaScript's
     // default ordering: elements compare by their `ToString` coercion. The
     // concrete union projects through `into_smelt_unknown` before the coercion
-    // match, and the sort itself is a stable `sort_by` over the coerced keys.
+    // match, once for each, and `undefined` sorts after every text.
     let source = source_for(
         r"
 function sortMixed(values: Array<string | number>): Array<string | number> {
@@ -584,7 +584,7 @@ function sortMixed(values: Array<string | number>): Array<string | number> {
 
     assert!(
         source.contains(
-            ".sort_by(|smelt_left, smelt_right| (match smelt_left.clone().into_smelt_unknown()"
+            ".sort_by_cached_key(|smelt_item| { let smelt_item = smelt_item.clone().into_smelt_unknown(); (matches!(smelt_item, SmeltUnknown::Undefined), "
         ),
         "union default sort should compare erased string coercions\n{source}"
     );

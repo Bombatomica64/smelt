@@ -117,6 +117,7 @@ impl ModuleBuilder<'_> {
             ruff_python_ast::visitor::Visitor::visit_stmt(&mut stores, stmt);
         }
         self.module_rebound = Self::rebound_names(&stores, &module.body);
+        let puts = puts_of(&module.body);
         // Candidates in source order: the first plain binding of each name.
         let mut candidates: Vec<(&str, TypeId, &Expr, Option<Literal>, TextRange)> = Vec::new();
         for stmt in &module.body {
@@ -142,8 +143,14 @@ impl ModuleBuilder<'_> {
                     Ok(ty) => ty,
                     Err(_) => continue,
                 },
-                None => match self.literal_value_type(value).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)) {
-                    Some(ty) => self.with_none_bound_later(ty, stores.plain.get(name)),
+                None => match self.literal_value_type(value).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)).or_else(|| self.empty_container_type(value, puts.get(name))) {
+                    Some(ty) => {
+                        let kept = match stmt {
+                            Stmt::Assign(assign) => assign.targets.first().and_then(|target| self.kept_binding(target.range(), ty).ok()),
+                            _ => None,
+                        };
+                        self.with_none_bound_later(kept.unwrap_or(ty), stores.plain.get(name))
+                    }
                     None => continue,
                 },
             };
@@ -267,8 +274,9 @@ impl ModuleBuilder<'_> {
     ///
     /// A list, set or dict display is not typed this way: `ty` spells
     /// `[1, 2.5, x]` as `list[float]`, its promotable `float` that admits an
-    /// `int`, which as an annotation would turn the `1` into `1.0`. A display
-    /// pass 0 cannot type from its literal items stays a module-body local.
+    /// `int`, which as an annotation would turn the `1` into `1.0`. Its items
+    /// are, each on its own (`display_item_type`), and a display with one that
+    /// has no type stays a module-body local.
     fn resolved_binding_type(&mut self, stmt: &Stmt) -> Option<TypeId> {
         if let Stmt::Assign(assign) = stmt
             && matches!(assign.value.as_ref(), Expr::List(_) | Expr::Set(_) | Expr::Dict(_))
@@ -295,7 +303,7 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The type of a literal value (`3`, `"x"`, `[1, 2]`, `{"a": 1.5}`), or
+    /// The type of a literal value (`3`, `"x"`, `[1, 2]`, `{"a": Task(1)}`), or
     /// `None` when the value is not one or its items disagree.
     fn literal_value_type(&mut self, value: &Expr) -> Option<TypeId> {
         let ty = match value {
@@ -316,7 +324,7 @@ impl ModuleBuilder<'_> {
             Expr::List(list) => Type::List(self.literal_items_union(&list.elts)?),
             Expr::Set(set) => Type::Set(self.literal_items_type(&set.elts)?),
             Expr::Tuple(tuple) => Type::Tuple(
-                tuple.elts.iter().map(|item| self.literal_value_type(item)).collect::<Option<Vec<_>>>()?,
+                tuple.elts.iter().map(|item| self.display_item_type(item)).collect::<Option<Vec<_>>>()?,
             ),
             Expr::Dict(dict) => {
                 let keys = dict.items.iter().map(|item| item.key.as_ref()).collect::<Option<Vec<_>>>()?;
@@ -328,11 +336,21 @@ impl ModuleBuilder<'_> {
         Some(self.intern_type(ty))
     }
 
-    /// The one literal type every item of a non-empty collection has.
+    /// The type of an item of a display: its literal's, or what `ty` found it to
+    /// be (`Task(1)`, `limit * 2`).
+    fn display_item_type(&mut self, item: &Expr) -> Option<TypeId> {
+        if let Some(literal) = self.literal_value_type(item) {
+            return Some(literal);
+        }
+        let spelling = self.resolved_types.display_item_type_at(item.start())?.to_owned();
+        self.resolved_spelling_to_hir(&with_callables_written(&spelling).unwrap_or(spelling))
+    }
+
+    /// The one type every item of a non-empty collection has.
     fn literal_items_type<'expr>(&mut self, items: impl IntoIterator<Item = &'expr Expr>) -> Option<TypeId> {
         let mut found = None;
         for item in items {
-            let ty = self.literal_value_type(item)?;
+            let ty = self.display_item_type(item)?;
             if found.is_some_and(|known| known != ty) {
                 return None;
             }
@@ -341,7 +359,7 @@ impl ModuleBuilder<'_> {
         found
     }
 
-    /// The union of the literal types of a non-empty collection's items, the
+    /// The union of the types of a non-empty collection's items, the
     /// element type the expression lowering gives the same literal
     /// (`literal_elements_type`): `[1, 2.5]` is `list[int | float]`. Typing it
     /// here keeps `ty`'s spelling out of it, which writes that list as
@@ -349,7 +367,7 @@ impl ModuleBuilder<'_> {
     fn literal_items_union<'expr>(&mut self, items: impl IntoIterator<Item = &'expr Expr>) -> Option<TypeId> {
         let mut types: Vec<TypeId> = Vec::new();
         for item in items {
-            let ty = self.literal_value_type(item)?;
+            let ty = self.display_item_type(item)?;
             if !types.contains(&ty) {
                 types.push(ty);
             }

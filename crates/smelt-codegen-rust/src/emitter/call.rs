@@ -1237,6 +1237,13 @@ impl FunctionEmitter<'_> {
                 break;
             }
             let declared_ty = self.function_local_decl(function, *param)?.ty;
+            if matches!(self.mir.types.get(declared_ty), Some(Type::Optional(..)))
+                && self.type_mentions_any(declared_ty, &self.callee_emitted_type_params(function))
+            {
+                // The receiver and the call's type arguments say what is missing.
+                rendered_args.push(RustExpr::path("None"));
+                continue;
+            }
             let target_ty = self.omitted_argument_type(call, pinned.as_ref(), declared_ty)?;
             rendered_args.push(self.default_value(target_ty)?);
         }
@@ -1267,6 +1274,7 @@ impl FunctionEmitter<'_> {
                     self.entered_method(function, receiver)
                 },
                 &CallMonomorphization::given(pinned.as_ref(), function),
+                args.len(),
             )?
         ));
         let rendered = if prebound.is_empty() {
@@ -1322,7 +1330,7 @@ impl FunctionEmitter<'_> {
         place_converted(&mut rendered_args, converted);
         for param in function.params.iter().skip(args.len()) {
             let target_ty = self.function_local_decl(function, *param)?.ty;
-            let value = self.missing_argument_value(target_ty)?;
+            let value = self.omitted_argument(function, target_ty, monomorphization.as_ref())?;
             rendered_args.push(self.given_to(function, Some(*param), value));
         }
         if self
@@ -1345,6 +1353,24 @@ impl FunctionEmitter<'_> {
             )),
             self.call_is_throwing(function),
         ))
+    }
+
+    /// What a call that pins `pinned` passes for an argument it leaves out, of
+    /// the type `declared_ty`.
+    fn omitted_argument(
+        &self,
+        function: &MirFunction,
+        declared_ty: TypeId,
+        pinned: Option<&CallMonomorphization>,
+    ) -> Result<RustExpr, EmitError> {
+        if pinned.is_some()
+            && matches!(self.mir.types.get(declared_ty), Some(Type::Optional(..)))
+            && self.type_mentions_any(declared_ty, &self.callee_emitted_type_params(function))
+        {
+            // What the call pins says what is missing.
+            return Ok(RustExpr::path("None"));
+        }
+        self.missing_argument_value(declared_ty)
     }
 
     /// A call whose callee takes its arguments by position: rest and default parameters filled in.
@@ -1397,7 +1423,8 @@ impl FunctionEmitter<'_> {
                     monomorphization.as_ref().map(|pinned| &pinned.bindings),
                 )?);
             } else {
-                let value = self.missing_argument_value(target_ty)?;
+                let value =
+                    self.omitted_argument(function, target_ty, monomorphization.as_ref())?;
                 rendered_args.push(self.given_to(function, Some(*param), value));
             }
         }

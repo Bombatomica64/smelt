@@ -252,8 +252,8 @@ fn generic_literal_types() -> TestResult {
         "a literal that is its bound is built as the bound",
     )?;
     ensure(
-        program.matches("Record<f64> = zip(").count() == 3,
-        "the answer holds the type its literal arguments fix",
+        program.matches("Record<f64> = zip_at_0(").count() == 3,
+        "the calls share one instance at the types their literal arguments fix",
     )
 }
 

@@ -1067,7 +1067,7 @@ impl FunctionEmitter<'_> {
                 )))
             }
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {
-                let scrutinee = self.erase_concrete_union_expr(&text, self.operand_ty(operand)?)?;
+                let scrutinee = self.erased_to_inspect(&text, self.operand_ty(operand)?)?;
                 // The prelude `SmeltFromUnknown` impl is the single inverse of
                 // the `SmeltRegExp` erasure adapter, so `source`, `flags` AND
                 // the writable `lastIndex` all survive the round trip.
@@ -1588,7 +1588,7 @@ impl FunctionEmitter<'_> {
                 {
                     self.erase(operand)?
                 } else {
-                    self.erase_concrete_union_expr(&self.operand_expr(operand)?, operand_ty)?
+                    self.erased_to_inspect(&self.operand_expr(operand)?, operand_ty)?
                 };
                 Ok(self.js_string_coercion_match_expr(
                     &text,
@@ -1668,7 +1668,7 @@ impl FunctionEmitter<'_> {
                         self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
                     )
                 } else {
-                    self.erase_concrete_union_expr(&RustExpr::path("smelt_value"), *inner)?
+                    self.erased_to_inspect(&RustExpr::path("smelt_value"), *inner)?
                 };
                 // The absent arm carries no runtime tag, so it takes the
                 // language's absent word; the present arms still distinguish
@@ -2114,10 +2114,8 @@ impl FunctionEmitter<'_> {
             .concrete_union_members(self.operand_ty(separator)?)
             .is_none()
         {
-            let separator_unknown = self.erase_concrete_union_expr(
-                &self.operand_expr(separator)?,
-                self.operand_ty(separator)?,
-            )?;
+            let separator_unknown = self
+                .erased_to_inspect(&self.operand_expr(separator)?, self.operand_ty(separator)?)?;
             self.carrier_format(self.carrier()?, format_args!(
                 "{{ let smelt_haystack = {haystack_text}; let smelt_pattern = {separator_unknown}; if let Some(smelt_regexp) = smelt_held_regexp(&smelt_pattern) {{ smelt_regexp.split_string(&smelt_haystack) }} else {{ match smelt_pattern {{ SmeltUnknown::Undefined => vec![smelt_haystack], smelt_separator_unknown => {{ let smelt_separator = match smelt_separator_unknown {{ SmeltUnknown::Null => \"null\".to_owned(), SmeltUnknown::Undefined => \"undefined\".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}; {split} }} }} }} }}", split = if self.indexes_utf16() {
                     "smelt_haystack.split(&JsString::from(smelt_separator), usize::MAX)".to_owned()
@@ -2169,8 +2167,8 @@ impl FunctionEmitter<'_> {
                     )))
                 }
                 Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_)) => {
-                    let limit_scrutinee = self
-                        .erase_concrete_union_expr(&limit_text, self.operand_ty(limit_operand)?)?;
+                    let limit_scrutinee =
+                        self.erased_to_inspect(&limit_text, self.operand_ty(limit_operand)?)?;
                     Ok(self.carrier_format(self.carrier()?, format_args!(
                         "{{ let mut smelt_parts = {split_items}; if let Some(smelt_split_limit) = match {limit_scrutinee} {{ SmeltUnknown::Number(smelt_value) => Some(smelt_value), SmeltUnknown::Null | SmeltUnknown::Undefined => None, _ => None }} {{ if !smelt_split_limit.is_finite() || smelt_split_limit == 0.0 {{ smelt_parts.truncate(0); }} else if smelt_split_limit.is_sign_positive() {{ smelt_parts.truncate(smelt_split_limit.floor() as usize); }} }} smelt_parts }}", limit_scrutinee = limit_scrutinee.delimited()
                     )))

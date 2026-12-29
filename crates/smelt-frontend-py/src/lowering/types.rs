@@ -59,6 +59,10 @@ impl ModuleBuilder<'_> {
             None => inferred,
             Some(ann) => {
                 let declared = self.annotation_to_hir(ann).ok()?;
+                // `ty` says `int` of a member the function answers.
+                if self.program_classes.kept_members.keeps_within(&self.path, ann.range()) {
+                    return Some(declared);
+                }
                 Some(match inferred {
                     // A genuine refinement: `ty` inferred a strictly narrower
                     // type than the annotation, so the annotation is not a valid
@@ -267,8 +271,8 @@ impl ModuleBuilder<'_> {
 
     /// Lower a Python type annotation expression to a HIR [`TypeId`].
     fn annotation_to_hir(&mut self, annotation: &Expr) -> Result<TypeId, SmeltError> {
-        if let Some(error) = self.bare_py_collection_annotation(annotation) {
-            return Err(error);
+        if let Some(container) = self.bare_py_collection_annotation(annotation) {
+            return Ok(container);
         }
         if let Some(container) = self.abstract_collection_annotation(annotation)? {
             return Ok(container);
@@ -557,6 +561,65 @@ impl ModuleBuilder<'_> {
         self.instantiate(alias.ty, &instantiation)
     }
 
+    /// The type named `name` at `range` with the classes beside it whose instances
+    /// the slot keeps (`kept_members.rs`); `None` for one that keeps nothing.
+    fn kept_annotation(&mut self, name: &str, range: TextRange) -> Result<Option<TypeId>, SmeltError> {
+        let beside = self.program_classes.kept_members.beside(&self.path, range).to_vec();
+        let own = match name {
+            "int" => Type::PyInt,
+            "str" => Type::PyStr,
+            "float" => Type::Float,
+            _ => return Ok(None),
+        };
+        let mut types = Vec::new();
+        for class in beside {
+            types.extend(self.kept_class(&class));
+        }
+        if types.is_empty() {
+            return Ok(None);
+        }
+        types.insert(0, self.intern_type(own));
+        self.union_from_types(types, self.span(range)).map(Some)
+    }
+
+    /// The type of the instances of `class`, an `Enum` class or `int`, where this
+    /// module knows it: the module that uses it lowers after the one that declares it.
+    fn kept_class(&mut self, class: &str) -> Option<TypeId> {
+        if class == "int" {
+            return Some(self.intern_type(Type::PyInt));
+        }
+        if !self.ctx.enum_classes.contains_key(class) && !self.program_classes.kept_members.declares(&self.path, class) {
+            return None;
+        }
+        let name = self.intern_name(class);
+        Some(self.intern_type(Type::Class { name, args: Vec::new() }))
+    }
+
+    /// The type of the variable that `target` first stores a value of type `given`
+    /// in: with the classes beside it whose instances it keeps.
+    fn kept_binding(&mut self, target: TextRange, given: TypeId) -> Result<TypeId, SmeltError> {
+        let beside = self.program_classes.kept_members.beside(&self.path, target).to_vec();
+        if beside.is_empty() {
+            return Ok(given);
+        }
+        let stored = self.ctx.krate.types.get(given).and_then(|ty| self.union_like_members(ty)).unwrap_or_else(|| vec![given]);
+        let [text, float, int] = [Type::PyStr, Type::Float, Type::PyInt].map(|ty| self.intern_type(ty));
+        let mut types = vec![given];
+        for class in beside {
+            // An `int` holds the members of an `IntEnum`.
+            let kept = match self.program_classes.kept_members.base(&class) {
+                Some("str") if stored.contains(&text) => self.kept_class(&class),
+                Some("int") if stored.contains(&float) => Some(int),
+                _ => None,
+            };
+            types.extend(kept.filter(|ty| !stored.contains(ty)));
+        }
+        if types.len() == 1 {
+            return Ok(given);
+        }
+        self.union_from_types(types, self.span(target))
+    }
+
     /// Lower a bare name in annotation position (e.g. `int`, `str`, `MyClass`).
     fn name_annotation(&mut self, name: &str, range: TextRange) -> Result<TypeId, SmeltError> {
         let span = self.span(range);
@@ -578,6 +641,9 @@ impl ModuleBuilder<'_> {
         if self.exception_class_chain(name).is_some() && !self.exception_classes.contains_key(name) {
             return Ok(self.py_exception_type());
         }
+        if let Some(kept) = self.kept_annotation(name, range)? {
+            return Ok(kept);
+        }
         match name {
             "int" => Ok(self.intern_type(Type::PyInt)),
             "float" => Ok(self.intern_type(Type::Float)),
@@ -587,8 +653,8 @@ impl ModuleBuilder<'_> {
             "LiteralString" if !self.items.contains_key(name) => Ok(self.intern_type(Type::PyStr)),
             "bool" => Ok(self.intern_type(Type::Bool)),
             "None" | "NoneType" => Ok(self.intern_type(Type::UNDEFINED)),
-            NOT_IMPLEMENTED_TYPE => Ok(self.intern_type(Type::NULL)),
-            "NotImplementedType" if !self.items.contains_key(name) => Ok(self.intern_type(Type::NULL)),
+            NOT_IMPLEMENTED_TYPE => Ok(self.intern_type(Type::DECLINED)),
+            "NotImplementedType" if !self.items.contains_key(name) => Ok(self.intern_type(Type::DECLINED)),
             "Never" | "NoReturn" if !self.items.contains_key(name) => Ok(self.intern_type(Type::Never)),
             // Any value at all. `object` says so; `Any` says nothing.
             "object" if !self.items.contains_key(name) => {
@@ -598,8 +664,18 @@ impl ModuleBuilder<'_> {
                 Ok(self.python_value(smelt_hir::ErasureReason::ExplicitAny, span, name))
             }
             "TracebackType" if !self.items.contains_key(name) => Ok(self.py_traceback_type()),
+            // Without its arguments a container is one of any values.
+            "list" | "List" | "dict" | "Dict" | "set" | "Set" | "tuple" | "Tuple" if !self.items.contains_key(name) => {
+                let any = self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, name);
+                Ok(match name {
+                    "list" | "List" => self.intern_type(Type::List(any)),
+                    "dict" | "Dict" => self.intern_type(Type::Dict(any, any)),
+                    "set" | "Set" => self.intern_type(Type::Set(any)),
+                    _ => self.any_length_tuple(any),
+                })
+            }
             // Bare generic names without args are an error.
-            "Optional" | "Union" | "List" | "Dict" | "Set" | "Tuple" | "Callable" | "Awaitable" => {
+            "Optional" | "Union" | "Callable" | "Awaitable" => {
                 Err(SmeltError::unsupported(
                     span,
                     format!("'{name}' requires type arguments, e.g. {name}[T]"),

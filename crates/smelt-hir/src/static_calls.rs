@@ -47,8 +47,8 @@
 //!   type parameter from the type a call's value is asked for. Rust cannot
 //!   infer that parameter, and the generic definition is erased there, so the
 //!   call reaches the function's instance at the binding
-//!   ([`crate::BindingInstance`]); a binding with no instance yet is reported
-//!   to the caller ([`WantedInstance`]), which lowers it and evaluates again.
+//!   ([`crate::instances`]); one that is not lowered yet is reported to the
+//!   caller, which lowers it and evaluates again.
 //!   The binding must be closed: no type parameter and no erased part.
 //!
 //! # When a call is rewritten
@@ -89,9 +89,11 @@
 
 use std::collections::HashMap;
 
+use crate::instances::{InstanceKey, Outcome};
+use crate::type_tests;
 use crate::{
-    BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
-    ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId, Language, Literal,
+    AsyncOp, BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate,
+    Expr, ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId, Language, Literal,
     LocalDecl, LocalId, MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeArgument,
     TypeArgumentValue, TypeArguments, TypeId, UnresolvedTypeArgument,
 };
@@ -139,19 +141,40 @@ pub fn specialize_calls_in(
     body: BodyId,
     return_ty: TypeId,
     current: Option<FileId>,
-) -> (usize, Vec<WantedInstance>) {
+) -> (usize, Vec<InstanceKey>) {
     let files = typescript_files(krate, current);
-    settle_branches(krate, &files, body);
+    let mut settled = vec![body];
+    while let Some(body) = settled.pop() {
+        settle_branches(krate, &files, body);
+        settled.extend(closures_of(krate, body));
+    }
     specialize_body(krate, &files, body, return_ty)
 }
 
+/// The bodies of the closures the statements of `body` make.
+fn closures_of(krate: &Crate, body: BodyId) -> Vec<BodyId> {
+    let Some(body) = krate.bodies.get(body.0 as usize) else {
+        return Vec::new();
+    };
+    let reached = Reached::of(body).map_or_else(Vec::new, |reached| reached.exprs);
+    reached
+        .into_iter()
+        .filter_map(|expr| match &body.exprs.get(expr.0 as usize)?.kind {
+            ExprKind::Closure(closure) => Some(closure.body),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Keep only the branch a constant condition takes (`if (args.length === 2)`
-/// in the body of a two-argument overload), and nothing after a `return`.
+/// in the body of a two-argument overload), or a test whose answer the types
+/// of the body give ([`type_tests`]), and nothing after a `return`.
 fn settle_branches(krate: &mut Crate, typescript_files: &[FileId], id: BodyId) {
     let Some(slot) = krate.bodies.get_mut(id.0 as usize) else {
         return;
     };
     let mut body = std::mem::replace(slot, Body::new(None, Span::new(FileId(0), 0, 0)));
+    assert_once(krate, &mut body);
     let source = body.clone();
     let mut evaluator = Evaluator {
         krate,
@@ -171,7 +194,7 @@ fn settle_branches(krate: &mut Crate, typescript_files: &[FileId], id: BodyId) {
         .collect::<HashMap<_, _>>();
     let mut constant = |expr: ExprId| match evaluator.expr(&source, expr, &env, MAX_DEPTH) {
         Some(Value::Const(Literal::Bool(taken), _)) => Some(taken),
-        _ => None,
+        _ => type_tests::decide(evaluator.krate, &source, expr),
     };
     for node in &mut body.exprs {
         while let ExprKind::Conditional {
@@ -223,6 +246,38 @@ fn settle_branches(krate: &mut Crate, typescript_files: &[FileId], id: BodyId) {
     }
 }
 
+/// Assert `x as unknown as V` about `x` itself. An assertion does nothing at
+/// run time, and the way through `unknown` is what TypeScript asks for where
+/// the two types are not related.
+fn assert_once(krate: &Crate, body: &mut Body) {
+    let operands: Vec<_> = body
+        .exprs
+        .iter()
+        .map(|node| (node.kind.clone(), node.ty))
+        .collect();
+    let operand_of = |expr: ExprId| match operands.get(expr.0 as usize) {
+        Some((ExprKind::TypeAssert { value }, ty))
+            if krate.types.get(*ty) == Some(&Type::Unknown) =>
+        {
+            Some(*value)
+        }
+        _ => None,
+    };
+    for node in &mut body.exprs {
+        let (ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. }) = node.kind
+        else {
+            continue;
+        };
+        let mut asserted = value;
+        while let Some(operand) = operand_of(asserted) {
+            asserted = operand;
+        }
+        if asserted != value {
+            node.kind = ExprKind::TypeAssert { value: asserted };
+        }
+    }
+}
+
 /// The files of the crate's TypeScript modules, with `current`.
 fn typescript_files(krate: &Crate, current: Option<FileId>) -> Vec<FileId> {
     let mut files = krate
@@ -242,16 +297,35 @@ fn typescript_files(krate: &Crate, current: Option<FileId>) -> Vec<FileId> {
 /// Counted are the expressions and locals of the statements the body runs,
 /// and the same in a closure it creates. Expressions no statement reaches any
 /// more (the arguments of a call this pass rewrote) are not counted.
+///
+/// Nor are the parameters of a function declared elsewhere that the body calls:
+/// what it takes as `any` is typed here. Nor what a `yield` gives that nothing
+/// reads.
+///
+/// Neither is what a `catch` binds or a rejection handler is given, nor the type
+/// `admitted`, which holds that: anything can be thrown, so its type is not
+/// lost, it has none.
 #[must_use]
-pub fn body_mentions_erased(krate: &Crate, body: BodyId) -> bool {
+pub fn body_mentions_erased(krate: &Crate, body: BodyId, admitted: Option<TypeId>) -> bool {
+    mentions_erased(krate, body, admitted, false)
+}
+
+/// [`body_mentions_erased`]; `is_handler` says whether `body` is run with what
+/// rejected a promise.
+fn mentions_erased(
+    krate: &Crate,
+    body: BodyId,
+    admitted: Option<TypeId>,
+    is_handler: bool,
+) -> bool {
     let Some(body) = krate.bodies.get(body.0 as usize) else {
         return true;
     };
-    if body
-        .locals
-        .iter()
-        .any(|local| mentions_unknown(krate, local.ty))
-    {
+    let caught = caught_locals(body, is_handler);
+    let handlers = rejection_handlers(body);
+    if body.locals.iter().zip(0_u32..).any(|(local, id)| {
+        !caught.contains(&LocalId(id)) && mentions_unknown_beside(krate, local.ty, admitted)
+    }) {
         return true;
     }
     let Some(reached) = Reached::of(body) else {
@@ -260,20 +334,218 @@ pub fn body_mentions_erased(krate: &Crate, body: BodyId) -> bool {
     if reached
         .let_types
         .iter()
-        .any(|ty| mentions_unknown(krate, *ty))
+        .any(|ty| mentions_unknown_beside(krate, *ty, admitted))
     {
         return true;
     }
-    reached.exprs.iter().any(|expr| {
-        let Some(node) = body.exprs.get(expr.0 as usize) else {
-            return true;
+    let callees = declared_callees(body, &reached.exprs);
+    let discarded = discarded_yields(body);
+    reached
+        .exprs
+        .iter()
+        .filter(|expr| !discarded.contains(expr))
+        .any(|expr| {
+            let Some(node) = body.exprs.get(expr.0 as usize) else {
+                return true;
+            };
+            let ty = match krate.types.get(node.ty) {
+                Some(Type::Function(callee))
+                    if callees.contains(expr) || handlers.contains(expr) =>
+                {
+                    callee.return_ty
+                }
+                _ => node.ty,
+            };
+            !is_caught(body, *expr, &caught) && mentions_unknown_beside(krate, ty, admitted)
+                || match &node.kind {
+                    ExprKind::Closure(closure) => {
+                        mentions_erased(krate, closure.body, admitted, handlers.contains(expr))
+                    }
+                    ExprKind::Lambda { .. } => true,
+                    _ => false,
+                }
+        })
+}
+
+/// The `yield`s of `body` whose value nothing reads.
+fn discarded_yields(body: &Body) -> Vec<ExprId> {
+    body.stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::Expr(expr) => Some(*expr),
+            _ => None,
+        })
+        .filter(|expr| {
+            matches!(
+                body.exprs.get(expr.0 as usize).map(|node| &node.kind),
+                Some(ExprKind::GeneratorYield { .. })
+            )
+        })
+        .collect()
+}
+
+/// The values `body` yields where it can be reached.
+#[must_use]
+pub fn yielded_values(krate: &Crate, body: BodyId) -> Vec<ExprId> {
+    let Some(body) = krate.bodies.get(body.0 as usize) else {
+        return Vec::new();
+    };
+    let reached = Reached::of(body).map_or_else(Vec::new, |reached| reached.exprs);
+    reached
+        .into_iter()
+        .filter_map(|expr| match body.exprs.get(expr.0 as usize)?.kind {
+            ExprKind::GeneratorYield { value }
+            | ExprKind::GeneratorYieldDelegated { value, .. } => Some(value),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The type assertions `body` and the closures it makes run: the type of what
+/// each is about, and the type it asserts.
+#[must_use]
+pub fn assertions_of(krate: &Crate, body: BodyId) -> Vec<(TypeId, TypeId)> {
+    let mut found = Vec::new();
+    let mut pending = vec![body];
+    while let Some(id) = pending.pop() {
+        pending.extend(closures_of(krate, id));
+        let Some(body) = krate.bodies.get(id.0 as usize) else {
+            continue;
         };
-        mentions_unknown(krate, node.ty)
-            || match &node.kind {
-                ExprKind::Closure(closure) => body_mentions_erased(krate, closure.body),
-                ExprKind::Lambda { .. } => true,
-                _ => false,
+        let reached = Reached::of(body).map_or_else(Vec::new, |reached| reached.exprs);
+        found.extend(reached.into_iter().filter_map(|expr| {
+            let node = body.exprs.get(expr.0 as usize)?;
+            let ExprKind::TypeAssert { value } = node.kind else {
+                return None;
+            };
+            Some((body.exprs.get(value.0 as usize)?.ty, node.ty))
+        }));
+    }
+    found
+}
+
+/// Those of `exprs` that name a function declared elsewhere, where another
+/// calls it.
+fn declared_callees(body: &Body, exprs: &[ExprId]) -> Vec<ExprId> {
+    exprs
+        .iter()
+        .filter_map(|expr| match &body.exprs.get(expr.0 as usize)?.kind {
+            ExprKind::Call { callee, .. } | ExprKind::ClosureCall { callee, .. } => Some(*callee),
+            _ => None,
+        })
+        .filter(|callee| {
+            matches!(
+                body.exprs.get(callee.0 as usize).map(|node| &node.kind),
+                Some(ExprKind::Item(..) | ExprKind::GlobalGet { .. })
+            )
+        })
+        .collect()
+}
+
+/// The closures of `body` that a promise calls with what rejected it.
+fn rejection_handlers(body: &Body) -> Vec<ExprId> {
+    body.exprs
+        .iter()
+        .filter_map(|node| match &node.kind {
+            ExprKind::AsyncOp { op, args } => match (op, args.as_slice()) {
+                (AsyncOp::Catch, [_, handler]) | (AsyncOp::Then, [_, _, handler]) => Some(*handler),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// The locals of `body` that hold what was thrown: those its `catch` clauses
+/// bind, and the parameters of a rejection handler.
+fn caught_locals(body: &Body, is_handler: bool) -> Vec<LocalId> {
+    let given = body.params.iter().copied().filter(|_| is_handler);
+    body.stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::TryCatch { catch_binding, .. } => *catch_binding,
+            _ => None,
+        })
+        .chain(given)
+        .collect()
+}
+
+/// Whether `expr` of `body` is one of the values `caught`, as it was thrown.
+fn is_caught(body: &Body, expr: ExprId, caught: &[LocalId]) -> bool {
+    match body.exprs.get(expr.0 as usize).map(|node| &node.kind) {
+        Some(ExprKind::Local(local)) => caught.contains(local),
+        Some(ExprKind::TypeAssert { value }) => is_caught(body, *value, caught),
+        _ => false,
+    }
+}
+
+/// Whether `expr` of `body` is a caught value, an array or tuple of such and of
+/// typed values, or a promise that settles with those.
+#[must_use]
+pub fn erased_only_as_caught(krate: &Crate, body: BodyId, expr: ExprId) -> bool {
+    let mut pending = vec![(body, expr, false)];
+    while let Some((id, expr, is_handler)) = pending.pop() {
+        let Some(body) = krate.bodies.get(id.0 as usize) else {
+            return false;
+        };
+        let Some(node) = body.exprs.get(expr.0 as usize) else {
+            return false;
+        };
+        let caught = caught_locals(body, is_handler);
+        match &node.kind {
+            ExprKind::ListLit(items) | ExprKind::TupleLit(items) => {
+                pending.extend(items.iter().map(|item| (id, *item, is_handler)));
             }
+            _ if is_caught(body, expr, &caught) => {}
+            _ if mentions_unknown(krate, node.ty) => match settled_values(krate, body, expr) {
+                Some(parts) => pending.extend(
+                    parts
+                        .into_iter()
+                        .map(|(part, value, handles)| (part.unwrap_or(id), value, handles)),
+                ),
+                None => return false,
+            },
+            _ => {}
+        }
+    }
+    true
+}
+
+/// A value a promise settles with: the body it is an expression of, `None` for
+/// the promise's own, the expression, and whether that body is a rejection
+/// handler.
+pub type SettledValue = (Option<BodyId>, ExprId, bool);
+
+/// The values that `promise`, a `then` or a `catch` of closures in `body`,
+/// settles with; the promise itself stands for what another one gives. `None`
+/// for any other expression.
+#[must_use]
+pub fn settled_values(krate: &Crate, body: &Body, promise: ExprId) -> Option<Vec<SettledValue>> {
+    let kind = |expr: ExprId| body.exprs.get(expr.0 as usize).map(|node| &node.kind);
+    let ExprKind::AsyncOp { op, args } = kind(promise)? else {
+        return None;
+    };
+    let given_by = |closure: ExprId, handles: bool| {
+        let ExprKind::Closure(closure) = kind(closure)? else {
+            return None;
+        };
+        let values = produced_values(krate, closure.body).into_iter();
+        Some(values.map(move |value| (Some(closure.body), value, handles)))
+    };
+    Some(match (op, args.as_slice()) {
+        (AsyncOp::Then, [_, fulfilled]) => given_by(*fulfilled, false)?.collect(),
+        (AsyncOp::Then, [_, fulfilled, rejected]) => given_by(*fulfilled, false)?
+            .chain(given_by(*rejected, true)?)
+            .collect(),
+        (AsyncOp::Catch, [receiver, rejected]) => {
+            let receiver = settled_values(krate, body, *receiver)
+                .unwrap_or_else(|| vec![(None, *receiver, false)]);
+            receiver
+                .into_iter()
+                .chain(given_by(*rejected, true)?)
+                .collect()
+        }
+        _ => return None,
     })
 }
 
@@ -465,11 +737,43 @@ fn drop_unread_tuple_lets(body: &mut Body) {
     }
 }
 
-/// Whether `ty` is or holds `unknown`.
+/// Whether `ty` mentions `unknown`.
 fn mentions_unknown(krate: &Crate, ty: TypeId) -> bool {
+    mentions_unknown_beside(krate, ty, None)
+}
+
+/// Whether `ty`, more than a bare `unknown`, is the type `admitted` or one it
+/// is made of: a function that keeps `Promise<[any, undefined] | [undefined,
+/// V]>` makes the pair, the union of both and the promise.
+#[must_use]
+pub fn is_part_of(krate: &Crate, ty: TypeId, admitted: TypeId) -> bool {
+    !matches!(krate.types.get(ty), Some(Type::Unknown))
+        && (ty == admitted
+            || krate
+                .types
+                .get(admitted)
+                .is_some_and(|whole| whole.children().any(|part| is_part_of(krate, ty, part))))
+}
+
+/// Whether `ty` mentions `unknown` anywhere but in the type `admitted`.
+#[must_use]
+fn mentions_unknown_beside(krate: &Crate, ty: TypeId, admitted: Option<TypeId>) -> bool {
+    if admitted.is_some_and(|admitted| is_part_of(krate, ty, admitted)) {
+        return false;
+    }
     match krate.types.get(ty) {
         Some(Type::Unknown) | None => true,
-        Some(other) => other.children().any(|child| mentions_unknown(krate, child)),
+        // What `next(..)` is given, the caller has typed.
+        Some(Type::Generator {
+            yield_ty,
+            return_ty,
+            ..
+        }) => [*yield_ty, *return_ty]
+            .into_iter()
+            .any(|part| mentions_unknown_beside(krate, part, admitted)),
+        Some(other) => other
+            .children()
+            .any(|child| mentions_unknown_beside(krate, child, admitted)),
     }
 }
 
@@ -480,7 +784,7 @@ fn specialize_body(
     typescript_files: &[FileId],
     body_id: BodyId,
     return_ty: TypeId,
-) -> (usize, Vec<WantedInstance>) {
+) -> (usize, Vec<InstanceKey>) {
     let Some(slot) = krate.bodies.get_mut(body_id.0 as usize) else {
         return (0, Vec::new());
     };
@@ -680,6 +984,27 @@ pub fn stored_values(body: &Body) -> Vec<(LocalId, ExprId)> {
     stored
 }
 
+/// Each place of `body` a `let` or an assignment stores into, by its type, with
+/// the value stored: a local, an element of a list, a field.
+#[must_use]
+pub fn stored_places(body: &Body) -> Vec<(TypeId, ExprId)> {
+    let locals = stored_values(body)
+        .into_iter()
+        .filter_map(|(local, value)| {
+            let place = body.locals.get(local.0 as usize)?;
+            Some((place.ty, value))
+        });
+    let parts = body.stmts.iter().filter_map(|stmt| match stmt {
+        Stmt::Assign { target, value } => {
+            let place = body.exprs.get(target.0 as usize)?;
+            let is_part = !matches!(place.kind, ExprKind::Local(_));
+            is_part.then_some((place.ty, *value))
+        }
+        _ => None,
+    });
+    locals.chain(parts).collect()
+}
+
 /// The types of the values `body` returns where it can be reached; none for an
 /// unknown body.
 #[must_use]
@@ -801,12 +1126,8 @@ struct Evaluator<'a> {
     demand_call: Option<ItemId>,
     /// Generic functions a direct call would reach at a binding of their type
     /// parameters no instance exists for yet.
-    wanted: Vec<WantedInstance>,
+    wanted: Vec<InstanceKey>,
 }
-
-/// A generic function a direct call would reach at `binding`, ordered by
-/// symbol, had it an instance there ([`crate::BindingInstance`]).
-pub type WantedInstance = (ItemId, Vec<(Symbol, TypeId)>);
 
 /// How a block of a callee ends.
 enum Flow {
@@ -1320,19 +1641,18 @@ impl Evaluator<'_> {
         {
             return None;
         }
-        let mut binding = binding.into_iter().collect::<Vec<_>>();
-        binding.sort_by_key(|(name, _)| name.0);
-        let instance = self
-            .krate
-            .binding_instances
-            .iter()
-            .find(|known| known.generic == item && known.binding == binding)
-            .map(|known| known.instance);
-        let Some(instance) = instance else {
-            if !self.wanted.contains(&(item, binding.clone())) {
-                self.wanted.push((item, binding));
+        let binding = binding.into_iter().collect::<Vec<_>>();
+        let instances = &self.krate.instances;
+        let key = instances.key_at(&self.krate.types, item, &binding)?;
+        let instance = match instances.find(&key).and_then(|id| instances.outcome(id)) {
+            Some(Outcome::Body(instance)) => instance,
+            Some(Outcome::Unresolved(_)) => return None,
+            Some(Outcome::Pending) | None => {
+                if !self.wanted.contains(&key) {
+                    self.wanted.push(key);
+                }
+                return None;
             }
-            return None;
         };
         self.demand_call = Some(instance);
         self.direct_call(instance, args)
@@ -1347,11 +1667,10 @@ impl Evaluator<'_> {
     }
 
     /// Whether an argument of type `arg` at a parameter typed as the bare type
-    /// parameter `param` would not pin it in the emitted Rust: a union or an
-    /// erased value, or a type parameter of the caller at a bounded one. The
-    /// emitter erases a function called that way (`smelt_codegen_rust`'s
-    /// `called_with_erased_type_param_argument`), so the call would cost the
-    /// callee the generic it has today.
+    /// parameter `param` would not pin it in the emitted Rust: an erased value,
+    /// or a union or a type parameter of the caller at a bounded one, which has
+    /// no `impl` of the bound's trait. The emitter makes such a call at the
+    /// erased value, which is what a specialized call exists to avoid.
     fn unpinned_at_bare_type_param(
         &self,
         param: TypeId,
@@ -1365,8 +1684,8 @@ impl Evaluator<'_> {
             return false;
         };
         match self.krate.types.get(arg) {
-            Some(Type::Unknown | Type::Never | Type::Union(_)) | None => true,
-            Some(Type::TypeParam { .. }) => declared.constraint.is_some(),
+            Some(Type::Unknown | Type::Never) | None => true,
+            Some(Type::Union(_) | Type::TypeParam { .. }) => declared.constraint.is_some(),
             Some(_) => false,
         }
     }

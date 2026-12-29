@@ -1,0 +1,13 @@
+True False True False
+['Level', 'int'] ['int'] 1 5
+Job(name='a', level=<Level.LOW: 1>, marks=[]) False
+2
+True Job(name='a', level=<Level.HIGH: 2>, marks=[]) Job(name='b', level=7, marks=[]) 3
+['x'] {'x': <Level.LOW: 1>, 'y': 4} 1 3 5 3
+[True, False] True False 2
+color text <Level.HIGH: 2> 2
+[('a', <Level.LOW: 1>), ('b', 2)] [('a', 2), ('b', 4)] True
+[1, <Level.LOW: 1>] 2 2 1 3 1
+<Level.LOW: 1> 1
+9 9
+<Level.HIGH: 2> False 3

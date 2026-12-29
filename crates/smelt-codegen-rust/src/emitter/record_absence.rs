@@ -266,7 +266,9 @@ impl FunctionEmitter<'_> {
             Some(&Type::Optional(inner, absence)) => {
                 let present = self.policy_in(inner, substitution, defined)?;
                 Ok(match absence {
-                    smelt_hir::Absence::Null => format!("SmeltNullAbsence<{present}>"),
+                    smelt_hir::Absence::Null | smelt_hir::Absence::Declined => {
+                        format!("SmeltNullAbsence<{present}>")
+                    }
                     smelt_hir::Absence::Undefined if present == OWN_ABSENCE => present,
                     smelt_hir::Absence::Undefined => format!("SmeltUndefinedAbsence<{present}>"),
                 })

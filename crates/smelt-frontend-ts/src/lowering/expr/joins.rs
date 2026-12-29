@@ -497,6 +497,35 @@ impl ModuleBuilder<'_> {
         Some(found)
     }
 
+    /// The names of the properties the interface `name` declares
+    /// ([`Self::declared_fields`]).
+    pub(in crate::lowering) fn declared_property_names(
+        &mut self,
+        name: Symbol,
+        args: Vec<TypeId>,
+    ) -> Option<Vec<String>> {
+        self.declared_fields(name, args)?
+            .into_iter()
+            .map(|field| self.ctx.krate.symbols.source(field.name).map(str::to_owned))
+            .collect()
+    }
+
+    /// Each property the interface `name` declares, with its type at `args`
+    /// ([`Self::declared_fields`]).
+    pub(in crate::lowering) fn declared_property_types(
+        &mut self,
+        name: Symbol,
+        args: Vec<TypeId>,
+    ) -> Option<Vec<(Symbol, TypeId)>> {
+        let fields = self.declared_fields(name, args)?;
+        Some(
+            fields
+                .into_iter()
+                .map(|field| (field.name, field.ty))
+                .collect(),
+        )
+    }
+
     /// The properties an object of the declared type `name` stores: what an
     /// interface declares, and the data fields of a class, not its methods and
     /// accessors. `None` for an object whose storage cannot be shown at another

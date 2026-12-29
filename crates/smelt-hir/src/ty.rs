@@ -251,6 +251,9 @@ impl Type {
     /// JavaScript's bare `null`.
     pub const NULL: Self = Self::None(Absence::Null);
 
+    /// `NotImplemented` alone.
+    pub const DECLINED: Self = Self::None(Absence::Declined);
+
     /// Whether this is the bare absent type ([`Type::None`]) of either
     /// absence: `undefined`, `null`, `void` or Python's `None`.
     #[must_use]
@@ -469,6 +472,11 @@ pub enum Absence {
     /// JavaScript `null`. Only a source type that spells `null` (`T | null`)
     /// carries it; Python never produces it.
     Null,
+    /// Python's `NotImplemented`, what a method answers for an operand it does
+    /// not take. Only the type of such an answer carries it, around whatever else
+    /// the method answers (`Optional(Optional(Money, Undefined), Declined)`).
+    /// Where it leaves that type it is what `null` is.
+    Declined,
 }
 
 impl Absence {
@@ -477,7 +485,7 @@ impl Absence {
     pub const fn typeof_name(self) -> &'static str {
         match self {
             Self::Undefined => "undefined",
-            Self::Null => "object",
+            Self::Null | Self::Declined => "object",
         }
     }
 }
@@ -529,7 +537,7 @@ impl Absence {
     pub const fn js_text(self) -> &'static str {
         match self {
             Self::Undefined => "undefined",
-            Self::Null => "null",
+            Self::Null | Self::Declined => "null",
         }
     }
 
@@ -538,7 +546,7 @@ impl Absence {
     pub const fn unknown_kind(self) -> UnknownKind {
         match self {
             Self::Undefined => UnknownKind::Undefined,
-            Self::Null => UnknownKind::Null,
+            Self::Null | Self::Declined => UnknownKind::Null,
         }
     }
 }
@@ -599,7 +607,57 @@ pub struct FunctionType {
     pub may_throw: bool,
 }
 
+/// The parameters of a signature, one of which may collect the arguments from
+/// its position on.
+#[derive(Debug, Clone, Copy)]
+pub struct ParameterList<'a> {
+    /// Parameter types in order.
+    pub types: &'a [TypeId],
+    /// Index of the rest parameter.
+    pub rest: Option<usize>,
+}
+
+impl ParameterList<'_> {
+    /// The type the argument at `index` is passed at: its parameter's, or what
+    /// the rest parameter is a list of. None for an argument the signature does
+    /// not take, and for a rest whose type does not say what it collects
+    /// (`...args: A`).
+    #[must_use]
+    pub fn argument(&self, index: usize, types: &TypeInterner) -> Option<TypeId> {
+        let Some(rest) = self.rest.filter(|rest| *rest <= index) else {
+            return self.types.get(index).copied();
+        };
+        let collected = *self.types.get(rest)?;
+        let kind = types.get(collected)?;
+        if let Type::List(item) = kind {
+            Some(*item)
+        } else if let Type::Tuple(items) = kind {
+            items.get(index - rest).copied()
+        } else {
+            matches!(kind, Type::Unknown).then_some(collected)
+        }
+    }
+
+    /// Whether some argument is passed at no type: an `any` or `unknown`
+    /// parameter, or a rest that collects such values.
+    #[must_use]
+    pub fn takes_untyped(&self, types: &TypeInterner) -> bool {
+        (0..self.types.len())
+            .filter_map(|index| self.argument(index, types))
+            .any(|param| matches!(types.get(param), Some(Type::Unknown)))
+    }
+}
+
 impl FunctionType {
+    /// The parameters.
+    #[must_use]
+    pub fn parameters(&self) -> ParameterList<'_> {
+        ParameterList {
+            types: &self.params,
+            rest: self.rest,
+        }
+    }
+
     /// Whether a call may omit the argument of parameter `index`, one that is
     /// optional or has a default. A rest parameter collects arguments instead.
     #[must_use]

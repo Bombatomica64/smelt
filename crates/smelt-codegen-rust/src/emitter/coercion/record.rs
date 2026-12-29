@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{Type, TypeId};
 use smelt_mir::Mir;
 
-use crate::emitter::{EmitContext, FunctionEmitter};
+use crate::emitter::{EmitContext, FunctionEmitter, taken_arguments};
 use crate::rust::{self, CodeWriter, erased_string};
 use crate::thrown::ERROR_BOX;
 use crate::type_substitution::TypeSubstitution;
@@ -1260,7 +1260,8 @@ pub(crate) fn erased_function_field_expr(
                 ""
             };
             format!(
-                "{reference}SmeltFromUnknown::smelt_from_unknown(smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined))"
+                "{reference}SmeltFromUnknown::smelt_from_unknown({})",
+                taken_arguments::given_or_undefined(index).delimited()
             )
         })
         .collect::<Vec<_>>()
@@ -1287,6 +1288,8 @@ pub(crate) fn erased_function_field_expr(
     } else {
         format!("Ok::<SmeltUnknown, {ERROR_BOX}>(({call}).into_smelt_unknown())")
     };
+    let returned =
+        taken_arguments::taking(function.params.len(), RustExpr::atom(returned)).into_string();
     let adapter = |callable: &str| {
         format!(
             "{{ let smelt_function_value: {rendered} = {callable}; let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {returned}); smelt_link_function_identity(&smelt_erased_function, &smelt_function_origin); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }}"
@@ -1488,6 +1491,6 @@ pub(crate) fn record_field_unknown_expr(
 const fn erased_absent(absence: smelt_hir::Absence) -> &'static str {
     match absence {
         smelt_hir::Absence::Undefined => "SmeltUnknown::Undefined",
-        smelt_hir::Absence::Null => "SmeltUnknown::Null",
+        smelt_hir::Absence::Null | smelt_hir::Absence::Declined => "SmeltUnknown::Null",
     }
 }

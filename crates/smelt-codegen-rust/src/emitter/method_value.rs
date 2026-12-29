@@ -1,0 +1,320 @@
+//! A method read off an instance as a value: `this.set`, `bus.on.bind(bus)`.
+//!
+//! A TypeScript method is a function when it is read. A Rust one is no stored
+//! field, so the value is a closure over the instance that calls the method,
+//! whose arguments and answer have the types of the instance: the `T` of a
+//! `Shelf<number>` is a `number`.
+//!
+//! Where a function type is wanted the closure has that type, and hands over
+//! what it is given: the list a caller passes is the one the method changes.
+//! Where none is, the closure is an erased function.
+
+use std::borrow::Cow;
+
+use super::*;
+use crate::rust::RustExpr;
+
+/// The binding of the instance a method's closure captures.
+const RECEIVER: &str = "smelt_receiver";
+/// The binding of the closure.
+const METHOD: &str = "smelt_method";
+
+/// A method as one instance has it.
+struct InstanceMethod<'mir> {
+    /// The class of the instance.
+    class: Symbol,
+    /// The method, spelled in that class.
+    function: Cow<'mir, MirFunction>,
+    /// The function a call of it is, with the types the instance gives it.
+    written: smelt_hir::FunctionType,
+}
+
+/// The statements that make a method's closure one function with every other
+/// read of the method.
+struct MethodLinks {
+    /// Run before the instance moves into the closure.
+    before: String,
+    /// Run after the closure is made.
+    after: String,
+}
+
+impl FunctionEmitter<'_> {
+    /// The method `method` of an instance of type `receiver_ty`, which
+    /// `receiver_text` is, as an erased function. `None` where the type is no
+    /// class, or has no such method.
+    pub(super) fn class_method_reference_expr(
+        &self,
+        receiver_text: &RustExpr,
+        receiver_ty: TypeId,
+        method: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(Type::Class { name: class, .. }) = self.mir.types.get(receiver_ty) else {
+            return Ok(None);
+        };
+        let Some(found) = self.instance_method(receiver_ty, method)? else {
+            return self.abstract_class_method_reference_expr(*class, method);
+        };
+        let (taken, owned) = self.erased_call_arguments(coercion::Wrapped {
+            abi: &found.written,
+            params: &found.written.params,
+            held: coercion::Held::Written,
+        })?;
+        let call = self.method_value_call(&found, method, owned)?;
+        // Rule (as `class_proto::erased_callable_adapter`): an async method's
+        // value crosses as an erased promise of what it settles with, never as
+        // the payload itself (which cast `SmeltFuture<f64>` as `f64`). Its
+        // throw settles the promise, so no `?` propagates one. Requirement:
+        // `await k.m.bind(k)(x)` and `await k.m(x)` settle with the same value.
+        let answered = if let Some(Type::Future(payload)) =
+            self.mir.types.get(found.written.return_ty)
+            && found.function.is_async
+        {
+            self.erased_future_text(&call, *payload)?
+        } else if found.written.may_throw {
+            let propagated = RustExpr::atom(format!("{}?", call.tight())).owned();
+            self.erase_rendered(&propagated, found.written.return_ty)?
+        } else {
+            self.erase_rendered(&call, found.written.return_ty)?
+        };
+        let body = taken_arguments::taking(
+            taken,
+            RustExpr::atom(self.carrier_format(
+                self.carrier()?,
+                format_args!("Ok::<SmeltUnknown, {ERROR_BOX}>({})", answered.delimited()),
+            )),
+        );
+        let receiver = self.captured_receiver(receiver_text, found.class)?;
+        let links = self.method_links(&found.function)?;
+        Ok(Some(RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{{ let {RECEIVER} = {receiver}; {before}let {METHOD}: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {body}); {after}SmeltUnknown::Function({METHOD}) }}",
+                receiver = receiver.delimited(),
+                before = links.before,
+                body = body.delimited(),
+                after = links.after,
+            ),
+        ))))
+    }
+
+    /// The method `operand` reads off an instance, as a function of the type
+    /// `target`; `None` where it reads none, or `target` is no function type
+    /// that names its parameters.
+    pub(super) fn typed_method_value(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (Some(Place::Field { base, field }), Some(Type::Function(to))) =
+            (operand.place(), self.mir.types.get(target))
+        else {
+            return Ok(None);
+        };
+        let receiver_ty = self.local_decl(*base)?.ty;
+        if self.is_erased_unknown_rest_function(to)
+            || self.class_has_named_field(receiver_ty, *field)
+        {
+            return Ok(None);
+        }
+        let Some(found) = self.instance_method(receiver_ty, *field)? else {
+            return Ok(None);
+        };
+        let closure = self.method_closure(&found.written, target, scope, |owned| {
+            self.method_value_call(&found, *field, owned)
+        })?;
+        let receiver = self.captured_receiver(&self.local_value(*base)?, found.class)?;
+        let links = self.method_links(&found.function)?;
+        Ok(Some(RustExpr::atom(format!(
+            "{{ let {RECEIVER} = {receiver}; {before}let {METHOD} = {closure}; {after}{METHOD} }}",
+            receiver = receiver.delimited(),
+            before = links.before,
+            closure = closure.delimited(),
+            after = links.after,
+        ))))
+    }
+
+    /// The method `method` of an instance of type `receiver_ty`, with the types
+    /// that instance gives it; `None` where the type is no class, or no body of
+    /// the method is found.
+    fn instance_method(
+        &self,
+        receiver_ty: TypeId,
+        method: Symbol,
+    ) -> Result<Option<InstanceMethod<'_>>, EmitError> {
+        let Some(Type::Class { name, args }) = self.mir.types.get(receiver_ty) else {
+            return Ok(None);
+        };
+        let class = *name;
+        // The class's own declaration, else the one it inherits (`EraParser`
+        // reading `Parser`'s `validate`): the inherited copy emitted into
+        // the class's `impl` answers the call either way.
+        let own = self.mir.functions.iter().find(|function| {
+            matches!(
+                function.origin,
+                HirOrigin::ClassMethod { class: declaring, method: named, .. }
+                    if declaring == class && named == method
+            )
+        });
+        let Some(declared) = own.or_else(|| self.find_class_method_function(class, method)) else {
+            return Ok(None);
+        };
+        // An inherited method's types are spelled in its declaring class
+        // (`validate(value: V)` of `Parser<V>`); the receiver's copy takes them
+        // at the receiver's arguments (`f64` for `EraParser extends
+        // Parser<number>`), the same substitution the copy itself uses.
+        let function = crate::classes::substituted_inherited_member(self.mir, declared, class)
+            .map_or(Cow::Borrowed(declared), Cow::Owned);
+        let instance: HashMap<Symbol, TypeId> = crate::classes::find_class(self.mir, class)
+            .map_or_default(|item| item.type_params.iter())
+            .map(|param| param.name)
+            .zip(args.iter().copied())
+            .collect();
+        let params = function
+            .params
+            .iter()
+            .skip(1)
+            .map(|param| {
+                let declared_ty = self.function_local_decl(&function, *param)?.ty;
+                Ok(self.substitute_type_params_late(declared_ty, &instance))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        // The MIR return of an async method is what its promise settles with,
+        // while the Rust method hands back the `SmeltFuture` of it.
+        let answered = self.substitute_type_params_late(function.return_ty, &instance);
+        let is_promise = function.is_async && !function.is_generator;
+        let written = smelt_hir::FunctionType {
+            params,
+            // The method's own counts the receiver, the argument list does not.
+            rest: function.rest.and_then(|rest| rest.checked_sub(1)),
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty: if is_promise {
+                self.type_id(Type::Future(answered))?
+            } else {
+                answered
+            },
+            is_async: false,
+            may_throw: function.can_throw && !function.is_generator && !is_promise,
+        };
+        Ok(Some(InstanceMethod {
+            class,
+            function,
+            written,
+        }))
+    }
+
+    /// The call of `found`, named `method`, on the captured instance with the
+    /// arguments `owned`.
+    fn method_value_call(
+        &self,
+        found: &InstanceMethod<'_>,
+        method: Symbol,
+        owned: Vec<RustExpr>,
+    ) -> Result<RustExpr, EmitError> {
+        let function = &*found.function;
+        let name = self.method_rust_name(method)?;
+        let turbofish = self.absence_turbofish(function, &[], function.params.len())?;
+        let args = self.passed_to_method(function, &found.written.params, owned)?;
+        Ok(RustExpr::chain(format!("{RECEIVER}.{name}{turbofish}({args})")).owned())
+    }
+
+    /// The instance `receiver_text` of `class`, for a closure to keep.
+    fn captured_receiver(
+        &self,
+        receiver_text: &RustExpr,
+        class: Symbol,
+    ) -> Result<RustExpr, EmitError> {
+        if receiver_text.is_receiver() {
+            self.self_struct_clone_expr(class)
+        } else {
+            Ok(receiver_text.cloned_value())
+        }
+    }
+
+    /// What ties a closure of `function` to the method.
+    ///
+    /// Two reads of one method are `===` in JavaScript, because the method
+    /// lives once on the prototype. The receiver capture makes each read a
+    /// fresh allocation, so it is linked to the method's canonical identity
+    /// (`class_proto::method_identity_expr`). An own-property method (an arrow
+    /// field lowered as a method) is a function of each INSTANCE: its identity
+    /// is minted per instance cell, before the receiver moves into the closure.
+    fn method_links(&self, function: &MirFunction) -> Result<MethodLinks, EmitError> {
+        let own = self.context.own_method_identity_key(self.mir, function)?;
+        let (before, identity) = if let Some(key) = own {
+            (
+                format!("let smelt_identity = smelt_own_method_identity(&{RECEIVER}.0, {key:?}); "),
+                RustExpr::path("smelt_identity"),
+            )
+        } else if let Some(shared) = crate::class_proto::method_identity_expr(self.mir, function)? {
+            (String::new(), shared)
+        } else {
+            return Ok(MethodLinks {
+                before: String::new(),
+                after: String::new(),
+            });
+        };
+        let after = format!(
+            "smelt_link_function_identity_key(&{METHOD}, {identity}); {register}(&{METHOD}, {length}.0); ",
+            identity = identity.delimited(),
+            register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
+            length = crate::class_proto::method_length(function),
+        );
+        Ok(MethodLinks { before, after })
+    }
+
+    /// The owned arguments `owned` of a call of `method`, whose parameters have
+    /// the types `params` here, each passed the way the method's signature takes
+    /// it: one its body changes in place by mutable reference, and a callback it
+    /// only calls lent.
+    fn passed_to_method(
+        &self,
+        method: &MirFunction,
+        params: &[TypeId],
+        owned: Vec<RustExpr>,
+    ) -> Result<String, EmitError> {
+        let taken = method.params.iter().skip(1).zip(params);
+        let passed = owned
+            .into_iter()
+            .zip(taken)
+            .map(|(value, (param, ty))| {
+                Ok(
+                    if self.parameter_needs_mutable_reference_in(method, *param) {
+                        format!("&mut {{ {} }}", value.delimited())
+                    } else if self.member_borrows_callback(method, *param, *ty) {
+                        self.lent_function(&value, *ty, &self.render_scope())?
+                            .into_string()
+                    } else {
+                        self.given_to(method, Some(*param), value).into_string()
+                    },
+                )
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        Ok(passed.join(", "))
+    }
+
+    /// Emits an erased callable placeholder for abstract method signatures.
+    ///
+    /// Abstract methods have no body to emit, but source code can still pass the
+    /// method reference through generic callback storage on an abstract base.
+    /// The concrete override is a later virtual-dispatch problem; this keeps the
+    /// abstract slice type-checkable without inventing a stored field.
+    fn abstract_class_method_reference_expr(
+        &self,
+        class: Symbol,
+        method: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(class_item) = crate::classes::find_class(self.mir, class) else {
+            return Ok(None);
+        };
+        if !class_item
+            .abstract_methods
+            .iter()
+            .any(|candidate| candidate.name == method)
+        {
+            return Ok(None);
+        }
+        Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("SmeltUnknown::Function(::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Null)))")))))
+    }
+}

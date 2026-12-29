@@ -310,7 +310,7 @@ impl FunctionEmitter<'_> {
                     AbsentEntry::Undefined
                 }
                 Absence::Null if !has_null => AbsentEntry::Refused,
-                Absence::Undefined | Absence::Null => break,
+                Absence::Undefined | Absence::Null | Absence::Declined => break,
             });
             read.from = present;
         }

@@ -165,6 +165,11 @@ pub struct Mir {
     /// [`smelt_hir::Crate::constructible_functions`].
     #[serde(default)]
     pub constructible_function_items: std::collections::BTreeSet<usize>,
+    /// The value of a generic function item with no type argument chosen, by
+    /// function-item key, for each item the program reads at an instance
+    /// (`smelt_codegen_rust::settle_declared_values`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub declared_item_values: std::collections::BTreeMap<usize, DeclaredValue>,
     /// Functions no other module can name, from
     /// [`smelt_hir::Crate::private_functions`].
     #[serde(default)]
@@ -224,7 +229,28 @@ pub enum MirGlobalInit {
     Call(FuncId),
 }
 
+/// The value of a generic function item with no type argument chosen. No body
+/// constructs its closure: it is what the item's one erased value calls,
+/// whichever instance is erased first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredValue {
+    /// The wrapper that calls the item.
+    pub closure: ClosureId,
+    /// Its function type.
+    pub ty: TypeId,
+}
+
 impl Mir {
+    /// Whether `closure` is the declared value of a function item
+    /// ([`Self::declared_item_values`]), which no body constructs.
+    #[must_use]
+    pub fn is_declared_value(&self, closure: &MirClosure) -> bool {
+        closure
+            .function_item_key
+            .and_then(|key| self.declared_item_values.get(&key))
+            .is_some_and(|declared| declared.closure == closure.id)
+    }
+
     /// Creates a new empty MIR crate with the given type and symbol interners.
     #[must_use]
     pub fn new(
@@ -254,6 +280,7 @@ impl Mir {
             json_extras_records: Vec::new(),
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
+            declared_item_values: std::collections::BTreeMap::new(),
             private_functions: std::collections::BTreeSet::new(),
             python_methods: std::collections::BTreeMap::new(),
             test_plans: Vec::new(),

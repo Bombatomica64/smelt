@@ -1,6 +1,7 @@
 //! A function wrapped to be called through another function type, and one
 //! erased: the writer of [`super::adapter_plan`], and the erased forms.
 
+use super::super::callback_handle::whole_callback;
 use super::adapter_plan::{
     AdapterPlan, Answer, Argument, ArgumentSource, CallErrors, Held, Passing, Tie, Wanted, Wrapped,
 };
@@ -79,6 +80,15 @@ impl FunctionEmitter<'_> {
             params: &from.params,
             held: self.held(from, value.is_borrowed_callback()),
         };
+        // An erased callable is not an `Rc` of a closure: it has one in it. Two
+        // are of one Rust type, whatever their function types say.
+        if self.held(to, false) == Held::Erased {
+            match wrapped.held {
+                Held::Erased => return Ok(value.cloned_value()),
+                Held::Shared => return self.erased_function(value, from),
+                Held::Borrowed | Held::Written => {}
+            }
+        }
         let wanted = Wanted::stored(to);
         let plan = self.adapter_plan(wrapped, &wanted)?;
         let caller_scope = self.current_function_type_params();
@@ -96,6 +106,39 @@ impl FunctionEmitter<'_> {
                 slot: Some(self.rendered_type(target)?.into_string()),
             },
         )
+    }
+
+    /// The function `value` of type `from`, held in an `Rc`, as the erased
+    /// callable that is the same JavaScript function.
+    fn erased_function(
+        &self,
+        value: &RustExpr,
+        from: &FunctionType,
+    ) -> Result<RustExpr, EmitError> {
+        let wrapped = Wrapped {
+            abi: from,
+            params: &from.params,
+            held: Held::Shared,
+        };
+        let callee = RustExpr::path("smelt_callback");
+        let answer = self.erased_callable_body(wrapped, &callee, false)?;
+        let adapted = RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{{ let smelt_callback = smelt_identity_source.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {}) }}",
+                answer.delimited()
+            ),
+        ));
+        let callback = if self.may_count_calls(from) {
+            whole_callback(&adapted)
+        } else {
+            adapted
+        };
+        Ok(self.erased_from_identity_source(
+            value,
+            &callback,
+            function_name::signature_length(from),
+        ))
     }
 
     /// How a stored function of type `from` is called as one of type `to`.
@@ -144,6 +187,7 @@ impl FunctionEmitter<'_> {
             abi: function,
             params: function.params.clone(),
             result: function.return_ty,
+            answered_union: None,
             lasts_one_call: true,
             takes_vector: false,
         };
@@ -195,6 +239,14 @@ impl FunctionEmitter<'_> {
         lent: bool,
         callee_bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<Option<RustExpr>, EmitError> {
+        if let Some(declared) = self.declared_item_value(operand, target)? {
+            return if lent {
+                self.lent_function(&declared, target, &self.render_scope())
+                    .map(Some)
+            } else {
+                Ok(Some(declared))
+            };
+        }
         self.with_adapter(operand, target, lent, callee_bindings, |asked| {
             let site = AdapterSite {
                 function: &asked.function,
@@ -209,6 +261,53 @@ impl FunctionEmitter<'_> {
             let adapter = self.write_adapter(asked.plan, asked.wrapped, asked.wanted, &site)?;
             Ok(lent_handle(adapter, is_stored))
         })
+    }
+
+    /// The declared value ([`crate::declared_values`]) of the generic function
+    /// item `operand` holds at an instance, as a `target`; `None` for any other
+    /// function, and for a target whose every parameter is typed.
+    ///
+    /// A target with an untyped parameter (`(value: any) => unknown`) is called
+    /// with values no type was asked of. The instance would convert them to its
+    /// own types; JavaScript hands them over as they are.
+    pub(in crate::emitter) fn declared_item_value(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let types = &self.mir.types;
+        let (Some(Type::Function(wanted)), Some(Type::Function(held))) =
+            (types.get(target), types.get(self.operand_ty(operand)?))
+        else {
+            return Ok(None);
+        };
+        if self.held(held, false) == Held::Erased {
+            return Ok(None);
+        }
+        let key = operand
+            .local()
+            .and_then(|local| self.closure_definitions().get(&local).copied())
+            .map(|id| self.mir_closure(id))
+            .transpose()?
+            .and_then(|closure| closure.function_item_key);
+        let declared = key.and_then(|item| self.mir.declared_item_values.get(&item));
+        let Some(value) = declared.filter(|_| {
+            wanted.parameters().takes_untyped(types)
+                && !crate::deep_equality::mentions_type_param(self.mir, target, 0)
+        }) else {
+            return Ok(None);
+        };
+        // At its own type, whose parameters it takes as that type says, except
+        // where that is an erased callable, which has an accessor of its own.
+        let function = match self.function_item_typed_accessor(value.closure, value.ty)? {
+            Some(accessor) => RustExpr::from(accessor),
+            None => self.closure_expr_for_type(value.closure, value.ty)?,
+        };
+        if value.ty == target {
+            return Ok(Some(function));
+        }
+        self.adapted_function(&function, (value.ty, target), &self.render_scope())
+            .map(Some)
     }
 
     /// What `then` answers about the adapter
@@ -245,6 +344,8 @@ impl FunctionEmitter<'_> {
             params: &at_site.params,
             held: self.held(from, is_parameter || place_text.is_borrowed_callback()),
         };
+        let answered_union =
+            self.callback_union_bindings(from.return_ty, to.return_ty, callee_bindings);
         let mut wanted = Wanted {
             abi: to,
             params: to
@@ -252,7 +353,13 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .map(|param| self.substituted_param_ty(*param, callee_bindings))
                 .collect(),
-            result: self.substituted_param_ty(to.return_ty, callee_bindings),
+            // The callee's enum is named by the union it declares.
+            result: if answered_union.is_some() {
+                to.return_ty
+            } else {
+                self.substituted_param_ty(to.return_ty, callee_bindings)
+            },
+            answered_union,
             lasts_one_call: lent,
             takes_vector: false,
         };
@@ -275,7 +382,9 @@ impl FunctionEmitter<'_> {
             for (index, (param, filled)) in to.params.iter().zip(&wanted.params).enumerate() {
                 self.debug_assert_adapter_param_agrees(index, *param, *filled, &substitution);
             }
-            self.debug_assert_adapter_return_agrees(to.return_ty, wanted.result, &substitution);
+            if wanted.answered_union.is_none() {
+                self.debug_assert_adapter_return_agrees(to.return_ty, wanted.result, &substitution);
+            }
         }
         let plan = self.adapter_plan(wrapped, &wanted)?;
         let function = if is_parameter {
@@ -387,7 +496,7 @@ impl FunctionEmitter<'_> {
             RustExpr::atom(format!("({})({arguments})", callee.delimited()))
         }
         .owned();
-        self.write_adapter_answer(plan, &call, scope)
+        self.write_adapter_answer(plan, &call, wanted.answered_union.as_ref(), scope)
     }
 
     /// The type of an erased callable, which answers a `Result` where it
@@ -420,26 +529,81 @@ impl FunctionEmitter<'_> {
         let erased = self.erased_callable_type(may_fail)?;
         let wanted = Wanted::erased(&erased);
         let plan = self.adapter_plan(wrapped, &wanted)?;
-        self.adapter_body(&plan, (wrapped.held, callee), &wanted, &self.render_scope())
+        let body =
+            self.adapter_body(&plan, (wrapped.held, callee), &wanted, &self.render_scope())?;
+        Ok(taken_arguments::taking(plan.read_singly(), body))
     }
 
-    /// The arguments an erased call of the method `wrapped` passes to it.
+    /// The arguments an erased call of the method `wrapped` passes to it, each
+    /// owned, and how many of them it reads singly ([`taken_arguments`]).
     ///
     /// # Errors
     /// When one cannot be written.
     pub(in crate::emitter) fn erased_call_arguments(
         &self,
         wrapped: Wrapped<'_>,
-    ) -> Result<String, EmitError> {
+    ) -> Result<(usize, Vec<RustExpr>), EmitError> {
         let erased = self.erased_callable_type(true)?;
         let wanted = Wanted::erased(&erased);
-        let arguments = self
-            .adapter_plan(wrapped, &wanted)?
+        let plan = self.adapter_plan(wrapped, &wanted)?;
+        let arguments = plan
             .arguments
             .iter()
             .map(|argument| self.write_adapter_argument(argument, &wanted, &self.render_scope()))
+            .map(|written| written.map(RustExpr::atom))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(arguments.join(", "))
+        Ok((plan.read_singly(), arguments))
+    }
+
+    /// A shared closure of the function type `target` that calls the method
+    /// `written`; `call` writes that call from its arguments, each owned.
+    ///
+    /// # Errors
+    /// When an argument or the answer cannot be written.
+    pub(in crate::emitter) fn method_closure(
+        &self,
+        written: &FunctionType,
+        target: TypeId,
+        scope: &RenderScope,
+        call: impl FnOnce(Vec<RustExpr>) -> Result<RustExpr, EmitError>,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::Function(to)) = self.mir.types.get(target) else {
+            return Err(EmitError::new("internal: a method is a function"));
+        };
+        let wrapped = Wrapped {
+            abi: written,
+            params: &written.params,
+            held: Held::Written,
+        };
+        let wanted = Wanted {
+            abi: to,
+            params: to.params.clone(),
+            result: to.return_ty,
+            answered_union: None,
+            lasts_one_call: false,
+            takes_vector: false,
+        };
+        let plan = self.adapter_plan(wrapped, &wanted)?;
+        let arguments = plan
+            .arguments
+            .iter()
+            .map(|argument| self.write_adapter_argument(argument, &wanted, scope))
+            .map(|argument| argument.map(RustExpr::atom))
+            .collect::<Result<Vec<_>, _>>()?;
+        let answer = self.write_adapter_answer(&plan, &call(arguments)?, None, scope)?;
+        let caller_scope = self.current_function_type_params();
+        let parameters = self
+            .callback_arg_decls(
+                to,
+                &TypeSubstitution::lexical(&caller_scope),
+                MutablePrefix::Apply,
+            )?
+            .join(", ");
+        Ok(RustExpr::loose(format!(
+            "::std::rc::Rc::new(move |{parameters}| {}) as {}",
+            answer.delimited(),
+            self.rendered_type(target)?
+        )))
     }
 
     /// The adapter `closure` as a value of its own, tied to the function it
@@ -512,23 +676,32 @@ impl FunctionEmitter<'_> {
         &self,
         plan: &AdapterPlan,
         call: &RustExpr,
+        union: Option<&CalleeTypeParamBindings>,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         let answered = match plan.errors {
-            CallErrors::None => self.write_answer_value(plan.answer, call, scope)?,
+            CallErrors::None => self.write_answer_value(plan.answer, call, union, scope)?,
             CallErrors::Propagated => self.write_answer_value(
                 plan.answer,
-                &RustExpr::atom(format!("{}?", call.tight())),
+                &RustExpr::atom(format!("{}?", call.tight())).owned(),
+                union,
                 scope,
             )?,
             CallErrors::Thrown => self.write_answer_value(
                 plan.answer,
-                &call.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))"),
+                &call
+                    .postfix(".unwrap_or_else(|error| smelt_panic_throw(error))")
+                    .owned(),
+                union,
                 scope,
             )?,
             CallErrors::Rejected => {
-                let settled =
-                    self.write_answer_value(plan.answer, &RustExpr::path("smelt_value"), scope)?;
+                let settled = self.write_answer_value(
+                    plan.answer,
+                    &RustExpr::bound("smelt_value"),
+                    union,
+                    scope,
+                )?;
                 RustExpr::atom(format!(
                     "match {} {{ Ok(smelt_value) => {}, Err(smelt_error) => SmeltFuture::rejected(smelt_error.as_ref()) }}",
                     call.delimited(),
@@ -543,13 +716,21 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The value of the call `value` as `answer` says.
+    /// The value of the call `value` as `answer` says, in the callee's generic
+    /// union at the bindings `union` where it answers one.
     fn write_answer_value(
         &self,
         answer: Answer,
         value: &RustExpr,
+        union: Option<&CalleeTypeParamBindings>,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
+        if let (Answer::Value { from, wanted }, Some(bindings)) = (answer, union)
+            && let Some(entered) =
+                self.generic_union_argument_expr(value, from, wanted, bindings)?
+        {
+            return Ok(entered);
+        }
         Ok(match answer {
             Answer::Nothing { wanted, is_promise } => {
                 let nothing = self.default_value(wanted)?;
@@ -655,12 +836,12 @@ impl FunctionEmitter<'_> {
             }
             ArgumentSource::Element { list, offset, item } => {
                 let read = if wanted.takes_vector {
-                    format!("smelt_args.get({offset}).cloned()")
+                    taken_arguments::given(offset)
                 } else {
-                    let rest = self.received_rest(wanted, list, scope)?;
-                    format!("{}.get_index({offset})", rest.tight())
+                    self.received_rest(wanted, list, scope)?
+                        .postfix(format!(".get_index({offset})"))
                 };
-                self.element_argument(argument, &RustExpr::chain(read), item, scope)?
+                self.element_argument(argument, &read, item, scope)?
             }
             ArgumentSource::Tail {
                 list,
@@ -669,7 +850,7 @@ impl FunctionEmitter<'_> {
                 wanted: element,
             } => {
                 let taken = if wanted.takes_vector {
-                    format!("smelt_args.iter().skip({offset}).cloned()")
+                    taken_arguments::REMAINING.to_owned()
                 } else {
                     let rest = self.received_rest(wanted, list, scope)?;
                     format!("{}.to_vec().into_iter().skip({offset})", rest.tight())
@@ -1058,7 +1239,12 @@ impl FunctionEmitter<'_> {
         let Some(key) = closure.function_item_key else {
             return Ok(None);
         };
-        let source_ty = self.operand_ty(operand)?;
+        // The one value of an item read at several instances is at none of
+        // them: untyped code hands it anything.
+        let (value, source_ty) = match self.mir.declared_item_values.get(&key) {
+            Some(declared) => (declared.closure, declared.ty),
+            None => (closure_id, self.operand_ty(operand)?),
+        };
         let Some(Type::Function(_)) = self.mir.types.get(source_ty) else {
             return Ok(None);
         };
@@ -1070,7 +1256,7 @@ impl FunctionEmitter<'_> {
         let hoisted = HoistedModuleItemScope::enter(self);
         // Self-contained typed wrapper that forwards to the function item by name
         // (no captures, no local reference): `::std::rc::Rc::new(move |..| func1(..))`.
-        let wrapper_text = self.closure_expr_for_type(closure_id, source_ty)?;
+        let wrapper_text = self.closure_expr_for_type(value, source_ty)?;
         // Erased forwarding closure using `smelt_callback` as the bound source.
         let inner = self.erased_rest_forwarding_closure(source_ty)?;
         // Register the source arity on the cached callable: an `Rc<dyn Fn>` cannot
@@ -1096,10 +1282,10 @@ impl FunctionEmitter<'_> {
     ///
     /// Returns `None` — keep the inline fresh wrapper — for a user closure
     /// (each arrow expression IS a distinct function), a non-function
-    /// destination, an erased-rest callable (it has its own per-item accessor),
-    /// or a callable type that mentions a type parameter in scope:
-    /// the accessor is a module-level `fn` with no generics, so a type it
-    /// cannot spell has no single cached value.
+    /// destination, or an erased-rest callable (it has its own per-item
+    /// accessor). A callable type that mentions a type parameter in scope has
+    /// no one value: [`Self::function_item_generic_accessor`] keeps one for
+    /// each type it stands for.
     pub(in crate::emitter) fn function_item_typed_accessor(
         &self,
         id: smelt_mir::ClosureId,
@@ -1122,7 +1308,8 @@ impl FunctionEmitter<'_> {
         let hoisted = HoistedModuleItemScope::enter(self);
         let module_text = self.rendered_type(dest_ty)?;
         if module_text != scoped_text {
-            return Ok(None);
+            drop(hoisted);
+            return self.function_item_generic_accessor(key, id, dest_ty, &scoped_text);
         }
         let wrapper = self.closure_expr_for_type(id, dest_ty)?;
         drop(hoisted);
@@ -1139,6 +1326,28 @@ impl FunctionEmitter<'_> {
             .entry((key, module_text.into_string()))
             .or_insert_with(|| (next_ordinal, wrapper.into_string()));
         Ok(Some(format!("__smelt_fn_typed_{key}_{ordinal}()")))
+    }
+
+    /// The value of the function item `key`, wrapped by the closure `id`, at
+    /// the type `dest_ty`, which names a type parameter in scope: the accessor
+    /// is handed how to make it, since only this place can spell the type.
+    fn function_item_generic_accessor(
+        &self,
+        key: usize,
+        id: smelt_mir::ClosureId,
+        dest_ty: TypeId,
+        type_text: &crate::rust::RustType,
+    ) -> Result<Option<String>, EmitError> {
+        let wrapper = self.closure_expr_for_type(id, dest_ty)?;
+        self.context
+            .minted
+            .function_item_generic_accessors
+            .borrow_mut()
+            .insert(key);
+        Ok(Some(format!(
+            "__smelt_fn_at_{key}(|| -> {type_text} {{ {wrapper} }})",
+            wrapper = wrapper.delimited(),
+        )))
     }
 
     /// The erased callable that calls the function `smelt_callback`, of type

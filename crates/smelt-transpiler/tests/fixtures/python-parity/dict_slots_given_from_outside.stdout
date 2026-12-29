@@ -1,0 +1,4 @@
+Counter({'a': 2, 'b': 1, 'c': 1})
+{'z': 6, 'letters': 3} {'z': 6, 'letters': 3} True
+OrderedDict({'first': 1})
+{'z': 6, 'letters': 3} 2

@@ -316,10 +316,14 @@ impl RustExpr {
     }
 
     /// Element `index` of the tuple `base`. It re-reads a place only when `base`
-    /// is one.
+    /// is one. Of a tuple that is [given up](Self::given_up) it is given up too.
     #[must_use]
     pub fn tuple_field(base: &Self, index: usize) -> Self {
-        let element = base.postfix(format!(".{index}"));
+        let mut element = base.postfix(format!(".{index}"));
+        element.ownership = match base.ownership {
+            Ownership::GivenUp => Ownership::GivenUp,
+            Ownership::Held | Ownership::Copied { .. } | Ownership::Answered => Ownership::Held,
+        };
         if base.is_trivial_place() {
             element.indexed_place()
         } else {

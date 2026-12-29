@@ -12,8 +12,8 @@
 //! * [`FunctionEmitter::bound_method_expr`] / [`FunctionEmitter::bound_field_expr`]
 //!   render one member access. When the receiver's type parameter is a real
 //!   Rust generic in scope the access goes through the trait (`a.speak()`);
-//!   otherwise the parameter erased at this function — no trait, a call site
-//!   that passes an erased value, a use that needs one — and the access is the
+//!   otherwise the parameter erased at this function — no trait, a use that
+//!   needs the erased value — and the access is the
 //!   dynamic member lookup on the erased carrier, converted to the bound's
 //!   declared result type.
 
@@ -45,7 +45,8 @@ pub(crate) fn emit_bound_traits(mir: &Mir, context: &EmitContext) -> Result<Stri
             out.push_str(&trait_text(mir, context, planned)?);
             if context.bound_traits.is_given_the_carrier(bound)
                 || context.demand().has(crate::runtime_demand::Need::Unknown)
-                    && is_run_on_erased_arguments(mir, context, bound)
+                    && (is_run_on_erased_arguments(mir, context, bound)
+                        || is_called_at_the_carrier(mir, context, bound))
             {
                 out.push_str(&erased_impl_text(mir, context, planned)?);
             }
@@ -63,6 +64,20 @@ fn is_stated(mir: &Mir, context: &EmitContext, bound: Symbol) -> bool {
                 .iter()
                 .any(|(param, known)| *known == bound && lifted.contains(param))
         })
+}
+
+/// Whether some call makes a function generic over a parameter `bound` bounds
+/// at the erased carrier: it gives a value that is not of one type with the
+/// trait.
+fn is_called_at_the_carrier(mir: &Mir, context: &EmitContext, bound: Symbol) -> bool {
+    context.erased_callees().any(|callee| {
+        let lifted = context.lifted_type_params(callee);
+        mir.function(callee).is_some_and(|function| {
+            crate::bound_traits::declared_bounds(mir, &function.type_params)
+                .iter()
+                .any(|(param, known)| *known == bound && lifted.contains(param))
+        })
+    })
 }
 
 /// Whether an erased view of some instance runs a method that is generic over a
@@ -525,6 +540,20 @@ impl FunctionEmitter<'_> {
             _ => planned.implemented_by(self.mir, receiver_ty),
         };
         has_trait.then_some(planned)
+    }
+
+    /// Whether the Rust type of `ty` has the trait a generic bounded by `bound`
+    /// states: it implements it, or is a generic here that states it too.
+    pub(super) fn has_bound(&self, ty: TypeId, bound: Symbol) -> bool {
+        if let Some(Type::TypeParam { name }) = self.mir.types.get(ty) {
+            return self.stated_bounds().get(name) == Some(&bound);
+        }
+        match self.context.bound_traits.trait_for(bound) {
+            Some(planned) => planned.implemented_by(self.mir, ty),
+            // The bound of a `Date`, which `DateLike` states.
+            None => matches!(self.mir.types.get(ty), Some(Type::Class { name, args })
+                if *name == bound && args.is_empty()),
+        }
     }
 
     /// Render a value of a bounded type parameter held as its bound

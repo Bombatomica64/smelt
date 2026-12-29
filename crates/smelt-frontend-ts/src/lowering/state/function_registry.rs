@@ -22,15 +22,37 @@
 use crate::context::Published;
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, TypeId};
+use smelt_hir::{ItemId, Symbol, TypeId};
 
 use crate::OverloadSignature;
 use crate::lowering::type_predicates::PredicateKind;
 
-/// What a name narrows by as a predicate and as an assertion.
-pub(in crate::lowering) type SavedNarrowings =
-    (Option<AssertionNarrowing>, Option<AssertionNarrowing>);
+use crate::context::ItemPredicate;
 use crate::lowering::{AssertionNarrowing, RestParam};
+
+/// What a name narrows by.
+#[derive(Debug, Default, Clone, Copy)]
+pub(in crate::lowering) struct SavedNarrowings {
+    /// As a `value is T` predicate declared here, or imported with a concrete
+    /// target.
+    predicate: Option<AssertionNarrowing>,
+    /// As an `asserts value is T` function.
+    assertion: Option<AssertionNarrowing>,
+    /// As a predicate another module declares.
+    imported: Option<ImportedPredicate>,
+    /// Whether it is `Array.isArray`.
+    is_array_test: bool,
+}
+
+/// A predicate another module declares: the function, and the index of the
+/// parameter it tests.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::lowering) struct ImportedPredicate {
+    /// The function.
+    pub(in crate::lowering) item: ItemId,
+    /// The parameter it tests.
+    pub(in crate::lowering) param_index: usize,
+}
 
 /// Forward-visible signature of a hoisted function declaration.
 type ForwardFunctionType = (Symbol, TypeId);
@@ -56,8 +78,10 @@ pub(in crate::lowering) struct FunctionRegistry {
     assertions: HashMap<String, AssertionNarrowing>,
     /// User predicate functions declared with `value is T`.
     predicates: HashMap<String, AssertionNarrowing>,
-    /// The names in `predicates` another module declares.
-    imported_predicates: HashSet<String>,
+    /// The predicates another module declares, by their names here.
+    imported_predicates: HashMap<String, ImportedPredicate>,
+    /// The module bindings that hold `Array.isArray`.
+    array_tests: HashSet<String>,
     /// Class methods whose return annotation is a type predicate, keyed by
     /// member and by which kind of predicate it is.
     method_predicates: HashMap<(MethodPredicateKey, PredicateKind), AssertionNarrowing>,
@@ -166,43 +190,76 @@ impl FunctionRegistry {
         self.predicates.insert(name, narrowing);
     }
 
-    /// Remove and return what the name `name` narrows by as a predicate and
-    /// as an assertion, for a binding that hides it to restore with
-    /// [`Self::restore_narrowings`].
+    /// Remove and return what the name `name` narrows by, for a binding that
+    /// hides it to restore with [`Self::restore_narrowings`].
     pub(in crate::lowering) fn take_narrowings(&mut self, name: &str) -> SavedNarrowings {
-        (self.predicates.remove(name), self.assertions.remove(name))
+        SavedNarrowings {
+            predicate: self.predicates.remove(name),
+            assertion: self.assertions.remove(name),
+            imported: self.imported_predicates.remove(name),
+            is_array_test: self.array_tests.remove(name),
+        }
     }
 
     /// Put back what [`Self::take_narrowings`] took for `name`.
-    pub(in crate::lowering) fn restore_narrowings(&mut self, name: String, saved: SavedNarrowings) {
-        let (predicate, assertion) = saved;
-        match predicate {
-            Some(narrowing) => self.predicates.insert(name.clone(), narrowing),
-            None => self.predicates.remove(&name),
-        };
-        match assertion {
-            Some(narrowing) => self.assertions.insert(name, narrowing),
-            None => self.assertions.remove(&name),
-        };
+    pub(in crate::lowering) fn restore_narrowings(&mut self, name: &str, saved: SavedNarrowings) {
+        let SavedNarrowings {
+            predicate,
+            assertion,
+            imported,
+            is_array_test,
+        } = saved;
+        let _ = self.take_narrowings(name);
+        let key = || name.to_owned();
+        self.predicates
+            .extend(predicate.map(|found| (key(), found)));
+        self.assertions
+            .extend(assertion.map(|found| (key(), found)));
+        self.imported_predicates
+            .extend(imported.map(|found| (key(), found)));
+        self.array_tests.extend(is_array_test.then(key));
     }
 
-    /// Record the narrowing of a predicate another module declares, under its
-    /// local name here.
-    pub(in crate::lowering) fn set_imported_predicate(
+    /// Record what `item`, a predicate or assertion another module declares,
+    /// narrows under its local name here.
+    pub(in crate::lowering) fn adopt_predicate(
         &mut self,
         name: String,
-        narrowing: AssertionNarrowing,
+        item: ItemId,
+        declared: ItemPredicate,
     ) {
-        self.imported_predicates.insert(name.clone());
-        self.predicates.insert(name, narrowing);
+        let param_index = declared.param_index;
+        let narrowing = AssertionNarrowing {
+            param_index,
+            target: declared.target,
+        };
+        if declared.is_assertion {
+            self.set_assertion(name, narrowing);
+            return;
+        }
+        if declared.has_carrier {
+            self.set_predicate(name.clone(), narrowing);
+        }
+        self.imported_predicates
+            .insert(name, ImportedPredicate { item, param_index });
     }
 
-    /// Whether the predicate `name` was declared by another module. A library's
+    /// The predicate another module declares that `name` names. A library's
     /// `isKey(path)` answers `false` for string paths it would still accept, so
-    /// its false branch proves less than the signature claims and only what the
-    /// call answers `true` for reaches an importer.
-    pub(in crate::lowering) fn is_imported_predicate(&self, name: &str) -> bool {
-        self.imported_predicates.contains(name)
+    /// its false branch proves less than the signature claims. What it proves
+    /// is what its body says of each type.
+    pub(in crate::lowering) fn imported_predicate(&self, name: &str) -> Option<ImportedPredicate> {
+        self.imported_predicates.get(name).copied()
+    }
+
+    /// Record that the module binding `name` holds `Array.isArray`.
+    pub(in crate::lowering) fn set_array_test(&mut self, name: String) {
+        self.array_tests.insert(name);
+    }
+
+    /// Whether the module binding `name` holds `Array.isArray`.
+    pub(in crate::lowering) fn is_array_test(&self, name: &str) -> bool {
+        self.array_tests.contains(name)
     }
 
     /// Return the `kind` predicate declared by the class member `key`.
@@ -228,7 +285,7 @@ impl FunctionRegistry {
 #[cfg(test)]
 mod tests {
     use super::FunctionRegistry;
-    use crate::OverloadSignature;
+    use crate::{CloserResults, OverloadSignature};
     use smelt_hir::TypeId;
     use std::collections::HashSet;
 
@@ -244,8 +301,10 @@ mod tests {
             deferred_return: None,
             is_async: false,
             param_names: Vec::new(),
-            body: None,
             bindings: Vec::new(),
+            keeps_arity: false,
+            closer_results: CloserResults::None,
+            given: Vec::new(),
         }
     }
 

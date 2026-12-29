@@ -485,11 +485,11 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether a concrete union arm's `typeof` depends on the value it holds:
-    /// a type parameter (any kind at run time) or a property key (a string or
-    /// a symbol).
+    /// a type parameter (any kind at run time, also through a `Partial<T>`,
+    /// which stores the `T`) or a property key (a string or a symbol).
     fn arm_typeof_is_dynamic(&self, ty: TypeId) -> bool {
         matches!(
-            self.mir.types.get(ty),
+            self.mir.types.get(self.mir.types.stored(ty)),
             Some(Type::TypeParam { .. } | Type::PropKey)
         )
     }
@@ -710,10 +710,10 @@ impl FunctionEmitter<'_> {
     /// Emits a runtime tag check for already-rendered `SmeltUnknown` text.
     pub(in crate::emitter) fn tag_check_raw(
         &self,
-        text: &RustExpr,
+        value: &RustExpr,
         kind: smelt_hir::UnknownKind,
     ) -> Result<String, EmitError> {
-        let text = &text.inspected();
+        let text = &value.inspected();
         let pattern = match kind {
             smelt_hir::UnknownKind::Null => "SmeltUnknown::Null",
             smelt_hir::UnknownKind::Undefined => "SmeltUnknown::Undefined",

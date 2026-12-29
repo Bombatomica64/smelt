@@ -1,0 +1,15 @@
+bool True
+big 11
+int 4
+float 3.0
+letter
+text C
+list
+dict
+other container
+other container
+?
+2 X 3 none
+1 'a' float True
+a=1 a? bad
+a empty
