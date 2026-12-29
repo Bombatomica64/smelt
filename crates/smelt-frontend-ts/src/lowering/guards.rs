@@ -1143,7 +1143,7 @@ impl ModuleBuilder<'_> {
                     ));
                 }
             };
-            let answer = self.comparison_expr(op, value, none, binary.span, body);
+            let answer = self.absence_test(op, value, none, binary.span, body);
             body.note_typed_answer(answer, asked);
             return Ok(Some(answer));
         }
@@ -1200,6 +1200,31 @@ impl ModuleBuilder<'_> {
             )));
         }
         Ok(Some(check))
+    }
+
+    /// `value op absent`, where `absent` is the literal `null` or `undefined`.
+    ///
+    /// The literal keeps its own type: converted to the type of `value`, as an
+    /// assertion converts what it expects ([`Self::comparison_expr`]), it would
+    /// be a value to compare with, and `null == undefined` would be `false`.
+    pub(in crate::lowering) fn absence_test(
+        &mut self,
+        op: BinOp,
+        value: smelt_hir::ExprId,
+        absent: smelt_hir::ExprId,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.ctx.krate.types.intern(Type::Bool);
+        body.push_expr(Expr {
+            kind: ExprKind::BinOp {
+                op,
+                lhs: value,
+                rhs: absent,
+            },
+            ty,
+            span: self.span(span.start, span.end),
+        })
     }
 
     /// Return the compared value and singleton for `value == null/undefined`.
