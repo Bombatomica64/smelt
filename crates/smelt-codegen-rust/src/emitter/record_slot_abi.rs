@@ -78,7 +78,7 @@ impl BridgedSlot {
         if !self.optional {
             return bridge(value);
         }
-        let bridged = bridge(&RustExpr::bound("smelt_value"))?;
+        let bridged = bridge(&RustExpr::path("smelt_value"))?;
         Ok(value.postfix(format!(
             ".map(|smelt_value| {bridged})",
             bridged = bridged.delimited()

@@ -1356,21 +1356,14 @@ impl FunctionEmitter<'_> {
         if !is_object_key(*source_key) || !is_object_key(*target_key) {
             return Ok(None);
         }
-        let key_text =
-            self.object_key_at_key(&RustExpr::bound("smelt_key"), *source_key, *target_key)?;
-        let value_text = self.rendered_at_type(
-            &RustExpr::path("smelt_value").cloned_value(),
-            *source_value,
-            *target_value,
-            &self.render_scope(),
-        )?;
+        let scope = self.render_scope();
+        let kept = self.kept_entry_at(*source_key, *source_value, *target_value, &scope)?;
+        let key = Self::entry_key(kept.as_ref());
+        let key_text = self.object_key_at_key(&key, *source_key, *target_key)?;
+        let value = RustExpr::bound("smelt_value");
+        let value_text = self.rendered_at_type(&value, *source_value, *target_value, &scope)?;
         let receiver = self.operand_expr(source)?.read_in_place();
-        if let Some(kept) = self.kept_entry_at(
-            *source_key,
-            *source_value,
-            *target_value,
-            &self.render_scope(),
-        )? {
+        if let Some(kept) = kept {
             return Ok(Some(receiver.postfix(format!(
                 ".smelt_carried().map(|(smelt_key, smelt_value)| ({key_text}, match smelt_value {{ Ok(smelt_value) => {value_text}, Err(smelt_stray) => {kept} }}))",
                 key_text = key_text.delimited(),
@@ -1413,6 +1406,13 @@ impl FunctionEmitter<'_> {
             key_text = self.text_from_string("smelt_index.to_string()"),
             value_text = value_text.delimited()
         ))))
+    }
+
+    /// The key `smelt_key` of an entry a dictionary hands out, taken from the entry.
+    /// Where the entry may hold another type's value, `kept` names the key again.
+    pub(super) fn entry_key(kept: Option<&RustExpr>) -> RustExpr {
+        let key = RustExpr::path("smelt_key");
+        if kept.is_some() { key } else { key.given_up() }
     }
 
     /// The value `smelt_stray`, kept for the property `smelt_key` of a
@@ -2125,7 +2125,7 @@ impl FunctionEmitter<'_> {
                 // `String`-keyed backing stores them prefixed, a `SmeltUnknown`-keyed
                 // one stores the tag directly, and both hand back the tag.
                 if self.mir.types.get(*key_ty).is_some_and(Type::is_text) {
-                    let key_text = self.host_utf8_text(RustExpr::bound("smelt_key"));
+                    let key_text = self.host_utf8_text(RustExpr::path("smelt_key"));
                     Ok(RustExpr::atom_on(
                         &dict_text,
                         format!(

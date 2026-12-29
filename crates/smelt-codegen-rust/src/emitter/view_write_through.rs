@@ -224,7 +224,7 @@ impl FunctionEmitter<'_> {
                 .and_then(|class_ty| self.redeclared_field_storage(class_ty, field.name))
                 .unwrap_or(field.ty);
             let Ok(converted_at_storage) = self.rendered_at_type(
-                &RustExpr::bound("smelt_value"),
+                &RustExpr::path("smelt_value"),
                 unknown_ty,
                 stored_ty,
                 &self.render_scope(),

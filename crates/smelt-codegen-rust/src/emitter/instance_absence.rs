@@ -115,7 +115,7 @@ impl FunctionEmitter<'_> {
             let from = if depth == 0 {
                 owned.clone()
             } else {
-                RustExpr::bound("smelt_value")
+                RustExpr::path("smelt_value")
             };
             value = RustExpr::atom(format!(
                 "match {} {{ None => {}, Some(smelt_value) => {} }}",

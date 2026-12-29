@@ -291,7 +291,7 @@ impl FunctionEmitter<'_> {
             return Ok(is_no_instance.then(|| RustExpr::path("false")));
         }
         if let Some(&Type::Optional(payload, _)) = self.mir.types.get(value_ty) {
-            let held = RustExpr::bound("smelt_value");
+            let held = RustExpr::path("smelt_value");
             let check = self.single_absence_instance_of_expr(&held, payload, class)?;
             return Ok(Some(match check.as_str() {
                 "true" => value.read_in_place().postfix(".is_some()"),
@@ -364,7 +364,7 @@ impl FunctionEmitter<'_> {
         if self.instanceof_operand_is_dynamic(payload) || self.is_erased_class_type(payload) {
             return Ok(None);
         }
-        let held = RustExpr::bound("smelt_value");
+        let held = RustExpr::path("smelt_value");
         let check = self.single_absence_instance_of_expr(&held, payload, class)?;
         Ok(Some(match check.as_str() {
             "true" => value.read_in_place().postfix(".is_some()"),

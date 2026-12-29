@@ -88,7 +88,7 @@ impl FunctionEmitter<'_> {
             } else {
                 owner
             },
-            key: RustExpr::bound("smelt_key"),
+            key: RustExpr::path("smelt_key"),
         })
     }
 

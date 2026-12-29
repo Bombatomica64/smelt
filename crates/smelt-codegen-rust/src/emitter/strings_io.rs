@@ -206,10 +206,8 @@ impl FunctionEmitter<'_> {
         timezone: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let zone = self.host_utf8_text(self.operand_expr(timezone)?);
-        let value = self.date_timestamp_value(
-            &RustExpr::bound("smelt_value"),
-            self.type_id(Type::Unknown)?,
-        )?;
+        let value = self
+            .date_timestamp_value(&RustExpr::path("smelt_value"), self.type_id(Type::Unknown)?)?;
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
             "{{ let smelt_timezone: chrono_tz::Tz = {zone}.parse().expect(\"invalid IANA time zone\"); ::std::rc::Rc::new(move |smelt_value: &SmeltUnknown| -> SmeltUnknown {{ SmeltDate::with_zone(({value}) as f64, smelt_timezone).into_smelt_unknown() }}) }}",
             zone = zone.delimited(),
@@ -432,7 +430,7 @@ impl FunctionEmitter<'_> {
                 parse = date_string_parse_text("smelt_date_text")
             ))),
             Some(Type::Optional(inner, _)) => {
-                let inner_text = self.date_timestamp_value(&RustExpr::bound("smelt_value"), *inner)?;
+                let inner_text = self.date_timestamp_value(&RustExpr::path("smelt_value"), *inner)?;
                 Ok(RustExpr::atom(format!(
                     "match {value_text} {{ Some(smelt_value) => {inner_text}, None => f64::NAN }}", value_text = value_text.delimited(), inner_text = inner_text.delimited()
                 )))

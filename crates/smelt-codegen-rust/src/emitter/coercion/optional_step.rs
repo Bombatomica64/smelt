@@ -266,7 +266,7 @@ impl FunctionEmitter<'_> {
             _ => ty,
         };
         let owned = value.cloned_value();
-        let held = RustExpr::bound("smelt_value");
+        let held = RustExpr::path("smelt_value");
         match step {
             OptionalStep::Same => Ok(owned),
             OptionalStep::BoundArm

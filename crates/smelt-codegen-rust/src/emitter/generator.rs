@@ -750,25 +750,25 @@ impl FunctionEmitter<'_> {
                 next_ty,
             }) => {
                 let forwarded = self.rendered_at_type(
-                    &RustExpr::bound("smelt_value"),
+                    &RustExpr::path("smelt_value"),
                     *yield_ty,
                     *outer_yield_ty,
                     &self.render_scope(),
                 )?;
                 let completed = self.rendered_at_type(
-                    &RustExpr::bound("smelt_value"),
+                    &RustExpr::path("smelt_value"),
                     *return_ty,
                     dest_ty,
                     &self.render_scope(),
                 )?;
                 let sent = self.rendered_at_type(
-                    &RustExpr::bound("smelt_value"),
+                    &RustExpr::path("smelt_value"),
                     *outer_next_ty,
                     *next_ty,
                     &self.render_scope(),
                 )?;
                 let returned_command = self.rendered_at_type(
-                    &RustExpr::bound("smelt_value"),
+                    &RustExpr::path("smelt_value"),
                     *outer_return_ty,
                     *return_ty,
                     &self.render_scope(),
@@ -817,7 +817,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::List(item_ty) | Type::Set(item_ty)) => {
                 let forwarded = self.rendered_at_type(
-                    &RustExpr::bound("smelt_value"),
+                    &RustExpr::path("smelt_value"),
                     *item_ty,
                     *outer_yield_ty,
                     &self.render_scope(),
@@ -831,7 +831,7 @@ impl FunctionEmitter<'_> {
             // A JavaScript string yields its code points, each as a string.
             Some(Type::String) => {
                 let forwarded = self.rendered_at_type(
-                    &RustExpr::bound("smelt_value"),
+                    &RustExpr::path("smelt_value"),
                     generator_ty,
                     *outer_yield_ty,
                     &self.render_scope(),
@@ -844,7 +844,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::PyStr) => {
                 let forwarded = self.rendered_at_type(
-                    &RustExpr::bound("smelt_value"),
+                    &RustExpr::path("smelt_value"),
                     generator_ty,
                     *outer_yield_ty,
                     &self.render_scope(),
@@ -888,25 +888,25 @@ impl FunctionEmitter<'_> {
                             next_ty,
                         }) => {
                             let forwarded = self.rendered_at_type(
-                                &RustExpr::bound("smelt_value"),
+                                &RustExpr::path("smelt_value"),
                                 *yield_ty,
                                 *outer_yield_ty,
                                 &self.render_scope(),
                             )?;
                             let completed = self.rendered_at_type(
-                                &RustExpr::bound("smelt_value"),
+                                &RustExpr::path("smelt_value"),
                                 *return_ty,
                                 dest_ty,
                                 &self.render_scope(),
                             )?;
                             let sent = self.rendered_at_type(
-                                &RustExpr::bound("smelt_value"),
+                                &RustExpr::path("smelt_value"),
                                 *outer_next_ty,
                                 *next_ty,
                                 &self.render_scope(),
                             )?;
                             let returned_command = self.rendered_at_type(
-                                &RustExpr::bound("smelt_value"),
+                                &RustExpr::path("smelt_value"),
                                 *outer_return_ty,
                                 *return_ty,
                                 &self.render_scope(),
@@ -929,7 +929,7 @@ impl FunctionEmitter<'_> {
                         }
                         Some(Type::List(item_ty) | Type::Set(item_ty)) => {
                             let forwarded = self.rendered_at_type(
-                                &RustExpr::bound("smelt_value"),
+                                &RustExpr::path("smelt_value"),
                                 *item_ty,
                                 *outer_yield_ty,
                                 &self.render_scope(),
@@ -942,7 +942,7 @@ impl FunctionEmitter<'_> {
                         }
                         Some(Type::String | Type::PyStr) => {
                             let forwarded = self.rendered_at_type(
-                                &RustExpr::bound("smelt_value"),
+                                &RustExpr::path("smelt_value"),
                                 member_ty,
                                 *outer_yield_ty,
                                 &self.render_scope(),

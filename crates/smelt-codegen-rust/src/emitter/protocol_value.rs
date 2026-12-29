@@ -55,7 +55,7 @@ pub(crate) fn typed_impl_text(
         let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
         for held in converted {
             let seen = emitter.rendered_at_type(
-                &RustExpr::bound("smelt_value"),
+                &RustExpr::path("smelt_value"),
                 held,
                 target,
                 &RenderScope::lexical(HashSet::new()),

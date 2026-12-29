@@ -45,7 +45,7 @@ impl FunctionEmitter<'_> {
         let accessor = RustExpr::path("smelt_accessor");
         let recovered = crate::accessor_prelude::may_have_setter(self.mir, field.name)
             .then(|| {
-                let written = RustExpr::bound("smelt_value");
+                let written = RustExpr::path("smelt_value");
                 self.extract_rendered(&written, field.ty, &self.render_scope())
             })
             .transpose()?;

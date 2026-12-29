@@ -286,7 +286,7 @@ pub(crate) fn object_equality(
         ("smelt_value.clone()".to_owned(), own_type.to_owned())
     } else {
         (
-            upcast_handle_expr(mir, context, class, owner, &RustExpr::bound("smelt_value"))?,
+            upcast_handle_expr(mir, context, class, owner, &RustExpr::path("smelt_value"))?,
             context.names().type_name(owner)?.as_str().to_owned(),
         )
     };

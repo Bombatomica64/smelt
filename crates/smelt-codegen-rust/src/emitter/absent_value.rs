@@ -237,7 +237,7 @@ impl FunctionEmitter<'_> {
             })));
         }
         let mapped =
-            self.rendered_at_type(&RustExpr::bound("smelt_value"), payload, param, scope)?;
+            self.rendered_at_type(&RustExpr::path("smelt_value"), payload, param, scope)?;
         Ok(Some(present.postfix(format!(
             ".map_or_else(|| {}, |smelt_value| {})",
             zero.delimited(),

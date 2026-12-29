@@ -1115,7 +1115,7 @@ impl FunctionEmitter<'_> {
                 ))))
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_none_or(|candidate| !candidate.is_text()) => {
-                let key_text = self.rendered_at_type(&RustExpr::bound("smelt_key"), self.type_id(Type::String)?, *key, scope)?;
+                let key_text = self.rendered_at_type(&RustExpr::path("smelt_key"), self.type_id(Type::String)?, *key, scope)?;
                 let item_text = self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?;
                 if self.dict_uses_js_key_map(*key) {
                     return Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(

@@ -719,7 +719,7 @@ impl FunctionEmitter<'_> {
                         return Ok(value);
                     }
                     let absent =
-                        self.after_stray_reads(&[fallback], RustExpr::bound("smelt_value"))?;
+                        self.after_stray_reads(&[fallback], RustExpr::path("smelt_value"))?;
                     return Ok(RustExpr::atom(format!(
                         "{{ let smelt_value = {}; if smelt_value.is_none() {} else {{ smelt_value }} }}",
                         value.delimited(),
@@ -730,7 +730,7 @@ impl FunctionEmitter<'_> {
                     let optional_text = self.present_optional_expr(optional, *inner)?;
                     let fallback_text = self.value_at_type(fallback, fallback_ty)?;
                     let mapped_value = self.rendered_at_type(
-                        &RustExpr::bound("smelt_value"),
+                        &RustExpr::path("smelt_value"),
                         fallback_ty,
                         *inner,
                         &self.render_scope(),
@@ -770,7 +770,7 @@ impl FunctionEmitter<'_> {
                     let optional_text = self.present_optional_expr(optional, *inner)?;
                     let fallback_text = self.operand_expr(fallback)?;
                     let mapped_value = self.rendered_at_type(
-                        &RustExpr::bound("smelt_value"),
+                        &RustExpr::path("smelt_value"),
                         *fallback_inner,
                         *inner,
                         &self.render_scope(),

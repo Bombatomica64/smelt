@@ -254,7 +254,7 @@ fn erased_impl_text(
         let name = emitter.symbol_name(member.name)?;
         let body = match &member.kind {
             BoundMemberKind::Store { ty } => {
-                let given = emitter.erase_rendered(&RustExpr::bound("smelt_value"), *ty)?;
+                let given = emitter.erase_rendered(&RustExpr::path("smelt_value"), *ty)?;
                 let on_the_instance = if context.erased_view_write_through() {
                     format!(" smelt_object_write_through(smelt_map, {name:?}, &smelt_value);")
                 } else {

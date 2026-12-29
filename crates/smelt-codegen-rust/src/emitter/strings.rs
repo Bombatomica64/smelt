@@ -1162,7 +1162,7 @@ impl FunctionEmitter<'_> {
         // value is coerced through the `String` text below.
         let (match_scrutinee, open, close) = if js_text {
             (
-                RustExpr::bound("smelt_value"),
+                RustExpr::path("smelt_value"),
                 format!(
                     "match {scrutinee_text} {{ SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(",
                     scrutinee_text = scrutinee_text.delimited()
@@ -1653,7 +1653,7 @@ impl FunctionEmitter<'_> {
                 // A real Rust generic payload (`Option<V>` inside `impl<V>`)
                 // erases through its absence policy, or its `IntoSmeltUnknown`
                 // bound where it has none.
-                let payload = RustExpr::bound("smelt_value");
+                let payload = RustExpr::path("smelt_value");
                 let by_policy = if let Some(Type::TypeParam { name }) = self.mir.types.get(*inner) {
                     self.erased_by_policy(*name, &payload)?
                 } else {
@@ -1716,7 +1716,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Optional(inner, _))
                 if let Some(present) =
-                    self.object_string_text(&RustExpr::bound("smelt_value"), *inner)? =>
+                    self.object_string_text(&RustExpr::path("smelt_value"), *inner)? =>
             {
                 Ok(self.operand_expr(operand)?.postfix(format!(
                     ".map_or_else(|| {:?}.to_owned(), |smelt_value| {present})",

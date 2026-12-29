@@ -105,7 +105,7 @@ impl FunctionEmitter<'_> {
         let scope = RenderScope::lexical(HashSet::new());
         let held = self.held_accessor_type(owner, field);
         let value =
-            self.rendered_at_type(&RustExpr::bound("smelt_value"), field.ty, held, &scope)?;
+            self.rendered_at_type(&RustExpr::path("smelt_value"), field.ty, held, &scope)?;
         let place = format!("::std::cell::RefCell::borrow_mut(&{INSTANCE}).{stored}");
         Ok(if back {
             crate::accessor_prelude::store_back_statement(&place, &value)
@@ -158,7 +158,7 @@ impl FunctionEmitter<'_> {
         };
         let taken = descriptor.write_ty.unwrap_or(field.ty);
         let value = self.rendered_at_type(
-            &RustExpr::bound("smelt_value"),
+            &RustExpr::path("smelt_value"),
             field.ty,
             taken,
             &RenderScope::lexical(HashSet::new()),

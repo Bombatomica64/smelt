@@ -603,7 +603,7 @@ impl FunctionEmitter<'_> {
             } => self.operand_expr(operand)?.postfix(format!(
                 ".map_or_else(|| {:?}.to_owned(), |smelt_value| {})",
                 self.absent_text_of(self.operand_ty(operand)?),
-                of.of(&RustExpr::bound("smelt_value")).delimited()
+                of.of(&RustExpr::path("smelt_value")).delimited()
             )),
         };
         Ok(if self.mir.types.get(dest_ty) == Some(&Type::String) {
@@ -754,7 +754,7 @@ impl FunctionEmitter<'_> {
                     value.postfix(format!(".unwrap_or({absent})"))
                 } else {
                     let number =
-                        self.write_number(present, &RustExpr::bound("smelt_value"), *inner)?;
+                        self.write_number(present, &RustExpr::path("smelt_value"), *inner)?;
                     value.postfix(format!(
                         ".map_or({absent}, |smelt_value| {})",
                         number.delimited()

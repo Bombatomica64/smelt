@@ -74,7 +74,10 @@ impl FunctionEmitter<'_> {
             if name == SMELT_CALL {
                 continue;
             }
-            let value = self.erase_rendered(&self.copied_value(source, &field)?, field.ty)?;
+            let value = self.erase_rendered(
+                &self.copied_value(&RustExpr::path("smelt_struct_value"), source, &field)?,
+                field.ty,
+            )?;
             entries.push(format!(
                 "({name:?}.to_owned(), {value})",
                 value = value.delimited()

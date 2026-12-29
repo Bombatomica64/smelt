@@ -663,7 +663,7 @@ impl FunctionEmitter<'_> {
                 Ok(value_text.postfix(format!(".to_unknown_with(|smelt_value| {value_wrap})", value_wrap = value_wrap.delimited())))
             }
             Some(Type::Dict(key, item)) => {
-                let key_wrap = self.property_key_to_string_expr(&RustExpr::bound("smelt_key"), *key)?;
+                let key_wrap = self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *key)?;
                 let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "SmeltUnknown::Object(SmeltObject::new({}.into_iter().map(|(smelt_key, smelt_value)| ({key_wrap}, {value_wrap})).collect()))",

@@ -67,7 +67,7 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("a Python dict read needs a dict"));
         };
         if self.is_untyped_key_of(key, *key_ty)? {
-            let found = self.entry_of_untyped_key(dict, &RustExpr::bound("smelt_key"), "get")?;
+            let found = self.entry_of_untyped_key(dict, &RustExpr::path("smelt_key"), "get")?;
             return Ok((
                 RenderedCall::propagating(RustExpr::atom(format!(
                     "{{ let smelt_key = {key}; {found}.ok_or_else(|| smelt_py_key_error(&smelt_key)) }}",
@@ -108,7 +108,7 @@ impl FunctionEmitter<'_> {
                     key_type = self.held_key_type("&", *key_ty)?,
                     key_text = key_text.delimited(),
                     dict_text = dict_text.tight(),
-                    raised = self.raised_key_text(&RustExpr::bound("smelt_key"), *key_ty)?,
+                    raised = self.raised_key_text(&RustExpr::path("smelt_key"), *key_ty)?,
                 ))),
                 *value_ty,
             ));
@@ -251,7 +251,7 @@ impl FunctionEmitter<'_> {
         };
         let remove = self.dict_remove_method(dict_ty, *key_ty);
         if self.is_untyped_key_of(key, *key_ty)? {
-            let removed = self.entry_of_untyped_key(dict, &RustExpr::bound("smelt_key"), remove)?;
+            let removed = self.entry_of_untyped_key(dict, &RustExpr::path("smelt_key"), remove)?;
             return Ok((
                 RenderedCall::propagating(RustExpr::atom(format!(
                     "{{ let smelt_key = {key}; {removed}.ok_or_else(|| smelt_py_key_error(&smelt_key)) }}",

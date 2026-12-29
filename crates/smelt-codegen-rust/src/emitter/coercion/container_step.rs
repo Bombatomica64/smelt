@@ -695,7 +695,12 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("internal: two dictionaries were expected"));
         };
-        let named = RustExpr::bound("smelt_key");
+        let kept = if matches!(from, Type::Dict(..)) {
+            self.kept_entry_at(*held_key, *held, *wanted, scope)?
+        } else {
+            None
+        };
+        let named = Self::entry_key(kept.as_ref());
         let key_text = if types.get(*key).is_some_and(Type::is_text) {
             self.property_key_to_string_expr(&named, *held_key)?
         } else {
@@ -708,9 +713,7 @@ impl FunctionEmitter<'_> {
             &self.part_scope(source, 1, scope),
         )?;
         let collected = self.collected_container_type(target, scope)?;
-        if matches!(from, Type::Dict(..))
-            && let Some(kept) = self.kept_entry_at(*held_key, *held, *wanted, scope)?
-        {
+        if let Some(kept) = kept {
             return Ok(RustExpr::opaque(format!(
                 "{}.smelt_carried().map(|(smelt_key, smelt_value)| ({}, match smelt_value {{ Ok(smelt_value) => {}, Err(smelt_stray) => {} }})).collect::<{collected}>()",
                 value.tight(),
