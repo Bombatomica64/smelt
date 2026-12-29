@@ -6,6 +6,7 @@ use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
 
 use super::{PropertyKey, StrayProperties};
+use crate::opt::optimize;
 use crate::{Mir, lower_hir};
 
 /// Fails the test with `message`.
@@ -13,13 +14,15 @@ fn fail(message: String) -> ! {
     std::panic::resume_unwind(Box::new(message))
 }
 
-/// The MIR of `source`.
+/// The optimized MIR of `source`, which is what the code generator asks about.
 fn lowered(source: &str) -> Mir {
     let mut ctx = HirCtx::new();
     if let Err(errors) = to_hir(source, FileId(0), &mut ctx) {
         fail(format!("HIR: {errors:?}"));
     }
-    lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")))
+    let mut mir = lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")));
+    optimize(&mut mir);
+    mir
 }
 
 /// Whether reading `v` of the first parameter of the function `read` of `source`

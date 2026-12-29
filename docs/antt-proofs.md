@@ -856,3 +856,4 @@ And in the Rust, where the fixtures see it:
 | what the signature holds always fits (`OpenKeys::hold`) | `open_classes` |
 | a declared name taken as none, in a read; in a write | `open_classes`, `open_records`, both |
 | `Object.assign` that writes the declared names only | `open_field_written`, `open_field_untyped` |
+| `Object.assign` of a literal that something else holds writes only what it states, or writes every key (`copied_entries`) | unit test `an_assigned_literal_writes_its_own_entries` |
