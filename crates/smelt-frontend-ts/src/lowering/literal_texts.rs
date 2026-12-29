@@ -115,9 +115,12 @@ fn literal_texts(facts: &TsTypeFacts, id: TsTypeId) -> LiteralTexts {
     };
     match &ty.kind {
         TsTypeKind::Array { element, .. } => inside(&[*element]),
-        TsTypeKind::Tuple { elements, .. } => {
-            inside(&elements.iter().map(|element| element.ty).collect::<Vec<_>>())
-        }
+        TsTypeKind::Tuple { elements, .. } => inside(
+            &elements
+                .iter()
+                .map(|element| element.ty)
+                .collect::<Vec<_>>(),
+        ),
         TsTypeKind::Named {
             symbol,
             type_arguments,
