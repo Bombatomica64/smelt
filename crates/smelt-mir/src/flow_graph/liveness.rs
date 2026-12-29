@@ -6,9 +6,13 @@
 //! leaves out ([`Liveness::of_terminators`]). A local a closure captures is
 //! outside it; `private_locals` leaves those out.
 //!
+//! A field or a tuple item that a body reads on its own can have an entry beside
+//! the one of its variable ([`Liveness::of_parts`]).
+//!
 //! Each block is summarised once, so the fixpoint walks no statement.
 
 use super::LocalSet;
+use super::parts::Parts;
 use crate::definite_assignment::yield_edges;
 use crate::{BasicBlock, BlockId, Edge, LocalId, Rvalue, Statement, Terminator};
 
@@ -25,6 +29,8 @@ pub struct Liveness {
     entries: Vec<LocalSet>,
     /// Which edges of the statements it follows.
     leaves: Leaves,
+    /// What has an entry beside the locals.
+    parts: Parts,
 }
 
 /// One way out of a block.
@@ -37,10 +43,10 @@ struct Exit {
 
 impl Exit {
     /// The way out along `edge` once the block has written `written`.
-    fn new(edge: &Edge, written: &LocalSet) -> Self {
+    fn new(edge: &Edge, written: &LocalSet, parts: &Parts) -> Self {
         let mut before = written.clone();
         if let Some(local) = edge.defines {
-            before.insert(local);
+            parts.whole(local, &mut |entry| before.insert(entry));
         }
         Self {
             target: edge.target,
@@ -62,22 +68,32 @@ impl Liveness {
     /// along every edge, those of a `yield` included.
     #[must_use]
     pub fn of(blocks: &[BasicBlock], local_count: usize) -> Self {
-        Self::along(blocks, local_count, yield_edges)
+        Self::along(blocks, local_count, yield_edges, Parts::default())
+    }
+
+    /// [`Self::of`], with an entry for each of `parts`.
+    pub(crate) fn of_parts(blocks: &[BasicBlock], local_count: usize, parts: Parts) -> Self {
+        Self::along(blocks, local_count, yield_edges, parts)
+    }
+
+    /// What has an entry beside the locals.
+    pub(crate) const fn parts(&self) -> &Parts {
+        &self.parts
     }
 
     /// [`Self::of`], along the edges the terminators name only.
     #[must_use]
     pub fn of_terminators(blocks: &[BasicBlock], local_count: usize) -> Self {
-        Self::along(blocks, local_count, |_| Vec::new())
+        Self::along(blocks, local_count, |_| Vec::new(), Parts::default())
     }
 
     /// The fixpoint along the edges of the terminators and those `leaves` gives
     /// a statement.
-    fn along(blocks: &[BasicBlock], local_count: usize, leaves: Leaves) -> Self {
+    fn along(blocks: &[BasicBlock], local_count: usize, leaves: Leaves, parts: Parts) -> Self {
         let mut entries = Vec::with_capacity(blocks.len());
         let mut exits = Vec::with_capacity(blocks.len());
         for block in blocks {
-            let (read_first, ways_out) = summary(block, local_count, leaves);
+            let (read_first, ways_out) = summary(block, local_count, leaves, &parts);
             entries.push(read_first);
             exits.push(ways_out);
         }
@@ -100,7 +116,11 @@ impl Liveness {
                 }
             }
         }
-        Self { entries, leaves }
+        Self {
+            entries,
+            leaves,
+            parts,
+        }
     }
 
     /// Whether some path from the start of `block` reads `local` before writing
@@ -130,7 +150,8 @@ impl Liveness {
                 self.add_entry(&edge, &mut live);
             }
             visit(Point::Terminator(terminator), &live);
-            terminator.read_locals(|local| live.insert(local));
+            self.parts
+                .read_by_terminator(terminator, &mut |entry| live.insert(entry));
         }
         for (index, statement) in block.statements.iter_mut().enumerate().rev() {
             let mut leaving = LocalSet::default();
@@ -139,12 +160,13 @@ impl Liveness {
             }
             live.union(&leaving);
             visit(Point::Statement(index, statement), &live);
-            if let Some(dest) = statement.defs()
-                && !leaving.contains(dest)
-            {
-                live.remove(dest);
-            }
-            statement.read_locals(|local| live.insert(local));
+            self.parts.written(statement, &mut |entry| {
+                if !leaving.contains(entry) {
+                    live.remove(entry);
+                }
+            });
+            self.parts
+                .read_by_statement(statement, &mut |entry| live.insert(entry));
         }
     }
 
@@ -153,7 +175,7 @@ impl Liveness {
         if let Some(entry) = self.entries.get(edge.target.index()) {
             let mut written = LocalSet::default();
             if let Some(local) = edge.defines {
-                written.insert(local);
+                self.parts.whole(local, &mut |bound| written.insert(bound));
             }
             live.union_without(entry, &written);
         }
@@ -162,31 +184,34 @@ impl Liveness {
 
 /// The locals `block` reads before it writes them, and its ways out: its
 /// terminator's and those `leaves` gives its statements.
-fn summary(block: &BasicBlock, local_count: usize, leaves: Leaves) -> (LocalSet, Vec<Exit>) {
+fn summary(
+    block: &BasicBlock,
+    local_count: usize,
+    leaves: Leaves,
+    parts: &Parts,
+) -> (LocalSet, Vec<Exit>) {
     let mut read_first = LocalSet::with_room(local_count);
     let mut written = LocalSet::with_room(local_count);
     let mut exits = Vec::new();
     for statement in &block.statements {
-        statement.read_locals(|local| {
-            if !written.contains(local) {
-                read_first.insert(local);
+        parts.read_by_statement(statement, &mut |entry| {
+            if !written.contains(entry) {
+                read_first.insert(entry);
             }
         });
         for edge in leaves(statement) {
-            exits.push(Exit::new(&edge, &written));
+            exits.push(Exit::new(&edge, &written, parts));
         }
-        if let Some(dest) = statement.defs() {
-            written.insert(dest);
-        }
+        parts.written(statement, &mut |entry| written.insert(entry));
     }
     if let Some(terminator) = &block.terminator {
-        terminator.read_locals(|local| {
-            if !written.contains(local) {
-                read_first.insert(local);
+        parts.read_by_terminator(terminator, &mut |entry| {
+            if !written.contains(entry) {
+                read_first.insert(entry);
             }
         });
         for edge in terminator.edges() {
-            exits.push(Exit::new(&edge, &written));
+            exits.push(Exit::new(&edge, &written, parts));
         }
     }
     (read_first, exits)

@@ -76,7 +76,7 @@ use smelt_stdlib::classes::{StdlibClass, typescript_stdlib_class};
 use crate::flow_graph::LocalSet;
 use crate::flow_graph::liveness::{Liveness, Point};
 use crate::{
-    BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, MirClass, Operand, Place,
+    BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, MirClass, Operand, Place,
     Rvalue, Statement,
 };
 
@@ -221,12 +221,12 @@ impl Uses {
 }
 
 /// The fields a read of which only loads a value: see the module docs.
-pub(super) struct StoredFields(HashSet<(Symbol, Symbol)>);
+struct StoredFields(HashSet<(Symbol, Symbol)>);
 
 impl StoredFields {
     /// Every `(class, field)` the program's classes store, less the names a
     /// getter answers anywhere.
-    pub(super) fn of(classes: &[MirClass], accessor_fields: &[(Symbol, Symbol)]) -> Self {
+    fn of(classes: &[MirClass], accessor_fields: &[(Symbol, Symbol)]) -> Self {
         let computed: HashSet<Symbol> = classes
             .iter()
             .flat_map(|class| class.descriptors.iter().map(|descriptor| descriptor.name))
@@ -251,11 +251,56 @@ pub(super) struct Effects<'a> {
     /// By position in the program's closures, the types of their captures.
     pub(super) captures: &'a [Vec<TypeId>],
     /// The fields a read of which only loads a value.
-    pub(super) fields: &'a StoredFields,
+    fields: &'a StoredFields,
     /// The body's locals.
     pub(super) locals: &'a [LocalDecl],
     /// The body's language.
     pub(super) language: Language,
+}
+
+/// Runs `run` on the blocks of every body, with what computing a value does there
+/// and the body's locals whose storage outlives it. Answers whether any run did.
+pub(super) fn for_each_body(
+    mir: &mut Mir,
+    mut run: impl FnMut(&mut [BasicBlock], &Effects<'_>, &[LocalId]) -> bool,
+) -> bool {
+    let Mir {
+        functions,
+        closures,
+        classes,
+        accessor_fields,
+        types,
+        symbols,
+        ..
+    } = mir;
+    let fields = StoredFields::of(classes, accessor_fields);
+    let captures: Vec<Vec<TypeId>> = closures
+        .iter()
+        .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
+        .collect();
+    let effects = |locals, language| Effects {
+        types,
+        symbols,
+        captures: &captures,
+        fields: &fields,
+        locals,
+        language,
+    };
+    let mut changed = false;
+    for function in functions {
+        let body = effects(&function.locals, function.language);
+        changed |= run(&mut function.blocks, &body, &[]);
+    }
+    for closure in closures {
+        let outliving: Vec<LocalId> = closure
+            .captures
+            .iter()
+            .filter_map(|capture| capture.target_local)
+            .collect();
+        let body = effects(&closure.locals, closure.language);
+        changed |= run(&mut closure.blocks, &body, &outliving);
+    }
+    changed
 }
 
 impl Effects<'_> {
@@ -503,7 +548,7 @@ impl Effects<'_> {
     }
 
     /// Whether `base.field` is a field a class of the program stores.
-    fn loads_field(&self, base: LocalId, field: Symbol) -> bool {
+    pub(super) fn loads_field(&self, base: LocalId, field: Symbol) -> bool {
         self.language == Language::TypeScript
             && self.bound_type(base).is_some_and(|ty| {
                 matches!(
@@ -511,6 +556,12 @@ impl Effects<'_> {
                     Some(Type::Class { name, .. }) if self.fields.0.contains(&(*name, field))
                 )
             })
+    }
+
+    /// Whether `local` holds a tuple, whose items are only places in it.
+    pub(super) fn is_tuple(&self, local: LocalId) -> bool {
+        self.bound_type(local)
+            .is_some_and(|ty| matches!(self.types.get(ty), Some(Type::Tuple(_))))
     }
 
     /// The type of `local`, unless a read of it can find it unbound.

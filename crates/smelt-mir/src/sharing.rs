@@ -73,6 +73,7 @@ pub(crate) enum Step {
     Change(Name, Path),
     /// A part of the value of the name is replaced. The rest of it has to be
     /// there.
+    #[cfg_attr(not(test), allow(dead_code))] // TMP
     Store(Name, Path),
     /// The program looks at the value, or at a part of it.
     Look(Name, Path),

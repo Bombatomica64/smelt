@@ -174,10 +174,11 @@ impl FunctionEmitter<'_> {
         // only borrowed (`operand_borrow_expr`), never copied whole first. It
         // comes out as stored, which a field of a generic record declares
         // whatever the record is instantiated at.
-        let item = self
-            .operand_borrow_expr(tuple)?
-            .postfix(format!(".{index}"))
-            .cloned_value();
+        let read = self.operand_borrow_expr(tuple)?.part(index);
+        let item = match tuple.local() {
+            Some(local) => self.taken_apart(tuple, (local, index), &read)?,
+            None => read.cloned_value(),
+        };
         self.rendered_at_type(&item, *item_ty, dest_ty, &self.render_scope())
     }
 
