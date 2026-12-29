@@ -60,23 +60,22 @@ fn run_body(blocks: &mut [BasicBlock], effects: &Effects<'_>, captures: &[LocalI
         return false;
     }
     let liveness = Liveness::of_parts(blocks, local_count, parts);
+    let known = liveness.parts();
     let mut changed = false;
     for block in blocks {
         liveness.walk_back(block, |point, live| {
             let mut reads = Vec::new();
             match point {
                 Point::Statement(_, statement) => {
-                    let parts = liveness.parts();
-                    parts.read_by_statement(statement, &mut |entry| reads.push(entry));
+                    known.read_by_statement(statement, &mut |entry| reads.push(entry));
                     visit_stored_mut(statement, |operand, role| {
-                        changed |= give_up(operand, role, parts, (live, &reads));
+                        changed |= give_up(operand, role, known, (live, &reads));
                     });
                 }
                 Point::Terminator(terminator) => {
-                    let parts = liveness.parts();
-                    parts.read_by_terminator(terminator, &mut |entry| reads.push(entry));
+                    known.read_by_terminator(terminator, &mut |entry| reads.push(entry));
                     visit_terminator_mut(terminator, |operand, role| {
-                        changed |= give_up(operand, role, parts, (live, &reads));
+                        changed |= give_up(operand, role, known, (live, &reads));
                     });
                 }
             }

@@ -12,7 +12,7 @@ fn detached (FuncId(0)) -> EventEmitter throws
     %1 = move %2
     %3 = call fn2(copy %1, 1.0) -> bb2
   bb2:
-    return copy %1.field1
+    return move %1.field1
 
 fn new (FuncId(1)) -> Conn
   locals
@@ -52,7 +52,7 @@ fn pump (FuncId(2)) -> Float throws
     %2 = move %2 + 1.0
     goto bb1
   bb4:
-    return copy %0.field2
+    return move %0.field2
 
 fn main (FuncId(3)) -> None throws
   locals
@@ -87,8 +87,8 @@ fn main (FuncId(3)) -> None throws
   bb3:
     %7 = call @console_log(move %5, move %6) -> bb4
   bb4:
-    %8 = emitter_emit copy %0.field1 "data"
-    %9 = call @console_log(copy %0.field2) -> bb5
+    %8 = emitter_emit move %0.field1 "data"
+    %9 = call @console_log(move %0.field2) -> bb5
   bb5:
     %10 = call fn0("b") -> bb6
   bb6:

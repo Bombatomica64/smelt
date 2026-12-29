@@ -5,6 +5,11 @@
 //! its own has an entry in the sets of [`super::liveness`], beside the one of the
 //! variable, which stands for a read of any of it.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
+)]
+
 use std::collections::HashMap;
 
 use smelt_hir::Symbol;
@@ -33,12 +38,15 @@ pub(crate) enum Role {
     Called,
 }
 
+/// The parts of one variable, each with the entry it has in a
+/// [`super::LocalSet`]: the first past the body's variables, and on.
+type Entries = Vec<(Part, LocalId)>;
+
 /// The parts of a body that have an entry of their own.
 #[derive(Debug, Default)]
 pub(crate) struct Parts {
-    /// By variable, its parts, each with the entry it has in a
-    /// [`super::LocalSet`]: the first past the body's variables, and on.
-    entries: HashMap<LocalId, Vec<(Part, LocalId)>>,
+    /// By variable.
+    entries: HashMap<LocalId, Entries>,
 }
 
 impl Parts {

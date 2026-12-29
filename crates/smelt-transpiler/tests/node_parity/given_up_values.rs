@@ -56,7 +56,7 @@ fn given_up_parts() -> TestResult {
     for (name, expected) in layout {
         let body = program
             .split_once(&format!("fn {name}("))
-            .and_then(|(_, rest)| rest.split_once("\n}"))
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
             .map_or("", |(body, _)| body);
         ensure(
             body.contains(expected),

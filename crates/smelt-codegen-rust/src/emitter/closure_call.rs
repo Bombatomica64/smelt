@@ -1021,7 +1021,7 @@ impl FunctionEmitter<'_> {
         let callee_text = self.operand_expr(callee)?;
         let unknown_ty = self.type_id(Type::Unknown)?;
         if let Some(Type::Function(function)) = self.mir.types.get(self.operand_ty(callee)?) {
-            let called = self.called_in_place(callee, &[], callee_text);
+            let in_place = self.called_in_place(callee, &[], callee_text);
             let callee_is_erased_rest =
                 self.is_erased_unknown_rest_function(function) && !function.may_throw;
             // A typed callee with leading positional parameters before its
@@ -1041,19 +1041,19 @@ impl FunctionEmitter<'_> {
             // the shared `callee_uses_erased_call_method` helper.
             let uses_erased_call_method = self.callee_uses_erased_call_method(callee)?;
             let inner_call = if uses_erased_call_method {
-                called.postfix(format!(
+                in_place.postfix(format!(
                     ".call({inner_args})",
                     inner_args = inner_args.delimited()
                 ))
             } else if self.callee_is_borrowed_function_handle(callee)? {
-                called.postfix(format!(
+                in_place.postfix(format!(
                     "({inner_args})",
                     inner_args = inner_args.delimited()
                 ))
             } else {
                 RustExpr::atom(format!(
-                    "({called})({inner_args})",
-                    called = called.delimited(),
+                    "({in_place})({inner_args})",
+                    in_place = in_place.delimited(),
                     inner_args = inner_args.delimited()
                 ))
             };

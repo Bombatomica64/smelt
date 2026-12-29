@@ -128,7 +128,7 @@ fn a_part_a_getter_can_answer_stays() {
 #[test]
 fn a_part_that_is_put_back_stays() {
     assert_parts(
-        "export function f(): Line { const r = line(); r.tags.push(\"u\"); return r; }\n",
+        "type Box<T> = { items: T[]; label: string };\nexport function f<T>(r: Box<T>, item: T): Box<T> { r.items.push(item); return r; }\n",
         &["copy"],
     );
 }
