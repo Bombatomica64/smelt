@@ -1111,7 +1111,7 @@ impl FunctionEmitter<'_> {
     fn write_absence_test(test: AbsenceTest, value: &RustExpr) -> RustExpr {
         match test {
             AbsenceTest::Constant(answer) => RustExpr::path(answer.to_string()),
-            AbsenceTest::Missing => value.postfix(".is_none()"),
+            AbsenceTest::Missing => value.postfix(".is_some()"),
             AbsenceTest::Present => value.postfix(".is_some()"),
             AbsenceTest::MissingInEither => {
                 value.postfix(".as_ref().map_or(true, Option::is_none)")
