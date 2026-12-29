@@ -12,7 +12,7 @@ use crate::verified_program;
 fn sequence_patterns() -> TestResult {
     let program = verified_program("sequence_patterns")?;
     ensure(
-        program.contains("fn point(p: (SmeltPyInt, SmeltPyInt))"),
+        program.contains("fn point(p: &(SmeltPyInt, SmeltPyInt))"),
         "a matched tuple lost its type",
     )
 }

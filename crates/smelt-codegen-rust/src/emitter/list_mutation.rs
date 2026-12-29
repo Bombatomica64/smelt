@@ -252,7 +252,7 @@ impl FunctionEmitter<'_> {
         if returns_length {
             Ok(RustExpr::atom(format!(
                 "{{ let smelt_extend_list = {other_text}; let smelt_extend_from: Vec<_> = {other_read}.iter().cloned().collect(); {list_mut}.extend(smelt_extend_from); {list_text}.len() as f64 }}",
-                other_text = other_text.delimited(),
+                other_text = other_text.named_for_a_look().delimited(),
                 list_mut = list_mut.tight(),
                 other_read = other_read.tight(),
                 list_text = list_text.tight()
@@ -260,7 +260,7 @@ impl FunctionEmitter<'_> {
         } else {
             Ok(RustExpr::atom(format!(
                 "{{ let smelt_extend_list = {other_text}; let smelt_extend_from: Vec<_> = {other_read}.iter().cloned().collect(); {list_mut}.extend(smelt_extend_from); () }}",
-                other_text = other_text.delimited(),
+                other_text = other_text.named_for_a_look().delimited(),
                 list_mut = list_mut.tight(),
                 other_read = other_read.tight()
             )))
@@ -383,7 +383,7 @@ impl FunctionEmitter<'_> {
             Ok(RustExpr::atom(format!(
                 "{{ {list_mut}.reverse(); {list_text} }}",
                 list_mut = list_mut.tight(),
-                list_text = list_text.cloned_value().tight()
+                list_text = self.changed_in_place(list, &list_text)?.tight()
             )))
         } else {
             Ok(RustExpr::atom(format!(
@@ -637,7 +637,7 @@ impl FunctionEmitter<'_> {
         // array sees the new order — which is what `Array.prototype.sort` does.
         let list_mut = list_write_expr(&list_text);
         let result_text = if returns_list {
-            list_text.cloned_value()
+            self.changed_in_place(list, &list_text)?
         } else {
             RustExpr::unit()
         };

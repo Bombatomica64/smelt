@@ -35,7 +35,7 @@ impl<'mir> FunctionEmitter<'mir> {
             .difference(&folded_throw_payloads)
             .copied()
             .collect();
-        Ok(Self {
+        let mut emitter = Self {
             bindings,
             mutable_locals: assigned_locals(mir, context, function),
             declared_locals: RefCell::new(declared_locals),
@@ -51,7 +51,14 @@ impl<'mir> FunctionEmitter<'mir> {
             keyed_locals: keyed_record::keyed_locals(mir, context, function),
             folded_throw_payloads,
             ..Self::bare(mir, context, function, none_ty, unknown_ty)
-        })
+        };
+        emitter.by_reference_param_locals = function
+            .params
+            .iter()
+            .copied()
+            .filter(|param| emitter.lends_parameter(function, *param))
+            .collect();
+        Ok(emitter)
     }
 
     /// The one place every [`FunctionEmitter`] field is initialized.
@@ -529,6 +536,13 @@ impl<'mir> FunctionEmitter<'mir> {
             expr.plain_vec()
         } else if self.by_reference_param_locals.contains(&local) {
             RustExpr::reference(expr.into_string())
+        } else if expr.is_receiver() {
+            RustExpr::receiver(self.receiver_lending())
+        } else if matches!(binding, LocalBinding::Plain(_))
+            && self.parameter_needs_mutable_reference(local)
+        {
+            // A closure takes a parameter it writes into as a handle of its own.
+            RustExpr::unique_reference(expr.into_string())
         } else {
             expr
         })

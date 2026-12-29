@@ -348,7 +348,7 @@ impl FunctionEmitter<'_> {
                 // awaited it would settle some turns later.
                 RustExpr::chain(format!(
                     "{}.smelt_seen_as(move |smelt_future_value| Ok::<_, {ERROR_BOX}>({}))",
-                    value.tight(),
+                    value.read_in_place().tight(),
                     awaited.delimited()
                 ))
             }
@@ -653,7 +653,7 @@ impl FunctionEmitter<'_> {
                 view.to_owned()
             }
         };
-        let object = format!("{}.shared_object()", value.tight());
+        let object = format!("{}.shared_object()", value.read_in_place().tight());
         if let Some(shared) = self.shared_dictionary_text(&object, item.as_str(), wanted) {
             return Ok(RustExpr::chain(self.carrier_format(
                 self.carrier()?,
@@ -748,7 +748,7 @@ fn read_items_once(
     if value.is_trivial_place() {
         return write(value);
     }
-    let written = write(&RustExpr::path("smelt_tuple_src"))?;
+    let written = write(&RustExpr::bound("smelt_tuple_src"))?;
     Ok(RustExpr::atom(format!(
         "{{ let smelt_tuple_src = {}; {} }}",
         value.delimited(),

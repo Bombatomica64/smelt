@@ -701,23 +701,21 @@ impl FunctionEmitter<'_> {
                 ))))
             }
             // Each position reads the tuple, and what makes it runs once.
-            Some(Type::Tuple(_)) if !value.expr().is_trivial_place() && !value.expr().has_clone_tail() => {
-                let erased = self.erase_rendered(&RustExpr::path("smelt_tuple"), ty)?;
+            Some(Type::Tuple(_)) if !value_text.read_in_place().is_trivial_place() => {
+                let erased = self.erase_rendered(&RustExpr::bound("smelt_tuple"), ty)?;
                 Ok(RustExpr::atom(format!(
                     "{{ let smelt_tuple = {}; {} }}",
-                    value.expr().delimited(),
+                    smelt_owned_value.delimited(),
                     erased.delimited()
                 )))
             }
             Some(Type::Tuple(items)) => {
+                let tuple = value_text.read_in_place();
                 let values = items
                     .iter()
                     .enumerate()
                     .map(|(index, item)| {
-                        self.erase_rendered(
-                            &value.expr().postfix(format!(".{index}")).cloned_value(),
-                            *item,
-                        )
+                        self.erase_rendered(&RustExpr::tuple_field(&tuple, index).cloned_value(), *item)
                     })
                     .collect::<Result<Vec<_>, _>>()?
                     .join(", ");
@@ -960,6 +958,19 @@ impl FunctionEmitter<'_> {
             .unwrap_or_default()
     }
 
+    /// Whether the erased object of the record `target` (named `name`) is built
+    /// of its fields alone, each read once: the value is then taken apart, and
+    /// neither the record nor a field is copied. A class instance is also read
+    /// for its methods and markers, and a record in a cell only through it.
+    fn erasure_takes_fields(&self, target: TypeId, name: Symbol) -> Result<bool, EmitError> {
+        Ok(self.is_interface_record_type(target)
+            && !self.is_reference_class_type(target)
+            && !self.is_live_record_type(target)
+            && !self.is_view_target_type(target)
+            && !crate::json_extras::has_field(self.mir, self.context, name)
+            && self.host_base_markers(name)?.is_empty())
+    }
+
     /// The own properties of the record `target` (named `record`), each with
     /// its erased value read from the value bound as `smelt_object_value`.
     ///
@@ -1008,6 +1019,7 @@ impl FunctionEmitter<'_> {
         } else {
             RustExpr::path("smelt_object_value")
         };
+        let gives_fields_up = self.erasure_takes_fields(target, *name)?;
         // The place of one stored field: through the cell borrow, or through
         // the accessor of a view target (`crate::structural_views`), whose
         // handle has no cell of its own type to borrow.
@@ -1021,7 +1033,12 @@ impl FunctionEmitter<'_> {
                     field,
                 )?));
             }
-            Ok(field_base.postfix(format!(".{field_name}")))
+            let place = field_base.postfix(format!(".{field_name}"));
+            Ok(if gives_fields_up {
+                place.owned()
+            } else {
+                place
+            })
         };
         // A statics frame's fields are its class's static fields, read and
         // written live through the class value's hooks
@@ -1094,7 +1111,7 @@ impl FunctionEmitter<'_> {
                         let slot = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
                         return self.accessor_property_entry(*name, field, &slot);
                     }
-                    let stored = field_place(field.name, &field_name)?.cloned_value();
+                    let stored = self.stored_field_value(field_place(field.name, &field_name)?, target, field.name);
                     // A callable field is erased at the ABI its class declares
                     // (above). One a generic base stores is bridged to it.
                     let optional_read = if matches!(self.mir.types.get(field.ty), Some(Type::Function(_))) {
@@ -1161,10 +1178,9 @@ impl FunctionEmitter<'_> {
                         // must be cloned out rather than moved.
                         self.erase_rendered(&optional_read, field.ty)?
                     } else {
-                        self.erase_rendered(
-                            &RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight())),
-                            field.ty,
-                        )?
+                        let own = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
+                        let read = if gives_fields_up { own.owned() } else { own };
+                        self.erase_rendered(&read, field.ty)?
                     };
                     Ok(FieldEntry::always(own_key, field_value))
                 })()
@@ -1492,8 +1508,13 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_object_value = {value_text}; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object({lazy}) }}", value_text = value_text.delimited(), lazy = lazy.delimited()
             ))));
         }
+        let whole = if self.erasure_takes_fields(target, name)? {
+            ""
+        } else {
+            "let smelt_struct_value = smelt_object_value.clone(); "
+        };
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_object_value = {value_text}; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); {entries} {host_markers}{class_marker}{own_and_proto_entries}{write_through}SmeltUnknown::Object({object_ctor}) }}", value_text = value_text.delimited(), write_through = write_through.delimited(), object_ctor = object_ctor.delimited()
+            "{{ let smelt_object_value = {value_text}; {whole}let mut smelt_object_entries = Vec::<(String, _)>::new(); {entries} {host_markers}{class_marker}{own_and_proto_entries}{write_through}SmeltUnknown::Object({object_ctor}) }}", value_text = value_text.delimited(), write_through = write_through.delimited(), object_ctor = object_ctor.delimited()
         ))))
     }
 

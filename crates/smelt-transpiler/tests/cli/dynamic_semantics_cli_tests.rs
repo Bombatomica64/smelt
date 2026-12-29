@@ -103,10 +103,10 @@ fn dynamic_addition_follows_javascript() -> TestResult {
     // time; a definite string side and a declared `number` keep their types.
     let generated = fs::read_to_string(root.join("dist/src/source_main.rs"))?;
     for signature in [
-        "fn f(u: SmeltUnknown) -> SmeltUnknown",
-        "fn g(u: SmeltUnknown, s: JsString) -> JsString",
-        "fn h(u: SmeltUnknown) -> f64",
-        "fn k(a: SmeltUnknown, b: SmeltUnknown) -> SmeltUnknown",
+        "fn f(u: &SmeltUnknown) -> SmeltUnknown",
+        "fn g(u: &SmeltUnknown, s: JsString) -> JsString",
+        "fn h(u: &SmeltUnknown) -> f64",
+        "fn k(a: &SmeltUnknown, b: &SmeltUnknown) -> SmeltUnknown",
     ] {
         ensure(
             generated.contains(signature),
@@ -175,8 +175,8 @@ fn bigint_ordered_against_an_erased_value_follows_javascript() -> TestResult {
     )?;
     let generated = fs::read_to_string(root.join("dist/src/source_main.rs"))?;
     for signature in [
-        "fn under(value: SmeltUnknown, max: ::num_bigint::BigInt) -> bool",
-        "fn at_least(min: ::num_bigint::BigInt, value: SmeltUnknown) -> bool",
+        "fn under(value: &SmeltUnknown, max: &::num_bigint::BigInt) -> bool",
+        "fn at_least(min: &::num_bigint::BigInt, value: &SmeltUnknown) -> bool",
     ] {
         ensure(
             generated.contains(signature),

@@ -37,7 +37,7 @@ export function pick(
 let leading: bool = __param0.leading.clone().unwrap_or(false);
 let trailing: bool = __param0.trailing.clone().unwrap_or(true);
 let max_wait: Option<f64> = __param0.max_wait.clone();
-let _smelt_tmp_6: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Bool(leading), SmeltUnknown::Bool(trailing), max_wait.clone().map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))].into());
+let _smelt_tmp_6: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Bool(leading), SmeltUnknown::Bool(trailing), max_wait.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))].into());
 return _smelt_tmp_6;
 }"
     );
@@ -171,10 +171,10 @@ let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
 }
 });
-_smelt_tmp_1.clone()
+_smelt_tmp_1
 });
-let _smelt_tmp_5 = ((_smelt_tmp_4)()).clone();
-let via_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = Some(_smelt_tmp_5.clone());
+let _smelt_tmp_5 = (_smelt_tmp_4)();
+let via_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = Some(_smelt_tmp_5);
 let mut via_or_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = None::<::std::rc::Rc<dyn Fn(JsString) -> f64>>;
 let _smelt_tmp_6: bool = !(via_or_assign.is_none());
 let _smelt_tmp_7: bool = !(_smelt_tmp_6);
@@ -189,11 +189,11 @@ let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
 }
 });
-_smelt_tmp_1.clone()
+_smelt_tmp_1
 });
-_smelt_tmp_9 = ((_smelt_tmp_8)()).clone();
-__smelt_logical_value_2 = _smelt_tmp_9.clone();
-via_or_assign = Some(__smelt_logical_value_2.clone());
+_smelt_tmp_9 = (_smelt_tmp_8)();
+__smelt_logical_value_2 = _smelt_tmp_9;
+via_or_assign = Some(__smelt_logical_value_2);
 }
 _smelt_tmp_10 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 30.0;
@@ -205,10 +205,10 @@ let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
 }
 });
-_smelt_tmp_1.clone()
+_smelt_tmp_1
 });
-_smelt_tmp_11 = ((_smelt_tmp_10)()).clone();
-direct = _smelt_tmp_11.clone();
+_smelt_tmp_11 = (_smelt_tmp_10)();
+direct = _smelt_tmp_11;
 return;
 }"
     );
@@ -317,7 +317,7 @@ let result: bool;
 let tuple: SmeltUnknown;
 let record: SmeltRecord<JsString, SmeltUnknown>;
 let _smelt_tmp_3: SmeltUnknown = SmeltUnknown::Null;
-let _smelt_tmp_4: bool = consume(_smelt_tmp_3);
+let _smelt_tmp_4: bool = consume(&_smelt_tmp_3);
 result = _smelt_tmp_4;
 tuple = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 record = SmeltRecord::from([]);
@@ -355,7 +355,7 @@ function countPresent(values: string[]): Record<string, number> {
 
     assert_eq!(
         rust_items(&source, &["fn count_present"]),
-        r#"fn count_present(values: SmeltList<JsString>) -> SmeltRecord<JsString, f64> {
+        r#"fn count_present(values: &SmeltList<JsString>) -> SmeltRecord<JsString, f64> {
 let mut value: JsString;
 let mut count: Option<f64>;
 let mut _smelt_tmp_6: usize;
@@ -364,7 +364,7 @@ let mut _smelt_tmp_9: bool;
 let mut _smelt_tmp_11: f64;
 let mut _smelt_tmp_12: f64;
 let mut _smelt_tmp_14: SmeltRecord<JsString, f64>;
-let mut out: SmeltJsMap<JsString, f64> = SmeltJsMap::from([]);
+let out: SmeltJsMap<JsString, f64> = SmeltJsMap::from([]);
 let mut _smelt_tmp_5: usize = 0;
 loop {
 _smelt_tmp_6 = values.len();
@@ -518,7 +518,7 @@ export function sortKeysLike(keys: string[], compare?: (a: string, b: string) =>
         rust_items(&source, &["fn sort_keys_like"]),
         r"fn sort_keys_like(keys: SmeltList<JsString>, compare: Option<::std::rc::Rc<dyn Fn(JsString, JsString) -> f64>>) -> SmeltList<JsString> {
 let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_slice_skip = 0usize; let smelt_slice_take = keys.len().saturating_sub(0usize); keys.into_owned_range(smelt_slice_skip, smelt_slice_take) });
-let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ match compare { Some(smelt_comparator) => { _smelt_tmp_2.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); } None => { _smelt_tmp_2.borrow_mut().sort_by(|left, right| left.cmp(right)); } }; _smelt_tmp_2.clone() });
+let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ match compare { Some(smelt_comparator) => { _smelt_tmp_2.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); } None => { _smelt_tmp_2.borrow_mut().sort_by(|left, right| left.cmp(right)); } }; _smelt_tmp_2 });
 return _smelt_tmp_3;
 }"
     );
@@ -699,7 +699,7 @@ let mut _smelt_tmp_6: f64;
 let mut _smelt_tmp_8: JsString;
 let _smelt_tmp_2: SmeltGenerator<f64, JsString, SmeltUnknown> = sequence();
 __smelt_delegate = _smelt_tmp_2;
-let _smelt_tmp_3: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
+let _smelt_tmp_3: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_3;
 loop {
 _smelt_tmp_4 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
@@ -730,7 +730,7 @@ let mut _smelt_tmp_7: f64;
 let mut _smelt_tmp_9: JsString;
 let _smelt_tmp_3: SmeltGenerator<f64, JsString, SmeltUnknown> = value.__smelt_symbol_iterator();
 __smelt_delegate = _smelt_tmp_3;
-let _smelt_tmp_4: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
+let _smelt_tmp_4: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_4;
 loop {
 _smelt_tmp_5 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
@@ -766,7 +766,7 @@ function stopWhenSorted(items: number[]): void {
 
     assert_eq!(
         rust_items(&source, &["fn stop_when_sorted"]),
-        r"fn stop_when_sorted(items: SmeltList<f64>) -> () {
+        r"fn stop_when_sorted(items: &SmeltList<f64>) -> () {
 let mut _smelt_tmp_2: usize;
 let mut _smelt_tmp_3: bool;
 let mut _smelt_tmp_4: bool;
@@ -865,7 +865,7 @@ export function run(options?: Options): void {
         rust_items(&source, &["fn run"]),
         r"fn run(options: Option<Options>) -> () {
 let _smelt_tmp_1: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> SmeltUnknown>> = options.as_ref().and_then(|_smelt_value| _smelt_value.in_.clone());
-let _ = consume(_smelt_tmp_1.map(|smelt_value| { let _smelt_adapted_callback = smelt_value; let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (_smelt_adapted_callback)(&(smelt_arg0.clone().into_smelt_unknown()))) as ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown>; smelt_link_function_identity(&smelt_adapted, &smelt_identity_source); smelt_adapted }));
+let _ = consume(_smelt_tmp_1.map(|smelt_value| { let _smelt_adapted_callback = smelt_value; let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (_smelt_adapted_callback)(&smelt_arg0.into_smelt_unknown())) as ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown>; smelt_link_function_identity(&smelt_adapted, &smelt_identity_source); smelt_adapted }));
 return;
 }"
     );
@@ -898,7 +898,7 @@ fn instanceof_boxed_primitive_wrapper_emits_marker_check() {
     assert_eq!(
         rust_items(&source, &["fn f"]),
         r#"fn f(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_boolean"));
+let _smelt_tmp_1: bool = matches!(&value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_boolean"));
 return _smelt_tmp_1;
 }"#
     );
@@ -919,7 +919,7 @@ fn instanceof_buffer_and_is_buffer_emit_marker_check() {
     assert_eq!(
         rust_items(&instance, &["fn f"]),
         r#"fn f(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_buffer"));
+let _smelt_tmp_1: bool = matches!(&value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_buffer"));
 return _smelt_tmp_1;
 }"#
     );
@@ -946,8 +946,8 @@ let r: bool;
 let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
 closure_arg_0.clone()
 });
-let g = _smelt_tmp_2.clone();
-let _smelt_tmp_3: bool = takes_one(SmeltUnknown::Function({ let smelt_source_fn = g.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>((smelt_callback)(&(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined))))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }));
+let g = _smelt_tmp_2;
+let _smelt_tmp_3: bool = takes_one(&SmeltUnknown::Function({ let smelt_source_fn = g; let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>((smelt_callback)(&smelt_given0.unwrap_or(SmeltUnknown::Undefined))) }) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }));
 r = _smelt_tmp_3;
 return;
 }"
@@ -1082,13 +1082,13 @@ const isSignal = signal instanceof AbortSignal;
     // is observed in `emission_rules_behaviour`.
     assert!(
         source.contains(
-            "matches!(controller, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
+            "matches!(&controller, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
         ),
         "instanceof AbortController must check the controller marker\n{source}"
     );
     assert!(
         source.contains(
-            "matches!(signal, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
+            "matches!(&signal, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
         ),
         "instanceof AbortSignal must check the signal marker\n{source}"
     );
@@ -1174,7 +1174,7 @@ fn describe(shape: SmeltUnion2) -> f64 {
 let mut _smelt_tmp_2: bool;
 let _smelt_tmp_3: Circle;
 let _smelt_tmp_5: Circle;
-let _smelt_tmp_1: bool = matches!(shape.clone(), SmeltUnion2::M0(_));
+let _smelt_tmp_1: bool = matches!(&shape, SmeltUnion2::M0(_));
 if _smelt_tmp_1 {
 _smelt_tmp_3 = match shape.clone() { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("Circle", "Square") };
 _smelt_tmp_2 = _smelt_tmp_3.tag == "c";
@@ -2476,7 +2476,7 @@ export function reset(key: string): number {
     // What the block hands back is erased, not the bare record.
     assert!(
         tail.trim_start()
-            .starts_with("smelt_global_value.clone().into_smelt_unknown()"),
+            .starts_with("smelt_global_value.into_smelt_unknown()"),
         "a global assignment consumed as `unknown` must erase its result: {tail:.200}"
     );
     assert!(

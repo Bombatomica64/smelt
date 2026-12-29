@@ -85,13 +85,22 @@ def zones(*first):
     return [*first, *(zone(name=f"case_{answer}", answer=answer) for answer in check_proofs.ANSWERS)]
 
 
+def shared(**changes):
+    """A valid sharing case, with `changes`."""
+    return {"name": "a", "functions": [{"owns": ["x"], "blocks": [[[["fresh", "x"], ["site", "s", "y", "x"], ["look", "y"]],
+                                                                   []]]}], "copies": [], "answer": "valid", **changes}
+
+
+SHARED = [shared(name=f"case_{answer}", answer=answer) for answer in check_proofs.sharing_cases.ANSWERS]
+
+
 def rendered(**changes):
     """The module `Cases` from valid cases of every file, but for the files in `changes`."""
     valid = {"zones": zones(), "intervals": [INTERVAL], "calls": [CALLS], "captures": [CAPTURES], "int32": [INT32],
              "integers": [INTEGERS], "cycles": CYCLES, "defaults": DEFAULTS, "views": VIEWS, "handles": HANDLES,
              "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS,
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
-             "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE}
+             "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE, "sharing": SHARED}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -367,6 +376,17 @@ class Render(unittest.TestCase):
                        {"functions": [[{"call": [0, [1]]}]]}, {"functions": [[{"wait": 1}]]}, {"lists": 2}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
                 rendered(calls=[{**CALLS, **change}])
+
+    def test_a_sharing_case_brings_its_notes(self):
+        checked, proof = check_proofs.sharing_cases.render(shared())
+        self.assertEqual(proof, "refl")
+        self.assertIn("[ ([ Sharing.fresh 1001 0, Sharing.site 0 1 0, Sharing.look 1 ], []) ]", checked)
+        self.assertIn("(Settled.notes [ [ [] ] ] [ [ [] ] ]) ≡ true", checked)
+
+    def test_a_sharing_case_outside_the_format_is_refused(self):
+        for functions in ([{"owns": [], "blocks": [[[["read", "x"]], []]]}], [{"owns": [], "blocks": [[[], [1]]]}]):
+            with self.assertRaises(check_proofs.CaseError):
+                rendered(sharing=[shared(functions=functions)])
 
     def test_a_captures_case_starts_at_block_0(self):
         self.assertEqual(

@@ -16,9 +16,9 @@ fn keyof_record_keys() -> TestResult {
     let program = verified_program("keyof_record_keys", &[])?;
     for (name, signature) in [
         ("put", "key: JsString"),
-        ("read", "key: JsString)"),
-        ("some", "key: JsString) -> Option<f64>"),
-        ("plus", "key: JsString) -> f64"),
+        ("read", "key: &JsString)"),
+        ("some", "key: &JsString) -> Option<f64>"),
+        ("plus", "key: &JsString) -> f64"),
     ] {
         let text = generated_fn(&program, name)?;
         ensure(

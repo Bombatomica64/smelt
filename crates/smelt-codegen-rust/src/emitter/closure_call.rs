@@ -867,7 +867,8 @@ impl FunctionEmitter<'_> {
                 "({callee_text})({args_text})",
                 callee_text = callee_text.delimited()
             ))
-        };
+        }
+        .owned();
         self.closure_call_result_expr(
             callee,
             dest_ty,
@@ -913,7 +914,8 @@ impl FunctionEmitter<'_> {
                     }
                 } else {
                     call_text
-                };
+                }
+                .owned();
                 // The fully-erased `SmeltErasedFunction::call` ABI always
                 // yields a bare `SmeltUnknown`, regardless of the callee's
                 // declared return type. Coercing the call result from the
@@ -1065,7 +1067,8 @@ impl FunctionEmitter<'_> {
                 ))
             } else {
                 inner_call
-            };
+            }
+            .owned();
             if callee_is_erased_rest
                 && self
                     .mir

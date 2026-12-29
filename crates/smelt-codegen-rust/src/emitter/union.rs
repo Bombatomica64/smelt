@@ -177,9 +177,9 @@ impl FunctionEmitter<'_> {
     }
 
     /// The overrides a union with an arm that can be absent has of
-    /// `IntoSmeltUnknown`'s `smelt_is_nullish` and `smelt_is_undefined`: each
+    /// `IntoSmeltUnknown`'s tests of an absent value (`smelt_is_nullish`): each
     /// such arm is asked, and every other one is present. Empty for a union
-    /// without such an arm, and in a program that asks neither.
+    /// without such an arm, and in a program that asks none.
     fn union_absence_tests(&self, members: &[TypeId]) -> Result<String, EmitError> {
         let mut asked = Vec::new();
         for (index, member) in members.iter().enumerate() {
@@ -197,6 +197,7 @@ impl FunctionEmitter<'_> {
         let mut tests = String::new();
         for (need, test) in [
             (Need::NullishTest, "smelt_is_nullish"),
+            (Need::NullTest, "smelt_is_null"),
             (Need::NestedAbsence, "smelt_is_undefined"),
         ] {
             if asked.is_empty() || !demand.has(need) {
@@ -1043,9 +1044,9 @@ impl FunctionEmitter<'_> {
                 format!("{} => true, ", patterns.join(" | "))
             };
             return Ok(Some(format!(
-                "match &{value_text} {{ {fixed}{}, _ => false }}",
+                "match {value_text} {{ {fixed}{}, _ => false }}",
                 dynamic.join(", "),
-                value_text = value_text.delimited()
+                value_text = value_text.looked_at().delimited()
             )));
         }
         Ok(Some(if patterns.is_empty() {
@@ -1054,7 +1055,7 @@ impl FunctionEmitter<'_> {
             format!(
                 "matches!({value_text}, {})",
                 patterns.join(" | "),
-                value_text = value_text.delimited()
+                value_text = value_text.looked_at().delimited()
             )
         }))
     }
@@ -1092,8 +1093,8 @@ impl FunctionEmitter<'_> {
                     .map(|arm| self.erased_shape_test(*arm, "smelt_held", 0))
                     .collect::<Vec<_>>();
                 return Ok(format!(
-                    "{{ let smelt_held = &{}; {} }}",
-                    payload.tight(),
+                    "{{ let smelt_held = {}; {} }}",
+                    payload.looked_at().delimited(),
                     tests.join(" || ")
                 ));
             }
@@ -1112,7 +1113,7 @@ impl FunctionEmitter<'_> {
             } else {
                 format!(
                     "matches!({}, {})",
-                    payload.delimited(),
+                    payload.looked_at().delimited(),
                     patterns.join(" | ")
                 )
             })
@@ -1120,7 +1121,7 @@ impl FunctionEmitter<'_> {
         if !optional {
             return Ok(RustExpr::atom(payload_check(&text)?));
         }
-        let present = payload_check(&RustExpr::path("smelt_value"))?;
+        let present = payload_check(&RustExpr::reference("smelt_value"))?;
         let check = match (none_passes, present.as_str()) {
             (true, "true") => "true".to_owned(),
             (false, "true") => format!("{}.is_some()", text.tight()),
@@ -1851,9 +1852,9 @@ impl FunctionEmitter<'_> {
                 })
                 .collect::<Vec<_>>();
             return Some(format!(
-                "match &{value_text} {{ {} }}",
+                "match {value_text} {{ {} }}",
                 arms.join(", "),
-                value_text = value_text.tight()
+                value_text = value_text.looked_at().delimited()
             ));
         }
         let patterns = members
@@ -1870,7 +1871,7 @@ impl FunctionEmitter<'_> {
             format!(
                 "matches!({value_text}, {})",
                 patterns.join(" | "),
-                value_text = value_text.delimited()
+                value_text = value_text.looked_at().delimited()
             )
         })
     }
@@ -2211,7 +2212,7 @@ impl FunctionEmitter<'_> {
             }
             .into_string());
         }
-        Ok(place.cloned_value().into_string())
+        Ok(self.stored_field_value(place, member, field).into_string())
     }
 
     /// An erased read of `value.field` on a concrete union whose every arm is
@@ -2695,10 +2696,13 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
-        Ok(Some(RustExpr::atom(format!(
-            "match &{receiver_text} {{ {arms} }}",
-            receiver_text = receiver_text.tight()
-        ))))
+        Ok(Some(
+            RustExpr::atom(format!(
+                "match &{receiver_text} {{ {arms} }}",
+                receiver_text = receiver_text.tight()
+            ))
+            .owned(),
+        ))
     }
 
     /// The type a READ of `field` through a generated union has, and how each
@@ -3259,7 +3263,9 @@ pub(crate) fn emit_union_definitions(
         // The adapter a generic bound asks for.
         let _python_crossing = emitter.python_adapter_crossing();
         for (member_index, member) in members.iter().enumerate() {
-            let erased = emitter.erase_rendered(&RustExpr::path("value"), *member)?;
+            // The union is taken, and its arm with it.
+            let held = RustExpr::path("value").given_up();
+            let erased = emitter.erase_rendered(&held, *member)?;
             output.push_str(&format!(
                 "            Self::M{member_index}(value) => {erased},\n",
                 erased = erased.delimited()

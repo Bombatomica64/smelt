@@ -837,7 +837,7 @@ fn main() {
     let _ = take(&*_smelt_tmp_2);
     ()
     });
-    let outer = _smelt_tmp_2.clone();
+    let outer = _smelt_tmp_2;
     let _smelt_tmp_3: () = (outer)();
     let _smelt_tmp_4: SmeltList<JsString> = SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_5: JsString = JsString::join(_smelt_tmp_4.borrow().iter(), &JsString::from(","));

@@ -1203,7 +1203,7 @@ fn main() {
     let _smelt_tmp_6: JsString = holder.describe();
     _smelt_tmp_7 = holder.slot.clone();
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_6), SmeltFormatArg::Bool(_smelt_tmp_7.first)]); };
-    let _smelt_tmp_9: Slot<bool, JsString, f64> = relabel(holder.slot.clone(), JsString::from("two"));
+    let _smelt_tmp_9: Slot<bool, JsString, f64> = relabel(&holder.slot.clone(), JsString::from("two"));
     relabelled = _smelt_tmp_9;
     let _smelt_tmp_10: JsString = relabelled.label();
     let _smelt_tmp_11: f64 = relabelled.count();
@@ -1213,7 +1213,7 @@ fn main() {
     let _smelt_tmp_14: JsString = config.name();
     let _smelt_tmp_15: f64 = config.amount();
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_14), SmeltFormatArg::Number(_smelt_tmp_15)]); };
-    let _smelt_tmp_17: JsString = read_config(config);
+    let _smelt_tmp_17: JsString = read_config(&config);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     _smelt_tmp_19 = SmeltList::from({ let smelt_list_items: Vec<bool> = vec![false, true]; smelt_list_items });
     let _smelt_tmp_20: Pair<bool, SmeltList<bool>> = Pair::new(true, _smelt_tmp_19);
@@ -1296,7 +1296,7 @@ impl<A: Clone + Default + 'static, B: Clone + Default + 'static> Pair<A, B> {
 
 use super::*;
 
-pub(crate) fn relabel(slot: Slot<bool, JsString, f64>, label: JsString) -> Slot<bool, JsString, f64> {
+pub(crate) fn relabel(slot: &Slot<bool, JsString, f64>, label: JsString) -> Slot<bool, JsString, f64> {
     let _smelt_tmp_4: f64;
     let _smelt_tmp_2: bool = slot.first;
     let _smelt_tmp_3: f64 = slot.count();
@@ -1305,7 +1305,7 @@ pub(crate) fn relabel(slot: Slot<bool, JsString, f64>, label: JsString) -> Slot<
     return _smelt_tmp_5;
 }
 
-pub(crate) fn read_config(input: Config<JsString, f64>) -> JsString {
+pub(crate) fn read_config(input: &Config<JsString, f64>) -> JsString {
     let _smelt_tmp_2: JsString;
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_1: JsString = input.name();

@@ -540,8 +540,10 @@ declare_needs! {
     /// (`Option<Option<T>>` members), which it tells apart by their layer.
     NestedAbsence,
     /// `IntoSmeltUnknown::smelt_is_nullish`: whether a value of a type
-    /// parameter is `null` or `undefined`, for `??`.
+    /// parameter is `null` or `undefined`, for `??` and `== null`.
     NullishTest,
+    /// `IntoSmeltUnknown::smelt_is_null`: which of the two it is, for `===`.
+    NullTest,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
@@ -1809,6 +1811,13 @@ impl RuntimeDemand {
             || (language == smelt_hir::Language::Python && compares_type_param(mir, locals, blocks))
         {
             self.add(Need::PyTypedParams);
+        }
+        let asked = crate::generic_inspection::absences_asked_of_params(mir, locals, blocks);
+        if asked.any {
+            self.add(Need::NullishTest);
+        }
+        if asked.tells_apart && language != smelt_hir::Language::Python {
+            self.add(Need::NullTest);
         }
         self.scan_body(mir, locals, blocks, return_ty);
         self.scan_operands(language, mir, locals, blocks);

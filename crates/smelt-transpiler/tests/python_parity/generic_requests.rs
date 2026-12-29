@@ -24,11 +24,11 @@ fn an_instance_has_the_types_its_callers_ask_for() -> TestResult {
         "fn limited<V>(n: SmeltPyInt) -> ::std::rc::Rc<dyn Fn(&V) -> SmeltList<V>> {",
         "fn limited_any(n: SmeltPyInt) -> ::std::rc::Rc<dyn Fn(SmeltPyValue) -> SmeltList<SmeltPyValue>> {",
         "fn through<W>(items: SmeltList<W>) -> SmeltList<W> {",
-        "fn swap<A, B>(a: A, b: B, n: SmeltPyInt) -> String {",
-        "fn nest(value: SmeltUnknown, depth: SmeltPyInt) -> SmeltPyInt {",
+        "fn swap<A, B>(a: A, b: B, n: &SmeltPyInt) -> String {",
+        "fn nest(value: SmeltUnknown, depth: &SmeltPyInt) -> SmeltPyInt {",
         "fn inner__smelt_of_outer<T>(held: T) -> SmeltList<T> {",
         "fn checked<T>(item: T, holds: Option<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> Result<T, ",
-        "fn largest<T, F0: Fn(&T) -> SmeltPyInt + ?Sized>(items: SmeltList<T>, measure: &F0) -> Option<T> {",
+        "fn largest<T, F0: Fn(&T) -> SmeltPyInt + ?Sized>(items: &SmeltList<T>, measure: &F0) -> Option<T> {",
     ] {
         ensure(
             program.contains(signature),
@@ -51,7 +51,7 @@ fn a_nested_function_may_reuse_the_name_of_a_type_parameter() -> TestResult {
     for signature in [
         "fn inner__smelt_of_outer<T>(n: SmeltPyInt, held: T) -> ",
         "fn shown__smelt_of_twin<T, T2>(item: T, held: T2) -> String {",
-        "fn shown__smelt_of_layered<T, T2>(others: SmeltList<T>, held: T2, more: SmeltList<T2>) -> ",
+        "fn shown__smelt_of_layered<T, T2>(others: &SmeltList<T>, held: T2, more: SmeltList<T2>) -> ",
     ] {
         ensure(
             program.contains(signature),

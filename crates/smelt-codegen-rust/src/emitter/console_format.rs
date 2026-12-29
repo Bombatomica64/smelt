@@ -333,7 +333,7 @@ impl FunctionEmitter<'_> {
                 });
             }
         }
-        Ok(format!("&{}", self.operand_expr(operand)?.tight()))
+        Ok(self.operand_expr(operand)?.looked_at().into_string())
     }
 
     /// The text of `operand` under `directive`.

@@ -848,28 +848,28 @@ fn main() {
     let mut _smelt_tmp_35: (JsString, JsString, f64);
     let _smelt_tmp_12: (JsString, JsString, f64) = (JsString::from("GET"), JsString::from("/a"), 1.0);
     let _smelt_tmp_13: (JsString, JsString, f64) = (JsString::from("POST"), JsString::from("/b"), 2.0);
-    let routes: Vec<(JsString, JsString, f64)> = vec![_smelt_tmp_12.clone(), _smelt_tmp_13.clone()];
+    let routes: Vec<(JsString, JsString, f64)> = vec![_smelt_tmp_12, _smelt_tmp_13];
     let mut i: usize = 0;
     loop {
     _smelt_tmp_15 = routes.len();
     _smelt_tmp_16 = i < _smelt_tmp_15;
     if !(_smelt_tmp_16) { break; }
     __smelt_spread = routes[i].clone();
-    let _smelt_tmp_17: JsString = record(__smelt_spread.0.clone(), __smelt_spread.1.clone(), __smelt_spread.2);
+    let _smelt_tmp_17: JsString = record(__smelt_spread.0.clone(), &__smelt_spread.1.clone(), __smelt_spread.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     i = i + 1;
     }
     tail = (JsString::from("/c"), 7.0);
     __smelt_spread_1 = tail;
-    let _smelt_tmp_21: JsString = record(JsString::from("DELETE"), __smelt_spread_1.0.clone(), __smelt_spread_1.1);
+    let _smelt_tmp_21: JsString = record(JsString::from("DELETE"), &__smelt_spread_1.0.clone(), __smelt_spread_1.1);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: f64| {
     let _smelt_tmp_4: JsString;
-    let _smelt_tmp_3: JsString = record(closure_arg_0, closure_arg_1, closure_arg_2);
+    let _smelt_tmp_3: JsString = record(closure_arg_0, &closure_arg_1, closure_arg_2);
     _smelt_tmp_4 = JsString::from("closure ") + &_smelt_tmp_3;
     _smelt_tmp_4
     });
-    via_closure = _smelt_tmp_23.clone();
+    via_closure = _smelt_tmp_23;
     __smelt_spread_2 = routes[0].clone();
     _smelt_tmp_24 = (via_closure)(__smelt_spread_2.0.clone(), __smelt_spread_2.1.clone(), __smelt_spread_2.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
@@ -880,15 +880,15 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
     let _smelt_tmp_29: (JsString, JsString, f64) = make_route();
     __smelt_spread_4 = _smelt_tmp_29;
-    let _smelt_tmp_30: JsString = record(__smelt_spread_4.0.clone(), __smelt_spread_4.1.clone(), __smelt_spread_4.2);
+    let _smelt_tmp_30: JsString = record(__smelt_spread_4.0.clone(), &__smelt_spread_4.1.clone(), __smelt_spread_4.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     _smelt_tmp_32 = SMELT_GLOBAL_EVALUATIONS_0.with(::std::cell::Cell::get);
     _smelt_tmp_33 = JsString::from("evaluations: ") + &JsString::from(smelt_number_to_string(_smelt_tmp_32));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
     _smelt_tmp_35 = (JsString::from("PATCH"), JsString::from("/maybe"), 4.0);
-    one_route = vec![_smelt_tmp_35.clone()];
+    one_route = vec![_smelt_tmp_35];
     __smelt_spread_5 = one_route[0].clone();
-    let _smelt_tmp_37: JsString = record(__smelt_spread_5.0.clone(), __smelt_spread_5.1.clone(), __smelt_spread_5.2);
+    let _smelt_tmp_37: JsString = record(__smelt_spread_5.0.clone(), &__smelt_spread_5.1.clone(), __smelt_spread_5.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     return;
 }
@@ -900,7 +900,7 @@ impl Sink {
     }
     fn take(&self, method: JsString, path: JsString, weight: f64) -> JsString {
     let _smelt_tmp_5: JsString;
-    let _smelt_tmp_4: JsString = record(method, path, weight);
+    let _smelt_tmp_4: JsString = record(method, &path, weight);
     _smelt_tmp_5 = JsString::from("method ") + &_smelt_tmp_4;
     return _smelt_tmp_5;
     }
@@ -913,9 +913,9 @@ impl Sink {
 
 use super::*;
 
-pub(crate) fn record(method: JsString, path: JsString, weight: f64) -> JsString {
+pub(crate) fn record(method: JsString, path: &JsString, weight: f64) -> JsString {
     let _smelt_tmp_3: JsString = method + &JsString::from(" ");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &path;
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + path;
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from(" @");
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from(smelt_number_to_string(weight));
     return _smelt_tmp_6;

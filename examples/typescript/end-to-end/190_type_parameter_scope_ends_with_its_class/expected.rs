@@ -924,7 +924,7 @@ impl<T: Clone + Default + 'static> Holder<T> {
     ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().value).clone()
     }
 });
-    this.0.borrow_mut().read = _smelt_tmp_2.clone();
+    this.0.borrow_mut().read = _smelt_tmp_2;
     this.0.borrow_mut().value = value;
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
@@ -932,7 +932,7 @@ impl<T: Clone + Default + 'static> Holder<T> {
     ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().value).clone()
     }
 });
-    this.0.borrow_mut().read = _smelt_tmp_3.clone();
+    this.0.borrow_mut().read = _smelt_tmp_3;
     return this;
     }
 }

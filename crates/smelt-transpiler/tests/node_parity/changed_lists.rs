@@ -55,7 +55,7 @@ fn callbacks_change_their_collection() -> TestResult {
         format!("the entries of a `Map<string, number>` are not typed:\n{program}"),
     )?;
     ensure(
-        program.contains("(m: SmeltJsMap<JsString, T>, keep: &F0) -> SmeltList<T>"),
+        program.contains("(m: &SmeltJsMap<JsString, T>, keep: &F0) -> SmeltList<T>"),
         format!("the generic walk of a `Map` lost its type parameter:\n{program}"),
     )
 }
@@ -86,8 +86,8 @@ fn callbacks_change_captured_variables() -> TestResult {
 fn aliased_record_reads() -> TestResult {
     let program = verified_program("aliased_record_reads", &[])?;
     for expected in [
-        "{ let smelt_field = w.0.borrow().n.clone(); smelt_field }",
-        "+ v.0.borrow().n.clone();",
+        "{ let smelt_field = w.0.borrow().n; smelt_field }",
+        "+ v.0.borrow().n;",
     ] {
         ensure(
             program.contains(expected),

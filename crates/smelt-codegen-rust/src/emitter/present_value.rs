@@ -86,7 +86,9 @@ impl FunctionEmitter<'_> {
 
 /// The value of the optional `value`, or a throw of the `TypeError` `message`.
 fn present_or_throw(value: &RustExpr, message: &str) -> RustExpr {
-    value.postfix(format!(
-        ".unwrap_or_else(|| smelt_throw_absent({message:?}))"
-    ))
+    value
+        .postfix(format!(
+            ".unwrap_or_else(|| smelt_throw_absent({message:?}))"
+        ))
+        .owned()
 }

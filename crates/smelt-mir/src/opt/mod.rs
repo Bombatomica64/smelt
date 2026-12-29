@@ -33,8 +33,6 @@ mod proven_unwrap;
 mod rest_call_fusion;
 pub mod shared_locals;
 mod temp_copy_forwarding;
-#[cfg(test)]
-mod testing;
 mod tuple_parts;
 mod unobserved_receiver_bind;
 mod unread_descriptions;

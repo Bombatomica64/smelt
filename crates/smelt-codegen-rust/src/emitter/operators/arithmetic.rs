@@ -332,6 +332,34 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Writes one side of `op`: a comparison only looks at a value it reads as
+    /// it is, any other operator takes it.
+    fn write_infix_side(
+        &self,
+        op: BinOp,
+        reading: Reading,
+        operand: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let is_comparison = matches!(
+            op,
+            BinOp::Lt
+                | BinOp::Lte
+                | BinOp::Gt
+                | BinOp::Gte
+                | BinOp::Eq
+                | BinOp::NotEq
+                | BinOp::StrictEq
+                | BinOp::StrictNotEq
+                | BinOp::JsStrictEq
+                | BinOp::JsStrictNotEq
+        );
+        if is_comparison && reading == Reading::Own {
+            self.operand_value_place_expr(operand)
+        } else {
+            self.write_reading(reading, operand)
+        }
+    }
+
     /// Writes `lhs op rhs` as `infix` says.
     pub(super) fn write_infix(
         &self,
@@ -340,8 +368,8 @@ impl FunctionEmitter<'_> {
         lhs: &Operand,
         rhs: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let left = self.write_reading(infix.left, lhs)?;
-        let right = self.write_reading(infix.right, rhs)?;
+        let left = self.write_infix_side(op, infix.left, lhs)?;
+        let right = self.write_infix_side(op, infix.right, rhs)?;
         let sign = smelt_hir::bin_op_text(op);
         let result = RustExpr::loose(if infix.is_grouped {
             format!("({}) {sign} ({})", left.delimited(), right.delimited())

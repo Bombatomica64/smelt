@@ -135,7 +135,7 @@ fn getter_order() -> TestResult {
     )?;
     let same_whenever = generated_fn(&program, "same_whenever")?;
     ensure(
-        !same_whenever.contains("= smelt_record_property(&rec, &key.clone());"),
+        !same_whenever.contains("= smelt_record_property("),
         format!("a read is held ahead of a sibling no getter can change:\n{same_whenever}"),
     )?;
     let unrelated = generated_fn(&program, "unrelated")?;
@@ -145,7 +145,7 @@ fn getter_order() -> TestResult {
     )?;
     let through_host = generated_fn(&program, "through_host")?;
     ensure(
-        through_host.contains("= bag.0.borrow().asked.clone();"),
+        through_host.contains("= bag.0.borrow().asked;"),
         format!("a member taken from a host class rules the getter's class out:\n{through_host}"),
     )
 }

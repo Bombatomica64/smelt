@@ -298,7 +298,7 @@ const NARROW_OUTPUT: &str = "2 #2.0\nabc ABC\n";
 fn a_typeof_test_narrows_a_property_read() -> TestResult {
     let what = "typeof narrows a property read";
     let rust = agrees_with_node(NARROW_TS, NARROW_OUTPUT, what)?;
-    has(&rust, " l: Loose", what)?;
+    has(&rust, "fn bump(l: &Loose)", what)?;
     has(&rust, "    n: SmeltUnion", what)?;
     Ok(())
 }

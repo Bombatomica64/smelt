@@ -793,17 +793,17 @@ fn main() {
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4
     });
-    let _smelt_tmp_2 = wrap(_smelt_tmp_1.clone());
-    wrapped = _smelt_tmp_2.clone();
+    let _smelt_tmp_2 = wrap(_smelt_tmp_1);
+    wrapped = _smelt_tmp_2;
     _smelt_tmp_3 = ::std::rc::Rc::new(|| {
     JsString::from("z")
     });
-    _smelt_tmp_4 = (wrapped)(JsString::from("a"), _smelt_tmp_3.clone());
+    _smelt_tmp_4 = (wrapped)(JsString::from("a"), _smelt_tmp_3);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     _smelt_tmp_6 = ::std::rc::Rc::new(|| {
     JsString::from("y")
     });
-    _smelt_tmp_7 = (wrapped)(JsString::from("b"), _smelt_tmp_6.clone());
+    _smelt_tmp_7 = (wrapped)(JsString::from("b"), _smelt_tmp_6);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     return;
 }
@@ -828,7 +828,7 @@ pub(crate) fn wrap(call: ::std::rc::Rc<dyn Fn(JsString, ::std::rc::Rc<dyn Fn() -
     _smelt_tmp_3
     }
 });
-    let again = _smelt_tmp_4.clone();
+    let again = _smelt_tmp_4;
     let _smelt_tmp_5: JsString = (again)();
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from("|");
     let _smelt_tmp_7: JsString = (again)();
@@ -836,5 +836,5 @@ pub(crate) fn wrap(call: ::std::rc::Rc<dyn Fn(JsString, ::std::rc::Rc<dyn Fn() -
     _smelt_tmp_8
     }
 });
-    return _smelt_tmp_1.clone();
+    return _smelt_tmp_1;
 }

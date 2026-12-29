@@ -1179,8 +1179,8 @@ console.log(new Tally().twice());
     assert_eq!(
         rust_items(&source, &["fn twice"]),
         r"fn twice(&self) -> f64 {
-let _ = self.bump({ let smelt_field = self.0.borrow().total.clone(); smelt_field });
-return self.0.borrow().total.clone();
+let _ = self.bump({ let smelt_field = self.0.borrow().total; smelt_field });
+return self.0.borrow().total;
 }"
     );
 }
@@ -1335,7 +1335,7 @@ fn a_dynamic_global_object_read_resolves_a_modeled_builtin_constructor() {
         rust_items(&source, &["fn f"]),
         r"fn f(name: SmeltUnknown) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltUnknown = smelt_global_object();
-return smelt_index_key(&_smelt_tmp_1, name);
+return smelt_index_key(&_smelt_tmp_1, &name);
 }"
     );
 }
@@ -1586,7 +1586,7 @@ return self._value.clone();
 }
 
 fn read(o: Ok_) -> SmeltPyInt {
-let _smelt_tmp_1: SmeltPyInt = o.ok_value().clone();
+let _smelt_tmp_1: SmeltPyInt = o.ok_value();
 return _smelt_tmp_1;
 }"
     );
@@ -1662,7 +1662,7 @@ console.log(counter.step(true, 2));
         rust_items(&source, &["fn step"]),
         r"fn step(&self, flag: bool, amount: f64) -> f64 {
 let mut next: f64;
-let next: f64 = if flag { self.0.borrow().total.clone() + amount } else { self.0.borrow().total.clone() - amount };
+let next: f64 = if flag { self.0.borrow().total + amount } else { self.0.borrow().total - amount };
 self.0.borrow_mut().total = next;
 return next;
 }"
@@ -1862,15 +1862,15 @@ export class Holder {
         r#"fn __smelt_get_active(&self) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: bool = self.inner == "";
 if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("empty".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("empty".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])))));
 }
 return Ok(self.inner.clone());
 }
 
 fn spread(&self) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([]);
-let _smelt_tmp_2: SmeltUnknown = SmeltUnknown::String((self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone()).into());
-let _smelt_tmp_3: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(smelt_copied_properties(&_smelt_tmp_2).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value))); _smelt_tmp_1.clone() };
+let _smelt_tmp_2: SmeltUnknown = SmeltUnknown::String((self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error))).into());
+let _smelt_tmp_3: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(smelt_copied_properties(&_smelt_tmp_2).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value))); _smelt_tmp_1 };
 return SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_3));
 }"#
     );
@@ -1903,7 +1903,7 @@ export class Holder {
     let rethrow = rust_items(&source, &["fn rethrow"]);
     assert!(rethrow.contains("let _smelt_tmp_4: JsString;"), "{rethrow}");
     assert!(
-        rethrow.contains("_smelt_tmp_4 = (self.__smelt_get_active()?).clone();"),
+        rethrow.contains("_smelt_tmp_4 = self.__smelt_get_active()?;"),
         "{rethrow}"
     );
 }
@@ -1945,7 +1945,7 @@ this.0.borrow_mut().tag = SmeltUnknown::Number(0.0 as f64);
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
 closure_arg_0
 });
-this.0.borrow_mut().pick = _smelt_tmp_1.clone();
+this.0.borrow_mut().pick = _smelt_tmp_1;
 return this;
 }
 fn other(&self, value: JsString) -> JsString {
@@ -1958,7 +1958,7 @@ let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
 let _smelt_tmp_1: JsString = closure_arg_0 + &JsString::from("!");
 _smelt_tmp_1
 });
-self.0.borrow_mut().pick = _smelt_tmp_2.clone();
+self.0.borrow_mut().pick = _smelt_tmp_2;
 let _smelt_tmp_3: JsString = ({ let smelt_field = self.0.borrow().pick.clone(); smelt_field })(value.clone());
 let _smelt_tmp_4: JsString = self.other(value);
 _smelt_tmp_5 = _smelt_tmp_3 + &_smelt_tmp_4;
@@ -1968,8 +1968,8 @@ return Ok(_smelt_tmp_5);
 #[allow(dead_code)]
 fn __smelt_proto_entries(&self) -> Vec<(String, SmeltUnknown)> {
 let mut smelt_proto_entries: Vec<(String, SmeltUnknown)> = Vec::new();
-smelt_proto_entries.push(("__smelt_method:other".to_owned(), { let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new({ let smelt_receiver = self.clone(); move |smelt_args: Vec<SmeltUnknown>| { let _ = &smelt_args; let smelt_result = smelt_receiver.other(SmeltFromUnknown::smelt_from_unknown(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined))); Ok(SmeltUnknown::String(smelt_result.into())) } }); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Picker::other")); smelt_register_function_length_once(&smelt_method, 1.0); SmeltUnknown::Function(smelt_method) }));
-smelt_proto_entries.push(("__smelt_method:run".to_owned(), { let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new({ let smelt_receiver = self.clone(); move |smelt_args: Vec<SmeltUnknown>| { let _ = &smelt_args; let smelt_result = smelt_receiver.run(SmeltFromUnknown::smelt_from_unknown(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined)))?; Ok(SmeltUnknown::String(smelt_result.into())) } }); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Picker::run")); smelt_register_function_length_once(&smelt_method, 1.0); SmeltUnknown::Function(smelt_method) }));
+smelt_proto_entries.push(("__smelt_method:other".to_owned(), { let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new({ let smelt_receiver = self.clone(); move |smelt_args: Vec<SmeltUnknown>| { let _ = &smelt_args; let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); let smelt_result = smelt_receiver.other(SmeltFromUnknown::smelt_from_unknown(smelt_given0.unwrap_or(SmeltUnknown::Undefined))); Ok(SmeltUnknown::String(smelt_result.into())) } }); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Picker::other")); smelt_register_function_length_once(&smelt_method, 1.0); SmeltUnknown::Function(smelt_method) }));
+smelt_proto_entries.push(("__smelt_method:run".to_owned(), { let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new({ let smelt_receiver = self.clone(); move |smelt_args: Vec<SmeltUnknown>| { let _ = &smelt_args; let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); let smelt_result = smelt_receiver.run(SmeltFromUnknown::smelt_from_unknown(smelt_given0.unwrap_or(SmeltUnknown::Undefined)))?; Ok(SmeltUnknown::String(smelt_result.into())) } }); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Picker::run")); smelt_register_function_length_once(&smelt_method, 1.0); SmeltUnknown::Function(smelt_method) }));
 smelt_proto_entries
 }
 }"#

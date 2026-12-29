@@ -142,7 +142,7 @@ impl FunctionEmitter<'_> {
         let key = self.symbol_source_name(field.name)?;
         let unknown_ty = self.type_id(Type::Unknown)?;
         let callee = self.rendered_at_type(
-            &RustExpr::chain(format!("smelt_live_member(&smelt_slot_source, {key:?})")),
+            &RustExpr::chain(format!("smelt_live_member(&smelt_slot_source, {key:?})")).owned(),
             unknown_ty,
             field.ty,
             scope,

@@ -775,15 +775,15 @@ fn main() {
     let counted: Config = Config { label: None::<JsString>, count: Some(41.0) };
     let _smelt_tmp_7: Config = Config { label: None::<JsString>, count: Some(7.0) };
     let nested: Outer = Outer { inner: Some(_smelt_tmp_7) };
-    let _smelt_tmp_9: JsString = label_of(empty.clone());
+    let _smelt_tmp_9: JsString = label_of(&empty);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
-    let _smelt_tmp_11: f64 = count_plus_one(empty);
+    let _smelt_tmp_11: f64 = count_plus_one(&empty);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_11))); };
-    let _smelt_tmp_13: JsString = label_of(partial);
+    let _smelt_tmp_13: JsString = label_of(&partial);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
-    let _smelt_tmp_15: f64 = count_plus_one(counted);
+    let _smelt_tmp_15: f64 = count_plus_one(&counted);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_15))); };
-    let _smelt_tmp_17: f64 = inner_count(nested);
+    let _smelt_tmp_17: f64 = inner_count(&nested);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_17))); };
     return;
 }
@@ -795,7 +795,7 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn label_of(config: Config) -> JsString {
+pub(crate) fn label_of(config: &Config) -> JsString {
     let mut _smelt_tmp_3: JsString;
     let label: Option<JsString> = config.label.clone();
     let _smelt_tmp_2: bool = label.is_none();
@@ -803,7 +803,7 @@ pub(crate) fn label_of(config: Config) -> JsString {
     return _smelt_tmp_3;
 }
 
-pub(crate) fn count_plus_one(config: Config) -> f64 {
+pub(crate) fn count_plus_one(config: &Config) -> f64 {
     let mut _smelt_tmp_3: f64;
     let _smelt_tmp_5: f64;
     let count: Option<f64> = config.count.clone();
@@ -817,14 +817,14 @@ pub(crate) fn count_plus_one(config: Config) -> f64 {
     return _smelt_tmp_3;
 }
 
-pub(crate) fn inner_count(outer: Outer) -> f64 {
+pub(crate) fn inner_count(outer: &Outer) -> f64 {
     let mut _smelt_tmp_3: f64;
     let inner: Option<Config> = outer.inner.clone();
     let _smelt_tmp_2: bool = inner.is_none();
     if _smelt_tmp_2 {
     _smelt_tmp_3 = -2.0;
     } else {
-    let _smelt_tmp_5: f64 = count_plus_one(inner.expect("optional value was absent after narrowing"));
+    let _smelt_tmp_5: f64 = count_plus_one(&inner.expect("optional value was absent after narrowing"));
     _smelt_tmp_3 = _smelt_tmp_5;
     }
     return _smelt_tmp_3;

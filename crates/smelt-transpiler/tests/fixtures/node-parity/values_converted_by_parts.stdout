@@ -1,0 +1,142 @@
+make Pair
+[{"n":1,"s":"a"},"p"]
+make Pair
+[{"n":1,"s":"a"},"p"] none
+make Pair
+make Pair
+[[{"n":1,"s":"a"},"p"],[{"n":1,"s":"a"},"p"]]
+make Pair
+{"k":[{"n":1,"s":"a"},"p"]}
+make Pair
+k [ { n: 1, s: 'a' }, 'p' ]
+make Pair
+[{"n":1,"s":"a"},"p"]
+make Pair
+[{"n":1,"s":"a"},"p"]
+make Pair
+[{"n":1,"s":"a"},"p"]
+make Pair
+[{"n":1,"s":"a"},"p"]
+make Pair
+made
+[{"n":1,"s":"a"},"p"]
+make Pair
+[[{"n":1,"s":"a"},"p"]]
+make Nest
+[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}]
+make Nest
+[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}] none
+make Nest
+make Nest
+[[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}],[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}]]
+make Nest
+{"k":[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}]}
+make Nest
+k [ [ { n: 2, s: 'b' }, 'q' ], { n: 3, s: 'c' } ]
+make Nest
+[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}]
+make Nest
+[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}]
+make Nest
+[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}]
+make Nest
+[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}]
+make Nest
+made
+[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}]
+make Nest
+[[[{"n":2,"s":"b"},"q"],{"n":3,"s":"c"}]]
+make OptPart
+[{"n":4,"s":"d"},["r"]]
+make OptPart
+[{"n":4,"s":"d"},["r"]] none
+make OptPart
+make OptPart
+[[{"n":4,"s":"d"},["r"]],[{"n":4,"s":"d"},["r"]]]
+make OptPart
+{"k":[{"n":4,"s":"d"},["r"]]}
+make OptPart
+k [ { n: 4, s: 'd' }, [ 'r' ] ]
+make OptPart
+[{"n":4,"s":"d"},["r"]]
+make OptPart
+[{"n":4,"s":"d"},["r"]]
+make OptPart
+[{"n":4,"s":"d"},["r"]]
+make OptPart
+[{"n":4,"s":"d"},["r"]]
+make OptPart
+made
+[{"n":4,"s":"d"},["r"]]
+make OptPart
+[[{"n":4,"s":"d"},["r"]]]
+make Uni
+[{"n":5,"s":"e"},"t"]
+make Uni
+[{"n":5,"s":"e"},"t"] none
+make Uni
+make Uni
+[[{"n":5,"s":"e"},"t"],[{"n":5,"s":"e"},"t"]]
+make Uni
+{"k":[{"n":5,"s":"e"},"t"]}
+make Uni
+k [ { n: 5, s: 'e' }, 't' ]
+make Uni
+[{"n":5,"s":"e"},"t"]
+make Uni
+[{"n":5,"s":"e"},"t"]
+make Uni
+[{"n":5,"s":"e"},"t"]
+make Uni
+[{"n":5,"s":"e"},"t"]
+make Uni
+made
+[{"n":5,"s":"e"},"t"]
+make Uni
+[[{"n":5,"s":"e"},"t"]]
+make Lists
+{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]}
+make Lists
+{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]} none
+make Lists
+make Lists
+[{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]},{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]}]
+make Lists
+{"k":{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]}}
+make Lists
+k { a: [ { n: 6, s: 'f' } ], b: [ 'u', { n: 7, s: 'g' } ] }
+make Lists
+{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]}
+make Lists
+{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]}
+make Lists
+{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]}
+make Lists
+{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]}
+make Lists
+made
+{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]}
+make Lists
+[{"a":[{"n":6,"s":"f"}],"b":["u",{"n":7,"s":"g"}]}]
+make Fn
+[null,"f"]
+make Fn
+[null,"f"] none
+make Fn
+make Fn
+[[null,"f"],[null,"f"]]
+make Fn
+{"k":[null,"f"]}
+make Fn
+[null,"f"]
+make Fn
+[null,"f"]
+make Fn
+[null,"f"]
+make Fn
+[null,"f"]
+make Fn
+made
+[null,"f"]
+make Fn
+[[null,"f"]]

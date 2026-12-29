@@ -26,6 +26,8 @@ const REVIEWED: &[(&str, &str)] = &[
     ("class_widening.rs", "&*smelt_source))"),
     ("reference_storage.rs", "&*self.0.borrow(), formatter)"),
     ("console_inspect_prelude.rs", "&*{read}.value()"),
+    // A parameter the function writes into, a `&mut T` (`RustExpr::unique_reference`).
+    ("rust.rs", "&*{}"),
     // A borrowed function, whose address is the adapter's.
     ("counted_calls.rs", "&*{}).cast::<()>() as usize)"),
     // An `Rc` of a class's shared state, borrowed as the trait object.

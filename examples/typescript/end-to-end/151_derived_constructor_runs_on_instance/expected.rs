@@ -1670,7 +1670,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_29), SmeltFormatArg::Number(_smelt_tmp_30)]); };
     let _smelt_tmp_32: DoubleTally = DoubleTally::new();
     tally = _smelt_tmp_32;
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(tally.0.borrow().total.clone()), tally.0.borrow().history.clone(), tally.0.borrow().doubled.clone())); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(tally.0.borrow().total), tally.0.borrow().history.clone(), tally.0.borrow().doubled)); };
     let _smelt_tmp_34: Point4 = Point4::new(JsString::from("p"));
     p4 = _smelt_tmp_34;
     let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_console_number(p4.x), smelt_console_number(p4.y), smelt_console_number(p4.z), smelt_console_number(p4.w), p4.tag.clone())); };
@@ -1707,7 +1707,7 @@ impl Greeter {
     _smelt_tmp_3
     }
 });
-    this.0.borrow_mut().greet = _smelt_tmp_1.clone();
+    this.0.borrow_mut().greet = _smelt_tmp_1;
     return this;
     }
 }
@@ -1734,7 +1734,7 @@ impl SmartGreeter {
     _smelt_tmp_3
     }
 });
-    this.0.borrow_mut().greet = _smelt_tmp_1.clone();
+    this.0.borrow_mut().greet = _smelt_tmp_1;
     return this;
     }
 }
@@ -1759,7 +1759,7 @@ impl AppBase {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().add = _smelt_tmp_5.clone();
+    this.0.borrow_mut().add = _smelt_tmp_5;
     _smelt_tmp_6 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
@@ -1770,7 +1770,7 @@ impl AppBase {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().handle = _smelt_tmp_6.clone();
+    this.0.borrow_mut().handle = _smelt_tmp_6;
     return this;
     }
 }
@@ -1802,7 +1802,7 @@ impl App {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().add = _smelt_tmp_5.clone();
+    this.0.borrow_mut().add = _smelt_tmp_5;
     _smelt_tmp_6 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
@@ -1813,7 +1813,7 @@ impl App {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().handle = _smelt_tmp_6.clone();
+    this.0.borrow_mut().handle = _smelt_tmp_6;
     return this;
     }
 }
@@ -1845,7 +1845,7 @@ impl PlainApp {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().add = _smelt_tmp_5.clone();
+    this.0.borrow_mut().add = _smelt_tmp_5;
     _smelt_tmp_6 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
@@ -1856,7 +1856,7 @@ impl PlainApp {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().handle = _smelt_tmp_6.clone();
+    this.0.borrow_mut().handle = _smelt_tmp_6;
     return this;
     }
 }
@@ -1867,12 +1867,12 @@ impl Tally {
     let mut this: Self = Tally(::std::rc::Rc::new(::std::cell::RefCell::new(TallyInner { total: 0.0, history: JsString::new() })));
     this.0.borrow_mut().total = 0.0;
     let _ = this.bump(seed);
-    _smelt_tmp_3 = JsString::from("seeded ") + &JsString::from(smelt_number_to_string(this.0.borrow().total.clone()));
+    _smelt_tmp_3 = JsString::from("seeded ") + &JsString::from(smelt_number_to_string(this.0.borrow().total));
     this.0.borrow_mut().history = _smelt_tmp_3;
     return this;
     }
     fn bump(&self, by: f64) -> () {
-    let _smelt_tmp_2: f64 = self.0.borrow().total.clone() + by;
+    let _smelt_tmp_2: f64 = self.0.borrow().total + by;
     self.0.borrow_mut().total = _smelt_tmp_2;
     return;
     }
@@ -1884,7 +1884,7 @@ impl DoubleTally {
     let _smelt_tmp_1: Self = Self::__smelt_init_Tally(this, 5.0);
     this = _smelt_tmp_1;
     this.0.borrow_mut().doubled = true;
-    let _ = this.bump({ let smelt_field = this.0.borrow().total.clone(); smelt_field });
+    let _ = this.bump({ let smelt_field = this.0.borrow().total; smelt_field });
     return this;
     }
     fn __smelt_init_Tally(smelt_receiver: Self, seed: f64) -> Self {
@@ -1892,12 +1892,12 @@ impl DoubleTally {
     let mut this: Self = smelt_receiver;
     this.0.borrow_mut().total = 0.0;
     let _ = this.bump(seed);
-    _smelt_tmp_3 = JsString::from("seeded ") + &JsString::from(smelt_number_to_string(this.0.borrow().total.clone()));
+    _smelt_tmp_3 = JsString::from("seeded ") + &JsString::from(smelt_number_to_string(this.0.borrow().total));
     this.0.borrow_mut().history = _smelt_tmp_3;
     return this;
     }
     fn bump(&self, by: f64) -> () {
-    let _smelt_tmp_2: f64 = self.0.borrow().total.clone() + by;
+    let _smelt_tmp_2: f64 = self.0.borrow().total + by;
     self.0.borrow_mut().total = _smelt_tmp_2;
     return;
     }
@@ -1963,9 +1963,9 @@ impl Point4 {
 
 impl Counter {
     fn next(&self) -> f64 {
-    let _smelt_tmp_1: f64 = self.0.borrow().count.clone() + 2.0;
+    let _smelt_tmp_1: f64 = self.0.borrow().count + 2.0;
     self.0.borrow_mut().count = _smelt_tmp_1;
-    return self.0.borrow().count.clone();
+    return self.0.borrow().count;
     }
 }
 
@@ -1983,9 +1983,9 @@ impl FromThree {
     return this;
     }
     fn next(&self) -> f64 {
-    let _smelt_tmp_1: f64 = self.0.borrow().count.clone() + 2.0;
+    let _smelt_tmp_1: f64 = self.0.borrow().count + 2.0;
     self.0.borrow_mut().count = _smelt_tmp_1;
-    return self.0.borrow().count.clone();
+    return self.0.borrow().count;
     }
 }
 

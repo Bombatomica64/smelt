@@ -36,6 +36,12 @@ def keys() -> None:
         print(names[checked])
     except KeyError:
         print("absent")
+    names[checked] = "third"
+    print(names.pop(checked), len(names))
+    try:
+        print(names.pop(checked))
+    except KeyError:
+        print("absent")
     steps: set[Step] = {checked, checked}
     print(len(steps), known(steps, checked), known(steps, double))
     steps.discard(checked)
