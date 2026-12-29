@@ -4,6 +4,7 @@
 
 use crate::SmeltError;
 use crate::lowering::js_text::js_str_text;
+use crate::lowering::state::class_registry::StaticMethodsInFlight;
 use crate::lowering::support::visibility;
 use crate::lowering::{ModuleBuilder, specialization};
 use oxc::ast::ast::{
@@ -863,11 +864,15 @@ impl ModuleBuilder<'_> {
                 this.classes
                     .push_statics_in_flight(class_source_name.clone(), static_fields.clone());
                 let static_method_sigs = this.class_static_method_signatures(&class.body.body)?;
-                this.classes.push_static_methods_in_flight(
-                    class_source_name.clone(),
-                    class_name,
-                    static_method_sigs,
-                );
+                let static_accessor_sigs =
+                    this.class_static_accessor_signatures(&class.body.body)?;
+                this.classes
+                    .push_static_methods_in_flight(StaticMethodsInFlight {
+                        name: class_source_name.clone(),
+                        symbol: class_name,
+                        methods: static_method_sigs,
+                        accessors: static_accessor_sigs,
+                    });
                 let method_sigs = this.class_method_signatures(&class.body.body)?;
                 let generic_methods = this.generic_method_names(&class.body.body)?;
                 let mut virtual_method_fields =

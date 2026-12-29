@@ -109,3 +109,10 @@ fn early_exits_close_untyped_iterators() -> TestResult {
 fn untyped_values_that_do_not_iterate() -> TestResult {
     verified_program("untyped_values_that_do_not_iterate", &[]).map(drop)
 }
+
+/// When the body of a loop and the iterator's `return()` both throw, the body's
+/// error is the one reported; after `break` or `return` it is `return()`'s.
+#[test]
+fn errors_while_a_loop_closes() -> TestResult {
+    verified_program("errors_while_a_loop_closes", &[]).map(drop)
+}

@@ -1871,6 +1871,9 @@ struct ModuleBuilder<'ctx> {
     /// The classes around the current place, innermost last, for the private
     /// names they declare ([`private_in`]).
     private_scopes: Vec<private_in::PrivateScope>,
+    /// The object a private static is used on that was tested to be its class, by
+    /// its place, with the name of the class (`private_in`).
+    tested_private_class: Option<(oxc::span::Span, String)>,
     /// What `this` names in a type annotation, inside a class ([`this_types`]).
     this_type: Option<this_types::ThisType>,
     /// The class whose static field initializer is being lowered, if any.

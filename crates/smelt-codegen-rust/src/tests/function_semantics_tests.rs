@@ -129,7 +129,10 @@ export function joined(names?: Set<string>): string {
 /// once, so neither is copied, and leaving the loop early asks its flag.
 #[test]
 fn a_loop_over_an_untyped_iterable_copies_nothing() {
-    let source = source_for(
+    let mut ctx = HirCtx::new();
+    ctx.makes_iterators = true;
+    let source = source_in(
+        ctx,
         r"
 export function* counted(): Generator<number> { yield 1; }
 export function first(items: any, stop: any): any {
