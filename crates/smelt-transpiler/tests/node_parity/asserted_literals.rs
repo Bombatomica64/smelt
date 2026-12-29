@@ -103,7 +103,7 @@ fn optional_list_literals() -> TestResult {
     ensure(
         ["1.0", "2.0"].iter().all(|id| {
             !program.contains(&format!(
-                "SmeltRecord::from([(JsString::from(\"id\"), SmeltUnknown::Number({id}"
+                "SmeltRecord::from([(smelt_text!(\"id\").clone(), SmeltUnknown::Number({id}"
             ))
         }),
         "an item asserted to be an `Item` is built as one",

@@ -532,7 +532,7 @@ impl FunctionEmitter<'_> {
             // A program that holds `process.env` as a value can write to it.
             Rvalue::ProcessEnvRead { name } if self.context.demand().has(Need::ProcessEnv) => {
                 Ok(RustExpr::chain(format!(
-                    "smelt_process_env().get(&JsString::from({name:?})).flatten()"
+                    "smelt_process_env().get(smelt_text!({name:?})).flatten()"
                 )))
             }
             Rvalue::ProcessEnvRead { name } => {

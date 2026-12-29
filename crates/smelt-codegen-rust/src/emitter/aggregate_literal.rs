@@ -876,7 +876,8 @@ impl FunctionEmitter<'_> {
         let mut properties = Vec::new();
         for (key, value) in undeclared {
             properties.push(format!(
-                "(JsString::from({key:?}), {})",
+                "({}, {})",
+                RustExpr::js_string_literal(&key).cloned_value(),
                 self.erase(value)?.delimited()
             ));
         }

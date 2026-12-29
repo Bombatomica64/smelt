@@ -107,8 +107,8 @@ impl FunctionEmitter<'_> {
         };
         Ok(RenderedCall::propagating(
             RustExpr::atom(URL_NEW_FN).postfix(format!(
-                "(&{input_text}, {base_text})",
-                input_text = input_text.tight()
+                "({input_text}, {base_text})",
+                input_text = input_text.looked_at().delimited()
             )),
         ))
     }

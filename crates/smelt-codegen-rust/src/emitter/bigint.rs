@@ -501,8 +501,8 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(operand)?.as_cast_operand()
             )),
             Some(Type::String | Type::PyStr) => RustExpr::chain(format!(
-                "smelt_bigint_from_string(&{})",
-                self.operand_expr(operand)?.tight()
+                "smelt_bigint_from_string({})",
+                self.operand_expr(operand)?.looked_at().delimited()
             )),
             // `BigInt(true)` is `1n`; a boolean never throws.
             Some(Type::Bool) => RustExpr::loose(format!(

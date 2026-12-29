@@ -5437,6 +5437,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5838,12 +5851,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_8: SmeltGenerator<f64, (), ()> = range(0.0, 10.0, Some(5.0));
     let _smelt_tmp_9: SmeltList<f64> = _smelt_tmp_8.try_collect_yields().map(SmeltList::new)?;
     spread_range = _smelt_tmp_9;
-    _smelt_tmp_10 = JsString::join(spread_range.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    _smelt_tmp_10 = JsString::join(spread_range.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     let _smelt_tmp_12: SmeltGenerator<JsString, (), ()> = labels(3.0);
     let _smelt_tmp_13: SmeltList<JsString> = _smelt_tmp_12.try_collect_yields().map(SmeltList::new)?;
     names = _smelt_tmp_13;
-    _smelt_tmp_14 = JsString::join(names.borrow().iter(), &JsString::from(" "));
+    _smelt_tmp_14 = JsString::join(names.borrow().iter(), smelt_text!(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     let _smelt_tmp_16: SmeltGenerator<f64, (), ()> = range(2.0, 3.0, None::<f64>);
     let _smelt_tmp_17: SmeltList<f64> = _smelt_tmp_16.try_collect_yields().map(SmeltList::new)?;
@@ -5892,7 +5905,7 @@ pub(crate) fn labels(count: f64) -> SmeltGenerator<JsString, (), ()> {
     loop {
     _smelt_tmp_2 = i < count;
     if !(_smelt_tmp_2) { break; }
-    _smelt_tmp_4 = JsString::from("item-") + &JsString::from(smelt_number_to_string(i));
+    _smelt_tmp_4 = smelt_text!("item-").clone() + &JsString::from(smelt_number_to_string(i));
     _smelt_tmp_5 = { smelt_co.yield_(_smelt_tmp_4).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => smelt_value.unwrap_or_default(), SmeltGeneratorCommand::Return(smelt_value) => { let smelt_value = smelt_value.unwrap_or_default(); return smelt_value }, SmeltGeneratorCommand::Throw(smelt_error) => smelt_panic_throw(smelt_error) } };
     i = i + 1.0;
     }

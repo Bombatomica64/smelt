@@ -87,7 +87,7 @@ fn an_object_with_a_property_at_another_type_enters_as_a_copy() -> TestResult {
 fn an_array_literal_among_list_arms_keeps_its_values() -> TestResult {
     let program = verified_program("array_literal_among_list_arms", &[])?;
     ensure(
-        program.contains("(JsString::from(\"id\"), 2.0)"),
+        program.contains("(smelt_text!(\"id\").clone(), 2.0)"),
         format!("the number of the literal is not one:\n{program}"),
     )
 }

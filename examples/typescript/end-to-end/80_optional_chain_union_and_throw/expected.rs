@@ -5659,6 +5659,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6118,12 +6131,12 @@ impl SmeltFromUnknown for Registry {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_1: JsString;
     let _smelt_tmp_5: JsString;
-    let _smelt_tmp_0: JsString = fill(None::<Registry>, &JsString::from("a"))?;
-    _smelt_tmp_1 = JsString::from("no receiver: ") + &_smelt_tmp_0;
+    let _smelt_tmp_0: JsString = fill(None::<Registry>, smelt_text!("a"))?;
+    _smelt_tmp_1 = smelt_text!("no receiver: ").clone() + &_smelt_tmp_0;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_1)); };
     let _smelt_tmp_3: Registry = Registry::new();
-    let _smelt_tmp_4: JsString = fill(Some(_smelt_tmp_3), &JsString::from("a"))?;
-    _smelt_tmp_5 = JsString::from("receiver: ") + &_smelt_tmp_4;
+    let _smelt_tmp_4: JsString = fill(Some(_smelt_tmp_3), smelt_text!("a"))?;
+    _smelt_tmp_5 = smelt_text!("receiver: ").clone() + &_smelt_tmp_4;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     return Ok(());
 }
@@ -6139,7 +6152,7 @@ impl Registry {
     let _smelt_tmp_6: SmeltRecord<JsString, bool>;
     let _smelt_tmp_3: bool = key == "";
     if _smelt_tmp_3 {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("empty key".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])))));
+    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("empty key").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
     }
     _smelt_tmp_6 = self.0.borrow()._seen.clone();
     _smelt_tmp_6.insert(key, value);
@@ -6149,7 +6162,7 @@ impl Registry {
     let mut _smelt_tmp_4: JsString;
     let _smelt_tmp_2: Option<bool> = self.0.borrow()._seen.clone().get(&key);
     let _smelt_tmp_3: bool = _smelt_tmp_2.is_none();
-    let _smelt_tmp_4: JsString = if _smelt_tmp_3 { JsString::from("absent") } else { JsString::from("present") };
+    let _smelt_tmp_4: JsString = if _smelt_tmp_3 { smelt_text!("absent").clone() } else { smelt_text!("present").clone() };
     return _smelt_tmp_4;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -6176,7 +6189,7 @@ pub(crate) fn fill(registry: Option<Registry>, key: &JsString) -> Result<JsStrin
     let _smelt_tmp_2: Option<()> = match registry.clone().as_ref() { Some(_smelt_value) => Some(_smelt_value.insert(key.clone(), true)?), None => None };
     let _smelt_tmp_3: bool = registry.is_none();
     if _smelt_tmp_3 {
-    _smelt_tmp_4 = JsString::from("no registry");
+    _smelt_tmp_4 = smelt_text!("no registry").clone();
     } else {
     _smelt_tmp_5 = registry.expect("optional value was absent after narrowing");
     let _smelt_tmp_6: JsString = _smelt_tmp_5.has(key.clone());

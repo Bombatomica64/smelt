@@ -5895,6 +5895,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6484,10 +6497,10 @@ pub(crate) async fn label(value: SmeltUnion2) -> Result<JsString, Box<dyn std::e
     if _smelt_tmp_1 {
     let _smelt_tmp_2: SmeltFuture<JsString> = match value { SmeltUnion2::M0(value) => SmeltFuture::<JsString>::resolved(value), SmeltUnion2::M1(value) => value };
     _smelt_tmp_3 = _smelt_tmp_2.await?;
-    _smelt_tmp_4 = JsString::from("deferred:") + &_smelt_tmp_3;
+    _smelt_tmp_4 = smelt_text!("deferred:").clone() + &_smelt_tmp_3;
     return Ok(_smelt_tmp_4);
     } else {
-    _smelt_tmp_5 = JsString::from("direct:") + &match value.into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_5 = smelt_text!("direct:").clone() + &match value.into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
     return Ok(_smelt_tmp_5);
     }
 }
@@ -6503,12 +6516,12 @@ pub(crate) fn size(value: SmeltUnion5) -> JsString {
     if _smelt_tmp_1 {
     _smelt_tmp_2 = Into::<SmeltList<_>>::into(match value { SmeltUnion5::M1(value) => value, SmeltUnion5::M0(_) => smelt_throw_union_arm("array", "string") });
     _smelt_tmp_3 = _smelt_tmp_2.len() as f64;
-    _smelt_tmp_4 = JsString::from("list:") + &JsString::from(smelt_number_to_string(_smelt_tmp_3));
+    _smelt_tmp_4 = smelt_text!("list:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_3));
     return _smelt_tmp_4;
     } else {
     _smelt_tmp_5 = match value { SmeltUnion5::M0(value) => value, SmeltUnion5::M1(_) => smelt_throw_union_arm("string", "array") };
     _smelt_tmp_6 = _smelt_tmp_5.len() as f64;
-    _smelt_tmp_7 = JsString::from("text:") + &JsString::from(smelt_number_to_string(_smelt_tmp_6));
+    _smelt_tmp_7 = smelt_text!("text:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_6));
     return _smelt_tmp_7;
     }
 }
@@ -6523,11 +6536,11 @@ pub(crate) fn lookup(value: SmeltUnion9) -> JsString {
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match value { SmeltUnion9::M1(value) => value, SmeltUnion9::M0(_) => smelt_throw_union_arm("object", "number") };
     _smelt_tmp_3 = _smelt_tmp_2.len() as f64;
-    _smelt_tmp_4 = JsString::from("map:") + &JsString::from(smelt_number_to_string(_smelt_tmp_3));
+    _smelt_tmp_4 = smelt_text!("map:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_3));
     return _smelt_tmp_4;
     } else {
     _smelt_tmp_5 = match value { SmeltUnion9::M0(value) => value, SmeltUnion9::M1(_) => smelt_throw_union_arm("number", "object") };
-    _smelt_tmp_6 = JsString::from("num:") + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
+    _smelt_tmp_6 = smelt_text!("num:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
     return _smelt_tmp_6;
     }
 }
@@ -6537,21 +6550,21 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_9: SmeltList<JsString>;
     let _smelt_tmp_14: SmeltJsMap<JsString, f64>;
-    let _smelt_tmp_0 = SmeltFuture::from_future_primed(Box::pin(label(SmeltUnion2::M0(JsString::from("now")))));
+    let _smelt_tmp_0 = SmeltFuture::from_future_primed(Box::pin(label(SmeltUnion2::M0(smelt_text!("now").clone()))));
     _smelt_tmp_1 = _smelt_tmp_0.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_1)); };
-    let _smelt_tmp_3: SmeltFuture<JsString> = SmeltFuture::resolved(JsString::from("later"));
+    let _smelt_tmp_3: SmeltFuture<JsString> = SmeltFuture::resolved(smelt_text!("later").clone());
     let _smelt_tmp_4 = SmeltFuture::from_future_primed(Box::pin(label(SmeltUnion2::M1(_smelt_tmp_3))));
     _smelt_tmp_5 = _smelt_tmp_4.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    let _smelt_tmp_7: JsString = size(SmeltUnion5::M0(JsString::from("abc")));
+    let _smelt_tmp_7: JsString = size(SmeltUnion5::M0(smelt_text!("abc").clone()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
-    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("b").clone()]; smelt_list_items });
     let _smelt_tmp_10: JsString = size(SmeltUnion5::M1(_smelt_tmp_9));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     let _smelt_tmp_12: JsString = lookup(SmeltUnion9::M0(7.0));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
-    _smelt_tmp_14 = SmeltJsMap::from([(JsString::from("a"), 3.0)]);
+    _smelt_tmp_14 = SmeltJsMap::from([(smelt_text!("a").clone(), 3.0)]);
     let _smelt_tmp_15: JsString = lookup(SmeltUnion9::M1(_smelt_tmp_14));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     return Ok(());

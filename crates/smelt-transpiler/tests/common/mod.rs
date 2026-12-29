@@ -26,6 +26,8 @@ use std::{
 
 use smelt_specialize::prereq::{locate_executable, missing_prerequisite};
 
+pub(crate) mod parity_cache;
+
 /// Result type used by integration tests.
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -743,6 +745,10 @@ pub(crate) fn run_generated_tests(
 /// Runs `command` (a `cargo build` or `cargo test --no-run` already carrying
 /// its subcommand) for `manifest` and returns every executable it reports, in
 /// build order.
+///
+/// NOTE: Changes to build flags, `CARGO_INCREMENTAL`, or `BuildSlot` settings
+/// here affect generated binaries and MUST bump `CRATE_CACHE_SCHEMA` in
+/// `parity_cache.rs`.
 fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResult<GeneratedBuild> {
     // A command already pointed at a build directory (a [`SharedDepsCrate`])
     // keeps it; every other generated crate takes a pooled one.
@@ -1048,13 +1054,31 @@ pub(crate) fn ensure_node_agrees_in_zone(
     {
         return missing_prerequisite(name, "npm");
     }
+    let cache_key = parity_cache::oracle_cache_key(&parity_cache::OracleKeyInput {
+        tool: "node",
+        zone,
+        entry,
+        files,
+        expected_stdout,
+    });
+    if let Some(key) = &cache_key {
+        if parity_cache::lookup_oracle(key) {
+            return Ok(());
+        }
+    } else {
+        parity_cache::record_uncacheable_oracle();
+    }
     let node_stdout = node_typescript_stdout_in_zone(files, entry, zone)?;
     ensure(
         node_stdout == expected_stdout,
         format!(
             "{name}: the golden stdout is not what `node` prints for the same source\n--- node\n{node_stdout}--- golden\n{expected_stdout}"
         ),
-    )
+    )?;
+    if let Some(key) = &cache_key {
+        parity_cache::store_oracle_pass(key);
+    }
+    Ok(())
 }
 
 /// Runs the `smelt` binary from the workspace root with extra environment.
@@ -1074,6 +1098,95 @@ pub(crate) fn smelt_with_env(args: &[&str], env: &[(&str, &Path)]) -> TestResult
         .into());
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+/// Parameters for [`verify_generated_crate_stdout`].
+#[non_exhaustive]
+pub(crate) struct CachedCrateCheck<'a> {
+    /// Temporary project root holding source fixtures and `dist/`.
+    pub(crate) project_root: &'a Path,
+    /// Cargo profile (`"dev"` or `"release"`).
+    pub(crate) profile: &'a str,
+    /// Test helper comparison mode included in the cache key.
+    pub(crate) comparison_mode: &'a str,
+    /// Environment variables explicitly set when running the generated binary.
+    pub(crate) env: &'a [(&'a str, &'a str)],
+    /// Environment variables explicitly unset when running the generated binary.
+    pub(crate) unset: &'a [&'a str],
+    /// Expected standard output.
+    pub(crate) expected: &'a str,
+    /// Diagnostic label printed on mismatch.
+    pub(crate) mismatch_label: &'a str,
+}
+
+/// Verifies that building and running the generated crate in `project_root/dist`
+/// produces `expected`, consulting and updating the cross-worktree parity cache
+/// only for pure crates and only after comparison passes.
+pub(crate) fn verify_generated_crate_stdout(
+    check: &CachedCrateCheck<'_>,
+    run: impl FnOnce(&Path) -> TestResult<String>,
+) -> TestResult {
+    verify_generated_crate_stdout_in(parity_cache::cache_root(), check, run)
+}
+
+/// [`verify_generated_crate_stdout`] against an explicit optional cache root
+/// (used by both production calls and isolated cache unit tests).
+pub(crate) fn verify_generated_crate_stdout_in(
+    cache_dir: Option<&Path>,
+    check: &CachedCrateCheck<'_>,
+    run: impl FnOnce(&Path) -> TestResult<String>,
+) -> TestResult {
+    let crate_dir = check.project_root.join("dist");
+    let dist_manifest = crate_dir.join("Cargo.toml");
+    let use_global_stats = cache_dir.is_some() && cache_dir == parity_cache::cache_root();
+    let cache_key = cache_dir.and_then(|_| {
+        parity_cache::crate_cache_key_for_test(&parity_cache::CrateRunKeyInput {
+            crate_dir: &crate_dir,
+            project_root: check.project_root,
+            profile: check.profile,
+            comparison_mode: check.comparison_mode,
+            args: &[],
+            stdin: &[],
+            env: check.env,
+            unset: check.unset,
+        })
+    });
+    if let (Some(root), Some(key)) = (cache_dir, &cache_key) {
+        let hit = if use_global_stats {
+            parity_cache::lookup_crate(key)
+        } else {
+            parity_cache::lookup_crate_in(root, key)
+        };
+        if let Some((cached_stdout, _)) = hit {
+            return ensure_eq(
+                &cached_stdout.as_str(),
+                &check.expected,
+                format!(
+                    "{}\n--- actual\n{cached_stdout}--- expected\n{}",
+                    check.mismatch_label, check.expected
+                ),
+            );
+        }
+    } else if use_global_stats {
+        parity_cache::record_uncacheable_crate();
+    }
+    let stdout = run(&dist_manifest)?;
+    ensure_eq(
+        &stdout.as_str(),
+        &check.expected,
+        format!(
+            "{}\n--- actual\n{stdout}--- expected\n{}",
+            check.mismatch_label, check.expected
+        ),
+    )?;
+    if let (Some(root), Some(key)) = (cache_dir, &cache_key) {
+        if use_global_stats {
+            parity_cache::store_crate_pass(key, &stdout, "");
+        } else {
+            parity_cache::store_crate_pass_in(root, key, &stdout, "");
+        }
+    }
+    Ok(())
 }
 
 /// Runs `cargo run --manifest-path` with `env` set (and every name in `unset`
@@ -1312,12 +1425,18 @@ build = false
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
     let expected_stdout = fs::read_to_string(example.join("expected.stdout"))?;
-    let actual_stdout = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
-    ensure(
-        actual_stdout == expected_stdout,
-        format!(
-            "{name}: runtime stdout mismatch\n--- generated\n{actual_stdout}--- golden\n{expected_stdout}"
-        ),
+    let mismatch_label = format!("{name}: runtime stdout mismatch");
+    verify_generated_crate_stdout(
+        &CachedCrateCheck {
+            project_root: project_path,
+            profile: "dev",
+            comparison_mode: "e2e-python",
+            env: &[],
+            unset: &[],
+            expected: &expected_stdout,
+            mismatch_label: &mismatch_label,
+        },
+        |dist_manifest| cargo_run_shared(dist_manifest, &shared),
     )?;
     ensure_python_agrees(&source, &expected_stdout, name)
 }
@@ -1370,6 +1489,20 @@ pub(crate) fn ensure_python_agrees(source: &str, expected_stdout: &str, name: &s
     if !python_runs_corpus() {
         return missing_prerequisite(name, PYTHON_ORACLE);
     }
+    let cache_key = parity_cache::oracle_cache_key(&parity_cache::OracleKeyInput {
+        tool: "python3",
+        zone: "",
+        entry: "main.py",
+        files: &[("main.py", source)],
+        expected_stdout,
+    });
+    if let Some(key) = &cache_key {
+        if parity_cache::lookup_oracle(key) {
+            return Ok(());
+        }
+    } else {
+        parity_cache::record_uncacheable_oracle();
+    }
     let project = TempProject::new()?;
     let root = project.path().join("python-oracle");
     fs::create_dir_all(&root)?;
@@ -1395,7 +1528,11 @@ pub(crate) fn ensure_python_agrees(source: &str, expected_stdout: &str, name: &s
         format!(
             "{name}: the golden stdout is not what `python3` prints for the same source\n--- python3\n{python_stdout}--- golden\n{expected_stdout}"
         ),
-    )
+    )?;
+    if let Some(key) = &cache_key {
+        parity_cache::store_oracle_pass(key);
+    }
+    Ok(())
 }
 
 /// The env var that turns the golden comparison into a golden REWRITE.
@@ -1552,11 +1689,18 @@ build = false
     };
 
     let expected_stdout = fs::read_to_string(example.join("expected.stdout"))?;
-    let actual_stdout = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
-    let output = ensure_eq(
-        &actual_stdout,
-        &expected_stdout,
-        format!("runtime stdout mismatch for {name}"),
+    let mismatch_label = format!("runtime stdout mismatch for {name}");
+    let output = verify_generated_crate_stdout(
+        &CachedCrateCheck {
+            project_root: project_path,
+            profile: "dev",
+            comparison_mode: "e2e-typescript",
+            env: &[],
+            unset: &[],
+            expected: &expected_stdout,
+            mismatch_label: &mismatch_label,
+        },
+        |dist_manifest| cargo_run_shared(dist_manifest, &shared),
     );
     // The golden itself must be Node's answer, or the comparison above only
     // proves Smelt agrees with an earlier Smelt.

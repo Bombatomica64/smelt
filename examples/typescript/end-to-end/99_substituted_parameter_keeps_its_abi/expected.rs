@@ -828,6 +828,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -978,14 +991,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_4.0.borrow().value))); };
     _smelt_tmp_7 = ({ let smelt_field = numbers.0.borrow().advance.clone(); smelt_field })(&7.0);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_7.0.borrow().value))); };
-    _smelt_tmp_9 = JsString::join(({ let smelt_field = numbers.0.borrow().seen.clone(); smelt_field }).borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    _smelt_tmp_9 = JsString::join(({ let smelt_field = numbers.0.borrow().seen.clone(); smelt_field }).borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
-    let _smelt_tmp_11: Chain<JsString> = Chain::new(JsString::from("a"));
+    let _smelt_tmp_11: Chain<JsString> = Chain::new(smelt_text!("a").clone());
     words = _smelt_tmp_11;
-    _smelt_tmp_13 = ({ let smelt_field = words.0.borrow().advance.clone(); smelt_field })(&JsString::from("b"));
+    _smelt_tmp_13 = ({ let smelt_field = words.0.borrow().advance.clone(); smelt_field })(smelt_text!("b"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13.0.borrow().value.clone())); };
-    _smelt_tmp_16 = ({ let smelt_field = words.0.borrow().advance.clone(); smelt_field })(&JsString::from("c"));
-    _smelt_tmp_17 = JsString::join(({ let smelt_field = _smelt_tmp_16.0.borrow().seen.clone(); smelt_field }).borrow().iter(), &JsString::from("|"));
+    _smelt_tmp_16 = ({ let smelt_field = words.0.borrow().advance.clone(); smelt_field })(smelt_text!("c"));
+    _smelt_tmp_17 = JsString::join(({ let smelt_field = _smelt_tmp_16.0.borrow().seen.clone(); smelt_field }).borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     return Ok(());
 }

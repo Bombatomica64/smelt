@@ -497,7 +497,7 @@ return xs;
 }
 
 fn use_drop_strings() -> SmeltList<JsString> {
-let mut ys: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
+let mut ys: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("b").clone()]; smelt_list_items });
 let _smelt_tmp_2: SmeltList<JsString> = { let smelt_mut_call_result = drop_first(&mut ys); smelt_mut_call_result };
 return ys;
 }"#
@@ -569,7 +569,7 @@ console.log(new App<number>().handle('/x'));
     );
 
     assert!(
-        source.contains("Self::__smelt_init_AppBase(this, JsString::from(\"app\"))"),
+        source.contains("Self::__smelt_init_AppBase(this, smelt_text!(\"app\").clone())"),
         "{source}"
     );
     assert!(

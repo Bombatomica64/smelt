@@ -5207,6 +5207,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5595,18 +5608,18 @@ fn main() {
     let explicit: Option<JsString>;
     let _smelt_tmp_7: Option<f64>;
     let _smelt_tmp_9: Option<f64>;
-    let _smelt_tmp_2: Option<JsString> = label_of(Some(JsString::from("ada")));
+    let _smelt_tmp_2: Option<JsString> = label_of(Some(smelt_text!("ada").clone()));
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_2 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _smelt_tmp_4: Option<JsString> = label_of(None::<JsString>);
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_4 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    scores = SmeltJsMap::from([(JsString::from("a"), 1.0)]);
-    _smelt_tmp_7 = scores.get(&JsString::from("a"));
+    scores = SmeltJsMap::from([(smelt_text!("a").clone(), 1.0)]);
+    _smelt_tmp_7 = scores.get(smelt_text!("a"));
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_7 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() })); };
-    _smelt_tmp_9 = scores.get(&JsString::from("z"));
+    _smelt_tmp_9 = scores.get(smelt_text!("z"));
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_9 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() })); };
-    explicit = Some(JsString::from("set"));
+    explicit = Some(smelt_text!("set").clone());
     let _ = { smelt_console_log(format_args!("{}", match &explicit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    let _smelt_tmp_12: Option<JsString> = label_of(Some(JsString::from("ada")));
+    let _smelt_tmp_12: Option<JsString> = label_of(Some(smelt_text!("ada").clone()));
     let _smelt_tmp_13: Option<JsString> = label_of(None::<JsString>);
     let _ = { smelt_console_log(format_args!("{} {} {}", match &_smelt_tmp_12 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_13 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &explicit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     return;

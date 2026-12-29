@@ -1390,6 +1390,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// A WHATWG `Headers` list: ordered name/value pairs, case-insensitive
 /// names, comma-joined reads, and the `Set-Cookie` carve-out.
 #[derive(Clone)]
@@ -1580,13 +1593,13 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 fn main() {
     let _smelt_tmp_7: SmeltRecord<JsString, JsString>;
-    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-token"), JsString::from("from-headers")]; smelt_list_items });
+    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("x-token").clone(), smelt_text!("from-headers").clone()]; smelt_list_items });
     let _smelt_tmp_2: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1]; smelt_list_items });
     let preset: SmeltHeaders = SmeltHeaders::from_pairs(_smelt_tmp_2.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     let _smelt_tmp_4: SmeltResponse = make(Some(preset), None::<SmeltRecord<JsString, JsString>>);
     let _smelt_tmp_5: JsString = show(&_smelt_tmp_4);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    _smelt_tmp_7 = SmeltRecord::from([(JsString::from("x-token"), JsString::from("from-record"))]);
+    _smelt_tmp_7 = SmeltRecord::from([(smelt_text!("x-token").clone(), smelt_text!("from-record").clone())]);
     let _smelt_tmp_8: SmeltResponse = make(None::<SmeltHeaders>, Some(_smelt_tmp_7));
     let _smelt_tmp_9: JsString = show(&_smelt_tmp_8);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
@@ -1608,17 +1621,17 @@ pub(crate) fn make(preferred: Option<SmeltHeaders>, extra: Option<SmeltRecord<Js
     let _smelt_tmp_5: SmeltResponse;
     let _smelt_tmp_2: bool = preferred.is_none();
     let _smelt_tmp_3: Option<SmeltHeaders> = if _smelt_tmp_2 { extra.map(|smelt_value| SmeltHeaders::from_pairs(smelt_value.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>())) } else { preferred };
-    _smelt_tmp_5 = SmeltResponse::from_parts(201.0, JsString::new(), match _smelt_tmp_3 { Some(smelt_init_headers) => SmeltHeaders::from_pairs(smelt_init_headers.entries_sorted()), None => SmeltHeaders::new() }, SmeltBody::from_text(&JsString::from("ok")));
+    _smelt_tmp_5 = SmeltResponse::from_parts(201.0, JsString::new(), match _smelt_tmp_3 { Some(smelt_init_headers) => SmeltHeaders::from_pairs(smelt_init_headers.entries_sorted()), None => SmeltHeaders::new() }, SmeltBody::from_text(smelt_text!("ok")));
     return _smelt_tmp_5;
 }
 
 pub(crate) fn show(response: &SmeltResponse) -> JsString {
     let _smelt_tmp_1: f64 = response.status();
-    let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
+    let _smelt_tmp_2: JsString = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + smelt_text!(":");
     let _smelt_tmp_4: SmeltHeaders = response.headers();
-    let _smelt_tmp_5: Option<JsString> = (_smelt_tmp_4.get(&JsString::from("x-token"))).map(JsString::from);
-    let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(JsString::from("-"));
+    let _smelt_tmp_5: Option<JsString> = (_smelt_tmp_4.get(smelt_text!("x-token"))).map(JsString::from);
+    let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(smelt_text!("-").clone());
     let _smelt_tmp_7: JsString = _smelt_tmp_3 + &_smelt_tmp_6;
     return _smelt_tmp_7;
 }

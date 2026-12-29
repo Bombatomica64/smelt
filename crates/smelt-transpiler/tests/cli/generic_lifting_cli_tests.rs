@@ -506,7 +506,7 @@ fn any_parameter_passed_along_is_an_implicit_generic() -> TestResult {
         "pub(crate) fn sink(x: SmeltUnknown, label: JsString) -> JsString {".to_owned(),
         "pub(crate) fn rebind(mut x: SmeltUnknown) -> JsString {".to_owned(),
         "pub(crate) fn is_nothing(x: &SmeltUnknown) -> bool {".to_owned(),
-        "forward(n, JsString::from(\"a\"))".to_owned(),
+        "forward(n, smelt_text!(\"a\").clone())".to_owned(),
         "holder(n, &xs)".to_owned(),
     ] {
         ensure(

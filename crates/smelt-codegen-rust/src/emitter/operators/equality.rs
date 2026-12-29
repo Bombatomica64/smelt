@@ -1184,11 +1184,14 @@ impl FunctionEmitter<'_> {
             )),
             EqualityRule::UnionArm { union, arm } => {
                 let (held, primitive) = union.of(lhs, rhs);
+                let text = self.operand_borrow_expr(primitive)?;
                 RustExpr::atom(format!(
                     "matches!({}, {}::M{arm}(smelt_held) if *smelt_held == {})",
                     self.operand_borrow_expr(held)?.looked_at().delimited(),
                     self.union_name(self.operand_ty(held)?),
-                    compared(&self.operand_borrow_expr(primitive)?).as_binary_operand(),
+                    // A literal is compared as the text it spells.
+                    text.string_literal_token()
+                        .unwrap_or(&compared(&text).as_binary_operand()),
                 ))
             }
             EqualityRule::Erased => self.write_erased_equality(op, lhs, rhs)?,
