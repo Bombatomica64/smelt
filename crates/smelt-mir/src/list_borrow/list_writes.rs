@@ -40,6 +40,11 @@ impl ListWrites {
     pub(crate) fn compute(mir: &Mir) -> Self {
         let mut analysis = Analysis::new(mir);
         analysis.solve_effects();
+        Self::of(&analysis, mir)
+    }
+
+    /// The writes of every body of `mir`, which `analysis` solved the effects of.
+    pub(super) fn of(analysis: &Analysis<'_>, mir: &Mir) -> Self {
         let mut written: HashMap<BodySite, Vec<LocalId>> = HashMap::new();
         // What the callers must keep to for a list to stay as it is.
         let mut waiting: Vec<Waiting> = Vec::new();

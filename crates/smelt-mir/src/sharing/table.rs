@@ -12,15 +12,13 @@ use smelt_hir::Symbol;
 
 use super::clauses::{Choice, Judged};
 use super::decide::{Decision, Search, decide};
+use super::facts::Facts;
 use super::runs::{Prices, copied_today, estimate, second_choice};
 use super::search::Method;
 use super::signatures::{Exports, Signatures};
 use super::translate::{Model, Outside, Source, Spot};
 use super::views::{self, Views};
 use super::{Body, Name, Site};
-use crate::arm_fields::ArmFields;
-use crate::borrow_region::FieldNames;
-use crate::list_borrow::ListWrites;
 use crate::written_parameters::Parameter;
 use crate::{BlockId, BodyOwner, LocalId, Mir};
 
@@ -146,7 +144,7 @@ pub struct References {
 }
 
 impl References {
-    /// The references of `mir`, whose `shared` classes have handles for instances.
+    /// The references of `mir`, whose classes `handles` have handles for instances.
     /// A `library` is called from outside.
     ///
     /// It is [`Table::of`] without what only a report reads: what is in the way of
@@ -155,12 +153,8 @@ impl References {
     /// `None` if no answer is right: then every parameter is taken by value, and
     /// every element is copied.
     #[must_use]
-    pub fn of(
-        mir: &Mir,
-        shared: &HashSet<Symbol, impl BuildHasher>,
-        library: bool,
-    ) -> Option<Self> {
-        let mut program = Program::of(mir, shared, library);
+    pub fn of(mir: &Mir, handles: &HashSet<Symbol>, library: bool, facts: &Facts) -> Option<Self> {
+        let mut program = Program::of(mir, handles, library, facts);
         let runs = estimate(&program.model);
         let (decision, views) = program.decided(mir, &runs, Least::Sites)?;
         let bodies = mir.functions.iter().zip(&program.model.names).enumerate();
@@ -177,44 +171,40 @@ impl References {
 }
 
 /// A program as the model sees it, and what the model does not say of it.
-pub(super) struct Program {
+pub(super) struct Program<'a> {
     /// The model.
     pub model: Model,
     /// How its parameters are taken.
     pub signatures: Signatures,
-    /// Which lists each statement may write.
-    writes: ListWrites,
-    /// The temporaries that only name a field.
-    fields: FieldNames,
+    /// What other analyses say of it.
+    facts: &'a Facts,
 }
 
-impl Program {
-    /// The model of `mir`, whose `shared` classes have handles for instances. A
+impl<'a> Program<'a> {
+    /// The model of `mir`, whose classes `handles` have handles for instances. A
     /// `library` is called from outside.
-    pub(super) fn of(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: bool) -> Self {
-        let handles = &shared.iter().copied().collect();
+    pub(super) fn of(
+        mir: &Mir,
+        handles: &HashSet<Symbol>,
+        library: bool,
+        facts: &'a Facts,
+    ) -> Self {
         let exports = if library {
             Exports::Outside
         } else {
             Exports::Inside
         };
         let signatures = Signatures::of(mir, handles, exports);
-        let writes = ListWrites::compute(mir);
-        let fields = FieldNames::compute(mir);
-        let arms = ArmFields::compute(mir, handles);
         let model = Model::of(Source {
             mir,
             shared: handles,
             signatures: &signatures,
-            writes: &writes,
-            fields: &fields,
-            arms: &arms,
+            facts,
         });
         Self {
             model,
             signatures,
-            writes,
-            fields,
+            facts,
         }
     }
 
@@ -242,8 +232,7 @@ impl Program {
                 mir,
                 model: &self.model,
                 answer: &decision.answer,
-                writes: &self.writes,
-                fields: &self.fields,
+                facts: self.facts,
             };
             match decided.views() {
                 Ok(found) => return Some((decision, found)),
@@ -270,7 +259,9 @@ impl Table {
         library: bool,
         least: Least,
     ) -> Option<Self> {
-        let mut program = Program::of(mir, shared, library);
+        let handles = &shared.iter().copied().collect();
+        let facts = Facts::of(mir, handles);
+        let mut program = Program::of(mir, handles, library, &facts);
         let runs = estimate(&program.model);
         let (decision, _) = program.decided(mir, &runs, least)?;
         let copies = decision.answer.copies.iter().zip(&runs);

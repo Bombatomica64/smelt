@@ -15,7 +15,7 @@
 //! `Loan` in `proofs/src` proves the rule (`docs/antt-proofs.md`).
 
 /// A statement or a terminator, as the rule sees it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Point {
     /// It reads the value anew: what was live before it is not the same value.
     pub reads: bool,
@@ -24,21 +24,36 @@ pub struct Point {
     /// It may write a cell the value is behind, or other code may while it
     /// waits.
     pub ends: bool,
-    /// The points that may run next, those of a throw included.
-    pub next: Vec<usize>,
+}
+
+/// Which points may run after each other.
+#[derive(Clone, Debug, Default)]
+pub struct Ways {
+    /// By point, those that may run next, those of a throw included.
+    pub next: Vec<Vec<usize>>,
+    /// By point, those it may run next after.
+    pub before: Vec<Vec<usize>>,
+}
+
+impl Ways {
+    /// The ways that `next` says.
+    #[must_use]
+    pub fn of(next: Vec<Vec<usize>>) -> Self {
+        let mut before: Vec<Vec<usize>> = vec![Vec::new(); next.len()];
+        for (index, following) in next.iter().enumerate() {
+            for to in following {
+                if let Some(from) = before.get_mut(*to) {
+                    from.push(index);
+                }
+            }
+        }
+        Self { next, before }
+    }
 }
 
 /// The points at which the value may still be used.
 #[must_use]
-pub fn live(points: &[Point]) -> Vec<bool> {
-    let mut before: Vec<Vec<usize>> = vec![Vec::new(); points.len()];
-    for (index, point) in points.iter().enumerate() {
-        for next in &point.next {
-            if let Some(from) = before.get_mut(*next) {
-                from.push(index);
-            }
-        }
-    }
+pub fn live(points: &[Point], ways: &Ways) -> Vec<bool> {
     let mut found = vec![false; points.len()];
     let mut pending: Vec<usize> = Vec::new();
     let mut mark = |at: usize, open: &mut Vec<usize>| {
@@ -54,7 +69,7 @@ pub fn live(points: &[Point]) -> Vec<bool> {
         }
     }
     while let Some(index) = pending.pop() {
-        for from in before.get(index).into_iter().flatten() {
+        for from in ways.before.get(index).into_iter().flatten() {
             if points.get(*from).is_some_and(|point| !point.reads) {
                 mark(*from, &mut pending);
             }
@@ -77,8 +92,8 @@ pub fn ended_at(points: &[Point], live: &[bool]) -> Option<usize> {
 mod tests {
     use super::*;
 
-    /// One case of `proofs/cases/loans.json`, as points.
-    fn points(case: &serde_json::Value) -> Vec<Point> {
+    /// One case of `proofs/cases/loans.json`: its points, and the ways between them.
+    fn points(case: &serde_json::Value) -> (Vec<Point>, Ways) {
         let numbers = |value: &serde_json::Value| -> Vec<u64> {
             value
                 .as_array()
@@ -88,18 +103,16 @@ mod tests {
                 .collect()
         };
         let ends = numbers(&case["ends"]);
-        case["points"]
+        let (points, next) = case["points"]
             .as_array()
             .into_iter()
             .flatten()
             .map(|point| {
-                let mut told = Point {
-                    next: numbers(&point[1])
-                        .into_iter()
-                        .filter_map(|next| usize::try_from(next).ok())
-                        .collect(),
-                    ..Point::default()
-                };
+                let next = numbers(&point[1])
+                    .into_iter()
+                    .filter_map(|next| usize::try_from(next).ok())
+                    .collect();
+                let mut told = Point::default();
                 for action in point[0].as_array().into_iter().flatten() {
                     match action.as_str() {
                         Some("read") => told.reads = true,
@@ -112,9 +125,10 @@ mod tests {
                         }
                     }
                 }
-                told
+                (told, next)
             })
-            .collect()
+            .unzip();
+        (points, Ways::of(next))
     }
 
     #[test]
@@ -126,8 +140,8 @@ mod tests {
             .unwrap_or_default();
         assert_ne!(cases.len(), 0, "the shared cases are a list");
         for case in &cases {
-            let points = points(case);
-            let answer = if ended_at(&points, &live(&points)).is_none() {
+            let (points, ways) = points(case);
+            let answer = if ended_at(&points, &live(&points, &ways)).is_none() {
                 "place"
             } else {
                 "copy"

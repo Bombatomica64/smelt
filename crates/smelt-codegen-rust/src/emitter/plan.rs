@@ -104,7 +104,7 @@ impl RepresentationPlan {
         let is_carried = context.demand.has(Need::Unknown);
         context.absences = Rc::default();
         let mut plan = Self::settle(mir, context, known)?;
-        plan.references = Rc::new(references(mir, kind));
+        plan.references = Rc::new(references(mir, kind, &plan.body_analyses));
         if has_generics && !plan.absences.agree_on_the_absent(&absences) {
             return Err(EmitError::new(
                 "internal: the settled plan gives other type parameters an absent value than the \
@@ -239,9 +239,11 @@ impl RepresentationPlan {
 /// What the cheapest answer refers to ([`smelt_mir::sharing`]). Of the parameters
 /// only those of the functions whose every call is written by
 /// [`super::FunctionEmitter::given_to`]: free ones and static methods.
-fn references(mir: &Mir, kind: CrateKind) -> References {
+fn references(mir: &Mir, kind: CrateKind, analyses: &BodyAnalyses) -> References {
     let handles = crate::classify::reference_classes(mir);
-    let mut found = References::of(mir, &handles, kind == CrateKind::Library).unwrap_or_default();
+    let library = kind == CrateKind::Library;
+    let facts = analyses.facts(mir, &handles);
+    let mut found = References::of(mir, &handles, library, facts).unwrap_or_default();
     found.lent.retain(|(id, _)| {
         mir.function(*id).is_some_and(|function| {
             matches!(

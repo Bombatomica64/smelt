@@ -94,7 +94,7 @@ fn step(
             from: names.of(from)?,
             path: vec![Key::Behind],
         }),
-        (Some("ends"), Some([taken])) => Ok(Step::Ends(sites.all(taken)?)),
+        (Some("ends"), Some([taken])) => Ok(Step::Ends(sites.all(taken)?.into())),
         (Some("call"), Some([function, args])) => Ok(Step::Call {
             function: number(function)?,
             args: names.all(args)?,

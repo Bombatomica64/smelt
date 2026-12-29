@@ -207,7 +207,7 @@ fn body(
                         path: vec![Key::Behind],
                     }
                 }
-                5 if *sites > 0 => Step::Ends(vec![numbers.below(*sites)]),
+                5 if *sites > 0 => Step::Ends([numbers.below(*sites)].into()),
                 _ if *sites < 5 && name != other => {
                     *sites += 1;
                     Step::Site {

@@ -5,7 +5,7 @@
 //! often as a loop. Only which answer is called the cheapest depends on this, not
 //! whether it is right.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::search::Cost;
 use super::translate::Model;
@@ -129,16 +129,18 @@ pub(super) fn copied_today(model: &Model) -> Vec<bool> {
 pub(super) fn second_choice(model: &Model, today: &[bool]) -> Vec<bool> {
     let mut second: Vec<bool> = today.iter().map(|copies| !copies).collect();
     for body in &model.program {
-        for (block, position, site, name) in elements(body) {
-            if is_surely_kept(model, body, (block, position), name) {
+        let mut elements = elements(body).peekable();
+        if elements.peek().is_none() {
+            continue;
+        }
+        let handed = handings(body);
+        for (block, position, site, name) in elements {
+            let kept = handed.get(&name).map_or(&[][..], Vec::as_slice);
+            if is_surely_kept(model, body, (block, position), kept) {
                 continue;
             }
-            let steps = body.blocks.iter().flat_map(|it| &it.steps);
-            let kept = steps
-                .filter_map(Step::hands)
-                .filter(|(_, _, from)| *from == name)
-                .map(|(other, ..)| (other, false));
-            for (index, is_second) in kept.chain([(site, true)]) {
+            let others = kept.iter().map(|(_, other)| (*other, false));
+            for (index, is_second) in others.chain([(site, true)]) {
                 if let Some(known) = second.get_mut(index) {
                     *known = is_second;
                 }
@@ -165,25 +167,47 @@ fn elements(body: &Body) -> impl Iterator<Item = (usize, usize, Site, Name)> {
     })
 }
 
-/// Whether every way on from the step `at` of `body` hands `name` to a place that
-/// keeps it: one that comes before the program can go two ways.
+/// Where `body` hands on what each name holds: the block, the step in it, and the
+/// site.
+fn handings(body: &Body) -> HashMap<Name, Vec<((usize, usize), Site)>> {
+    let mut found: HashMap<Name, Vec<((usize, usize), Site)>> = HashMap::new();
+    for (block, it) in body.blocks.iter().enumerate() {
+        for (position, step) in it.steps.iter().enumerate() {
+            if let Some((site, _, from)) = step.hands() {
+                let known = found.entry(from).or_default();
+                known.push(((block, position), site));
+            }
+        }
+    }
+    found
+}
+
+/// Whether every way on from the step `at` of `body` hands its element to a place
+/// that keeps it: one that comes before the program can go two ways. `handed` is
+/// where it is handed on.
 fn is_surely_kept(
     model: &Model,
     body: &Body,
     (mut block, position): (usize, usize),
-    name: Name,
+    handed: &[((usize, usize), Site)],
 ) -> bool {
-    let keeps = |step: &Step| {
-        step.hands().is_some_and(|(site, _, from)| {
-            from == name && model.sites.get(site).is_some_and(|spot| !spot.asks)
-        })
-    };
+    let keeps: Vec<(usize, usize)> = handed
+        .iter()
+        .filter(|(_, site)| model.sites.get(*site).is_some_and(|spot| !spot.asks))
+        .map(|(at, _)| *at)
+        .collect();
+    if keeps.is_empty() {
+        return false;
+    }
     let mut from = position.saturating_add(1);
     let mut seen = HashSet::new();
     while seen.insert(block)
         && let Some(here) = body.blocks.get(block)
     {
-        if here.steps.iter().skip(from).any(keeps) {
+        if keeps
+            .iter()
+            .any(|(row, step)| *row == block && *step >= from)
+        {
             return true;
         }
         let [next] = *here.next.as_slice() else {
