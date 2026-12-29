@@ -20,7 +20,7 @@ function resolvePath(path: string | (() => string)): string {
 
     assert!(source.contains("pub enum SmeltUnion"), "{source}");
     assert!(source.contains("M0(") && source.contains("M1("), "{source}");
-    assert!(source.contains("matches!(path, SmeltUnion"), "{source}");
+    assert!(source.contains("matches!(&path, SmeltUnion"), "{source}");
     assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
 }
 
@@ -53,10 +53,7 @@ function read(value: Left | Right): string {
         "{source}"
     );
     assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
-    assert!(
-        source.contains("matches!(value.clone(), SmeltUnion"),
-        "{source}"
-    );
+    assert!(source.contains("matches!(&value, SmeltUnion"), "{source}");
 }
 
 /// A class field typed as a concrete union (`string | number`) lowers the field
@@ -109,7 +106,7 @@ function isEmpty(value: string | number): boolean {
     // The one arm that can hold text is tested; nothing is erased to compare.
     assert!(
         source.contains(
-            "let _smelt_tmp_1: bool = matches!(&value, SmeltUnion2::M0(smelt_held) if *smelt_held == JsString::new());"
+            "let _smelt_tmp_1: bool = matches!(value, SmeltUnion2::M0(smelt_held) if *smelt_held == JsString::new());"
         ),
         "{source}"
     );
@@ -287,7 +284,7 @@ export function fromErased(u: unknown): Map<string, number> | number[] | boolean
         .and_then(|rest| rest.split("\n}").next())
         .unwrap_or_default();
     assert!(
-        is_obj.contains("matches!(v, SmeltUnion") && !is_obj.contains("false"),
+        is_obj.contains("matches!(&v, SmeltUnion") && !is_obj.contains("false"),
         "{source}"
     );
     // The union `typeof` string names the Map arm "object", not "undefined".
@@ -350,7 +347,7 @@ function describe(shape: Circle | Square): number {
     assert!(source.contains("pub enum SmeltUnion"), "{source}");
     // The `in` check is a concrete discriminant test, never a SmeltUnknown map.
     assert!(
-        source.contains("matches!(shape.clone(), SmeltUnion"),
+        source.contains("matches!(&shape, SmeltUnion"),
         "structural `in` should emit a concrete tag check: {source}"
     );
     assert!(
@@ -913,7 +910,7 @@ if (entry instanceof File) {
         "an optional union must not be probed as an erased record:\n{source}"
     );
     assert!(
-        source.contains("match &entry.clone() { Some(SmeltUnion")
+        source.contains("match &entry { Some(SmeltUnion")
             && source.contains("(smelt_instance)) => smelt_instance.is_file(), _ => false }"),
         "the check must match the union arm under `Some`, and ask it for a `File`:\n{source}"
     );

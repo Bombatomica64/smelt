@@ -1855,11 +1855,11 @@ fn main() {
     SMELT_GLOBAL_DECODER_1.with(|_| ());
     SMELT_GLOBAL_HEADERS_2.with(|_| ());
     SMELT_GLOBAL_PARAMS_3.with(|_| ());
-    let _smelt_tmp_4: f64 = encoded_length(JsString::from("hello"));
+    let _smelt_tmp_4: f64 = encoded_length(&JsString::from("hello"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_4))); };
-    let _smelt_tmp_6: f64 = encoded_length(JsString::from("héllo"));
+    let _smelt_tmp_6: f64 = encoded_length(&JsString::from("héllo"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
-    let _smelt_tmp_8: JsString = round_trip(JsString::from("round trip"));
+    let _smelt_tmp_8: JsString = round_trip(&JsString::from("round trip"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     let _smelt_tmp_10: JsString = content_type();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
@@ -1888,17 +1888,17 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn encoded_length(text: JsString) -> f64 {
+pub(crate) fn encoded_length(text: &JsString) -> f64 {
     let _smelt_tmp_1: SmeltTextEncoder = SMELT_GLOBAL_ENCODER_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_2: SmeltTypedArray = _smelt_tmp_1.encode(&text);
+    let _smelt_tmp_2: SmeltTypedArray = _smelt_tmp_1.encode(&text.clone());
     let _smelt_tmp_3: f64 = _smelt_tmp_2.length();
     return _smelt_tmp_3;
 }
 
-pub(crate) fn round_trip(text: JsString) -> JsString {
+pub(crate) fn round_trip(text: &JsString) -> JsString {
     let _smelt_tmp_1: SmeltTextDecoder = SMELT_GLOBAL_DECODER_1.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: SmeltTextEncoder = SMELT_GLOBAL_ENCODER_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_3: SmeltTypedArray = _smelt_tmp_2.encode(&text);
+    let _smelt_tmp_3: SmeltTypedArray = _smelt_tmp_2.encode(&text.clone());
     let _smelt_tmp_4: JsString = JsString::from(_smelt_tmp_1.decode(&_smelt_tmp_3));
     return _smelt_tmp_4;
 }

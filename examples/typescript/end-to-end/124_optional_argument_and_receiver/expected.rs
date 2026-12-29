@@ -1144,7 +1144,7 @@ fn main() {
     let _smelt_tmp_3: JsString = closure_arg_0 + &_smelt_tmp_2;
     _smelt_tmp_3
     });
-    let join = _smelt_tmp_4.clone();
+    let join = _smelt_tmp_4;
     let _smelt_tmp_5: JsString = (join)(JsString::from("p"), None);
     let _smelt_tmp_6: JsString = (join)(JsString::from("p"), Some(JsString::from("q")));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_5), SmeltFormatArg::Text(&_smelt_tmp_6)]); };
@@ -1207,7 +1207,7 @@ fn main() {
     _smelt_tmp_24 = _smelt_tmp_6 + &_smelt_tmp_8;
     _smelt_tmp_24
     });
-    merge_path = _smelt_tmp_8.clone();
+    merge_path = _smelt_tmp_8;
     _smelt_tmp_9 = (merge_path)(Some(JsString::from("/book/")), Some(JsString::from("/hey")));
     _smelt_tmp_10 = (merge_path)(Some(JsString::from("/")), Some(JsString::from("book")));
     _smelt_tmp_11 = (merge_path)(Some(JsString::from("/")), Some(JsString::from("/book")));

@@ -23,7 +23,7 @@ fn a_value_and_its_callback_share_a_type_parameter() -> TestResult {
         )?;
     }
     ensure(
-        program.contains("check::<_, _, SmeltOwnAbsence>(2.0, "),
+        program.contains("check::<_, _, SmeltOwnAbsence>(&2.0, "),
         format!("a call does not pass its number as it is:\n{program}"),
     )?;
     let erased = ["check", "both", "nested", "key_count", "holder", "remember"]
@@ -31,7 +31,9 @@ fn a_value_and_its_callback_share_a_type_parameter() -> TestResult {
         .flat_map(|name| {
             [
                 format!("{name}(SmeltUnknown::"),
+                format!("{name}(&SmeltUnknown::"),
                 format!("{name}::<_, _, SmeltOwnAbsence>(SmeltUnknown::"),
+                format!("{name}::<_, _, SmeltOwnAbsence>(&SmeltUnknown::"),
             ]
         })
         .find(|call| program.contains(call));

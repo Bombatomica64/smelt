@@ -920,7 +920,7 @@ fn main() {
     let _smelt_tmp_1: JsString = JsString::from("renewed ") + &closure_arg_0.0.borrow().name;
     _smelt_tmp_1
     });
-    session.0.borrow_mut().renew = Some(_smelt_tmp_8.clone());
+    session.0.borrow_mut().renew = Some(_smelt_tmp_8);
     let _smelt_tmp_9: JsString = session.label();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     _smelt_tmp_11 = session.0.borrow().renew.clone().unwrap_or_else(|| smelt_throw_absent("session.renew is not a function"));

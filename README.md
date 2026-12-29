@@ -144,9 +144,9 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160393 | 7726 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3312 | 30110 | 11141 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 2783 | 46380 | 11229 | blocking, may only fall |
-| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 55 | 3099 | 34022 | 5866 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3313 | 30014 | 11058 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 2784 | 46307 | 11291 | blocking, may only fall |
+| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 55 | 3099 | 34028 | 5854 | blocking, may only fall |
 <!-- results:unknown:end -->
 
 Every erasure site in the frontends names an `ErasureReason`
@@ -284,6 +284,8 @@ JSON Schema in [`smelt-schema.json`](smelt-schema.json)). Every command takes
 | `smelt smelt-unknown-report <src>` | Classify `SmeltUnknown` in generated Rust; same flags. |
 | `smelt ts7-parity-report <path>...` | Compare Smelt's TypeScript types with the TypeScript 7 checker's. Method: [`blocker-logs/ts7-parity.md`](blocker-logs/ts7-parity.md). |
 | `smelt list-escape-report <Smelt.toml>` | Classify list-typed MIR locals as escaping, aliased or frame-local. |
+| `smelt sharing-report <Smelt.toml>` | Count the places that hand a value on with a copy, today and at best; `--library`. See [`docs/sharing.md`](docs/sharing.md). |
+| `smelt copies-report <Smelt.toml> <src>` | Count the copies of a program and of its crate; `--baseline`, `--fail-on-regression`, `--update-baseline`. |
 | `smelt dump-ast` / `dump-hir` / `dump-mir <file>` | Print an intermediate form of one file. `dump-mir` without a file prints the manifest's project. |
 | `smelt dump-schema` | Print the JSON Schema for `Smelt.toml`. |
 | `smelt clean` | Remove the output directory. |

@@ -65,6 +65,7 @@ impl FunctionEmitter<'_> {
         for (index, ((arg, written), target_ty)) in
             args.iter().zip(lists).zip(target_tys).enumerate()
         {
+            let param = function.params.get(index).copied();
             if let Some((place, kind)) = written {
                 let access = self.mut_list_place_access(&place)?;
                 let place_ty = self.place_ty(&place)?;
@@ -114,7 +115,7 @@ impl FunctionEmitter<'_> {
             } else if function
                 .params
                 .get(index)
-                .is_some_and(|param| self.parameter_needs_mutable_reference_in(function, *param))
+                .is_some_and(|local| self.parameter_needs_mutable_reference_in(function, *local))
             {
                 // A dict, an object, or a list of the callee's own element
                 // type: borrowed, as a call without the adapter borrows it.
@@ -149,7 +150,8 @@ impl FunctionEmitter<'_> {
                     arg,
                     Some(&instance.bindings),
                 )?;
-                rendered_args.extend(held.map(RustExpr::into_string));
+                rendered_args
+                    .extend(held.map(|value| self.given_to(function, param, value).into_string()));
             } else if self.type_mentions_any(target_ty, &callee_generics) {
                 // A position spelling the callee's generics takes the type the
                 // call pins them to, or the erased value.
@@ -161,25 +163,24 @@ impl FunctionEmitter<'_> {
                     ),
                     None => None,
                 };
-                rendered_args.push(
-                    match (bound, self.mir.types.get(target_ty)) {
-                        (Some(ty), _) => self.value_at_type(arg, ty)?,
-                        (None, Some(Type::TypeParam { name }))
-                            if !self.argument_binds_itself(
-                                function,
-                                (index, *name),
-                                self.operand_ty(arg)?,
-                            )? =>
-                        {
-                            self.erase(arg)?
-                        }
-                        (None, Some(Type::TypeParam { .. })) => self.operand_expr(arg)?,
-                        (None, _) => self.value_at_type(arg, target_ty)?,
+                let value = match (bound, self.mir.types.get(target_ty)) {
+                    (Some(ty), _) => self.value_at_type(arg, ty)?,
+                    (None, Some(Type::TypeParam { name }))
+                        if !self.argument_binds_itself(
+                            function,
+                            (index, *name),
+                            self.operand_ty(arg)?,
+                        )? =>
+                    {
+                        self.erase(arg)?
                     }
-                    .into_string(),
-                );
+                    (None, Some(Type::TypeParam { .. })) => self.operand_expr(arg)?,
+                    (None, _) => self.value_at_type(arg, target_ty)?,
+                };
+                rendered_args.push(self.given_to(function, param, value).into_string());
             } else {
-                rendered_args.push(self.value_at_type(arg, target_ty)?.into_string());
+                let value = self.value_at_type(arg, target_ty)?;
+                rendered_args.push(self.given_to(function, param, value).into_string());
             }
         }
         let arg_values = rendered_args.join(", ");

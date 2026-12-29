@@ -22,7 +22,7 @@ fn function_identity() -> TestResult {
     let program = verified_program("function_identity")?;
     ensure(
         program.contains(
-            "steps: SmeltList<::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyInt>>, step: ::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyInt>",
+            "steps: &SmeltList<::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyInt>>, step: ::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyInt>",
         ),
         format!("a list or a parameter lost its callable type:\n{program}"),
     )?;

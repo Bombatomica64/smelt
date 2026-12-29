@@ -92,7 +92,7 @@ impl FunctionEmitter<'_> {
             }
             let lvalue = place(field.name)?;
             let converted = self.rendered_at_type(
-                &RustExpr::path("smelt_keyed_value").cloned_value(),
+                &RustExpr::path("smelt_keyed_value").given_up(),
                 value_ty,
                 field.ty,
                 &scope,
@@ -125,7 +125,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let stored = self.rendered_at_type(
-            &RustExpr::path("smelt_keyed_value").cloned_value(),
+            &RustExpr::path("smelt_keyed_value").given_up(),
             value_ty,
             item_ty,
             &self.render_scope(),

@@ -47,7 +47,7 @@ fn loaded_module_values() -> TestResult {
     )?;
     let value = generated_fn(&program, "value")?;
     ensure(
-        value.contains("(c: C) -> f64") && !program.contains("__smelt_module_types::types()"),
+        value.contains("(c: &C) -> f64") && !program.contains("__smelt_module_types::types()"),
         format!("a type of a module is erased, or evaluates it:\n{value}"),
     )
 }
@@ -99,7 +99,7 @@ fn namespace_objects() -> TestResult {
     let program = verified_program("namespace_objects", &["lit.ts"])?;
     let take = generated_fn(&program, "take")?;
     ensure(
-        take.contains("n: LitNamespace") && !take.contains("SmeltUnknown"),
+        take.contains("n: &LitNamespace") && !take.contains("SmeltUnknown"),
         format!("a namespace is not taken as its struct:\n{take}"),
     )
 }
@@ -136,7 +136,7 @@ fn loaded_module_states() -> TestResult {
     )?;
     let take = generated_fn(&program, "take")?;
     ensure(
-        take.contains("m: SelfSeenModule") && !take.contains("SmeltUnknown"),
+        take.contains("m: &SelfSeenModule") && !take.contains("SmeltUnknown"),
         format!("a parameter that is a namespace is not one:\n{take}"),
     )
 }

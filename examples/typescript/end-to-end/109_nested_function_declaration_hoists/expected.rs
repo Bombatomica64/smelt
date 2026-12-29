@@ -830,7 +830,7 @@ pub(crate) fn scaled(base: f64) -> f64 {
     _smelt_tmp_2
     }
 });
-    let step = _smelt_tmp_3.clone();
+    let step = _smelt_tmp_3;
     let _smelt_tmp_4: f64 = (step)(base);
     return _smelt_tmp_4;
 }
@@ -854,7 +854,7 @@ pub(crate) fn count_up(base: f64) -> f64 {
     }
     }
 });
-    { let smelt_next_value = _smelt_tmp_3.clone(); (*smelt_capture_walk.borrow_mut()).bind(smelt_next_value); }
+    { let smelt_next_value = _smelt_tmp_3; (*smelt_capture_walk.borrow_mut()).bind(smelt_next_value); }
     let _smelt_tmp_4: f64 = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_walk.borrow()).bound())); (smelt_callable)(base) };
     return _smelt_tmp_4;
 }
@@ -878,7 +878,7 @@ pub(crate) fn count_up_hoisted(base: f64) -> f64 {
     }
     }
 });
-    { let smelt_next_value = _smelt_tmp_3.clone(); (*smelt_capture_climb.borrow_mut()).bind(smelt_next_value); }
+    { let smelt_next_value = _smelt_tmp_3; (*smelt_capture_climb.borrow_mut()).bind(smelt_next_value); }
     let _smelt_tmp_4: f64 = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_climb.borrow()).bound())); (smelt_callable)(base) };
     return _smelt_tmp_4;
 }
@@ -893,7 +893,7 @@ pub(crate) fn pick_label(flag: bool) -> JsString {
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("]");
     _smelt_tmp_2
     });
-    decorate = _smelt_tmp_2.clone();
+    decorate = _smelt_tmp_2;
     _smelt_tmp_3 = (decorate)(JsString::from("on"));
     return _smelt_tmp_3;
     } else {

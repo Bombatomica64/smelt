@@ -15,338 +15,16 @@ impl FunctionEmitter<'_> {
         self.parameter_needs_mutable_reference_in(self.function, local)
     }
 
-    /// Returns whether a parameter in `function` needs mutable-reference ABI.
+    /// Returns whether a parameter in `function` needs mutable-reference ABI
+    /// ([`smelt_mir::written_parameters`]).
     pub(super) fn parameter_needs_mutable_reference_in(
         &self,
         function: &MirFunction,
         local: LocalId,
     ) -> bool {
-        self.parameter_needs_mutable_reference_in_seen(function, local, &mut Vec::new())
-    }
-
-    /// Returns whether a parameter type carries JavaScript object identity.
-    ///
-    /// Mutating fields or indexed entries through such a parameter must update
-    /// the caller-visible value. Plain scalar parameters still remain owned
-    /// Rust values because rebinding the parameter itself does not update the
-    /// source caller's binding.
-    pub(super) fn parameter_type_has_shared_mutation_semantics(&self, ty: TypeId) -> bool {
-        // A reference-class parameter is a handle: passing it by value shares the
-        // underlying cell, so mutations already reach the caller's object and the
-        // `&mut` ABI is neither needed nor wanted (`&self` methods only). Delegating
-        // to a reference-class field from a `&self` method therefore never demands
-        // a `&mut` the caller cannot supply.
-        if self.is_reference_class_type(ty) {
-            return false;
-        }
-        self.mir.types.get(ty).is_some_and(|kind| {
-            matches!(kind, Type::List(_) | Type::Set(_) | Type::Dict(_, _))
-                || matches!(kind, Type::Class { .. })
-        })
-    }
-
-    /// Returns whether a parameter needs mutable-reference ABI, tracking the
-    /// active query stack so recursive forwarding does not loop forever.
-    fn parameter_needs_mutable_reference_in_seen(
-        &self,
-        function: &MirFunction,
-        local: LocalId,
-        seen: &mut Vec<(usize, LocalId)>,
-    ) -> bool {
-        if !function.params.contains(&local) {
-            return false;
-        }
-        // An async function's body is a `'static` boxed future that outlives
-        // the call (`SmeltFuture`), and a generator's is a `'static` resumable
-        // state machine, so neither can hold a borrow of the caller's value:
-        // two pending calls over one list were two live `&mut` borrows (E0499)
-        // of a local the future outlived (E0597), and a generator's `&mut`
-        // parameter could not be returned inside it. Every collection
-        // type that reaches here is a shared handle (`SmeltList`, `SmeltRecord`,
-        // `SmeltJsMap`, the set containers, a reference class), so the owned
-        // parameter is another handle on the caller's object and its writes
-        // reach the caller, as in JavaScript.
-        if function.is_async || function.is_generator {
-            return false;
-        }
-        // The rest parameter is an array of the callee's own (`rest_list`).
-        if rest_list::rest_list_param(function) == Some(local) {
-            return false;
-        }
-        if !self
-            .function_local_decl(function, local)
-            .is_ok_and(|decl| self.parameter_type_has_shared_mutation_semantics(decl.ty))
-        {
-            return false;
-        }
-        // An instance often keeps the collection it is constructed with, which a
-        // borrow could not be: a constructor takes another handle on it, and
-        // its writes through that reach the caller too.
-        if matches!(function.origin, HirOrigin::ClassConstructor { .. })
-            && self.function_local_decl(function, local).is_ok_and(|decl| {
-                matches!(
-                    self.mir.types.get(decl.ty),
-                    Some(Type::List(_) | Type::Set(_) | Type::Dict(..))
-                )
-            })
-        {
-            return false;
-        }
-        // `a = [9]; a.push(1)`: the parameter names another container from there
-        // on, and the caller's keeps its elements. A `&mut` can be neither
-        // re-bound to the new one nor written through; a handle of its own can,
-        // and its writes before the assignment still reach the caller.
-        if self.parameter_is_reassigned_container(function, local) {
-            return false;
-        }
-        let key = (std::ptr::from_ref(function).addr(), local);
-        if seen.contains(&key) {
-            return false;
-        }
-        seen.push(key);
-        let needs_reference = function.blocks.iter().any(|block| {
-            if block.statements.iter().any(|statement| match statement {
-                // Only in-place mutation through the parameter (`param.field = …`
-                // / `param[i] = …`) needs the shared `&mut` ABI so the write
-                // reaches the caller's value. Rebinding the whole parameter
-                // (`Place::Local`, e.g. `iteratees = iteratees[0]`) is a local
-                // reassignment that JavaScript never propagates to the caller, so
-                // it stays an owned `mut` binding — matching this function's
-                // contract. Lumping `Place::Local` in here made owned rebinds emit
-                // `&mut SmeltList<…>` and then fail to accept an owned assignment.
-                // The store goes through a class handle, which any binding of it
-                // reaches.
-                Statement::AssignPlace {
-                    value: Rvalue::StoreBack(changed),
-                    ..
-                } if self.is_handle(&function.locals, changed) => false,
-                Statement::AssignPlace {
-                    place:
-                        Place::Field {
-                            base: candidate, ..
-                        }
-                        | Place::Index {
-                            base: candidate, ..
-                        },
-                    ..
-                } if *candidate == local => true,
-                // The stored value of any assignment can mutate the parameter
-                // or forward it into a mutable callback slot, whatever the
-                // target is.
-                Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
-                    self.rvalue_mutates_local(value, local)
-                        || self.rvalue_forwards_local_to_mutable_callback(function, value, local)
-                }
-                // A fused entry update writes through a `Dict` base, and every
-                // dict representation (`SmeltRecord`, `SmeltPropKeyRecord`,
-                // `SmeltJsMap`) is a shared handle: the owned parameter's
-                // write already reaches the caller, and the `mut` binding the
-                // entry accessor needs comes from the local mutability scan.
-                // Its stored value is a `Use`/`Unary`/`Binary` over constants
-                // and the entry itself, which mutates and forwards nothing.
-                Statement::DictEntryUpdate { .. } => false,
-                // A fresh per-iteration binding writes nothing through the
-                // parameter.
-                Statement::StorageLive(_) => false,
-            }) {
-                return true;
-            }
-            if let Some(Terminator::Call { callee, args, .. }) = &block.terminator {
-                return match callee {
-                    Callee::Static(function_id, _) => {
-                        args.iter().enumerate().any(|(index, arg)| {
-                            Self::operand_originates_from_local(
-                                function,
-                                arg,
-                                local,
-                                &mut Vec::new(),
-                            ) && self
-                                .mir
-                                .functions
-                                .get(usize::try_from(function_id.0).unwrap_or(usize::MAX))
-                                .and_then(|called_function| {
-                                    called_function.params.get(index).map(|param| {
-                                        self.parameter_needs_mutable_reference_in_seen(
-                                            called_function,
-                                            *param,
-                                            seen,
-                                        )
-                                    })
-                                })
-                                .unwrap_or(false)
-                        })
-                    }
-                    Callee::Indirect(operand) => {
-                        let callee_ty = match operand.place() {
-                            Some(Place::Local(callee_local)) => self
-                                .function_local_decl(function, *callee_local)
-                                .ok()
-                                .map(|decl| decl.ty),
-                            Some(Place::Field { base, field }) => self
-                                .function_local_decl(function, *base)
-                                .ok()
-                                .and_then(|decl| self.structural_record_fields(decl.ty))
-                                .and_then(|fields| {
-                                    fields
-                                        .into_iter()
-                                        .find(|candidate| candidate.name == *field)
-                                        .map(|candidate| candidate.ty)
-                                }),
-                            // An element or global slot names no declared callback type.
-                            Some(Place::Index { .. } | Place::Global { .. }) | None => None,
-                        };
-                        let function_ty = match callee_ty.and_then(|ty| self.mir.types.get(ty)) {
-                            Some(Type::Function(function_ty)) => Some(function_ty),
-                            _ => None,
-                        };
-                        function_ty.is_some_and(|callback_ty| {
-                            args.iter().enumerate().any(|(index, arg)| {
-                                Self::operand_originates_from_local(
-                                    function,
-                                    arg,
-                                    local,
-                                    &mut Vec::new(),
-                                ) && self.param_passed_by_mut_ref(callback_ty, index)
-                            })
-                        })
-                    }
-                    Callee::Builtin(_) | Callee::Op(..) | Callee::BaseInit(_) => false,
-                };
-            }
-            false
-        });
-        seen.pop();
-        needs_reference
-    }
-
-    /// Whether `function`, or a closure created in it, assigns its parameter
-    /// `local`, a container that is a shared handle, as a whole.
-    fn parameter_is_reassigned_container(&self, function: &MirFunction, local: LocalId) -> bool {
-        self.function_local_decl(function, local).is_ok_and(|decl| {
-            matches!(
-                self.mir.types.get(decl.ty),
-                Some(Type::List(_) | Type::Set(_) | Type::Dict(_, _))
-            )
-        }) && self.blocks_assign_whole(&function.blocks, local)
-    }
-
-    /// Whether `blocks` assign their local `local` as a whole, directly or
-    /// through a closure they create that captures it, however deeply nested.
-    fn blocks_assign_whole(&self, blocks: &[BasicBlock], local: LocalId) -> bool {
-        blocks.iter().any(|block| {
-            block.terminator.as_ref().and_then(Terminator::defs) == Some(local)
-                || block.statements.iter().any(|statement| {
-                    statement.defs() == Some(local)
-                        || matches!(
-                            statement.value(),
-                            Some(Rvalue::Closure { id, .. }) if self.closure_assigns_whole(*id, local)
-                        )
-                })
-        })
-    }
-
-    /// Whether the closure `id` captures `source`, a local of the body creating
-    /// it, and assigns it as a whole ([`Self::blocks_assign_whole`]).
-    fn closure_assigns_whole(&self, id: smelt_mir::ClosureId, source: LocalId) -> bool {
-        self.mir
-            .closures
-            .get(usize::try_from(id.0).unwrap_or(usize::MAX))
-            .is_some_and(|closure| {
-                closure.captures.iter().any(|capture| {
-                    capture.source_local == source
-                        && capture
-                            .target_local
-                            .is_some_and(|target| self.blocks_assign_whole(&closure.blocks, target))
-                })
-            })
-    }
-
-    /// Return whether an rvalue forwards a parameter into a mutable callback slot.
-    fn rvalue_forwards_local_to_mutable_callback(
-        &self,
-        function: &MirFunction,
-        value: &Rvalue,
-        local: LocalId,
-    ) -> bool {
-        let Rvalue::ClosureCall { callee, args } = value else {
-            return false;
-        };
-        let callee_ty = match callee.place() {
-            Some(Place::Local(callee_local)) => self
-                .function_local_decl(function, *callee_local)
-                .ok()
-                .map(|decl| decl.ty),
-            Some(Place::Field { base, field }) => self
-                .function_local_decl(function, *base)
-                .ok()
-                .and_then(|decl| self.structural_record_fields(decl.ty))
-                .and_then(|fields| {
-                    fields
-                        .into_iter()
-                        .find(|candidate| candidate.name == *field)
-                        .map(|candidate| candidate.ty)
-                }),
-            // An element or global slot names no declared callback type.
-            Some(Place::Index { .. } | Place::Global { .. }) | None => None,
-        };
-        let Some(Type::Function(function_ty)) = callee_ty.and_then(|ty| self.mir.types.get(ty))
-        else {
-            return false;
-        };
-        args.iter().enumerate().any(|(index, arg)| {
-            self.param_passed_by_mut_ref(function_ty, index)
-                && Self::operand_originates_from_local(function, arg, local, &mut Vec::new())
-        })
-    }
-
-    /// Return whether an operand is the parameter itself or a temporary copy of it.
-    ///
-    /// MIR introduces copy temporaries before calls. Mutation-ABI analysis must
-    /// follow those aliases so forwarding a shared object into a mutable
-    /// callback still borrows the original caller-visible value.
-    fn operand_originates_from_local(
-        function: &MirFunction,
-        operand: &Operand,
-        origin: LocalId,
-        seen: &mut Vec<LocalId>,
-    ) -> bool {
-        Self::operand_originates_from_local_in_blocks(&function.blocks, operand, origin, seen)
-    }
-
-    /// Like `operand_originates_from_local` but works on a raw block slice so it
-    /// can also analyze closure bodies (which are not `MirFunction`s).
-    fn operand_originates_from_local_in_blocks(
-        blocks: &[BasicBlock],
-        operand: &Operand,
-        origin: LocalId,
-        seen: &mut Vec<LocalId>,
-    ) -> bool {
-        let Some(local) = operand.local() else {
-            return false;
-        };
-        if local == origin {
-            return true;
-        }
-        if seen.contains(&local) {
-            return false;
-        }
-        seen.push(local);
-        let result = blocks.iter().any(|block| {
-            block.statements.iter().any(|statement| {
-                matches!(
-                    statement,
-                    Statement::Assign {
-                        dest,
-                        value: Rvalue::Use(source),
-                    } if *dest == local
-                        && Self::operand_originates_from_local_in_blocks(
-                            blocks, source, origin, seen,
-                        )
-                )
-            })
-        });
-        seen.pop();
-        result
+        self.context
+            .written_parameters(self.mir)
+            .contains(self.mir, function, local)
     }
 
     /// Renders an argument for a mutable-reference collection parameter.
@@ -501,7 +179,7 @@ impl FunctionEmitter<'_> {
     /// Whether `place`, a local or a field, is read through a cell's guard: a
     /// binding that closures share, here or in the function around this one, or
     /// a field of a reference class.
-    fn place_is_in_cell(&self, place: &Place) -> Result<bool, EmitError> {
+    pub(super) fn place_is_in_cell(&self, place: &Place) -> Result<bool, EmitError> {
         let root = match place {
             Place::Local(local) | Place::Field { base: local, .. } => *local,
             Place::Index { .. } | Place::Global { .. } => return Ok(false),
@@ -1059,23 +737,20 @@ impl FunctionEmitter<'_> {
         if *dest == target {
             return true;
         }
+        let names = names_of(&closure.blocks, target);
         match callee {
             Callee::Static(function_id, _) => args.iter().enumerate().any(|(index, arg)| {
-                Self::operand_originates_from_local_in_blocks(
-                    &closure.blocks,
-                    arg,
-                    target,
-                    &mut Vec::new(),
-                ) && self
-                    .mir
-                    .functions
-                    .get(usize::try_from(function_id.0).unwrap_or(usize::MAX))
-                    .and_then(|called_function| {
-                        called_function.params.get(index).map(|param| {
-                            self.parameter_needs_mutable_reference_in(called_function, *param)
+                arg.local().is_some_and(|it| names.contains(&it))
+                    && self
+                        .mir
+                        .functions
+                        .get(usize::try_from(function_id.0).unwrap_or(usize::MAX))
+                        .and_then(|called_function| {
+                            called_function.params.get(index).map(|param| {
+                                self.parameter_needs_mutable_reference_in(called_function, *param)
+                            })
                         })
-                    })
-                    .unwrap_or(false)
+                        .unwrap_or(false)
             }),
             Callee::Indirect(operand) => {
                 let Some(function_ty) = self
@@ -1086,12 +761,7 @@ impl FunctionEmitter<'_> {
                 };
                 args.iter().enumerate().any(|(index, arg)| {
                     self.param_passed_by_mut_ref(function_ty, index)
-                        && Self::operand_originates_from_local_in_blocks(
-                            &closure.blocks,
-                            arg,
-                            target,
-                            &mut Vec::new(),
-                        )
+                        && arg.local().is_some_and(|it| names.contains(&it))
                 })
             }
             // An operation with the unwind edge of a `try`.
@@ -1122,14 +792,10 @@ impl FunctionEmitter<'_> {
         else {
             return false;
         };
+        let names = names_of(&closure.blocks, target);
         args.iter().enumerate().any(|(index, arg)| {
             self.param_passed_by_mut_ref(function_ty, index)
-                && Self::operand_originates_from_local_in_blocks(
-                    &closure.blocks,
-                    arg,
-                    target,
-                    &mut Vec::new(),
-                )
+                && arg.local().is_some_and(|it| names.contains(&it))
         })
     }
 

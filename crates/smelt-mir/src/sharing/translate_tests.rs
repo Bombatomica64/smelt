@@ -1,0 +1,152 @@
+//! What the pass answers for TypeScript sources.
+
+use std::collections::HashSet;
+
+use super::table::{Handed, Least, Obstacle, Table};
+use crate::testing::{fail, optimized};
+use crate::{BodyOwner, Mir};
+
+/// The answer for `source`, an application.
+fn answer(source: &str) -> (Mir, Table) {
+    let mir = optimized(source);
+    let none: HashSet<smelt_hir::Symbol> = HashSet::new();
+    let table =
+        Table::of(&mir, &none, false, Least::Sites).unwrap_or_else(|| fail("no answer".to_owned()));
+    (mir, table)
+}
+
+/// The obstacle of every copy the answer keeps in `source`.
+fn obstacles(source: &str) -> Vec<Obstacle> {
+    let (mir, table) = answer(source);
+    mir.bodies()
+        .filter_map(|body| table.row(body.owner))
+        .flat_map(|row| row.handed.values())
+        .filter_map(|handed| match handed {
+            Handed::Copy(witness) => Some(witness.obstacle),
+            Handed::Borrow | Handed::Move => None,
+        })
+        .collect()
+}
+
+/// Whether each parameter of the functions of `source` owns what it is given.
+fn owned_parameters(source: &str) -> Vec<bool> {
+    let (mir, table) = answer(source);
+    let functions = mir.functions.iter();
+    functions
+        .filter_map(|function| Some((function, table.row(BodyOwner::Function(function.id))?)))
+        .flat_map(|(function, row)| {
+            let params = function.params.iter();
+            params.map(|param| !row.lent.contains(param))
+        })
+        .collect()
+}
+
+/// An operation that writes into a value and gives it back takes it: the variable
+/// is not used again.
+#[test]
+fn a_record_that_is_spread_into_is_not_copied() {
+    let spread = "function f(a: Record<string, number>, b: Record<string, number>) {
+        return { ...a, ...b };
+    }";
+    assert_eq!(obstacles(spread), []);
+    let assigned = "function f(b: Record<string, number>) {
+        const made: Record<string, number> = { x: 1 };
+        return Object.assign(made, b);
+    }";
+    assert_eq!(obstacles(assigned), []);
+}
+
+/// It is copied where the variable is used again: two names hold it.
+#[test]
+fn a_record_that_is_given_back_and_used_is_copied() {
+    let used = "function f(b: Record<string, number>) {
+        const made: Record<string, number> = { x: 1 };
+        const same = Object.assign(made, b);
+        return [made, same];
+    }";
+    assert_eq!(obstacles(used), [Obstacle::UsedAgain]);
+}
+
+/// A question asked of a value of a type parameter converts it: a function that
+/// asks one takes the value, and its caller, which is done with it, hands it over.
+#[test]
+fn a_value_of_a_type_parameter_is_handed_to_who_asks_what_it_is() {
+    let asked = "function text<T>(value: T): boolean { return typeof value === 'string'; }
+    function f(items: string[]): boolean { return text(items); }";
+    assert_eq!(obstacles(asked), []);
+    let again = "function text<T>(value: T): boolean { return typeof value === 'string'; }
+    function f(items: string[]): string[] { return text(items) ? [] : items; }";
+    assert_eq!(obstacles(again), [Obstacle::UsedAgain]);
+}
+
+/// A class that is a value hands out its static methods, and who calls them
+/// through it holds no answer: they take their arguments as values.
+#[test]
+fn the_static_methods_of_a_class_that_is_a_value_take_their_arguments() {
+    let called = "class Text { static size(text: string[]): number { return text.length; } }
+    function f(text: string[]): string[] { return Text.size(text) > 1 ? [] : text; }";
+    assert_eq!(obstacles(called), []);
+    let held = format!("{called}\nconst held: unknown = Text; console.log(typeof held);");
+    assert_eq!(obstacles(&held), [Obstacle::Signature]);
+}
+
+/// A write through a value of no known type may put another value in the
+/// variable, so whoever lent it would not see the write.
+#[test]
+fn an_untyped_value_that_is_written_through_is_no_shared_container() {
+    let written = "function set(held: any): void { held.name = 1; }
+    function f(held: any): unknown { set(held); return held; }";
+    assert_eq!(obstacles(written), [Obstacle::UsedAgain]);
+}
+
+/// A set read for the last time gives its items up, so a function that makes a
+/// list of them takes the set, and so does a map; the values of a record and of a
+/// map of texts are only read.
+#[test]
+fn a_collection_that_gives_its_items_up_is_taken() {
+    let made = "function items(held: Set<string>): string[] { return [...held]; }
+    function f(held: Set<string>): string[] { return items(held); }";
+    assert_eq!(owned_parameters(made), [true, true]);
+    let map = "function items(held: Map<number, string>): string[] { return [...held.values()]; }";
+    assert_eq!(owned_parameters(map), [true]);
+    let record =
+        "function items(held: Record<string, string>): string[] { return Object.values(held); }
+    function f(held: Record<string, string>): string[] { return items(held); }";
+    assert_eq!(owned_parameters(record), [false, false]);
+    let texts =
+        "function items(held: Map<string, string>): string[] { return [...held.values()]; }";
+    assert_eq!(owned_parameters(texts), [false]);
+}
+
+/// The text on the left of `+` grows, and the one on the right is read.
+#[test]
+fn a_text_that_is_added_to_is_taken() {
+    let joined = "function join(left: string, right: string): string { return left + right; }";
+    assert_eq!(owned_parameters(joined), [true, false]);
+}
+
+/// A value of a type parameter answers whether it is `null` where it is, and so is
+/// lent to a function that only asks that.
+#[test]
+fn a_value_that_is_asked_for_its_absence_is_lent() {
+    let asked = "function rank<T>(value: T): number {
+        return value === null ? 1 : value == undefined ? 2 : 0;
+    }";
+    assert_eq!(owned_parameters(asked), [false]);
+    let by_tag = "function rank(value: any): number {
+        return value === null ? 1 : value === undefined ? 2 : 0;
+    }";
+    assert_eq!(owned_parameters(by_tag), [false]);
+}
+
+/// A generic function holds the value it is given as it is: a caller that uses the
+/// value again lends it.
+#[test]
+fn a_value_is_lent_to_a_generic_function() {
+    let read = "function first<T>(items: T[]): number { return items.length; }
+    function f(items: string[]): string[] { return first(items) > 1 ? [] : items; }";
+    assert_eq!(obstacles(read), []);
+    let erased = "function same<T>(value: T): boolean { return value == null; }
+    function f(item: string | number[]): string | number[] { return same(item) ? 'x' : item; }";
+    assert_eq!(obstacles(erased), [Obstacle::UsedAgain]);
+}

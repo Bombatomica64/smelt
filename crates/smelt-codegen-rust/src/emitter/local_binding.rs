@@ -7,7 +7,7 @@
 //! a shared cell, which cell, is this a closure parameter) is answered from the
 //! binding, and Rust text is only produced on the way out.
 
-use crate::rust::RustExpr;
+use crate::rust::{Lending, RustExpr};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -141,7 +141,7 @@ impl LocalBinding {
         match self {
             Self::SharedCapture(cell) => cell.write_expr(),
             Self::WeakEmitter { name } => super::weak_receiver::emitter_access_expr(name),
-            Self::Receiver => RustExpr::receiver(),
+            Self::Receiver => RustExpr::receiver(Lending::Shared),
             Self::Plain(_) | Self::ClosureArg(_) | Self::SelfOwned => RustExpr::path(self.text()),
         }
     }

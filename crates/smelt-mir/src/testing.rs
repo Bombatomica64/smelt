@@ -1,5 +1,10 @@
 //! What the pass tests on TypeScript sources share.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
+)]
+
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
 

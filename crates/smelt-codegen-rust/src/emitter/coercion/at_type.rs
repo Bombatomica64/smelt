@@ -343,7 +343,10 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let view = RustExpr::atom(format!("({}).to_array_view()", value_text.delimited()));
+        let view = RustExpr::atom(format!(
+            "({}).to_array_view()",
+            value_text.read_in_place().delimited()
+        ));
         if let Some(view_ty) = self.match_array_view_ty() {
             return if view_ty == target {
                 Ok(view)

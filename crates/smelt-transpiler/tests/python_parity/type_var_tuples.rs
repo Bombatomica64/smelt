@@ -29,7 +29,7 @@ fn type_var_tuple_functions() -> TestResult {
 fn type_var_tuple_classes() -> TestResult {
     let program = verified_program("type_var_tuple_classes")?;
     ensure(
-        program.contains("(self_: RowTvClass<(Ts__0, Ts__1)>"),
+        program.contains("(self_: &RowTvClass<(Ts__0, Ts__1)>"),
         format!("`Row[*Ts]` is not generic over its tuple:\n{program}"),
     )
 }

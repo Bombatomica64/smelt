@@ -124,9 +124,7 @@ impl FunctionEmitter<'_> {
                 items
                     .iter()
                     .zip(target_items)
-                    .map(|(item, target_ty)| {
-                        self.value_at_type(&self.list_literal_operand(item), *target_ty)
-                    })
+                    .map(|(item, target_ty)| self.value_at_type(item, *target_ty))
                     .collect::<Result<Vec<_>, _>>()?
                     .join(", "),
             );
@@ -210,7 +208,7 @@ impl FunctionEmitter<'_> {
             let items_text = RustExpr::from(
                 items
                     .iter()
-                    .map(|item| self.erase(&self.list_literal_operand(item)))
+                    .map(|item| self.erase(item))
                     .collect::<Result<Vec<_>, _>>()?
                     .join(", "),
             );
@@ -248,7 +246,7 @@ impl FunctionEmitter<'_> {
         let items_text = RustExpr::from(
             items
                 .iter()
-                .map(|item| self.operand_expr(&self.list_literal_operand(item)))
+                .map(|item| self.operand_expr(item))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(", "),
         );
@@ -267,7 +265,7 @@ impl FunctionEmitter<'_> {
         Ok(RustExpr::from(
             items
                 .iter()
-                .map(|item| self.value_at_type(&self.list_literal_operand(item), item_ty))
+                .map(|item| self.value_at_type(item, item_ty))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(", "),
         ))
@@ -482,14 +480,16 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "SmeltJsMap::from([{entries_text}])",
                 entries_text = entries_text.delimited()
-            )));
+            ))
+            .owned());
         }
         if let Some((key_ty, _)) = dict_types {
             if self.dict_uses_smelt_record(key_ty) {
                 return Ok(RustExpr::atom(format!(
                     "SmeltRecord::from([{entries_text}])",
                     entries_text = entries_text.delimited()
-                )));
+                ))
+                .owned());
             }
             if self.is_prop_key_record_key(key_ty) {
                 return Ok(RustExpr::atom(self.carrier_format(
@@ -498,7 +498,8 @@ impl FunctionEmitter<'_> {
                         "SmeltPropKeyRecord::from([{entries_text}])",
                         entries_text = entries_text.delimited()
                     ),
-                )));
+                ))
+                .owned());
             }
             if self.dict_uses_js_key_map(key_ty) {
                 return Ok(RustExpr::atom(self.js_map_dict_text(
@@ -507,13 +508,15 @@ impl FunctionEmitter<'_> {
                         "SmeltJsMap::from([{entries_text}])",
                         entries_text = entries_text.delimited()
                     ),
-                )?));
+                )?)
+                .owned());
             }
         }
         Ok(RustExpr::loose(format!(
             "::indexmap::IndexMap::from([{entries_text}])",
             entries_text = entries_text.delimited()
-        )))
+        ))
+        .owned())
     }
 
     /// A tuple literal at its destination.
@@ -710,27 +713,6 @@ impl FunctionEmitter<'_> {
             Ok(Self::regexp_literal_expr(&text))
         } else {
             Ok(text)
-        }
-    }
-
-    /// Render array-literal elements by value without consuming local operands.
-    ///
-    /// JavaScript array literals copy references/primitive values into the new
-    /// array and do not invalidate the source expression. MIR may mark an input
-    /// as `Move` when the temporary is otherwise dead, but generated Rust can
-    /// still need the same closure parameter later in the literal expression, so
-    /// list emission treats local moves as cloneable copies.
-    ///
-    /// A list held in a plain `Vec<T>` (`emitter::vec_list_locals`) keeps its
-    /// move: that move is the hand-off that builds the shared array, and a
-    /// copy of a `Vec` would be a second, unrelated buffer.
-    fn list_literal_operand(&self, operand: &Operand) -> Operand {
-        if let Operand::Move(place @ Place::Local(local)) = operand
-            && !self.local_is_vec_list(*local)
-        {
-            Operand::Copy(place.clone())
-        } else {
-            operand.clone()
         }
     }
 

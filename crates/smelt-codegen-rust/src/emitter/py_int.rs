@@ -59,10 +59,7 @@ impl FunctionEmitter<'_> {
         {
             return self.place_reference(place);
         }
-        Ok(RustExpr::loose(format!(
-            "&{}",
-            self.operand_expr(operand)?.tight()
-        )))
+        Ok(self.operand_expr(operand)?.looked_at())
     }
 
     /// Renders a raising Python numeric operation (`Rvalue::PyNumericCall`).
@@ -107,12 +104,12 @@ impl FunctionEmitter<'_> {
         };
         let text = match op {
             PyNumericOp::Parse => RustExpr::chain(format!(
-                "{PY_INT_TYPE}::parse(&{}, 10)",
-                self.operand_expr(arg(0)?)?.tight()
+                "{PY_INT_TYPE}::parse({}, 10)",
+                self.operand_expr(arg(0)?)?.looked_at().delimited()
             )),
             PyNumericOp::ParseBase => RustExpr::chain(format!(
-                "{PY_INT_TYPE}::parse_with_base(&{}, {})",
-                self.operand_expr(arg(0)?)?.tight(),
+                "{PY_INT_TYPE}::parse_with_base({}, {})",
+                self.operand_expr(arg(0)?)?.looked_at().delimited(),
                 int(1)?.delimited()
             )),
             PyNumericOp::FromFloat => RustExpr::chain(format!(
@@ -149,12 +146,12 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(arg(0)?)?.delimited()
             )),
             PyNumericOp::Ord => RustExpr::chain(format!(
-                "smelt_py_ord(&{})",
-                self.operand_borrow_expr(arg(0)?)?.tight()
+                "smelt_py_ord({})",
+                self.operand_borrow_expr(arg(0)?)?.looked_at().delimited()
             )),
             PyNumericOp::ParseFloat => RustExpr::chain(format!(
-                "smelt_py_float_parse(&{})",
-                self.operand_expr(arg(0)?)?.tight()
+                "smelt_py_float_parse({})",
+                self.operand_expr(arg(0)?)?.looked_at().delimited()
             )),
             PyNumericOp::Range => RustExpr::chain(format!(
                 "{PY_INT_TYPE}::range({}, {}, {}).map(SmeltList::from)",
@@ -174,8 +171,8 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(arg(0)?)?.delimited()
             )),
             PyNumericOp::HashText => RustExpr::chain(format!(
-                "smelt_py_hash_text(&{})",
-                self.operand_borrow_expr(arg(0)?)?.tight()
+                "smelt_py_hash_text({})",
+                self.operand_borrow_expr(arg(0)?)?.looked_at().delimited()
             )),
             PyNumericOp::HashTuple => RustExpr::chain(format!(
                 "smelt_py_hash_tuple(&[{}])",

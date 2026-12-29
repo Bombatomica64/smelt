@@ -762,14 +762,14 @@ impl FunctionEmitter<'_> {
             // treats the text as that declared type. Read it back out through
             // the checked extraction so a `(...args: any[]) => string` mapper
             // yields `String`s.
-            let call = RustExpr::chain(format!("smelt_callback.call({args})"));
+            let call = RustExpr::chain(format!("smelt_callback.call({args})")).owned();
             if self.renders_erased(function_ty.return_ty).unwrap_or(false) {
                 return call;
             }
             self.extract_rendered(&call, function_ty.return_ty, &self.render_scope())
                 .unwrap_or(call)
         } else {
-            RustExpr::atom(format!("(smelt_callback)({args})"))
+            RustExpr::atom(format!("(smelt_callback)({args})")).owned()
         }
     }
 
@@ -1351,7 +1351,7 @@ impl FunctionEmitter<'_> {
             let direction = if from_right { ".rev()" } else { "" };
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_callback = {callback_closure}; let smelt_array = {array}; let mut smelt_entries = smelt_array.visit_entries(){direction}; {first}let smelt_value = smelt_entries.fold({seed}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_array = {array_argument}; {callback_text} }}); smelt_value }}",
-                array = array.delimited(),
+                array = array.named_for_a_look().delimited(),
                 seed = seed.delimited()
             )));
         }

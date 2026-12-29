@@ -29,7 +29,7 @@
 //! reason. It is never recorded as `unknown`, which is a type the source can
 //! really pass (`identity<unknown>(x)`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -289,6 +289,45 @@ impl OpFieldTypes for TypeArguments {
     fn visit_types(&self, _visit: &mut dyn FnMut(TypeId)) {}
 
     fn map_types(&mut self, _map: &mut dyn FnMut(TypeId) -> TypeId) {}
+}
+
+impl TypeInterner {
+    /// Whether the parameter type `param` takes an argument of type `arg`,
+    /// binding the callee's `type_params` it mentions: the same type once the
+    /// binding is substituted.
+    #[must_use]
+    pub fn unify(
+        &self,
+        param: TypeId,
+        arg: TypeId,
+        type_params: &[Symbol],
+        binding: &mut HashMap<Symbol, TypeId>,
+    ) -> bool {
+        let (Some(param_ty), Some(arg_ty)) = (self.get(param), self.get(arg)) else {
+            return false;
+        };
+        if let Type::TypeParam { name } = param_ty
+            && type_params.contains(name)
+        {
+            return *binding.entry(*name).or_insert(arg) == arg;
+        }
+        if param == arg {
+            return true;
+        }
+        // The same constructor with the same non-type parts: compare the two
+        // with every child type blanked out.
+        let blank = |ty: &Type| ty.try_map_children(|_| Some(TypeId(0)));
+        if blank(param_ty) != blank(arg_ty) {
+            return false;
+        }
+        let params = param_ty.children().collect::<Vec<_>>();
+        let args = arg_ty.children().collect::<Vec<_>>();
+        params.len() == args.len()
+            && params
+                .into_iter()
+                .zip(args)
+                .all(|(param, arg)| self.unify(param, arg, type_params, binding))
+    }
 }
 
 #[cfg(test)]

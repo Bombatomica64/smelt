@@ -17,7 +17,7 @@ use crate::verified_program;
 fn a_member_in_an_int_slot() -> TestResult {
     let program = verified_program("members_in_int_slots")?;
     ensure(
-        program.contains("fn show(n: SmeltPyInt)") && program.contains("fn same(n: SmeltPyInt)"),
+        program.contains("fn show(n: &SmeltPyInt)") && program.contains("fn same(n: SmeltPyInt)"),
         "a parameter given a member lost its type",
     )?;
     verified_program("number_slots_that_are_asked").map(drop)

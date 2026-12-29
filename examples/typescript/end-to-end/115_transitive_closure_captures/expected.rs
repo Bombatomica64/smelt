@@ -887,7 +887,7 @@ fn main() {
     if _smelt_tmp_5 {
     return smelt_captured_closure_arg_0_0.clone();
     } else {
-    _smelt_tmp_6 = smelt_captured_closure_arg_0.borrow().get({ let smelt_normalized = { let smelt_key: f64 = closure_arg_0; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).clone() + &JsString::from(">");
+    _smelt_tmp_6 = smelt_captured_closure_arg_0.borrow().get({ let smelt_normalized = { let smelt_key: f64 = closure_arg_0; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()) + &JsString::from(">");
     _smelt_tmp_7 = closure_arg_0 + 1.0;
     _smelt_tmp_8 = ((*(*smelt_capture_walk.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_7);
     _smelt_tmp_9 = _smelt_tmp_6 + &_smelt_tmp_8;
@@ -895,14 +895,14 @@ fn main() {
     }
     }
 });
-    { let smelt_next_value = _smelt_tmp_3.clone(); (*smelt_capture_walk.borrow_mut()).bind(smelt_next_value); }
+    { let smelt_next_value = _smelt_tmp_3; (*smelt_capture_walk.borrow_mut()).bind(smelt_next_value); }
     let _smelt_tmp_4: JsString = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_walk.borrow()).bound())); (smelt_callable)(0.0) };
     _smelt_tmp_4
     }
 });
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     });
-    let make_walker = _smelt_tmp_4.clone();
+    let make_walker = _smelt_tmp_4;
     let _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| -> ::std::rc::Rc<dyn Fn(JsString) -> JsString> {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_captured_closure_arg_0 = closure_arg_0.clone();
@@ -938,14 +938,14 @@ fn main() {
     out
     }
 });
-    let join = _smelt_tmp_3.clone();
+    let join = _smelt_tmp_3;
     let _smelt_tmp_4: JsString = (join)();
     _smelt_tmp_4
     }
 });
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     });
-    let make_joiner = _smelt_tmp_5.clone();
+    let make_joiner = _smelt_tmp_5;
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString| -> ::std::rc::Rc<dyn Fn(JsString) -> ::std::rc::Rc<dyn Fn(JsString) -> JsString>> {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_captured_closure_arg_0 = closure_arg_0.clone();
@@ -959,12 +959,12 @@ fn main() {
     _smelt_tmp_4
     }
 });
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     }
 });
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     });
-    let make_tagger = _smelt_tmp_6.clone();
+    let make_tagger = _smelt_tmp_6;
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: f64| -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
     let step: f64 = 2.0;
     let _smelt_tmp_2 = ::std::rc::Rc::new({
@@ -983,26 +983,26 @@ fn main() {
     total
     }
 });
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     });
-    let make_counter = _smelt_tmp_7.clone();
+    let make_counter = _smelt_tmp_7;
     let _smelt_tmp_8: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
-    let _smelt_tmp_9 = ((make_walker)(&_smelt_tmp_8)).clone();
+    let _smelt_tmp_9 = (make_walker)(&_smelt_tmp_8);
     let _smelt_tmp_10: JsString = (_smelt_tmp_9)(JsString::from("end"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-    _smelt_tmp_13 = ((make_walker)(&_smelt_tmp_12)).clone();
+    _smelt_tmp_13 = (make_walker)(&_smelt_tmp_12);
     _smelt_tmp_14 = (_smelt_tmp_13)(JsString::from("only"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     _smelt_tmp_16 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y"), JsString::from("z")]; smelt_list_items });
-    _smelt_tmp_17 = ((make_joiner)(&_smelt_tmp_16)).clone();
+    _smelt_tmp_17 = (make_joiner)(&_smelt_tmp_16);
     _smelt_tmp_18 = (_smelt_tmp_17)(JsString::from("-"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
-    _smelt_tmp_20 = ((make_tagger)(JsString::from("<"))).clone();
-    _smelt_tmp_21 = ((_smelt_tmp_20)(JsString::from(">"))).clone();
+    _smelt_tmp_20 = (make_tagger)(JsString::from("<"));
+    _smelt_tmp_21 = (_smelt_tmp_20)(JsString::from(">"));
     _smelt_tmp_22 = (_smelt_tmp_21)(JsString::from("mid"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
-    _smelt_tmp_24 = ((make_counter)(10.0)).clone();
+    _smelt_tmp_24 = (make_counter)(10.0);
     _smelt_tmp_25 = (_smelt_tmp_24)(3.0);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_25))); };
     return;

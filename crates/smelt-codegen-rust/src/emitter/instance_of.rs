@@ -17,7 +17,8 @@ struct InstanceArm {
 
 /// The test of whether `value` holds one of `arms`.
 fn instance_arms_check(value: &RustExpr, arms: &[InstanceArm]) -> String {
-    let text = value.delimited();
+    let looked_at = value.looked_at();
+    let text = looked_at.delimited();
     if arms.is_empty() {
         return "false".to_owned();
     }
@@ -32,7 +33,7 @@ fn instance_arms_check(value: &RustExpr, arms: &[InstanceArm]) -> String {
             format!("{} => {answer}", arm.pattern)
         })
         .collect();
-    format!("match &{text} {{ {}, _ => false }}", tests.join(", "))
+    format!("match {text} {{ {}, _ => false }}", tests.join(", "))
 }
 
 impl FunctionEmitter<'_> {
@@ -64,7 +65,7 @@ impl FunctionEmitter<'_> {
     /// operand has already been evaluated by MIR lowering.
     ///
     /// No absent value is an instance of anything, so `T | null | undefined`,
-    /// held as an option in an option, is asked as the one option it flattens to.
+    /// held as an option in an option, is asked about the inner one.
     pub(super) fn instance_of_expr(
         &self,
         operand: &Operand,
@@ -88,13 +89,21 @@ impl FunctionEmitter<'_> {
         } else {
             self.operand_expr(operand)?
         };
+        let mut around = Vec::new();
         while let Some(&Type::Optional(inner, _)) = self.mir.types.get(value_ty)
             && matches!(self.mir.types.get(inner), Some(Type::Optional(..)))
         {
             value_ty = inner;
-            value = value.cloned_value().postfix(".flatten()");
+            around.push(value.read_in_place());
+            value = RustExpr::reference("smelt_inner");
         }
-        self.single_absence_instance_of_expr(&value, value_ty, class)
+        let check = self.single_absence_instance_of_expr(&value, value_ty, class)?;
+        Ok(around.into_iter().rev().fold(check, |inner, outer| {
+            outer.postfix(format!(
+                ".as_ref().is_some_and(|smelt_inner| {})",
+                inner.delimited()
+            ))
+        }))
     }
 
     /// [`Self::instance_of_expr`] for a value with at most one optional layer.
@@ -119,7 +128,7 @@ impl FunctionEmitter<'_> {
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(value_ty)
             && matches!(self.mir.types.get(*inner), Some(Type::Class { name, .. }) if *name == class)
         {
-            return Ok(value.postfix(".is_some()"));
+            return Ok(value.read_in_place().postfix(".is_some()"));
         }
         if let Some(check) = self.present_instance_of_expr(value, value_ty, class)? {
             return Ok(check);
@@ -176,14 +185,14 @@ impl FunctionEmitter<'_> {
             };
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {marker_probe})", value_text = value.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {marker_probe})", value_text = value.looked_at().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, SmeltUnknown::Object(smelt_value) if {marker_probe})",
-                    value_text = value.cloned_value().delimited()
+                    value_text = value.looked_at().delimited()
                 ),
             )));
         }
@@ -285,9 +294,9 @@ impl FunctionEmitter<'_> {
             let held = RustExpr::path("smelt_value");
             let check = self.single_absence_instance_of_expr(&held, payload, class)?;
             return Ok(Some(match check.as_str() {
-                "true" => value.postfix(".is_some()"),
+                "true" => value.read_in_place().postfix(".is_some()"),
                 "false" => check,
-                _ => value.postfix(format!(
+                _ => value.read_in_place().postfix(format!(
                     ".as_ref().is_some_and(|smelt_value| {})",
                     check.delimited()
                 )),
@@ -358,7 +367,7 @@ impl FunctionEmitter<'_> {
         let held = RustExpr::path("smelt_value");
         let check = self.single_absence_instance_of_expr(&held, payload, class)?;
         Ok(Some(match check.as_str() {
-            "true" => value.postfix(".is_some()"),
+            "true" => value.read_in_place().postfix(".is_some()"),
             "false" => check,
             _ => value.postfix(format!(
                 ".as_ref().is_some_and(|smelt_value| {})",
@@ -508,11 +517,11 @@ impl FunctionEmitter<'_> {
         {
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value.looked_at().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value.cloned_value().delimited()
+                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value.looked_at().delimited()
             ))));
         }
         // A CONCRETE blob answers both spellings statically: it always is a
@@ -539,11 +548,11 @@ impl FunctionEmitter<'_> {
         {
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value.looked_at().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value.cloned_value().delimited()
+                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value.looked_at().delimited()
             ))));
         }
         if smelt_stdlib::instance_of_rule(class_name) == Some(smelt_stdlib::InstanceOfRule::Number)
@@ -554,11 +563,11 @@ impl FunctionEmitter<'_> {
         {
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value.looked_at().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value.cloned_value().delimited()
+                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value.looked_at().delimited()
             ))));
         }
         if smelt_stdlib::instance_of_rule(class_name) == Some(smelt_stdlib::InstanceOfRule::Promise)
@@ -572,7 +581,7 @@ impl FunctionEmitter<'_> {
                     self.carrier()?,
                     format_args!(
                         "matches!({value_text}, Some(SmeltUnknown::Promise(_)))",
-                        value_text = value.cloned_value().delimited()
+                        value_text = value.looked_at().delimited()
                     ),
                 )));
             }
@@ -580,7 +589,7 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, SmeltUnknown::Promise(_))",
-                    value_text = value.cloned_value().delimited()
+                    value_text = value.looked_at().delimited()
                 ),
             )));
         }
@@ -620,14 +629,14 @@ impl FunctionEmitter<'_> {
                     .join(" || ");
                 if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {probe})", value_text = value.cloned_value().delimited()
+                        "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {probe})", value_text = value.looked_at().delimited()
                     ))));
                 }
                 return Ok(RustExpr::atom(self.carrier_format(
                     self.carrier()?,
                     format_args!(
                         "matches!({value_text}, SmeltUnknown::Object(smelt_value) if {probe})",
-                        value_text = value.cloned_value().delimited()
+                        value_text = value.looked_at().delimited()
                     ),
                 )));
             }
@@ -718,7 +727,7 @@ impl FunctionEmitter<'_> {
         let Some(check) = self.tagged_instance_check(static_class, class) else {
             return Ok(None);
         };
-        Ok(Some(RustExpr::atom(check(value.tight().as_ref()))))
+        Ok(Some(RustExpr::atom(check(&value.read_in_place().tight()))))
     }
 
     /// The test of whether an instance held at `static_class`, given as a place
@@ -816,7 +825,7 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {probe})",
-                    value_text = value.cloned_value().delimited()
+                    value_text = value.looked_at().delimited()
                 ),
             ))
         } else {
@@ -824,7 +833,7 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, SmeltUnknown::Object(smelt_value) if {probe})",
-                    value_text = value.cloned_value().delimited()
+                    value_text = value.looked_at().delimited()
                 ),
             ))
         }))

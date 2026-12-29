@@ -131,7 +131,7 @@ fn array_from_copies_and_maps_typed() -> TestResult {
     // string-returning mapper gives a `SmeltList<JsString>`, a `Map`'s
     // entries are typed pairs, and none of them goes through `SmeltUnknown`.
     ensure(
-        all.contains("let mut cp: SmeltList<f64> = src.clone().fresh_copy();"),
+        all.contains("let mut cp: SmeltList<f64> = src.fresh_copy();"),
         "the copy of a `number[]` is a `SmeltList<f64>`",
     )?;
     ensure(
@@ -484,7 +484,7 @@ const ERASED_SEAMS_OUTPUT: &str =
 fn erased_seams_keep_shared_storage() -> TestResult {
     let all = agrees_with_node(ERASED_SEAMS_TS, ERASED_SEAMS_OUTPUT, "erased seams")?;
     ensure(
-        all.contains("fn reading<T: ") && all.contains("(xs: SmeltList<T>) -> f64"),
+        all.contains("fn reading<T: ") && all.contains("(xs: &SmeltList<T>) -> f64"),
         "`reading` only hands its array to a read-only predicate and keeps `T`",
     )?;
     ensure(
@@ -540,7 +540,7 @@ fn mut_list_argument_binds_the_other_arguments() -> TestResult {
         "mut list binding",
     )?;
     ensure(
-        all.contains("fn add_all<T: ") && all.contains("ys: SmeltList<T>"),
+        all.contains("fn add_all<T: ") && all.contains("ys: &SmeltList<T>"),
         "`addAll` keeps its `T`",
     )?;
     ensure(
@@ -622,11 +622,11 @@ const LIBRARY_SHAPES_OUTPUT: &str =
 fn library_gate_shapes_agree_with_node() -> TestResult {
     let all = agrees_with_node(LIBRARY_SHAPES_TS, LIBRARY_SHAPES_OUTPUT, "library shapes")?;
     ensure(
-        all.contains("fn every<T: ") && all.contains("record: SmeltRecord<JsString, T>"),
+        all.contains("fn every<T: ") && all.contains("record: &SmeltRecord<JsString, T>"),
         "`every` keeps its `T` through the record read",
     )?;
     ensure(
-        all.contains("fn draw<T: ") && all.contains("(array: SmeltList<T>) -> Option<T>"),
+        all.contains("fn draw<T: ") && all.contains("(array: &SmeltList<T>) -> Option<T>"),
         "`draw` returns `null` at `T | null`, so it keeps its `T`",
     )?;
     ensure(

@@ -1,0 +1,400 @@
+//! The cheapest answer against every answer, on small programs.
+
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "every number is small, and a body has at least one block"
+)]
+
+use super::check::settled;
+use super::decide::{Decision, Search, decide};
+use super::runs::Prices;
+use super::search::{Cost, Method};
+use super::table::witness_of;
+use super::translate::{Model, Spot};
+use super::{Answer, Block, Body, Step};
+use crate::{BlockId, BodyOwner, FuncId};
+
+/// The first number of a place that makes a value.
+const FIRST_PLACE: usize = 1000;
+
+/// A model of `program` in which every choice is open, where each function has
+/// as many names as `names` says.
+pub(super) fn open_model(program: Vec<Body>, names: &[usize], sites: usize) -> Model {
+    let mut made = 0;
+    let mut kind = Vec::new();
+    for count in names {
+        kind.push((made..made + count).collect());
+        made += count;
+    }
+    let spot = Spot {
+        owner: BodyOwner::Function(FuncId(0)),
+        block: BlockId(0),
+        statement: None,
+        operand: 0,
+        local: None,
+        copies: false,
+    };
+    Model {
+        program,
+        kind,
+        settled: vec![None; made],
+        parameters: made,
+        sites: vec![spot; sites],
+        ..Model::default()
+    }
+}
+
+/// The least cost of an answer without a clash, by trying every one.
+fn least(model: &Model, weight: &[Cost]) -> Option<Cost> {
+    let kinds = model.settled.len();
+    let sites = model.sites.len();
+    let bit = |bits: usize, index: usize| bits >> index & 1 == 1;
+    let mut found = None;
+    for copying in 0..1_usize << sites {
+        let paid = weight
+            .iter()
+            .zip(0..)
+            .filter(|(_, site)| bit(copying, *site));
+        let cost = paid.map(|(price, _)| *price).sum();
+        if found.is_some_and(|known| known <= cost) {
+            continue;
+        }
+        let is_right = (0..1_usize << kinds).any(|owning| {
+            let owns = |names: &Vec<usize>| names.iter().map(|kind| bit(owning, *kind)).collect();
+            let answer = Answer {
+                owns: model.kind.iter().map(owns).collect(),
+                copies: (0..sites).map(|site| bit(copying, site)).collect(),
+            };
+            settled(&model.program, &answer)
+        });
+        if is_right {
+            found = Some(cost);
+        }
+    }
+    found
+}
+
+/// Compares both methods with every answer. The least cost.
+pub(super) fn compare(model: &Model, weight: &[Cost]) -> Result<Option<Cost>, String> {
+    let expected = least(model, weight);
+    for method in [Method::BranchAndBound, Method::AStar] {
+        let search = Search {
+            method,
+            most: 100_000,
+            certify: true,
+            weight,
+        };
+        let decided = decide(model, search);
+        let cost = decided.as_ref().map(|it| {
+            let copies = it.answer.copies.iter().zip(weight);
+            copies
+                .filter(|(is_copy, _)| **is_copy)
+                .map(|(_, price)| *price)
+                .sum::<Cost>()
+        });
+        if cost != expected {
+            return Err(format!(
+                "{method:?} finds {cost:?}, the least is {expected:?}"
+            ));
+        }
+        let Some(decision) = decided else { continue };
+        obstacles(model, &decision)?;
+        for group in decision.groups {
+            if group.found.bound > group.found.cost {
+                return Err(format!("{method:?} has a bound above the cost: {group:?}"));
+            }
+        }
+    }
+    Ok(expected)
+}
+
+/// Asks that an answer found by looking at few partial ones is right and costs no
+/// less than `least`. How many of its groups were cut short.
+fn cut_short(model: &Model, weight: &[Cost], least: Cost) -> Result<usize, String> {
+    let mut cut = 0;
+    for most in [0, 1, 3] {
+        let search = Search {
+            method: Method::BranchAndBound,
+            most,
+            weight,
+            certify: false,
+        };
+        let decision = decide(model, search).ok_or_else(|| format!("no answer with {most}"))?;
+        let copies = decision.answer.copies.iter().zip(weight);
+        let cost: Cost = copies
+            .filter_map(|(is_copy, price)| is_copy.then_some(*price))
+            .sum();
+        let short = decision.groups.iter().filter(|it| it.found.is_cut).count();
+        if cost < least || (short == 0 && cost != least) {
+            return Err(format!(
+                "{cost} with {most} and {short} groups cut, the least is {least}"
+            ));
+        }
+        cut += short;
+    }
+    Ok(cut)
+}
+
+/// Asks that every copy of a cheapest answer has something in its way.
+fn obstacles(model: &Model, decision: &Decision) -> Result<(), String> {
+    for (site, is_copy) in decision.answer.copies.iter().enumerate() {
+        if *is_copy && witness_of(model, decision, site).is_none() {
+            return Err(format!("the copy at site {site} has nothing in its way"));
+        }
+    }
+    Ok(())
+}
+
+/// Numbers that look random and are the same on every run.
+struct Numbers(u64);
+
+impl Numbers {
+    /// A price from 1 to 3.
+    fn price(&mut self) -> Cost {
+        [1, 2, 3][self.below(3)]
+    }
+
+    /// The next number below `end`.
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(self.0 >> 33).unwrap_or(0) % end
+    }
+}
+
+/// A function with `names` names, the first `parameters` of them its parameters.
+/// `callee` has two parameters if it is there.
+fn body(
+    numbers: &mut Numbers,
+    names: usize,
+    parameters: usize,
+    sites: &mut usize,
+    callee: Option<usize>,
+) -> Body {
+    let count = 1 + numbers.below(3);
+    let mut blocks = vec![Block::default(); count];
+    // Every name has a value before a step uses it.
+    let first = (parameters..names).map(|name| Step::Fresh {
+        place: FIRST_PLACE + name,
+        name,
+    });
+    blocks[0].steps = first.collect();
+    for (index, block) in blocks.iter_mut().enumerate() {
+        for _ in 0..=numbers.below(3) {
+            let name = numbers.below(names);
+            let other = numbers.below(names);
+            block.steps.push(match numbers.below(6) {
+                0 => Step::Fresh {
+                    place: FIRST_PLACE + 100 * (index + 1) + block.steps.len(),
+                    name,
+                },
+                1 => Step::Change(name),
+                2 => Step::Look(name),
+                3 if callee.is_some() => Step::Call {
+                    function: callee.unwrap_or(0),
+                    args: vec![name, other],
+                },
+                _ if *sites < 5 && name != other => {
+                    *sites += 1;
+                    Step::Site {
+                        site: *sites - 1,
+                        to: name,
+                        from: other,
+                    }
+                }
+                _ => Step::Look(name),
+            });
+        }
+        block.steps.push(Step::Look(numbers.below(names)));
+        for _ in 0..numbers.below(3) {
+            block.next.push(numbers.below(count));
+        }
+    }
+    Body { blocks }
+}
+
+/// Compares 200 programs that `seed` gives.
+fn compare_programs(seed: u64) -> Result<(), String> {
+    let mut numbers = Numbers(seed);
+    let mut costly = 0;
+    let mut cut = 0;
+    for run in 0..200_u32 {
+        let mut sites = 0;
+        let program = vec![
+            body(&mut numbers, 4, 1, &mut sites, Some(1)),
+            body(&mut numbers, 3, 2, &mut sites, None),
+        ];
+        let weight: Vec<Cost> = (0..sites).map(|_| numbers.price()).collect();
+        let model = open_model(program, &[4, 3], sites);
+        let least = compare(&model, &weight).map_err(|problem| {
+            format!("program {run}: {problem}\n{:#?}\n{weight:?}", model.program)
+        })?;
+        costly += usize::from(least.is_some_and(|cost| cost > 0));
+        if let Some(cost) = least {
+            cut += cut_short(&model, &weight, cost)?;
+        }
+    }
+    if costly > 20 && cut > 20 {
+        Ok(())
+    } else {
+        Err(format!(
+            "only {costly} programs need a copy, {cut} groups were cut"
+        ))
+    }
+}
+
+/// What a copy at each of three sites costs, by sites first.
+fn prices(runs: [u64; 3], today: [bool; 3]) -> Vec<Cost> {
+    let prices = Prices {
+        runs: &runs,
+        today: &today,
+    };
+    prices.sites_first()
+}
+
+#[test]
+fn a_site_costs_more_than_all_runs() -> Result<(), String> {
+    let cost = prices([1_000_000_000, 5, 5], [true, false, false]);
+    if cost[0] < cost[1] + cost[2] {
+        Ok(())
+    } else {
+        Err(format!("one site costs as much as two: {cost:?}"))
+    }
+}
+
+#[test]
+fn a_run_costs_more_than_every_new_place() -> Result<(), String> {
+    let cost = prices([4, 3, 2], [true, false, false]);
+    // Two sites each: six runs with one new place, five with two.
+    if cost[0] + cost[2] > cost[1] + cost[2] {
+        Ok(())
+    } else {
+        Err(format!("a new place costs as much as a run: {cost:?}"))
+    }
+}
+
+/// A value goes from 0 to 1 to 2, and 0 and 2 are both changed after. One of the two
+/// sites has to copy, and either will do. The first site has the number `first`.
+fn either_copies(first: usize) -> Body {
+    let steps = vec![
+        Step::Fresh {
+            place: FIRST_PLACE + first,
+            name: 0,
+        },
+        Step::Site {
+            site: first,
+            to: 1,
+            from: 0,
+        },
+        Step::Site {
+            site: first + 1,
+            to: 2,
+            from: 1,
+        },
+        Step::Change(2),
+        Step::Change(0),
+        Step::Look(2),
+        Step::Look(0),
+    ];
+    let next = Vec::new();
+    Body {
+        blocks: vec![Block { steps, next }],
+    }
+}
+
+/// A value goes from 0 to 1 at `site`, and both are changed after: it has to copy.
+fn has_to_copy(site: usize) -> Body {
+    let steps = vec![
+        Step::Fresh {
+            place: FIRST_PLACE + site,
+            name: 0,
+        },
+        Step::Site {
+            site,
+            to: 1,
+            from: 0,
+        },
+        Step::Change(1),
+        Step::Change(0),
+        Step::Look(1),
+        Step::Look(0),
+    ];
+    let next = Vec::new();
+    Body {
+        blocks: vec![Block { steps, next }],
+    }
+}
+
+/// A group that takes too long keeps an answer that is right, and the others keep
+/// the cheapest.
+#[test]
+fn a_group_that_takes_too_long_is_cut_alone() -> Result<(), String> {
+    let program = vec![either_copies(0), has_to_copy(2)];
+    let model = open_model(program, &[3, 2], 3);
+    let mut answers = Vec::new();
+    for most in [3, 1000] {
+        let search = Search {
+            method: Method::BranchAndBound,
+            most,
+            weight: &[1, 1, 1],
+            certify: false,
+        };
+        let decision = decide(&model, search).ok_or("no answer")?;
+        let cut = decision.groups.iter().map(|group| group.found.is_cut);
+        let short = cut.filter(|is_cut| *is_cut).count();
+        let copied = decision.answer.copies.iter().filter(|copies| **copies);
+        answers.push((short, copied.count(), decision.answer.copies[2]));
+    }
+    if answers == [(1, 2, true), (0, 2, true)] {
+        Ok(())
+    } else {
+        Err(format!("groups cut, copies: {answers:?}"))
+    }
+}
+
+#[test]
+fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
+    let model = open_model(vec![either_copies(0)], &[3], 2);
+    for today in [[true, false], [false, true]] {
+        let prices = Prices {
+            runs: &[1, 1],
+            today: &today,
+        };
+        for weight in [prices.sites_first(), prices.runs_first()] {
+            compare(&model, &weight)?;
+            let search = Search {
+                method: Method::BranchAndBound,
+                most: 1000,
+                certify: false,
+                weight: &weight,
+            };
+            let found = decide(&model, search).ok_or("no answer")?;
+            if found.answer.copies != today {
+                return Err(format!("{:?} instead of {today:?}", found.answer.copies));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One test for each seed, so that they run side by side.
+macro_rules! programs {
+    ($($name:ident: $seed:literal;)*) => {
+        $(
+            #[test]
+            fn $name() -> Result<(), String> {
+                compare_programs($seed)
+            }
+        )*
+    };
+}
+
+programs! {
+    the_cheapest_answer_is_the_least_of_all_1: 7;
+    the_cheapest_answer_is_the_least_of_all_2: 11;
+    the_cheapest_answer_is_the_least_of_all_3: 13;
+    the_cheapest_answer_is_the_least_of_all_4: 17;
+}

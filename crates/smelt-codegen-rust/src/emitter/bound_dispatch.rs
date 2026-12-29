@@ -329,7 +329,7 @@ fn erased_impl_text(
 /// whose read runs the getter and whose write runs the setter.
 fn looked_up_call(receiver: &str, method: &str, args: &str, propagate: &str) -> String {
     if let Some(property) = method.strip_prefix(crate::class_proto::GETTER_PREFIX) {
-        return format!("smelt_get_unknown_field({receiver}, {property:?}).clone()");
+        return format!("smelt_get_unknown_field({receiver}, {property:?})");
     }
     if let Some(property) = method.strip_prefix(crate::class_proto::SETTER_PREFIX) {
         return format!(
@@ -417,6 +417,7 @@ fn member_arguments(
                         &emitter.render_scope(),
                     )?
                     .into_string(),
+                ParameterPassing::Reference => format!("&smelt_arg_{index}"),
                 ParameterPassing::Owned => format!("smelt_arg_{index}"),
             })
         })
@@ -823,7 +824,8 @@ impl FunctionEmitter<'_> {
         let read = RustExpr::chain(format!(
             "smelt_get_unknown_field(&{receiver_text}, {field_name:?})",
             receiver_text = receiver_text.tight()
-        ));
+        ))
+        .owned();
         let unknown_ty = self.type_id(Type::Unknown)?;
         self.rendered_at_type(&read, unknown_ty, dest_ty, &self.render_scope())
     }

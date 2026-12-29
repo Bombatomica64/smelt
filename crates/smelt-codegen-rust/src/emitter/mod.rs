@@ -17,9 +17,11 @@ use crate::type_substitution::TypeSubstitution;
 use crate::union_instances::UnionInstance;
 use crate::{EmitError, compact_index, id_index};
 use call_decision::StaticCall;
-use literals::operand_mutation_root;
 use render_scope::RenderScope;
 use smelt_hir::{FileId, PropertyLookup, Span, Symbol, Type, TypeId};
+use smelt_mir::written_parameters::{
+    WrittenParameters, changed_binding, names_of, written_binding,
+};
 use smelt_mir::{
     AbsentSpelling, BasicBlock, BodyOwner, BuiltinFn, Callee, ConsoleArgs, Constant, FuncId,
     HirOrigin, LocalDecl, LocalId, LocalKind, Mir, MirClass, MirClosure, MirDescriptor, MirField,
@@ -139,6 +141,7 @@ pub(crate) mod record_absence;
 mod record_spread;
 mod render_state;
 mod structured_clone;
+pub(crate) mod taken_arguments;
 pub(crate) mod typedness;
 pub(crate) use coercion::record as record_coercion;
 mod blob;
@@ -422,6 +425,9 @@ pub(crate) struct EmitContext {
     /// The analyses of the program's bodies, shared by every context that
     /// reads the same prepared program (see [`body_analyses`]).
     body_analyses: std::rc::Rc<body_analyses::BodyAnalyses>,
+    /// The parameters taken as a `&T`; empty until the representation plan is
+    /// made ([`smelt_mir::sharing`]).
+    lent_parameters: std::rc::Rc<HashSet<(FuncId, LocalId)>>,
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
     call_decisions: Option<std::rc::Rc<CallDecisions>>,
@@ -797,6 +803,7 @@ impl EmitContext {
             generic_candidates: std::rc::Rc::default(),
             map_key_bounds: map_key_bounds::plan(mir),
             body_analyses: std::rc::Rc::default(),
+            lent_parameters: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
             weak_receivers,
@@ -1164,6 +1171,17 @@ impl EmitContext {
     /// Return which type-parameter positions the emitted Rust declares.
     pub(crate) fn type_param_elision(&self) -> &crate::generic_elision::TypeParamElision {
         &self.type_param_elision
+    }
+
+    /// Whether `function` takes `param` as a `&T`.
+    pub(crate) fn is_lent(&self, function: FuncId, param: LocalId) -> bool {
+        self.lent_parameters.contains(&(function, param))
+    }
+
+    /// The parameters taken as a `&mut T`, worked out once per crate.
+    pub(crate) fn written_parameters(&self, mir: &Mir) -> &WrittenParameters {
+        self.body_analyses
+            .written_parameters(mir, &self.reference_classes)
     }
 
     /// Which call arguments each callee only reads (see
@@ -2422,7 +2440,7 @@ pub(super) fn list_read_expr(list_text: &RustExpr) -> RustExpr {
     if list_text.is_plain_vec() {
         return list_text.clone();
     }
-    list_text.postfix(".borrow()")
+    list_text.read_in_place().postfix(".borrow()")
 }
 
 /// Wraps a list-valued expression so it reads as its backing `Vec`, mutably.
