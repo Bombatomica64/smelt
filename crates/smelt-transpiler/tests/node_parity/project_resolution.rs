@@ -23,7 +23,7 @@ const TYPED: [&str; 5] = [
     "let versions: SmeltList<f64>;",
     "let text: JsString;",
     "fn shout(word: SmeltUnknown) -> JsString",
-    "fn doubled(shape: SmeltUnknown) -> f64",
+    "fn doubled(shape: &SmeltUnknown) -> f64",
     "fn imported__module_common() -> Result<JsString,",
 ];
 
