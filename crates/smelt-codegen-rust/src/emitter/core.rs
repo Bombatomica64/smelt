@@ -360,10 +360,7 @@ impl<'mir> FunctionEmitter<'mir> {
         // An element view binding reads as the slot it views
         // (`emitter::element_ref`).
         if self.is_element_view(local) {
-            return Ok(RustExpr::atom(format!(
-                "(*{})",
-                self.local_expr(local)?.tight()
-            )));
+            return Ok(RustExpr::viewed(self.local_expr(local)?.tight()));
         }
         match self.local_shared_cell(local)? {
             Some(cell) => Ok(cell.read_expr()),

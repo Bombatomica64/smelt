@@ -49,7 +49,7 @@ function nested(rows: number[][]): string {
     row.push(total);
   }
   const first = rows[0]!;
-  const doubled = first.concat(first);
+  const doubled = [...first, ...first];
   rows.pop();
   return total + ":" + doubled.join() + rows.length;
 }

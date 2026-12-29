@@ -106,6 +106,8 @@ enum ExprFact {
     /// A binding that holds a `&mut T` where MIR types it `T`, see
     /// [`RustExpr::unique_reference`].
     UniqueReference,
+    /// What a binding that holds a guard refers to, see [`RustExpr::viewed`].
+    Viewed,
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
@@ -153,6 +155,8 @@ enum Copied {
     Referent,
     /// What a [`RustExpr::unique_reference`] binding refers to.
     UniqueReferent,
+    /// What a [`RustExpr::viewed`] binding refers to.
+    Viewed,
     /// The `self` of a method, which is a reference already.
     Receiver(Lending),
     /// What a call or a `RefCell` borrow gives.
@@ -261,6 +265,22 @@ impl RustExpr {
         Self {
             fact: ExprFact::Reference,
             ..Self::path(name)
+        }
+    }
+
+    /// The `T` behind a binding that holds a guard (`Ref<'_, T>`): `(*name)`.
+    /// Nothing writes it while the guard is held, so a use that only looks at
+    /// it reads it where it is, as it does a binding of its own.
+    #[must_use]
+    pub fn viewed(name: impl AsRef<str>) -> Self {
+        Self::viewed_place(format!("(*{})", name.as_ref()))
+    }
+
+    /// [`Self::viewed`] from the text of the place.
+    fn viewed_place(text: String) -> Self {
+        Self {
+            fact: ExprFact::Viewed,
+            ..Self::chain(text)
         }
     }
 
@@ -553,6 +573,7 @@ impl RustExpr {
             | ExprFact::Receiver(_)
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
+            | ExprFact::Viewed
             | ExprFact::BorrowedCallback
             | ExprFact::Reference
             | ExprFact::UniqueReference
@@ -571,7 +592,8 @@ impl RustExpr {
     /// re-evaluating anything or moving it twice.
     #[must_use]
     pub fn is_trivial_place(&self) -> bool {
-        self.precedence == Precedence::Path || self.fact == ExprFact::IndexedPlace
+        self.precedence == Precedence::Path
+            || matches!(self.fact, ExprFact::IndexedPlace | ExprFact::Viewed)
     }
 
     /// How tightly this expression binds.
@@ -607,6 +629,8 @@ impl RustExpr {
             Copied::Referent
         } else if self.fact == ExprFact::UniqueReference {
             Copied::UniqueReferent
+        } else if self.fact == ExprFact::Viewed {
+            Copied::Viewed
         } else if let ExprFact::Receiver(lent) = self.fact {
             Copied::Receiver(lent)
         } else if self.precedence == Precedence::Path {
@@ -668,6 +692,10 @@ impl RustExpr {
                 of: Copied::UniqueReferent,
             } => Self::unique_reference(self.text[..base].to_owned()),
             Ownership::Copied {
+                base,
+                of: Copied::Viewed,
+            } => Self::viewed_place(self.text[..base].to_owned()),
+            Ownership::Copied {
                 of: Copied::Receiver(lent),
                 ..
             } => Self::receiver(lent),
@@ -692,6 +720,7 @@ impl RustExpr {
             | ExprFact::Unit
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
+            | ExprFact::Viewed
             | ExprFact::BorrowedCallback
             | ExprFact::PlainVec
             | ExprFact::SmeltList => self.clone(),
@@ -713,6 +742,7 @@ impl RustExpr {
             | ExprFact::Unit
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
+            | ExprFact::Viewed
             | ExprFact::BorrowedCallback
             | ExprFact::PlainVec
             | ExprFact::SmeltList => Self::loose(format!("&{}", place.tight())),
