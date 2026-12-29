@@ -114,9 +114,10 @@ fn rvalue_needs_enclosing_this(mir: &Mir, value: &Rvalue, depth: usize) -> bool 
     }
 }
 
-/// Whether the program reads the receiver a call installs: a body does
-/// ([`Rvalue::ThisRead`], a builtin's receiver check), or a method is taken as
-/// a value, which a later `f.call(other)` runs on another instance.
+/// Whether the program reads the receiver a call installs.
+///
+/// A body does ([`Rvalue::ThisRead`], a builtin's receiver check), or a method
+/// is taken as a value, which a later `f.call(other)` runs on another instance.
 #[must_use]
 pub fn program_reads_receiver(mir: &Mir) -> bool {
     let read_in_a_body = mir.bodies().any(|body| {
