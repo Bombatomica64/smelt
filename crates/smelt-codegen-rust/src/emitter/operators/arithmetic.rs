@@ -137,8 +137,13 @@ impl FunctionEmitter<'_> {
             self.is_text_type(ty) || held.is_some_and(|inner| self.is_text_type(inner))
         };
         let is_erased = |ty, held: Option<TypeId>| self.has_dynamic_shape(held.unwrap_or(ty));
+        let (is_left_erased, is_right_erased) =
+            (is_erased(left, left_held), is_erased(right, right_held));
+        if op.is_ordering() && is_left_erased && is_right_erased {
+            return Ok(None);
+        }
         if op.is_ordering()
-            && (is_erased(left, left_held) || is_erased(right, right_held))
+            && (is_left_erased || is_right_erased)
             && !is_text(left, left_held)
             && !is_text(right, right_held)
         {
@@ -225,7 +230,10 @@ impl FunctionEmitter<'_> {
         }
         let is_js_text = |ty| types.get(ty) == Some(&Type::String);
         let holds_erased = |ty| self.has_dynamic_shape(self.optional_inner_ty(ty).unwrap_or(ty));
-        if (is_js_text(left) && holds_erased(right)) || (is_js_text(right) && holds_erased(left)) {
+        if (is_js_text(left) && holds_erased(right))
+            || (is_js_text(right) && holds_erased(left))
+            || (holds_erased(left) && holds_erased(right))
+        {
             return Ok(Some(Operation::ErasedOrdering));
         }
         let may_be_absent = |ty| self.optional_inner_ty(ty).is_some();
@@ -245,7 +253,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
-        if (is_left_erased && is_right_erased) || is_left_big || is_right_big {
+        if is_left_big || is_right_big {
             return Ok(Some(Operation::ErasedOrdering));
         }
         Ok(Some(Operation::Infix(Infix::grouped(

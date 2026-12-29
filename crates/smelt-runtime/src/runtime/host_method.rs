@@ -35,6 +35,43 @@ fn smelt_body_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnkno
 // @smelt:end
 fn smelt_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.store.borrow().has_internal_keys() || object.contains_key(name) { return None; } /*@if timers*/if object.contains_key("__smelt_global_object") && matches!(name, "clearTimeout" | "clearInterval") { return Some(SmeltUnknown::Function(::std::rc::Rc::new(|args: Vec<SmeltUnknown>| { smelt_clear_timer_id(args.first().unwrap_or(&SmeltUnknown::Undefined)); Ok(SmeltUnknown::Undefined) }))); } /*@end*//*@if date_timezone_context*/if let Some(method) = smelt_zoned_date_method(object, name) { return Some(method); } /*@end*/ if (object.contains_key("__smelt_abortcontroller") || object.contains_key("__smelt_abortsignal")) && matches!(name, "abort" | "addEventListener" | "removeEventListener" | "dispatchEvent" | "throwIfAborted") { return Some(smelt_abort_method(object.clone(), name)); } /*@if dep_regress*/if object.contains_key("__smelt_regexp") && matches!(name, "test" | "exec" | "toString") { return Some(smelt_erased_regexp_method(object.clone(), name)); } /*@end*//*@if headers*/if let Some(found) = smelt_headers_host_method(object, name) { return Some(found); } /*@end*//*@if url_search_params*/if let Some(found) = smelt_url_search_params_host_method(object, name) { return Some(found); } /*@end*//*@if form_data*/if let Some(found) = smelt_form_data_host_method(object, name) { return Some(found); } /*@end*//*@if text_encoder*/if let Some(found) = smelt_text_encoder_host_method(object, name) { return Some(found); } /*@end*//*@if text_decoder*/if let Some(found) = smelt_text_decoder_host_method(object, name) { return Some(found); } /*@end*//*@if body_host_method*/if let Some(found) = smelt_body_host_method(object, name) { return Some(found); } /*@end*/None }
 
+//~ A `Map` or a `Set` is one object, so its walk sees what is added and removed on the
+//~ way. A live view asks the typed container, whose positions outlive a deletion. The
+//~ array of any other closes the gap a deletion leaves: the walk goes on after the last
+//~ item it gave that is still there.
+/// The walk of the `Map` or `Set` that `value` is: from a position, the next item and the
+/// position it is at. A `Map` gives `[key, value]` pairs.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn smelt_collection_steps(value: &SmeltUnknown) -> Option<impl FnMut(usize) -> Option<(usize, SmeltUnknown)> + 'static + use<>> {
+    let SmeltUnknown::Object(object) = value else { return None };
+    let (map, store) = [("__smelt_map", true), ("__smelt_set", false)].into_iter().find_map(|(marker, map)| match object.get(marker) { Some(SmeltUnknown::Array(store)) => Some((map, store)), _ => None })?;
+    /*@if live_containers*/let view = object.clone();/*@end*/
+    let mut given: Vec<SmeltUnknown> = Vec::new();
+    Some(move |from: usize| {
+// @smelt:if live_containers
+        if let Some(step) = smelt_live_container_call(&view, "next", vec![SmeltUnknown::Number(f64::from(u32::try_from(from).unwrap_or(u32::MAX)))]) {
+            let SmeltUnknown::Array(step) = step else { return None };
+            return match (step.get(0), step.get(1)) { (Some(SmeltUnknown::Number(at)), Some(item)) => Some((at as usize, item)), _ => None };
+        }
+// @smelt:end
+        let key_of = |item: &SmeltUnknown| match item { SmeltUnknown::Array(entry) if map => entry.get(0).unwrap_or(SmeltUnknown::Undefined), item => item.clone() };
+        let mut at = 0;
+        while let Some(last) = given.last() {
+            if let Some(held) = (0..from.min(store.len())).rev().find(|at| store.get(*at).is_some_and(|item| key_of(&item).same_js_key(last))) { at = held.saturating_add(1); break; }
+            given.pop();
+        }
+        let item = store.get(at)?;
+        given.push(key_of(&item));
+        Some((at, item))
+    })
+}
+/// The iterator of a `Map` or a `Set`, each item as `shown` gives it.
+fn smelt_erased_collection_iterator(value: &SmeltUnknown, shown: impl Fn(SmeltUnknown) -> SmeltUnknown + 'static) -> SmeltUnknown {
+    let mut steps = smelt_collection_steps(value);
+    let mut from = 0_usize;
+    smelt_erased_live_iterator(move || { let (at, item) = steps.as_mut()?(from)?; from = at.saturating_add(1); Some(shown(item)) })
+}
+
 //~ An erased iterator: `next()` steps `step` until it answers `None`, then
 //~ stays done; `[Symbol.iterator]()` answers the iterator itself (through a
 //~ weak handle, so the object is no reference cycle). `next` and the marker

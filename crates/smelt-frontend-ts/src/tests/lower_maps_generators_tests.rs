@@ -575,7 +575,7 @@ const result = safeTry(async function* () {
                 && body
                     .exprs
                     .iter()
-                    .any(|expr| matches!(expr.kind, ExprKind::GeneratorDelegate { .. }))
+                    .any(|expr| matches!(expr.kind, ExprKind::GeneratorYieldDelegated { .. }))
         }),
         "async function expression should delegate to the async generator",
     );

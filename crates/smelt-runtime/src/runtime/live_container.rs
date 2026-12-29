@@ -31,6 +31,7 @@
 // | `clear`   |              | `undefined`                             |
 // | `size`    |              | the entry count                         |
 // | `entries` |              | the marker array's fresh contents       |
+// | `next`    | position     | `[position, item]` at or after it, if any |
 // | `handoff` |              | parks a typed clone for `..._take`      |
 // | `id`      |              | the typed container's identity          |
 // | `sole`    |              | `true` when only the view holds it      |
@@ -55,6 +56,15 @@ fn smelt_live_key<K: SmeltFromUnknown + Clone>(key: &SmeltUnknown, erase: impl F
 
 /// The operation name and the first two operands of one live-hook call.
 fn smelt_live_args(args: Vec<SmeltUnknown>) -> (String, SmeltUnknown, SmeltUnknown) { let mut args = args.into_iter(); let op = match args.next() { Some(SmeltUnknown::String(op)) => op.to_string(), _ => String::new() }; let first = args.next().unwrap_or(SmeltUnknown::Undefined); let second = args.next().unwrap_or(SmeltUnknown::Undefined); (op, first, second) }
+
+/// The position and the item that a walk of a live container reaches from the position `from`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn smelt_live_step(from: &SmeltUnknown, next: impl Fn(usize) -> usize, item: impl Fn(usize) -> Option<SmeltUnknown>) -> SmeltUnknown {
+    let SmeltUnknown::Number(from) = from else { return SmeltUnknown::Undefined };
+    let at = next(*from as usize);
+    let Some(item) = (at != usize::MAX).then(|| item(at)).flatten() else { return SmeltUnknown::Undefined };
+    SmeltUnknown::Array(vec![SmeltUnknown::Number(f64::from(u32::try_from(at).unwrap_or(u32::MAX))), item].into())
+}
 
 /// Park `handle` for the `smelt_live_container_take` that asked for it.
 fn smelt_live_park<T: 'static>(handle: T) -> SmeltUnknown { SMELT_LIVE_HANDOFF.with(|slot| *slot.borrow_mut() = Some(Box::new(handle))); SmeltUnknown::Undefined }
@@ -111,6 +121,7 @@ impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown +
                 "clear" => { map.clear(); SmeltUnknown::Undefined }
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(map.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(map.iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>().into()),
+                "next" => smelt_live_step(&first, |from| map.smelt_next_position(from), |at| map.smelt_entry_at(at).map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)])))),
                 "handoff" => smelt_live_park(map),
                 /*@if argument_aliases*/"sole" => smelt_live_park(::std::rc::Rc::strong_count(&map.store) == 2),/*@end*/
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(map.id).unwrap_or(u32::MAX))),
@@ -141,6 +152,7 @@ impl<T: SmeltJsMember + SmeltFromUnknown + 'static> SmeltJsSet<T> {
                 "clear" => { set.clear(); SmeltUnknown::Undefined }
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(set.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(set.iter().map(&erase).collect::<Vec<_>>().into()),
+                "next" => smelt_live_step(&first, |from| set.smelt_next_position(from), |at| set.smelt_member_at(at).map(&erase)),
                 "handoff" => smelt_live_park(set),
                 /*@if argument_aliases*/"sole" => smelt_live_park(::std::rc::Rc::strong_count(&set.store) == 2),/*@end*/
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(set.id).unwrap_or(u32::MAX))),
@@ -172,6 +184,7 @@ impl<T: SmeltFromUnknown + Clone + ::std::cmp::Eq + ::std::hash::Hash + 'static>
                 "clear" => { set.clear(); SmeltUnknown::Undefined }
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(set.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(set.iter().map(&erase).collect::<Vec<_>>().into()),
+                "next" => smelt_live_step(&first, |from| set.smelt_next_position(from), |at| set.smelt_member_at(at).map(&erase)),
                 "handoff" => smelt_live_park(set),
                 /*@if argument_aliases*/"sole" => smelt_live_park(::std::rc::Rc::strong_count(&set.store) == 2),/*@end*/
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(set.id).unwrap_or(u32::MAX))),

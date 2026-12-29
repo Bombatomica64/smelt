@@ -27,7 +27,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// `ToNumber` of `operand`, where its type is no `number`.
-    fn number_of(
+    pub(in crate::lowering) fn number_of(
         &mut self,
         operand: smelt_hir::ExprId,
         span: oxc::span::Span,

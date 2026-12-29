@@ -264,15 +264,7 @@ impl ModuleBuilder<'_> {
                     let base = self.expression(&binary.left, body)?;
                     let exponent = self.expression(&binary.right, body)?;
                     let span = self.span(binary.span.start, binary.span.end);
-                    if let Some(power) = self.bigint_power(base, exponent, span, body) {
-                        return Ok(power);
-                    }
-                    let ty = self.ctx.krate.types.intern(Type::Float);
-                    return Ok(body.push_expr(Expr {
-                        kind: ExprKind::NumericPow { base, exponent },
-                        ty,
-                        span: self.span(binary.span.start, binary.span.end),
-                    }));
+                    return Ok(self.power(base, exponent, span, body));
                 }
                 let op = match binary.operator {
                     BinaryOperator::Addition => BinOp::Add,
