@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: scratch/borrow-move-copy
-      - run: gh run download 52392318947 -n bin-bm -D target/debug && chmod +x target/debug/smelt
+      - run: gh run download 52427103323 -n bin-bm -D target/debug && chmod +x target/debug/smelt
       - uses: ./.github/actions/corpus-checkout
         with:
           name: ${{ matrix.name }}
@@ -31,11 +31,15 @@ jobs:
           target/debug/smelt copies-report $c/Smelt.toml $c/dist-smelt/src --baseline blocker-logs/copies-baseline-${{ matrix.name }}.json --update-baseline
           target/debug/smelt copies-report $c/Smelt.toml $c/dist-smelt/src --baseline blocker-logs/copies-baseline-${{ matrix.name }}.json --fail-on-regression
           cat blocker-logs/copies-baseline-${{ matrix.name }}.json
-          target/debug/smelt typedness-report $c/dist-smelt --baseline blocker-logs/typedness-baseline-${{ matrix.name }}.json --fail-on-regression | tail -5
-          target/debug/smelt smelt-unknown-report $c/dist-smelt/src --baseline blocker-logs/smelt-unknown-baseline-${{ matrix.name }}.json --fail-on-regression | tail -5
+          n=${{ matrix.name }}; g=""; [ $n = es-toolkit ] && g="--group compat=src/compat/**"
+          target/debug/smelt typedness-report $c/dist-smelt --baseline blocker-logs/typedness-baseline-$n.json $g --fail-on-regression | tail -5 || true
+          target/debug/smelt smelt-unknown-report $c/dist-smelt/src --baseline blocker-logs/smelt-unknown-baseline-$n.json $g --fail-on-regression | tail -5 || true
+          target/debug/smelt typedness-report $c/dist-smelt --baseline blocker-logs/typedness-baseline-$n.json $g --update-baseline > /dev/null
+          target/debug/smelt smelt-unknown-report $c/dist-smelt/src --baseline blocker-logs/smelt-unknown-baseline-$n.json $g --update-baseline > /dev/null
+          git diff --stat; git diff -U0 blocker-logs | head -60; mkdir out; cp blocker-logs/*-baseline-$n.json out/
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: baseline-${{ matrix.name }}
-          path: blocker-logs/copies-baseline-${{ matrix.name }}.json
-# baselines 6
+          path: out
+# baselines 7
