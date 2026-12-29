@@ -7,6 +7,7 @@ bindings, and writes exactly one specialization manifest to stdout.
 
 from __future__ import annotations
 
+import _thread
 import collections
 import contextlib
 import dataclasses
@@ -993,10 +994,11 @@ def should_materialize(
     """Return whether a public module binding belongs in the static snapshot."""
     if name.startswith("_") or isinstance(value, types.ModuleType) or is_type_form(value):
         return False
-    # Native calendar values have no Python instance fields to snapshot.
+    # Native library values have no Python instance fields to snapshot.
     # Their constructors run in the generated program. Subclasses can carry
     # their own state, so leave those to the ordinary serializer.
     if type(value) in (
+        _thread.LockType,
         datetime.date,
         datetime.datetime,
         datetime.timedelta,

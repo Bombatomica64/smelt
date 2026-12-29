@@ -53,6 +53,18 @@ TYPESHED = {
 }
 
 
+# Before 3.13 the primitive lock methods expose no inspectable signatures.
+if sys.version_info < (3, 13):
+    TYPESHED.update({
+        "threading.Lock": "()",
+        "threading.Lock.acquire": "(self, /, blocking=True, timeout=-1)",
+        "threading.Lock.release": "(self, /)",
+        "threading.Lock.locked": "(self, /)",
+        "threading.Lock.__enter__": "(self, /)",
+        "threading.Lock.__exit__": "(self, /, *exc_info)",
+    })
+
+
 @dataclass
 class Row:
     """One row of the table."""

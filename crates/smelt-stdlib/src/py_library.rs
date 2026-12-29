@@ -19,6 +19,7 @@ mod bytes;
 mod calendar;
 mod files;
 mod pathlib;
+mod threading;
 
 use serde::{Deserialize, Serialize};
 
@@ -172,6 +173,8 @@ pub enum PyLibraryClass {
     TextFile,
     /// What `open` answers for a binary file.
     BinaryFile,
+    /// A primitive Python lock.
+    Lock,
     /// `os.stat_result`.
     Stat,
     /// `zoneinfo.ZoneInfo`.
@@ -261,6 +264,16 @@ const DATE: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// Python exposed the concrete class as `_thread.LockType` before 3.13.
+const LOCK: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Lock,
+    name: "threading.Lock",
+    symbol: "__SmeltPyLock",
+    rust: "SmeltPyLock",
+    is_ordered: false,
+    aliases: &["_thread.LockType", "_thread.lock"],
+};
+
 /// The row of `datetime.datetime`.
 const DATETIME: PyLibraryClassRow = PyLibraryClassRow {
     class: PyLibraryClass::DateTime,
@@ -297,6 +310,7 @@ pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[
     BYTES,
     TEXT_FILE,
     BINARY_FILE,
+    LOCK,
     STAT,
     ZONE,
     DATE,
@@ -351,7 +365,13 @@ pub fn py_library_exception_chain(name: &str) -> Option<&'static [&'static str]>
 }
 
 /// Every table of functions, one for each module.
-const TABLES: &[&[PyLibraryRow]] = &[pathlib::ROWS, files::ROWS, bytes::ROWS, calendar::ROWS];
+const TABLES: &[&[PyLibraryRow]] = &[
+    pathlib::ROWS,
+    files::ROWS,
+    bytes::ROWS,
+    calendar::ROWS,
+    threading::ROWS,
+];
 
 /// A function of the library, by its place in the tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -444,6 +464,7 @@ impl PyLibraryClass {
             Self::Bytes => &BYTES,
             Self::TextFile => &TEXT_FILE,
             Self::BinaryFile => &BINARY_FILE,
+            Self::Lock => &LOCK,
             Self::Stat => &STAT,
             Self::ZoneInfo => &ZONE,
             Self::Date => &DATE,

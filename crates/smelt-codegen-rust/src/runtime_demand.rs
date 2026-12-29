@@ -388,6 +388,8 @@ declare_needs! {
     PyCalendar,
     /// The files Python's `open` answers (`py_file.rs`).
     PyFile,
+    /// A primitive Python lock.
+    PyLock,
     /// What an `OSError` of a failed system call tells (`py_exception.rs`).
     PyOsError,
     /// The evaluation of a module code asks for while it runs (`SmeltModule`),
@@ -848,6 +850,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
     (Need::PyOsError, &[Need::PyException, Need::PyRepr]),
     (Need::PyText, &[Need::PyException, Need::PyRepr]),
+    (Need::PyLock, &[Need::PyText]),
     (Need::PyBytes, &[Need::PyText, Need::PyInt]),
     // A file or path answers lists of texts and counts in `int`s.
     (
@@ -2315,6 +2318,7 @@ impl RuntimeDemand {
             ClassRuntime::PyBytes => self.add(Need::PyBytes),
             ClassRuntime::PyCalendar => self.add(Need::PyCalendar),
             ClassRuntime::PyPath => self.add(Need::PyPath),
+            ClassRuntime::PyLock => self.add(Need::PyLock),
             ClassRuntime::PyFile => self.add(Need::PyFile),
             ClassRuntime::PyBinaryFile => {
                 self.add(Need::PyFile);

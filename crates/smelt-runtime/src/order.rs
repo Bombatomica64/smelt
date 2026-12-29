@@ -56,6 +56,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyTzInfo"),
     Entry::Item("SmeltPyDateTime"),
     Entry::Item("SmeltPyPath"),
+    Entry::Item("SmeltPyLock"),
     Entry::Item("SmeltPyFile"),
     Entry::Item("SmeltPyDeque"),
     Entry::Item("SmeltPyCounter"),

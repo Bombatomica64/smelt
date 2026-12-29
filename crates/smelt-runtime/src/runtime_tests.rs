@@ -3131,3 +3131,18 @@ fn printed_text_waits_only_where_it_may() {
     assert!(!buffer(SmeltPrintMode::Lines, 5).must_write("part"));
     assert!(buffer(SmeltPrintMode::Unbuffered, 5).must_write("part"));
 }
+
+/// A primitive Python lock permits release from a thread other than the acquirer.
+#[test]
+fn python_lock_can_be_released_by_another_thread() {
+    let gate = SmeltPyLock::default();
+    let alias = gate.clone();
+    assert!(gate.enter(), "the first acquisition succeeds");
+    assert!(
+        matches!(alias.acquire(false, &-1.0), Ok(false)),
+        "an alias cannot acquire the held lock"
+    );
+    let released = std::thread::spawn(move || alias.release().is_ok()).join();
+    assert!(matches!(released, Ok(true)), "a different thread can release");
+    assert!(!gate.locked(), "release is visible through the original lock");
+}

@@ -450,6 +450,7 @@ impl StdlibClass {
                 | PyLibraryClass::TimeDelta => ClassRuntime::PyCalendar,
                 PyLibraryClass::Path | PyLibraryClass::Stat => ClassRuntime::PyPath,
                 PyLibraryClass::Bytes => ClassRuntime::PyBytes,
+                PyLibraryClass::Lock => ClassRuntime::PyLock,
                 PyLibraryClass::TextFile => ClassRuntime::PyFile,
                 PyLibraryClass::BinaryFile => ClassRuntime::PyBinaryFile,
             },
@@ -838,6 +839,8 @@ pub enum ClassRuntime {
     PyCalendar,
     /// The text files Python's `open` answers.
     PyFile,
+    /// A primitive Python lock.
+    PyLock,
     /// The binary files Python's `open` answers, which read `bytes`.
     PyBinaryFile,
     /// A Python tuple of any length (`*args`, `tuple[T, ...]`).
