@@ -172,20 +172,20 @@ ask for:
 
 | Copies rustc does not ask for | All | Distinct texts |
 | --- | --- | --- |
-| a field held in the variable itself | 4,978 | 3,045 |
-| a name in a conversion or in the runtime | 3,898 | 1,271 |
-| a field or an element behind a shared handle | 3,285 | 1,971 |
-| a closure's own copy of what it captures | 1,707 | 513 |
-| the emitter's own, of a variable | 1,206 | 615 |
-| a value just made, or in brackets | 768 | 357 |
+| a field held in the variable itself | 4,995 | 3,053 |
+| a name in a conversion or in the runtime | 3,946 | 1,281 |
+| a field or an element behind a shared handle | 3,292 | 1,974 |
+| a closure's own copy of what it captures | 1,714 | 515 |
+| the emitter's own, of a variable | 1,215 | 622 |
+| a value just made, or in brackets | 772 | 357 |
 | kept by the pass: captured | 108 | 85 |
-| kept by the pass: used again | 69 | 59 |
+| kept by the pass: used again | 74 | 63 |
 | kept by the pass: referred | 21 | 16 |
 | kept by the pass: signature | 4 | 4 |
 | kept by the pass: written | 1 | 1 |
 
-Of 88,943 copies in 1,420 parity programs, 16,045 are not asked for, and no program prints anything else without
-them (29 December 2026, `scripts/forced_parity.py`). Two more programs were not run.
+Of 89,601 copies in 1,431 parity programs, 16,142 are not asked for, and no program prints anything else without
+them (29 December 2026, `scripts/forced_parity.py`).
 
 - **The emitter's own.** The pass keeps no copy of the variable, and the template writes one: most often `Some(x)`
   or a `match` built only to compare, whose Rust takes a value.
