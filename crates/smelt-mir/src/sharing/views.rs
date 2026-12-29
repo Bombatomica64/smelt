@@ -19,11 +19,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use super::translate::{Kind, Model};
-use super::{Answer, Step};
+use super::{Answer, Name, Step};
 use crate::borrow_region::{BodyNames, FieldNames};
 use crate::list_borrow::ListWrites;
 use crate::loan::{self, Point};
-use crate::{BodyOwner, LocalId, Mir, MirBody, Terminator};
+use crate::{BlockId, BodyOwner, LocalId, Mir, MirBody, Terminator};
+
+mod parts;
+
+use parts::References;
 
 /// A place where a view gives its list back, by the block's position and the
 /// statement's in it.
@@ -55,6 +59,9 @@ pub struct BodyViews {
     /// do it at one place. A view that is not named keeps its list until the local
     /// is assigned again or the function ends: nothing writes the list until then.
     pub ends: Vec<(LocalId, LoanEnd)>,
+    /// The locals that refer to a variable or a part of one. Nothing has to be given
+    /// back for them.
+    pub references: BTreeSet<LocalId>,
 }
 
 /// The views of a program, by body.
@@ -84,28 +91,13 @@ impl Decided<'_> {
         let mut found = Views::new();
         let mut refused = Vec::new();
         for (row, body) in self.mir.bodies().enumerate() {
-            let given = self.given(row, body);
-            if given.is_empty() {
+            let lent = self.lent(row, body);
+            if lent.is_empty() {
                 continue;
             }
-            let locals = match Flow::of(body) {
-                Some(flow) => {
-                    let ranges = Ranges {
-                        body,
-                        flow: &flow,
-                        given: &given,
-                        writes: self.writes,
-                        fields: self.fields.of(body.owner),
-                    };
-                    ranges.ends()
-                }
-                None => Err(given.keys().copied().collect()),
-            };
-            match locals {
-                Ok(ends) => {
-                    let views = given.into_iter().map(|(local, it)| (local, it.view()));
-                    let views = views.collect();
-                    found.insert(body.owner, BodyViews { views, ends });
+            match self.views_of(row, body, &lent) {
+                Ok(views) => {
+                    found.insert(body.owner, views);
                 }
                 Err(locals) => refused.extend(locals.iter().filter_map(|local| {
                     let name = self.model.names.get(row)?.get(local)?;
@@ -120,22 +112,60 @@ impl Decided<'_> {
         }
     }
 
-    /// The references among the locals of the body at `row` that are no parameters,
-    /// each with the elements it is given.
-    fn given(self, row: usize, body: MirBody<'_>) -> BTreeMap<LocalId, Given> {
-        let (Some(names), Some(steps)) = (self.model.names.get(row), self.model.program.get(row))
-        else {
-            return BTreeMap::new();
-        };
-        let lent: HashMap<usize, LocalId> = names
-            .iter()
+    /// The locals of the body at `row` that are references and no parameters, by
+    /// name.
+    fn lent(self, row: usize, body: MirBody<'_>) -> HashMap<Name, LocalId> {
+        let names = self.model.names.get(row).into_iter().flatten();
+        names
             .filter(|(_, name)| **name >= body.params.len() && !self.answer.owns(row, **name))
             .map(|(local, name)| (*name, *local))
-            .collect();
+            .collect()
+    }
+
+    /// The views of the body at `row`, whose references are `lent`, or those of them
+    /// that must own instead.
+    fn views_of(
+        self,
+        row: usize,
+        body: MirBody<'_>,
+        lent: &HashMap<Name, LocalId>,
+    ) -> Result<BodyViews, Vec<LocalId>> {
+        let references = self.references(row, lent)?;
+        let given = self.given(row, body, lent);
+        let Some(flow) = Flow::of(body) else {
+            return Err(given.keys().chain(references.keys()).copied().collect());
+        };
+        let given_away = self.given_away(row, body);
+        let ranges = Ranges {
+            body,
+            flow: &flow,
+            given: &given,
+            references: &references,
+            given_away: flow.placed(body, given_away),
+            writes: self.writes,
+            fields: self.fields.of(body.owner),
+        };
+        let ends = ranges.ends()?;
+        let views = given.into_iter().map(|(local, it)| (local, it.view()));
+        Ok(BodyViews {
+            views: views.collect(),
+            ends,
+            references: references.into_keys().collect(),
+        })
+    }
+
+    /// The locals of the body at `row` that refer to an element, each with those it
+    /// is given.
+    fn given(
+        self,
+        row: usize,
+        body: MirBody<'_>,
+        lent: &HashMap<Name, LocalId>,
+    ) -> BTreeMap<LocalId, Given> {
         let mut found: BTreeMap<LocalId, Given> = BTreeMap::new();
-        if lent.is_empty() {
+        let Some(steps) = self.model.program.get(row) else {
             return found;
-        }
+        };
         let positions = positions(body);
         for step in steps.blocks.iter().flat_map(|block| &block.steps) {
             let Step::Part { site, to, .. } = step else {
@@ -263,6 +293,23 @@ impl Flow {
         self.places.iter().position(|known| *known == wanted)
     }
 
+    /// `found`, by point instead of by block and statement.
+    fn placed(
+        &self,
+        body: MirBody<'_>,
+        found: Vec<((BlockId, Option<usize>), LocalId)>,
+    ) -> Vec<(usize, LocalId)> {
+        let positions = positions(body);
+        let at = |(block, statement): (BlockId, Option<usize>)| {
+            let wanted = (*positions.get(&block)?, statement);
+            self.places.iter().position(|known| *known == wanted)
+        };
+        found
+            .into_iter()
+            .filter_map(|(place, local)| Some((at(place)?, local)))
+            .collect()
+    }
+
     /// The points that may run after `from` until one of `last` does, which is
     /// among them.
     fn reached(&self, from: usize, last: &[bool]) -> Vec<bool> {
@@ -295,6 +342,10 @@ struct Ranges<'a> {
     flow: &'a Flow,
     /// Its views.
     given: &'a BTreeMap<LocalId, Given>,
+    /// Its references to variables.
+    references: &'a References,
+    /// The points where a variable may be moved out of, though the answer copies.
+    given_away: Vec<(usize, LocalId)>,
     /// Which lists each statement may write.
     writes: &'a ListWrites,
     /// The temporaries that only name a field.
@@ -321,7 +372,8 @@ impl Ranges<'_> {
         let mut refused = Vec::new();
         // Where each view is held. An inner view comes before the one it is in.
         let mut held: BTreeMap<LocalId, Vec<bool>> = BTreeMap::new();
-        let mut open: BTreeSet<LocalId> = self.given.keys().copied().collect();
+        let all = self.given.keys().chain(self.references.keys());
+        let mut open: BTreeSet<LocalId> = all.copied().collect();
         while !open.is_empty() {
             let is_outer = |outer: &LocalId| open.iter().any(|inner| self.is_in(*inner, *outer));
             let Some(local) = open.iter().copied().find(|local| !is_outer(local)) else {
@@ -332,6 +384,15 @@ impl Ranges<'_> {
             open.remove(&local);
             let within = held.iter().filter(|(inner, _)| self.is_in(**inner, local));
             let inner = within.map(|(_, points)| points.as_slice()).collect();
+            if let Some(roots) = self.references.get(&local) {
+                match self.referred(local, roots, inner) {
+                    Some(points) => {
+                        held.insert(local, points);
+                    }
+                    None => refused.push(local),
+                }
+                continue;
+            }
             let Some(range) = self.range(local, inner) else {
                 refused.push(local);
                 continue;
@@ -351,11 +412,27 @@ impl Ranges<'_> {
         }
     }
 
-    /// Whether the view `inner` refers to an element of the list that the view
-    /// `outer` refers to.
+    /// Whether `inner` refers to a part of what `outer` refers to, or to an element
+    /// of that list.
     fn is_in(&self, inner: LocalId, outer: LocalId) -> bool {
         let given = self.given.get(&inner);
+        let roots = self.references.get(&inner);
         given.is_some_and(|it| it.viewed.values().any(|list| *list == outer))
+            || roots.is_some_and(|it| it.contains(&outer))
+    }
+
+    /// Where the reference `local` to a part of one of `roots` is used later on.
+    /// `None` if one of them may be moved out of there.
+    fn referred(
+        &self,
+        local: LocalId,
+        roots: &BTreeSet<LocalId>,
+        inner: Vec<&[bool]>,
+    ) -> Option<Vec<bool>> {
+        let live = loan::live(&self.points(local, inner)?);
+        let is_moved =
+            |(point, root): &(usize, LocalId)| roots.contains(root) && is_set(&live, *point);
+        (!self.given_away.iter().any(is_moved)).then_some(live)
     }
 
     /// The lists that are borrowed while there is a view of an element of `list`.
@@ -386,11 +463,11 @@ impl Ranges<'_> {
         found
     }
 
-    /// The view `local`, which is also used wherever one of `inner` is held.
-    fn range(&self, local: LocalId, inner: Vec<&[bool]>) -> Option<Range<'_>> {
+    /// The body's points with what each does to `local`, which is also used wherever
+    /// one of `inner` is held.
+    fn points(&self, local: LocalId, inner: Vec<&[bool]>) -> Option<Vec<Point>> {
         let names = self.named_through(local);
         let mut points = self.flow.points.clone();
-        let mut assigns = vec![false; points.len()];
         for (index, (point, (block, statement))) in
             points.iter_mut().zip(&self.flow.places).enumerate()
         {
@@ -403,8 +480,14 @@ impl Ranges<'_> {
                     at.is_some_and(|it| it.reads_local(*name))
                         || last.is_some_and(|it| it.reads_local(*name))
                 });
-            *assigns.get_mut(index)? = point.reads;
         }
+        Some(points)
+    }
+
+    /// The view `local`, which is also used wherever one of `inner` is held.
+    fn range(&self, local: LocalId, inner: Vec<&[bool]>) -> Option<Range<'_>> {
+        let points = self.points(local, inner)?;
+        let assigns: Vec<bool> = points.iter().map(|point| point.reads).collect();
         let mut written = vec![false; points.len()];
         let mut kept = vec![false; points.len()];
         for (place, list) in &self.given.get(&local)?.viewed {

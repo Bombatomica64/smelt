@@ -2099,7 +2099,7 @@ console.log(labelled([users[1], "x"]));
         ),
         (
             "fn labelled<T: HasIdLike",
-            "(pair: &(T, JsString)) -> JsString {",
+            "(pair: (T, JsString)) -> JsString {",
         ),
     ] {
         let line = source

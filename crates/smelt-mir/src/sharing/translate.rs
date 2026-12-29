@@ -250,7 +250,7 @@ struct Translation<'mir, 'model> {
     spot: Spot,
     /// Whether it is TypeScript.
     is_script: bool,
-    /// The locals that only ever name an element of a list.
+    /// The locals that can be references to a value held elsewhere.
     guards: HashSet<LocalId>,
     /// The temporaries that only name a field.
     fields: Option<&'mir BodyNames>,
@@ -272,9 +272,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         row: usize,
         body: MirBody<'mir>,
     ) -> Self {
-        Self {
+        let mut translation = Self {
             is_script: is_script(source.mir, body.owner),
-            guards: guards(source, row, body),
+            guards: HashSet::new(),
             fields: source.fields.of(body.owner),
             captured: HashMap::new(),
             parts: Vec::new(),
@@ -298,7 +298,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             row,
             body,
             at: 0,
-        }
+        };
+        translation.guards = translation.references();
+        translation
     }
 
     /// Writes every block, and says where its steps are. The first only leads to
@@ -756,10 +758,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         match statement {
             Statement::StorageLive(_) => {}
             Statement::Assign { dest, value } => {
-                if !self.names_field(*dest)
-                    && !self.names_again(*dest, value)
-                    && !self.names_element(*dest, value)
-                {
+                if !self.names_again(*dest, value) && !self.names_element(*dest, value) {
                     self.operation(value, Vec::new());
                     if let Some(name) = self.named(*dest) {
                         self.fresh(name);
@@ -1061,40 +1060,6 @@ fn named_element<'mir>(
     let list = element_list(source, body, place)?;
     (place_ty(source.mir, body, place) == Some(body.local_decl(dest)?.ty))
         .then_some((operand, list))
-}
-
-/// The locals of `body` that every assignment gives an element of a list, and
-/// that are in the model.
-fn guards(source: Source<'_>, row: usize, body: MirBody<'_>) -> HashSet<LocalId> {
-    let mut found = HashSet::new();
-    let mut others: HashSet<LocalId> = body.params.iter().copied().collect();
-    for block in body.blocks {
-        for statement in &block.statements {
-            match statement {
-                Statement::Assign { dest, value }
-                    if named_element(source, body, *dest, value).is_some() =>
-                {
-                    found.insert(*dest);
-                }
-                Statement::Assign { .. }
-                | Statement::AssignPlace { .. }
-                | Statement::DictEntryUpdate { .. }
-                | Statement::StorageLive(_) => others.extend(statement.defs()),
-            }
-            others.extend(
-                yield_edges(statement)
-                    .iter()
-                    .filter_map(|edge| edge.defines),
-            );
-        }
-        let edges = block.terminator.iter().flat_map(Terminator::edges);
-        others.extend(edges.filter_map(|edge| edge.defines));
-    }
-    let closed = closed_locals(source, row, body);
-    found.retain(|local| {
-        !others.contains(local) && closed.get(local.index()).is_some_and(Option::is_none)
-    });
-    found
 }
 
 /// Why each local of `body` is outside the model, where it is.

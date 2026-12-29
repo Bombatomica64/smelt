@@ -844,6 +844,8 @@ impl FunctionEmitter<'_> {
             emitter
                 .by_reference_param_locals
                 .extend(by_reference_param_locals);
+            let parts = emitter.part_references();
+            emitter.by_reference_param_locals.extend(parts);
             for (index, extra_ty) in extra_param_tys.iter().enumerate() {
                 params.push(format!(
                     "_arg{index}: {}{}",

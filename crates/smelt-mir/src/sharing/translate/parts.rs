@@ -5,10 +5,12 @@
 //! keeps the field, so it is no part here. That also leaves out every type with a
 //! `Drop`, out of which Rust moves no field (E0509): the generated ones are handles.
 
+use std::collections::HashSet;
+
 use smelt_hir::{Language, Symbol, Type, TypeId};
 
-use super::{Name, Path, Translation, is_handle, place_ty};
-use crate::{BodyOwner, Constant, LocalId, Mir, Operand, Place, Rvalue, Statement};
+use super::{Name, Path, Translation, is_handle, named_element, place_ty, yield_edges};
+use crate::{BodyOwner, Constant, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator};
 
 /// A part of what a name holds.
 pub(super) type Part = (Name, Path);
@@ -41,44 +43,21 @@ impl Translation<'_, '_> {
         Some((self.named(local)?, path))
     }
 
-    /// Whether `local` is a temporary that only names a part of a variable: the
-    /// generated code reads the part wherever it is used, and has no variable for it.
-    pub(super) fn names_field(&self, local: LocalId) -> bool {
-        self.field_named(local).is_some()
-    }
-
     /// The variable that holds what is at `place`, and the way to it there.
     fn within(&self, place: &Place) -> Option<(LocalId, Path)> {
-        let (base, inner) = match place {
-            Place::Local(local) => {
-                return Some(
-                    self.field_named(*local)
-                        .unwrap_or_else(|| (*local, Path::new())),
-                );
-            }
-            Place::Field { base, field } => (*base, self.field_in(*base, *field)?),
+        Some(match place {
+            Place::Local(local) => return Some((*local, Path::new())),
+            Place::Field { base, field } => (*base, vec![self.field_in(*base, *field)?]),
             Place::Index { base, index, .. } => {
                 let Operand::Const(Constant::Int(item)) = index.as_ref() else {
                     return None;
                 };
                 let ty = self.body.local_decl(*base)?.ty;
                 self.item_type(ty, usize::try_from(*item).ok()?)?;
-                (*base, usize::try_from(*item).ok()?)
+                (*base, vec![usize::try_from(*item).ok()?])
             }
             Place::Global { .. } => return None,
-        };
-        let (local, mut path) = self.within(&Place::Local(base))?;
-        path.push(inner);
-        Some((local, path))
-    }
-
-    /// The part of a variable that the temporary `local` names, if it does.
-    fn field_named(&self, local: LocalId) -> Option<(LocalId, Path)> {
-        let (base, field) = *self.fields?.get(&local)?;
-        let (root, path) = self.within(&Place::Field { base, field })?;
-        // A variable that something else can write has no name in the model.
-        let is_closed = self.closed.get(root.index()).copied().flatten().is_some();
-        (!is_closed).then_some((root, path))
+        })
     }
 
     /// The number of `field` in what `base` holds, if it is only a place there.
@@ -99,8 +78,9 @@ impl Translation<'_, '_> {
         }
     }
 
-    /// The item of a tuple that `value` reads.
-    pub(super) fn item_read<'v>(&mut self, value: &'v Rvalue) -> Option<PartRead<'v>> {
+    /// The operand that `value` reads an item of a tuple out of, the item, and its
+    /// type.
+    fn item_of<'v>(&self, value: &'v Rvalue) -> Option<(&'v Operand, usize, TypeId)> {
         let Rvalue::TupleIndex {
             tuple: operand,
             index,
@@ -110,9 +90,14 @@ impl Translation<'_, '_> {
         };
         let place = operand.place()?;
         let tuple = place_ty(self.source.mir, self.body, place)?;
-        let ty = self.item_type(tuple, *index)?;
-        let (name, mut path) = self.part_at(place)?;
-        path.push(*index);
+        Some((operand, *index, self.item_type(tuple, *index)?))
+    }
+
+    /// The item of a tuple that `value` reads.
+    pub(super) fn item_read<'v>(&mut self, value: &'v Rvalue) -> Option<PartRead<'v>> {
+        let (operand, index, ty) = self.item_of(value)?;
+        let (name, mut path) = self.part_at(operand.place()?)?;
+        path.push(index);
         Some(PartRead {
             operand,
             part: (name, path),
@@ -131,6 +116,67 @@ impl Translation<'_, '_> {
             ty: place_ty(self.source.mir, self.body, place)?,
             part: self.part_at(place)?,
         })
+    }
+
+    /// Whether `dest = value` gives `dest` what a variable of the model holds, or a
+    /// part of it, as it is.
+    fn names_part(&self, dest: LocalId, value: &Rvalue) -> bool {
+        let (read, ty) = match value {
+            Rvalue::Use(operand) => {
+                let ty = operand
+                    .place()
+                    .and_then(|place| place_ty(self.source.mir, self.body, place));
+                (Some(operand), ty)
+            }
+            Rvalue::TupleIndex { .. } => self.item_of(value).map(|(it, _, ty)| (it, ty)).unzip(),
+            _ => (None, None),
+        };
+        let root = read
+            .and_then(Operand::place)
+            .and_then(|place| self.within(place));
+        let Some((root, _)) = root else {
+            return false;
+        };
+        ty.is_some() && ty == self.body.local_decl(dest).map(|decl| decl.ty) && self.is_open(root)
+    }
+
+    /// Whether the body alone decides what is in `local`.
+    fn is_open(&self, local: LocalId) -> bool {
+        self.closed.get(local.index()).is_some_and(Option::is_none)
+    }
+
+    /// The locals that can be references: the body alone gives each its values, and
+    /// each time an element of a list, or each time a part of a variable. The two
+    /// are different types in the generated code.
+    pub(super) fn references(&self) -> HashSet<LocalId> {
+        let mut elements = HashSet::new();
+        let mut parts = HashSet::new();
+        let mut others: HashSet<LocalId> = self.body.params.iter().copied().collect();
+        for block in self.body.blocks {
+            for statement in &block.statements {
+                match statement {
+                    Statement::Assign { dest, value }
+                        if named_element(self.source, self.body, *dest, value).is_some() =>
+                    {
+                        elements.insert(*dest);
+                    }
+                    Statement::Assign { dest, value } if self.names_part(*dest, value) => {
+                        parts.insert(*dest);
+                    }
+                    Statement::Assign { .. }
+                    | Statement::AssignPlace { .. }
+                    | Statement::DictEntryUpdate { .. }
+                    | Statement::StorageLive(_) => others.extend(statement.defs()),
+                }
+                others.extend(yield_edges(statement).iter().filter_map(|it| it.defines));
+            }
+            let edges = block.terminator.iter().flat_map(Terminator::edges);
+            others.extend(edges.filter_map(|edge| edge.defines));
+        }
+        let found = elements.symmetric_difference(&parts).copied();
+        found
+            .filter(|local| !others.contains(local) && self.is_open(*local))
+            .collect()
     }
 
     /// Looks at the guards that the generated code goes through to `read`.

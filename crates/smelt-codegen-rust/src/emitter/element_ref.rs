@@ -481,7 +481,7 @@ impl FunctionEmitter<'_> {
 
     /// What the cheapest answer refers to in this body. None in a body whose views
     /// could not be given back in time ([`Self::check_given_back`]).
-    fn body_views(&self) -> Option<&smelt_mir::sharing::BodyViews> {
+    pub(super) fn body_views(&self) -> Option<&smelt_mir::sharing::BodyViews> {
         let body = self.list_body?;
         if self.context.copies_elements(body) {
             return None;
@@ -577,7 +577,7 @@ impl FunctionEmitter<'_> {
     /// callee whose parameter needs the mutable-reference ABI, a class member
     /// (its receiver may be `&mut self`), a builtin, or a function value whose
     /// type marks the parameter mutable or is not known.
-    fn lends_mutably(&self, local: LocalId) -> bool {
+    pub(super) fn lends_mutably(&self, local: LocalId) -> bool {
         let names = |operand: &Operand| operand.local() == Some(local);
         let lends_to_value = |value: &Operand, args: &[Operand]| {
             let value_type = value
@@ -631,7 +631,7 @@ impl FunctionEmitter<'_> {
     /// its count twice and leaves a drop behind. A number, a boolean or an
     /// absence is copied for less than a guard costs. A type parameter may be
     /// instantiated at a record.
-    fn copy_costs(&self, ty: TypeId) -> bool {
+    pub(super) fn copy_costs(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { .. }) => true,
             Some(
