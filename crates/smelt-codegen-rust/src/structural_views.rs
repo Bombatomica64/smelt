@@ -551,11 +551,10 @@ fn answers_by_code(mir: &Mir, name: Symbol, property: Symbol) -> bool {
 ///
 /// So must one a class keeps for a shape it is seen as: `delete shape.v` and
 /// `shape.v = undefined` leave different keys, and whoever has the class may ask.
-pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
+pub(crate) fn presence_of_sources(mir: &Mir, views: &StructuralViews) -> Vec<(Symbol, Symbol)> {
     if mir.presence_fields.is_empty() && !reads_a_class(mir) {
         return Vec::new();
     }
-    let views = StructuralViews::plan(mir);
     let mut found = BTreeSet::new();
     for (class, shapes) in views.static_sides() {
         for shape in shapes {

@@ -36,6 +36,7 @@
 //! ```
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
 use smelt_mir::Mir;
@@ -45,7 +46,8 @@ use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::erasure_view::{self, ErasureView, Lowered};
 use crate::emitter::plan::RepresentationPlan;
 use crate::emitter::typedness::{self, TypednessMeasurement};
-use crate::stray_storage::StrayPlan;
+use crate::stray_storage::{PlannedViews, StrayPlan};
+use crate::structural_views::StructuralViews;
 use crate::{
     CrateKind, EmitError, class_getter_slots, declared_values, destination_instances,
     function_arguments, implicit_generics, settle_class_getter_slots, settle_declared_values,
@@ -65,6 +67,8 @@ use crate::{
 pub struct SettledProgram<'mir> {
     /// The settled program.
     mir: Cow<'mir, Mir>,
+    /// Which of its records are seen as others.
+    planned_views: PlannedViews,
 }
 
 impl<'mir> SettledProgram<'mir> {
@@ -107,15 +111,22 @@ impl<'mir> SettledProgram<'mir> {
         };
         let kept = crate::record_storage::settled(Self::with_kept_reads(declared)?);
         let complete = Self::with_untyped_builds(kept);
-        let keyed = crate::structural_views::presence_of_sources(&complete);
+        let views = StructuralViews::plan(&complete);
+        let keyed = crate::structural_views::presence_of_sources(&complete, &views);
         if keyed.is_empty() {
-            return Ok(Self { mir: complete });
+            return Ok(Self {
+                planned_views: PlannedViews::with(&complete, views),
+                mir: complete,
+            });
         }
         let mut copy = complete.into_owned();
         copy.presence_fields.extend(keyed);
         copy.presence_fields
             .sort_unstable_by_key(|(record, field)| (record.0, field.0));
+        // A property stored with its presence makes its class a shared one, which
+        // the views of the generic records follow: they are planned again.
         Ok(Self {
+            planned_views: PlannedViews::of(&copy),
             mir: Cow::Owned(copy),
         })
     }
@@ -173,6 +184,11 @@ impl<'mir> SettledProgram<'mir> {
         &self.mir
     }
 
+    /// Which records of the settled program are seen as others.
+    pub(crate) const fn planned_views(&self) -> &PlannedViews {
+        &self.planned_views
+    }
+
     /// Decide the program's final representation plan.
     ///
     /// # Errors
@@ -196,7 +212,7 @@ impl<'mir> SettledProgram<'mir> {
         );
         Ok(PreparedProgram {
             mir: &self.mir,
-            plan: RepresentationPlan::decide(&self.mir, kind)?,
+            plan: RepresentationPlan::decide(self, kind)?,
         })
     }
 }
@@ -240,8 +256,8 @@ fn asking_kept_properties(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_h
 
 /// The properties of `mir` that may hold a value their type does not have, when
 /// there are any.
-fn kept_properties(mir: &Mir) -> Option<StrayPlan> {
-    let strays = StrayPlan::of(mir, &crate::structural_views::StructuralViews::plan(mir));
+fn kept_properties(mir: &Mir) -> Option<Rc<StrayPlan>> {
+    let strays = PlannedViews::of(mir).strays;
     (!strays.is_empty() || strays.has_undeclared()).then_some(strays)
 }
 

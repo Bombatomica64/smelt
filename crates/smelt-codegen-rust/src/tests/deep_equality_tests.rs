@@ -20,7 +20,10 @@ fn planned_impls(ts: &str) -> Vec<String> {
         return Vec::new();
     };
     smelt_mir::opt::optimize(&mut mir);
-    let plan = DeepEquality::plan(&mir, &classify::reference_classes(&mir));
+    let plan = DeepEquality::plan(
+        &mir,
+        &classify::reference_classes(&mir, &structural_views::StructuralViews::plan(&mir)),
+    );
     let mut names: Vec<String> = mir
         .interfaces
         .iter()
@@ -40,7 +43,10 @@ fn demand_of(ts: &str) -> RuntimeDemand {
         Err(_) => panic!("MIR lowering failed"),
     };
     smelt_mir::opt::optimize(&mut mir);
-    RuntimeDemand::of(&mir, &classify::reference_classes(&mir))
+    RuntimeDemand::of(
+        &mir,
+        &classify::reference_classes(&mir, &structural_views::StructuralViews::plan(&mir)),
+    )
 }
 
 /// A generic record written through a second reference, and a list of them

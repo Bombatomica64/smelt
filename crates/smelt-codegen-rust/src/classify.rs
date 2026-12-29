@@ -85,15 +85,16 @@ use smelt_mir::{
     Constant, HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement,
 };
 
+use crate::structural_views::StructuralViews;
+
 /// Compute the set of class symbols that must be emitted as reference classes.
 ///
 /// Scans every MIR function for the V1 classification triggers documented on
 /// this module. The result is consulted by the emitter to choose between the
 /// handle-newtype representation and the current by-value struct.
-pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
+pub(crate) fn reference_classes(mir: &Mir, views: &StructuralViews) -> HashSet<Symbol> {
     // A record viewed as another record type, and the type it is viewed as:
     // one object behind two static types (`crate::structural_views`).
-    let views = crate::structural_views::StructuralViews::plan(mir);
     references_with(mir, views.participants().collect())
 }
 

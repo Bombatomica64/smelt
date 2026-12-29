@@ -267,9 +267,11 @@ pub fn handle_classes(
     mir: &Mir,
 ) -> Result<std::collections::HashSet<smelt_hir::Symbol>, EmitError> {
     let settled = SettledProgram::of(mir)?;
-    Ok(classify::reference_classes(settled.mir())
-        .into_iter()
-        .collect())
+    Ok(
+        classify::reference_classes(settled.mir(), &settled.planned_views().views)
+            .into_iter()
+            .collect(),
+    )
 }
 
 /// Tests for the code generator.
