@@ -158,6 +158,31 @@ fn a_wider_dictionary_shares_its_entries() {
     }
 }
 
+/// `Object.assign` through `any` writes the entries an object literal states, at the
+/// types it states; an object that something else holds may have any other entry.
+#[test]
+fn an_assigned_literal_writes_its_own_entries() {
+    for (write, expected) in [
+        ("Object.assign(o, { v: 2 });", false),
+        ("Object.assign(o, { w: 'a' });", false),
+        ("Object.assign(o, { v: 'a' });", true),
+        ("Object.assign(o, { w: 'a' }, { v: 'a' });", true),
+        (
+            "const from: { w: string; v?: string } = { w: 'a' }; from.v = 'a'; Object.assign(o, from);",
+            true,
+        ),
+        ("o.v = 2;", false),
+        ("o.v = 'a';", true),
+    ] {
+        let source = format!(
+            "interface Own {{ [key: string]: number; v: number }}\n\
+             function set(o: any): void {{ {write} }}\n\
+             function read(o: Own) {{ return o.v; }}\n"
+        );
+        assert_eq!(read_can_throw(&source), expected, "{write}");
+    }
+}
+
 /// The shared cases of `proofs/cases/open.json`, which `AnTT` runs on the model:
 /// a named property is read past its field exactly where a key the program
 /// computes, or a view with a wider type, may have written it.

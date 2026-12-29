@@ -1105,27 +1105,7 @@ pub(crate) fn literal_type(
     language: smelt_hir::Language,
     constant: &Constant,
 ) -> Option<TypeId> {
-    let expected = match constant {
-        Constant::Bool(_) => Type::Bool,
-        Constant::Int(_) => Type::Int,
-        Constant::Float(_) => Type::Float,
-        Constant::BigInt(_) => Type::BigInt,
-        Constant::PyInt(_) => Type::PyInt,
-        Constant::String(_) if language == smelt_hir::Language::Python => Type::PyStr,
-        Constant::String(_) | Constant::StringUnits(_) => Type::String,
-        Constant::None | Constant::Undefined => Type::None(
-            constant
-                .absence(language)
-                .unwrap_or(smelt_hir::Absence::Undefined),
-        ),
-        Constant::Symbol(_) => Type::Symbol,
-    };
-    mir.types
-        .all()
-        .iter()
-        .position(|candidate| *candidate == expected)
-        .and_then(|index| u32::try_from(index).ok())
-        .map(TypeId)
+    constant.type_in(&mir.types, language)
 }
 
 /// How the unions of a program are stored.

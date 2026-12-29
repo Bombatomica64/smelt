@@ -57,8 +57,8 @@ use crate::int_bools::operand_ty;
 use crate::record_storage::{is_named_key, shared_values};
 use crate::type_arguments::substitute_and_intern;
 use crate::{
-    BasicBlock, Callee, Constant, GlobalProjection, HirOrigin, LocalId, Mir, MirBody, Operand,
-    Place, Rvalue, Statement, Terminator,
+    BasicBlock, BodyOwner, Callee, Constant, GlobalProjection, HirOrigin, LocalId, Mir, MirBody,
+    Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// The one value of a type that is only an absence: `undefined`, `null`, or an
@@ -267,28 +267,32 @@ fn untyped_writes(mir: &Mir) -> HashSet<UntypedWrite<'_>> {
                     .any(|ty| mir.types.get(*ty) == Some(&Type::Unknown))
             })
         };
-        let type_of = |value: &Rvalue| {
-            if let Rvalue::Use(operand) = value {
-                operand_ty(mir, body, operand)
-            } else if let Rvalue::DictAssign { sources, .. } = value {
-                entries_type(mir, body, sources)
-            } else {
-                None
-            }
-        };
+        let single_use = body.view().single_use_temps();
         for block in body.blocks {
             let called = called_operation(block)
-                .and_then(|value| Some((changed_property(value)?, type_of(value))));
+                .and_then(|value| Some((changed_property(value)?, Some(value))));
             let stated = block.statements.iter().filter_map(|statement| {
-                written_property(statement)
-                    .map(|written| (written, statement.value().and_then(type_of)))
+                written_property(statement).map(|written| (written, statement.value()))
             });
-            writes.extend(
-                stated
-                    .chain(called)
-                    .filter(|((base, _), _)| untyped(*base))
-                    .map(|((_, key), value)| UntypedWrite { key, value }),
-            );
+            for ((base, key), value) in stated.chain(called) {
+                if !untyped(base) {
+                    continue;
+                }
+                match value {
+                    Some(Rvalue::DictAssign { sources, .. }) => {
+                        for source in sources {
+                            writes.extend(copied_entries(mir, body, source, &single_use));
+                        }
+                    }
+                    Some(Rvalue::Use(operand)) => {
+                        let value = known_type(mir, body, operand);
+                        writes.insert(UntypedWrite { key, value });
+                    }
+                    Some(_) | None => {
+                        writes.insert(UntypedWrite { key, value: None });
+                    }
+                }
+            }
         }
     }
     writes
@@ -306,16 +310,64 @@ fn called_operation(block: &BasicBlock) -> Option<&Rvalue> {
     Some(value)
 }
 
-/// The one type of the entries of the dictionaries `sources`, where they have one.
-fn entries_type(mir: &Mir, body: MirBody<'_>, sources: &[Operand]) -> Option<TypeId> {
-    let mut types = sources.iter().map(|source| {
-        let Type::Dict(_, value) = mir.types.get(operand_ty(mir, body, source)?)? else {
-            return None;
-        };
-        Some(*value)
-    });
-    let first = types.next()??;
-    types.all(|ty| ty == Some(first)).then_some(first)
+/// What `Object.assign` writes from `source`. An object literal that nothing else
+/// holds has the entries it states and no more; any other source may have entries under
+/// every key, whose type only a dictionary says.
+fn copied_entries<'mir>(
+    mir: &'mir Mir,
+    body: MirBody<'mir>,
+    source: &Operand,
+    single_use: &HashSet<LocalId>,
+) -> Vec<UntypedWrite<'mir>> {
+    if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = source
+        && single_use.contains(local)
+        && let Some(entries) = literal_entries(body, *local)
+    {
+        return entries
+            .iter()
+            .map(|(name, value)| UntypedWrite {
+                key: PropertyKey::of_index(name),
+                value: known_type(mir, body, value),
+            })
+            .collect();
+    }
+    let held = operand_ty(mir, body, source).and_then(|ty| mir.types.get(ty));
+    let value = match held {
+        Some(Type::Dict(_, value)) => Some(*value),
+        Some(_) | None => None,
+    };
+    vec![UntypedWrite {
+        key: PropertyKey::Computed,
+        value,
+    }]
+}
+
+/// The type of `operand` in `body`, a constant's included.
+fn known_type(mir: &Mir, body: MirBody<'_>, operand: &Operand) -> Option<TypeId> {
+    let Operand::Const(constant) = operand else {
+        return operand_ty(mir, body, operand);
+    };
+    let language = match body.owner {
+        BodyOwner::Function(id) => mir.function(id)?.language,
+        BodyOwner::Closure(id) => mir.closure(id)?.language,
+    };
+    constant.type_in(&mir.types, language)
+}
+
+/// The entries of the object literal that `body` puts in `local`, if it puts one there.
+fn literal_entries(body: MirBody<'_>, local: LocalId) -> Option<&[(Operand, Operand)]> {
+    let mut statements = body.blocks.iter().flat_map(|block| &block.statements);
+    statements.find_map(|statement| match statement {
+        Statement::Assign {
+            dest,
+            value: Rvalue::Dict(entries),
+            ..
+        } if *dest == local => Some(entries.as_slice()),
+        Statement::Assign { .. }
+        | Statement::AssignPlace { .. }
+        | Statement::DictEntryUpdate { .. }
+        | Statement::StorageLive(_) => None,
+    })
 }
 
 /// The keys `mir` may take out of an object: by `delete`, and by any operation that
