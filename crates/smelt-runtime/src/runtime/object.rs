@@ -236,11 +236,13 @@ impl SmeltObject {
 // @smelt:end
         let live = self.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object));
         if let Some(object) = live {
+            //~ Before the object becomes a view: it may keep values its own type refused.
+            let entries = self.iter().collect();
             if object.smelt_live_become(::std::rc::Rc::new(record.clone())) {
-                smelt_live_adopt(record, self.id, self.iter().collect());
+                smelt_live_adopt(record, self.id, entries);
                 return;
             }
-            smelt_live_shape(record, self.iter().collect());
+            smelt_live_shape(record, entries);
 // @smelt:if object_integrity
             //~ Nobody can write to a frozen object, so a copy that refuses writes
             //~ too is that object.
