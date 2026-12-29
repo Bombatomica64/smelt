@@ -15,9 +15,9 @@ fn inc (FuncId(1)) -> Float
     %1 param delta: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0.field1 + move %1
+    %2 = move %0.field1 + move %1
     %0.field1 = move %2
-    return copy %0.field1
+    return move %0.field1
 
 fn main (FuncId(2)) -> None
   locals

@@ -5830,11 +5830,11 @@ impl Request {
     }
     fn all(&self) -> SmeltRecord<JsString, JsString> {
     let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([]);
-    let _smelt_tmp_2: SmeltRecord<JsString, JsString> = { _smelt_tmp_1.extend(self.headers.clone().iter()); _smelt_tmp_1 };
+    let _smelt_tmp_2: SmeltRecord<JsString, JsString> = { _smelt_tmp_1.extend(self.headers.iter()); _smelt_tmp_1 };
     return _smelt_tmp_2;
     }
     fn header(&self, name: JsString) -> Option<JsString> {
-    let _smelt_tmp_2: Option<JsString> = self.headers.clone().get(&name);
+    let _smelt_tmp_2: Option<JsString> = self.headers.get(&name);
     return _smelt_tmp_2;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.

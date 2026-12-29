@@ -6069,7 +6069,7 @@ pub(crate) fn header_of(arg: SmeltUnion9, name: JsString) -> JsString {
     headers = Some(_smelt_tmp_6);
     } else {
     _smelt_tmp_7 = match arg { SmeltUnion9::M0(value) => value, SmeltUnion9::M1(_) => smelt_throw_union_arm("InitLike", "Response") };
-    headers = _smelt_tmp_7.headers.clone();
+    headers = _smelt_tmp_7.headers;
     }
     _smelt_tmp_9 = headers.is_none();
     if _smelt_tmp_9 {
@@ -6103,7 +6103,7 @@ pub(crate) fn status_header_of(arg: SmeltUnion6) -> JsString {
     headers = Some(_smelt_tmp_7);
     } else {
     _smelt_tmp_8 = match _smelt_tmp_3 { SmeltUnion9::M0(value) => value, SmeltUnion9::M1(_) => smelt_throw_union_arm("InitLike", "Response") };
-    headers = _smelt_tmp_8.headers.clone();
+    headers = _smelt_tmp_8.headers;
     }
     _smelt_tmp_10 = !(headers.is_none());
     if _smelt_tmp_10 {
@@ -6136,7 +6136,7 @@ pub(crate) fn status_of(arg: SmeltUnion6) -> f64 {
     _smelt_tmp_8 = Some(_smelt_tmp_6);
     } else {
     _smelt_tmp_7 = match _smelt_tmp_2 { SmeltUnion9::M0(value) => value, SmeltUnion9::M1(_) => smelt_throw_union_arm("InitLike", "Response") };
-    _smelt_tmp_8 = _smelt_tmp_7.status.clone();
+    _smelt_tmp_8 = _smelt_tmp_7.status;
     }
     _smelt_tmp_9 = -1.0;
     _smelt_tmp_10 = _smelt_tmp_8.unwrap_or(_smelt_tmp_9);

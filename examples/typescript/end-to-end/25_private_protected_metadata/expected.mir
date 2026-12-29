@@ -15,7 +15,7 @@ fn reveal (FuncId(1)) -> String
   locals
     %0 param this: Secret
   bb0:
-    return copy %0.field1
+    return move %0.field1
 
 fn main (FuncId(2)) -> None
   locals

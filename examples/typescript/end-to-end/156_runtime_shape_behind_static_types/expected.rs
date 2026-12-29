@@ -5835,7 +5835,7 @@ pub(crate) async fn entry() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_20: JsString;
     let _smelt_tmp_4 = later();
     reply = _smelt_tmp_4.await?;
-    let _ = { smelt_console_log(format_args!("{}", reply.body.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", reply.body)); };
     let _smelt_tmp_7 = counted(true);
     _smelt_tmp_8 = _smelt_tmp_7.await?;
     let _smelt_tmp_9 = counted(false);
