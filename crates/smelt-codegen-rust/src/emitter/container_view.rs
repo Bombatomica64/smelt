@@ -67,7 +67,7 @@ impl FunctionEmitter<'_> {
             .names()
             .method(method)
             .ok_or_else(|| EmitError::new("a tag getter has no planned name"))?;
-        Ok(receiver.postfix(format!(".{}()", name.as_str())))
+        Ok(receiver.postfix(format!(".{}()", name.as_str())).owned())
     }
 
     /// The field in which an instance of type `source` holds its container, and

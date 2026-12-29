@@ -142,9 +142,10 @@ impl FunctionEmitter<'_> {
             // (a source `unknown`, a type parameter), and the answer is what
             // its tag says.
             NumberTest::Tag => RustExpr::chain(format!(
-                "smelt_erased_number_is(&{}, |smelt_value| {test})",
+                "smelt_erased_number_is({}, |smelt_value| {test})",
                 self.value_at_type(operand, self.type_id(Type::Unknown)?)?
-                    .tight()
+                    .looked_at()
+                    .delimited()
             )),
             NumberTest::Itself | NumberTest::Literal => {
                 let value = self.float_operand_expr(operand)?;

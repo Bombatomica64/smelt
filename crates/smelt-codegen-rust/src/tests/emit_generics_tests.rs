@@ -198,7 +198,7 @@ function copy<T>(value: T): unknown[] {
     );
 
     // The pairs are made as the loop goes on, from the array itself.
-    assert!(source.contains("smelt_index_number(&value, "), "{source}");
+    assert!(source.contains("smelt_index_number(value, "), "{source}");
     assert!(
         !source.contains("Vec<(i64, SmeltUnknown)> = Default::default()"),
         "{source}"
@@ -220,7 +220,7 @@ function first<S extends `a${string}`>(value: S): string {
     );
 
     assert!(source.contains("SmeltUnknown::String(value)"), "{source}");
-    assert!(source.contains("smelt_index_number(&"), "{source}");
+    assert!(source.contains("smelt_index_number(value, "), "{source}");
     assert!(!source.contains("SmeltUnknown::Null.clone()"), "{source}");
 }
 
@@ -634,7 +634,7 @@ const v = pickFirst(nums, (n) => ({ tag: n > 1 ? 'big' : 'small' }), 0);
     assert!(
         signature.contains("K: SmeltRecord")
             && signature.contains(
-                "F0: Fn(&T) -> K + ?Sized>(arr: SmeltList<T>, key: &F0, fallback: T) -> T"
+                "F0: Fn(&T) -> K + ?Sized>(arr: &SmeltList<T>, key: &F0, fallback: T) -> T"
             ),
         "{signature}"
     );
@@ -714,7 +714,7 @@ const r = scan(['a', 'b'], (s) => 'k');
 
     assert_eq!(
         rust_items(&source, &["sig scan"]),
-        r"fn scan<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltUnknown) -> K + ?Sized>(arr: SmeltList<SmeltUnknown>, key: &F0) -> SmeltList<SmeltUnknown>"
+        r"fn scan<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltUnknown) -> K + ?Sized>(arr: &SmeltList<SmeltUnknown>, key: &F0) -> SmeltList<SmeltUnknown>"
     );
 }
 
@@ -771,12 +771,7 @@ fn same<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(left
 fn text(items: SmeltList<SmeltUnknown>) -> JsString"
     );
     // The absent side of the test is never recovered as a `T`.
-    assert!(
-        source.contains(
-            "matches!((value).smelt_into_shared_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined)"
-        ),
-        "{source}"
-    );
+    assert!(source.contains("value.smelt_is_nullish()"), "{source}");
 }
 
 /// The text of a bare `T` value is a question too: `String(x)`, a template, and `+` with a string
@@ -852,7 +847,7 @@ console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), 
     // missing element reaches.
     assert!(
         source.contains("fn beside<K: ")
-            && source.contains("(items: SmeltList<SmeltUnknown>, key: K) -> JsString"),
+            && source.contains("(items: &SmeltList<SmeltUnknown>, key: K) -> JsString"),
         "`beside` is not generic over its key alone:\n{source}"
     );
     for name in ["looped", "own", "honest", "handed", "present"] {
@@ -895,7 +890,7 @@ const r = collect([[1, 2]], (v) => 'k');
 
     assert_eq!(
         rust_items(&source, &["sig collect"]),
-        r"fn collect<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltList<T>) -> K + ?Sized>(rows: SmeltList<SmeltList<T>>, key: &F0) -> SmeltList<K>"
+        r"fn collect<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltList<T>) -> K + ?Sized>(rows: &SmeltList<SmeltList<T>>, key: &F0) -> SmeltList<K>"
     );
 }
 

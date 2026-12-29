@@ -150,7 +150,7 @@ export function run(): string {
         rust_items(&source, &["fn run"]),
         r#"fn run() -> JsString {
 let _smelt_tmp_0: Options = Options { width: Some(smelt_text!("short").clone()) };
-let _smelt_tmp_1: JsString = format(_smelt_tmp_0);
+let _smelt_tmp_1: JsString = format(&_smelt_tmp_0);
 return _smelt_tmp_1;
 }"#
     );
@@ -296,7 +296,7 @@ function readEra(): number {
         rust_items(&source, &["struct Flags", "sig set_era"]),
         r"struct Flags(::std::rc::Rc<::std::cell::RefCell<FlagsInner>>);
 
-fn set_era(mut flags: Flags, value: f64) -> ()"
+fn set_era(flags: &Flags, value: f64) -> ()"
     );
 }
 
@@ -461,7 +461,7 @@ function chars(value: string): unknown[] {
     );
     assert_eq!(
         rust_items(&source, &["fn chars"]),
-        r"fn chars(value: JsString) -> SmeltList<SmeltUnknown> {
+        r"fn chars(value: &JsString) -> SmeltList<SmeltUnknown> {
 let _smelt_tmp_1: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(value.code_point_strings().into_iter().map(|smelt_value| SmeltUnknown::String(smelt_value.into())).collect::<Vec<_>>());
 return _smelt_tmp_1;
 }"
@@ -643,13 +643,13 @@ function marker(path: string): number {
     );
     assert_eq!(
         rust_items(&source, &["fn marker"]),
-        r#"fn marker(path: JsString) -> f64 {
+        r#"fn marker(path: &JsString) -> f64 {
 let _smelt_tmp_5: f64;
 let _smelt_tmp_6: SmeltMatch;
 let _smelt_tmp_7: SmeltList<Option<JsString>>;
 let _smelt_tmp_8: f64;
 let _smelt_tmp_2: SmeltRegExp = smelt_regex!("^(?:a()|b())$", "");
-let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&path);
+let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(path);
 let _smelt_tmp_4: bool = !(m.is_some());
 if _smelt_tmp_4 {
 _smelt_tmp_5 = -1.0;
@@ -679,13 +679,13 @@ function count(text: string): number {
     );
     assert_eq!(
         rust_items(&source, &["fn count"]),
-        r#"fn count(text: JsString) -> f64 {
+        r#"fn count(text: &JsString) -> f64 {
 let mut _smelt_tmp_5: f64;
 let _smelt_tmp_2: SmeltRegExp = smelt_regex!("(a)(b)?", "");
-let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&text);
+let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(text);
 let _smelt_tmp_4: bool = !(m.is_none());
 if _smelt_tmp_4 {
-let _smelt_tmp_6: f64 = takes(m.map(|smelt_value| SmeltList::new((smelt_value).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>())).expect("optional value was absent after narrowing"));
+let _smelt_tmp_6: f64 = takes(&m.map(|smelt_value| SmeltList::new((smelt_value).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>())).expect("optional value was absent after narrowing"));
 _smelt_tmp_5 = _smelt_tmp_6;
 } else {
 _smelt_tmp_5 = 0.0;
@@ -746,8 +746,8 @@ function read(values: Array<number | undefined>, index: number): number | undefi
     );
     assert_eq!(
         rust_items(&source, &["fn read"]),
-        r"fn read(values: SmeltList<Option<f64>>, index: f64) -> Option<f64> {
-let _smelt_tmp_2: Option<f64> = (usize::try_from({ let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }).ok()).and_then(|smelt_index| values.borrow().get(smelt_index).cloned().flatten());
+        r"fn read(values: &SmeltList<Option<f64>>, index: f64) -> Option<f64> {
+let _smelt_tmp_2: Option<f64> = (usize::try_from({ let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }).ok()).and_then(|smelt_index| (*values).borrow().get(smelt_index).cloned().flatten());
 return _smelt_tmp_2;
 }"
     );
@@ -1140,7 +1140,7 @@ let _smelt_tmp_2: f64 = { let smelt_push_item = closure_arg_0; (*smelt_capture_s
 ()
 }
 });
-let add = _smelt_tmp_3.clone();
+let add = _smelt_tmp_3;
 let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 let _smelt_tmp_5: () = { let smelt_callback = ::std::rc::Rc::new({
 let smelt_capture_store = smelt_capture_store.clone();
@@ -1354,7 +1354,7 @@ let mut _smelt_tmp_6: JsString;
 let mut out: JsString = smelt_text!("").clone();
 let mut index: f64 = 0.0;
 loop {
-_smelt_tmp_3 = bytes.clone().length();
+_smelt_tmp_3 = bytes.length();
 _smelt_tmp_4 = index < _smelt_tmp_3;
 if !(_smelt_tmp_4) { break; }
 _smelt_tmp_5 = bytes.get(index).unwrap_or_else(smelt_number_hole);

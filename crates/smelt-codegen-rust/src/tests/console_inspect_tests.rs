@@ -82,7 +82,7 @@ fn a_record_holding_a_function_takes_the_inspect_route() {
 let _smelt_tmp_1 = smelt_named_function(::std::rc::Rc::new(|closure_arg_0: f64| {
 closure_arg_0
 }), "run");
-let h: Handler = Handler { name: smelt_text!("h").clone(), run: _smelt_tmp_1.clone() };
+let h: Handler = Handler { name: smelt_text!("h").clone(), run: _smelt_tmp_1 };
 let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&h))); };
 return;
 }"#

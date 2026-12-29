@@ -2503,7 +2503,7 @@ fn inferred_method_returns() -> TestResult {
         "fn __smelt_get_size(&self) -> f64",
         "fn area(&self) -> f64",
         "fn describe(&self) -> Result<JsString,",
-        "fn scaled(xs: SmeltList<f64>, k: f64) -> SmeltList<f64>",
+        "fn scaled(xs: &SmeltList<f64>, k: f64) -> SmeltList<f64>",
     ] {
         ensure(
             source.contains(signature),
@@ -3333,7 +3333,7 @@ fn overload_bodies() -> TestResult {
     for signature in [
         "fn add_overload_0(value: f64, addend: f64) -> f64 {",
         "fn add_overload_1(addend: f64) -> ::std::rc::Rc<dyn Fn(f64) -> f64> {",
-        "fn repeat_overload_0(text: JsString, times: f64) -> JsString {",
+        "fn repeat_overload_0(text: &JsString, times: f64) -> JsString {",
         "fn repeat_overload_1(times: f64) -> ::std::rc::Rc<dyn Fn(JsString) -> JsString> {",
         "fn scale_overload_0(value: f64, factor: f64) -> f64 {",
         "(data: SmeltList<T>, predicate: &F0) -> SmeltList<T> {",
@@ -3375,7 +3375,7 @@ const OVERLOAD_GENERICS: [(&str, &str); 10] = [
     ),
     (
         "map_to_overload_0",
-        "(data: SmeltList<T>, mapper: &F0) -> SmeltList<U> {",
+        "(data: &SmeltList<T>, mapper: &F0) -> SmeltList<U> {",
     ),
     (
         "map_to_overload_1",
@@ -3402,7 +3402,7 @@ const OVERLOAD_GENERICS: [(&str, &str); 10] = [
         ", initial: U) -> ::std::rc::Rc<dyn Fn(&SmeltList<T>) -> U> {",
     ),
     ("steps_overload_0", "-> SmeltList<f64> {"),
-    ("shout_overload_0", "(text: JsString) -> JsString {"),
+    ("shout_overload_0", "(text: &JsString) -> JsString {"),
 ];
 
 /// Check that `overload` is its own function typed `signature`, that its body
@@ -4104,10 +4104,12 @@ fn generic_union_return_erased_arg() -> TestResult {
     let program = generated_program(name)?;
     for typed in [
         "fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T, d: JsString) -> SmeltUnion",
-        "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, raw: JsString)",
+        "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T, raw: &JsString)",
         "fn id<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T) -> T",
         "pick(5.0, smelt_text!(\"dflt\").clone())",
         "or_text(5.0, smelt_text!(\"0\").clone())",
+        "pick(5.0, JsString::from(\"dflt\"))",
+        "or_text(&5.0, &JsString::from(\"0\"))",
     ] {
         ensure(
             program.contains(typed),
@@ -4157,7 +4159,7 @@ fn union_return_reaches_rust() -> TestResult {
     let name = "union_return_reaches_rust";
     verify_node_parity(name)?;
     let program = generated_program(name)?;
-    let typed = "fn list_or_note<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, raw: JsString)";
+    let typed = "fn list_or_note<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, raw: &JsString)";
     ensure(
         program.contains(typed),
         format!("missing `{typed}` in the generated program"),
@@ -4247,7 +4249,7 @@ fn type_only_brand_generic_alias() -> TestResult {
         )?;
     }
     ensure(
-        program.contains("fn status_of(reply: Reply)"),
+        program.contains("fn status_of(reply: &Reply)"),
         "`JsonReply<T>` as a parameter type is not the class `Reply`",
     )
 }
@@ -4342,6 +4344,76 @@ fn looked_at_while_written() -> TestResult {
 #[test]
 fn callback_lent_values() -> TestResult {
     verified_program("callback_lent_values", &[]).map(drop)
+}
+
+/// A function that only looks at what it is given, once and for the last time,
+/// under every operation that reads a text, a list, a set, a record or an
+/// erased value; its callers go on using the same value.
+#[test]
+fn values_looked_at_last() -> TestResult {
+    verified_program("values_looked_at_last", &[]).map(drop)
+}
+
+/// The last use of a value whose contents make the result takes the value: a
+/// conditional's chosen arm, `concat`, `slice`, `[...xs]`, `a + b` and the values
+/// of a set. Its caller copies when it goes on using the value. An operation that
+/// only reads what it is given borrows it. Defect it stands for: a temporary was
+/// declared a reference, which the emitter does not write, so the last use
+/// copied.
+#[test]
+fn last_uses_take_the_value() -> TestResult {
+    let program = verified_program("last_uses_take_the_value", &[])?;
+    for (name, given) in [
+        ("chosen", "data"),
+        ("joined", "left"),
+        ("joined", "right"),
+        ("tail", "items"),
+        ("copied", "items"),
+        ("longer", "text"),
+        ("members", "found"),
+    ] {
+        let body = generated_fn_body(&program, name)?;
+        ensure(
+            body.contains(&format!("{given}: "))
+                && !body.contains(&format!("{given}: &"))
+                && !body.contains(&format!("{given}.clone()")),
+            format!("`{name}` does not take `{given}`:\n{body}"),
+        )?;
+    }
+    ensure(
+        generated_fn_body(&program, "held")?.contains("found: &"),
+        "the values of a map of texts are read where they are",
+    )
+}
+
+/// A function value handed on for the last time leaves its variable, whichever
+/// way it goes, and stays the same function; texts are compared where they are.
+#[test]
+fn functions_at_their_last_use() -> TestResult {
+    let program = verified_program("functions_at_their_last_use", &[])?;
+    for name in ["returned", "listed", "kept", "find", "same"] {
+        let body = generated_fn_body(&program, name)?;
+        ensure(
+            !body.contains("step.clone()")
+                && !body.contains("add.clone()")
+                && !body.contains("country.clone() =="),
+            format!("`{name}` copies what it could take:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A value of a type parameter answers whether it is `null` or `undefined` where it
+/// is, whichever way the test is written. Defect it stands for: the test by tag
+/// converted a copy, so a function that only asks made one for each question.
+#[test]
+fn absence_asked_by_tag() -> TestResult {
+    let program = verified_program("absence_asked_by_tag", &[])?;
+    let body = generated_fn_body(&program, "rank_any")?;
+    ensure(
+        !body.contains("value.clone()"),
+        format!("`rank_any` copies what it asks:\n{body}"),
+    )
 }
 
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
@@ -4864,7 +4936,7 @@ fn constructor_of_typed_values() -> TestResult {
 fn overload_through_barrel() -> TestResult {
     let program = verified_program("overload_through_barrel", &["partition.ts", "index.ts"])?;
     for line in [
-        "fn split_active(list: SmeltList<Account>) -> (SmeltList<Account>, SmeltList<Account>)",
+        "fn split_active(list: &SmeltList<Account>) -> (SmeltList<Account>, SmeltList<Account>)",
         ": (SmeltList<Account>, SmeltList<Account>) = partition(",
         ": (SmeltList<f64>, ",
     ] {
@@ -4955,9 +5027,9 @@ fn overload_open_bounds() -> TestResult {
         "fn shout_at_0(value: f64, times: f64) -> JsString",
         "fn shout_at_1(value: JsString, times: f64) -> JsString",
         "fn kind_at_0(value: f64, loud: bool) -> JsString",
-        "fn kind_at_3(value: ::num_bigint::BigInt, loud: bool) -> JsString",
-        "fn twice_at_2(value: bool, join: JsString) -> JsString",
-        "fn twice_at_3(value: SmeltList<f64>, join: JsString) -> JsString",
+        "fn kind_at_3(value: &::num_bigint::BigInt, loud: bool) -> JsString",
+        "fn twice_at_2(value: bool, join: &JsString) -> JsString",
+        "fn twice_at_3(value: &SmeltList<f64>, join: &JsString) -> JsString",
     ] {
         ensure(
             program.contains(signature),
@@ -5034,11 +5106,11 @@ fn nested_record_helpers() -> TestResult {
 fn generic_function_instances() -> TestResult {
     let program = verified_program("generic_function_instances", &[])?;
     for signature in [
-        "fn partition_by_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2, f64) -> bool) -> (SmeltList<JsString>, SmeltList<SmeltUnion2>)",
-        "fn partition_by_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
-        "fn first_of_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
-        "fn last_of_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
-        "fn last_of_at_1(data: SmeltList<JsString>, predicate: &dyn Fn(JsString) -> bool) -> Option<JsString>",
+        "fn partition_by_at_0(data: &SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2, f64) -> bool) -> (SmeltList<JsString>, SmeltList<SmeltUnion2>)",
+        "fn partition_by_at_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+        "fn first_of_at_0(data: &SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
+        "fn last_of_at_0(data: &SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
+        "fn last_of_at_1(data: &SmeltList<JsString>, predicate: &dyn Fn(JsString) -> bool) -> Option<JsString>",
         "fn doubled<T: ",
     ] {
         ensure(
@@ -5078,8 +5150,8 @@ fn purry_folding() -> TestResult {
     let program = verified_program("purry_folding", &["list.ts", "purry.ts"])?;
     for signature in [
         "-> (SmeltList<JsString>, SmeltList<SmeltUnion",
-        "fn partition_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
-        "fn find_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
+        "fn partition_at_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+        "fn find_at_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
     ] {
         ensure(
             program.contains(signature),
@@ -5108,15 +5180,15 @@ fn purry_folding() -> TestResult {
     .map(str::to_owned)
     .to_vec();
     for (function, signature) in [
-        ("partition", "data: SmeltList<SmeltUnion"),
-        ("find", "data: SmeltList<SmeltUnion"),
+        ("partition", "data: &SmeltList<SmeltUnion"),
+        ("find", "data: &SmeltList<SmeltUnion"),
         (
             "partition",
-            "data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+            "data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
         ),
         (
             "find",
-            "data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
+            "data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
         ),
     ] {
         instances.push(
@@ -5437,7 +5509,7 @@ fn rest_signature_callables() -> TestResult {
         "fn other__module_main(a: f64) -> f64",
         "fn two__module_main(a: f64, b: f64) -> f64",
         "fn more__module_main(a: f64, rest: SmeltList<f64>) -> f64",
-        "fn tup__module_main(s: JsString, n: f64) -> JsString",
+        "fn tup__module_main(s: &JsString, n: f64) -> JsString",
         "let decls: SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>",
     ] {
         ensure(
@@ -5716,7 +5788,7 @@ fn rest_signature_slots() -> TestResult {
     let program = verified_program("rest_signature_slots", &[])?;
     for spelling in [
         "let mut maybe: Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
-        "let mut table: SmeltJsMap<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
+        "let table: SmeltJsMap<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
     ] {
         ensure(
             program.contains(spelling),
@@ -5752,7 +5824,7 @@ fn erased_alias_record_literal() -> TestResult {
     let program = verified_program("erased_alias_record_literal", &[])?;
     ensure(
         program
-            .matches("= collect(SmeltUnknown::Object(SmeltObject::from_unknown_record(")
+            .matches("= collect(&SmeltUnknown::Object(SmeltObject::from_unknown_record(")
             .count()
             == 4,
         format!("every options literal is built as its record:\n{program}"),
@@ -6294,7 +6366,7 @@ fn trial_type_param_free_carrier() -> TestResult {
         )?;
     }
     ensure(
-        program.contains("fn push_marker(items: SmeltList<SmeltUnknown>)"),
+        program.contains("fn push_marker(items: &SmeltList<SmeltUnknown>)"),
         format!("`push_marker` lifted its `T`:\n{program}"),
     )?;
     Ok(())
@@ -6639,4 +6711,17 @@ fn builtin_functions_as_values() -> TestResult {
 #[test]
 fn class_expression_own_name() -> TestResult {
     verified_program("class_expression_own_name", &[]).map(drop)
+}
+
+/// An untyped call brings its arguments in one list, and each is taken out of it once.
+#[test]
+fn arguments_taken_once() -> TestResult {
+    verified_program("arguments_taken_once", &[]).map(drop)
+}
+
+/// A pair that becomes a value of no known type is computed once, not once for
+/// each of its items.
+#[test]
+fn pair_evaluated_once() -> TestResult {
+    verify_node_parity("pair_evaluated_once")
 }

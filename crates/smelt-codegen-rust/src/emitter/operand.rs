@@ -110,6 +110,15 @@ impl FunctionEmitter<'_> {
         {
             return Ok(self.local_expr(*local)?.vec_into_smelt_list());
         }
+        // Reading a variable of a `Copy` type leaves the value in it, so every
+        // read has a value of its own.
+        if let Operand::Copy(place @ Place::Local(local))
+        | Operand::Move(place @ Place::Local(local)) = operand
+            && self.is_copy_type(self.local_decl(*local)?.ty)
+            && !self.move_reads_through_reference(place)?
+        {
+            return Ok(self.place_expr(place)?.given_up());
+        }
         match operand {
             Operand::Copy(place) => {
                 if matches!(
@@ -148,29 +157,20 @@ impl FunctionEmitter<'_> {
                 // closure parameter, a `&mut` collection parameter, a weak
                 // emitter capture) cannot be moved out of either, so its move
                 // copies the referent out (`name.clone()` is a `T`).
-                if self.move_reads_through_reference(place)?
-                    && !self.place_type_is_copy_scalar(place)?
-                    && !matches!(
-                        self.mir.types.get(self.place_ty(place)?),
-                        Some(Type::Function(_))
-                    )
-                {
-                    return Ok(self.place_expr(place)?.cloned_value());
-                }
-                let moved = self.place_expr(place)?;
-                Ok(
-                    if matches!(place, Place::Local(_))
-                        && !self.place_type_is_copy_scalar(place)?
-                        && !matches!(
-                            self.mir.types.get(self.place_ty(place)?),
-                            Some(Type::Function(_))
-                        )
-                    {
-                        moved.given_up()
-                    } else {
-                        moved
-                    },
-                )
+                let is_reference = self.move_reads_through_reference(place)?;
+                let is_scalar = self.place_type_is_copy_scalar(place)?;
+                let is_function = matches!(
+                    self.mir.types.get(self.place_ty(place)?),
+                    Some(Type::Function(_))
+                );
+                let read = self.place_expr(place)?;
+                Ok(if is_reference && !is_scalar && !is_function {
+                    read.cloned_value()
+                } else if matches!(place, Place::Local(_)) && !is_reference && !is_scalar {
+                    read.given_up()
+                } else {
+                    read
+                })
             }
             Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
         }
@@ -185,6 +185,23 @@ impl FunctionEmitter<'_> {
             || self.place_reads_named_field(place)
             || self.place_reads_through_binding(place)?
             || self.local_binding_is_borrowed(place)?)
+    }
+
+    /// What an operation that changes `target` in place answers: `target` itself,
+    /// whose text is `target_text`, given up where the operation is its last use.
+    pub(super) fn changed_in_place(
+        &self,
+        target: &Operand,
+        target_text: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        match target {
+            Operand::Move(Place::Local(local)) if !self.local_is_vec_list(*local) => {
+                self.operand_expr(target)
+            }
+            Operand::Move(_) | Operand::Copy(_) | Operand::Const(_) => {
+                Ok(target_text.cloned_value())
+            }
+        }
     }
 
     /// The owned handle of a typed list read for the last time: `list` is a
@@ -271,6 +288,17 @@ impl FunctionEmitter<'_> {
             | Place::Field { base: local, .. }
             | Place::Index { base: local, .. } => self.local_is_maybe_unbound(*local),
             Place::Global { .. } => Ok(false),
+        }
+    }
+
+    /// Whether a value of `ty` lowers to a `Copy` Rust type: a number, a boolean,
+    /// `null` or `undefined`, and an optional or a tuple of such values.
+    fn is_copy_type(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::None(_)) => true,
+            Some(Type::Optional(item, _)) => self.is_copy_type(*item),
+            Some(Type::Tuple(items)) => items.iter().all(|item| self.is_copy_type(*item)),
+            _ => false,
         }
     }
 
@@ -370,17 +398,14 @@ impl FunctionEmitter<'_> {
     /// that only compares or inspects the value (`==` takes both sides by
     /// reference), where an owned copy would be dropped right after.
     ///
-    /// Unlike [`Self::operand_borrow_expr`], a parameter spelled `name: &T` is
-    /// dereferenced, so the text has type `T` and compares against a `T`.
+    /// Unlike [`Self::operand_borrow_expr`], a binding that refers to its value
+    /// (`name: &T`, `name: &mut T`, a method's `self`) is dereferenced, so the
+    /// text has type `T` and compares against a `T`.
     pub(super) fn operand_value_place_expr(
         &self,
         operand: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let place = self.operand_borrow_expr(operand)?;
-        if self.operand_renders_as_shared_reference(operand) {
-            return Ok(RustExpr::atom(format!("(*{})", place.tight())));
-        }
-        Ok(place)
+        Ok(self.operand_borrow_expr(operand)?.referent())
     }
 
     /// Converts an operand to Rust text for a read whose every use is a `&self`
@@ -470,11 +495,12 @@ impl FunctionEmitter<'_> {
             Some(Type::String) => Ok(value_text.cloned_value()),
             // A symbol, or a property key holding one, is stored on an erased
             // object under its reserved spelling; a string key is itself.
-            Some(Type::PropKey) => Ok(value_text.postfix(".storage_key()")),
+            Some(Type::PropKey) => Ok(value_text.read_in_place().postfix(".storage_key()").owned()),
             Some(Type::Symbol) => Ok(RustExpr::chain(format!(
                 "JsString::from({value_text}.storage_key())",
-                value_text = value_text.tight()
-            ))),
+                value_text = value_text.read_in_place().tight()
+            ))
+            .owned()),
             Some(Type::Optional(inner, _)) => {
                 let owned_value_text = value_text.cloned_value();
                 let inner_text =
@@ -488,7 +514,8 @@ impl FunctionEmitter<'_> {
                 "JsString::from({})",
                 self.property_key_rust_string(value_text, source_key)?
                     .delimited()
-            ))),
+            ))
+            .owned()),
         }
     }
 
@@ -554,17 +581,24 @@ impl FunctionEmitter<'_> {
                 // class instance is not a `SmeltUnknown`; erase it first so the
                 // helper receives the runtime shape it matches over (E0308). A
                 // source already spelled as `Unknown` erases to itself.
-                let erased = self.erase_rendered(value_text, source_key)?;
+                // A type parameter this scope does not declare is stored erased.
+                let is_stored_erased = matches!(self.mir.types.get(source_key),
+                    Some(Type::TypeParam { name }) if !self.current_function_has_type_param(*name));
+                let erased = if is_stored_erased {
+                    value_text.to_owned()
+                } else {
+                    self.erase_rendered(value_text, source_key)?
+                };
                 Ok(RustExpr::chain(format!(
                     "smelt_property_key({erased})",
-                    erased = erased.delimited()
+                    erased = erased.looked_at().delimited()
                 )))
             }
             Some(Type::Dict(_, _)) if self.dict_may_convert_itself(source_key) => {
                 let erased = self.erase_rendered(&owned_value_text, source_key)?;
                 Ok(RustExpr::chain(format!(
                     "smelt_property_key({erased})",
-                    erased = erased.delimited()
+                    erased = erased.looked_at().delimited()
                 )))
             }
             _ => Ok(RustExpr::chain("\"[object Object]\".to_owned()")),

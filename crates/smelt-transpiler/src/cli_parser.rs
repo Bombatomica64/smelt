@@ -330,6 +330,49 @@ pub enum Command {
         against: Option<String>,
     },
 
+    /// Count the values the program hands on that need a copy
+    #[command(
+        name = "sharing-report",
+        long_about = "Lower a Smelt manifest to optimized MIR and find, for the \
+        whole program at once, which places that hand a value on have to copy it: \
+        every other one can borrow it or move it. Prints JSON: the copies when the \
+        fewest places copy and when the fewest copies are estimated to run, with \
+        the time each takes. Changes nothing about the code that is generated."
+    )]
+    SharingReport {
+        /// Smelt manifest to lower (`Smelt.toml`).
+        #[arg(value_name = "PATH")]
+        manifest: String,
+
+        /// The program is a library: other crates call what it exports, so the
+        /// parameters of its exported functions stay as they are.
+        #[arg(long)]
+        library: bool,
+    },
+
+    /// Count the copies a program keeps, and refuse more than a baseline has
+    #[command(
+        name = "copies-report",
+        long_about = "Count the places of a program that hand a value on with a \
+        copy, by what is in the way of doing without, and the `.clone()` calls in \
+        the crate generated for it. With `--baseline`, `--fail-on-regression` \
+        refuses a rise of either, or of how often the places are estimated to \
+        run. See docs/sharing.md."
+    )]
+    CopiesReport {
+        /// Smelt manifest to lower (`Smelt.toml`).
+        #[arg(value_name = "MANIFEST")]
+        manifest: String,
+
+        /// The `src` directory of the crate generated for it.
+        #[arg(value_name = "SRC")]
+        source: String,
+
+        /// Output and baseline.
+        #[command(flatten)]
+        gate: GateArgs,
+    },
+
     /// Classify list-typed MIR locals as escaping, aliased, or frame-local
     #[command(
         name = "list-escape-report",

@@ -27,9 +27,9 @@ fn abstract_collection_parameters() -> TestResult {
 fn values_only_known_to_be_hashable_or_sized() -> TestResult {
     let program = verified_program("hashable_and_sized_values")?;
     for signature in [
-        "fn no_call_len(x: SmeltPyValue)",
-        "fn size_str(x: String) -> SmeltPyInt",
-        "fn size_shelf(x: Shelf) -> SmeltPyInt",
+        "fn no_call_len(x: &SmeltPyValue)",
+        "fn size_str(x: &String) -> SmeltPyInt",
+        "fn size_shelf(x: &Shelf) -> SmeltPyInt",
     ] {
         ensure(
             program.contains(signature),
@@ -162,7 +162,7 @@ fn overloaded_functions() -> TestResult {
         )?;
     }
     ensure(
-        program.contains("row: SmeltPyInt, col: ()) -> Result<SmeltList<T>"),
+        program.contains("row: &SmeltPyInt, col: ()) -> Result<SmeltList<T>"),
         format!("`cell(row)` is not a function that answers a list:\n{program}"),
     )
 }
@@ -175,8 +175,8 @@ fn overloaded_functions() -> TestResult {
 fn overloads_of_fewer_parameters() -> TestResult {
     let program = verified_program("overloads_of_fewer_parameters")?;
     ensure(
-        program.contains("fn cut_form1(text: String, sep: ()) -> SmeltPyInt")
-            && program.contains("fn area_form1(side: SmeltPyInt, name: ()) -> SmeltPyInt"),
+        program.contains("fn cut_form1(text: &String, sep: ()) -> SmeltPyInt")
+            && program.contains("fn area_form1(side: &SmeltPyInt, name: ()) -> SmeltPyInt"),
         format!("the short overloads have no copy of their own:\n{program}"),
     )
 }

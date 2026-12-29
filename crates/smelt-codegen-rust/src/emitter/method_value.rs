@@ -54,7 +54,7 @@ impl FunctionEmitter<'_> {
         let Some(found) = self.instance_method(receiver_ty, method)? else {
             return self.abstract_class_method_reference_expr(*class, method);
         };
-        let owned = self.erased_call_arguments(coercion::Wrapped {
+        let (taken, owned) = self.erased_call_arguments(coercion::Wrapped {
             abi: &found.written,
             params: &found.written.params,
             held: coercion::Held::Written,
@@ -71,20 +71,27 @@ impl FunctionEmitter<'_> {
         {
             self.erased_future_text(&call, *payload)?
         } else if found.written.may_throw {
-            let propagated = RustExpr::atom(format!("{}?", call.tight()));
+            let propagated = RustExpr::atom(format!("{}?", call.tight())).owned();
             self.erase_rendered(&propagated, found.written.return_ty)?
         } else {
             self.erase_rendered(&call, found.written.return_ty)?
         };
+        let body = taken_arguments::taking(
+            taken,
+            RustExpr::atom(self.carrier_format(
+                self.carrier()?,
+                format_args!("Ok::<SmeltUnknown, {ERROR_BOX}>({})", answered.delimited()),
+            )),
+        );
         let receiver = self.captured_receiver(receiver_text, found.class)?;
         let links = self.method_links(&found.function)?;
         Ok(Some(RustExpr::atom(self.carrier_format(
             self.carrier()?,
             format_args!(
-                "{{ let {RECEIVER} = {receiver}; {before}let {METHOD}: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>({answered})); {after}SmeltUnknown::Function({METHOD}) }}",
+                "{{ let {RECEIVER} = {receiver}; {before}let {METHOD}: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {body}); {after}SmeltUnknown::Function({METHOD}) }}",
                 receiver = receiver.delimited(),
                 before = links.before,
-                answered = answered.delimited(),
+                body = body.delimited(),
                 after = links.after,
             ),
         ))))
@@ -209,9 +216,7 @@ impl FunctionEmitter<'_> {
         let name = self.method_rust_name(method)?;
         let turbofish = self.absence_turbofish(function, &[], function.params.len())?;
         let args = self.passed_to_method(function, &found.written.params, owned)?;
-        Ok(RustExpr::chain(format!(
-            "{RECEIVER}.{name}{turbofish}({args})"
-        )))
+        Ok(RustExpr::chain(format!("{RECEIVER}.{name}{turbofish}({args})")).owned())
     }
 
     /// The instance `receiver_text` of `class`, for a closure to keep.
@@ -281,7 +286,7 @@ impl FunctionEmitter<'_> {
                         self.lent_function(&value, *ty, &self.render_scope())?
                             .into_string()
                     } else {
-                        value.into_string()
+                        self.given_to(method, Some(*param), value).into_string()
                     },
                 )
             })

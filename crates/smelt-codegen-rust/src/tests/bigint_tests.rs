@@ -166,7 +166,7 @@ export function plainJson(owner: string): string {
         ]
         .join("\n\n"),
         r#"fn ledger_json(ledger: Ledger) -> Result<JsString, Box<dyn std::error::Error>> {
-let _smelt_tmp_1: JsString = smelt_json_stringify(&{ let smelt_object_value = ledger; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("owner".to_owned(), SmeltUnknown::String(smelt_object_value.owner.into()))); smelt_object_entries.push(("balance".to_owned(), SmeltUnknown::BigInt(smelt_object_value.balance.clone()))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }).map(JsString::from).map_err(|_| smelt_bigint_type_error_value("Do not know how to serialize a BigInt".to_owned())).map(JsString::from)?;
+let _smelt_tmp_1: JsString = smelt_json_stringify(&{ let smelt_object_value = ledger; let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("owner".to_owned(), SmeltUnknown::String(smelt_object_value.owner.into()))); smelt_object_entries.push(("balance".to_owned(), SmeltUnknown::BigInt(smelt_object_value.balance))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }).map(JsString::from).map_err(|_| smelt_bigint_type_error_value("Do not know how to serialize a BigInt".to_owned())).map(JsString::from)?;
 return Ok(_smelt_tmp_1);
 }
 

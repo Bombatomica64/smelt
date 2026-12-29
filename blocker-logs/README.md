@@ -29,6 +29,7 @@ and pull requests labelled `run-regressions` (see the banner above `remeda-regre
 | `typedness-baseline-es-toolkit.json` | same, over the es-toolkit `dist-smelt` | `ci.yml` `es-toolkit-regression` | blocking (`--fail-on-regression`), full mode |
 | `typedness-baseline-remeda.json` | same, over the Remeda `dist-smelt` | `ci.yml` `remeda-regression` | blocking (`--fail-on-regression`), full mode |
 | `typedness-baseline-hono.json` | same, over the Hono `dist-smelt` | `ci.yml` hono job | blocking (`--fail-on-regression`), full mode |
+| `copies-baseline-{es-toolkit,remeda,hono}.json` | `smelt copies-report <Smelt.toml> <dist-smelt/src> --baseline … --update-baseline` | `ci.yml` library jobs, "Copies ratchet": what the counts are is in `docs/sharing.md` | blocking (`--fail-on-regression`), full mode |
 | `es-toolkit-ci-baseline.json` | edited by hand when a mark moves (see its `_comment`) | `scripts/check_library_gate.py` in `es-toolkit-regression` | blocking, full mode |
 | `hono-ci-baseline.json` | edited by hand when a mark moves (see its `_comment`) | `scripts/check_library_gate.py` in the hono job | blocking, full mode |
 

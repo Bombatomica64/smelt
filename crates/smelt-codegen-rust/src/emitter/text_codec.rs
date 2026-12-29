@@ -39,7 +39,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let receiver = self.operand_expr(encoder)?;
+        let receiver = self.operand_expr(encoder)?.read_in_place();
         match op {
             smelt_hir::TextEncoderOp::Encoding => {
                 let string_ty = self.type_id(Type::String)?;
@@ -75,7 +75,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let receiver = self.operand_expr(decoder)?;
+        let receiver = self.operand_expr(decoder)?.read_in_place();
         let string_ty = self.type_id(Type::String)?;
         match op {
             smelt_hir::TextDecoderOp::Encoding => self.rendered_at_type(
@@ -144,7 +144,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let receiver = self.operand_expr(bytes)?;
+        let receiver = self.operand_expr(bytes)?.read_in_place();
         let receiver_ty = self.operand_ty(bytes)?;
         let float_ty = self.type_id(Type::Float)?;
         let (text, source_ty) = match op {

@@ -473,7 +473,10 @@ impl FunctionEmitter<'_> {
             )));
         }
         let value = self.operand_expr(operand)?;
-        let call = format!("smelt_structured_clone_value(&{})", value.delimited());
+        let call = format!(
+            "smelt_structured_clone_value({})",
+            value.looked_at().delimited()
+        );
         if can_throw {
             return Ok(RustExpr::chain(format!(
                 "{call}.map_err(smelt_data_clone_error)"
@@ -536,10 +539,7 @@ impl FunctionEmitter<'_> {
             | Type::None(_) => true,
             // An erased value is copied by the erased helper, which the
             // program carries when it clones an erased value itself.
-            Type::Unknown => self
-                .context
-                .demand()
-                .has(crate::runtime_demand::Need::StructuredClone),
+            Type::Unknown => self.context.demand().has(Need::StructuredClone),
             Type::Optional(inner, _) => self.structured_cloneable_in(*inner, records, visiting)?,
             Type::List(item) => self.structured_cloneable_in(*item, records, visiting)?,
             Type::Tuple(items) => {

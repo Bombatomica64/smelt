@@ -44,8 +44,11 @@ pub(crate) fn emit_linked_function_impls(
         if !written.insert(target.clone()) {
             continue;
         }
-        let extracted =
-            host_emitter.extract_rendered(&RustExpr::path("value"), *function, &scope)?;
+        let extracted = host_emitter.extract_rendered(
+            &RustExpr::path("value").given_up(),
+            *function,
+            &scope,
+        )?;
         output.push_str(&format!(
             "impl SmeltFromUnknown for {target} {{\n{kind}    fn smelt_from_unknown(value: SmeltUnknown) -> Self {{ {extracted} }}\n}}\n",
             extracted = extracted.delimited(),

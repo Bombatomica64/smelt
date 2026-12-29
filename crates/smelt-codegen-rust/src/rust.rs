@@ -91,8 +91,8 @@ enum ExprFact {
     /// A bare absent value: `()` (`undefined`) or `JsNull` (`null`), unit
     /// values with no data and no side effects.
     Unit,
-    /// The `self` receiver.
-    Receiver,
+    /// The `self` of a method, which refers to the instance.
+    Receiver(Lending),
     /// The erased `undefined` constant.
     Undefined,
     /// A tuple-indexed place, see [`RustExpr::indexed_place`].
@@ -103,6 +103,9 @@ enum ExprFact {
     /// A binding that holds a `&T` where MIR types it `T`, see
     /// [`RustExpr::reference`].
     Reference,
+    /// A binding that holds a `&mut T` where MIR types it `T`, see
+    /// [`RustExpr::unique_reference`].
+    UniqueReference,
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
@@ -132,6 +135,15 @@ enum Ownership {
     GivenUp,
 }
 
+/// How a method takes its `self`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lending {
+    /// `&self`.
+    Shared,
+    /// `&mut self`.
+    Unique,
+}
+
 /// What a copy was taken of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Copied {
@@ -139,6 +151,10 @@ enum Copied {
     Binding,
     /// What a [`RustExpr::reference`] binding refers to.
     Referent,
+    /// What a [`RustExpr::unique_reference`] binding refers to.
+    UniqueReferent,
+    /// The `self` of a method, which is a reference already.
+    Receiver(Lending),
     /// What a call or a `RefCell` borrow gives.
     Other,
 }
@@ -248,6 +264,16 @@ impl RustExpr {
         }
     }
 
+    /// A binding that holds a `&mut T` where the program has a `T`: a parameter
+    /// the function writes into. [`Self::looked_at`] borrows what it refers to.
+    #[must_use]
+    pub fn unique_reference(name: impl Into<String>) -> Self {
+        Self {
+            fact: ExprFact::UniqueReference,
+            ..Self::path(name)
+        }
+    }
+
     /// An expression whose producer does not state its form.
     #[must_use]
     pub fn opaque(text: impl AsRef<str>) -> Self {
@@ -290,10 +316,14 @@ impl RustExpr {
     }
 
     /// Element `index` of the tuple `base`. It re-reads a place only when `base`
-    /// is one.
+    /// is one. Of a tuple that is [given up](Self::given_up) it is given up too.
     #[must_use]
     pub fn tuple_field(base: &Self, index: usize) -> Self {
-        let element = base.postfix(format!(".{index}"));
+        let mut element = base.postfix(format!(".{index}"));
+        element.ownership = match base.ownership {
+            Ownership::GivenUp => Ownership::GivenUp,
+            Ownership::Held | Ownership::Copied { .. } | Ownership::Answered => Ownership::Held,
+        };
         if base.is_trivial_place() {
             element.indexed_place()
         } else {
@@ -367,11 +397,11 @@ impl RustExpr {
         }
     }
 
-    /// The `self` receiver of a method body.
+    /// The `self` of a method that takes it as `lent`: a reference already.
     #[must_use]
-    pub fn receiver() -> Self {
+    pub(crate) fn receiver(lent: Lending) -> Self {
         Self {
-            fact: ExprFact::Receiver,
+            fact: ExprFact::Receiver(lent),
             ..Self::path("self")
         }
     }
@@ -499,7 +529,7 @@ impl RustExpr {
     /// Whether this expression is the `self` receiver.
     #[must_use]
     pub fn is_receiver(&self) -> bool {
-        self.fact == ExprFact::Receiver
+        matches!(self.fact, ExprFact::Receiver(_))
     }
 
     /// Whether this expression is the erased `undefined` constant.
@@ -517,11 +547,12 @@ impl RustExpr {
             ExprFact::OwnedLiteral(literal) | ExprFact::JsLiteral(literal) => Some(literal),
             ExprFact::Plain
             | ExprFact::Unit
-            | ExprFact::Receiver
+            | ExprFact::Receiver(_)
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
             | ExprFact::Reference
+            | ExprFact::UniqueReference
             | ExprFact::PlainVec
             | ExprFact::SmeltList => None,
         }
@@ -571,6 +602,10 @@ impl RustExpr {
     fn copied(&self) -> Copied {
         if self.fact == ExprFact::Reference {
             Copied::Referent
+        } else if self.fact == ExprFact::UniqueReference {
+            Copied::UniqueReferent
+        } else if let ExprFact::Receiver(lent) = self.fact {
+            Copied::Receiver(lent)
         } else if self.precedence == Precedence::Path {
             Copied::Binding
         } else {
@@ -625,6 +660,14 @@ impl RustExpr {
                 base,
                 of: Copied::Referent,
             } => Self::reference(self.text[..base].to_owned()),
+            Ownership::Copied {
+                base,
+                of: Copied::UniqueReferent,
+            } => Self::unique_reference(self.text[..base].to_owned()),
+            Ownership::Copied {
+                of: Copied::Receiver(lent),
+                ..
+            } => Self::receiver(lent),
             Ownership::Held
             | Ownership::Copied { .. }
             | Ownership::Answered
@@ -632,14 +675,44 @@ impl RustExpr {
         }
     }
 
+    /// The value itself, as a place: what a binding that holds a reference
+    /// refers to, any other expression as it is.
+    #[must_use]
+    pub fn referent(&self) -> Self {
+        match self.fact {
+            ExprFact::Reference | ExprFact::UniqueReference | ExprFact::Receiver(_) => {
+                Self::atom(format!("(*{})", self.tight()))
+            }
+            ExprFact::Plain
+            | ExprFact::OwnedLiteral(_)
+            | ExprFact::JsLiteral(_)
+            | ExprFact::Unit
+            | ExprFact::Undefined
+            | ExprFact::IndexedPlace
+            | ExprFact::BorrowedCallback
+            | ExprFact::PlainVec
+            | ExprFact::SmeltList => self.clone(),
+        }
+    }
+
     /// A shared borrow of [`Self::read_in_place`].
     #[must_use]
     pub fn looked_at(&self) -> Self {
         let place = self.read_in_place();
-        if place.fact == ExprFact::Reference {
-            place
-        } else {
-            Self::loose(format!("&{}", place.tight()))
+        match place.fact {
+            ExprFact::Reference | ExprFact::Receiver(Lending::Shared) => place,
+            ExprFact::UniqueReference | ExprFact::Receiver(Lending::Unique) => {
+                Self::loose(format!("&*{}", place.text))
+            }
+            ExprFact::Plain
+            | ExprFact::OwnedLiteral(_)
+            | ExprFact::JsLiteral(_)
+            | ExprFact::Unit
+            | ExprFact::Undefined
+            | ExprFact::IndexedPlace
+            | ExprFact::BorrowedCallback
+            | ExprFact::PlainVec
+            | ExprFact::SmeltList => Self::loose(format!("&{}", place.tight())),
         }
     }
 
@@ -651,7 +724,7 @@ impl RustExpr {
         if self.read_in_place().is_trivial_place() {
             self.looked_at()
         } else {
-            Self::loose(format!("&({})", self.text))
+            Self::loose(format!("&{}", self.tight()))
         }
     }
 
@@ -677,8 +750,11 @@ impl RustExpr {
         if !self.precedence.is_chain() {
             return Self::loose(format!("&({})", self.text));
         }
+        if self.read_in_place().is_receiver() {
+            return self.looked_at();
+        }
         let place = match self.ownership {
-            // The place is a reference already.
+            // The binding is the borrow.
             Ownership::Copied {
                 of: Copied::Referent,
                 ..
@@ -1051,6 +1127,9 @@ mod tests {
             RustExpr::path("items").given_up().looked_at().as_str(),
             "&items"
         );
+        let written = RustExpr::unique_reference("items").cloned_value();
+        assert_eq!(written.as_str(), "items.clone()");
+        assert_eq!(written.looked_at().as_str(), concat!("&", "*items"));
     }
 
     /// A lent binding is borrowed, a reference is handed on, and a temporary or
@@ -1063,9 +1142,9 @@ mod tests {
         assert_eq!(reference.lent().as_str(), "item");
         assert_eq!(reference.cloned_value().as_str(), "item.clone()");
         assert_eq!(reference.cloned_value().lent().as_str(), "item");
-        assert_eq!(reference.postfix(".name").lent().as_str(), "&(item.name)");
+        assert_eq!(reference.postfix(".name").lent().as_str(), "&item.name");
         let cell = RustExpr::path("cell").postfix(".borrow()").cloned_value();
-        assert_eq!(cell.lent().as_str(), "&(cell.borrow().clone())");
+        assert_eq!(cell.lent().as_str(), "&cell.borrow().clone()");
     }
 
     /// A postfix applies to the whole receiver: a loose or unstated receiver is

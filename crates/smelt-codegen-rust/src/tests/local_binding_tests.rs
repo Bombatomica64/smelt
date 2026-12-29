@@ -45,7 +45,7 @@ _smelt_tmp_3 = 1.0 + _smelt_tmp_5;
 _smelt_tmp_3
 }
 });
-{ let smelt_next_value = _smelt_tmp_1.clone(); (*smelt_capture_walk.borrow_mut()).bind(smelt_next_value); }
+{ let smelt_next_value = _smelt_tmp_1; (*smelt_capture_walk.borrow_mut()).bind(smelt_next_value); }
 let _smelt_tmp_2: f64 = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_walk.borrow()).bound())); (smelt_callable)(3.0) };
 return _smelt_tmp_2;
 }"#

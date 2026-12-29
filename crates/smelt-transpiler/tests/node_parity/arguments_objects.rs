@@ -143,7 +143,7 @@ fn a_parameter_takes_the_argument_supplied_for_it() -> TestResult {
     for signature in [
         "fn sum_at_1(d: SmeltList<f64>, fn_: Option<::std::rc::Rc<dyn Fn(f64, f64) -> f64>>) -> f64",
         "fn sum_at_2(d: SmeltList<f64>, fn_: ::std::rc::Rc<dyn Fn(f64, f64) -> f64>) -> f64",
-        "fn two(a: JsString, b: Option<f64>, c: Option<f64>) -> JsString",
+        "fn two(a: &JsString, b: Option<f64>, c: Option<f64>) -> JsString",
         "-> SmeltGenerator<f64, JsString, SmeltUnknown>",
         "fn area_overload_0(w_1: f64) -> JsString",
     ] {
@@ -174,7 +174,7 @@ fn a_function_stored_without_types_is_the_one_called() -> TestResult {
         ],
     )?;
     for text in [
-        "fn closed(field: Closed) -> ",
+        "fn closed(field: &Closed) -> ",
         "({ let smelt_field = field.0.borrow().murmur.clone(); smelt_field })(smelt_text!(\"a\").clone(), None);",
     ] {
         ensure(

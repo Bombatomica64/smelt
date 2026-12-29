@@ -126,12 +126,13 @@ impl FunctionEmitter<'_> {
         if self.renders_erased(index_ty)? {
             return Ok(format!(
                 "smelt_property_key({})",
-                index_text.cloned_value().delimited()
+                index_text.cloned_value().looked_at().delimited()
             ));
         }
         Ok(format!(
             "({}).to_string()",
             self.property_key_to_string_expr(&index_text, index_ty)?
+                .read_in_place()
                 .delimited()
         ))
     }

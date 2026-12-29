@@ -5,7 +5,7 @@ use super::*;
 use crate::crate_builder::{FreeFunctionHome, emit_root};
 use crate::emitter::plan::{PlannedContext, RepresentationPlan};
 use crate::startup::Startup;
-use crate::{SettledProgram, emit_source, measure_typedness};
+use crate::{CrateKind, SettledProgram, emit_source, measure_typedness};
 
 /// See [`a_program_that_needs_the_carrier_is_emitted_once`].
 const NEEDS_THE_CARRIER: &str = r"
@@ -37,7 +37,7 @@ fn plan_of(mir: &Mir) -> RepresentationPlan {
     let Ok(settled) = SettledProgram::of(mir) else {
         panic!("settling failed");
     };
-    let Ok(plan) = RepresentationPlan::decide(settled.mir()) else {
+    let Ok(plan) = RepresentationPlan::decide(settled.mir(), CrateKind::Library) else {
         panic!("planning failed");
     };
     plan

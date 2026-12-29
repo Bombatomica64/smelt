@@ -1100,15 +1100,15 @@ fn main() {
     let _smelt_tmp_30: SmeltTextDecoder;
     let _smelt_tmp_31: JsString;
     let encoder: SmeltTextEncoder = SmeltTextEncoder::new();
-    let bytes: SmeltTypedArray = encoder.clone().encode(&JsString::from("héllo"));
-    let _smelt_tmp_6: f64 = bytes.clone().length();
+    let bytes: SmeltTypedArray = encoder.encode(&JsString::from("héllo"));
+    let _smelt_tmp_6: f64 = bytes.length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
-    _smelt_tmp_8 = bytes.clone().byte_length();
+    _smelt_tmp_8 = bytes.byte_length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
     _smelt_tmp_10 = JsString::from(encoder.encoding());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     decoder = SmeltTextDecoder::from_label(&JsString::from("UTF8"));
-    _smelt_tmp_13 = JsString::from(decoder.clone().decode(&bytes));
+    _smelt_tmp_13 = JsString::from(decoder.decode(&bytes));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = JsString::from(decoder.encoding());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
@@ -1123,7 +1123,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     _smelt_tmp_26 = SmeltTextEncoder::new();
     emoji = _smelt_tmp_26.encode(&JsString::from("😀"));
-    _smelt_tmp_28 = emoji.clone().length();
+    _smelt_tmp_28 = emoji.length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_28))); };
     _smelt_tmp_30 = SmeltTextDecoder::new();
     _smelt_tmp_31 = JsString::from(_smelt_tmp_30.decode(&emoji));

@@ -1,0 +1,13 @@
+pair [[1],[2,3]] 1
+nested ["ab",[2,["ab","ab!"]]] 1
+later [4,"n4"] 1
+maybe [5,"some"] 1
+absent true 1
+direct pair [[4],[5]] 1
+direct nested ["cd",[2,["cd","cd!"]]] 1
+direct later [6,"n6"] 1
+direct maybe [7,"some"] 1
+held [["a","b"],2] 0
+read [["a","b"],2] 1
+after [["a","b","c"],2] 0
+seen [["a","b","c"],2] 0

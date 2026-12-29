@@ -135,18 +135,18 @@ impl FunctionEmitter<'_> {
                 let hash = self.operand_expr(arg(0)?)?;
                 let encoding = self.string_like_operand_expr(arg(1)?, op.name())?;
                 Ok(RenderedCall::propagating(RustExpr::atom(format!(
-                    "{}(&{hash}, {encoding})",
+                    "{}({hash}, {encoding})",
                     prelude::HASH_DIGEST_TEXT_FN,
-                    hash = hash.tight(),
+                    hash = hash.looked_at().delimited(),
                     encoding = encoding.looked_at().delimited()
                 ))))
             }
             HashOp::DigestBytes => {
                 let hash = self.operand_expr(arg(0)?)?;
                 Ok(RenderedCall::propagating(RustExpr::atom(format!(
-                    "{}(&{hash}).map(SmeltUint8Array::from_bytes)",
+                    "{}({hash}).map(SmeltUint8Array::from_bytes)",
                     prelude::HASH_DIGEST_BYTES_FN,
-                    hash = hash.tight()
+                    hash = hash.looked_at().delimited()
                 ))))
             }
         }
@@ -178,9 +178,9 @@ impl FunctionEmitter<'_> {
         ) {
             let text = self.string_like_operand_expr(data, "hash.update data")?;
             return Ok(RenderedCall::propagating(RustExpr::atom(format!(
-                "{}(&{hash}, {text}, {encoding})",
+                "{}({hash}, {text}, {encoding})",
                 prelude::HASH_UPDATE_TEXT_FN,
-                hash = hash.tight(),
+                hash = hash.looked_at().delimited(),
                 text = text.looked_at().delimited(),
                 encoding = encoding.looked_at().delimited()
             ))));

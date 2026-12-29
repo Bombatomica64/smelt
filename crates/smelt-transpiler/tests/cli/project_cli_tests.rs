@@ -434,11 +434,11 @@ console.log(tested({}), plain({}));
         emitted.push_str(&fs::read_to_string(entry?.path())?);
     }
     ensure(
-        emitted.contains("fn tested(options: Option<Options>)"),
+        emitted.contains("fn tested(options: &Option<Options>)"),
         format!("tested signature:\n{emitted}"),
     )?;
     ensure(
-        emitted.contains("fn plain(options: Options)"),
+        emitted.contains("fn plain(options: &Options)"),
         format!("plain signature:\n{emitted}"),
     )
 }

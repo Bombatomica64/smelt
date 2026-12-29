@@ -108,7 +108,7 @@ impl FunctionEmitter<'_> {
             } else {
                 call
             };
-            (RustExpr::from(call), function.return_ty)
+            (RustExpr::from(call).owned(), function.return_ty)
         };
         if self
             .mir

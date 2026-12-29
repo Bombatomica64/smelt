@@ -202,7 +202,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let receiver = self.operand_expr(headers)?;
+        let receiver = self.operand_expr(headers)?.read_in_place();
         let string_ty = self.type_id(Type::String)?;
         let name = |index: usize| -> Result<String, EmitError> {
             let arg = args.get(index).ok_or_else(|| {
@@ -331,7 +331,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let receiver = self.operand_expr(params)?;
+        let receiver = self.operand_expr(params)?.read_in_place();
         let string_ty = self.type_id(Type::String)?;
         let name = |index: usize| -> Result<String, EmitError> {
             let arg = args.get(index).ok_or_else(|| {
@@ -715,9 +715,9 @@ impl FunctionEmitter<'_> {
         if !args.is_empty() {
             return Err(EmitError::new("no modeled Request member takes arguments"));
         }
-        let receiver = self.operand_expr(request)?;
+        let receiver = self.operand_expr(request)?.read_in_place();
         Ok(match op {
-            smelt_hir::RequestOp::Url => receiver.postfix(".url()"),
+            smelt_hir::RequestOp::Url => receiver.read_in_place().postfix(".url()"),
             smelt_hir::RequestOp::Method => receiver.postfix(".method()"),
             smelt_hir::RequestOp::Headers => receiver.postfix(".headers()"),
             smelt_hir::RequestOp::BodyUsed => receiver.postfix(".body_used()"),
@@ -978,7 +978,7 @@ impl FunctionEmitter<'_> {
         if !args.is_empty() {
             return Err(EmitError::new("no modeled Response member takes arguments"));
         }
-        let receiver = self.operand_expr(response)?;
+        let receiver = self.operand_expr(response)?.read_in_place();
         self.response_op_on_expr(op, &receiver)
     }
 
@@ -1089,7 +1089,7 @@ impl FunctionEmitter<'_> {
         emitter: &Operand,
         args: &[Operand],
     ) -> Result<RustExpr, EmitError> {
-        let receiver = self.operand_expr(emitter)?;
+        let receiver = self.operand_expr(emitter)?.read_in_place();
         let string_ty = self.type_id(Type::String)?;
         let Some(event) = args.first() else {
             return Err(EmitError::new(
@@ -1136,7 +1136,7 @@ impl FunctionEmitter<'_> {
                 // everyday shape) then panicked with "already borrowed".
                 RustExpr::atom(format!(
                     "{{ let smelt_emitter = {receiver}; smelt_emitter.emit({event_text}, Vec::from([{}]))? }}",
-                    erased.join(", "), receiver = receiver.delimited(), event_text = event_text.delimited()
+                    erased.join(", "), receiver = receiver.named_for_a_look().delimited(), event_text = event_text.delimited()
                 ))
             }
         })

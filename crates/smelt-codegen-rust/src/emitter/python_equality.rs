@@ -479,9 +479,9 @@ impl FunctionEmitter<'_> {
             equal
         };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_left = &{}; let smelt_right = &{}; {answer} }}",
-            self.operand_borrow_expr(lhs)?.tight(),
-            self.operand_borrow_expr(rhs)?.tight(),
+            "{{ let smelt_left = {}; let smelt_right = {}; {answer} }}",
+            self.operand_borrow_expr(lhs)?.looked_at().delimited(),
+            self.operand_borrow_expr(rhs)?.looked_at().delimited(),
         )))
     }
 

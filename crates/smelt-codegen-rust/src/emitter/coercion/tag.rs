@@ -2,6 +2,7 @@
 //! value, and the prototype and object helpers that read the same tags.
 
 use super::*;
+use crate::emitter::operators::NullishTest;
 use crate::structural_views::instance_of::{Tested, test_text};
 
 impl FunctionEmitter<'_> {
@@ -133,8 +134,26 @@ impl FunctionEmitter<'_> {
             );
             return Ok(if is_nullish { "true" } else { "false" }.to_owned());
         }
-        // A lifted type parameter value is asked through its erased copy
-        // (`emitter::generic_scrutinee`).
+        // A lifted type parameter value answers for its absence, and is asked
+        // anything else through its erased copy (`emitter::generic_scrutinee`).
+        let absence = match kind {
+            smelt_hir::UnknownKind::Null => Some(NullishTest::Null),
+            smelt_hir::UnknownKind::Undefined => Some(NullishTest::Undefined),
+            smelt_hir::UnknownKind::Bool
+            | smelt_hir::UnknownKind::Number
+            | smelt_hir::UnknownKind::BigInt
+            | smelt_hir::UnknownKind::String
+            | smelt_hir::UnknownKind::Symbol
+            | smelt_hir::UnknownKind::Function
+            | smelt_hir::UnknownKind::Array
+            | smelt_hir::UnknownKind::Object
+            | smelt_hir::UnknownKind::Promise => None,
+        };
+        if let Some(test) = absence
+            && let Some(answer) = self.absence_it_answers(value, test)?
+        {
+            return Ok(answer.into_string());
+        }
         if let Some(copy) = self.lifted_param_copy(value)? {
             return self.tag_check_raw(&copy, kind);
         }
@@ -193,7 +212,7 @@ impl FunctionEmitter<'_> {
         // `xs: string | undefined` it is `false` whether or not `xs` is
         // there. See `static_tag_check` for why a concrete payload cannot
         // take the erased path below.
-        let payload = RustExpr::path("smelt_value");
+        let payload = RustExpr::reference("smelt_value");
         let viewed = self.viewed_tag_check(&payload, inner, kind)?;
         if viewed.is_none()
             && let Some(decided) = self.static_tag_check(inner, kind)
@@ -643,8 +662,8 @@ impl FunctionEmitter<'_> {
         let unknown_ty = self.type_id(Type::Unknown)?;
         let text = self.value_at_type(value, unknown_ty)?;
         Ok(RustExpr::chain(format!(
-            "smelt_structured_clone(&{text})",
-            text = text.tight()
+            "smelt_structured_clone({text})",
+            text = text.looked_at().delimited()
         )))
     }
 
@@ -691,10 +710,10 @@ impl FunctionEmitter<'_> {
     /// Emits a runtime tag check for already-rendered `SmeltUnknown` text.
     pub(in crate::emitter) fn tag_check_raw(
         &self,
-        text: &RustExpr,
+        value: &RustExpr,
         kind: smelt_hir::UnknownKind,
     ) -> Result<String, EmitError> {
-        let text = &text.inspected();
+        let text = &value.inspected();
         let pattern = match kind {
             smelt_hir::UnknownKind::Null => "SmeltUnknown::Null",
             smelt_hir::UnknownKind::Undefined => "SmeltUnknown::Undefined",

@@ -24,7 +24,7 @@ fn read_string(value: SmeltUnknown) -> JsString {
     }
 }
 
-fn is_array(value: SmeltUnknown) -> bool {
+fn is_array(value: &SmeltUnknown) -> bool {
     let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Array(_));
     return _smelt_tmp_1;
 }

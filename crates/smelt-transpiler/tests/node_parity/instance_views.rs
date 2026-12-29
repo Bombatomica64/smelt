@@ -17,7 +17,7 @@ fn instance_view_rings() -> TestResult {
         &["rings.ts", "generic.ts", "tree.ts", "identity.ts"],
     )?;
     ensure(
-        program.contains("view = Link(a.clone().0.clone().smelt_as_Link());"),
+        program.contains("view = Link(a.0.clone().smelt_as_Link());"),
         format!("the view is not the instance's own cell:\n{program}"),
     )
 }

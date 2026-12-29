@@ -164,12 +164,7 @@ export function readMissing(holder: Holder): unknown {
         rust_fn(&source, "read_missing"),
         r#"fn read_missing(holder: Holder) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltUnknown = { let smelt_object_value = holder; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("value".to_owned(), SmeltUnknown::Number(smelt_object_value.value as f64))); smelt_object_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("Holder".into()))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) };
-return match _smelt_tmp_1.clone() {
-SmeltUnknown::Array(smelt_values) => smelt_get_array_field(&smelt_values, smelt_text!("nope")),
-SmeltUnknown::Object(smelt_values) => smelt_get_object_field(&smelt_values, smelt_text!("nope")),
-smelt_receiver @ SmeltUnknown::Function(_) => smelt_get_unknown_field(&smelt_receiver, smelt_text!("nope")),
-smelt_receiver => smelt_get_unknown_field(&smelt_receiver, smelt_text!("nope")),
-};
+return match &_smelt_tmp_1 { SmeltUnknown::Array(smelt_values) => smelt_get_array_field(smelt_values, smelt_text!("nope")), SmeltUnknown::Object(smelt_values) => smelt_get_object_field(smelt_values, smelt_text!("nope")), smelt_receiver => smelt_get_unknown_field(smelt_receiver, smelt_text!("nope")) };
 }"#
     );
 }

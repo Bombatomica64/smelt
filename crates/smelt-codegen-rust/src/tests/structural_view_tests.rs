@@ -562,7 +562,7 @@ fn a_view_target_is_an_enum_over_the_source_cell() {
         "enum NamedSmeltView { Named(::std::rc::Rc<::std::cell::RefCell<NamedInner>>), Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>) }",
         "fn label(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Named(smelt_viewed) => ",
         "fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Named(smelt_viewed) => ",
-        "rename(Named(NamedSmeltView::Point(a.clone().0.clone())))",
+        "rename(&Named(NamedSmeltView::Point(a.0.clone())))",
         "(*p.0.label_mut()) = ",
         "smelt_text!(\"!\").clone() + &(*p.0.label())",
         "(*p.0.label_mut()).push_str(",
@@ -643,7 +643,7 @@ fn a_generic_record_is_seen_at_the_sources_own_arguments() {
         "{body}"
     );
     assert!(
-        body.contains("put(Slot::<f64>(n.clone().0.clone()), 2.0)"),
+        body.contains("put(&Slot::<f64>(n.0.clone()), 2.0)"),
         "{body}"
     );
     assert!(
@@ -703,7 +703,7 @@ fn a_union_field_is_stored_in_the_generic_enum() {
 fn a_union_field_at_a_function_is_the_instance_at_unknown() {
     let (source, read) = union_field("T | string", "() => number", "");
     assert!(source.contains("held: SmeltUnion"), "{source}");
-    assert!(read.contains("c: Cell<SmeltUnknown>"), "{read}");
+    assert!(read.contains("c: &Cell<SmeltUnknown>"), "{read}");
 }
 
 /// A union field that stays erased, because the program also has the record at

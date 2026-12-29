@@ -538,8 +538,8 @@ impl FunctionEmitter<'_> {
                 self.string_of_code_list(*is_points, &codes)
             }
             Cast::ParsedPrefix => RustExpr::chain(format!(
-                "smelt_parse_float(&{})",
-                self.operand_expr(operand)?.tight()
+                "smelt_parse_float({})",
+                self.operand_expr(operand)?.looked_at().delimited()
             )),
             Cast::Erased => self.erase(operand)?,
             Cast::Unconvertible => {
@@ -802,7 +802,7 @@ impl FunctionEmitter<'_> {
 
     /// The `Date` behind `value`.
     fn date_handle(&self, value: &RustExpr, ty: TypeId) -> Result<RustExpr, EmitError> {
-        self.date_handle_expr(value, ty)
+        self.date_handle_expr(&value.read_in_place(), ty)
             .ok_or_else(|| EmitError::new("internal: the time value of what is no date"))
     }
 

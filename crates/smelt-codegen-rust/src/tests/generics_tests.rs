@@ -1053,7 +1053,7 @@ export function typed(): number {
 
     assert_eq!(
         rust_items(&source, &["sig second", "sig forward"]),
-        r"fn second<T: Clone + Default + 'static>(value: T, other: T) -> T
+        r"fn second<T: Clone + Default + 'static>(value: &T, other: T) -> T
 
 fn forward<U: Clone + Default + 'static>(value: U) -> U"
     );
@@ -1730,7 +1730,7 @@ export function fill(store: Store<[string, number]>): number {
 
     let body = rust_fn(&source, "fill");
     assert!(
-        body.contains("(store.add.clone())(smelt_text!(\"first\").clone(), &("),
+        body.contains("(store.add.clone())(smelt_text!(\"first\").clone(), &{"),
         "the declared `&T` slot is called by reference:\n{body}"
     );
     assert!(
@@ -2092,14 +2092,14 @@ console.log(labelled([users[1], "x"]));
 "##,
     );
     for (signature, parameter) in [
-        ("fn max_id<T: HasIdLike", "(xs: SmeltList<T>) -> T {"),
+        ("fn max_id<T: HasIdLike", "(xs: &SmeltList<T>) -> T {"),
         (
             "fn ids_of<T: HasIdLike",
-            "(by_key: SmeltRecord<JsString, T>) -> SmeltList<f64> {",
+            "(by_key: &SmeltRecord<JsString, T>) -> SmeltList<f64> {",
         ),
         (
             "fn labelled<T: HasIdLike",
-            "(pair: (T, JsString)) -> JsString {",
+            "(pair: &(T, JsString)) -> JsString {",
         ),
     ] {
         let line = source

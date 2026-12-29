@@ -25,3 +25,11 @@ fn given_up_values() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a value whose conversion is written once for each
+/// of its parts is made once and handed on once: tuples and unions of them
+/// through `any`, from a variable, a call, a container, a promise and a function.
+#[test]
+fn values_converted_by_parts() -> TestResult {
+    verified_program("values_converted_by_parts", &[]).map(drop)
+}

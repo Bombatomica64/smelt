@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::runtime_demand::Need;
-use crate::rust::RustExpr;
+use crate::rust::{Lending, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// Returns the static type produced by a field read helper.
@@ -280,7 +280,8 @@ impl FunctionEmitter<'_> {
                 format_args!(
                     "smelt_get_unknown_field(::std::borrow::Borrow::borrow(&{scrutinee}), {field_name:?})"
                 ),
-            )));
+            ))
+            .owned());
         }
         if matches!(
             self.mir.types.get(receiver_ty),
@@ -352,7 +353,7 @@ impl FunctionEmitter<'_> {
             if accessor {
                 return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
-            return Ok(read.cloned_value());
+            return Ok(self.stored_field_value(read, receiver_ty, field));
         }
         let storage = receiver_text.postfix(format!(
             ".{}",
@@ -364,7 +365,7 @@ impl FunctionEmitter<'_> {
         if crate::presence_storage::is_presence_field_of_type(self.mir, receiver_ty, field) {
             return Ok(crate::presence_storage::read_place(&storage).cloned_value());
         }
-        Ok(storage.cloned_value())
+        Ok(self.stored_field_value(storage, receiver_ty, field))
     }
 
     /// Emits a concrete clone of `self` without relying on generic `Clone` bounds.
@@ -379,7 +380,7 @@ impl FunctionEmitter<'_> {
         // This is the same receiver capture `class_proto` uses for the
         // prototype table.
         if self.context.is_reference_class(class) {
-            return Ok(RustExpr::path("self").cloned_value());
+            return Ok(RustExpr::receiver(Lending::Shared).cloned_value());
         }
         let Some(class_item) = crate::classes::find_class(self.mir, class) else {
             return Ok(RustExpr::loose("*self").cloned_value());
@@ -513,7 +514,7 @@ impl FunctionEmitter<'_> {
         receiver_text: &RustExpr,
         field: Symbol,
     ) -> Result<RustExpr, EmitError> {
-        Ok(match self.symbol_name(field)? {
+        let read = match self.symbol_name(field)? {
             "source" => RustExpr::chain(format!(
                 "JsString::from(&*{receiver_text}.source)",
                 receiver_text = receiver_text.tight()
@@ -544,7 +545,8 @@ impl FunctionEmitter<'_> {
             ),
             // A property a RegExp does not have reads `undefined`.
             _ => self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Undefined")),
-        })
+        };
+        Ok(read.owned())
     }
 
     /// Emits a typed field read against a concrete `SmeltMatch` receiver.
@@ -573,9 +575,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let field_name = self.symbol_source_name(field)?;
         match kind {
-            smelt_stdlib::StdlibClass::MatchGroups => {
-                Ok(receiver_text.postfix(format!(".named_group_owned({field_name:?})")))
-            }
+            smelt_stdlib::StdlibClass::MatchGroups => Ok(receiver_text
+                .postfix(format!(".named_group_owned({field_name:?})"))
+                .owned()),
             _ => Ok(match field_name {
                 "index" => receiver_text.postfix(".index()"),
                 "length" => receiver_text.postfix(".length()"),

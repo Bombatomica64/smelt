@@ -16,7 +16,7 @@ fn make_adder(base: f64) -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
     _smelt_tmp_2
     }
 });
-    return _smelt_tmp_1.clone();
+    return _smelt_tmp_1;
 }
 
 fn main() {

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "places": {
+    "Captured": 515,
+    "Container": 637,
+    "Referred": 49,
+    "Signature": 91,
+    "UsedAgain": 428
+  },
+  "runs": 27350020,
+  "written": 6719
+}
