@@ -33,6 +33,7 @@ impl ModuleBuilder<'_> {
         expression: &Expression<'_>,
         body: &Body,
     ) -> Option<HashMap<String, smelt_hir::TypeId>> {
+        let expression = expression.without_parentheses();
         let mut out = HashMap::new();
         if let Expression::LogicalExpression(logical) = expression
             && logical.operator == LogicalOperator::And
@@ -78,6 +79,7 @@ impl ModuleBuilder<'_> {
         expression: &Expression<'_>,
         body: &Body,
     ) -> Option<HashMap<String, smelt_hir::TypeId>> {
+        let expression = expression.without_parentheses();
         let mut out = HashMap::new();
         if let Expression::LogicalExpression(logical) = expression
             && logical.operator == LogicalOperator::Or
@@ -239,7 +241,9 @@ impl ModuleBuilder<'_> {
             // A lone `undefined` tag does not rule `null` out (it is also
             // the tag of optionality the source did not spell), and `=== null`
             // tests its presence; see `absence_equality_expr` in codegen.
-            Some(smelt_hir::Absence::Null) => (undefined && null, false),
+            Some(smelt_hir::Absence::Null | smelt_hir::Absence::Declined) => {
+                (undefined && null, false)
+            }
         };
         if (keep_undefined, keep_null) == (undefined, null) {
             return None;

@@ -237,6 +237,17 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// A reference to `place`, where it stands: a binding that is lent to this
+    /// function is one already.
+    pub(super) fn place_reference(&self, place: &Place) -> Result<RustExpr, EmitError> {
+        let text = self.place_expr(place)?;
+        Ok(if self.local_binding_is_borrowed(place)? {
+            RustExpr::reference(text.into_string())
+        } else {
+            RustExpr::loose(format!("&{}", text.tight()))
+        })
+    }
+
     /// Whether reading `place` projects out of a shared closure-capture cell.
     ///
     /// A local captured by reference from a sibling closure is stored in an
@@ -301,10 +312,7 @@ impl FunctionEmitter<'_> {
             )));
         }
         if self.operand_ty(arg)? != target_ty {
-            return Ok(RustExpr::loose(format!(
-                "&({})",
-                self.value_at_type(arg, target_ty)?.delimited()
-            )));
+            return Ok(self.value_at_type(arg, target_ty)?.lent());
         }
         let borrowed = self.operand_borrow_expr(arg)?;
         if self.operand_renders_as_shared_reference(arg) {
@@ -473,7 +481,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _)) => {
                 let owned_value_text = value_text.cloned_value();
                 let inner_text =
-                    self.property_key_to_string_expr(&RustExpr::path("smelt_value"), *inner)?;
+                    self.property_key_to_string_expr(&RustExpr::bound("smelt_value"), *inner)?;
                 Ok(owned_value_text.postfix(format!(
                     ".map_or(JsString::new(), |smelt_value| {inner_text})",
                     inner_text = inner_text.delimited()
@@ -522,7 +530,7 @@ impl FunctionEmitter<'_> {
             ))),
             Some(Type::Optional(inner, _)) => {
                 let inner_text =
-                    self.property_key_rust_string(&RustExpr::path("smelt_value"), *inner)?;
+                    self.property_key_rust_string(&RustExpr::bound("smelt_value"), *inner)?;
                 Ok(owned_value_text.postfix(format!(
                     ".map_or(String::new(), |smelt_value| {inner_text})",
                     inner_text = inner_text.delimited()
@@ -533,7 +541,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::List(item_ty)) => {
                 let item_text =
-                    self.property_key_rust_string(&RustExpr::path("smelt_value"), *item_ty)?;
+                    self.property_key_rust_string(&RustExpr::bound("smelt_value"), *item_ty)?;
                 Ok(RustExpr::atom_on(
                     &owned_value_text,
                     format!(

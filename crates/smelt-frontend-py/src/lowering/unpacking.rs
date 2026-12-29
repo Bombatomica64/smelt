@@ -276,6 +276,9 @@ impl ModuleBuilder<'_> {
             let ty = self.intern_type(Type::Tuple(vec![value_ty; count]));
             return Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueUnpack { value, count }, ty, span }));
         }
+        if let Some(joined) = self.one_tuple_type(value_ty, count, span)? {
+            return self.union_member_dispatch(value, span, body, |this, member, inner| this.tuple_at_type(member, joined, inner));
+        }
         let steps = self.stepped_through(value, TextRange::new(span.start.into(), span.end.into()), body)?;
         let steps_ty = Self::expr_ty(body, steps);
         // Python says how many items a `list` or a `dict` has too many.
@@ -287,6 +290,52 @@ impl ModuleBuilder<'_> {
         };
         let ty = self.intern_type(Type::Tuple(vec![item; count]));
         Ok(body.push_expr(HirExpr { kind: ExprKind::PythonUnpack { items, count, counted }, ty, span }))
+    }
+
+    /// The tuple type that holds each member of the union `ty` when every one is a
+    /// tuple of `count` items: `tuple[int, str] | tuple[None, str]` is
+    /// `tuple[int | None, str]`.
+    fn one_tuple_type(&mut self, ty: TypeId, count: usize, span: Span) -> Result<Option<TypeId>, SmeltError> {
+        let types = &self.ctx.krate.types;
+        let Some(Type::Union(members)) = types.get(ty) else {
+            return Ok(None);
+        };
+        let found = members.iter().map(|member| match types.get(*member) {
+            Some(Type::Tuple(items)) if items.len() == count => Some(items.clone()),
+            _ => None,
+        });
+        let Some(tuples) = found.collect::<Option<Vec<_>>>() else {
+            return Ok(None);
+        };
+        let items = (0..count).map(|index| {
+            let mut column = Vec::new();
+            for item in tuples.iter().filter_map(|tuple| tuple.get(index)) {
+                if !column.contains(item) {
+                    column.push(*item);
+                }
+            }
+            if let [only] = column.as_slice() { Ok(*only) } else { self.union_from_types(column, span) }
+        });
+        let joined = items.collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(self.intern_type(Type::Tuple(joined))))
+    }
+
+    /// The tuple `value` with each item held at the type it has in `target`.
+    fn tuple_at_type(&mut self, value: smelt_hir::ExprId, target: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (ty, span) = (Self::expr_ty(body, value), Self::expr_span(body, value));
+        let (Some(Type::Tuple(held)), Some(Type::Tuple(wanted))) = (self.ctx.krate.types.get(ty).cloned(), self.ctx.krate.types.get(target).cloned()) else {
+            return Err(SmeltError::unsupported(span, "internal error: expected two tuple types"));
+        };
+        let block = body.push_block(span);
+        let tuple = self.bind_temporary(value, span, body, block);
+        let items = held.into_iter().zip(wanted).enumerate().map(|(index, (item, slot))| {
+            let whole = body.push_expr(HirExpr { kind: ExprKind::Local(tuple), ty, span });
+            let read = body.push_expr(HirExpr { kind: ExprKind::TupleIndex { tuple: whole, index }, ty: item, span });
+            if item == slot { read } else { body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: read }, ty: slot, span }) }
+        });
+        let parts = items.collect::<Vec<_>>();
+        let whole = body.push_expr(HirExpr { kind: ExprKind::TupleLit(parts), ty: target, span });
+        Self::block_result(Some(block), whole, body)
     }
 
     /// Whether a pattern takes a value of type `ty` apart into `target`: a

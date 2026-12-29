@@ -506,9 +506,9 @@ impl FunctionEmitter<'_> {
             return self.borrowed_default_function_expr(target, callee_bindings);
         }
         if let Some(local) = operand.local()
-            && let Some(id) = self.borrowed_selector(local)?
+            && let Some(callback) = self.borrowed_callback(local)?
         {
-            return self.borrowed_selector_expr(id);
+            return self.borrowed_callback_expr(&callback);
         }
         if let Some(adapter) =
             self.function_shape_adapter(operand, target, true, callee_bindings)?

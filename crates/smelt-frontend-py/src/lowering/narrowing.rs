@@ -409,6 +409,8 @@ impl ModuleBuilder<'_> {
     fn narrowing_key(&mut self, expr: &Expr) -> Option<NarrowKey> {
         let (name, attribute) = match expr {
             Expr::Name(name) => (name, None),
+            // A test of `(name := value)` is one of the name it gives a value.
+            Expr::Named(named) => return self.narrowing_key(&named.target),
             Expr::Attribute(attr) => match attr.value.as_ref() {
                 Expr::Name(name) => (name, Some(attr.attr.as_str())),
                 _ => return None,
@@ -674,10 +676,21 @@ impl ModuleBuilder<'_> {
         finder.0
     }
 
-    /// What the `if` clauses of a comprehension prove where its item is built.
-    fn comprehension_facts<'g>(&mut self, clauses: impl IntoIterator<Item = &'g ruff_python_ast::Comprehension>, body: &Body) -> Vec<(NarrowKey, Fact)> {
-        let conditions = clauses.into_iter().flat_map(|clause| &clause.ifs);
-        conditions.flat_map(|condition| self.narrowing_facts(condition, body).then_facts).collect()
+    /// The names that `expr` gives a value with `:=`.
+    fn named_in(expr: &Expr) -> Vec<&str> {
+        /// Collects the targets.
+        struct Named<'a>(Vec<&'a str>);
+        impl<'a> ruff_python_ast::visitor::Visitor<'a> for Named<'a> {
+            fn visit_expr(&mut self, expr: &'a Expr) {
+                if let Expr::Named(named) = expr {
+                    self.0.extend(expr_simple_name(&named.target));
+                }
+                ruff_python_ast::visitor::walk_expr(self, expr);
+            }
+        }
+        let mut found = Named(Vec::new());
+        ruff_python_ast::visitor::Visitor::visit_expr(&mut found, expr);
+        found.0
     }
 
     /// The names a comprehension's own targets bind, each once per item.
@@ -961,6 +974,12 @@ impl ModuleBuilder<'_> {
                 | (Some(Type::Set(_)), PyInstanceTarget::Set)
                 | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Tuple) if self.any_length_item(member).is_some() => InstanceAnswer::Always,
+                // `OrderedDict`, `defaultdict` and `Counter` are subclasses of `dict`.
+                (Some(&Type::Class { name, .. }), PyInstanceTarget::Dict)
+                    if self.ctx.krate.symbols.get(name).and_then(PyCollectionClass::from_class_name).is_some_and(|class| class != PyCollectionClass::Deque) =>
+                {
+                    InstanceAnswer::Always
+                }
                 (Some(Type::Class { .. }), PyInstanceTarget::Int) if self.enum_data(member) == Some(smelt_hir::PyEnumData::Int) => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Str) if self.enum_data(member) == Some(smelt_hir::PyEnumData::Str) => InstanceAnswer::Always,
                 (Some(&Type::Class { name, .. }), PyInstanceTarget::Class(class)) => {
@@ -1139,7 +1158,7 @@ impl ModuleBuilder<'_> {
             Expr::Compare(compare) => self.none_test_facts(compare, body).or_else(|| self.class_comparison_facts(compare, body)).unwrap_or_default(),
             // `None` is falsy, so a truthy value is present. A falsy one may be
             // either `None` or an empty payload, which proves nothing.
-            Expr::Name(_) | Expr::Attribute(_) => {
+            Expr::Name(_) | Expr::Attribute(_) | Expr::Named(_) => {
                 NarrowingFacts { then_facts: self.present_facts(test, body).unwrap_or_default(), else_facts: Vec::new() }
             }
             _ => NarrowingFacts::default(),
@@ -1157,6 +1176,10 @@ impl ModuleBuilder<'_> {
         for value in &bool_op.values {
             let proved = self.with_narrowings(&undecided.clone(), |this| this.narrowing_facts(value, body));
             let (all, any) = if is_and { (proved.then_facts, proved.else_facts) } else { (proved.else_facts, proved.then_facts) };
+            for name in Self::named_in(value) {
+                let stored = self.scope.locals.get(name).copied();
+                undecided.retain(|(key, _)| !matches!((key, stored), (NarrowKey::Local(local) | NarrowKey::Field(local, _), Some(target)) if *local == target));
+            }
             // What ran after a test may have stored to what it tested.
             if self.runs_program_code(value) {
                 for (_, fact) in undecided.iter_mut().chain(decided.iter_mut().flatten()) {
@@ -1193,8 +1216,7 @@ impl ModuleBuilder<'_> {
         };
         // The `None` of an answer that may be `NotImplemented` is inside it.
         let (_, tested_ty) = self.tested_place(tested, body)?;
-        let is_answer = self.declined_payload(tested_ty).1 && self.asks_of_declining(compare.range());
-        if is_answer != is_not_implemented(absent) {
+        if self.declined_payload(tested_ty).1 != is_not_implemented(absent) {
             return None;
         }
         let present = self.present_facts(tested, body)?;
@@ -1230,6 +1252,8 @@ impl ModuleBuilder<'_> {
                     (NarrowKey::Field(local, field), self.field_type(receiver_ty, field).ok()?)
                 }
             }
+            // A test of `(name := value)` is one of the name.
+            Expr::Named(named) => return self.tested_place(&named.target, body),
             _ => return None,
         })
     }

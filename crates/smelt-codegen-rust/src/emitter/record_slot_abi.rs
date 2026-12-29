@@ -1089,7 +1089,7 @@ impl FunctionEmitter<'_> {
     /// Whether the slot `field` of `record_ty`, read as `operand`, holds a Rust
     /// function where the type it is read at is a `SmeltErasedFunction`, or the
     /// other way round: a call takes no argument form that fits both.
-    fn slot_is_erased_apart(
+    pub(super) fn slot_is_erased_apart(
         &self,
         record_ty: TypeId,
         field: Symbol,

@@ -1,0 +1,25 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "instance", "absent": "null", "test": "instance", "outcome": true, "answer": "present"},
+    {"name": "no_instance", "absent": "null", "test": "instance", "outcome": false, "answer": "unproved"},
+    {"name": "instance_of_an_optional", "absent": "undefined", "test": "instance", "outcome": true, "answer": "present"},
+    {"name": "not_an_instance", "absent": "null", "test": ["not", "instance"], "outcome": false, "answer": "present"},
+    {"name": "not_an_instance_holds", "absent": "undefined", "test": ["not", "instance"], "outcome": true, "answer": "unproved"},
+    {"name": "array", "absent": "null", "test": "array", "outcome": true, "answer": "present"},
+    {"name": "no_array", "absent": "undefined", "test": "array", "outcome": false, "answer": "unproved"},
+    {"name": "function", "absent": "undefined", "test": "function", "outcome": true, "answer": "present"},
+    {"name": "object_may_be_null", "absent": "null", "test": "object", "outcome": true, "answer": "unproved"},
+    {"name": "truthy", "absent": "null", "test": "truth", "outcome": true, "answer": "present"},
+    {"name": "falsy", "absent": "undefined", "test": "truth", "outcome": false, "answer": "unproved"},
+    {"name": "not_null", "absent": "null", "test": "is_null", "outcome": false, "answer": "present"},
+    {"name": "is_null", "absent": "null", "test": "is_null", "outcome": true, "answer": "unproved"},
+    {"name": "not_null_may_be_undefined", "absent": "undefined", "test": "is_null", "outcome": false, "answer": "unproved"},
+    {"name": "not_loosely_null", "absent": "undefined", "test": "loosely_null", "outcome": false, "answer": "present"},
+    {"name": "instance_leaves_neither", "absent": "both", "test": "instance", "outcome": true, "answer": "present"},
+    {"name": "truthy_leaves_neither", "absent": "both", "test": "truth", "outcome": true, "answer": "present"},
+    {"name": "loosely_null_is_both", "absent": "both", "test": "loosely_null", "outcome": false, "answer": "present"},
+    {"name": "not_null_leaves_undefined", "absent": "both", "test": "is_null", "outcome": false, "answer": "unproved"},
+    {"name": "object_leaves_null", "absent": "both", "test": "object", "outcome": true, "answer": "unproved"}
+  ]
+}

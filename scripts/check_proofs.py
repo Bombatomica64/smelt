@@ -43,7 +43,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns")
+              "installed", "open", "turns", "presence")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -58,6 +58,14 @@ TUPLE_ANSWERS = ("value", "shared")
 # How many steps into a value a path names (`NAMED_STEPS` in shared_tuples.rs).
 NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
+PRESENCE_ABSENT = {"null": "(Presence.only Presence.null)", "undefined": "(Presence.only Presence.undefined)",
+                   "both": "Presence.both"}
+PRESENCE_ANSWERS = {"present": "true", "unproved": "false"}
+PRESENCE_TESTS = {
+    "instance": "(Presence.kind 0)", "array": "(Presence.kind 1)", "function": "(Presence.kind 2)",
+    "object": "(Presence.object 3)", "truth": "Presence.truth",
+    "is_null": "(Presence.equals true Presence.null)", "loosely_null": "(Presence.equals false Presence.null)",
+}
 SEEN_ANSWERS = ("viewed", "copied")
 PLAIN_ANSWERS = ("printed", "formatted")
 # What the callback of a list operation is given as its index, and the statements of turns.json.
@@ -714,6 +722,25 @@ def render_request(case):
     return f"Requests.taken {size + 1} [] [ {asks} ] ≡ {case['taken']}"
 
 
+def presence_test(test):
+    """A test of presence.json as a `Presence.Test`."""
+    if isinstance(test, list):
+        negation, inner = test
+        if negation != "not":
+            raise CaseError(f"unknown test {test!r}")
+        return f"(Presence.negated {presence_test(inner)})"
+    return PRESENCE_TESTS[test]
+
+
+def render_presence(case):
+    """The AnTT type of one case of presence.json."""
+    only_keys(case, ("name", "absent", "test", "outcome", "answer"))
+    if case["absent"] not in PRESENCE_ABSENT or type(case["outcome"]) is not bool:
+        raise CaseError("the absent value or the outcome is unknown")
+    return (f"Presence.proves {PRESENCE_ABSENT[case['absent']]} {presence_test(case['test'])} "
+            f"{str(case['outcome']).lower()} ≡ {PRESENCE_ANSWERS[case['answer']]}")
+
+
 def render_tuple(case):
     """The AnTT type of one case of tuples.json."""
     only_keys(case, ("name", "places", "flows", "writes", "ask", "answer"))
@@ -880,6 +907,7 @@ from smelt.Keys use lacked
 use smelt.Keys
 use smelt.Open
 use smelt.Plain
+use smelt.Presence
 use smelt.Requests
 use smelt.Seen
 from smelt.Point use assign, assume, havoc
@@ -898,12 +926,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Open.runs Plain.runs Requests.runs Seen.runs Tuples.runs Turns.runs TypeTests.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Tuples.runs Turns.runs TypeTests.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns):
+           type_tests, requests, called, installed, opened, turns, presence):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -915,7 +943,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("generic", generics, render_generic), ("type_test", type_tests, render_type_test),
              ("request", requests, render_request), ("called", called, render_called),
              ("installed", installed, render_installed), ("open", opened, render_open),
-             ("turns", turns, render_turns))
+             ("turns", turns, render_turns), ("presence", presence, render_presence))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -956,6 +984,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(CALL_CHECKS) - {case["answer"] for case in installed}
     if missing:
         raise CaseError(f"no installed case expects {sorted(missing)}")
+    missing = set(PRESENCE_ANSWERS) - {case["answer"] for case in presence}
+    if missing:
+        raise CaseError(f"no presence case expects {sorted(missing)}")
     missing = set(GENERIC_ANSWERS) - {case["answer"] for case in generics}
     if missing:
         raise CaseError(f"no generic case expects {sorted(missing)}")

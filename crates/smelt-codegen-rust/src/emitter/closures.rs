@@ -1,5 +1,6 @@
 //! Closure rendering engine: emits Rust closure literals and their block/match bodies for MIR closures, including extra-parameter adapters, await detection, and closure operand text.
 
+use super::borrowed_callback::BorrowedCallback;
 use super::bound_functions::BoundTarget;
 use super::*;
 use crate::rust::RustExpr;
@@ -7,6 +8,19 @@ use crate::rust::RustExpr;
 use local_binding::{CellUpgrade, LocalBinding, SELF_CAPTURE_NAME, SharedCell};
 use smelt_hir::FunctionType;
 use std::borrow::Cow;
+
+/// How a closure literal takes one of its parameters.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ParameterPassing {
+    /// By value.
+    Value,
+    /// By reference, because its type says so or a generic class stores the
+    /// function ([`crate::stored_callables`]). The body copies a value of a type
+    /// that passes by value everywhere else.
+    Reference,
+    /// By reference, and the body reads it there.
+    ReadInPlace,
+}
 
 /// A rendered closure literal.
 struct RenderedClosure {
@@ -33,19 +47,33 @@ impl FunctionEmitter<'_> {
     /// Converts a non-escaping MIR closure into a Rust closure literal.
     pub(super) fn closure_expr(&self, id: smelt_mir::ClosureId) -> Result<RustExpr, EmitError> {
         Ok(RustExpr::atom(
-            self.closure_text_with_extra_params(id, &[], &[], None, &|_, _| false)?
-                .text,
+            self.closure_text_with_extra_params(id, &[], &[], None, &|_, _| {
+                ParameterPassing::Value
+            })?
+            .text,
         ))
     }
 
-    /// A selector used once as a borrowed callback can read the field out of
-    /// the caller's record. Keep the closure emitter in charge of field access,
-    /// ownership of the result, and the invocation prelude.
-    pub(super) fn borrowed_selector_expr(
+    /// The closure of `callback`, lent to the call that takes it.
+    pub(super) fn borrowed_callback_expr(
         &self,
-        id: smelt_mir::ClosureId,
+        callback: &BorrowedCallback<'_>,
     ) -> Result<RustExpr, EmitError> {
-        let closure = self.closure_text_with_extra_params(id, &[], &[], None, &|_, _| true)?;
+        let taken = self.mir_closure(callback.closure)?.params.len();
+        let closure = self.closure_text_with_extra_params(
+            callback.closure,
+            &callback.params[taken..],
+            &[],
+            None,
+            &|index, _| {
+                let declared = callback.wanted.params[index];
+                if self.callback_param_is_shared_reference(callback.wanted, index, declared) {
+                    ParameterPassing::ReadInPlace
+                } else {
+                    ParameterPassing::Value
+                }
+            },
+        )?;
         Ok(RustExpr::loose(format!("&{}", closure.text)))
     }
 
@@ -164,9 +192,13 @@ impl FunctionEmitter<'_> {
             &target_param_tys,
             target_return_ty,
             &|index, param| {
-                target_function.as_ref().is_some_and(|function| {
+                if target_function.as_ref().is_some_and(|function| {
                     self.callback_param_is_shared_reference(function, index, param)
-                })
+                }) {
+                    ParameterPassing::Reference
+                } else {
+                    ParameterPassing::Value
+                }
             },
         )?;
         let RenderedClosure {
@@ -614,14 +646,17 @@ impl FunctionEmitter<'_> {
         extra_param_tys: &[TypeId],
         target_param_tys: &[TypeId],
         return_override: Option<TypeId>,
-        by_reference: &dyn Fn(usize, TypeId) -> bool,
+        passing: &dyn Fn(usize, TypeId) -> ParameterPassing,
     ) -> Result<RenderedClosure, EmitError> {
         // `&` for a parameter the contextual callback type passes by shared
         // reference, empty otherwise. Every parameter-rendering site below goes
         // through this, so the closure's signature cannot drift from the `dyn Fn`
         // it is assigned to.
         let by_ref_prefix = |index: usize, param: TypeId| -> &'static str {
-            if by_reference(index, param) { "&" } else { "" }
+            match passing(index, param) {
+                ParameterPassing::Value => "",
+                ParameterPassing::Reference | ParameterPassing::ReadInPlace => "&",
+            }
         };
         let closure = self.mir_closure(id)?;
         self.ensure_closure_owns_callbacks(closure, false)?;
@@ -747,23 +782,17 @@ impl FunctionEmitter<'_> {
                         return Ok(format!("{name}: {target_ty_text}", name = name.delimited()));
                     }
                     let by_ref = by_ref_prefix(index, local.ty);
-                    // A type that passes by value everywhere else is by reference
-                    // here because a generic class stores the function
-                    // (`crate::stored_callables`): the body uses the value.
-                    let takes_value =
+                    // A type that passes by value everywhere else.
+                    let lends_value =
                         !by_ref.is_empty() && !emitter.param_type_is_by_shared_reference(local.ty);
-                    if takes_value
-                        && !needs_mut
-                        && matches!(
-                            emitter.mir.types.get(local.ty),
-                            Some(Type::Float | Type::Int | Type::Bool)
-                        )
-                    {
+                    if lends_value && !needs_mut && emitter.passes_by_copy(local.ty) {
                         return Ok(format!(
                             "&{name}: &{local_ty_text}",
                             name = name.delimited()
                         ));
                     }
+                    let takes_value =
+                        lends_value && passing(index, local.ty) == ParameterPassing::Reference;
                     if !by_ref.is_empty()
                         && (needs_mut || body_moves_into_static_block || takes_value)
                     {
@@ -1088,7 +1117,11 @@ impl FunctionEmitter<'_> {
             } else if matches!(
                 emitter.mir.types.get(function.return_ty),
                 Some(Type::Function(_))
-            ) {
+            ) || closure.params.iter().enumerate().any(|(index, param)| {
+                emitter
+                    .local_decl(*param)
+                    .is_ok_and(|local| passing(index, local.ty) == ParameterPassing::ReadInPlace)
+            }) {
                 // A closure that RETURNS a callable says so.
                 //
                 // A callable is a `Rc<dyn Fn(..)>` trait object, and the value
@@ -1105,6 +1138,9 @@ impl FunctionEmitter<'_> {
                 // shapes). Spelling the declared return type makes the return
                 // the coercion site, which is what the source says the closure
                 // produces.
+                //
+                // So does one lent to a generic function: the function's own type
+                // parameter is all that says what the call wants back.
                 let return_ty_text = emitter.rendered_type(function.return_ty)?;
                 format!(
                     "|{params_text}| -> {return_ty_text} {{{owned_param_prelude_block}\n{body_text}    }}"

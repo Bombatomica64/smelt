@@ -133,7 +133,7 @@ pub(in crate::emitter) fn absent_erasure(mir: &Mir, ty: TypeId) -> Option<&'stat
     if let Some(Type::Optional(_, absence)) = mir.types.get(ty) {
         return Some(match absence {
             smelt_hir::Absence::Undefined => "SmeltUnknown::Undefined",
-            smelt_hir::Absence::Null => "SmeltUnknown::Null",
+            smelt_hir::Absence::Null | smelt_hir::Absence::Declined => "SmeltUnknown::Null",
         });
     }
     None

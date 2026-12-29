@@ -43,6 +43,8 @@ OPEN = {"name": "a", "open": True, "wide": False, "answer": "checked"}
 OPENED = [OPEN, {"name": "b", "open": False, "wide": False, "answer": "direct"}]
 CALLBACK = {"name": "a", "body": [["makes", "t"], ["moves", "f", "t"], ["walks", "f"]], "asked": "f", "answer": "position"}
 CALLBACKS = [CALLBACK, {**CALLBACK, "name": "b", "answer": "any"}]
+TESTED = {"name": "a", "absent": "null", "test": "instance", "outcome": True, "answer": "present"}
+PRESENCE = [TESTED, {**TESTED, "name": "b", "outcome": False, "answer": "unproved"}]
 KEYED = {"name": "a", "members": ["R", "P", "T"], "plain": ["P"], "uses": [["R", "P"], ["P", "T"]],
          "unchecked": ["R"], "deleted": False, "lacked": ["R", "T"]}
 KEYS = [KEYED]
@@ -88,7 +90,8 @@ def rendered(**changes):
     valid = {"zones": zones(), "intervals": [INTERVAL], "calls": [CALLS], "captures": [CAPTURES], "int32": [INT32],
              "integers": [INTEGERS], "cycles": CYCLES, "defaults": DEFAULTS, "views": VIEWS, "handles": HANDLES,
              "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS,
-             "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED, "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS}
+             "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
+             "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -267,6 +270,16 @@ class Render(unittest.TestCase):
                 rendered(installed=[*INSTALLED, {**INSTALL, "name": "c", **change}])
         with self.assertRaises(check_proofs.CaseError):
             rendered(installed=[INSTALL])
+
+    def test_a_presence_case_negates_its_test(self):
+        self.assertEqual(
+            check_proofs.render_presence({**TESTED, "test": ["not", "is_null"]}),
+            "Presence.proves (Presence.only Presence.null) (Presence.negated (Presence.equals true Presence.null)) true ≡ true")
+
+    def test_a_presence_case_outside_the_format_is_refused(self):
+        for change in ({"answer": "maybe"}, {"absent": "none"}, {"test": "map"}, {"test": ["and", "truth"]}, {"outcome": 1}):
+            with self.subTest(change), self.assertRaises((check_proofs.CaseError, KeyError)):
+                check_proofs.render_presence({**TESTED, **change})
 
     def test_a_turns_case_numbers_its_locals(self):
         self.assertEqual(

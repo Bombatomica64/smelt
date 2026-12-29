@@ -133,6 +133,23 @@ impl FunctionEmitter<'_> {
                     self.borrowed_function_argument_expr(arg, target_ty, None)?
                         .into_string(),
                 );
+            } else if let Some(instance) = &pinned
+                && let Some(substituted_target_ty) =
+                    self.instantiated_callback_slot(target_ty, &callee_generics, &instance.bindings)
+            {
+                // Callbacks behind an absence or in a list, given the parameters
+                // the declaration borrows, as a call without the adapter does.
+                let kind = StaticArgumentKind::OwnedGenericCallback {
+                    declared_target_ty: target_ty,
+                    substituted_target_ty,
+                };
+                let held = self.render_static_call_argument(
+                    &kind,
+                    function,
+                    arg,
+                    Some(&instance.bindings),
+                )?;
+                rendered_args.extend(held.map(RustExpr::into_string));
             } else if self.type_mentions_any(target_ty, &callee_generics) {
                 // A position spelling the callee's generics takes the type the
                 // call pins them to, or the erased value.

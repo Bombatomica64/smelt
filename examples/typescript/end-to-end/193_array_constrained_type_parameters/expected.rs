@@ -5018,6 +5018,12 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
     value
 }
 
+/// [`smelt_not_null`] of a value that is only looked at.
+fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
+    smelt_refuse_null(value, expected);
+    value
+}
+
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
     if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }
@@ -5580,8 +5586,8 @@ impl IntoSmeltUnknown for SmeltUnion13 {
 impl SmeltUnion13 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "string | boolean");
-        if matches!(value, SmeltUnknown::String(_)) { return Self::M0(match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); }
-        Self::M1(match value.clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true })
+        if matches!(value, SmeltUnknown::String(_)) { return Self::M0(match value { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); }
+        Self::M1(match &value { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true })
     }
 }
 impl PartialEq for SmeltUnion13 {
@@ -5630,11 +5636,10 @@ fn main() {
     let mut _smelt_tmp_29: JsString;
     let _smelt_tmp_30: JsString;
     let _smelt_tmp_5: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 10.0, 3.0, 4.0]; smelt_list_items });
-    let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: f64| {
+    let _smelt_tmp_7: SmeltList<f64> = drop_while(_smelt_tmp_5, &|&closure_arg_0: &f64, _arg0: f64, _arg1: &SmeltList<f64>| -> bool {
     let _smelt_tmp_1: bool = closure_arg_0 < 10.0;
     _smelt_tmp_1
     });
-    let _smelt_tmp_7: SmeltList<f64> = drop_while(_smelt_tmp_5, &mut { let _smelt_adapted_callback = _smelt_tmp_6.clone(); move |smelt_arg0: &f64, smelt_arg1: f64, smelt_arg2: &SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0.clone()) });
     numbers = _smelt_tmp_7;
     _smelt_tmp_8 = JsString::join(numbers.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     _smelt_tmp_9 = numbers.borrow().get(0).cloned().unwrap_or_else(|| smelt_number_hole()) + 1.0;
@@ -5655,15 +5660,14 @@ fn main() {
     _smelt_tmp_15 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = closure_arg_0.to_upper_case();
     _smelt_tmp_1
-    }); let smelt_array = words; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = &words; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![5.0, 1.0, 7.0]; smelt_list_items });
-    _smelt_tmp_19 = ::std::rc::Rc::new(|closure_arg_0: f64| {
+    let _smelt_tmp_20: Vec<f64> = Into::<Vec<_>>::into(drop_while(_smelt_tmp_18, &|&closure_arg_0: &f64, _arg0: f64, _arg1: &SmeltList<f64>| -> bool {
     let _smelt_tmp_1: bool = closure_arg_0 > 3.0;
     _smelt_tmp_1
-    });
-    let _smelt_tmp_20: Vec<f64> = Into::<Vec<_>>::into(drop_while(_smelt_tmp_18, &mut { let _smelt_adapted_callback = _smelt_tmp_19.clone(); move |smelt_arg0: &f64, smelt_arg1: f64, smelt_arg2: &SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0.clone()) }));
+    }));
     explicit = _smelt_tmp_20;
     _smelt_tmp_21 = explicit.len() as f64;
     _smelt_tmp_22 = explicit.get(1).cloned().unwrap_or_else(|| smelt_number_hole()) * 2.0;

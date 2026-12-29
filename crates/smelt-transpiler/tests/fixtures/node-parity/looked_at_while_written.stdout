@@ -1,0 +1,11 @@
+getter first second
+optional getter first second
+computed getter first second
+key undefined [ 7, 8, 9 ]
+valueOf 42 5
+toString before/after
+walk [ 2, 3, 4 ] [ 3 ]
+entry 1 undefined []
+replaced list [ 2, 4, 6 ] [ 3 ]
+read list [ 5, 6 ]
+equal false 2

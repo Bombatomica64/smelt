@@ -1,9 +1,11 @@
 # Where a generated program differs from CPython
 
-A Python program must print what `python3` prints. This page lists the exceptions the project owner decided on. A
-difference that is not listed here is a bug.
+A Python program must print what `python3` prints. This page lists the exceptions the project owner decided on, and
+apart from them the known limits of the current version. A difference that is not listed here is a bug.
 
-## An `int` or a `bool` where a `float` is declared
+## Decisions
+
+### An `int` or a `bool` where a `float` is declared
 
 Decided on 2026-12-22.
 
@@ -20,7 +22,8 @@ the `f64` the value equals, as a port written by hand would: a parameter, a vari
 dictionary, set or tuple declared `float` is an `f64`.
 
 - The numbers are equal, so comparisons and arithmetic give the same result. The text differs (`3.0`), and so does a test
-  of the class: `isinstance(x, int)` is `False`.
+  of the class where the value went through a container or a `Callable`. A slot for one `float` that the program asks
+  with `isinstance(x, int)`, `type(x)` or `match` keeps the `int`.
 - An `int` too large for a `float` raises `OverflowError: int too large to convert to float` where it is stored, as
   `float(n)` does. CPython raises it where the value first meets a `float`, or never.
 - An `int` past 2**53 rounds to the nearest `float`, as `float(n)` does.
@@ -31,3 +34,35 @@ dictionary, set or tuple declared `float` is an `f64`.
 
 Fixtures: `int_in_a_float_slot`, `int_in_a_float_union`. A `.stdout` is what the generated program prints and a `.cpython.stdout` what
 `python3` prints.
+
+## Limits of the current version
+
+Nobody decided to keep these: each is a place the compiler does not follow CPython yet.
+
+### A member of a `StrEnum` in a container or behind a `Callable`
+
+Listed on 2026-12-28. Such a member prints as its value. Fixture: `enum_member_in_a_container`.
+
+```python
+def first(names: list[str]) -> bool:
+    return isinstance(names[0], Color)
+
+first([Color.RED])   # CPython: True    generated: False
+```
+
+A member of a `StrEnum` is a `str`, and a `str` is a Rust `String`, which has no class. A slot for one value that the
+program asks about is therefore declared as what it holds: `value: str` becomes `str | Color`, and `isinstance`, `repr`,
+`type` and `is` answer as in CPython. That covers parameters, `*args` and `**kwargs`, answers, variables, attributes,
+properties, and the fields of a dataclass or a `NamedTuple`.
+
+These places keep the text of the member and lose its class:
+
+- an item of a `list[str]`, a `set[str]`, a `tuple[str, ...]`, a `tuple[str, int]` or a `deque[str]`;
+- a key and a value of a dictionary: `dict[str, int]`, `dict[int, str]`;
+- an argument given through a `Callable[[str], bool]`, and the answer of a `Callable[[], str]`;
+- a variable that an unpacking first gives a text (`a, b = "x", 1`) and an assignment then a member.
+
+The text is the same, so `==`, `in`, `print(name)`, sorting and lookups give the same result. `repr` and the text of the
+container differ (`['red']`, not `[<Color.RED: 'red'>]`), and `isinstance(name, Color)` is `False`. A container declared
+with the class, `list[Color]` or `list[str | Color]`, keeps the members. A member of an `IntEnum` is not affected: an
+`int` keeps it everywhere.

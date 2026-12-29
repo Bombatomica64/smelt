@@ -113,14 +113,14 @@ text: str = json.dumps(values)
 fn record_json_writer_needs_the_typed_writer_demand() {
     let ts_source = source_for(
         r"
-interface Empty {}
-const empty: Empty = {};
-const erased: unknown = empty;
+interface Named { count: number }
+const named: Named = { count: 1 };
+const erased: unknown = named;
 console.log(erased);
 ",
     );
 
-    assert!(ts_source.contains("impl IntoSmeltUnknown for Empty"));
+    assert!(ts_source.contains("impl IntoSmeltUnknown for Named"));
     assert!(!ts_source.contains("smelt_json_write"));
 }
 

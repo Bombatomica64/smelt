@@ -39,7 +39,7 @@ impl ModuleBuilder<'_> {
         if lowered.is_ok() {
             self.stored_fact(stmt, body, block);
         }
-        lowered.map_err(|error| error.at_if_unplaced(self.span(stmt.range())))
+        lowered.or_else(|error| self.statement_failed(error.at_if_unplaced(self.span(stmt.range())), stmt, body, block))
     }
 
     /// Lower one statement; see [`Self::statement_in_block`].
@@ -104,9 +104,11 @@ impl ModuleBuilder<'_> {
                 if let Expr::Name(target_name) = target_expr
                     && !self.scope.locals.contains_key(target_name.id.as_str())
                 {
-                    let given = self.expression(&s.value, body)?;
+                    let puts = self.scope.puts.get(target_name.id.as_str()).cloned();
+                    let filled = self.empty_container_type(&s.value, puts.as_ref());
+                    let given = self.expression_with_hint(&s.value, body, filled)?;
                     let value = self.whole_tuple(given, body);
-                    let value_ty = Self::expr_ty(body, value);
+                    let value_ty = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(

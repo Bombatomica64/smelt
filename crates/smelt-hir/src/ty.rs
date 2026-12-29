@@ -251,6 +251,9 @@ impl Type {
     /// JavaScript's bare `null`.
     pub const NULL: Self = Self::None(Absence::Null);
 
+    /// `NotImplemented` alone.
+    pub const DECLINED: Self = Self::None(Absence::Declined);
+
     /// Whether this is the bare absent type ([`Type::None`]) of either
     /// absence: `undefined`, `null`, `void` or Python's `None`.
     #[must_use]
@@ -469,6 +472,11 @@ pub enum Absence {
     /// JavaScript `null`. Only a source type that spells `null` (`T | null`)
     /// carries it; Python never produces it.
     Null,
+    /// Python's `NotImplemented`, what a method answers for an operand it does
+    /// not take. Only the type of such an answer carries it, around whatever else
+    /// the method answers (`Optional(Optional(Money, Undefined), Declined)`).
+    /// Where it leaves that type it is what `null` is.
+    Declined,
 }
 
 impl Absence {
@@ -477,7 +485,7 @@ impl Absence {
     pub const fn typeof_name(self) -> &'static str {
         match self {
             Self::Undefined => "undefined",
-            Self::Null => "object",
+            Self::Null | Self::Declined => "object",
         }
     }
 }
@@ -529,7 +537,7 @@ impl Absence {
     pub const fn js_text(self) -> &'static str {
         match self {
             Self::Undefined => "undefined",
-            Self::Null => "null",
+            Self::Null | Self::Declined => "null",
         }
     }
 
@@ -538,7 +546,7 @@ impl Absence {
     pub const fn unknown_kind(self) -> UnknownKind {
         match self {
             Self::Undefined => UnknownKind::Undefined,
-            Self::Null => UnknownKind::Null,
+            Self::Null | Self::Declined => UnknownKind::Null,
         }
     }
 }

@@ -173,6 +173,9 @@ impl ModuleBuilder<'_> {
         }
         match (builtin_spelling, args.as_slice()) {
             ("RegExp", []) => Ok(self.regexp_type()),
+            // `Object` asks for what every object has from its prototype, and a
+            // primitive is one where a member of it is read.
+            ("Object", []) => Ok(self.erase(ErasureReason::OpenLayout)),
             // The lib's `type PropertyKey = string | number | symbol`: a VALUE
             // of this type keeps its kind (`typeof` still tells a number from a
             // string), so it is the union of the three, not the converted key a

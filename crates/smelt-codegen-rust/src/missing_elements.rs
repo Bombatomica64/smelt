@@ -466,7 +466,8 @@ impl<'mir> Search<'mir> {
             let held = body
                 .local_decl(local)
                 .and_then(|decl| self.mir.types.get(decl.ty));
-            matches!(held, Some(Type::Optional(payload, _)) if *payload == slot)
+            matches!(held, Some(Type::Optional(payload, _))
+                if smelt_hir::type_normalize::peel_optional(&self.mir.types, *payload).0 == slot)
                 && !self.asserted.contains(body.owner, local)
         })
     }
@@ -611,13 +612,13 @@ impl<'mir> Search<'mir> {
                     });
                 self.filled.extend(fills.then_some((body.owner, *base)));
                 self.rvalue(body, value, *base, own);
-                if let Rvalue::Use(operand) = value {
-                    let slot = if let Place::Local(local) = place {
-                        body.local_decl(*local).map(|decl| decl.ty)
-                    } else {
-                        self.held_type(body, *base)
-                    };
-                    let loses = slot.is_some_and(|ty| self.loses_absence(body, operand, ty))
+                // What a local takes is a flow [`Self::body`] has judged.
+                if let Rvalue::Use(operand) = value
+                    && !matches!(place, Place::Local(_))
+                {
+                    let loses = self
+                        .held_type(body, *base)
+                        .is_some_and(|ty| self.loses_absence(body, operand, ty))
                         || matches!(place, Place::Field { base: record, field }
                             if self.field_loses_absence(body, *record, *field, operand));
                     self.leave(body, *base, loses);
