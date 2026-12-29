@@ -425,6 +425,12 @@ impl FunctionEmitter<'_> {
         {
             return Ok(field);
         }
+        // So is a field that each arm of a union stores.
+        if let Operand::Copy(place) | Operand::Move(place) = operand
+            && let Some(field) = self.borrowed_union_field_expr(place)?
+        {
+            return Ok(field);
+        }
         match operand {
             Operand::Copy(place) | Operand::Move(place) => self.place_expr(place),
             Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
