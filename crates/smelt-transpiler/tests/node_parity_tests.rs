@@ -5178,15 +5178,15 @@ fn purry_folding() -> TestResult {
     .map(str::to_owned)
     .to_vec();
     for (function, signature) in [
-        ("partition", "data: SmeltList<SmeltUnion"),
-        ("find", "data: SmeltList<SmeltUnion"),
+        ("partition", "data: &SmeltList<SmeltUnion"),
+        ("find", "data: &SmeltList<SmeltUnion"),
         (
             "partition",
-            "data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+            "data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
         ),
         (
             "find",
-            "data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
+            "data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
         ),
     ] {
         instances.push(

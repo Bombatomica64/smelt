@@ -278,7 +278,7 @@ fn a_callback_answers_the_generic_union_of_its_slot() -> TestResult {
         ],
     )?;
     ensure(
-        program.contains(": SmeltList<f64> = drained(_smelt_tmp"),
+        program.contains(": SmeltList<f64> = drained(&_smelt_tmp"),
         format!("the typed call is at an erased value:\n{program}"),
     )
 }
