@@ -175,7 +175,7 @@ impl SeededLowering {
                     .iter()
                     .map(|import| {
                         let target = self.ts.module_key(&import.target.display().to_string());
-                        (import.specifier.as_str(), target)
+                        (import.specifier.as_str(), import.by, target)
                     })
                     .collect::<Vec<_>>();
                 let absent = source.absent_modules.iter().cloned();

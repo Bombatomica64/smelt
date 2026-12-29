@@ -12,7 +12,8 @@
 //!
 //! - every TypeScript source, at a location the checker reads as TypeScript
 //!   (a typed version's `.js` path is served as `.ts`, with the laid text);
-//! - every bare specifier Smelt resolved, mapped to the file it resolved to;
+//! - every import Smelt resolved, by the file it is written in and what asks
+//!   for the module, with the file it resolved to;
 //! - each Python module TypeScript imports, as a `.d.ts` generated from its
 //!   lowered HIR, and each TypeScript module Python imports, as a `.pyi`
 //!   ([`CrossLanguageStubs`]), served in memory where the import looks;
@@ -243,11 +244,6 @@ pub(crate) fn checker_location(source: &ManifestSource) -> PathBuf {
     absolute.with_extension(swapped)
 }
 
-/// Whether `specifier` is bare (a package name), not relative or absolute.
-fn is_bare(specifier: &str) -> bool {
-    !(specifier.starts_with('.') || specifier.starts_with('/'))
-}
-
 /// The TypeScript checker's program for `graph`, with `stubs` for the Python
 /// modules TypeScript imports.
 pub(crate) fn typescript_program(
@@ -289,31 +285,39 @@ pub(crate) fn typescript_program(
     // A module `[sources] exclude` keeps out of the crate is still what its
     // import means: the checker reads it (its own diagnostics are not the
     // crate's) and resolves the import to it.
-    let mut excluded = BTreeSet::new();
-    for edge in typescript
-        .iter()
-        .flat_map(|importer| &importer.excluded_targets)
-    {
-        let target = &edge.target;
-        let is_typescript = SourceLang::from_path(&target.display().to_string())
-            .is_ok_and(SourceLang::is_typescript);
-        if is_typescript
-            && !excluded.contains(target)
-            && let Ok(text) = std::fs::read_to_string(target)
-        {
-            declarations.push(smelt_ts_types::SourceInput::new(
-                target.display().to_string(),
-                text,
-            ));
-            excluded.insert(target);
+    let mut excluded: BTreeMap<&Path, &ManifestSource> = BTreeMap::new();
+    for importer in &typescript {
+        for module in &importer.excluded_modules {
+            excluded.insert(&module.canonical, module);
         }
     }
+    for module in excluded.values() {
+        declarations.push(
+            smelt_ts_types::SourceInput::new(
+                module.canonical.display().to_string(),
+                module.source.clone(),
+            )
+            .located_at(checker_location(module).display().to_string()),
+        );
+    }
     let modeled = smelt_frontend_ts::modeled_module_declarations();
+    let importers = || {
+        typescript
+            .iter()
+            .map(|source| **source)
+            .chain(excluded.values().copied())
+    };
     let mut untyped = BTreeSet::new();
     for importer in &typescript {
         for specifier in &importer.unresolved_packages {
             let declared = format!("declare module {specifier:?}");
-            if !smelt_ts_types::declares_module(specifier) && !modeled.contains(&declared) {
+            // The declaration is for the whole program, and one source may find
+            // a package that another does not.
+            let is_found = importers().any(|other| other.finds(specifier));
+            if !is_found
+                && !smelt_ts_types::declares_module(specifier)
+                && !modeled.contains(&declared)
+            {
                 untyped.insert(specifier.as_str());
             }
         }
@@ -332,32 +336,28 @@ pub(crate) fn typescript_program(
             host_module_declarations()
         ),
     ));
-    let mut module_paths = BTreeMap::new();
-    for importer in &typescript {
-        for edge in importer
-            .excluded_targets
-            .iter()
-            .filter(|edge| is_bare(&edge.specifier))
-        {
-            module_paths
-                .entry(edge.specifier.clone())
-                .or_insert_with(|| edge.target.display().to_string());
+    let location = |target: &Path| {
+        if let Some(module) = excluded.get(target) {
+            return Some(checker_location(module));
         }
-        for edge in importer
-            .resolved_imports
-            .iter()
-            .filter(|edge| is_bare(&edge.specifier))
-        {
-            let Some(target) = graph.source_at(&edge.target) else {
-                continue;
-            };
-            let location = match Language::of(target.lang) {
-                Language::TypeScript => checker_location(target),
-                Language::Python => stub_path(&target.canonical, "d.ts", "index"),
-            };
-            module_paths
-                .entry(edge.specifier.clone())
-                .or_insert_with(|| location.display().to_string());
+        let source = graph.source_at(target)?;
+        Some(match Language::of(source.lang) {
+            Language::TypeScript => checker_location(source),
+            Language::Python => stub_path(&source.canonical, "d.ts", "index"),
+        })
+    };
+    let mut module_edges = Vec::new();
+    for importer in importers() {
+        let written_in = checker_location(importer).display().to_string();
+        for edge in (importer.resolved_imports.iter()).chain(&importer.excluded_targets) {
+            if let Some(target) = location(&edge.target) {
+                module_edges.push(smelt_ts_types::ModuleEdge::new(
+                    written_in.clone(),
+                    edge.specifier.clone(),
+                    edge.by,
+                    target.display().to_string(),
+                ));
+            }
         }
     }
     let config = typescript
@@ -365,7 +365,7 @@ pub(crate) fn typescript_program(
         .find_map(|source| source.project_config.as_ref());
     let program = smelt_ts_types::CheckProgram::of_sources(sources)
         .with_declarations(declarations)
-        .with_module_paths(module_paths);
+        .with_module_edges(module_edges);
     match config {
         Some(file) => program.with_project_config(file.display().to_string()),
         None => program,

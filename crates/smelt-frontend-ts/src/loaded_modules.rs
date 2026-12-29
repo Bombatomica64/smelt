@@ -72,7 +72,7 @@ use oxc::span::{GetSpan, Span};
 use oxc::syntax::operator::BinaryOperator;
 use oxc::syntax::scope::ScopeFlags;
 use smelt_ts_model::model::{TsSignature, TsSymbolRef};
-use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
+use smelt_ts_model::{AskedBy, TsTypeFacts, TsTypeId, TsTypeKind};
 
 use crate::ModuleGraph;
 use crate::context::ModuleKey;
@@ -102,6 +102,15 @@ pub(crate) fn export_name(path: &str) -> &str {
 /// (`commonjs_modules`).
 pub(crate) fn evaluates_here(import: &ImportExpression<'_>) -> bool {
     import.phase.is_some()
+}
+
+/// What asks for the module of `import`.
+pub(crate) fn asked_by(import: &ImportExpression<'_>) -> AskedBy {
+    if evaluates_here(import) {
+        AskedBy::Require
+    } else {
+        AskedBy::Import
+    }
 }
 
 /// Whether `import` is a `require` whose module is the value wanted, not only
@@ -221,15 +230,15 @@ impl LoadedModules {
         }
     }
 
-    /// The module asked for that `specifier` names in `importer`.
+    /// The module asked for that `specifier` names in `importer` when `by` asks.
     fn asked_for(
         &self,
         graph: &ModuleGraph,
         importer: &ModuleKey,
-        specifier: &str,
+        (specifier, by): (&str, AskedBy),
     ) -> Option<usize> {
         let module = graph
-            .resolve_specifier(importer, specifier)
+            .resolve_specifier(importer, specifier, by)
             .or_else(|| built_in(specifier))?;
         self.position(&module)
     }
@@ -785,7 +794,7 @@ impl UseReader<'_, '_, '_> {
         {
             let specifier = js_str_text(source.value);
             return (self.types.modules)
-                .asked_for(self.graph, self.key, &specifier)
+                .asked_for(self.graph, self.key, (&specifier, asked_by(import)))
                 .map(Held::Namespace);
         }
         let required = match expression {
@@ -805,7 +814,8 @@ impl UseReader<'_, '_, '_> {
             return None;
         };
         let specifier = js_str_text(source.value);
-        let module = (self.types.modules).asked_for(self.graph, self.key, &specifier)?;
+        let module =
+            (self.types.modules).asked_for(self.graph, self.key, (&specifier, AskedBy::Require))?;
         let is_value =
             built_in(&specifier).is_none() && self.graph.requires_value(self.key, &specifier);
         Some((
@@ -1191,7 +1201,9 @@ impl<'a> Visit<'a> for UseReader<'_, '_, 'a> {
             Expression::ImportExpression(import) => {
                 if let Expression::StringLiteral(source) = &import.source {
                     let text = js_str_text(source.value);
-                    let module = self.graph.resolve_specifier(self.key, &text);
+                    let module = self
+                        .graph
+                        .resolve_specifier(self.key, &text, asked_by(import));
                     let index = module.and_then(|module| self.types.modules.position(&module));
                     self.uses.asked.extend(index);
                     if !evaluates_here(import) {

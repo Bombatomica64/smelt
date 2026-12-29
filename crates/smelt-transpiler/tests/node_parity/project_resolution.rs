@@ -16,6 +16,17 @@ use crate::common::{
 /// The manifest of each project here.
 const MANIFEST: &str = "[project]\nname = \"node-parity\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"node_parity\"\nbuild = false\n";
 
+/// What the values of `importer_resolution` are declared as. A parameter typed
+/// outside the crate is erased, and what is made of it has the type the checker
+/// gives it.
+const TYPED: [&str; 5] = [
+    "let versions: SmeltList<f64>;",
+    "let text: JsString;",
+    "fn shout(word: SmeltUnknown) -> JsString",
+    "fn doubled(shape: SmeltUnknown) -> f64",
+    "fn imported__module_common() -> Result<JsString,",
+];
+
 /// Copies the directory `from` to `to`, with all that is in it.
 fn copy_directory(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
@@ -31,26 +42,37 @@ fn copy_directory(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The fixture project, with its packages installed: those of the workspace by
-/// a link, as a package manager does, and the one that is not by a copy.
-fn installed_project() -> TestResult<TempProject> {
-    let fixture = workspace_root()?
-        .join("crates/smelt-transpiler/tests/fixtures/node-parity/project_resolution");
+/// The fixture project `name`, with its packages installed: those of the
+/// workspace by a link, as a package manager does (`linked`: where, and the
+/// directory in `packages`), and the one that is not, from `installed`, where
+/// `typed` says.
+fn installed_project(
+    name: &str,
+    linked: &[(&str, &str)],
+    typed: (&str, &str),
+) -> TestResult<TempProject> {
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let project = TempProject::new()?;
     let root = project.path();
-    copy_directory(&fixture, root)?;
-    let modules = root.join("node_modules");
-    fs::create_dir_all(modules.join("@w"))?;
-    for (name, directory) in [
-        ("@w/tool", "tool"),
-        ("dual", "dual"),
-        ("unbuilt", "unbuilt"),
-    ] {
-        std::os::unix::fs::symlink(root.join("packages").join(directory), modules.join(name))?;
+    copy_directory(&fixtures.join(name), root)?;
+    let place = |link: &str| -> io::Result<_> {
+        let path = root.join(link);
+        path.parent().map_or(Ok(()), fs::create_dir_all)?;
+        Ok(path)
+    };
+    for (link, directory) in linked {
+        std::os::unix::fs::symlink(root.join("packages").join(directory), place(link)?)?;
     }
-    fs::rename(root.join("installed/typed"), modules.join("typed"))?;
+    fs::rename(root.join("installed").join(typed.1), place(typed.0)?)?;
     fs::write(root.join("Smelt.toml"), MANIFEST)?;
     Ok(project)
+}
+
+/// The Rust the project at `root` was made into.
+fn generated(root: &Path) -> TestResult<String> {
+    Ok(fs::read_dir(root.join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<String, _>>()?)
 }
 
 /// Runs `src/main.ts` of the project at `root` in Node, with `options`, builds
@@ -89,21 +111,65 @@ fn agrees_with_node(root: &Path, name: &str, options: &[&str]) -> TestResult {
 /// condition leads to has the type it has there, and so has one of JSON.
 #[test]
 fn project_resolution() -> TestResult {
-    let project = installed_project()?;
+    let project = installed_project(
+        "project_resolution",
+        &[
+            ("node_modules/@w/tool", "tool"),
+            ("node_modules/dual", "dual"),
+            ("node_modules/unbuilt", "unbuilt"),
+        ],
+        ("node_modules/typed", "typed"),
+    )?;
     let root = project.path();
     agrees_with_node(
         root,
         "project_resolution",
         &["--conditions", "source", "--import", "./aliases.mjs"],
     )?;
-    let program = fs::read_dir(root.join("dist/src"))?
-        .map(|entry| fs::read_to_string(entry?.path()))
-        .collect::<Result<String, _>>()?;
+    let program = generated(root)?;
     ensure(
         ["let loaded: ListNamespace;", "let conditional: JsString;"]
             .iter()
             .all(|typed| program.contains(typed)),
         format!("a value of a package is not of its declared type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: what a specifier names depends on who asks. The same
+/// alias in the project and in two of its packages is three files, the same
+/// package name in those two is two packages, and a package with a file for
+/// `import` and another for `require` is both, in one module and from a
+/// CommonJS one. A module the manifest leaves out has the alias of its own
+/// package, and a package that only one importer has is missing for the other.
+///
+/// Type preservation, on the same source: each value has the type of the file
+/// its importer means, and so has one typed by the module left out and one by
+/// the package the other importer misses.
+#[test]
+fn importer_resolution() -> TestResult {
+    let project = installed_project(
+        "importer_resolution",
+        &[
+            ("node_modules/left", "left"),
+            ("node_modules/right", "right"),
+            ("node_modules/dual", "dual"),
+            ("packages/left/node_modules/versioned", "first"),
+            ("packages/right/node_modules/versioned", "second"),
+        ],
+        ("packages/left/node_modules/shapes", "shapes"),
+    )?;
+    let root = project.path();
+    let entries = "entries = [\"src/main.ts\"]";
+    let excluding = format!("{entries}\nexclude = [\"packages/left/src/hidden.ts\"]");
+    fs::write(
+        root.join("Smelt.toml"),
+        MANIFEST.replace(entries, &excluding),
+    )?;
+    agrees_with_node(root, "importer_resolution", &["--import", "./aliases.mjs"])?;
+    let program = generated(root)?;
+    ensure(
+        TYPED.iter().all(|typed| program.contains(typed)),
+        format!("a value is not of the type its importer gives it:\n{program}"),
     )
 }
 

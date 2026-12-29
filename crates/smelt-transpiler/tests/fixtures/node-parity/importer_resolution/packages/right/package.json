@@ -1,0 +1,1 @@
+{ "name": "right", "type": "module", "exports": "./src/index.ts" }

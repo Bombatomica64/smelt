@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import manifest from "../package.json" with { type: "json" };
 import toolManifest from "@w/tool/package.json" with { type: "json" };
 import list from "./lib/list.json" with { type: "json" };
+import keys from "./lib/keys.json" with { type: "json" };
 import { tool } from "@w/tool";
 import { part } from "@w/tool/part";
 import { how, only } from "dual";
@@ -23,6 +24,10 @@ console.log(JSON.stringify(manifest.nested), Object.keys(manifest).length);
 console.log(require("./lib/list.json").length);
 const loaded = await import("./lib/list.json", { with: { type: "json" } });
 console.log(loaded.default[1]);
+// A key that comes twice has its last value, and `__proto__` is one like the others.
+console.log(JSON.stringify(keys), Object.keys(keys).join());
+console.log(keys.a + 1, keys.b, keys.in.x, Object.hasOwn(keys, "__proto__"), "own" in keys);
+console.log(JSON.stringify(require("./lib/keys.json")));
 
 // A package says which file it is, by what asks and who.
 const conditional = condition.toFixed(1);

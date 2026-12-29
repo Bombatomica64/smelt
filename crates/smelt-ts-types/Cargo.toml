@@ -27,6 +27,7 @@ tsrs_checker = { git = "https://github.com/oxc-project/tsrs", rev = "9673748601c
 tsrs_compiler = { git = "https://github.com/oxc-project/tsrs", rev = "9673748601cf86046e459602a47eb9bd5dc81ada" }
 tsrs_diagnostics = { git = "https://github.com/oxc-project/tsrs", rev = "9673748601cf86046e459602a47eb9bd5dc81ada" }
 tsrs_core = { git = "https://github.com/oxc-project/tsrs", rev = "9673748601cf86046e459602a47eb9bd5dc81ada" }
+tsrs_module = { git = "https://github.com/oxc-project/tsrs", rev = "9673748601cf86046e459602a47eb9bd5dc81ada" }
 tsrs_scanner = { git = "https://github.com/oxc-project/tsrs", rev = "9673748601cf86046e459602a47eb9bd5dc81ada" }
 tsrs_tsoptions = { git = "https://github.com/oxc-project/tsrs", rev = "9673748601cf86046e459602a47eb9bd5dc81ada" }
 tsrs_vfs = { git = "https://github.com/oxc-project/tsrs", rev = "9673748601cf86046e459602a47eb9bd5dc81ada" }

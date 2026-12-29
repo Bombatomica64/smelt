@@ -12,10 +12,10 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Crate, FileId, ItemId, ModuleId};
+use smelt_ts_model::AskedBy;
 
 use crate::lowering::ManifestDiagnostic;
 use crate::manifest::{ManifestImport, ManifestSource};
-use crate::typescript_resolution::AskedBy;
 
 /// Cross-file Python module/package namespaces threaded between manifest entries.
 pub(crate) type PyModuleNamespaces = HashMap<String, HashMap<String, ItemId>>;

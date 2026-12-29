@@ -26,6 +26,7 @@ use tsrs_vfs::{FS, bundled, vfstest};
 
 use crate::TsTypesError;
 use crate::layered_fs::ROOT;
+use crate::module_edges::ModuleEdge;
 
 /// Path of the declaration of the test frameworks Smelt models itself.
 const TEST_FRAMEWORK_DECLARATIONS: &str = "/smelt/__smelt_test_frameworks.d.ts";
@@ -174,10 +175,10 @@ pub fn declares_module(specifier: &str) -> bool {
 }
 
 /// A whole program for the checker: the sources it walks, declarations it
-/// only reads, and how bare specifiers resolve.
+/// only reads, and what its imports name.
 ///
-/// The transpiler builds one from the module graph it lowers, so each bare
-/// specifier names the very file Smelt resolved it to (`module_paths`), and a
+/// The transpiler builds one from the module graph it lowers, so each import
+/// names the very file Smelt resolved it to (`module_edges`), and a
 /// module Smelt provides without TypeScript source (a Python module imported
 /// from TypeScript) is a `declarations` entry at the path the import names.
 #[derive(Clone, Debug, Default)]
@@ -187,9 +188,8 @@ pub struct CheckProgram {
     pub sources: Vec<SourceInput>,
     /// Files in the program that are only read (generated declarations).
     pub declarations: Vec<SourceInput>,
-    /// Bare specifier → the location (or path) of the source or declaration
-    /// it resolves to.
-    pub module_paths: std::collections::BTreeMap<String, String>,
+    /// The imports whose module is a source or declaration of the program.
+    pub module_edges: Vec<ModuleEdge>,
     /// The `tsconfig.json` of the project on disk, which says how strictly its
     /// sources are written ([`strictness`]).
     pub project_config: Option<String>,
@@ -212,13 +212,10 @@ impl CheckProgram {
         self
     }
 
-    /// This program with bare specifiers resolving through `module_paths`.
+    /// This program with its imports resolving through `module_edges`.
     #[must_use]
-    pub fn with_module_paths(
-        mut self,
-        module_paths: std::collections::BTreeMap<String, String>,
-    ) -> Self {
-        self.module_paths = module_paths;
+    pub fn with_module_edges(mut self, module_edges: Vec<ModuleEdge>) -> Self {
+        self.module_edges = module_edges;
         self
     }
 
@@ -348,10 +345,10 @@ impl ParseConfigHost for ConfigHost {
 /// globals Smelt models (`URL`, `fetch`, `TextEncoder`) and Node's own
 /// declarations (`types: ["node"]`, the vendored `@types/node`) for the host
 /// globals and `node:` modules, bundler resolution so extensionless and `.ts`
-/// relative imports between inputs resolve, `module: preserve` so that a file
-/// may have both `import` declarations and `import x = require(..)`, `paths`
-/// for every bare specifier the transpiler resolved, and `moduleDetection:
-/// force` because Smelt treats every file as a module (an import-free file is
+/// relative imports between inputs resolve where no edge of the program says
+/// what they name ([`crate::module_edges`]), `module: preserve` so that a file
+/// may have both `import` declarations and `import x = require(..)`, and
+/// `moduleDetection: force` because Smelt treats every file as a module (an import-free file is
 /// not a global script whose declarations collide).
 ///
 /// `preserve` differs from `esnext` here in one thing: `import x =
@@ -374,18 +371,6 @@ fn tsconfig_json(program: &CheckProgram) -> String {
             input.root_relative_path().replace('"', "\\\"")
         );
     }
-    let paths = program
-        .module_paths
-        .iter()
-        .map(|(specifier, location)| {
-            format!(
-                "{}: [{}]",
-                json_string(specifier),
-                json_string(&program_path_of(location))
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
     let node = json_string(NODE_CONDITION);
     format!(
         r#"{{
@@ -400,8 +385,7 @@ fn tsconfig_json(program: &CheckProgram) -> String {
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["node"],
-    "customConditions": [{node}],
-    "paths": {{ {paths} }}
+    "customConditions": [{node}]
   }},
   "files": [{files}]
 }}"#
@@ -573,6 +557,10 @@ pub(crate) fn build_program(program: &CheckProgram) -> Result<&'static Program, 
         new_compiler_host(ROOT, fs, &bundled::lib_path(), None, None, None);
     let mut options = ProgramOptions::new(P::new(parsed), host);
     options.single_threaded = Tristate::True;
+    options.create_module_resolver = Some(crate::module_edges::resolver_of(
+        &program.module_edges,
+        program_path_of,
+    ));
     new_program(&Context::background(), options)
         .map_err(|error| TsTypesError::Checker(format!("building the program: {error:?}")))
 }

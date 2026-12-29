@@ -12,18 +12,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use oxc_resolver::{ResolveOptions, ResolverGeneric, TsconfigDiscovery};
+use smelt_ts_model::AskedBy;
 
 use crate::sound_overlay::SoundOverlay;
 use crate::source_files::{RESOLVER_EXTENSIONS, SourceLang};
-
-/// What asks for a module. A package may have a file for each.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AskedBy {
-    /// An `import` or `export .. from`, or `import(..)`.
-    Import,
-    /// `require(..)`.
-    Require,
-}
 
 /// The resolver of TypeScript specifiers.
 pub(crate) struct TypeScriptResolver {

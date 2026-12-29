@@ -11,14 +11,16 @@ use std::{
     sync::Arc,
 };
 
+use smelt_ts_model::AskedBy;
+
 use crate::absent_modules::absent_module;
 use crate::{
     sound::SoundSettings,
     sound_overlay::{SoundOverlay, TypedVersionOrigin},
     source_files::{SourceLang, exclusion_base, path_matches_glob},
     typescript_resolution::{
-        AskedBy, TypeScriptResolver, WorkspacePackage, find_workspace_package,
-        manifest_import_candidates, workspace_search_root,
+        TypeScriptResolver, WorkspacePackage, find_workspace_package, manifest_import_candidates,
+        workspace_search_root,
     },
 };
 
@@ -58,6 +60,9 @@ pub(crate) struct ManifestSource {
     /// module it names: out of the crate, but still the module the import
     /// means, so the type checker reads its declarations.
     pub(crate) excluded_targets: Vec<ResolvedImport>,
+    /// Those modules, as far as they can be read, with what their own imports
+    /// name.
+    pub(crate) excluded_modules: Vec<Arc<Self>>,
     /// The subset of [`Self::dependencies`] reached through VALUE imports,
     /// which is what the lowering order follows (see [`order_manifest_sources`]).
     pub(crate) value_dependencies: Vec<PathBuf>,
@@ -104,6 +109,16 @@ pub(crate) struct ManifestSource {
 }
 
 impl ManifestSource {
+    /// Whether this file imports `specifier` and finds what it names, the types of
+    /// it at least.
+    pub(crate) fn finds(&self, specifier: &str) -> bool {
+        self.imports.iter().any(|import| import.module == specifier)
+            && !self
+                .unresolved_packages
+                .iter()
+                .any(|package| package == specifier)
+    }
+
     /// The directory the absolute imports of this Python file start from, when
     /// one of them names a file of the project: its own, as Python has it for
     /// the script it runs.
@@ -131,6 +146,8 @@ impl ManifestSource {
 pub(crate) struct ResolvedImport {
     /// The specifier as written (`./math`, `geom`, `utility/sub`).
     pub(crate) specifier: String,
+    /// What asks for the module.
+    pub(crate) by: AskedBy,
     /// The canonical path of the module it names.
     pub(crate) target: PathBuf,
 }
@@ -152,6 +169,17 @@ pub(crate) struct ManifestImport {
     pub(crate) on_demand: bool,
     /// How a package is asked which file it is.
     pub(crate) by: AskedBy,
+}
+
+impl ManifestImport {
+    /// This import, which names the module at `target`.
+    fn resolved_to(&self, target: PathBuf) -> ResolvedImport {
+        ResolvedImport {
+            specifier: self.module.clone(),
+            by: self.by,
+            target,
+        }
+    }
 }
 
 /// DFS colour of a manifest source in [`ManifestGraphVisit::marks`].
@@ -235,6 +263,7 @@ fn scanned_source(
         dependencies: Vec::new(),
         resolved_imports: Vec::new(),
         excluded_targets: Vec::new(),
+        excluded_modules: Vec::new(),
         value_dependencies: Vec::new(),
         evaluated_imports: Vec::new(),
         loaded_imports: Vec::new(),
@@ -355,6 +384,9 @@ pub(crate) fn source_index<S: Borrow<ManifestSource>>(sources: &[S]) -> HashMap<
 struct DependencyCollector {
     /// Sources discovered so far in traversal order.
     sources: Vec<ManifestSource>,
+    /// The excluded modules read so far, by canonical path; `None` for one that
+    /// cannot be read.
+    excluded: HashMap<PathBuf, Option<Arc<ManifestSource>>>,
     /// Canonical paths of the sources that have already been collected.
     seen: HashSet<PathBuf>,
     /// TypeScript resolver reused across all import edges.
@@ -363,8 +395,9 @@ struct DependencyCollector {
     overlay: SoundOverlay,
     /// Parsed TypeScript barrel export maps keyed by canonical path.
     barrel_exports: HashMap<PathBuf, HashMap<String, String>>,
-    /// The packages of the workspace looked for so far, by name.
-    workspace_packages: HashMap<String, Option<WorkspacePackage>>,
+    /// The packages looked for so far, by the root of the workspace and their
+    /// name.
+    workspace_packages: HashMap<(PathBuf, String), Option<WorkspacePackage>>,
     /// `[sources] exclude` globs applied to every resolved dependency.
     excludes: Vec<String>,
     /// The directory the exclude globs are relative to: the manifest's, through
@@ -388,6 +421,7 @@ impl DependencyCollector {
         let overlay = SoundOverlay::with_settings(sound);
         Self {
             sources: Vec::new(),
+            excluded: HashMap::new(),
             seen: HashSet::new(),
             ts_resolver: TypeScriptResolver::new(overlay.clone()),
             overlay,
@@ -427,6 +461,31 @@ impl DependencyCollector {
 }
 
 impl DependencyCollector {
+    /// The excluded module at `path`, with what its own imports name: the type
+    /// checker reads it as it reads a source. `None` when it is no TypeScript or
+    /// cannot be read.
+    fn excluded_module(&mut self, path: &Path) -> Option<Arc<ManifestSource>> {
+        if let Some(read) = self.excluded.get(path) {
+            return read.clone();
+        }
+        let module = read_collected_source(path.to_path_buf(), &self.overlay)
+            .ok()
+            .filter(|module| module.lang.is_typescript())
+            .map(|mut module| {
+                for import in &module.imports {
+                    let targets = self.resolve_import_to_existing_sources(&module, import);
+                    if let Some(target) = targets.ok().and_then(|found| found.into_iter().next()) {
+                        module.resolved_imports.push(import.resolved_to(target));
+                    } else if is_missing_package(&module, &import.module) {
+                        module.unresolved_packages.push(import.module.clone());
+                    }
+                }
+                Arc::new(module)
+            });
+        self.excluded.insert(path.to_path_buf(), module.clone());
+        module
+    }
+
     /// Adds one source and recursively adds local import targets that exist on disk.
     ///
     /// Each import edge is resolved and then filtered against the manifest's
@@ -447,6 +506,7 @@ impl DependencyCollector {
         let mut dependencies = Vec::new();
         let mut resolved_imports = Vec::new();
         let mut excluded_targets = Vec::new();
+        let mut excluded_modules = Vec::new();
         let mut value_dependencies = Vec::new();
         let mut evaluated_imports = Vec::new();
         let mut loaded_imports = Vec::new();
@@ -476,19 +536,11 @@ impl DependencyCollector {
                 evaluated.extend(included.first().cloned());
             }
             if let Some(target) = included.first() {
-                resolved_imports.push(ResolvedImport {
-                    specifier: import.module.clone(),
-                    target: target.clone(),
-                });
+                resolved_imports.push(import.resolved_to(target.clone()));
             } else if let Some(target) = excluded.first() {
-                excluded_targets.push(ResolvedImport {
-                    specifier: import.module.clone(),
-                    target: target.clone(),
-                });
-            } else if source.lang.is_typescript()
-                && is_bare_package_specifier(&import.module)
-                && !smelt_stdlib::is_host_module(&import.module)
-                && !is_installed_package(&source.path, &import.module)
+                excluded_targets.push(import.resolved_to(target.clone()));
+                excluded_modules.extend(self.excluded_module(target));
+            } else if is_missing_package(&source, &import.module)
                 && !unresolved_packages.contains(&import.module)
             {
                 unresolved_packages.push(import.module.clone());
@@ -507,6 +559,7 @@ impl DependencyCollector {
         source.dependencies.clone_from(&dependencies);
         source.resolved_imports = resolved_imports;
         source.excluded_targets = excluded_targets;
+        source.excluded_modules = excluded_modules;
         source.value_dependencies = value_dependencies;
         source.evaluated_imports = evaluated_imports;
         source.loaded_imports = loaded_imports;
@@ -594,14 +647,14 @@ impl DependencyCollector {
         {
             return self.resolve_declared_package_module(&base, import);
         }
-        if !self.workspace_packages.contains_key(&package_name) {
-            let root = workspace_search_root(importer_path);
-            let target = find_workspace_package(&root, &package_name)?;
-            self.workspace_packages.insert(package_name.clone(), target);
+        let looked_for = (workspace_search_root(importer_path), package_name);
+        if !self.workspace_packages.contains_key(&looked_for) {
+            let target = find_workspace_package(&looked_for.0, &looked_for.1)?;
+            self.workspace_packages.insert(looked_for.clone(), target);
         }
         let Some(entry) = self
             .workspace_packages
-            .get(&package_name)
+            .get(&looked_for)
             .and_then(Option::as_ref)
             .and_then(|package| {
                 self.ts_resolver
@@ -853,11 +906,7 @@ fn scan_typescript_imports(source: &str, declaration: bool) -> Vec<ManifestImpor
             python_relative_level: None,
             type_only: request.type_only,
             on_demand: request.on_demand,
-            by: if request.required {
-                AskedBy::Require
-            } else {
-                AskedBy::Import
-            },
+            by: request.by,
         })
         .collect()
 }
@@ -869,6 +918,15 @@ fn is_bare_package_specifier(specifier: &str) -> bool {
         && !specifier.starts_with('.')
         && !specifier.starts_with('/')
         && !specifier.contains(':')
+}
+
+/// Whether `specifier`, which names no source in `importer`, is a package that is
+/// not there at all.
+fn is_missing_package(importer: &ManifestSource, specifier: &str) -> bool {
+    importer.lang.is_typescript()
+        && is_bare_package_specifier(specifier)
+        && !smelt_stdlib::is_host_module(specifier)
+        && !is_installed_package(&importer.path, specifier)
 }
 
 /// Whether the package `specifier` names is installed where `importer`

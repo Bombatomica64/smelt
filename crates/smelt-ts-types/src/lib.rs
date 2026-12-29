@@ -33,6 +33,7 @@ mod convert;
 mod diagnostics;
 mod layered_fs;
 mod missing_members;
+mod module_edges;
 mod node_types;
 mod project;
 mod prototype_owners;
@@ -45,6 +46,7 @@ mod walk;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+pub use module_edges::ModuleEdge;
 pub use project::{CheckProgram, SourceInput, custom_conditions, declares_module};
 pub use smelt_ts_model::{
     Absences, BuiltInSignatures, FileTypes, ParameterAbsences, SpanKey, TsDiagnostic,
@@ -134,7 +136,7 @@ pub fn analyze_with(
 }
 
 /// [`analyze_with`] over a whole [`CheckProgram`]: its declarations are in
-/// the program and its bare specifiers resolve through its `module_paths`;
+/// the program and its imports resolve through its `module_edges`;
 /// facts are collected for its sources only.
 ///
 /// # Errors

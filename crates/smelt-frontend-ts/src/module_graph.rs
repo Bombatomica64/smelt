@@ -42,6 +42,7 @@ use oxc::ast::builder::AstBuilder;
 use oxc::span::{GetSpan, Span};
 use oxc::syntax::operator::AssignmentOperator;
 use oxc::syntax::scope::ScopeFlags;
+use smelt_ts_model::AskedBy;
 use smelt_ts_model::model::{TsLocation, TsTypeKind};
 
 use crate::context::{ModuleKey, QualifiedExport};
@@ -90,6 +91,16 @@ enum ExportEntry {
     /// A member of a namespace the module declares, which its
     /// [`ModuleShapes`] says what it names.
     Member(ExportTarget),
+}
+
+impl ImportRequest {
+    /// What asks for the module.
+    const fn by(&self) -> AskedBy {
+        match self.name {
+            ImportedName::Required => AskedBy::Require,
+            ImportedName::Named(_) | ImportedName::Namespace => AskedBy::Import,
+        }
+    }
 }
 
 /// The imports and exports of one module, read from its source text.
@@ -311,6 +322,9 @@ pub struct AbsentError {
     pub required_by: Option<String>,
 }
 
+/// The module each specifier of one module names, by what asks for it.
+type Resolutions = HashMap<(String, AskedBy), ModuleKey>;
+
 /// The module linking facts of a crate; see the module docs.
 #[derive(Debug, Default)]
 pub struct ModuleGraph {
@@ -320,7 +334,7 @@ pub struct ModuleGraph {
     /// layer resolved it. `None` when no manifest resolved anything: a module
     /// handed directly to the frontend, whose relative specifiers name the
     /// files beside it.
-    resolutions: Option<HashMap<ModuleKey, HashMap<String, ModuleKey>>>,
+    resolutions: Option<HashMap<ModuleKey, Resolutions>>,
     /// The specifiers a module asks for while it runs that name nothing.
     absent: HashMap<ModuleKey, HashMap<String, AbsentModule>>,
     /// The recursive type aliases among `modules`, found when first asked for
@@ -338,18 +352,18 @@ pub struct ModuleGraph {
 
 impl ModuleGraph {
     /// Install the manifest layer's resolution of the import specifiers of the
-    /// module `importer`: pairs of a specifier as written and the module it
-    /// names.
+    /// module `importer`: each specifier as written, what asks for its module,
+    /// and the module it names then.
     ///
     /// A specifier left out names no module of the crate.
     pub fn resolve_imports<'a>(
         &mut self,
         importer: ModuleKey,
-        resolved: impl IntoIterator<Item = (&'a str, ModuleKey)>,
+        resolved: impl IntoIterator<Item = (&'a str, AskedBy, ModuleKey)>,
     ) {
         let targets = resolved
             .into_iter()
-            .map(|(specifier, module)| (specifier.to_owned(), module))
+            .map(|(specifier, by, module)| ((specifier.to_owned(), by), module))
             .collect();
         self.resolutions
             .get_or_insert_default()
@@ -374,7 +388,7 @@ impl ModuleGraph {
         self.absent.get(importer)?.get(specifier)
     }
 
-    /// Resolve `specifier` in `importer` to `module` too.
+    /// Resolve an import of `specifier` in `importer` to `module` too.
     pub(crate) fn resolve_also(
         &mut self,
         importer: ModuleKey,
@@ -385,7 +399,7 @@ impl ModuleGraph {
             .get_or_insert_default()
             .entry(importer)
             .or_default()
-            .insert(specifier, module);
+            .insert((specifier, AskedBy::Import), module);
     }
 
     /// Whether what `module` exports as `name` may be assigned again after its
@@ -645,11 +659,12 @@ impl ModuleGraph {
         self.modules.get(key)
     }
 
-    /// The crate module `specifier` names in `importer`.
+    /// The crate module `specifier` names in `importer` when `by` asks for it.
     pub(crate) fn resolve_specifier(
         &self,
         importer: &ModuleKey,
         specifier: &str,
+        by: AskedBy,
     ) -> Option<ModuleKey> {
         let Some(resolutions) = &self.resolutions else {
             return importer
@@ -659,9 +674,21 @@ impl ModuleGraph {
         };
         resolutions
             .get(importer)?
-            .get(specifier)
+            .get(&(specifier.to_owned(), by))
             .filter(|key| self.contains(key))
             .cloned()
+    }
+
+    /// Whether what `module` binds by an import to `local` is of a module of the
+    /// crate.
+    pub(crate) fn imports_from_crate(&self, module: &ModuleKey, local: &str) -> bool {
+        self.modules
+            .get(module)
+            .and_then(|record| record.imports.get(local))
+            .is_some_and(|import| {
+                self.resolve_specifier(module, &import.specifier, import.by())
+                    .is_some()
+            })
     }
 
     /// What `importer` gets when it imports `name` from `specifier`; `None`
@@ -672,7 +699,7 @@ impl ModuleGraph {
         specifier: &str,
         name: &str,
     ) -> Option<ExportResolution> {
-        let module = self.resolve_specifier(importer, specifier)?;
+        let module = self.resolve_specifier(importer, specifier, AskedBy::Import)?;
         Some(self.resolve_export(&module, name))
     }
 
@@ -846,7 +873,7 @@ impl ModuleGraph {
         }
         let mut found = ExportResolution::Missing;
         for specifier in &record.stars {
-            let Some(target) = self.resolve_specifier(module, specifier) else {
+            let Some(target) = self.resolve_specifier(module, specifier, AskedBy::Import) else {
                 if found == ExportResolution::Missing {
                     found = ExportResolution::OutsideCrate;
                 }
@@ -916,7 +943,7 @@ impl ModuleGraph {
         aliases: Aliases,
         asked: &mut HashSet<QualifiedExport>,
     ) -> ExportResolution {
-        let Some(target) = self.resolve_specifier(module, &import.specifier) else {
+        let Some(target) = self.resolve_specifier(module, &import.specifier, import.by()) else {
             return ExportResolution::OutsideCrate;
         };
         match &import.name {
@@ -934,7 +961,7 @@ impl ModuleGraph {
     /// `import` declaration gives as the default export: the value of an
     /// `export =`, or a module of Node's.
     pub(crate) fn requires_value(&self, module: &ModuleKey, specifier: &str) -> bool {
-        self.resolve_specifier(module, specifier)
+        self.resolve_specifier(module, specifier, AskedBy::Require)
             .is_none_or(|target| self.is_value(&target))
     }
 
@@ -946,7 +973,7 @@ impl ModuleGraph {
             .get(module)
             .and_then(|record| record.imports.get(local))
             .filter(|import| import.name == ImportedName::Required)
-            .and_then(|import| self.resolve_specifier(module, &import.specifier))
+            .and_then(|import| self.resolve_specifier(module, &import.specifier, import.by()))
             .is_some_and(|target| self.has_default(&target))
     }
 
@@ -1439,7 +1466,8 @@ impl ModuleGraph {
             imports.chain(exports).any(|request| {
                 !matches!(request.name, ImportedName::Named(_))
                     && !crate::loaded_modules::is_loaded_namespace(&request.specifier)
-                    && self.resolve_specifier(taker, &request.specifier).as_ref() == Some(module)
+                    && (self.resolve_specifier(taker, &request.specifier, request.by())).as_ref()
+                        == Some(module)
             })
         })
     }
@@ -1606,7 +1634,7 @@ impl ModuleGraph {
                 .cloned(),
         );
         for specifier in &record.stars {
-            if let Some(target) = self.resolve_specifier(module, specifier) {
+            if let Some(target) = self.resolve_specifier(module, specifier, AskedBy::Import) {
                 self.collect_export_names(&target, names, visited);
             }
         }

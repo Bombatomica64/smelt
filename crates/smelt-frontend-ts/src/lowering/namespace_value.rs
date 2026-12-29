@@ -293,6 +293,7 @@ impl ModuleBuilder<'_> {
             .resolve_specifier(
                 &self.module_key,
                 &crate::lowering::js_str_text(source.value),
+                crate::loaded_modules::asked_by(import),
             )
             .filter(|module| self.ctx.module_files.contains_key(module))
     }

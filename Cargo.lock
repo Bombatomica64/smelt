@@ -3268,6 +3268,7 @@ version = "0.1.1"
 dependencies = [
  "clap",
  "hex",
+ "indexmap",
  "oxc_resolver",
  "schemars",
  "serde",
@@ -3307,6 +3308,7 @@ dependencies = [
  "tsrs_compiler",
  "tsrs_core",
  "tsrs_diagnostics",
+ "tsrs_module",
  "tsrs_scanner",
  "tsrs_tsoptions",
  "tsrs_vfs",
