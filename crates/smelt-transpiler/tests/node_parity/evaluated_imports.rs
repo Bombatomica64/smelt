@@ -71,7 +71,7 @@ fn required_modules() -> TestResult {
     )?;
     let required = generated_fn(&program, "use_")?;
     ensure(
-        ["let b: Box_;", "let z: N;", ": Shape = make(4.0);"]
+        ["let b: Box_;", "let z: &N;", ": Shape = make(4.0);"]
             .iter()
             .all(|typed| required.contains(typed)),
         format!("a type is not the declared one:\n{required}"),

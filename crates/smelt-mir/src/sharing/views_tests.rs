@@ -123,6 +123,18 @@ fn a_view_gives_its_list_back_before_the_list_is_written() {
     assert_eq!(holds(&source, "f", "item"), Holds::GivenBack(1));
 }
 
+/// The element is there for as long as a reference to a field of it is used: here one
+/// more use on one of two ways.
+#[test]
+fn a_view_stays_while_a_field_of_it_is_referred_to() {
+    let source = walk(
+        "",
+        "const name = item.name; if (name.length > 3) { n += name.length; } else { n += 1; }\n\
+         \x20   xs.push({ name: \"x\" });",
+    );
+    assert_eq!(holds(&source, "f", "item"), Holds::GivenBack(2));
+}
+
 /// Two parameters may be the same list.
 #[test]
 fn a_write_of_another_list_counts_unless_the_two_are_known_to_differ() {
@@ -227,15 +239,15 @@ fn refers(body: &str, local: &str) -> bool {
     let none: HashSet<smelt_hir::Symbol> = HashSet::new();
     let found = References::of(&mir, &none, false).unwrap_or_else(|| fail("no answer".to_owned()));
     let is_wanted = |kind: &LocalKind| matches!(kind, LocalKind::UserBinding(symbol) if mir.symbols.get(*symbol) == Some(local));
-    let mut bodies = mir.bodies().filter(|it| {
+    let owner = mir.bodies().find(|it| {
         let mut kinds = it.locals.iter().map(|decl| &decl.kind);
         kinds.any(is_wanted)
     });
-    let Some(body) = bodies.next() else {
+    let Some(row) = owner else {
         fail(format!("no local `{local}`"))
     };
-    let references = found.views.get(&body.owner).map(|it| &it.references);
-    let mut ids = body.locals.iter().zip(0..);
+    let references = found.views.get(&row.owner).map(|it| &it.references);
+    let mut ids = row.locals.iter().zip(0..);
     ids.any(|(decl, index)| {
         is_wanted(&decl.kind) && references.is_some_and(|all| all.contains(&crate::LocalId(index)))
     })
@@ -253,11 +265,20 @@ fn a_field_that_is_only_looked_at_is_read_in_place() {
 fn a_field_of_a_variable_that_is_given_away_is_no_reference() {
     let given = "const name = u.name; into.push(u); return name.length + name.length;";
     assert!(!refers(given, "name"));
+    // One copy of `w` would do for both, and the program moves it.
+    let both = "const w: User = { name: \"w\" + u.name, home: v.home };\n\
+         const name = w.name; const no = w.home.no; into.push(w);\n\
+         return name.length + name.length + no.length + no.length;";
+    assert!(!refers(both, "name"));
     // `home` owns a copy then, and `street` refers to that.
     let through = "const home = u.home; const street = home.street; into.push(u);\n\
          return street.length + street.length + home.no.length;";
     assert!(!refers(through, "home"));
     assert!(refers(through, "street"));
+    // Nothing uses `home` once `u` is given away, only what was reached through it.
+    let further = "const home = u.home; const street = home.street; const no = home.no;\n\
+         into.push(u); return street.length + street.length + no.length + no.length;";
+    assert!(!refers(further, "home"));
 }
 
 /// Of two single copies, the one of the text and not of the record it is in.

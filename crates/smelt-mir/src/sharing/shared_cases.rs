@@ -75,8 +75,8 @@ fn part(entry: &Value, names: &mut Numbers) -> Result<Part, String> {
         .as_str()
         .ok_or_else(|| format!("{entry} is no name"))?;
     let (name, fields) = text.split_once('.').unwrap_or((text, ""));
-    let path = fields.split_terminator('.').map(str::parse::<usize>);
-    let path = path
+    let numbers = fields.split_terminator('.').map(str::parse::<usize>);
+    let path = numbers
         .collect::<Result<_, _>>()
         .map_err(|error| error.to_string())?;
     Ok((names.of(&Value::from(name))?, path))
@@ -98,17 +98,17 @@ fn step(
                 name: names.of(name)?,
             })
         }
-        (Some("change"), Some([name])) => {
-            part(name, names).map(|(name, path)| Step::Change(name, path))
+        (Some("change"), Some([place])) => {
+            part(place, names).map(|(name, path)| Step::Change(name, path))
         }
-        (Some("store"), Some([name])) => {
-            part(name, names).map(|(name, path)| Step::Store(name, path))
+        (Some("store"), Some([place])) => {
+            part(place, names).map(|(name, path)| Step::Store(name, path))
         }
-        (Some("look"), Some([name])) => {
-            part(name, names).map(|(name, path)| Step::Look(name, path))
+        (Some("look"), Some([place])) => {
+            part(place, names).map(|(name, path)| Step::Look(name, path))
         }
-        (Some(kind @ ("site" | "part")), Some([site, filled, read])) => {
-            let site = sites.of(site)?;
+        (Some(kind @ ("site" | "part")), Some([number, filled, read])) => {
+            let site = sites.of(number)?;
             let to = names.of(filled)?;
             let (from, path) = part(read, names)?;
             Ok(if kind == "site" {
@@ -127,7 +127,7 @@ fn step(
                 }
             })
         }
-        (Some("ends"), Some([parts])) => Ok(Step::Ends(sites.all(parts)?)),
+        (Some("ends"), Some([taken])) => Ok(Step::Ends(sites.all(taken)?)),
         (Some("call"), Some([function, args])) => Ok(Step::Call {
             function: number(function)?,
             args: names.all(args)?,

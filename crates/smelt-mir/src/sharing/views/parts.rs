@@ -95,7 +95,7 @@ impl Decided<'_> {
                     }
                 });
             }
-            for terminator in &block.terminator {
+            if let Some(terminator) = &block.terminator {
                 terminator.reads(|operand| look(None, operand));
             }
         }

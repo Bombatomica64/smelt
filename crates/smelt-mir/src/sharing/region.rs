@@ -124,8 +124,8 @@ impl Later {
         if let Some((name, path)) = step.replaces()
             && let Some(regions) = self.0.remove(&name)
         {
-            let regions = regions.into_iter();
-            let left: Vec<_> = regions.filter_map(|one| one.without(path)).collect();
+            let each = regions.into_iter();
+            let left: Vec<_> = each.filter_map(|one| one.without(path)).collect();
             if !left.is_empty() {
                 self.0.insert(name, left);
             }

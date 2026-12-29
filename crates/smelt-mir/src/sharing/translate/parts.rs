@@ -124,20 +124,18 @@ impl Translation<'_, '_> {
     /// Whether `dest = value` gives `dest` what a variable of the model holds, or a
     /// part of it, as it is.
     fn names_part(&self, dest: LocalId, value: &Rvalue) -> bool {
-        let (read, ty) = match value {
-            Rvalue::Use(operand) => {
-                let ty = operand
-                    .place()
-                    .and_then(|place| place_ty(self.source.mir, self.body, place));
-                (Some(operand), ty)
-            }
-            Rvalue::TupleIndex { .. } => self.item_of(value).map(|(it, _, ty)| (it, ty)).unzip(),
-            _ => (None, None),
+        let (read, ty) = if let Rvalue::Use(operand) = value {
+            let ty = operand
+                .place()
+                .and_then(|place| place_ty(self.source.mir, self.body, place));
+            (Some(operand), ty)
+        } else {
+            self.item_of(value).map(|(it, _, ty)| (it, ty)).unzip()
         };
-        let root = read
+        let within = read
             .and_then(Operand::place)
             .and_then(|place| self.within(place));
-        let Some((root, _)) = root else {
+        let Some((root, _)) = within else {
             return false;
         };
         ty.is_some() && ty == self.body.local_decl(dest).map(|decl| decl.ty) && self.is_open(root)

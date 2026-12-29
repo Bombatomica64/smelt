@@ -567,10 +567,15 @@ impl FunctionEmitter<'_> {
         {
             return Ok(false);
         }
-        let list_outlives_view = self.function.params.contains(&list)
-            || !self.predeclared_locals.contains(&local)
-            || (self.predeclared_locals.contains(&list) && list.0 < local.0);
-        Ok(list_outlives_view && !self.lends_mutably(local))
+        Ok(self.outlives_view(list, local) && !self.lends_mutably(local))
+    }
+
+    /// Whether the variable of `base` is there when that of `view` is dropped, which
+    /// gives a list back.
+    pub(super) fn outlives_view(&self, base: LocalId, view: LocalId) -> bool {
+        self.function.params.contains(&base)
+            || !self.predeclared_locals.contains(&view)
+            || (self.predeclared_locals.contains(&base) && base.0 < view.0)
     }
 
     /// Whether some call of this body may take `local` by `&mut`: a static

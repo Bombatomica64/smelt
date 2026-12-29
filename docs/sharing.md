@@ -7,7 +7,7 @@ a program is read into the model that the proofs are about ([`antt-proofs.md`](a
 
 `smelt sharing-report Smelt.toml` prints the numbers for a project (`--library` when other crates call it).
 The generated functions take their parameters as the answer says: by value, or by `&`. A local that is given an
-element of a list is a reference to it where the answer says so. Every row below is part of the same table, so a later
+element of a list, or a field of a record, is a reference to it where the answer says so. Every row below is part of the same table, so a later
 pass can read it.
 
 ## The model
@@ -18,19 +18,30 @@ is a reference, and whether each site **copies**. A site that does not copy move
 into a reference. An argument of a call and the parameter it fills are decided together: a signature
 says it for both.
 
-A site can also take a **part** of what a name holds: `item = xs[i]`. Without a copy the name it fills is a
+What a name holds has **parts**: a field of a record that is no handle, an item of a tuple, and the parts of those. A
+part is a path of fields, and every step names one: the empty path is the whole. A site hands on a part as it does a
+whole value: `name = user.name` moves the name out, borrows it, or copies it. Two parts beside each other have
+nothing to do with one another. A part and what is around it do: after a part has been moved out, the whole cannot be
+used, and neither can what is further in. Storing a part (`user.name = v`) gives it back, and asks that nothing around it
+is gone, as rustc does (E0382).
+
+What is behind a handle is no part of the variable that holds the handle. Someone else may have the handle too, so
+nothing is moved out from behind it. That also leaves out every type with a `Drop`, whose fields Rust does not let go
+(E0509): the generated ones are all handles.
+
+A site can also take an **element** from behind a handle: `item = xs[i]`. Without a copy the name it fills is a
 **guard**, a reference to the element where it is (`Ref` in the Rust). Others hold the list too and may write it, so
-the program says at which steps they may (`ends`), and no guard may be used after one. A part is never moved out. The
+the program says at which steps they may (`ends`), and no guard may be used after one. An element is never moved out. The
 variable a guard was reached through stays as it is while the guard is used: another list is not put in it, and it is
-not given away. That holds along the whole way, for a part of a part too, and a guard is not replaced by one that was
+not given away. That holds along the whole way, for an element of an element too, and a guard is not replaced by one that was
 reached through itself (`node = node.children[0]` in a loop copies the handle).
 
 ## What each MIR operation becomes
 
 | MIR | Steps |
 | --- | --- |
-| `y = x`, same type | a site from `x` to `y` |
-| `y = xs[i]`, an element of the type of `y` | a part from `xs` to `y`, at a site |
+| `y = x`, `y = x.f` and `y = t[0]` of a tuple, same type; the first value of `y` or a later one | a site from the variable, or that part of it, to `y` |
+| `y = xs[i]`, an element of the type of `y` | an element from `xs` to `y`, at a site |
 | any other `y = op(..)` | what the operands say, then a new value for `y` |
 | an operand the operation holds on to, or makes its result of | a site into a name of its own that owns |
 | a value of a type parameter that the operation asks about | the same: the question is put to the erased value, and the conversion takes it |
@@ -39,11 +50,12 @@ reached through itself (`node = node.children[0]` in a loop copies the handle).
 | any other operand | a look at the name |
 | `return x`, `throw x`, `await x` | a site into a name that owns |
 | a condition, a `switch` | a look |
-| a call of a known function | one site for each argument whose type is the parameter's, the writes, the looks, then the call. For `xs[i]` the site takes a part |
-| anything that may write the list `xs`, or waits | the end of the parts taken from `xs`, before its operands and again before its looks |
+| a call of a known function | one site for each argument whose type is the parameter's, the writes, the looks, then the call. For `xs[i]` the site takes an element |
+| anything that may write the list `xs`, or waits | the end of the elements taken from `xs`, before its operands and again before its looks |
 | any other call | a site into a name that owns for each argument, a look at the callee |
 | the result of a call, a caught exception | a new value, on that edge only |
-| `x.f = v`, `x[i] = v`, `xs.push(v)` | `v` as an operand, then the write (below) |
+| `x.f = v`, `f` a part of `x` | `v` as an operand, then a store into that part |
+| any other `x.f = v`, `x[i] = v`, `xs.push(v)` | `v` as an operand, then the write (below) |
 
 "Makes its result of" is `xs.concat(ys)`, `xs.slice(i)`, `[...xs]`, `xs.with(i, v)`, `a + b` for the text
 `a`, and the values of a set or a map: the emitter takes the contents of a value that nothing else holds. It
@@ -62,12 +74,12 @@ copy and changes no result.
   instance of a class that is emitted as one): every holder sees the write, whether it has its own handle or a
   reference to one. The write is a *look*. Only `x = other` changes such a variable;
 - **any other value** is held in the variable itself (a plain record, a tuple). Its holder alone may see
-  the write, so it is a *change*: no reference to it may be used afterwards, and no reference may write.
+  the write, so it is a *change* of the part that is written: no reference into that part, or to what is around it, may be
+  used afterwards, and no reference may write.
 
 A type is a handle only if `is_handle` in `sharing/signatures.rs` lists it, and that match names every type
-too. A change that is taken for a look does not give a wrong value today: the pass lends and moves whole
-variables, and rustc refuses to write one that is lent or gone. The row will matter once a pass moves
-or lends **inside a field**, behind a handle, where rustc sees no more than the handle.
+too. A change that is taken for a look does not give a wrong value: the pass moves and lends only what a variable
+holds itself, and rustc refuses to write a part that is lent or gone.
 
 Which parameters a function writes into is found once, in `written_parameters.rs`. The emitter writes `&mut` by
 it and the pass takes its signatures from it. It follows calls, callbacks and the operations that can throw.
@@ -102,6 +114,21 @@ there, and every way there to hold the guard:
   follows it, writes the list, the local owns a copy: that choice is settled and the answer is looked for again;
 - a view of an element of a view borrows both lists. The inner one is given back first.
 
+## References to a part of a variable
+
+`const name = user.name` becomes `let name = &user.name` where `user` keeps the name for as long as it is used, also
+through a name for something in between (`home = &user.home`, `street = &home.street`), in a loop, or one of two values.
+Such a local gives nothing back at its end. Two more rules of the generated code hold (`sharing/views/parts.rs`), and
+where one does not, the local is settled to own and the answer is looked for again:
+
+- a reference has no value of its own, so a local that is given a copy on some way owns on every way;
+- the program moves a variable where it reads it last. Where the answer copies there, because a reference is still
+  used, nothing tells the emitter to: such a variable is not referred to.
+
+The emitter (`part_ref.rs`) binds `&` only where a copy would cost something and both variables are plain bindings.
+Elsewhere the local keeps a copy, and so does each that is reached through it. A method's `self` is not referred to as a
+whole: a method that a subclass inherits is written for the subclass.
+
 ## What is settled beforehand
 
 The answer is the cheapest **given these signatures**:
@@ -119,6 +146,7 @@ The answer is the cheapest **given these signatures**:
 | a value that is no handle and that the function writes into | by a reference that writes |
 | a parameter whose type Rust copies for nothing, or that a closure of the function holds | owned |
 | a local that is only ever given an element of a list | open: a guard, or an owner |
+| a local that is only ever given a variable or a part of one | open: a reference, or an owner |
 | any other local | owned |
 
 The last row is a limit of the emitter and not of Rust. A reference to a value made on one branch only
@@ -132,7 +160,7 @@ name of a generator owns.
 
 Each of these is a copy whatever the answer says, or keeps the treatment it has:
 
-- a value read out of a **field**, a dictionary or a **module variable**, which go on holding it, and an element
+- a value read out of a **field behind a handle**, a dictionary or a **module variable**, which go on holding it, and an element
   that goes to a place that keeps it: an element is never moved out, so there is nothing to decide;
 - a variable that a **closure** holds too: the closure may write it whenever it runs. This is stricter than Rust
   where nothing uses the variable after the closure is made, and the closure could take it. The MIR of a closure
@@ -161,17 +189,21 @@ The best answer is, in this order (decided 28 December 2026):
 
 1. the one with the fewest places in the code that copy;
 2. among those, the one whose copies are estimated to run least often;
-3. among those, the one with the fewest copies where the program has none today, so that the output does not
+3. among those, the one that copies least: `user.home.street` and not `user.home`. The size of a value is the
+   number of texts, handles and the like in it (`sharing/size.rs`);
+4. among those, the one with the fewest copies where the program has none today, so that the output does not
    move without a gain. An element is the exception: it is copied where it is kept and not where it is read, unless every way
    on from the read keeps it;
-4. the one found first when the choices are tried in the order of the program.
+5. the one found first when the choices are tried in the order of the program.
 
 Nothing depends on a hash order or a clock, so the answer does not change from one run to the next.
 
 The clauses are only part of what a right answer must satisfy, so where no group is cut no right answer costs
 less than the last one found. "Right" is what `settled` accepts, and that depends on **how many fields deep the notes
 go**: further in, a note stands for all that is inside, so two parts beside each other count as one. A deeper note can
-accept an answer with fewer copies, and never refuses one. **Nothing relies on this search for soundness**: `settled` checks the final answer, and
+accept an answer with fewer copies, and never refuses one. The notes go 3 fields deep (`EXACT_FIELDS`).
+`smelt sharing-report` looks for the answer again with 12, and `copies_by_depth` says how many copies fewer that has: none in
+es-toolkit, remeda, hono and the application of the corpora, and none in any parity program (29 December 2026). **Nothing relies on this search for soundness**: `settled` checks the final answer, and
 `Settled.settled_valid` is about that check. That the answer is the *cheapest* rests on the search,
 except in groups with as many conflicts that have no site in common as the answer has copies:
 `Fewest.at_least` proves those.
@@ -189,7 +221,7 @@ element's type and the arguments of known functions. Left out:
 - **an element of a list the function alone has** (`Vec` in the Rust), one held in a variable that a closure shares, and one whose
   type Rust copies for less than a borrow costs. The model may say "in place"; the emitter copies
   (`element_ref.rs`, `binds_element_view`);
-- **a part reached by a field or a key**: `o.f`, `items[id]`, `row[0].name` as a value. Each read is a copy from `Container`.
+- **a value reached by a field behind a handle, or by a key**: `o.f`, `items[id]`, `row[0].name` as a value. Each read is a copy from `Container`.
 
 ## Checks from outside
 

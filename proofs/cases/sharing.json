@@ -102,6 +102,7 @@
     {"name": "a_part_that_a_cut_note_went_through_ends_later", "functions": [{"owns": ["x"], "blocks": [[[["fresh", "x"], ["part", "s", "g", "x"], ["site", "u", "y", "g"]], [1]], [[["site", "t", "y", "y.0"]], [1, 2]], [[["look", "y"], ["ends", ["s"]], ["look", "x"]], []]]}], "copies": [], "answer": "valid"},
     {"name": "moved_out_and_stored_again", "functions": [{"owns": ["x", "y"], "blocks": [[[["fresh", "x"], ["site", "s", "y", "x.0"], ["store", "x.0"], ["look", "x"], ["look", "y"]], []]]}], "copies": [], "answer": "valid"},
     {"name": "a_field_taken_through_a_note_that_was_cut", "functions": [{"owns": ["x"], "blocks": [[[["fresh", "x"], ["site", "s", "y", "x.0.0.0.1"]], [1]], [[["site", "t", "z", "y.0"], ["change", "x.0.0.0.1.0"], ["look", "z"]], []]]}], "copies": [], "answer": "clash"},
-    {"name": "changed_inside_what_a_guard_was_taken_from", "functions": [{"owns": ["x"], "blocks": [[[["fresh", "x"], ["part", "s", "y", "x.0"], ["change", "x.0.0"], ["look", "y"]], []]]}], "copies": [], "answer": "clash"}
+    {"name": "changed_inside_what_a_guard_was_taken_from", "functions": [{"owns": ["x"], "blocks": [[[["fresh", "x"], ["part", "s", "y", "x.0"], ["change", "x.0.0"], ["look", "y"]], []]]}], "copies": [], "answer": "clash"},
+    {"name": "a_field_used_on_one_way_and_filled_on_the_other", "functions": [{"owns": ["x", "y"], "blocks": [[[["fresh", "x"], ["site", "s", "y", "x.0"]], [1, 2]], [[["store", "x.0"], ["look", "x"]], []], [[["look", "x.0"]], []]]}], "copies": [], "answer": "clash"}
   ]
 }

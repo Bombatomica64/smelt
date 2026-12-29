@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use super::check::{Cell, Mark, Target, Uses};
+use super::check::{Cell, Mark, Uses};
 use super::region::Region;
 use super::translate::Kind;
 use super::{Body, Name, Path, Site, Step, WHOLE};
@@ -47,7 +47,7 @@ type Chain = Vec<(Choice, bool)>;
 type Found = (Clause, Option<Name>);
 
 /// The references and where they may point, each with one way it does.
-type Points = BTreeMap<Name, BTreeMap<Target, Chain>>;
+type Points = BTreeMap<Name, BTreeMap<Cell, Chain>>;
 
 /// What is known where a step is taken.
 #[derive(Clone, Copy)]
@@ -107,13 +107,13 @@ impl Judged<'_> {
             return;
         };
         let is_reference = self.owning(filled, false);
-        let ways: BTreeMap<Target, Chain> = match step {
+        let ways: BTreeMap<Cell, Chain> = match step {
             Step::Fresh { place, .. } => {
-                BTreeMap::from([(Cell::Temporary(*place).into(), vec![is_reference])])
+                BTreeMap::from([(Cell::Temporary(*place), vec![is_reference])])
             }
             Step::Site { site, .. } | Step::Part { site, .. } if self.is_copy(*site) => {
                 let copied = vec![is_reference, (Choice::Copies(*site), true)];
-                BTreeMap::from([(Cell::Temporary(*site).into(), copied)])
+                BTreeMap::from([(Cell::Temporary(*site), copied)])
             }
             Step::Site {
                 site, from, path, ..
@@ -123,7 +123,7 @@ impl Judged<'_> {
                     .into_iter()
                     .map(|(target, chain)| {
                         (
-                            target.at(path, self.exact),
+                            target.part(path, self.exact),
                             chain.into_iter().chain(handed).collect(),
                         )
                     })
@@ -134,7 +134,7 @@ impl Judged<'_> {
             } => {
                 let taken = [is_reference, (Choice::Copies(*site), false)];
                 let lent = (!self.has(*from))
-                    .then(|| (Cell::Lent.into(), vec![self.owning(*from, false)]))
+                    .then(|| (Cell::Lent, vec![self.owning(*from, false)]))
                     .into_iter();
                 lent.chain(self.ways(points, *from))
                     .filter_map(|(target, chain)| {
@@ -153,9 +153,9 @@ impl Judged<'_> {
     }
 
     /// What `name` may read, each with what makes it.
-    fn ways(self, points: &Points, name: Name) -> Vec<(Target, Chain)> {
+    fn ways(self, points: &Points, name: Name) -> Vec<(Cell, Chain)> {
         if self.has(name) {
-            return vec![(Cell::Variable(name).into(), vec![self.owning(name, true)])];
+            return vec![(Cell::Variable(name), vec![self.owning(name, true)])];
         }
         points
             .get(&name)
@@ -197,7 +197,7 @@ impl Judged<'_> {
                 let ways = self.ways(points, reader.0).into_iter();
                 ways.map(move |way| (reader, way))
             })
-            .filter(|(reader, (read, _))| is_gone(reader, &read.cell))
+            .filter(|(reader, (read, _))| is_gone(reader, read))
             .map(|(reader, (_, chain))| {
                 let clause = refuted(needs.iter().copied().chain(chain));
                 (clause, Some(reader.0))

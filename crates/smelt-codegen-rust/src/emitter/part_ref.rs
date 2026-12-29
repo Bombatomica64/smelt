@@ -77,11 +77,16 @@ impl FunctionEmitter<'_> {
         {
             return Ok(false);
         }
+        let views = self.views_through(local);
         for value in self.assigned_to(local) {
             let Some(part) = self.part_read(value)? else {
                 return Ok(false);
             };
-            if part.text.is_none() || !self.outlives(part.base, local) {
+            let lasts = self.outlives(part.base, local)
+                && views
+                    .iter()
+                    .all(|view| self.outlives_view(part.base, *view));
+            if part.text.is_none() || !lasts {
                 return Ok(false);
             }
         }
@@ -128,12 +133,13 @@ impl FunctionEmitter<'_> {
 
     /// The operand that `value` reads, and the item of a tuple it takes out of it.
     fn read_of(value: &Rvalue) -> Option<(&Place, Option<usize>)> {
-        let (operand, item) = match value {
-            Rvalue::Use(operand) => (operand, None),
-            Rvalue::TupleIndex { tuple, index } => (tuple, Some(*index)),
-            _ => return None,
+        if let Rvalue::Use(operand) = value {
+            return Some((operand.place()?, None));
+        }
+        let Rvalue::TupleIndex { tuple, index } = value else {
+            return None;
         };
-        Some((operand.place()?, item))
+        Some((tuple.place()?, Some(*index)))
     }
 
     /// The local that `value` is read out of.
@@ -210,6 +216,48 @@ impl FunctionEmitter<'_> {
             Some(view) => Ok(view),
             None => self.local_value_expr(local, value, self.local_decl(local)?.ty),
         }
+    }
+
+    /// The views of an element, by the answer, that are reached through `local`.
+    fn views_through(&self, local: LocalId) -> Vec<LocalId> {
+        let Some(body) = self.body_views() else {
+            return Vec::new();
+        };
+        let is_answered =
+            |it: LocalId| body.references.contains(&it) || body.views.contains_key(&it);
+        let reached = self.reached_through(local, is_answered).into_iter();
+        reached.filter(|it| body.views.contains_key(it)).collect()
+    }
+
+    /// The locals bound as a reference to a part of what `root` refers to, or as a
+    /// view of an element of it, also through each other.
+    pub(super) fn referring_through(&self, root: LocalId) -> HashSet<LocalId> {
+        self.reached_through(root, |local| {
+            self.refers_to_a_part(local) || self.is_element_view(local)
+        })
+    }
+
+    /// The locals given a part of `root`, or of another of them, that `is_reference`
+    /// holds for.
+    fn reached_through(
+        &self,
+        root: LocalId,
+        is_reference: impl Fn(LocalId) -> bool,
+    ) -> HashSet<LocalId> {
+        let mut found = HashSet::new();
+        let mut open = vec![root];
+        while let Some(base) = open.pop() {
+            for statement in self.function.blocks.iter().flat_map(|it| &it.statements) {
+                if let Some((local, value)) = statement.defs().zip(statement.value())
+                    && self.base_of(value) == Some(base)
+                    && is_reference(local)
+                    && found.insert(local)
+                {
+                    open.push(local);
+                }
+            }
+        }
+        found
     }
 
     /// Whether `local` is no parameter, and bound as a reference.

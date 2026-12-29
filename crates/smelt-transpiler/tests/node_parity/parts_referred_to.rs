@@ -33,3 +33,11 @@ fn parts_are_referred_to() -> TestResult {
         format!("`deep` copies the one text it keeps:\n{deep}"),
     )
 }
+
+/// Behaviour, against Node: what the last turn of a loop read is there after it.
+///
+/// The generated loop borrows its list only for as long as it runs.
+#[test]
+fn what_a_loop_read_last_stays() -> TestResult {
+    verified_program("last_of_a_walked_list", &[]).map(drop)
+}

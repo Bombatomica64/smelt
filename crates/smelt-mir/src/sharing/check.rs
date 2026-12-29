@@ -50,11 +50,38 @@ pub(super) enum Cell {
 }
 
 impl Cell {
-    /// The part at `path` of what is here.
-    fn at(self, path: &Path) -> Self {
-        path.iter().fold(self, |around, field| Self::Inside {
+    /// The part of what is here that `path` leads to.
+    fn at<'p>(self, path: impl IntoIterator<Item = &'p usize>) -> Self {
+        path.into_iter().fold(self, |around, field| Self::Inside {
             field: *field,
             around: Rc::new(around),
+        })
+    }
+
+    /// The part at `path` of what a reference to this cell may read, said exactly up
+    /// to `exact` fields. Whatever is further in is in the cell of that depth, and
+    /// whatever the caller has is lent.
+    pub(super) fn part(self, path: &Path, exact: usize) -> Self {
+        if self == Self::Lent {
+            return self;
+        }
+        let left = exact.saturating_sub(self.depth());
+        self.at(path.iter().take(left))
+    }
+
+    /// What `guard` takes at `site` from behind the handle that is the part of
+    /// what is here at `path`. `None` where it is reached through `guard` itself:
+    /// that is a clash, and without an end in a loop.
+    pub(super) fn behind(
+        self,
+        (path, exact): (&Path, usize),
+        guard: Name,
+        site: Site,
+    ) -> Option<Self> {
+        (!self.meets(&Self::Variable(guard))).then(|| Self::Kept {
+            guard,
+            site,
+            within: Rc::new(self.part(path, exact)),
         })
     }
 
@@ -100,59 +127,6 @@ impl Cell {
     }
 }
 
-/// Where a reference may point.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Target {
-    /// The cell.
-    pub cell: Cell,
-    /// Whether it may be anywhere in what the cell holds.
-    is_further_in: bool,
-}
-
-impl From<Cell> for Target {
-    fn from(cell: Cell) -> Self {
-        // Which of the caller's cells it is makes no difference.
-        let is_further_in = cell == Cell::Lent;
-        Self {
-            cell,
-            is_further_in,
-        }
-    }
-}
-
-impl Target {
-    /// The part at `path` of what is here, said exactly up to `exact` fields.
-    pub(super) fn at(self, path: &Path, exact: usize) -> Self {
-        if self.is_further_in {
-            return self;
-        }
-        let left = exact.saturating_sub(self.cell.depth());
-        Self {
-            cell: self.cell.at(&path.iter().take(left).copied().collect()),
-            is_further_in: path.len() > left,
-        }
-    }
-
-    /// What `guard` takes at `site` from behind the handle that is the part of
-    /// what is here at `path`. `None` where it is reached through `guard` itself:
-    /// that is a clash, and without an end in a loop.
-    pub(super) fn behind(
-        self,
-        (path, exact): (&Path, usize),
-        guard: Name,
-        site: Site,
-    ) -> Option<Self> {
-        (!self.cell.meets(&Cell::Variable(guard))).then(|| {
-            let within = Rc::new(self.at(path, exact).cell);
-            Self::from(Cell::Kept {
-                guard,
-                site,
-                within,
-            })
-        })
-    }
-}
-
 /// What a step writes: a part of a variable, or the temporary of a place.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Mark<'a> {
@@ -180,8 +154,8 @@ impl Mark<'_> {
     }
 }
 
-/// The references, each with where it may point.
-type Reach = BTreeMap<Name, BTreeSet<Target>>;
+/// The references, each with where it may point: into one of these cells.
+type Reach = BTreeMap<Name, BTreeSet<Cell>>;
 
 /// What is known at the start of each block of a function.
 #[derive(Clone, Debug, Default)]
@@ -216,8 +190,7 @@ struct Moment<'a> {
 
 /// The cells `name` may point to, or into.
 fn cells(reach: &Reach, name: Name) -> impl Iterator<Item = &Cell> {
-    let targets = reach.get(&name).into_iter().flatten();
-    targets.map(|target| &target.cell)
+    reach.get(&name).into_iter().flatten()
 }
 
 /// One function under an answer.
@@ -261,9 +234,9 @@ impl Decided<'_> {
     }
 
     /// Where `name` may point, or what it owns.
-    fn targets(self, reach: &Reach, name: Name) -> BTreeSet<Target> {
+    fn targets(self, reach: &Reach, name: Name) -> BTreeSet<Cell> {
         if self.owns(name) {
-            BTreeSet::from([Cell::Variable(name).into()])
+            BTreeSet::from([Cell::Variable(name)])
         } else {
             reach.get(&name).cloned().unwrap_or_default()
         }
@@ -274,14 +247,14 @@ impl Decided<'_> {
         let Some(filled) = step.fills().filter(|name| !self.owns(*name)) else {
             return;
         };
-        let targets: BTreeSet<Target> = match step {
-            Step::Fresh { place, .. } => BTreeSet::from([Cell::Temporary(*place).into()]),
+        let targets: BTreeSet<Cell> = match step {
+            Step::Fresh { place, .. } => BTreeSet::from([Cell::Temporary(*place)]),
             Step::Site { site, .. } | Step::Part { site, .. } if self.answer.copies(*site) => {
-                BTreeSet::from([Cell::Temporary(*site).into()])
+                BTreeSet::from([Cell::Temporary(*site)])
             }
             Step::Site { from, path, .. } => {
                 let around = self.targets(reach, *from).into_iter();
-                around.map(|target| target.at(path, self.exact)).collect()
+                around.map(|target| target.part(path, self.exact)).collect()
             }
             Step::Part {
                 site,
@@ -291,10 +264,10 @@ impl Decided<'_> {
             } => {
                 let mut around = self.targets(reach, *from);
                 if !self.owns(*from) {
-                    around.insert(Cell::Lent.into());
+                    around.insert(Cell::Lent);
                 }
-                let around = around.into_iter();
-                around
+                let lists = around.into_iter();
+                lists
                     .filter_map(|target| target.behind((path, self.exact), *to, *site))
                     .collect()
             }
