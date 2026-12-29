@@ -30,9 +30,10 @@ const text = (value: number): string => {
   calls.push("text");
   return `<${value}>`;
 };
-function lazily<T>(key: (item: T, all: readonly T[]) => unknown): (item: T, all: readonly T[]) => T | null {
-  const erased: any = key;
-  const seen = new Set<unknown>();
+type Held<V> = { of: V };
+function lazily<T>(key: (item: T, all: readonly T[]) => Held<T>): (item: T, all: readonly T[]) => T | null {
+  const erased = key as (...given: any[]) => Held<T>;
+  const seen = new Set<Held<T>>();
   return (item, all) => {
     const made = erased(item, all);
     if (seen.has(made)) return null;
@@ -51,6 +52,7 @@ console.log(calls.length);
 const months = reader({ widths: { a: "x", b: "yy" }, wide: "b", convert: (value) => value.length }, -1);
 console.log(months("xab", "a"), months("yya", "c"), months("zz", "a"));
 console.log(reader({ widths: { a: "x" } }, "no")("x", "a"));
-const once = lazily<number>((item) => item % 2);
+const kinds: Held<number>[] = [{ of: 0 }, { of: 1 }];
+const once = lazily<number>((item) => kinds[item % 2]!);
 console.log([1, 2, 3, 4].map((item, _, all) => String(once(item, all))).join());
 console.log(keyed(1, (item) => item + 1), keyed("a", () => undefined), keyed("a", (): string | null => null));
