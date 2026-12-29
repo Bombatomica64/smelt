@@ -1,7 +1,7 @@
 //! Which `console` calls print their arguments without looking for a format.
 
 use crate::format_compact;
-use crate::opt::testing::{fail, optimized};
+use crate::testing::{fail, optimized};
 
 /// The call a program that is `source` makes of `console.log` with `text` first.
 fn is_printed(source: &str) -> bool {

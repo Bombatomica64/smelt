@@ -2746,10 +2746,13 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
-        Ok(Some(RustExpr::atom(format!(
-            "match &{receiver_text} {{ {arms} }}",
-            receiver_text = receiver_text.tight()
-        ))))
+        Ok(Some(
+            RustExpr::atom(format!(
+                "match &{receiver_text} {{ {arms} }}",
+                receiver_text = receiver_text.tight()
+            ))
+            .owned(),
+        ))
     }
 
     /// The type a READ of `field` through a generated union has, and how each

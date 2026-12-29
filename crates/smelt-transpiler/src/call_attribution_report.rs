@@ -38,7 +38,7 @@ use std::{
 
 use serde::Serialize;
 use smelt_codegen_rust::{
-    CallAttribution, CallKind, CallTarget, CauseStage, DestinationArgument, KindCounts,
+    CallAttribution, CallKind, CallTarget, CauseStage, CrateKind, DestinationArgument, KindCounts,
     StatedArgument, TypeArgument, Typedness, TypednessMeasurement,
 };
 use smelt_frontend_ts::camel_to_snake;
@@ -49,6 +49,7 @@ use crate::{
     file_sections::{FileKind, Groups, display_relative},
     lowering::{self, LoweredCrate, LoweredSources},
     package_sources::{ResolvedPackage, resolve_packages},
+    pipeline::codegen_crate_kind,
     report::{ReportFormat, Schema, SchemaVersion, bump, escape_cell, push_fmt},
     source_files::{exclusion_base, manifest_relative_path},
     typedness_report::{self, Input, ProgramKey},
@@ -280,7 +281,8 @@ struct Attributed {
 fn attribute_source(name: &str) -> CliResult<Attributed> {
     let lowered = typedness_report::lower_source(name)?;
     let base = exclusion_base(Path::new("."));
-    attribute(&lowered, &base, &[])
+    // One file is a program of its own, as `smelt build` makes of it.
+    attribute(&lowered, &base, &[], CrateKind::Program)
 }
 
 /// Attribute the calls of every source of a manifest.
@@ -288,21 +290,24 @@ fn attribute_manifest(path: &Path, defines: &[(String, String)]) -> CliResult<At
     let (config, lowered) = typedness_report::lower_manifest(path, defines)?;
     let manifest_dir = path.parent().unwrap_or_else(|| Path::new("."));
     let packages = resolve_packages(&config, manifest_dir)?;
-    attribute(&lowered, &exclusion_base(manifest_dir), &packages)
+    let kind = codegen_crate_kind(config.output_kind());
+    attribute(&lowered, &exclusion_base(manifest_dir), &packages, kind)
 }
 
 /// Attribute the calls of `lowered`, naming files relative to `base` and the
-/// files of `packages` relative to their package.
+/// files of `packages` relative to their package. The signatures are those of a
+/// crate of `kind`.
 fn attribute(
     lowered: &LoweredCrate,
     base: &Path,
     packages: &[ResolvedPackage],
+    kind: CrateKind,
 ) -> CliResult<Attributed> {
     let emittable = lowering::lower_to_emittable_mir(&lowered.krate)?;
     let mut erasures = lowered.krate.erasures.clone();
     erasures.extend(emittable.settled);
     let settled = smelt_codegen_rust::SettledProgram::of(&emittable.mir)?;
-    let program = settled.prepare()?;
+    let program = settled.prepare_for(kind)?;
     let attributions = program.attribute_calls(&erasures)?;
     let measured = program.measure_typedness()?;
     let counted = reconcile(&attributions.calls, &measured)?;

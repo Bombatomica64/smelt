@@ -2,7 +2,7 @@
 //! lowered TypeScript. The same shapes run against Node in the `index_keys`
 //! parity fixture of `smelt-transpiler`.
 
-use super::super::testing::{dump_of_f, optimized};
+use crate::testing::{dump_of_f, optimized};
 
 /// What the program under test calls: a key it computes, and a call that throws.
 const HELPERS: &str = "function name(n: number): string { return \"k\" + n; }\nfunction fail(): void { throw new Error(\"no\"); }\n";

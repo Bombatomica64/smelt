@@ -662,8 +662,8 @@ impl FunctionEmitter<'_> {
         let unknown_ty = self.type_id(Type::Unknown)?;
         let text = self.value_at_type(value, unknown_ty)?;
         Ok(RustExpr::chain(format!(
-            "smelt_structured_clone(&{text})",
-            text = text.tight()
+            "smelt_structured_clone({text})",
+            text = text.looked_at().delimited()
         )))
     }
 
@@ -710,10 +710,10 @@ impl FunctionEmitter<'_> {
     /// Emits a runtime tag check for already-rendered `SmeltUnknown` text.
     pub(in crate::emitter) fn tag_check_raw(
         &self,
-        text: &RustExpr,
+        value: &RustExpr,
         kind: smelt_hir::UnknownKind,
     ) -> Result<String, EmitError> {
-        let text = &text.inspected();
+        let text = &value.inspected();
         let pattern = match kind {
             smelt_hir::UnknownKind::Null => "SmeltUnknown::Null",
             smelt_hir::UnknownKind::Undefined => "SmeltUnknown::Undefined",

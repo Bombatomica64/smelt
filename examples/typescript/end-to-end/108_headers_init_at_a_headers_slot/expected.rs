@@ -1584,14 +1584,14 @@ fn main() {
     let _smelt_tmp_2: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1]; smelt_list_items });
     let preset: SmeltHeaders = SmeltHeaders::from_pairs(_smelt_tmp_2.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     let _smelt_tmp_4: SmeltResponse = make(Some(preset), None::<SmeltRecord<JsString, JsString>>);
-    let _smelt_tmp_5: JsString = show(_smelt_tmp_4);
+    let _smelt_tmp_5: JsString = show(&_smelt_tmp_4);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     _smelt_tmp_7 = SmeltRecord::from([(JsString::from("x-token"), JsString::from("from-record"))]);
     let _smelt_tmp_8: SmeltResponse = make(None::<SmeltHeaders>, Some(_smelt_tmp_7));
-    let _smelt_tmp_9: JsString = show(_smelt_tmp_8);
+    let _smelt_tmp_9: JsString = show(&_smelt_tmp_8);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     let _smelt_tmp_11: SmeltResponse = make(None::<SmeltHeaders>, None::<SmeltRecord<JsString, JsString>>);
-    let _smelt_tmp_12: JsString = show(_smelt_tmp_11);
+    let _smelt_tmp_12: JsString = show(&_smelt_tmp_11);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     return;
 }
@@ -1612,8 +1612,8 @@ pub(crate) fn make(preferred: Option<SmeltHeaders>, extra: Option<SmeltRecord<Js
     return _smelt_tmp_5;
 }
 
-pub(crate) fn show(response: SmeltResponse) -> JsString {
-    let _smelt_tmp_1: f64 = response.clone().status();
+pub(crate) fn show(response: &SmeltResponse) -> JsString {
+    let _smelt_tmp_1: f64 = response.status();
     let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
     let _smelt_tmp_4: SmeltHeaders = response.headers();

@@ -14,7 +14,9 @@ use crate::verified_program;
 fn deleted_list_slots() -> TestResult {
     let program = verified_program("deleted_list_slots", &[])?;
     ensure(
-        program.contains("SmeltList<f64>") && !program.contains("fn drop(list: SmeltUnknown"),
+        program.contains("SmeltList<f64>")
+            && !program.contains("fn drop(list: SmeltUnknown")
+            && !program.contains("fn drop(list: &SmeltUnknown"),
         "a list with a deleted slot is still a list of numbers",
     )
 }

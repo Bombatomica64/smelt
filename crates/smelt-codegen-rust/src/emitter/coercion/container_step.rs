@@ -348,7 +348,7 @@ impl FunctionEmitter<'_> {
                 // awaited it would settle some turns later.
                 RustExpr::chain(format!(
                     "{}.smelt_seen_as(move |smelt_future_value| Ok::<_, {ERROR_BOX}>({}))",
-                    value.tight(),
+                    value.read_in_place().tight(),
                     awaited.delimited()
                 ))
             }
@@ -653,7 +653,7 @@ impl FunctionEmitter<'_> {
                 view.to_owned()
             }
         };
-        let object = format!("{}.shared_object()", value.tight());
+        let object = format!("{}.shared_object()", value.read_in_place().tight());
         if let Some(shared) = self.shared_dictionary_text(&object, item.as_str(), wanted) {
             return Ok(RustExpr::chain(self.carrier_format(
                 self.carrier()?,

@@ -762,14 +762,14 @@ impl FunctionEmitter<'_> {
             // treats the text as that declared type. Read it back out through
             // the checked extraction so a `(...args: any[]) => string` mapper
             // yields `String`s.
-            let call = RustExpr::chain(format!("smelt_callback.call({args})"));
+            let call = RustExpr::chain(format!("smelt_callback.call({args})")).owned();
             if self.renders_erased(function_ty.return_ty).unwrap_or(false) {
                 return call;
             }
             self.extract_rendered(&call, function_ty.return_ty, &self.render_scope())
                 .unwrap_or(call)
         } else {
-            RustExpr::atom(format!("(smelt_callback)({args})"))
+            RustExpr::atom(format!("(smelt_callback)({args})")).owned()
         }
     }
 

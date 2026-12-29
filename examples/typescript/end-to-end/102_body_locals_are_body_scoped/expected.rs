@@ -841,14 +841,14 @@ fn main() {
     _smelt_tmp_1
     });
     let make = _smelt_tmp_3;
-    let _smelt_tmp_4 = ((make)(5.0)).clone();
+    let _smelt_tmp_4 = (make)(5.0);
     let add_five = _smelt_tmp_4;
     let _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: f64| {
     let _smelt_tmp_1: f64 = closure_arg_0 * 2.0;
     _smelt_tmp_1
     });
     let twice = _smelt_tmp_5;
-    let _smelt_tmp_6 = ((make)(1.0)).clone();
+    let _smelt_tmp_6 = (make)(1.0);
     let _smelt_tmp_7: f64 = (_smelt_tmp_6)(0.0);
     let _smelt_tmp_8: f64 = (add_five)(_smelt_tmp_7);
     let _smelt_tmp_9: f64 = (twice)(_smelt_tmp_8);
@@ -869,7 +869,7 @@ fn main() {
     _smelt_tmp_1
     });
     let make = _smelt_tmp_4;
-    let _smelt_tmp_5 = ((make)(5.0)).clone();
+    let _smelt_tmp_5 = (make)(5.0);
     let add_five = _smelt_tmp_5;
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: f64| {
     let _smelt_tmp_1: f64 = closure_arg_0 * 2.0;
@@ -881,7 +881,7 @@ fn main() {
     _smelt_tmp_1
     });
     let repeat = _smelt_tmp_7;
-    let _smelt_tmp_8 = ((make)(2.0)).clone();
+    let _smelt_tmp_8 = (make)(2.0);
     let _smelt_tmp_9: f64 = (_smelt_tmp_8)(0.0);
     let _smelt_tmp_10: f64 = (add_five)(_smelt_tmp_9);
     let _smelt_tmp_11: f64 = (twice)(_smelt_tmp_10);

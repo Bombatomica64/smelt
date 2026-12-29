@@ -2076,15 +2076,15 @@ impl<K, V> SmeltJsMap<K, V> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn contains_key(&self, key: &K) -> bool { let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
     fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
-    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn insert(&self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
+    fn remove(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
@@ -2094,8 +2094,8 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
             Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
         }
     }
-    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
+    fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
         let hash = key.js_key_hash();
         let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
@@ -2310,7 +2310,7 @@ impl<T> SmeltJsSet<T> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
@@ -2324,8 +2324,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
     }
     fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn insert(&mut self, value: T) -> bool {
+    fn insert(&self, value: T) -> bool {
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
@@ -2336,8 +2335,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         store.entries.push(value);
         true
     }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn remove(&mut self, value: &T) -> bool {
+    fn remove(&self, value: &T) -> bool {
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
@@ -2347,7 +2345,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         true
     }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
+    fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
     fn is_superset(&self, other: &Self) -> bool { other.is_subset(self) }
@@ -6748,8 +6746,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_86: f64;
     let shared: SmeltArrayBuffer = SmeltArrayBuffer::new_shared(((8.0) as f64).max(0.0) as usize);
     let plain: SmeltArrayBuffer = SmeltArrayBuffer::new(((8.0) as f64).max(0.0) as usize);
-    let _smelt_tmp_10: f64 = shared.clone().byte_length();
-    let _smelt_tmp_11: f64 = plain.clone().byte_length();
+    let _smelt_tmp_10: f64 = shared.byte_length();
+    let _smelt_tmp_11: f64 = plain.byte_length();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_10), smelt_console_number(_smelt_tmp_11))); };
     _smelt_tmp_13 = shared.clone().is_shared();
     _smelt_tmp_14 = !shared.clone().is_shared();
@@ -6760,20 +6758,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_19 = JsString::from(format!("[object {}]", shared.clone().class_name()));
     _smelt_tmp_20 = JsString::from(format!("[object {}]", plain.class_name()));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_19), SmeltFormatArg::Text(&_smelt_tmp_20)]); };
-    over_shared = SmeltTypedArray::over_buffer(SmeltTypedArrayKind::Uint8, &shared.clone(), 0, None);
+    over_shared = SmeltTypedArray::over_buffer(SmeltTypedArrayKind::Uint8, &shared, 0, None);
     over_shared.set_index(0.0, 7.0);
-    _smelt_tmp_23 = over_shared.clone().buffer();
+    _smelt_tmp_23 = over_shared.buffer();
     _smelt_tmp_24 = _smelt_tmp_23.is_shared();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(over_shared.get(0.0).unwrap_or_else(smelt_number_hole)), _smelt_tmp_24)); };
-    copied = shared.clone().slice((0.0) as i64, Some((4.0) as i64));
-    _smelt_tmp_27 = copied.clone().byte_length();
+    copied = shared.slice((0.0) as i64, Some((4.0) as i64));
+    _smelt_tmp_27 = copied.byte_length();
     _smelt_tmp_28 = copied.is_shared();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_27), _smelt_tmp_28)); };
     buffer = SmeltArrayBuffer::new(((16.0) as f64).max(0.0) as usize);
-    view = SmeltDataView::over_buffer(&buffer.clone(), 0, None);
-    _smelt_tmp_32 = view.clone().byte_length();
-    _smelt_tmp_33 = view.clone().byte_offset();
-    _smelt_tmp_34 = view.clone().buffer();
+    view = SmeltDataView::over_buffer(&buffer, 0, None);
+    _smelt_tmp_32 = view.byte_length();
+    _smelt_tmp_33 = view.byte_offset();
+    _smelt_tmp_34 = view.buffer();
     _smelt_tmp_35 = _smelt_tmp_34.id() == buffer.id();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_32), smelt_console_number(_smelt_tmp_33), _smelt_tmp_35)); };
     _smelt_tmp_37 = true;
@@ -6803,17 +6801,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_61: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Float64, (8.0) as f64, false)?;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_61))); };
     windowed = SmeltDataView::over_buffer(&buffer, ((8.0) as f64).max(0.0) as usize, Some((((4.0)) as f64).max(0.0) as usize));
-    _smelt_tmp_64 = windowed.clone().byte_offset();
-    _smelt_tmp_65 = windowed.clone().byte_length();
+    _smelt_tmp_64 = windowed.byte_offset();
+    _smelt_tmp_65 = windowed.byte_length();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_64), smelt_console_number(_smelt_tmp_65))); };
     let _ = smelt_data_view_set_throwing(&windowed.clone(), SmeltTypedArrayKind::Int8, (0.0) as f64, 7.0, false)?;
     let _smelt_tmp_68: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Int8, (8.0) as f64, false)?;
     let _smelt_tmp_69: f64 = smelt_data_view_get_throwing(&windowed, SmeltTypedArrayKind::Int8, (0.0) as f64, false)?;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_68), smelt_console_number(_smelt_tmp_69))); };
-    shared_view = SmeltDataView::over_buffer(&shared.clone(), 0, None);
-    _smelt_tmp_72 = shared_view.clone().buffer();
+    shared_view = SmeltDataView::over_buffer(&shared, 0, None);
+    _smelt_tmp_72 = shared_view.buffer();
     _smelt_tmp_73 = _smelt_tmp_72.is_shared();
-    _smelt_tmp_74 = shared_view.clone().byte_length();
+    _smelt_tmp_74 = shared_view.byte_length();
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_73, smelt_console_number(_smelt_tmp_74))); };
     let _smelt_tmp_76: f64 = smelt_data_view_get_throwing(&shared_view, SmeltTypedArrayKind::Uint8, (0.0) as f64, false)?;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_76))); };

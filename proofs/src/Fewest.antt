@@ -1,0 +1,447 @@
+-- Which answer of `Sharing` has the fewest copies. A conflict is a set of sites that cannot all go
+-- without a copy. Conflicts that share no site each need a copy of their own, so as many copies as there
+-- are such conflicts is the least there can be: `fewest` holds whatever found the answer and the conflicts.
+--
+-- A site may weigh more than one, for a copy in a loop or in a function called often. A conflict then
+-- takes an amount from each of its sites, and no site gives more than it weighs. The weights are an
+-- estimate, and nothing in `Sharing` depends on them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff
+from smelt.Calls use At, here, there
+from smelt.Forget use same_or_not
+from smelt.Sharing use
+    Answer, Arrives, Block, Cell, Clash, Pointers, Program, Step, Turn, Valid,
+    at, point, slot, temp
+use smelt.Sharing
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+unfoldable pub member : ℕ → List ℕ → Bool
+member s [] = false
+member s (x ∷ xs) = eqb s x || member s xs
+
+unfoldable pub cost : (ℕ → ℕ) → (ℕ → Bool) → List ℕ → ℕ
+cost w copies [] = zero
+cost w copies (s ∷ ss) = cond (copies s) (w s) zero + cost w copies ss
+
+-- a conflict and the amount it takes from each of its sites
+abbrev pub Packing : Type 0
+Packing = List (List ℕ × ℕ)
+
+unfoldable pub total : Packing → ℕ
+total [] = zero
+total (c ∷ cs) = c.1 + total cs
+
+-- what is left of the weights
+unfoldable pub less : (ℕ → ℕ) → List ℕ → ℕ → ℕ → ℕ
+less w c m s = cond (member s c) (w s - m) (w s)
+
+-- does every site of the conflict count, and can it give the amount?
+unfoldable pub affords : List ℕ → (ℕ → ℕ) → ℕ → List ℕ → Bool
+affords sites w m [] = true
+affords sites w m (s ∷ c) = (member s sites && leb m (w s)) && affords sites w m c
+
+unfoldable pub packs : List ℕ → (ℕ → ℕ) → Packing → Bool
+packs sites w [] = true
+packs sites w (c ∷ cs) = affords sites w c.1 c.0 && packs sites (less w c.0 c.1) cs
+
+-- does the answer copy at one of the sites?
+unfoldable pub hits : (ℕ → Bool) → List ℕ → Bool
+hits copies [] = false
+hits copies (s ∷ c) = copies s || hits copies c
+
+-- every conflict of the packing is one for each answer the claim is about
+abbrev pub Conflicts : (Answer → Type 0) → Packing → Type 0
+Conflicts K q = (i : ℕ) (c : List ℕ × ℕ) → At 0 i q c → (b : Answer) → K b → hits b.copies c.0 ≡ true
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+-- taking an amount from a site changes no weight for the worse
+less_le : (w : ℕ → ℕ) (c : List ℕ) (m s : ℕ) → less w c m s ≤ w s
+unfolding less
+less_le w c m s = go (member s c)
+  where
+    go : (t : Bool) → cond t (w s - m) (w s) ≤ w s
+    go true = omega
+    go false = omega
+
+cost_less : (w : ℕ → ℕ) (c : List ℕ) (m : ℕ) (copies : ℕ → Bool) (sites : List ℕ)
+    → cost (less w c m) copies sites ≤ cost w copies sites
+unfolding cost
+cost_less w c m copies [] = omega
+cost_less w c m copies (s ∷ ss) = go (copies s) (less_le w c m s) (cost_less w c m copies ss)
+  where
+    go : (t : Bool) → less w c m s ≤ w s → cost (less w c m) copies ss ≤ cost w copies ss
+        → cond t (less w c m s) zero + cost (less w c m) copies ss ≤ cond t (w s) zero + cost w copies ss
+    go true h k = omega (h, k)
+    go false h k = omega k
+
+-- a copy at a site of the conflict pays for the amount
+paid : (w : ℕ → ℕ) (c : List ℕ) (m s : ℕ) (copies : ℕ → Bool) (sites : List ℕ)
+    → member s sites ≡ true → member s c ≡ true → m ≤ w s → copies s ≡ true
+    → m + cost (less w c m) copies sites ≤ cost w copies sites
+unfolding cost member less
+paid w c m s copies [] i j a k = absurd (grind_qf i)
+paid w c m s copies (x ∷ xs) i j a k = go (same_or_not s x) (λ h. paid w c m s copies xs h j a k)
+  where
+    left : m + less w c m s ≡ w s
+    left = rw j (omega a)
+    other : (t : Bool) → less w c m x ≤ w x
+        → m + cost (less w c m) copies xs ≤ cost w copies xs
+        → m + (cond t (less w c m x) zero + cost (less w c m) copies xs)
+          ≤ cond t (w x) zero + cost w copies xs
+    other true h l = omega (h, l)
+    other false h l = omega l
+    go : (s ≡ x) ⊎ (s ≢ x)
+        → (member s xs ≡ true → m + cost (less w c m) copies xs ≤ cost w copies xs)
+        → m + (cond (copies x) (less w c m x) zero + cost (less w c m) copies xs)
+          ≤ cond (copies x) (w x) zero + cost w copies xs
+    go (inl q) more =
+        subst (λ y. m + (cond (copies y) (less w c m y) zero + cost (less w c m) copies xs)
+            ≤ cond (copies y) (w y) zero + cost w copies xs) q
+          (rw k (omega (left, cost_less w c m copies xs)))
+    go (inr q) more = other (copies x) (less_le w c m x) (more (rest (eqb s x) refl i))
+      where
+        rest : (t : Bool) → eqb s x ≡ t → (t || member s xs) ≡ true → member s xs ≡ true
+        rest true e h = absurd (q ((eqb-eq-true_iff s x).0 e))
+        rest false e h = h
+
+-- a conflict that is met has a site that copies, counts, and gives the amount
+met : (sites : List ℕ) (w : ℕ → ℕ) (m : ℕ) (copies : ℕ → Bool) (c : List ℕ)
+    → affords sites w m c ≡ true → hits copies c ≡ true
+    → (s : ℕ) × (member s sites ≡ true) × (member s c ≡ true) × (m ≤ w s) × (copies s ≡ true)
+unfolding affords hits member
+met sites w m copies [] a h = absurd (grind_qf h)
+met sites w m copies (x ∷ c) a h =
+    go (copies x) refl h
+      (λ k. met sites w m copies c (both (member x sites && leb m (w x)) (affords sites w m c) a).1 k)
+  where
+    go : (t : Bool) → copies x ≡ t → (t || hits copies c) ≡ true
+        → (hits copies c ≡ true
+            → (s : ℕ) × (member s sites ≡ true) × (member s c ≡ true) × (m ≤ w s) × (copies s ≡ true))
+        → (s : ℕ) × (member s sites ≡ true) × ((eqb s x || member s c) ≡ true) × (m ≤ w s)
+          × (copies s ≡ true)
+    go true e k more =
+        let g = both (member x sites) (leb m (w x))
+            (both (member x sites && leb m (w x)) (affords sites w m c) a).0 in
+        (x, g.0, rw ((eqb-eq-true_iff x x).1 refl) refl, (leb-eq-true_iff m (w x)).0 g.1, e)
+    go false e k more =
+        let r = more k in (r.0, r.1, or_true (eqb r.0 x) (member r.0 c) r.2, r.3, r.4)
+      where
+        or_true : (p q : Bool) → q ≡ true → (p || q) ≡ true
+        or_true true q z = refl
+        or_true false q z = z
+
+-- the conflicts are a lower bound
+pub at_least : (sites : List ℕ) (w : ℕ → ℕ) (q : Packing) (copies : ℕ → Bool)
+    → packs sites w q ≡ true
+    → ((i : ℕ) (c : List ℕ × ℕ) → At 0 i q c → hits copies c.0 ≡ true)
+    → total q ≤ cost w copies sites
+unfolding total packs
+at_least sites w q copies e h = go w 0 q e h
+  where
+    go : (w : ℕ → ℕ) (n : ℕ) (q : Packing) → packs sites w q ≡ true
+        → ((i : ℕ) (c : List ℕ × ℕ) → At n i q c → hits copies c.0 ≡ true)
+        → total q ≤ cost w copies sites
+    go w n [] e h = omega
+    go w n (c ∷ cs) e h =
+        let t = both (affords sites w c.1 c.0) (packs sites (less w c.0 c.1) cs) e in
+        let m = met sites w c.1 copies c.0 t.0 (h n c here) in
+        omega (paid w c.0 c.1 m.0 copies sites m.1 m.2 m.3 m.4,
+          go (less w c.0 c.1) (suc n) cs t.1 (λ i d k. h i d (there k)))
+
+-- An answer that costs as much as the conflicts add up to is the cheapest. `K` says among which answers:
+-- all of them, or those with the same names lent, or the same parameters.
+pub fewest : (K : Answer → Type 0) (sites : List ℕ) (w : ℕ → ℕ) (q : Packing) (a : Answer)
+    → packs sites w q ≡ true → Conflicts K q → cost w a.copies sites ≡ total q
+    → (b : Answer) → K b → cost w a.copies sites ≤ cost w b.copies sites
+fewest K sites w q a e c h b k = omega (h, at_least sites w q b.copies e (λ i d m. c i d m b k))
+
+-- the easy case, without a packing: every copy is one that no answer can leave out
+pub forced : (K : Answer → Type 0) (sites : List ℕ) (w : ℕ → ℕ) (a : Answer)
+    → ((s : ℕ) → a.copies s ≡ true → (b : Answer) → K b → b.copies s ≡ true)
+    → (b : Answer) → K b → cost w a.copies sites ≤ cost w b.copies sites
+unfolding cost
+forced K [] w a h b k = omega
+forced K (s ∷ ss) w a h b k =
+    go (a.copies s) (b.copies s) (λ e. h s e b k) (forced K ss w a h b k)
+  where
+    go : (x y : Bool) → (x ≡ true → y ≡ true) → cost w a.copies ss ≤ cost w b.copies ss
+        → cond x (w s) zero + cost w a.copies ss ≤ cond y (w s) zero + cost w b.copies ss
+    go true true i l = omega l
+    go true false i l = absurd (grind_qf (i refl))
+    go false true i l = omega l
+    go false false i l = omega l
+
+-- groups of sites can be settled one by one
+cost_joined : (w : ℕ → ℕ) (copies : ℕ → Bool) (xs ys : List ℕ)
+    → cost w copies (xs ++ ys) ≡ cost w copies xs + cost w copies ys
+unfolding cost
+cost_joined w copies [] ys = omega
+cost_joined w copies (x ∷ xs) ys = omega (cost_joined w copies xs ys)
+
+pub groups_add : (K : Answer → Type 0) (w : ℕ → ℕ) (xs ys : List ℕ) (a : Answer)
+    → ((b : Answer) → K b → cost w a.copies xs ≤ cost w b.copies xs)
+    → ((b : Answer) → K b → cost w a.copies ys ≤ cost w b.copies ys)
+    → (b : Answer) → K b → cost w a.copies (xs ++ ys) ≤ cost w b.copies (xs ++ ys)
+groups_add K w xs ys a h g b k =
+    omega (cost_joined w a.copies xs ys, cost_joined w b.copies xs ys, h b k, g b k)
+
+-- What makes a set of sites a conflict. Try the answer that copies everywhere but at those sites. If it
+-- has a clash, so has every answer that leaves out those copies and maybe others, provided that it
+-- decides the names of the clash the same way. `T` holds those names, by function.
+abbrev pub Names : Type 0
+Names = ℕ → ℕ → Bool
+
+abbrev pub Alike : Names → Answer → Answer → Type 0
+Alike T a b = (f x : ℕ) → T f x ≡ true → b.own f x ≡ a.own f x
+
+-- whatever a name of `T` borrows from is in `T` too
+abbrev pub Closed : Names → Answer → ℕ → List Block → Type 0
+Closed T a f b = (s y x : ℕ) (rest : List Step) (next : List ℕ) (π : Pointers)
+    → Arrives (a.own f) a.copies b (Sharing.site s y x ∷ rest) next π
+    → a.copies s ≡ false → T f y ≡ true → T f x ≡ true
+
+-- the names a clash is about
+pub Inside : (T : Names) {a : Answer} {f : ℕ} {b : List Block} {π : Pointers} {rest : List Step}
+    {next : List ℕ} {step : Step} → Clash a f b π rest next step → Type 0
+Inside T {f = f} (Sharing.overwritten {x = x} {z = z} h e q l k) = (T f x ≡ true) × (T f z ≡ true)
+Inside T {f = f} (Sharing.lent_changed {x = x} e) = T f x ≡ true
+Inside T {f = f} (Sharing.lent_moved {y = y} {x = x} c e k) = (T f y ≡ true) × (T f x ≡ true)
+Inside T {f = f} (Sharing.moved_used {y = y} {x = x} {z = z} c e k q l h) =
+    (T f y ≡ true) × (T f x ≡ true) × (T f z ≡ true)
+Inside T {f = f} (Sharing.lent_given {g = g} {i = i} {x = x} m e k) = (T g i ≡ true) × (T f x ≡ true)
+Inside T {f = f} (Sharing.given_used {g = g} {i = i} {x = x} {z = z} m e k l h) =
+    (T g i ≡ true) × (T f x ≡ true) × (T f z ≡ true)
+Inside T {f = f} (Sharing.given_twice {g = g} {i = i} {x = x} {z = z} m k q e h l) =
+    (T g i ≡ true) × (T f x ≡ true) × (T f z ≡ true)
+
+-- the names of `T` that read a variable of an owner still do
+abbrev pub Follows : (T : ℕ → Bool) (own₁ own₂ : ℕ → Bool) → Pointers → Pointers → Type 0
+Follows T own₁ own₂ π ρ = (z x : ℕ) → T z ≡ true → at own₁ π z ≡ slot x → at own₂ ρ z ≡ slot x
+
+temp_slot : (s x : ℕ) → temp s ≡ slot x → ⊥
+unfolding Sharing.same_cell
+temp_slot s x e = absurd (grind_qf (sym (Sharing.same_refl (slot x)) ∙ ap (λ c. Sharing.same_cell c (slot x)) (sym e)))
+
+outer_slot : (i x : ℕ) → Sharing.outer i ≡ slot x → ⊥
+unfolding Sharing.same_cell
+outer_slot i x e =
+    absurd (grind_qf (sym (Sharing.same_refl (slot x)) ∙ ap (λ c. Sharing.same_cell c (slot x)) (sym e)))
+
+-- a name of `T` that owns reads its own variable under both
+own_follows : (own₁ own₂ : ℕ → Bool) (π ρ : Pointers) (z x : ℕ) → own₂ z ≡ own₁ z → own₁ z ≡ true
+    → at own₁ π z ≡ slot x → at own₂ ρ z ≡ slot x
+own_follows own₁ own₂ π ρ z x s e h =
+    Sharing.at_owned own₂ ρ z (s ∙ e) ∙ sym (Sharing.at_owned own₁ π z e) ∙ h
+
+-- a name filled by one step, given what the others read
+filled : (T : ℕ → Bool) (own₁ own₂ : ℕ → Bool) (π ρ : Pointers) (y : ℕ) (c d : Cell)
+    → ((z : ℕ) → T z ≡ true → own₂ z ≡ own₁ z)
+    → own₁ y ≡ false → own₂ y ≡ false
+    → (T y ≡ true → (x : ℕ) → c ≡ slot x → d ≡ slot x)
+    → Follows T own₁ own₂ π ρ → Follows T own₁ own₂ (point π y c) (point ρ y d)
+filled T own₁ own₂ π ρ y c d same e₁ e₂ now g z x t h = go (same_or_not z y)
+  where
+    go : (z ≡ y) ⊎ (z ≢ y) → at own₂ (point ρ y d) z ≡ slot x
+    go (inl q) =
+        ap (at own₂ (point ρ y d)) q ∙ Sharing.at_lent own₂ ρ y d e₂
+        ∙ now (subst (λ i. T i ≡ true) q t) x
+            (sym (Sharing.at_lent own₁ π y c e₁) ∙ ap (at own₁ (point π y c)) (sym q) ∙ h)
+    go (inr q) =
+        Sharing.at_other own₂ ρ y d z q ∙ g z x t (sym (Sharing.at_other own₁ π y c z q) ∙ h)
+
+-- a name outside `T` may be filled in any way
+aside : (T : ℕ → Bool) (own₁ own₂ : ℕ → Bool) (π ρ : Pointers) (y : ℕ) (c d : Cell) → T y ≡ false
+    → Follows T own₁ own₂ π ρ
+    → Follows T own₁ own₂ (point π y c) ρ × Follows T own₁ own₂ π (point ρ y d)
+      × Follows T own₁ own₂ (point π y c) (point ρ y d)
+aside T own₁ own₂ π ρ y c d f g =
+    (λ z x t h. g z x t (sym (Sharing.at_other own₁ π y c z (apart z t)) ∙ h),
+      λ z x t h. Sharing.at_other own₂ ρ y d z (apart z t) ∙ g z x t h,
+      λ z x t h. Sharing.at_other own₂ ρ y d z (apart z t)
+        ∙ g z x t (sym (Sharing.at_other own₁ π y c z (apart z t)) ∙ h))
+  where
+    apart : (z : ℕ) → T z ≡ true → z ≢ y
+    apart z t q = absurd (grind_qf (sym t ∙ ap T q ∙ f))
+
+-- one step, under an answer that leaves out more copies
+turned : (T : ℕ → Bool) (own₁ own₂ c₁ c₂ : ℕ → Bool) (step : Step) (π π' ρ : Pointers)
+    → ((z : ℕ) → T z ≡ true → own₂ z ≡ own₁ z)
+    → ((s : ℕ) → c₁ s ≡ false → c₂ s ≡ false)
+    → ((s y x : ℕ) → step ≡ Sharing.site s y x → c₁ s ≡ false → T y ≡ true → T x ≡ true)
+    → Follows T own₁ own₂ π ρ → Turn own₁ c₁ step π π'
+    → (ρ' : Pointers) × Turn own₂ c₂ step ρ ρ' × Follows T own₁ own₂ π' ρ'
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g Sharing.changed = (ρ, Sharing.changed, g)
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g Sharing.looked = (ρ, Sharing.looked, g)
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g Sharing.called = (ρ, Sharing.called, g)
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.fresh_owned {s = s} {x = x} e) =
+    go (T x) refl (own₂ x) refl
+  where
+    go : (t : Bool) → T x ≡ t → (w : Bool) → own₂ x ≡ w
+        → (ρ' : Pointers) × Turn own₂ c₂ (Sharing.fresh s x) ρ ρ' × Follows T own₁ own₂ π ρ'
+    go t f true k = (ρ, Sharing.fresh_owned k, g)
+    go true f false k = absurd (grind_qf (sym k ∙ same x f ∙ e))
+    go false f false k =
+        (point ρ x (temp s), Sharing.fresh_lent k, (aside T own₁ own₂ π ρ x (temp s) (temp s) f g).1)
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.fresh_lent {s = s} {x = x} e) =
+    go (T x) refl (own₂ x) refl
+  where
+    go : (t : Bool) → T x ≡ t → (w : Bool) → own₂ x ≡ w
+        → (ρ' : Pointers) × Turn own₂ c₂ (Sharing.fresh s x) ρ ρ'
+          × Follows T own₁ own₂ (point π x (temp s)) ρ'
+    go t f false k =
+        (point ρ x (temp s), Sharing.fresh_lent k,
+          filled T own₁ own₂ π ρ x (temp s) (temp s) same e k (λ u i h. h) g)
+    go true f true k = absurd (grind_qf (sym k ∙ same x f ∙ e))
+    go false f true k =
+        (ρ, Sharing.fresh_owned k, (aside T own₁ own₂ π ρ x (temp s) (temp s) f g).0)
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.owned {s = s} {y = y} {x = x} e) =
+    go (T y) refl (own₂ y) refl (c₂ s) refl
+  where
+    go : (t : Bool) → T y ≡ t → (w : Bool) → own₂ y ≡ w → (c : Bool) → c₂ s ≡ c
+        → (ρ' : Pointers) × Turn own₂ c₂ (Sharing.site s y x) ρ ρ' × Follows T own₁ own₂ π ρ'
+    go t f true k c m = (ρ, Sharing.owned k, g)
+    go true f false k c m = absurd (grind_qf (sym k ∙ same y f ∙ e))
+    go false f false k true m =
+        (point ρ y (temp s), Sharing.copied k m, (aside T own₁ own₂ π ρ y (temp s) (temp s) f g).1)
+    go false f false k false m =
+        (point ρ y (at own₂ ρ x), Sharing.borrowed k m,
+          (aside T own₁ own₂ π ρ y (temp s) (at own₂ ρ x) f g).1)
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.copied {s = s} {y = y} {x = x} e j) =
+    go (T y) refl (own₂ y) refl (c₂ s) refl
+  where
+    go : (t : Bool) → T y ≡ t → (w : Bool) → own₂ y ≡ w → (c : Bool) → c₂ s ≡ c
+        → (ρ' : Pointers) × Turn own₂ c₂ (Sharing.site s y x) ρ ρ'
+          × Follows T own₁ own₂ (point π y (temp s)) ρ'
+    go true f true k c m = absurd (grind_qf (sym k ∙ same y f ∙ e))
+    go false f true k c m = (ρ, Sharing.owned k, (aside T own₁ own₂ π ρ y (temp s) (temp s) f g).0)
+    go t f false k true m =
+        (point ρ y (temp s), Sharing.copied k m,
+          filled T own₁ own₂ π ρ y (temp s) (temp s) same e k (λ u i h. h) g)
+    go t f false k false m =
+        (point ρ y (at own₂ ρ x), Sharing.borrowed k m,
+          filled T own₁ own₂ π ρ y (temp s) (at own₂ ρ x) same e k (λ u i h. absurd (temp_slot s i h)) g)
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.borrowed {s = s} {y = y} {x = x} e j) =
+    go (T y) refl (own₂ y) refl
+  where
+    go : (t : Bool) → T y ≡ t → (w : Bool) → own₂ y ≡ w
+        → (ρ' : Pointers) × Turn own₂ c₂ (Sharing.site s y x) ρ ρ'
+          × Follows T own₁ own₂ (point π y (at own₁ π x)) ρ'
+    go true f true k = absurd (grind_qf (sym k ∙ same y f ∙ e))
+    go false f true k =
+        (ρ, Sharing.owned k, (aside T own₁ own₂ π ρ y (at own₁ π x) (temp s) f g).0)
+    go t f false k =
+        (point ρ y (at own₂ ρ x), Sharing.borrowed k (more s j),
+          filled T own₁ own₂ π ρ y (at own₁ π x) (at own₂ ρ x) same e k
+            (λ u i h. g x i (closed s y x refl j u) h) g)
+
+arrives_too : (T : Names) (a a' : Answer) (f : ℕ) (b : List Block) → Alike T a a'
+    → ((s : ℕ) → a.copies s ≡ false → a'.copies s ≡ false) → Closed T a f b
+    → (rest : List Step) (next : List ℕ) (π : Pointers) → Arrives (a.own f) a.copies b rest next π
+    → (ρ : Pointers) × Arrives (a'.own f) a'.copies b rest next ρ × Follows (T f) (a.own f) (a'.own f) π ρ
+arrives_too T a a' f b same more closed rest next π (Sharing.enters h) =
+    (Sharing.outer, Sharing.enters h, λ z x t e. go z x t (a.own f z) refl e)
+  where
+    go : (z x : ℕ) → T f z ≡ true → (w : Bool) → a.own f z ≡ w → at (a.own f) Sharing.outer z ≡ slot x
+        → at (a'.own f) Sharing.outer z ≡ slot x
+    go z x t true k e = own_follows (a.own f) (a'.own f) Sharing.outer Sharing.outer z x (same f z t) k e
+    go z x t false k e = absurd (outer_slot z x (subst (λ w. cond w (slot z) (Sharing.outer z) ≡ slot x) k e))
+arrives_too T a a' f b same more closed rest next ρ₀ (Sharing.steps {step = step} {π = π} r t) =
+    let u = arrives_too T a a' f b same more closed (step ∷ rest) next π r in
+    let w = turned (T f) (a.own f) (a'.own f) a.copies a'.copies step π ρ₀ u.0
+        (same f) more
+        (λ s y x q. closed s y x rest next π (subst (λ i. Arrives (a.own f) a.copies b (i ∷ rest) next π) q r))
+        u.2 t in
+    (w.0, Sharing.steps u.1 w.1, w.2)
+arrives_too T a a' f b same more closed _ _ π (Sharing.follows {next = next} r i k) =
+    let u = arrives_too T a a' f b same more closed [] next π r in
+    (u.0, Sharing.follows u.1 i k, u.2)
+
+clashes_too : (T : Names) (a a' : Answer) (f : ℕ) (b : List Block) → Alike T a a'
+    → ((s : ℕ) → a.copies s ≡ false → a'.copies s ≡ false)
+    → (step : Step) (rest : List Step) (next : List ℕ) (π ρ : Pointers)
+    → Follows (T f) (a.own f) (a'.own f) π ρ
+    → (c : Clash a f b π rest next step) → Inside T c → Clash a' f b ρ rest next step
+unfolding Inside
+clashes_too T a a' f b same more step rest next π ρ g (Sharing.overwritten {x = x} {z = z} h e q l k) t =
+    Sharing.overwritten h (same f x t.0 ∙ e) q l (g z x t.1 k)
+clashes_too T a a' f b same more step rest next π ρ g (Sharing.lent_changed {x = x} e) t =
+    Sharing.lent_changed (same f x t ∙ e)
+clashes_too T a a' f b same more step rest next π ρ g (Sharing.lent_moved {s = s} {y = y} {x = x} c e k) t =
+    Sharing.lent_moved (more s c) (same f y t.0 ∙ e) (same f x t.1 ∙ k)
+clashes_too T a a' f b same more step rest next π ρ g
+    (Sharing.moved_used {s = s} {y = y} {x = x} {z = z} c e k q l h) t =
+    Sharing.moved_used (more s c) (same f y t.0 ∙ e) (same f x t.1 ∙ k) q l (g z x t.2 h)
+clashes_too T a a' f b same more step rest next π ρ g
+    (Sharing.lent_given {g = h} {i = i} {x = x} m e k) t =
+    Sharing.lent_given m (same h i t.0 ∙ e) (same f x t.1 ∙ k)
+clashes_too T a a' f b same more step rest next π ρ g
+    (Sharing.given_used {g = h} {i = i} {x = x} {z = z} m e k l j) t =
+    Sharing.given_used m (same h i t.0 ∙ e) (same f x t.1 ∙ k) l (g z x t.2 j)
+clashes_too T a a' f b same more step rest next π ρ g
+    (Sharing.given_twice {g = h} {i = i} {x = x} {z = z} m l q e k j) t =
+    Sharing.given_twice m l q (same h i t.0 ∙ e) (same f x t.1 ∙ k) (g z x t.2 j)
+
+-- every other answer that leaves out the same copies has the clash as well
+pub clash_stays : (p : Program) (T : Names) (a a' : Answer) (f : ℕ) (b : List Block) → At 0 f p b
+    → Alike T a a' → ((s : ℕ) → a.copies s ≡ false → a'.copies s ≡ false) → Closed T a f b
+    → (step : Step) (rest : List Step) (next : List ℕ) (π : Pointers)
+    → Arrives (a.own f) a.copies b (step ∷ rest) next π
+    → (c : Clash a f b π rest next step) → Inside T c → Valid p a' → ⊥
+clash_stays p T a a' f b h same more closed step rest next π r c t ok =
+    let u = arrives_too T a a' f b same more closed (step ∷ rest) next π r in
+    (ok f b h step rest next u.0 u.1).0 (clashes_too T a a' f b same more step rest next π u.0 u.2 c t)
+
+-- the answer that copies everywhere but at the sites `c`
+abbrev pub only : Names → List ℕ → Answer
+only own c = record { own = own; copies = λ s. not (member s c) }
+
+shared_then : (copies : ℕ → Bool) (c : List ℕ) → hits copies c ≡ false
+    → (s : ℕ) → not (member s c) ≡ false → copies s ≡ false
+unfolding hits member
+shared_then copies [] h s e = absurd (grind_qf e)
+shared_then copies (x ∷ c) h s e = go (copies x) refl h (same_or_not s x) (λ k. shared_then copies c k s)
+  where
+    go : (t : Bool) → copies x ≡ t → (t || hits copies c) ≡ false → (s ≡ x) ⊎ (s ≢ x)
+        → (hits copies c ≡ false → not (member s c) ≡ false → copies s ≡ false) → copies s ≡ false
+    go true k i q more = absurd (grind_qf i)
+    go false k i (inl q) more = ap copies q ∙ k
+    go false k i (inr q) more =
+        more i (sym (ap not (rw ((eqb-eq-false_iff s x).1 q) refl)) ∙ e)
+
+-- So the sites are a conflict: every valid answer that decides the names of the clash that way copies at
+-- one of them.
+pub conflict : (p : Program) (T own : Names) (c : List ℕ) (f : ℕ) (b : List Block) → At 0 f p b
+    → Closed T (only own c) f b
+    → (step : Step) (rest : List Step) (next : List ℕ) (π : Pointers)
+    → Arrives (own f) (only own c).copies b (step ∷ rest) next π
+    → (k : Clash (only own c) f b π rest next step) → Inside T k
+    → (a : Answer) → Valid p a → Alike T (only own c) a → hits a.copies c ≡ true
+conflict p T own c f b h closed step rest next π r k t a ok same = go (hits a.copies c) refl
+  where
+    go : (w : Bool) → hits a.copies c ≡ w → w ≡ true
+    go true e = refl
+    go false e =
+        absurd (clash_stays p T (only own c) a f b h same (shared_then a.copies c e) closed
+          step rest next π r k t ok)
+
+-- a conflict whichever way one more name is decided does not depend on that name
+pub either_way : (K : Answer → Type 0) (c : List ℕ) (f x : ℕ)
+    → ((a : Answer) → K a → a.own f x ≡ true → hits a.copies c ≡ true)
+    → ((a : Answer) → K a → a.own f x ≡ false → hits a.copies c ≡ true)
+    → (a : Answer) → K a → hits a.copies c ≡ true
+either_way K c f x h g a k = go (a.own f x) refl
+  where
+    go : (w : Bool) → a.own f x ≡ w → hits a.copies c ≡ true
+    go true e = h a k e
+    go false e = g a k e
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding member cost total less affords packs
+runs = tt

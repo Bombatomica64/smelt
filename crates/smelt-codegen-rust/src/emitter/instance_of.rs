@@ -65,7 +65,7 @@ impl FunctionEmitter<'_> {
     /// operand has already been evaluated by MIR lowering.
     ///
     /// No absent value is an instance of anything, so `T | null | undefined`,
-    /// held as an option in an option, is asked as the one option it flattens to.
+    /// held as an option in an option, is asked about the inner one.
     pub(super) fn instance_of_expr(
         &self,
         operand: &Operand,
@@ -89,13 +89,21 @@ impl FunctionEmitter<'_> {
         } else {
             self.operand_expr(operand)?
         };
+        let mut around = Vec::new();
         while let Some(&Type::Optional(inner, _)) = self.mir.types.get(value_ty)
             && matches!(self.mir.types.get(inner), Some(Type::Optional(..)))
         {
             value_ty = inner;
-            value = value.cloned_value().postfix(".flatten()");
+            around.push(value.read_in_place());
+            value = RustExpr::reference("smelt_inner");
         }
-        self.single_absence_instance_of_expr(&value, value_ty, class)
+        let check = self.single_absence_instance_of_expr(&value, value_ty, class)?;
+        Ok(around.into_iter().rev().fold(check, |inner, outer| {
+            outer.postfix(format!(
+                ".as_ref().is_some_and(|smelt_inner| {})",
+                inner.delimited()
+            ))
+        }))
     }
 
     /// [`Self::instance_of_expr`] for a value with at most one optional layer.
@@ -719,7 +727,7 @@ impl FunctionEmitter<'_> {
         let Some(check) = self.tagged_instance_check(static_class, class) else {
             return Ok(None);
         };
-        Ok(Some(RustExpr::atom(check(value.tight().as_ref()))))
+        Ok(Some(RustExpr::atom(check(&value.read_in_place().tight()))))
     }
 
     /// The test of whether an instance held at `static_class`, given as a place

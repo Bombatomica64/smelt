@@ -1462,13 +1462,13 @@ fn main() {
     SMELT_GLOBAL_TABLE_3.with(|_| ());
     SMELT_GLOBAL_SNAPSHOT_4.with(|_| ());
     let _smelt_tmp_9: f64 = { let smelt_global_value = 10.0; SMELT_GLOBAL_SEED_1.set(smelt_global_value); smelt_global_value };
-    let _smelt_tmp_10: JsString = read_p(JsString::from("k"));
+    let _smelt_tmp_10: JsString = read_p(&JsString::from("k"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     _smelt_tmp_12 = (cnt)();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_12))); };
     let _smelt_tmp_14: JsString = greet();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
-    let _smelt_tmp_16: f64 = lookup(JsString::from("four"));
+    let _smelt_tmp_16: f64 = lookup(&JsString::from("four"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_16))); };
     let _smelt_tmp_18: f64 = snapshot_seed();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_18))); };
@@ -1486,9 +1486,9 @@ pub(crate) fn zero() -> f64 {
     return 0.0;
 }
 
-pub(crate) fn read_p(key: JsString) -> JsString {
+pub(crate) fn read_p(key: &JsString) -> JsString {
     let _smelt_tmp_2: SmeltRecord<JsString, (f64, JsString)> = SMELT_GLOBAL_P_2.with(|smelt_value| smelt_value.borrow().clone());
-    let entry: Option<(f64, JsString)> = _smelt_tmp_2.get(&key);
+    let entry: Option<(f64, JsString)> = _smelt_tmp_2.get(key);
     let _smelt_tmp_4: (f64, JsString) = entry.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
     let _smelt_tmp_5: f64 = _smelt_tmp_4.0.clone();
     let _smelt_tmp_6: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
@@ -1502,9 +1502,9 @@ pub(crate) fn greet() -> JsString {
     return JsString::from("hello");
 }
 
-pub(crate) fn lookup(key: JsString) -> f64 {
+pub(crate) fn lookup(key: &JsString) -> f64 {
     let _smelt_tmp_1: SmeltRecord<JsString, f64> = SMELT_GLOBAL_TABLE_3.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_2: Option<f64> = _smelt_tmp_1.get(&key);
+    let _smelt_tmp_2: Option<f64> = _smelt_tmp_1.get(key);
     let _smelt_tmp_3: f64 = _smelt_tmp_2.unwrap_or(f64::NAN);
     return _smelt_tmp_3;
 }

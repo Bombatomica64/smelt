@@ -337,11 +337,9 @@ impl FunctionEmitter<'_> {
         function: &smelt_hir::FunctionType,
         index: usize,
     ) -> bool {
-        function.mutable_params.contains(&index)
-            && !function
-                .params
-                .get(index)
-                .is_some_and(|ty| self.is_reference_class_type(*ty))
+        self.context
+            .written_parameters(self.mir)
+            .callback_writes(self.mir, function, index)
     }
 
     /// Returns whether a type is a reference class (handle newtype).

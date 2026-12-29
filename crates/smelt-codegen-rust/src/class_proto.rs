@@ -656,11 +656,12 @@ fn erased_callable_adapter(
             &given_or_undefined(index),
             local.ty,
         )?;
-        args.push(if adopts.is_some() {
+        let recovered = if adopts.is_some() {
             RustExpr::atom(adopting(value.into_string()))
         } else {
             value
-        });
+        };
+        args.push(method_emitter.given_to(function, Some(*param), recovered));
     }
     // A throwing method returns `Result<_, Box<dyn Error>>`; the erased
     // callback's own return type is the same `Result`, so the `?` propagates

@@ -25,7 +25,7 @@ fn a_tuple_of_any_length_is_a_typed_tuple() -> TestResult {
     ensure_signatures(
         &program,
         &[
-            "fn f(args: SmeltPyTuple<SmeltPyInt>)",
+            "fn f(args: &SmeltPyTuple<SmeltPyInt>)",
             "fn none(xs: SmeltPyTuple<String>) -> SmeltPyTuple<String>",
             "fn pick(t: Option<SmeltPyTuple<SmeltPyInt>>) -> SmeltPyInt",
         ],
@@ -55,7 +55,7 @@ fn a_call_is_bound_when_it_runs() -> TestResult {
         &program,
         &[
             "fn g(a: SmeltPyInt, b: SmeltPyInt, k: SmeltPyInt, j: SmeltPyInt) -> String",
-            "fn target(a: SmeltPyInt, b: Option<SmeltPyInt>, z: Option<SmeltPyInt>, r: SmeltPyTuple<SmeltPyInt>) -> String",
+            "fn target(a: SmeltPyInt, b: Option<SmeltPyInt>, z: Option<SmeltPyInt>, r: &SmeltPyTuple<SmeltPyInt>) -> String",
         ],
     )
 }
@@ -81,7 +81,7 @@ fn keywords_reach_their_parameters_or_kwargs() -> TestResult {
     let program = verified_program("keywords_spread")?;
     ensure_signatures(
         &program,
-        &["fn pk(a: SmeltPyInt, kw: SmeltRecord<String, SmeltPyInt>) -> String"],
+        &["fn pk(a: SmeltPyInt, kw: &SmeltRecord<String, SmeltPyInt>) -> String"],
     )
 }
 
@@ -121,7 +121,7 @@ fn a_protocol_passes_the_items_it_received() -> TestResult {
     let program = verified_program("protocols_with_items")?;
     ensure_signatures(
         &program,
-        &["fn log(text: String, level: Option<SmeltPyInt>, rest: SmeltPyTuple<SmeltPyInt>)"],
+        &["fn log(text: &String, level: Option<SmeltPyInt>, rest: &SmeltPyTuple<SmeltPyInt>)"],
     )
 }
 
@@ -164,7 +164,7 @@ fn a_function_value_binds_what_it_is_called_with() -> TestResult {
     ensure_signatures(
         &program,
         &[
-            "fn call(f: ::std::rc::Rc<dyn Fn(SmeltPyInt, SmeltPyInt) -> SmeltPyInt>, xs: SmeltList<SmeltPyInt>)",
+            "fn call(f: ::std::rc::Rc<dyn Fn(SmeltPyInt, SmeltPyInt) -> SmeltPyInt>, xs: &SmeltList<SmeltPyInt>)",
         ],
     )
 }

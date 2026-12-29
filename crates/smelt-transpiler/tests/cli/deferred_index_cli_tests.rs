@@ -276,7 +276,7 @@ fn indexed_access_return_is_typed_at_each_call() -> TestResult {
     let (generated, stdout) = build_and_run("indexed_access_return_is_typed_at_each_call", source)?;
     ensure(
         generated.contains(
-            "pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: SmeltUnknown, key: K) -> SmeltUnknown {",
+            "pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: &SmeltUnknown, key: &K) -> SmeltUnknown {",
         ),
         format!("`pluck` is no longer emitted erased:\n{generated}"),
     )?;

@@ -1937,15 +1937,15 @@ impl<K, V> SmeltJsMap<K, V> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn contains_key(&self, key: &K) -> bool { let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
     fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
-    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn insert(&self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
+    fn remove(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
@@ -1955,8 +1955,8 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
             Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
         }
     }
-    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
+    fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
         let hash = key.js_key_hash();
         let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
@@ -2172,7 +2172,7 @@ impl<T> SmeltJsSet<T> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
@@ -2186,8 +2186,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
     }
     fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn insert(&mut self, value: T) -> bool {
+    fn insert(&self, value: T) -> bool {
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
@@ -2198,8 +2197,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         store.entries.push(value);
         true
     }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn remove(&mut self, value: &T) -> bool {
+    fn remove(&self, value: &T) -> bool {
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
@@ -2209,7 +2207,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         true
     }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
+    fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
     fn is_superset(&self, other: &Self) -> bool { other.is_subset(self) }
@@ -6407,10 +6405,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_16 = &huge * &huge;
     let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("2^73 and up:"), huge, _smelt_tmp_15, _smelt_tmp_16)); };
     _smelt_tmp_18 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![195.0, 17.0, 34.0, 51.0, 68.0, 85.0, 102.0, 119.0]; smelt_list_items });
-    let _smelt_tmp_19: ::num_bigint::BigInt = as_big_int(_smelt_tmp_18)?;
+    let _smelt_tmp_19: ::num_bigint::BigInt = as_big_int(&_smelt_tmp_18)?;
     let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("bytes:"), _smelt_tmp_19)); };
     _smelt_tmp_21 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![33.0, 225.0, 158.0, 12.0, 155.0, 171.0, 35.0, 255.0, 255.0, 240.0]; smelt_list_items });
-    let _smelt_tmp_22: ::num_bigint::BigInt = as_big_int(_smelt_tmp_21)?;
+    let _smelt_tmp_22: ::num_bigint::BigInt = as_big_int(&_smelt_tmp_21)?;
     let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("ten bytes:"), _smelt_tmp_22)); };
     _smelt_tmp_24 = -(&::num_bigint::BigInt::from(7_i64));
     let _smelt_tmp_25: ::num_bigint::BigInt = smelt_bigint_div(&_smelt_tmp_24, &::num_bigint::BigInt::from(2_i64))?;
@@ -6457,10 +6455,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_66 = -(&huge);
     _smelt_tmp_67 = &_smelt_tmp_66 ^ &::num_bigint::BigInt::from(-1_i64);
     let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n {}n {}n", JsString::from("bitwise:"), _smelt_tmp_58, _smelt_tmp_60, _smelt_tmp_62, _smelt_tmp_64, _smelt_tmp_65, _smelt_tmp_67)); };
-    let _smelt_tmp_69: ::num_bigint::BigInt = power(::num_bigint::BigInt::from(2_i64), ::num_bigint::BigInt::from(100_i64))?;
+    let _smelt_tmp_69: ::num_bigint::BigInt = power(&::num_bigint::BigInt::from(2_i64), &::num_bigint::BigInt::from(100_i64))?;
     _smelt_tmp_70 = -(&::num_bigint::BigInt::from(3_i64));
-    let _smelt_tmp_71: ::num_bigint::BigInt = power(_smelt_tmp_70, ::num_bigint::BigInt::from(3_i64))?;
-    let _smelt_tmp_72: ::num_bigint::BigInt = power(::num_bigint::BigInt::from(7_i64), ::num_bigint::BigInt::from(0_i64))?;
+    let _smelt_tmp_71: ::num_bigint::BigInt = power(&_smelt_tmp_70, &::num_bigint::BigInt::from(3_i64))?;
+    let _smelt_tmp_72: ::num_bigint::BigInt = power(&::num_bigint::BigInt::from(7_i64), &::num_bigint::BigInt::from(0_i64))?;
     let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("power:"), _smelt_tmp_69, _smelt_tmp_71, _smelt_tmp_72)); };
     _smelt_tmp_74 = &two_64 - &::num_bigint::BigInt::from(1_i64);
     let _smelt_tmp_75: ::num_bigint::BigInt = smelt_bigint_as_int_n(64.0, &_smelt_tmp_74)?;
@@ -6566,7 +6564,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_3 = _smelt_tmp_6;
     }
     _smelt_tmp_3
-    }); _smelt_tmp_156.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); _smelt_tmp_156.clone() });
+    }); _smelt_tmp_156.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); _smelt_tmp_156 });
     _smelt_tmp_160 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: ::num_bigint::BigInt, closure_arg_1: ::num_bigint::BigInt, _arg0: f64, _arg1: &SmeltList<::num_bigint::BigInt>| {
     let _smelt_tmp_2: ::num_bigint::BigInt = &closure_arg_0 + &closure_arg_1;
     _smelt_tmp_2
@@ -6591,7 +6589,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 use super::*;
 
-pub(crate) fn as_big_int(bytes: SmeltList<f64>) -> Result<::num_bigint::BigInt, Box<dyn std::error::Error>> {
+pub(crate) fn as_big_int(bytes: &SmeltList<f64>) -> Result<::num_bigint::BigInt, Box<dyn std::error::Error>> {
     let mut byte: f64;
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
@@ -6610,13 +6608,13 @@ pub(crate) fn as_big_int(bytes: SmeltList<f64>) -> Result<::num_bigint::BigInt, 
     return Ok(result);
 }
 
-pub(crate) fn quotient(a: ::num_bigint::BigInt, b: ::num_bigint::BigInt) -> Result<::num_bigint::BigInt, Box<dyn std::error::Error>> {
-    let _smelt_tmp_2: ::num_bigint::BigInt = smelt_bigint_div(&a, &b)?;
+pub(crate) fn quotient(a: &::num_bigint::BigInt, b: &::num_bigint::BigInt) -> Result<::num_bigint::BigInt, Box<dyn std::error::Error>> {
+    let _smelt_tmp_2: ::num_bigint::BigInt = smelt_bigint_div(a, b)?;
     return Ok(_smelt_tmp_2);
 }
 
-pub(crate) fn power(base: ::num_bigint::BigInt, exponent: ::num_bigint::BigInt) -> Result<::num_bigint::BigInt, Box<dyn std::error::Error>> {
-    let _smelt_tmp_2: ::num_bigint::BigInt = smelt_bigint_pow(&base, &exponent)?;
+pub(crate) fn power(base: &::num_bigint::BigInt, exponent: &::num_bigint::BigInt) -> Result<::num_bigint::BigInt, Box<dyn std::error::Error>> {
+    let _smelt_tmp_2: ::num_bigint::BigInt = smelt_bigint_pow(base, exponent)?;
     return Ok(_smelt_tmp_2);
 }
 

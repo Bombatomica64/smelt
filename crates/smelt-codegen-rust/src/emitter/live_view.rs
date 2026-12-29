@@ -414,14 +414,17 @@ fn peeled(mir: &Mir, ty: TypeId) -> TypeId {
 
 /// The types of the values a promise or a generator of type `ty` hands on.
 fn handed_on(ty: &Type) -> impl Iterator<Item = TypeId> {
-    let parts = match ty {
-        Type::Future(item) => [Some(*item), None],
-        Type::Generator {
-            yield_ty,
-            return_ty,
-            ..
-        } => [Some(*yield_ty), Some(*return_ty)],
-        _ => [None, None],
+    let parts = if let Type::Future(item) = ty {
+        [Some(*item), None]
+    } else if let Type::Generator {
+        yield_ty,
+        return_ty,
+        ..
+    } = ty
+    {
+        [Some(*yield_ty), Some(*return_ty)]
+    } else {
+        [None, None]
     };
     parts.into_iter().flatten()
 }

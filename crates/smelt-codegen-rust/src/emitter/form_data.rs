@@ -27,7 +27,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let receiver = self.operand_expr(form)?;
+        let receiver = self.operand_expr(form)?.read_in_place();
         let string_ty = self.type_id(Type::String)?;
         let name = |index: usize| -> Result<String, EmitError> {
             let Some(argument) = args.get(index) else {

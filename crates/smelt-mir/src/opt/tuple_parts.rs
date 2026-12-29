@@ -231,7 +231,7 @@ fn run_body(
 #[cfg(test)]
 mod tests {
     use crate::format_compact;
-    use crate::opt::testing;
+    use crate::testing;
 
     /// The optimized MIR of a function over `xs` that runs `statements`.
     fn optimized(statements: &str) -> String {

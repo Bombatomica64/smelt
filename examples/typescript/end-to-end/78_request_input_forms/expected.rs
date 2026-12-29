@@ -2069,15 +2069,15 @@ impl<K, V> SmeltJsMap<K, V> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn contains_key(&self, key: &K) -> bool { let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
     fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
-    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn insert(&self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
+    fn remove(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
@@ -2087,8 +2087,8 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
             Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
         }
     }
-    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
+    fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
         let hash = key.js_key_hash();
         let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
@@ -2303,7 +2303,7 @@ impl<T> SmeltJsSet<T> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
@@ -2317,8 +2317,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
     }
     fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn insert(&mut self, value: T) -> bool {
+    fn insert(&self, value: T) -> bool {
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
@@ -2329,8 +2328,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         store.entries.push(value);
         true
     }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn remove(&mut self, value: &T) -> bool {
+    fn remove(&self, value: &T) -> bool {
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
@@ -2340,7 +2338,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         true
     }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
+    fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
     fn is_superset(&self, other: &Self) -> bool { other.is_subset(self) }
@@ -6558,12 +6556,12 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let source: SmeltRequest = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/one"), (JsString::from("POST")).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_9.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(&JsString::from("payload")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let copied: SmeltRequest = SmeltRequest::from_parts_with_init(&source.clone().url(), (JsString::from(source.clone().method())).to_string(), source.clone().headers(), SmeltBody::take_from_source(&source.clone().body()), { let mut smelt_request_init = source.clone().init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_12: JsString = JsString::from(copied.url());
-    let _smelt_tmp_13: JsString = JsString::from(copied.clone().method());
-    let _smelt_tmp_14: SmeltHeaders = copied.clone().headers();
+    let _smelt_tmp_13: JsString = JsString::from(copied.method());
+    let _smelt_tmp_14: SmeltHeaders = copied.headers();
     let _smelt_tmp_15: Option<JsString> = (_smelt_tmp_14.get(&JsString::from("x-tag"))).map(JsString::from);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_12), SmeltFormatArg::Text(&_smelt_tmp_13), match &_smelt_tmp_15 { Some(smelt_value) => SmeltFormatArg::Text(smelt_value), None => SmeltFormatArg::Null }]); };
-    _smelt_tmp_17 = source.clone().body_used();
-    _smelt_tmp_18 = copied.clone().body_used();
+    _smelt_tmp_17 = source.body_used();
+    _smelt_tmp_18 = copied.body_used();
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_17, _smelt_tmp_18)); };
     let _smelt_tmp_20: SmeltFuture<JsString> = { let smelt_request = copied.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_request.take_text()?)) })) };
     _smelt_tmp_21 = _smelt_tmp_20.await?;
@@ -6575,24 +6573,24 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_27 = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/two"), (JsString::from("PUT")).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_26.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     overridden = SmeltRequest::from_parts_with_init(&_smelt_tmp_27.url(), (JsString::from("DELETE")).to_string(), _smelt_tmp_27.headers(), SmeltBody::take_from_source(&_smelt_tmp_27.body()), { let mut smelt_request_init = _smelt_tmp_27.init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_29 = JsString::from(overridden.url());
-    _smelt_tmp_30 = JsString::from(overridden.clone().method());
+    _smelt_tmp_30 = JsString::from(overridden.method());
     _smelt_tmp_31 = overridden.headers();
     _smelt_tmp_32 = (_smelt_tmp_31.get(&JsString::from("x-tag"))).map(JsString::from);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_29), SmeltFormatArg::Text(&_smelt_tmp_30), match &_smelt_tmp_32 { Some(smelt_value) => SmeltFormatArg::Text(smelt_value), None => SmeltFormatArg::Null }]); };
     _smelt_tmp_34 = SmeltRecord::from([(JsString::from("a"), JsString::from("1"))]);
     template = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/three"), (JsString::from("PATCH")).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_34.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
-    _smelt_tmp_36 = JsString::from(template.clone().method());
-    _smelt_tmp_37 = template.clone().headers();
+    _smelt_tmp_36 = JsString::from(template.method());
+    _smelt_tmp_37 = template.headers();
     both = SmeltRequest::from_parts_with_init(&template.clone().url(), (_smelt_tmp_36).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_37.entries_sorted()), template.clone().body(), { let mut smelt_request_init = template.clone().init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_39 = JsString::from(both.url());
-    _smelt_tmp_40 = JsString::from(both.clone().method());
+    _smelt_tmp_40 = JsString::from(both.method());
     _smelt_tmp_41 = both.headers();
     _smelt_tmp_42 = (_smelt_tmp_41.get(&JsString::from("a"))).map(JsString::from);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_39), SmeltFormatArg::Text(&_smelt_tmp_40), match &_smelt_tmp_42 { Some(smelt_value) => SmeltFormatArg::Text(smelt_value), None => SmeltFormatArg::Null }]); };
     bare = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/four"), (JsString::from("HEAD")).to_string(), SmeltHeaders::new(), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     bare_copy = SmeltRequest::from_parts_with_init(&bare.clone().url(), (JsString::from(bare.clone().method())).to_string(), bare.clone().headers(), SmeltBody::take_from_source(&bare.clone().body()), { let mut smelt_request_init = bare.clone().init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
-    _smelt_tmp_46 = JsString::from(bare_copy.clone().method());
-    _smelt_tmp_47 = bare_copy.clone().body_used();
+    _smelt_tmp_46 = JsString::from(bare_copy.method());
+    _smelt_tmp_47 = bare_copy.body_used();
     _smelt_tmp_48 = bare.body_used();
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_46), SmeltFormatArg::Bool(_smelt_tmp_47), SmeltFormatArg::Bool(_smelt_tmp_48)]); };
     _smelt_tmp_50 = { let smelt_body = bare_copy.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };

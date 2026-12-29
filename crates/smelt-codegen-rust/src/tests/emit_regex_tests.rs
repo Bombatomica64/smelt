@@ -93,11 +93,11 @@ function matchUnknown(value: unknown): string[] | undefined {
 
     let function = rust_fn(&source, "match_unknown");
     assert!(
-        function.starts_with("fn match_unknown(value: SmeltUnknown) -> Result<Option<SmeltList<JsString>>, Box<dyn std::error::Error>> {"),
+        function.starts_with("fn match_unknown(value: &SmeltUnknown) -> Result<Option<SmeltList<JsString>>, Box<dyn std::error::Error>> {"),
         "{function}"
     );
     assert!(
-        function.contains(r#"smelt_erased_pattern_call(&value, "match", _smelt_tmp_1.into_smelt_unknown(), "value.match")?"#),
+        function.contains(r#"smelt_erased_pattern_call(value, "match", _smelt_tmp_1.into_smelt_unknown(), "value.match")?"#),
         "{function}"
     );
 }
@@ -116,9 +116,9 @@ function parts(value: string): string[] | undefined {
 
     assert_eq!(
         rust_fn(&source, "parts"),
-        r#"fn parts(value: JsString) -> Option<SmeltList<JsString>> {
+        r#"fn parts(value: &JsString) -> Option<SmeltList<JsString>> {
 let tokens: SmeltRegExp = smelt_regex!("a+|b", "g");
-let _smelt_tmp_3: Option<SmeltList<JsString>> = tokens.match_all_strings(&value).map(SmeltList::from);
+let _smelt_tmp_3: Option<SmeltList<JsString>> = tokens.match_all_strings(value).map(SmeltList::from);
 return _smelt_tmp_3;
 }"#
     );
@@ -137,13 +137,13 @@ function words(text: string): number {
 
     assert_eq!(
         rust_fn(&source, "words"),
-        r#"fn words(text: JsString) -> f64 {
+        r#"fn words(text: &JsString) -> f64 {
 let mut _smelt_tmp_5: Option<f64>;
 let _smelt_tmp_6: SmeltList<JsString>;
 let _smelt_tmp_7: f64;
 let _smelt_tmp_8: f64;
 let _smelt_tmp_1: SmeltRegExp = smelt_regex!("[a-z]+", "g");
-let _smelt_tmp_2: Option<SmeltList<JsString>> = _smelt_tmp_1.match_all_strings(&text).map(SmeltList::from);
+let _smelt_tmp_2: Option<SmeltList<JsString>> = _smelt_tmp_1.match_all_strings(text).map(SmeltList::from);
 let _smelt_tmp_3: bool = _smelt_tmp_2.is_none();
 let _smelt_tmp_4: bool = !(_smelt_tmp_3);
 if _smelt_tmp_4 {
@@ -224,7 +224,7 @@ export function cloneRe(obj: unknown): RegExp {
         rust_fn(&source, "clone_re"),
         r"fn clone_re(obj: SmeltUnknown) -> Result<SmeltRegExp, Box<dyn std::error::Error>> {
 let reg_exp: SmeltRegExp = <SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(obj);
-let _smelt_tmp_3: SmeltRegExp = smelt_regexp_compile(JsString::from(&*reg_exp.source).clone(), JsString::from(&*reg_exp.flags).clone())?;
+let _smelt_tmp_3: SmeltRegExp = smelt_regexp_compile(JsString::from(&*reg_exp.source), JsString::from(&*reg_exp.flags))?;
 return Ok(_smelt_tmp_3);
 }"
     );
@@ -268,7 +268,7 @@ let _smelt_tmp_6: SmeltRegExp = smelt_regex!("^f", "i");
 let _smelt_tmp_7: SmeltList<SmeltRegExp> = SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_5, _smelt_tmp_6]; smelt_list_items });
 let parse_month_patterns: SmeltRecord<JsString, SmeltList<SmeltRegExp>> = SmeltRecord::from([(JsString::from("narrow"), _smelt_tmp_4), (JsString::from("any"), _smelt_tmp_7)]);
 let _smelt_tmp_9: Args = Args { parse_patterns: parse_month_patterns, default_parse_width: JsString::from("any") };
-let _smelt_tmp_10: SmeltUnknown = use_(_smelt_tmp_9);
+let _smelt_tmp_10: SmeltUnknown = use_(&_smelt_tmp_9);
 selected = _smelt_tmp_10;
 return;
 }"#
@@ -466,9 +466,9 @@ function inner(value: string): string[] | undefined {
 
     assert_eq!(
         rust_fn(&source, "inner"),
-        r#"fn inner(value: JsString) -> Option<SmeltList<JsString>> {
+        r#"fn inner(value: &JsString) -> Option<SmeltList<JsString>> {
 let _smelt_tmp_1: SmeltRegExp = smelt_regex!("^'([^]*?)'?$", "");
-let _smelt_tmp_2: Option<SmeltMatch> = _smelt_tmp_1.match_string(&value);
+let _smelt_tmp_2: Option<SmeltMatch> = _smelt_tmp_1.match_string(value);
 return _smelt_tmp_2.map(|smelt_value| SmeltList::new((smelt_value).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>()));
 }"#
     );

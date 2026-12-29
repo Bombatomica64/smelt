@@ -514,7 +514,7 @@ impl FunctionEmitter<'_> {
         receiver_text: &RustExpr,
         field: Symbol,
     ) -> Result<RustExpr, EmitError> {
-        Ok(match self.symbol_name(field)? {
+        let read = match self.symbol_name(field)? {
             "source" => RustExpr::chain(format!(
                 "JsString::from(&*{receiver_text}.source)",
                 receiver_text = receiver_text.tight()
@@ -545,7 +545,8 @@ impl FunctionEmitter<'_> {
             ),
             // A property a RegExp does not have reads `undefined`.
             _ => self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Undefined")),
-        })
+        };
+        Ok(read.owned())
     }
 
     /// Emits a typed field read against a concrete `SmeltMatch` receiver.

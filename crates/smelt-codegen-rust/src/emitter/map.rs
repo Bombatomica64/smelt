@@ -254,9 +254,9 @@ impl FunctionEmitter<'_> {
             }
         } else {
             format!(
-                "smelt_has_own_property(&{receiver}, &{key_text}) || matches!(&{receiver}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({inherited}))",
+                "smelt_has_own_property(&{receiver}, {key_text}) || matches!(&{receiver}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({inherited}))",
                 receiver = receiver.tight(),
-                key_text = key_text.tight()
+                key_text = key_text.looked_at().delimited()
             )
         };
         Ok(RustExpr::loose(match since {
@@ -1201,13 +1201,24 @@ impl FunctionEmitter<'_> {
         // then evaluate to the mutated dict. When `target` is not a place
         // (e.g. `Object.assign({}, a, b)`), fall back to merging into a fresh
         // clone since there is nothing to write back.
-        let target_place = target.local();
+        //
+        // A dictionary closures share lives in a cell. It is merged into through a
+        // handle of its own, so that no guard of the cell is open while a source is
+        // read or a key asked about: either may name the same variable.
+        let shares_cell = match target.local() {
+            Some(local) => {
+                self.local_shared_cell(local)?.is_some()
+                    && matches!(self.mir.types.get(target_ty), Some(Type::Dict(key, _))
+                        if self.map_op_uses_smelt_record(target_ty, *key))
+            }
+            None => false,
+        };
+        let target_place = target.local().filter(|_| !shares_cell);
         let (accumulator, mut steps, final_value) = if let Some(local) = target_place {
             let target_text = self.local_mut_value(local)?;
-            let final_value = format!(
-                "{target_text}",
-                target_text = target_text.cloned_value().tight()
-            );
+            // The answer is the record itself, which a last use gives up.
+            let answer = self.changed_in_place(target, &target_text)?;
+            let final_value = answer.tight().into_owned();
             (target_text.into_string(), Vec::new(), final_value)
         } else {
             let target_text = self.operand_expr(target)?;
@@ -1237,9 +1248,22 @@ impl FunctionEmitter<'_> {
                     |check| format!("|smelt_key| {{ {check} }}"),
                 );
                 let source_text = self.operand_expr(source)?;
+                // A read of the source may run a getter, which may write the cell
+                // the source is in.
+                let from = if let Operand::Copy(place) | Operand::Move(place) = source
+                    && self.place_is_in_cell(place)?
+                {
+                    steps.push(format!(
+                        "let smelt_source = {handle};",
+                        handle = source_text.cloned_value().tight()
+                    ));
+                    RustExpr::path("smelt_source")
+                } else {
+                    source_text
+                };
                 steps.push(format!(
-                    "{accumulator}.smelt_assign(&{source}, {admit});",
-                    source = source_text.tight()
+                    "{accumulator}.smelt_assign({source}, {admit});",
+                    source = from.looked_at().delimited()
                 ));
                 continue;
             }
@@ -1830,10 +1854,10 @@ impl FunctionEmitter<'_> {
                 // The keys a value owns without listing them are its kind's: an
                 // array's `length`, a class's statics.
                 smelt_hir::DictProjectionOp::OwnKeys => Ok(RustExpr::chain(format!(
-                    "smelt_reflect_own_keys(&{})", self.operand_borrow_expr(dict)?.tight()
+                    "smelt_reflect_own_keys({})", self.operand_borrow_expr(dict)?.looked_at().delimited()
                 ))),
                 smelt_hir::DictProjectionOp::OwnNames => Ok(RustExpr::chain(format!(
-                    "smelt_own_property_names(&{})", self.operand_borrow_expr(dict)?.tight()
+                    "smelt_own_property_names({})", self.operand_borrow_expr(dict)?.looked_at().delimited()
                 ))),
                 // `Object.getOwnPropertySymbols` yields symbol VALUES. The stored
                 // key is `__smelt_symbol:<description>`; handing back the bare
@@ -2205,6 +2229,7 @@ impl FunctionEmitter<'_> {
                     // are read directly.
                     if let Operand::Move(place @ Place::Local(_)) = dict
                         && !self.move_reads_through_reference(place)?
+                        && !self.operand_renders_as_shared_reference(dict)
                         && matches!(
                             self.mir.types.get(self.operand_ty(dict)?),
                             Some(Type::JsMap(..))

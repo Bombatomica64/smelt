@@ -852,19 +852,19 @@ fn main() {
     let mut _smelt_tmp_20: SmeltList<f64>;
     let _smelt_tmp_23: SmeltList<f64>;
     let _smelt_tmp_1: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items });
-    let _smelt_tmp_2: f64 = sum(_smelt_tmp_1);
+    let _smelt_tmp_2: f64 = sum(&_smelt_tmp_1);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_2))); };
     _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
-    let _smelt_tmp_5: JsString = reversed(_smelt_tmp_4);
+    let _smelt_tmp_5: JsString = reversed(&_smelt_tmp_4);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items });
-    let _smelt_tmp_8: f64 = adjacent_products(_smelt_tmp_7);
+    let _smelt_tmp_8: f64 = adjacent_products(&_smelt_tmp_7);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
     let _smelt_tmp_10: SmeltList<JsString> = labels();
     _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     _smelt_tmp_13 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![5.0, 6.0]; smelt_list_items });
-    let _smelt_tmp_14: f64 = inclusive(_smelt_tmp_13);
+    let _smelt_tmp_14: f64 = inclusive(&_smelt_tmp_13);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_14))); };
     smelt_capture_shrinking = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items })));
     _smelt_tmp_17 = ::std::rc::Rc::new({
@@ -875,13 +875,13 @@ fn main() {
     ()
     }
 });
-    let _smelt_tmp_18: JsString = with_callback(((*smelt_capture_shrinking.borrow())).clone(), &*_smelt_tmp_17);
+    let _smelt_tmp_18: JsString = with_callback(&((*smelt_capture_shrinking.borrow())).clone(), &*_smelt_tmp_17);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
     _smelt_tmp_20 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![7.0, 8.0, 9.0, 10.0]; smelt_list_items });
     let _smelt_tmp_21: JsString = via_alias(&mut _smelt_tmp_20);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
-    let _smelt_tmp_24: f64 = up_to(_smelt_tmp_23, 2.5);
+    let _smelt_tmp_24: f64 = up_to(&_smelt_tmp_23, 2.5);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_24))); };
     return;
 }
@@ -893,7 +893,7 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn sum(xs: SmeltList<f64>) -> f64 {
+pub(crate) fn sum(xs: &SmeltList<f64>) -> f64 {
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
     let mut s: f64 = 0.0;
@@ -908,7 +908,7 @@ pub(crate) fn sum(xs: SmeltList<f64>) -> f64 {
     return s;
 }
 
-pub(crate) fn reversed(xs: SmeltList<JsString>) -> JsString {
+pub(crate) fn reversed(xs: &SmeltList<JsString>) -> JsString {
     let mut _smelt_tmp_5: bool;
     let mut out: JsString = JsString::new();
     let _smelt_tmp_3: i64 = xs.len() as i64;
@@ -922,7 +922,7 @@ pub(crate) fn reversed(xs: SmeltList<JsString>) -> JsString {
     return out;
 }
 
-pub(crate) fn adjacent_products(xs: SmeltList<f64>) -> f64 {
+pub(crate) fn adjacent_products(xs: &SmeltList<f64>) -> f64 {
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
@@ -961,7 +961,7 @@ pub(crate) fn labels() -> SmeltList<JsString> {
     return SmeltList::from(out);
 }
 
-pub(crate) fn inclusive(xs: SmeltList<f64>) -> f64 {
+pub(crate) fn inclusive(xs: &SmeltList<f64>) -> f64 {
     let mut v: Option<f64>;
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
@@ -987,7 +987,7 @@ pub(crate) fn inclusive(xs: SmeltList<f64>) -> f64 {
     return s;
 }
 
-pub(crate) fn with_callback(xs: SmeltList<f64>, f: &dyn Fn() -> ()) -> JsString {
+pub(crate) fn with_callback(xs: &SmeltList<f64>, f: &dyn Fn() -> ()) -> JsString {
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: ();
@@ -1033,7 +1033,7 @@ pub(crate) fn via_alias(mut xs: &mut SmeltList<f64>) -> JsString {
     return _smelt_tmp_12;
 }
 
-pub(crate) fn up_to(xs: SmeltList<f64>, n: f64) -> f64 {
+pub(crate) fn up_to(xs: &SmeltList<f64>, n: f64) -> f64 {
     let mut v: Option<f64>;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: bool;

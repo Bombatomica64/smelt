@@ -1500,7 +1500,7 @@ impl Index {
     return this;
     }
     fn add(&self, key: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltRecord<JsString, bool> = self.0.borrow()._known.clone();
+    let _smelt_tmp_2: SmeltRecord<JsString, bool> = self.0.borrow()._known.clone();
     _smelt_tmp_2.insert(key, true);
     return;
     }

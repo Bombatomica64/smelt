@@ -433,13 +433,13 @@ let _smelt_tmp_6: SmeltList<f64>;
 let _smelt_tmp_7: SmeltList<f64>;
 let _smelt_tmp_8: bool;
 let _smelt_tmp_0: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
-let _smelt_tmp_1: f64 = mean(_smelt_tmp_0);
+let _smelt_tmp_1: f64 = mean(&_smelt_tmp_0);
 _smelt_tmp_2 = !({ let smelt_lhs: f64 = _smelt_tmp_1; let smelt_rhs: f64 = f64::NAN; (smelt_lhs.is_nan() && smelt_rhs.is_nan()) || (smelt_lhs == smelt_rhs && (smelt_lhs != 0.0 || smelt_lhs.is_sign_negative() == smelt_rhs.is_sign_negative())) });
 if _smelt_tmp_2 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toEqual(...) failed: expect(mean([])).toEqual(NaN) (<memory>:9:3)"))).into());
 }
 _smelt_tmp_3 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
-let _smelt_tmp_4: f64 = mean(_smelt_tmp_3);
+let _smelt_tmp_4: f64 = mean(&_smelt_tmp_3);
 _smelt_tmp_5 = !({ let smelt_lhs: f64 = _smelt_tmp_4; let smelt_rhs: f64 = f64::NAN; (smelt_lhs.is_nan() && smelt_rhs.is_nan()) || (smelt_lhs == smelt_rhs && (smelt_lhs != 0.0 || smelt_lhs.is_sign_negative() == smelt_rhs.is_sign_negative())) });
 if _smelt_tmp_5 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toStrictEqual(...) failed: expect(mean([])).toStrictEqual(NaN) (<memory>:10:3)"))).into());
@@ -595,7 +595,7 @@ function compare(left?: Record<string, unknown>, right?: Record<string, unknown>
     );
     assert_eq!(
         rust_items(&source, &["fn compare"]),
-        r#"fn compare(left: Option<SmeltRecord<JsString, SmeltUnknown>>, right: Option<SmeltRecord<JsString, SmeltUnknown>>) -> Result<(), Box<dyn std::error::Error>> {
+        r#"fn compare(left: &Option<SmeltRecord<JsString, SmeltUnknown>>, right: &Option<SmeltRecord<JsString, SmeltUnknown>>) -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_3: bool;
 let _smelt_tmp_2: bool = !(match (left.as_ref(), right.as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false });
 if _smelt_tmp_2 {
@@ -782,7 +782,7 @@ function compare(left?: Map<number, string>, right?: Map<number, string>): void 
     );
     assert_eq!(
         rust_items(&source, &["fn compare"]),
-        r#"fn compare(left: Option<SmeltJsMap<f64, JsString>>, right: Option<SmeltJsMap<f64, JsString>>) -> Result<(), Box<dyn std::error::Error>> {
+        r#"fn compare(left: &Option<SmeltJsMap<f64, JsString>>, right: &Option<SmeltJsMap<f64, JsString>>) -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_2: bool = !(match (left.as_ref(), right.as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false });
 if _smelt_tmp_2 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(left).toBe(right) (<memory>:5:3)".into())));

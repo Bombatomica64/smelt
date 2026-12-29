@@ -49,7 +49,7 @@ impl FunctionEmitter<'_> {
     /// (`to_string_lossy`), a Python `String` unchanged.
     pub(super) fn host_utf8_text(&self, text: RustExpr) -> RustExpr {
         if self.indexes_utf16() {
-            text.postfix(".to_string_lossy()")
+            text.read_in_place().postfix(".to_string_lossy()")
         } else {
             text
         }

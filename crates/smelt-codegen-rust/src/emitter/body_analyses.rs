@@ -8,9 +8,11 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
+use smelt_hir::Symbol;
 use smelt_mir::borrow_region::FieldNames;
 use smelt_mir::list_borrow::ListBorrowFacts;
 use smelt_mir::narrowing::AssertedOptionals;
+use smelt_mir::written_parameters::WrittenParameters;
 use smelt_mir::{BodyKey, FuncId, LocalId, Mir, ReadOnlyArguments};
 
 /// The analyses of one program; see the module docs.
@@ -31,6 +33,8 @@ pub(super) struct BodyAnalyses {
     /// given back where it must be. Only rendering finds that out, so the
     /// program is written again with them (`crate::crate_builder::emit_root`).
     copied_elements: RefCell<HashSet<BodyKey>>,
+    /// Which parameters each function writes into.
+    written_parameters: OnceCell<WrittenParameters>,
 }
 
 impl BodyAnalyses {
@@ -61,6 +65,17 @@ impl BodyAnalyses {
                     .collect()
             })
             .get(&id)
+    }
+
+    /// See [`super::EmitContext::written_parameters`]. The `handles` follow from
+    /// the program.
+    pub(super) fn written_parameters(
+        &self,
+        mir: &Mir,
+        handles: &HashSet<Symbol>,
+    ) -> &WrittenParameters {
+        self.written_parameters
+            .get_or_init(|| WrittenParameters::of(mir, handles))
     }
 
     /// See [`super::EmitContext::list_borrow_facts`].

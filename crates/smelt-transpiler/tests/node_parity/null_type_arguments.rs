@@ -18,8 +18,8 @@ fn a_generic_function_tells_null_from_undefined() -> TestResult {
     let program = verified_program("null_type_argument", &[])?;
     // The value keeps its one layer, and the caller names the absent value.
     ensure(
-        program.contains("typed::<_, SmeltNullAbsence<SmeltOwnAbsence>>(n.clone())")
-            && program.contains("typed::<_, SmeltOwnAbsence>(u.clone())"),
+        program.contains("typed::<_, SmeltNullAbsence<SmeltOwnAbsence>>(n)")
+            && program.contains("typed::<_, SmeltOwnAbsence>(u)"),
         "a call does not say which absent value its argument is",
     )?;
     // One type parameter for each `T`, on the functions that ask.
@@ -109,8 +109,8 @@ fn a_subclass_argument_enters_the_instance_new_builds() -> TestResult {
 fn a_function_that_answers_null_keeps_its_item_type() -> TestResult {
     let program = verified_program("null_from_generic_bodies", &[])?;
     for (name, signature) in [
-        ("draw", "(items: SmeltList<T>) -> Option<T> {"),
-        ("find", "(items: SmeltList<T>, test: &F0) -> Option<T> {"),
+        ("draw", "(items: &SmeltList<T>) -> Option<T> {"),
+        ("find", "(items: &SmeltList<T>, test: &F0) -> Option<T> {"),
         ("either", "(a: Option<T>, b: T) -> T {"),
     ] {
         let declared = declarations(&program, name);

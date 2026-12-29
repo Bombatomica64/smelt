@@ -210,8 +210,8 @@ impl FunctionEmitter<'_> {
                     format!("smelt_prototype_chain(Some({host:?}))")
                 } else {
                     format!(
-                        "smelt_prototype_chain(smelt_prototype_host(&{}).as_deref())",
-                        self.erase(object)?.tight()
+                        "smelt_prototype_chain(smelt_prototype_host({}).as_deref())",
+                        self.erase(object)?.looked_at().delimited()
                     )
                 };
                 let key = match self.mir.types.get(self.operand_ty(keys)?) {
@@ -1330,11 +1330,8 @@ impl FunctionEmitter<'_> {
         place_converted(&mut rendered_args, converted);
         for param in function.params.iter().skip(args.len()) {
             let target_ty = self.function_local_decl(function, *param)?.ty;
-            rendered_args.push(self.omitted_argument(
-                function,
-                target_ty,
-                monomorphization.as_ref(),
-            )?);
+            let value = self.omitted_argument(function, target_ty, monomorphization.as_ref())?;
+            rendered_args.push(self.given_to(function, Some(*param), value));
         }
         if self
             .context
@@ -1426,11 +1423,9 @@ impl FunctionEmitter<'_> {
                     monomorphization.as_ref().map(|pinned| &pinned.bindings),
                 )?);
             } else {
-                rendered_args.push(self.omitted_argument(
-                    function,
-                    target_ty,
-                    monomorphization.as_ref(),
-                )?);
+                let value =
+                    self.omitted_argument(function, target_ty, monomorphization.as_ref())?;
+                rendered_args.push(self.given_to(function, Some(*param), value));
             }
         }
         let arg_values = rendered_args.join(", ");

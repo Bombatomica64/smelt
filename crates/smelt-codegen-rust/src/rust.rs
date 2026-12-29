@@ -757,7 +757,7 @@ impl RustExpr {
         if self.read_in_place().is_trivial_place() {
             self.looked_at()
         } else {
-            Self::loose(format!("&({})", self.text))
+            Self::loose(format!("&{}", self.tight()))
         }
     }
 
@@ -787,6 +787,11 @@ impl RustExpr {
             return self.looked_at();
         }
         let place = match self.ownership {
+            // The binding is the borrow.
+            Ownership::Copied {
+                of: Copied::Referent,
+                ..
+            } => return self.read_in_place(),
             Ownership::Copied { base, .. } => &self.text[..base],
             Ownership::Held | Ownership::Answered | Ownership::GivenUp => self.text.as_str(),
         };
@@ -1163,9 +1168,9 @@ mod tests {
         assert_eq!(reference.lent().as_str(), "item");
         assert_eq!(reference.cloned_value().as_str(), "item.clone()");
         assert_eq!(reference.cloned_value().lent().as_str(), "item");
-        assert_eq!(reference.postfix(".name").lent().as_str(), "&(item.name)");
+        assert_eq!(reference.postfix(".name").lent().as_str(), "&item.name");
         let cell = RustExpr::path("cell").postfix(".borrow()").cloned_value();
-        assert_eq!(cell.lent().as_str(), "&(cell.borrow().clone())");
+        assert_eq!(cell.lent().as_str(), "&cell.borrow().clone()");
     }
 
     /// A postfix applies to the whole receiver: a loose or unstated receiver is

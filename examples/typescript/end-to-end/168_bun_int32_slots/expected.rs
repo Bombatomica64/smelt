@@ -849,16 +849,16 @@ fn main() {
     let _smelt_tmp_3: Cursor = Cursor::new();
     c = _smelt_tmp_3;
     _smelt_tmp_4 = 3.0 as i32;
-    let _smelt_tmp_5: i32 = advance(c.clone(), _smelt_tmp_4);
+    let _smelt_tmp_5: i32 = advance(&c, _smelt_tmp_4);
     _smelt_tmp_6 = _smelt_tmp_5 as f64;
     _smelt_tmp_7 = 4.0 as i32;
-    let _smelt_tmp_8: i32 = advance(c.clone(), _smelt_tmp_7);
+    let _smelt_tmp_8: i32 = advance(&c, _smelt_tmp_7);
     _smelt_tmp_9 = _smelt_tmp_8 as f64;
     _smelt_tmp_10 = c.0.borrow().column as f64;
     _smelt_tmp_11 = c.0.borrow().line as f64;
     let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_6), smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_10), smelt_console_number(_smelt_tmp_11))); };
     _smelt_tmp_13 = 2147483647.0 as i32;
-    let _smelt_tmp_14: i32 = advance(c.clone(), _smelt_tmp_13);
+    let _smelt_tmp_14: i32 = advance(&c, _smelt_tmp_13);
     _smelt_tmp_15 = _smelt_tmp_14 as f64;
     _smelt_tmp_16 = c.0.borrow().column as f64;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_16))); };
@@ -906,9 +906,9 @@ fn main() {
     let _smelt_tmp_59: i32 = bits(_smelt_tmp_58);
     _smelt_tmp_60 = _smelt_tmp_59 as f64;
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_53), smelt_console_number(_smelt_tmp_56), smelt_console_number(_smelt_tmp_60))); };
-    let _smelt_tmp_62: i32 = count(JsString::from("banana"), JsString::from("a"));
+    let _smelt_tmp_62: i32 = count(&JsString::from("banana"), &JsString::from("a"));
     _smelt_tmp_63 = _smelt_tmp_62 as f64;
-    let _smelt_tmp_64: i32 = count(JsString::new(), JsString::from("a"));
+    let _smelt_tmp_64: i32 = count(&JsString::new(), &JsString::from("a"));
     _smelt_tmp_65 = _smelt_tmp_64 as f64;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_63), smelt_console_number(_smelt_tmp_65))); };
     let _smelt_tmp_67: i32 = wrap_around(7);
@@ -938,7 +938,7 @@ impl Cursor {
 
 use super::*;
 
-pub(crate) fn advance(mut cursor: Cursor, by: i32) -> i32 {
+pub(crate) fn advance(cursor: &Cursor, by: i32) -> i32 {
     let _smelt_tmp_2: f64 = cursor.0.borrow().column as f64;
     let _smelt_tmp_3: f64 = by as f64;
     let _smelt_tmp_4: f64 = _smelt_tmp_2 + _smelt_tmp_3;
@@ -1000,7 +1000,7 @@ pub(crate) fn bits(n: f64) -> i32 {
     return _smelt_tmp_28;
 }
 
-pub(crate) fn count(text: JsString, needle: JsString) -> i32 {
+pub(crate) fn count(text: &JsString, needle: &JsString) -> i32 {
     let mut _smelt_tmp_6: f64;
     let mut _smelt_tmp_7: f64;
     let mut _smelt_tmp_8: bool;
@@ -1021,7 +1021,7 @@ pub(crate) fn count(text: JsString, needle: JsString) -> i32 {
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
     _smelt_tmp_9 = i as f64;
-    _smelt_tmp_10 = text.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default() == needle;
+    _smelt_tmp_10 = text.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default() == (*needle);
     if _smelt_tmp_10 {
     _smelt_tmp_11 = hits as f64;
     _smelt_tmp_12 = _smelt_tmp_11 + 1.0;

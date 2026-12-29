@@ -475,7 +475,37 @@ impl FunctionEmitter<'_> {
         {
             return Ok(ParameterPassing::BorrowedCallback);
         }
-        Ok(ParameterPassing::Owned)
+        Ok(if self.lends_parameter(self.function, local) {
+            ParameterPassing::Reference
+        } else {
+            ParameterPassing::Owned
+        })
+    }
+
+    /// Whether `function` takes `param` as a `&T`: its caller keeps the value
+    /// ([`smelt_mir::sharing`]). A callback and a parameter the function writes
+    /// into are passed their own way.
+    pub(super) fn lends_parameter(&self, function: &MirFunction, param: LocalId) -> bool {
+        self.context.is_lent(function.id, param)
+            && !self
+                .function_local_decl(function, param)
+                .is_ok_and(|decl| self.holds_function(decl.ty))
+            && !self.parameter_needs_mutable_reference_in(function, param)
+    }
+
+    /// `value`, the argument for `param` of `function`: a borrow of the binding
+    /// that holds it where the function takes a `&T`.
+    pub(crate) fn given_to(
+        &self,
+        function: &MirFunction,
+        param: Option<LocalId>,
+        value: RustExpr,
+    ) -> RustExpr {
+        if param.is_some_and(|local| self.lends_parameter(function, local)) {
+            value.lent()
+        } else {
+            value
+        }
     }
 
     /// Convert a concrete function parameter declaration to Rust.
@@ -495,6 +525,7 @@ impl FunctionEmitter<'_> {
                 }
                 self.param_type(ty)
             }
+            ParameterPassing::Reference => Ok(RustType::raw(format!("&{}", self.param_type(ty)?))),
             // An owned callback is its `Rc<dyn Fn ..>` value type; any other
             // parameter takes its signature type, which is never a reference.
             ParameterPassing::Owned
@@ -514,6 +545,8 @@ pub(super) enum ParameterPassing {
     MutableReference,
     /// `&dyn Fn(..)` or a generic `&F{n}`: a callback the callee only calls.
     BorrowedCallback,
+    /// `&T`: a value the caller keeps.
+    Reference,
     /// By value.
     Owned,
 }

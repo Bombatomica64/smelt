@@ -2214,15 +2214,15 @@ impl<K, V> SmeltJsMap<K, V> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn contains_key(&self, key: &K) -> bool { let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
     fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
-    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn insert(&self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
+    fn remove(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
@@ -2232,8 +2232,8 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
             Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
         }
     }
-    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
+    fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
         let hash = key.js_key_hash();
         let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
@@ -2448,7 +2448,7 @@ impl<T> SmeltJsSet<T> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
@@ -2462,8 +2462,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
     }
     fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn insert(&mut self, value: T) -> bool {
+    fn insert(&self, value: T) -> bool {
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
@@ -2474,8 +2473,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         store.entries.push(value);
         true
     }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn remove(&mut self, value: &T) -> bool {
+    fn remove(&self, value: &T) -> bool {
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
@@ -2485,7 +2483,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         true
     }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
+    fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
     fn is_superset(&self, other: &Self) -> bool { other.is_subset(self) }
@@ -7396,7 +7394,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_48 = smelt_path_is_absolute(&JsString::from("/x"));
     _smelt_tmp_49 = smelt_path_is_absolute(&JsString::from("x"));
     let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_48, _smelt_tmp_49, JsString::from("/"), JsString::from("/"))); };
-    let _smelt_tmp_51: JsString = own_join(JsString::from("a"), JsString::from("b"));
+    let _smelt_tmp_51: JsString = own_join(&JsString::from("a"), &JsString::from("b"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_51)); };
     let _smelt_tmp_53: SmeltHash = smelt_hash_create(&JsString::from("sha256"))?;
     let _smelt_tmp_54: SmeltHash = smelt_hash_update_text(&_smelt_tmp_53, &JsString::from("hello"), &"utf8".to_owned())?;
@@ -7421,18 +7419,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_71, _smelt_tmp_72)); };
     let _smelt_tmp_74: JsString = digest_twice()?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_74)); };
-    let _smelt_tmp_76: JsString = describe_compile(JsString::from("/(?<id>[^/]+)/(?<rest>[^/]+)"));
+    let _smelt_tmp_76: JsString = describe_compile(&JsString::from("/(?<id>[^/]+)/(?<rest>[^/]+)"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_76)); };
-    let _smelt_tmp_78: JsString = describe_compile(JsString::from("/(?<id>[^/]+)/(?<id>[^/]+)"));
+    let _smelt_tmp_78: JsString = describe_compile(&JsString::from("/(?<id>[^/]+)/(?<id>[^/]+)"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_78)); };
-    let _smelt_tmp_80: JsString = describe_compile(JsString::from("/(unclosed"));
+    let _smelt_tmp_80: JsString = describe_compile(&JsString::from("/(unclosed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_80)); };
-    let _smelt_tmp_82: JsString = try_flags(JsString::from("gi"));
-    let _smelt_tmp_83: JsString = try_flags(JsString::from("gg"));
-    let _smelt_tmp_84: JsString = try_flags(JsString::from("q"));
+    let _smelt_tmp_82: JsString = try_flags(&JsString::from("gi"));
+    let _smelt_tmp_83: JsString = try_flags(&JsString::from("gg"));
+    let _smelt_tmp_84: JsString = try_flags(&JsString::from("q"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_82), SmeltFormatArg::Text(&_smelt_tmp_83), SmeltFormatArg::Text(&_smelt_tmp_84)]); };
     literal = smelt_regex!("x+", "g");
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&JsString::from(&*literal.source).clone()), SmeltFormatArg::Text(&JsString::from(&*literal.flags).clone())]); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&JsString::from(&*literal.source)), SmeltFormatArg::Text(&JsString::from(&*literal.flags))]); };
     return Ok(());
 }
 
@@ -7454,10 +7452,10 @@ impl UnsupportedPathError {
 
 use super::*;
 
-pub(crate) fn own_join(first: JsString, second: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::new() + &first;
+pub(crate) fn own_join(first: &JsString, second: &JsString) -> JsString {
+    let _smelt_tmp_2: JsString = JsString::new() + first;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("+");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &second;
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + second;
     return _smelt_tmp_4;
 }
 
@@ -7510,10 +7508,10 @@ pub(crate) fn digest_twice() -> Result<JsString, Box<dyn std::error::Error>> {
     }
 }
 
-pub(crate) fn compile_route(route: JsString) -> Result<SmeltRegExp, Box<dyn std::error::Error>> {
+pub(crate) fn compile_route(route: &JsString) -> Result<SmeltRegExp, Box<dyn std::error::Error>> {
     let _smelt_tmp_1: JsString;
     let _smelt_tmp_2: JsString;
-    _smelt_tmp_1 = JsString::from("^") + &route;
+    _smelt_tmp_1 = JsString::from("^") + route;
     _smelt_tmp_2 = _smelt_tmp_1 + &JsString::from("$");
     match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_regexp_compile(_smelt_tmp_2, JsString::new()))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
@@ -7527,7 +7525,7 @@ pub(crate) fn compile_route(route: JsString) -> Result<SmeltRegExp, Box<dyn std:
     }
 }
 
-pub(crate) fn describe_compile(route: JsString) -> JsString {
+pub(crate) fn describe_compile(route: &JsString) -> JsString {
     let compiled: SmeltRegExp;
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: JsString;
@@ -7558,11 +7556,11 @@ pub(crate) fn describe_compile(route: JsString) -> JsString {
     }
 }
 
-pub(crate) fn try_flags(flags: JsString) -> JsString {
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_regexp_compile(JsString::from("a"), flags))); smelt_panic_catch_leave(); smelt_caught } {
+pub(crate) fn try_flags(flags: &JsString) -> JsString {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_regexp_compile(JsString::from("a"), flags.clone()))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_1: SmeltRegExp = __smelt_value;
-    return JsString::from(&*_smelt_tmp_1.flags).clone();
+    return JsString::from(&*_smelt_tmp_1.flags);
         }
         Ok(Err(_)) | Err(_) => {
     return JsString::from("bad flags");

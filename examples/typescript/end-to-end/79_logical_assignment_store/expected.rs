@@ -1483,7 +1483,7 @@ struct Leaf {
 fn main() {
     let mut holder: SmeltRecordafe31d233aec0610;
     let field_value: f64;
-    let mut numbers: SmeltRecord<JsString, f64>;
+    let numbers: SmeltRecord<JsString, f64>;
     let element_value: f64;
     let mut falsy_local: f64;
     let mut __smelt_logical_7: f64;
@@ -1493,18 +1493,18 @@ fn main() {
     let mut __smelt_logical_11: f64;
     let __smelt_logical_value_12: f64;
     let or_field: f64;
-    let mut leaves: SmeltRecord<JsString, Leaf>;
+    let leaves: SmeltRecord<JsString, Leaf>;
     let mut __smelt_logical_15: Leaf;
     let __smelt_logical_value_16: Leaf;
     let leaf: Leaf;
     let mut __smelt_logical_18: Leaf;
     let __smelt_logical_value_19: Leaf;
     let kept: Leaf;
-    let mut nullish: SmeltRecord<JsString, f64>;
+    let nullish: SmeltRecord<JsString, f64>;
     let __smelt_logical_value_22: f64;
-    let mut conjunction: SmeltRecord<JsString, f64>;
+    let conjunction: SmeltRecord<JsString, f64>;
     let __smelt_logical_value_24: f64;
-    let mut present: SmeltRecord<JsString, f64>;
+    let present: SmeltRecord<JsString, f64>;
     let __smelt_logical_value_26: f64;
     let mut absent_local: Option<f64>;
     let __smelt_logical_value_28: f64;

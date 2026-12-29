@@ -286,7 +286,7 @@ impl FunctionEmitter<'_> {
                         self.lent_function(&value, *ty, &self.render_scope())?
                             .into_string()
                     } else {
-                        value.into_string()
+                        self.given_to(method, Some(*param), value).into_string()
                     },
                 )
             })

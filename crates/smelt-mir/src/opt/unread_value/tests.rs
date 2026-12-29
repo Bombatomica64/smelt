@@ -2,7 +2,7 @@
 //! shapes run against Node in the `unread_values` parity fixture of
 //! `smelt-transpiler`.
 
-use super::super::testing::{dump_of_f, optimized};
+use crate::testing::{dump_of_f, optimized};
 use std::collections::HashSet;
 
 use smelt_hir::{BinOp, FileId, Language, Span, SymbolInterner, Type, TypeInterner};

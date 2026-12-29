@@ -87,8 +87,8 @@ console.log(words.join("-").toUpperCase());
         "number 1 other x\nnumber 2 other x\n3\nother a number 3\nother b number 3\nA-B\n";
     let (generated, stdout) = build_and_run("opaque_type_parameter_beside_erased_values", source)?;
     ensure(
-        generated.contains(r"pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, label: SmeltUnknown) -> SmeltList<T> {"),
-        format!("missing `pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, label: SmeltUnknown) -> SmeltList<T> {{` in:\n{generated}"),
+        generated.contains(r"pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, label: &SmeltUnknown) -> SmeltList<T> {"),
+        format!("missing `pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, label: &SmeltUnknown) -> SmeltList<T> {{` in:\n{generated}"),
     )?;
     ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
@@ -132,7 +132,7 @@ console.log(JSON.stringify(report({ tag: "numbers" })));
     let (generated, stdout) = build_and_run("elided_argument_is_no_inference_source", source)?;
     for needle in [
         "pub(crate) fn empty_of<T: ",
-        "(tagged: Tagged) -> SmeltList<T> {",
+        "(tagged: &Tagged) -> SmeltList<T> {",
         "SmeltList<f64> = empty_of::<f64>(tagged);",
     ] {
         ensure(
@@ -301,8 +301,8 @@ console.log(second(["a", "b"], { tag: "s" }));
     let (generated, stdout) =
         build_and_run("member_read_off_a_type_parameter_is_an_inspection", source)?;
     for signature in [
-        r"pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: SmeltUnknown, key: K) -> SmeltUnknown {",
-        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecordcb775fd63c8ea67eLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, _label: K) -> T {",
+        r"pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: &SmeltUnknown, key: &K) -> SmeltUnknown {",
+        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecordcb775fd63c8ea67eLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, _label: &K) -> T {",
     ] {
         ensure(
             generated.contains(signature),
@@ -370,7 +370,7 @@ console.log(countArrays(nested), countArrays([1, 2, 3]));
     )?;
     for signature in [
         r"pub(crate) fn depth_first(items: SmeltList<SmeltUnknown>) -> f64 {",
-        r"pub(crate) fn count_arrays<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> f64 {",
+        r"pub(crate) fn count_arrays<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> f64 {",
     ] {
         ensure(
             generated.contains(signature),
@@ -422,7 +422,7 @@ console.log(isGiven<string>(), isGiven(0), isGiven(''), isGiven(box));
     )?;
     for signature in [
         r"pub(crate) fn describe<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: Option<T>) -> JsString {",
-        r"pub(crate) fn is_given<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: Option<T>) -> bool {",
+        r"pub(crate) fn is_given<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &Option<T>) -> bool {",
     ] {
         ensure(
             generated.contains(signature),
@@ -498,16 +498,16 @@ fn any_parameter_passed_along_is_an_implicit_generic() -> TestResult {
     for signature in [
         format!("pub(crate) fn forward<Any0: {bounds}>(x: Any0, label: JsString) -> JsString {{"),
         format!(
-            "pub(crate) fn holder<T: {bounds}, Any0: {bounds}>(v: T, w: Any0) -> SmeltList<T> {{"
+            "pub(crate) fn holder<T: {bounds}, Any0: {bounds}>(v: T, w: &Any0) -> SmeltList<T> {{"
         ),
         format!(
             "pub(crate) fn variadic<Any0: {bounds}>(target: Any0, rest: SmeltList<SmeltUnknown>) -> f64 {{"
         ),
         "pub(crate) fn sink(x: SmeltUnknown, label: JsString) -> JsString {".to_owned(),
         "pub(crate) fn rebind(mut x: SmeltUnknown) -> JsString {".to_owned(),
-        "pub(crate) fn is_nothing(x: SmeltUnknown) -> bool {".to_owned(),
+        "pub(crate) fn is_nothing(x: &SmeltUnknown) -> bool {".to_owned(),
         "forward(n, JsString::from(\"a\"))".to_owned(),
-        "holder(n, xs)".to_owned(),
+        "holder(n, &xs)".to_owned(),
     ] {
         ensure(
             generated.contains(&signature),
@@ -544,9 +544,9 @@ fn generator_loop_keeps_type_parameter() -> TestResult {
     let expected = fs::read_to_string(fixtures.join("generator_loop.stdout"))?;
     let (generated, stdout) = build_and_run("generator_loop_keeps_type_parameter", &source)?;
     for signature in [
-        r"pub(crate) fn first_k<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltGenerator<T, (), SmeltUnknown>, k: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>> {",
-        r"pub(crate) fn collect_until_throw<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltGenerator<T, (), SmeltUnknown>, stop: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>> {",
-        r"pub(crate) fn last_of<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltGenerator<T, (), SmeltUnknown>, fallback: T) -> Result<T, Box<dyn std::error::Error>> {",
+        r"pub(crate) fn first_k<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: &SmeltGenerator<T, (), SmeltUnknown>, k: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>> {",
+        r"pub(crate) fn collect_until_throw<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: &SmeltGenerator<T, (), SmeltUnknown>, stop: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>> {",
+        r"pub(crate) fn last_of<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: &SmeltGenerator<T, (), SmeltUnknown>, fallback: T) -> Result<T, Box<dyn std::error::Error>> {",
     ] {
         ensure(
             generated.contains(signature),
@@ -853,25 +853,25 @@ fn property_key_bound_lifts_with_prop_key_trait() -> TestResult {
     let bounds = "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
     for line in [
         format!(
-            "pub(crate) fn group_by<T: {bounds}, K: SmeltToPropKey + {bounds}, F0: Fn(&T) -> K + ?Sized>(xs: SmeltList<T>, key: &F0) -> SmeltPropKeyRecord<SmeltList<T>> {{"
+            "pub(crate) fn group_by<T: {bounds}, K: SmeltToPropKey + {bounds}, F0: Fn(&T) -> K + ?Sized>(xs: &SmeltList<T>, key: &F0) -> SmeltPropKeyRecord<SmeltList<T>> {{"
         ),
         format!(
-            "pub(crate) fn key_by<T: {bounds}, K: SmeltToPropKey + {bounds}, F0: Fn(&T) -> K + ?Sized>(xs: SmeltList<T>, key: &F0) -> SmeltPropKeyRecord<T> {{"
+            "pub(crate) fn key_by<T: {bounds}, K: SmeltToPropKey + {bounds}, F0: Fn(&T) -> K + ?Sized>(xs: &SmeltList<T>, key: &F0) -> SmeltPropKeyRecord<T> {{"
         ),
         format!(
-            "pub(crate) fn count_by<T: {bounds}, K: SmeltToPropKey + {bounds}, F0: Fn(&T) -> K + ?Sized>(xs: SmeltList<T>, key: &F0) -> SmeltPropKeyRecord<f64> {{"
+            "pub(crate) fn count_by<T: {bounds}, K: SmeltToPropKey + {bounds}, F0: Fn(&T) -> K + ?Sized>(xs: &SmeltList<T>, key: &F0) -> SmeltPropKeyRecord<f64> {{"
         ),
         format!(
-            "pub(crate) fn zip_object<P: SmeltToPropKey + {bounds}, V: {bounds}>(keys: SmeltList<P>, values: SmeltList<V>) -> SmeltPropKeyRecord<V> {{"
+            "pub(crate) fn zip_object<P: SmeltToPropKey + {bounds}, V: {bounds}>(keys: &SmeltList<P>, values: &SmeltList<V>) -> SmeltPropKeyRecord<V> {{"
         ),
         format!(
-            "pub(crate) fn first_key<K: SmeltToPropKey + {bounds}>(ks: SmeltList<K>) -> Option<K> {{"
+            "pub(crate) fn first_key<K: SmeltToPropKey + {bounds}>(ks: &SmeltList<K>) -> Option<K> {{"
         ),
         // Handing a `K` to a `PropertyKey` parameter erases it through its
         // bound (`emitter/union.rs`, `inject_union_value`); a `K` passed as
         // if it were already the carrier does not compile.
         format!(
-            "pub(crate) fn describe_all<K: SmeltToPropKey + {bounds}>(keys: SmeltList<K>) -> SmeltList<JsString> {{"
+            "pub(crate) fn describe_all<K: SmeltToPropKey + {bounds}>(keys: &SmeltList<K>) -> SmeltList<JsString> {{"
         ),
         // The callback's body binds K: a callback written in the call is at the
         // concrete key type, and a named one is adapted at it, not at the
@@ -919,10 +919,10 @@ fn object_bound_lifts_like_unconstrained() -> TestResult {
     let (generated, stdout) = build_and_run("object_bound_lifts_like_unconstrained", &source)?;
     let bounds = "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
     for line in [
-        format!("pub(crate) fn first_of<T: {bounds}>(xs: SmeltList<T>) -> Option<T> {{"),
+        format!("pub(crate) fn first_of<T: {bounds}>(xs: &SmeltList<T>) -> Option<T> {{"),
         format!("pub(crate) fn keys_of<T: {bounds}>(obj: T) -> SmeltList<JsString> {{"),
         format!(
-            "pub(crate) fn map_values<V: {bounds}, F0: Fn(&SmeltUnknown, JsString) -> V + ?Sized>(obj: SmeltUnknown, f: &F0) -> SmeltRecord<JsString, V> {{"
+            "pub(crate) fn map_values<V: {bounds}, F0: Fn(&SmeltUnknown, JsString) -> V + ?Sized>(obj: &SmeltUnknown, f: &F0) -> SmeltRecord<JsString, V> {{"
         ),
         ": Option<User> = first_of(".to_owned(),
     ] {

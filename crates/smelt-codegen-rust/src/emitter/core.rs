@@ -35,7 +35,7 @@ impl<'mir> FunctionEmitter<'mir> {
             .difference(&folded_throw_payloads)
             .copied()
             .collect();
-        Ok(Self {
+        let mut emitter = Self {
             bindings,
             mutable_locals: assigned_locals(mir, context, function),
             declared_locals: RefCell::new(declared_locals),
@@ -51,7 +51,14 @@ impl<'mir> FunctionEmitter<'mir> {
             keyed_locals: keyed_record::keyed_locals(mir, context, function),
             folded_throw_payloads,
             ..Self::bare(mir, context, function, none_ty, unknown_ty)
-        })
+        };
+        emitter.by_reference_param_locals = function
+            .params
+            .iter()
+            .copied()
+            .filter(|param| emitter.lends_parameter(function, *param))
+            .collect();
+        Ok(emitter)
     }
 
     /// The one place every [`FunctionEmitter`] field is initialized.

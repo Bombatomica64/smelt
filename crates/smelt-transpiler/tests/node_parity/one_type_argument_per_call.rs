@@ -22,13 +22,13 @@ use crate::verified_program;
 fn one_type_argument_per_call() -> TestResult {
     let program = verified_program("one_type_argument_per_call", &[])?;
     for (function, values) in [
-        ("put_map(map.clone(), JsString::from(\"a\"), ", "::M0(1.0)"),
+        ("put_map(&map, JsString::from(\"a\"), ", "::M0(1.0)"),
         (
             "put_record(&mut record, JsString::from(\"a\"), ",
             "::M0(1.0)",
         ),
         ("put_set(&mut set, ", "::M0(1.0)"),
-        ("put_box(box_.clone(), ", "::M1(JsString::from(\"z\"))"),
+        ("put_box(&box_, ", "::M1(JsString::from(\"z\"))"),
         ("put_list(&mut list, ", "::M1(JsString::from(\"s\"))"),
         ("wide.set(", "::M1(JsString::from(\"a\"))"),
         ("either(", "::M0(1.0)"),

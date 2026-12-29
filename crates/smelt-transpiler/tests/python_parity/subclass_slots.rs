@@ -18,7 +18,7 @@ fn a_subclass_keeps_its_fields_in_a_base_slot() -> TestResult {
     let program = verified_program("subclass_in_a_base_slot")?;
     for expected in [
         "let mut items: SmeltList<ItemBase>",
-        "let mut entries: SmeltRecord<String, EntryBase>",
+        "let entries: SmeltRecord<String, EntryBase>",
     ] {
         ensure(
             program.contains(expected),

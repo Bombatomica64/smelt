@@ -311,7 +311,7 @@ impl FunctionEmitter<'_> {
 
     /// The record `value` as the dictionary of its properties.
     pub(super) fn own_dictionary(value: &RustExpr) -> RustExpr {
-        value.postfix(".smelt_dictionary()")
+        value.read_in_place().postfix(".smelt_dictionary()")
     }
 
     /// The type of the record the temporary `local` holds in place of its

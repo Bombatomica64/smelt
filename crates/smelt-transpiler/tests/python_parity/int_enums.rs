@@ -9,7 +9,7 @@ use crate::verified_program;
 fn members_have_a_name_and_a_number() -> TestResult {
     let program = verified_program("int_enum_members")?;
     ensure(
-        program.contains("fn named(x: Level)"),
+        program.contains("fn named(x: &Level)"),
         "a parameter declared `Level` should take the class",
     )?;
     verified_program("int_enum_methods").map(drop)

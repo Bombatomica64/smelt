@@ -2012,15 +2012,15 @@ impl<K, V> SmeltJsMap<K, V> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn contains_key(&self, key: &K) -> bool { let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
     fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
-    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn insert(&self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
+    fn remove(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
@@ -2030,8 +2030,8 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
             Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
         }
     }
-    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
+    fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
         let hash = key.js_key_hash();
         let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
@@ -2246,7 +2246,7 @@ impl<T> SmeltJsSet<T> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
@@ -2260,8 +2260,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
     }
     fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn insert(&mut self, value: T) -> bool {
+    fn insert(&self, value: T) -> bool {
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
@@ -2272,8 +2271,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         store.entries.push(value);
         true
     }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
-    fn remove(&mut self, value: &T) -> bool {
+    fn remove(&self, value: &T) -> bool {
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
@@ -2283,7 +2281,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
         true
     }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
+    fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
     fn is_superset(&self, other: &Self) -> bool { other.is_subset(self) }
@@ -6575,31 +6573,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut from_elements: SmeltTypedArray = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint8, &_smelt_tmp_14.to_vec());
     let from_length: SmeltTypedArray = SmeltTypedArray::with_length(SmeltTypedArrayKind::Uint8, ((3.0) as f64).max(0.0) as usize);
     let buffer: SmeltArrayBuffer = SmeltArrayBuffer::new(((8.0) as f64).max(0.0) as usize);
-    let _smelt_tmp_18: SmeltTypedArray = smelt_typed_array_view_throwing(SmeltTypedArrayKind::Float64, &buffer.clone(), 0.0, None)?;
+    let _smelt_tmp_18: SmeltTypedArray = smelt_typed_array_view_throwing(SmeltTypedArrayKind::Float64, &buffer, 0.0, None)?;
     whole_buffer = _smelt_tmp_18;
-    let _smelt_tmp_19: SmeltTypedArray = smelt_typed_array_view_throwing(SmeltTypedArrayKind::Uint8, &buffer.clone(), ((2.0) as f64), Some(((4.0) as f64)))?;
+    let _smelt_tmp_19: SmeltTypedArray = smelt_typed_array_view_throwing(SmeltTypedArrayKind::Uint8, &buffer, ((2.0) as f64), Some(((4.0) as f64)))?;
     window = _smelt_tmp_19;
     _smelt_tmp_20 = -1.0;
     _smelt_tmp_21 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![_smelt_tmp_20]; smelt_list_items });
     _smelt_tmp_22 = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Int8, &_smelt_tmp_21.to_vec());
     converted = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint8, &_smelt_tmp_22.to_elements());
-    _smelt_tmp_24 = from_elements.clone().length();
-    _smelt_tmp_25 = from_elements.clone().byte_length();
-    _smelt_tmp_26 = from_elements.clone().byte_offset();
+    _smelt_tmp_24 = from_elements.length();
+    _smelt_tmp_25 = from_elements.byte_length();
+    _smelt_tmp_26 = from_elements.byte_offset();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_24), smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_26))); };
     _smelt_tmp_28 = from_length.length();
-    _smelt_tmp_29 = buffer.clone().byte_length();
+    _smelt_tmp_29 = buffer.byte_length();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_28), smelt_console_number(_smelt_tmp_29))); };
-    _smelt_tmp_31 = whole_buffer.clone().length();
-    _smelt_tmp_32 = whole_buffer.clone().byte_length();
+    _smelt_tmp_31 = whole_buffer.length();
+    _smelt_tmp_32 = whole_buffer.byte_length();
     _smelt_tmp_33 = whole_buffer.byte_offset();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_31), smelt_console_number(_smelt_tmp_32), smelt_console_number(_smelt_tmp_33))); };
-    _smelt_tmp_35 = window.clone().length();
-    _smelt_tmp_36 = window.clone().byte_offset();
+    _smelt_tmp_35 = window.length();
+    _smelt_tmp_36 = window.byte_offset();
     _smelt_tmp_37 = window.buffer();
     _smelt_tmp_38 = _smelt_tmp_37.byte_length();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_35), smelt_console_number(_smelt_tmp_36), smelt_console_number(_smelt_tmp_38))); };
-    _smelt_tmp_40 = converted.clone().length();
+    _smelt_tmp_40 = converted.length();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_40), smelt_console_number(converted.get(0.0).unwrap_or_else(smelt_number_hole)))); };
     _smelt_tmp_42 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![200.0]; smelt_list_items });
     _smelt_tmp_43 = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Int8, &_smelt_tmp_42.to_vec());
@@ -6610,24 +6608,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_43.get(0.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(_smelt_tmp_45.get(0.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(_smelt_tmp_47.get(0.0).unwrap_or_else(smelt_number_hole)))); };
     _smelt_tmp_49 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
     wide = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint32, &_smelt_tmp_49.to_vec());
-    _smelt_tmp_51 = wide.clone().length();
-    _smelt_tmp_52 = wide.clone().byte_length();
+    _smelt_tmp_51 = wide.length();
+    _smelt_tmp_52 = wide.byte_length();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_51), smelt_console_number(_smelt_tmp_52), smelt_console_number(wide.get(1.0).unwrap_or_else(smelt_number_hole)))); };
     from_elements.set_index(0.0, 9.0);
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(from_elements.get(0.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(from_elements.get(3.0).unwrap_or_else(smelt_number_hole)))); };
-    shared = from_elements.clone().subarray((1.0) as i64, None);
+    shared = from_elements.subarray((1.0) as i64, None);
     shared.set_index(0.0, 42.0);
-    _smelt_tmp_56 = shared.clone().byte_offset();
+    _smelt_tmp_56 = shared.byte_offset();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(from_elements.get(1.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(shared.get(0.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(_smelt_tmp_56))); };
-    copied = from_elements.clone().slice((0.0) as i64, Some((2.0) as i64));
+    copied = from_elements.slice((0.0) as i64, Some((2.0) as i64));
     copied.set_index(0.0, 0.0);
-    _smelt_tmp_59 = copied.clone().length();
+    _smelt_tmp_59 = copied.length();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(from_elements.get(0.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(copied.get(0.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(_smelt_tmp_59))); };
     target = SmeltTypedArray::with_length(SmeltTypedArrayKind::Uint8, ((4.0) as f64).max(0.0) as usize);
-    _smelt_tmp_62 = from_elements.clone().subarray((0.0) as i64, Some((2.0) as i64));
-    _smelt_tmp_63 = target.clone().set_from(&_smelt_tmp_62, ((1.0) as f64).max(0.0) as usize);
+    _smelt_tmp_62 = from_elements.subarray((0.0) as i64, Some((2.0) as i64));
+    _smelt_tmp_63 = target.set_from(&_smelt_tmp_62, ((1.0) as f64).max(0.0) as usize);
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(target.get(0.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(target.get(1.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(target.get(2.0).unwrap_or_else(smelt_number_hole)))); };
-    _smelt_tmp_65 = target.clone().fill(7.0, (2.0) as i64, None);
+    _smelt_tmp_65 = target.fill(7.0, (2.0) as i64, None);
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(target.get(1.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(target.get(2.0).unwrap_or_else(smelt_number_hole)), smelt_console_number(target.get(3.0).unwrap_or_else(smelt_number_hole)))); };
     _smelt_tmp_67 = from_elements.clone().class_name() == "Uint8Array";
     _smelt_tmp_68 = from_elements.clone().class_name() == "Float64Array";
@@ -6639,12 +6637,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_73)); };
     _smelt_tmp_75 = JsString::from(smelt_object_to_string_tag(&wide.clone().into_smelt_unknown()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_75)); };
-    _smelt_tmp_77 = JsString::from(from_elements.clone().to_js_string());
+    _smelt_tmp_77 = JsString::from(from_elements.to_js_string());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_77)); };
-    _smelt_tmp_79 = JsString::new() + &JsString::from(wide.clone().to_js_string());
+    _smelt_tmp_79 = JsString::new() + &JsString::from(wide.to_js_string());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_79)); };
     collected = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
-    _smelt_tmp_82 = SmeltList::new(wide.clone().to_elements());
+    _smelt_tmp_82 = SmeltList::new(wide.to_elements());
     _smelt_tmp_83 = 0;
     loop {
     _smelt_tmp_84 = _smelt_tmp_82.len();
@@ -6656,23 +6654,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     _smelt_tmp_87 = JsString::join(collected.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_87)); };
-    _smelt_tmp_89 = SmeltList::new(wide.clone().to_elements());
+    _smelt_tmp_89 = SmeltList::new(wide.to_elements());
     _smelt_tmp_90 = JsString::join(_smelt_tmp_89.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_90)); };
-    _smelt_tmp_92 = SmeltList::new(wide.clone().to_elements());
+    _smelt_tmp_92 = SmeltList::new(wide.to_elements());
     _smelt_tmp_93 = JsString::join(_smelt_tmp_92.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_93)); };
     _smelt_tmp_95 = JsString::from(smelt_json_stringify(&from_elements.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_95)); };
     _smelt_tmp_97 = JsString::from(smelt_json_stringify(&buffer.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_97)); };
-    _smelt_tmp_99 = SmeltList::new((0..from_elements.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
+    _smelt_tmp_99 = SmeltList::new((0..from_elements.length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
     _smelt_tmp_100 = JsString::join(_smelt_tmp_99.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_100)); };
     _smelt_tmp_102 = SmeltList::new(from_elements.to_elements());
     _smelt_tmp_103 = JsString::join(_smelt_tmp_102.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_103)); };
-    _smelt_tmp_105 = SmeltList::new(wide.clone().to_elements().into_iter().enumerate().map(|(smelt_index, smelt_element)| (JsString::from(smelt_index.to_string()), smelt_element)).collect::<Vec<_>>());
+    _smelt_tmp_105 = SmeltList::new(wide.to_elements().into_iter().enumerate().map(|(smelt_index, smelt_element)| (JsString::from(smelt_index.to_string()), smelt_element)).collect::<Vec<_>>());
     _smelt_tmp_106 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: f64, _arg1: &SmeltList<(JsString, f64)>| {
     let key: JsString = closure_arg_0.0.clone();
     let value: f64 = closure_arg_0.1.clone();
@@ -6691,7 +6689,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }); let smelt_array = &_smelt_tmp_105; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_108 = JsString::join(_smelt_tmp_107.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_108)); };
-    _smelt_tmp_110 = SmeltList::new((0..wide.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
+    _smelt_tmp_110 = SmeltList::new((0..wide.length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
     _smelt_tmp_111 = JsString::join(_smelt_tmp_110.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_111)); };
     _smelt_tmp_113 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
@@ -6706,7 +6704,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_122 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_123 = JsString::from(smelt_json_text(&_smelt_tmp_122).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_123)); };
-    _smelt_tmp_125 = SmeltList::new((0..wide.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
+    _smelt_tmp_125 = SmeltList::new((0..wide.length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
     _smelt_tmp_126 = JsString::from(smelt_json_text(&_smelt_tmp_125).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_126)); };
     _smelt_tmp_128 = SmeltList::new(wide.to_elements());
@@ -6725,8 +6723,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     encoder = SmeltTextEncoder::new();
     encoded = encoder.encode(&JsString::from("hi"));
     _smelt_tmp_143 = encoded.clone().class_name() == "Uint8Array";
-    _smelt_tmp_144 = encoded.clone().length();
-    _smelt_tmp_145 = encoded.clone().byte_length();
+    _smelt_tmp_144 = encoded.length();
+    _smelt_tmp_145 = encoded.byte_length();
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_143, smelt_console_number(_smelt_tmp_144), smelt_console_number(_smelt_tmp_145))); };
     _smelt_tmp_147 = JsString::from(smelt_object_to_string_tag(&encoded.clone().into_smelt_unknown()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_147)); };
@@ -6735,7 +6733,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_151 = SmeltTextDecoder::new();
     _smelt_tmp_152 = JsString::from(_smelt_tmp_151.decode(&encoded.clone()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_152)); };
-    _smelt_tmp_154 = encoded.clone().subarray((1.0) as i64, None);
+    _smelt_tmp_154 = encoded.subarray((1.0) as i64, None);
     _smelt_tmp_155 = _smelt_tmp_154.length();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_155), smelt_console_number(encoded.get(0.0).unwrap_or_else(smelt_number_hole)))); };
     return Ok(());

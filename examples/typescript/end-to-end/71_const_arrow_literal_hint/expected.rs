@@ -860,7 +860,7 @@ fn main() {
     });
     let show_required = _smelt_tmp_4;
     let _smelt_tmp_5: Opts = Opts { status: Some(8.0), label: Some(JsString::from("fn")) };
-    let _smelt_tmp_6: JsString = show_fn(_smelt_tmp_5);
+    let _smelt_tmp_6: JsString = show_fn(&_smelt_tmp_5);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     _smelt_tmp_8 = Opts { status: Some(7.0), label: Some(JsString::from("opt")) };
     _smelt_tmp_9 = (show_optional)(Some(_smelt_tmp_8));
@@ -907,7 +907,7 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn show_fn(opts: Opts) -> JsString {
+pub(crate) fn show_fn(opts: &Opts) -> JsString {
     let _smelt_tmp_1: f64 = opts.status.clone().unwrap_or(0.0);
     let _smelt_tmp_2: JsString = JsString::from("fn ") + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(" ");
