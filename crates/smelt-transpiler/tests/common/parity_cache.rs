@@ -48,7 +48,7 @@
 use std::{
     collections::HashSet,
     env, fmt, fs,
-    io::{self, Read as _, Seek as _, Write as _},
+    io::{self, BufRead as _, BufReader, Read as _, Write as _},
     path::{Path, PathBuf},
     process::Command,
     sync::{
@@ -483,11 +483,12 @@ impl ParityStores {
     /// milestone line to stderr.
     fn count(&self, kind: CheckKind, outcome: Outcome) {
         if let Some(path) = &self.stats_file {
-            drop(with_locked_file(path, |file, text| {
-                let mut shared = Stats::parse(text);
+            drop(open_locked(path).and_then(|mut file| {
+                let mut text = String::new();
+                file.read_to_string(&mut text)?;
+                let mut shared = Stats::parse(&text);
                 shared.add(kind, outcome);
                 file.set_len(0)?;
-                file.rewind()?;
                 writeln!(file, "{shared}")
             }));
         }
@@ -563,10 +564,7 @@ fn read_manifest(path: &Path) -> HashSet<String> {
 /// The keys of manifest `text`, or why it cannot be used.
 fn parse_manifest(text: &str, header: &str) -> Result<HashSet<String>, String> {
     let mut lines = text.lines();
-    let found = lines.next().unwrap_or("");
-    if found != header {
-        return Err(format!("its header is `{found}`, this run's is `{header}`"));
-    }
+    check_header(lines.next().unwrap_or(""), header)?;
     lines
         .map(|key| {
             if key.len() == 64 && key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -578,41 +576,42 @@ fn parse_manifest(text: &str, header: &str) -> Result<HashSet<String>, String> {
         .collect()
 }
 
-/// Appends `key` to the manifest at `path`, starting it with this run's header.
-/// Test processes and threads share the file, so the append holds its lock.
-fn append_verified(path: &Path, key: &str) -> io::Result<()> {
-    with_locked_file(path, |file, text| {
-        let header = manifest_header(rustc_version_text());
-        if text.is_empty() {
-            return file.write_all(format!("{header}\n{key}\n").as_bytes());
-        }
-        let keys = parse_manifest(text, &header).map_err(io::Error::other)?;
-        if keys.contains(key) {
-            return Ok(());
-        }
-        file.write_all(format!("{key}\n").as_bytes())
-    })
+/// Refuses a manifest that starts with `found` and not with this run's `header`.
+fn check_header(found: &str, header: &str) -> Result<(), String> {
+    if found == header {
+        return Ok(());
+    }
+    Err(format!("its header is `{found}`, this run's is `{header}`"))
 }
 
-/// Runs `update` on the file at `path` (created when missing) and its text,
-/// holding an exclusive lock. The file position is at the end.
-fn with_locked_file(
-    path: &Path,
-    update: impl FnOnce(&mut fs::File, &str) -> io::Result<()>,
-) -> io::Result<()> {
+/// Appends `key` to the manifest at `path`, starting it with this run's header.
+/// It reads only the header of what is there: a key may be listed twice, which
+/// `scripts/parity_manifest.py` drops.
+fn append_verified(path: &Path, key: &str) -> io::Result<()> {
+    let mut file = open_locked(path)?;
+    let header = manifest_header(rustc_version_text());
+    let mut found = String::new();
+    BufReader::new(&file).read_line(&mut found)?;
+    if found.is_empty() {
+        return file.write_all(format!("{header}\n{key}\n").as_bytes());
+    }
+    check_header(found.trim_end(), &header).map_err(io::Error::other)?;
+    file.write_all(format!("{key}\n").as_bytes())
+}
+
+/// Opens the file at `path`, created when missing, to read it and to write at its
+/// end. Test processes and threads share it: whoever has it open holds its lock.
+fn open_locked(path: &Path) -> io::Result<fs::File> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut file = fs::File::options()
+    let file = fs::File::options()
         .create(true)
-        .truncate(false)
         .read(true)
-        .write(true)
+        .append(true)
         .open(path)?;
     file.lock()?;
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
-    update(&mut file, &text)
+    Ok(file)
 }
 
 /// Unique sequence number for atomic temporary filenames within this process.
@@ -1607,9 +1606,9 @@ mod tests {
         let manifest = recorded_manifest(&project.path().join("a"))?;
         let recorded = fs::read_to_string(&manifest)?;
         ensure_eq(
-            &recorded.lines().count(),
-            &2,
-            "one header and one key, however often the check ran",
+            &read_manifest(&manifest).len(),
+            &1,
+            "one key, however often the check ran",
         )?;
 
         let reader = manifest_reader(&manifest);
@@ -1723,6 +1722,34 @@ mod tests {
             &(stats.crates.misses, stats.crates.uncacheable),
             &(0, 1),
             "an impure check must not be looked up",
+        )
+    }
+
+    /// Writers that share a manifest, one of which starts it, each add whole lines.
+    /// Every append opens the file anew, so the lock treats threads as processes.
+    #[test]
+    fn appends_at_once_keep_every_key_whole() -> TestResult {
+        let temp = TempProject::new()?;
+        let manifest = temp.path().join("manifest");
+        let key = |writer: usize, number: usize| format!("{writer:032x}{number:032x}");
+        let write = |writer| (0..100).try_for_each(|n| append_verified(&manifest, &key(writer, n)));
+        std::thread::scope(|scope| {
+            for writer in 0..8 {
+                scope.spawn(move || write(writer));
+            }
+        });
+        let text = fs::read_to_string(&manifest)?;
+        let keys = parse_manifest(&text, &manifest_header(rustc_version_text()))?;
+        ensure_eq(
+            &(text.lines().count(), keys.len()),
+            &(801, 800),
+            "(lines, different keys) of 8 writers with 100 keys each",
+        )?;
+
+        fs::write(&manifest, "another header\n")?;
+        ensure(
+            append_verified(&manifest, &key(0, 0)).is_err(),
+            "keys of this run must not join those of another harness or compiler",
         )
     }
 
