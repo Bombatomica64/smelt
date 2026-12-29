@@ -877,7 +877,7 @@ impl FunctionEmitter<'_> {
         for (key, value) in undeclared {
             properties.push(format!(
                 "({}, {})",
-                RustExpr::js_string_literal(&key).cloned_value(),
+                RustExpr::js_string_literal(&key).delimited(),
                 self.erase(value)?.delimited()
             ));
         }
