@@ -272,8 +272,8 @@ impl ModuleBuilder<'_> {
         let key = self.typed_dict_place(written, body);
         let receiver = key.as_ref().unwrap_or(written);
         // A test may have proved more of a module variable or an attribute.
-        if let Some(key @ (NarrowKey::Global(_) | NarrowKey::Field(..) | NarrowKey::GlobalField(..))) = self.narrowing_key(receiver)
-            && let Some(proved) = self.scope.narrowed.get(key)
+        if let Some(tested @ (NarrowKey::Global(_) | NarrowKey::Field(..) | NarrowKey::GlobalField(..))) = self.narrowing_key(receiver)
+            && let Some(proved) = self.scope.narrowed.get(tested)
         {
             return Some(proved);
         }

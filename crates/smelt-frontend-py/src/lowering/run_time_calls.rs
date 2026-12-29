@@ -225,9 +225,9 @@ impl ModuleBuilder<'_> {
                 // A `TypedDict` none of whose keys a parameter takes goes on as it is.
                 let whole = signature.kwarg.filter(|meta| meta.is_typed_dict && self.has_no_key_of(Self::expr_ty(body, unpacked_dict), &names[first_named..fixed])).map(|_| {
                     let ty = Self::expr_ty(body, unpacked_dict);
-                    let held = self.held_argument(unpacked_dict, body, block);
-                    unpacked_dict = body.push_expr(HirExpr { kind: ExprKind::Local(self.scope.locals[&held]), ty, span });
-                    held
+                    let row = self.held_argument(unpacked_dict, body, block);
+                    unpacked_dict = body.push_expr(HirExpr { kind: ExprKind::Local(self.scope.locals[&row]), ty, span });
+                    row
                 });
                 let given_names = self.plain_dict(unpacked_dict, body)?;
                 if !matches!(self.ctx.krate.types.get(Self::expr_ty(body, given_names)), Some(Type::Dict(key, _)) if *key == string) {
@@ -235,8 +235,8 @@ impl ModuleBuilder<'_> {
                 }
                 let held = self.held_argument(given_names, body, block);
                 let keys = self.argument_expression(&format!("list({held})"), range, body)?;
-                if let Some(held) = whole {
-                    extra.push(ruff_python_ast::Keyword { node_index: ruff_python_ast::AtomicNodeIndex::default(), range, arg: None, value: name_expr(&held, range) });
+                if let Some(row) = whole {
+                    extra.push(ruff_python_ast::Keyword { node_index: ruff_python_ast::AtomicNodeIndex::default(), range, arg: None, value: name_expr(&row, range) });
                 } else if signature.kwarg.is_some() {
                     let kept = (!taken.is_empty()).then(|| format!("{{__smelt_name: __smelt_value for __smelt_name, __smelt_value in {held}.items() if __smelt_name not in ({taken},)}}"));
                     extra.extend(synthesized_expression(kept.as_deref().unwrap_or(&held), range).map(|value| ruff_python_ast::Keyword { node_index: ruff_python_ast::AtomicNodeIndex::default(), range, arg: None, value }));
