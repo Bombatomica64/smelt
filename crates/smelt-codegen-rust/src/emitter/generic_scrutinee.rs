@@ -143,7 +143,7 @@ impl FunctionEmitter<'_> {
     /// The test `test` of `value`, a value of a lifted type parameter, where it
     /// answers itself, through the bound every type parameter carries: no erased
     /// copy of it is made. Which absent value a `None` is may be a policy of the
-    /// parameter ([`super::absence_policy`]), which only its erasure follows.
+    /// parameter ([`super::absence_policy`]), which is then asked instead.
     pub(super) fn absence_it_answers(
         &self,
         value: &Operand,
@@ -153,18 +153,33 @@ impl FunctionEmitter<'_> {
         let Some(Type::TypeParam { name }) = self.mir.types.get(ty) else {
             return Ok(None);
         };
-        let answers = self.is_lifted_type_param(ty)
-            && (test == NullishTest::Either
-                || (self.indexes_utf16() && self.erasure_policy(*name)?.is_none()));
+        let answers =
+            self.is_lifted_type_param(ty) && (test == NullishTest::Either || self.indexes_utf16());
         if !answers {
             return Ok(None);
+        }
+        let held = self.operand_borrow_expr(value)?;
+        let carried = if test == NullishTest::Either {
+            None
+        } else {
+            self.erasure_policy(*name)?
+        };
+        if let Some(policy) = carried {
+            let is_null = format!("{policy}::is_null({})", held.borrowed_value().delimited());
+            return Ok(Some(if test == NullishTest::Null {
+                RustExpr::chain(is_null)
+            } else {
+                RustExpr::atom(format!(
+                    "({}.smelt_is_nullish() && !{is_null})",
+                    held.tight()
+                ))
+            }));
         }
         let asked = match test {
             NullishTest::Either => "smelt_is_nullish",
             NullishTest::Null => "smelt_is_null",
             NullishTest::Undefined => "smelt_is_undefined_tag",
         };
-        let held = self.operand_borrow_expr(value)?;
         Ok(Some(RustExpr::chain(format!("{}.{asked}()", held.tight()))))
     }
 

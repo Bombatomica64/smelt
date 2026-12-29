@@ -125,8 +125,8 @@ fn absence_asked_of_a_type_argument() -> TestResult {
     let program = verified_program("absence_asked_of_a_type_argument", &[])?;
     ensure(
         program.contains("value.smelt_is_nullish()")
-            && program.contains("value.smelt_is_null()")
-            && !program.contains("matches!((value"),
+            && program.contains("::is_null(&value)")
+            && !program.contains("::erase(value"),
         format!("an absence test copies the value it asks:\n{program}"),
     )
 }

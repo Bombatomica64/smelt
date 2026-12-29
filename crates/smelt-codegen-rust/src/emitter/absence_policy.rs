@@ -966,12 +966,23 @@ pub(crate) fn emit_absence_policies(mir: &Mir, context: &EmitContext) -> Result<
         };
         let target = emitter.rendered_type(ty)?;
         let erased = emitter.erase_rendered(&RustExpr::path("value"), ty)?;
+        // Only a type with an absent value of its own, or of a type parameter, can
+        // hold a `null`, and which one it holds is what its erasure says.
+        let null_test = if !context.demand().has(crate::runtime_demand::Need::NullTest) {
+            String::new()
+        } else if emitter.can_be_absent(ty) || !params.is_empty() {
+            format!(
+                "    fn is_null(value: &{target}) -> bool {{ matches!(Self::erase(value.clone()), SmeltUnknown::Null) }}\n"
+            )
+        } else {
+            format!("    fn is_null(_: &{target}) -> bool {{ false }}\n")
+        };
         output.push_str(&format!(
             "/// How a `{target}` is read where a generic function erases it.\n\
              #[derive(Clone, Debug, Default, PartialEq)]\n\
              pub struct {name}{arguments}{marker};\n\
              impl{header} SmeltAbsence<{target}> for {name}{arguments} {{\n    \
-             fn erase(value: {target}) -> SmeltUnknown {{ {erased} }}\n}}\n\n",
+             fn erase(value: {target}) -> SmeltUnknown {{ {erased} }}\n{null_test}}}\n\n",
             erased = erased.delimited()
         ));
     }
