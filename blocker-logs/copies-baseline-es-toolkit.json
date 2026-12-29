@@ -1,7 +1,7 @@
 {
   "version": 1,
   "places": {
-    "Captured": 695,
+    "Captured": 400,
     "Container": 770,
     "Referred": 227,
     "Signature": 153,
@@ -9,5 +9,5 @@
     "Written": 2
   },
   "runs": 6707170,
-  "written": 6551
+  "written": 6042
 }
