@@ -167,15 +167,10 @@ impl ModuleBuilder<'_> {
             type_hint
         };
         let callee_hint = type_hint.map(|return_ty| {
-            self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params: Vec::new(),
-                rest: None,
-                required_params: None,
-                mutable_params: Vec::new(),
-                return_ty,
-                is_async: false,
-                may_throw: false,
-            }))
+            self.ctx
+                .krate
+                .types
+                .intern(Type::Function(FunctionType::new(Vec::new(), return_ty)))
         });
         let mut callee = match &call.callee {
             Expression::FunctionExpression(function) => {

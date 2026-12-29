@@ -88,13 +88,10 @@ impl ModuleBuilder<'_> {
             }
             let symbol = self.intern_source_name(name);
             let fn_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params: params.clone(),
                 rest: rest.map(|rest| rest.index),
                 required_params: Some(required_params),
-                mutable_params: Vec::new(),
-                return_ty,
                 is_async: arrow.r#async,
-                may_throw: false,
+                ..FunctionType::new(params.clone(), return_ty)
             }));
             let value = self.arrow_closure_body_expr(arrow, &params, return_ty, body)?;
             if no_return_hint {
@@ -494,13 +491,10 @@ impl ModuleBuilder<'_> {
             let provisional_return_ty = declared_return_ty
                 .unwrap_or_else(|| this.unknown_type(NotNewErasure::ErasedUpstream));
             let provisional_fn_ty = this.ctx.krate.types.intern(Type::Function(FunctionType {
-                params: param_tys.clone(),
                 rest: rest_index,
                 required_params: source_required_params,
-                mutable_params: Vec::new(),
-                return_ty: provisional_return_ty,
                 is_async: function.r#async,
-                may_throw: false,
+                ..FunctionType::new(param_tys.clone(), provisional_return_ty)
             }));
             let function_symbol = this.intern_source_name(id.name.as_str());
             // A function declaration binds its OWN name for the whole scope it
@@ -630,13 +624,10 @@ impl ModuleBuilder<'_> {
             }
             let body_id = this.ctx.krate.push_body(closure_body);
             let fn_ty = this.ctx.krate.types.intern(Type::Function(FunctionType {
-                params: param_tys,
                 rest: rest_index,
                 required_params: source_required_params,
-                mutable_params: Vec::new(),
-                return_ty,
                 is_async: function.r#async,
-                may_throw: false,
+                ..FunctionType::new(param_tys, return_ty)
             }));
             // The local was reserved before the body was lowered (the body may
             // reference it), so only its TYPE is still provisional here.
@@ -761,13 +752,10 @@ impl ModuleBuilder<'_> {
             .unwrap_or_else(|| self.unknown_type(NotNewErasure::ErasedUpstream));
         let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
         Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
-            rest: None,
             required_params: Some(Self::required_parameter_count(&arrow.params)),
             mutable_params,
-            return_ty,
             is_async: arrow.r#async,
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         })))
     }
 

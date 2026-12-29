@@ -560,13 +560,8 @@ impl FunctionEmitter<'_> {
         let unknown_ty = self.type_id(Type::Unknown)?;
         let method_ty = |param: Option<TypeId>| {
             self.type_id(Type::Function(smelt_hir::FunctionType {
-                params: param.into_iter().collect(),
-                rest: None,
-                required_params: None,
-                mutable_params: Vec::new(),
-                return_ty: step_ty,
-                is_async: false,
                 may_throw: true,
+                ..smelt_hir::FunctionType::new(param.into_iter().collect(), step_ty)
             }))
         };
         // A closure of another step type (`IteratorResult<T, number>` where

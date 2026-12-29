@@ -1069,19 +1069,18 @@ impl FunctionEmitter<'_> {
         method: &MirFunction,
     ) -> Result<smelt_hir::FunctionType, EmitError> {
         let params = method.params.get(1..).unwrap_or_default();
+        let types = params
+            .iter()
+            .map(|param| Ok(self.function_local_decl(method, *param)?.ty))
+            .collect::<Result<_, EmitError>>()?;
         Ok(smelt_hir::FunctionType {
-            params: params
-                .iter()
-                .map(|param| Ok(self.function_local_decl(method, *param)?.ty))
-                .collect::<Result<_, EmitError>>()?,
             rest: method.rest.and_then(|rest| rest.checked_sub(1)),
             required_params: method
                 .required_params
                 .map(|required| required.min(params.len())),
-            mutable_params: Vec::new(),
-            return_ty: method.return_ty,
             is_async: method.is_async,
             may_throw: self.call_is_throwing(method),
+            ..smelt_hir::FunctionType::new(types, method.return_ty)
         })
     }
 

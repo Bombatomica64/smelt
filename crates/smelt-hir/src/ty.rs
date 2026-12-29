@@ -611,6 +611,25 @@ pub struct FunctionType {
     pub may_throw: bool,
 }
 
+impl FunctionType {
+    /// The type of a function that takes `params`, none of them a rest, and
+    /// answers `return_ty`. Every other property has its ordinary value: write
+    /// one that differs over it (`FunctionType { rest, ..FunctionType::new(..) }`),
+    /// so that a new property is added here alone.
+    #[must_use]
+    pub const fn new(params: Vec<TypeId>, return_ty: TypeId) -> Self {
+        Self {
+            params,
+            rest: None,
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty,
+            is_async: false,
+            may_throw: false,
+        }
+    }
+}
+
 /// The parameters of a signature, one of which may collect the arguments from
 /// its position on.
 #[derive(Debug, Clone, Copy)]
@@ -1279,15 +1298,7 @@ mod type_children_tests {
 
     #[test]
     fn children_lists_a_function_then_its_return() {
-        let function = Type::Function(FunctionType {
-            params: vec![id(1), id(2)],
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: id(3),
-            is_async: false,
-            may_throw: false,
-        });
+        let function = Type::Function(FunctionType::new(vec![id(1), id(2)], id(3)));
         assert_eq!(
             function.children().collect::<Vec<_>>(),
             [id(1), id(2), id(3)]

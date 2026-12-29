@@ -144,13 +144,9 @@ impl ModuleBuilder<'_> {
         // not a new erasure: the same mixed-arity decision recorded for the rest item
         let return_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
         Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![rest_list_ty],
             rest: Some(0),
             required_params: Some(0),
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(vec![rest_list_ty], return_ty)
         })))
     }
 
@@ -193,16 +189,13 @@ impl ModuleBuilder<'_> {
         };
         Some(
             self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params: first.params.clone(),
                 rest: first.rest,
                 required_params: functions
                     .iter()
                     .map(|function| function.required_params.unwrap_or(function.params.len()))
                     .max(),
-                mutable_params: Vec::new(),
-                return_ty,
-                is_async: false,
                 may_throw: functions.iter().any(|function| function.may_throw),
+                ..FunctionType::new(first.params.clone(), return_ty)
             })),
         )
     }
@@ -311,13 +304,10 @@ impl ModuleBuilder<'_> {
                     .collect::<Vec<_>>();
                 let return_ty = self.substitute_type_params(signature.return_ty, &substitutions);
                 FunctionType {
-                    params,
                     rest: signature.rest,
                     required_params: signature.required_params,
-                    mutable_params: Vec::new(),
-                    return_ty,
                     is_async: signature.is_async,
-                    may_throw: false,
+                    ..FunctionType::new(params, return_ty)
                 }
             })
             .collect::<Vec<_>>();
@@ -365,13 +355,11 @@ impl ModuleBuilder<'_> {
         let return_ty = self.substitute_type_params(signature.return_ty, substitutions);
         let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
         self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
             rest: signature.rest,
             required_params: signature.required_params,
             mutable_params,
-            return_ty,
             is_async: signature.is_async,
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         }))
     }
 
@@ -431,13 +419,8 @@ impl ModuleBuilder<'_> {
     fn variadic_interface_call_type(&mut self, arg_count: usize) -> smelt_hir::TypeId {
         let unknown_ty = self.erase_with(ErasureReason::TypeLevel, "variadic interface call");
         self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![unknown_ty; arg_count],
-            rest: None,
             required_params: Some(arg_count),
-            mutable_params: Vec::new(),
-            return_ty: unknown_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(vec![unknown_ty; arg_count], unknown_ty)
         }))
     }
 
@@ -492,13 +475,10 @@ impl ModuleBuilder<'_> {
         };
         let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
         self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
-            rest: None,
             required_params: Some(arg_count),
             mutable_params,
-            return_ty,
             is_async: candidates.iter().all(|candidate| candidate.is_async),
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         }))
     }
 

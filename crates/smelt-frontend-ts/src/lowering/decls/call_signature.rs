@@ -68,12 +68,10 @@ impl ModuleBuilder<'_> {
         let required_params = Self::formal_parameters_required_count(&signature.params);
         Ok(FunctionType {
             mutable_params: self.mutable_params_from_returned_tuple_state(&params, return_ty),
-            params,
             rest,
             required_params: Some(required_params),
-            return_ty,
             is_async: matches!(self.ctx.krate.types.get(return_ty), Some(Type::Future(_))),
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         })
     }
 
@@ -163,12 +161,9 @@ impl ModuleBuilder<'_> {
             .min();
         Some(FunctionType {
             mutable_params: self.mutable_params_from_returned_tuple_state(&params, first.return_ty),
-            params,
-            rest: None,
             required_params,
-            return_ty: first.return_ty,
             is_async: first.is_async,
-            may_throw: false,
+            ..FunctionType::new(params, first.return_ty)
         })
     }
 

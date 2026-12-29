@@ -664,13 +664,11 @@ impl ModuleBuilder<'_> {
             let mutable_params =
                 self.mutable_params_from_returned_tuple_state(&params, method.return_ty);
             let function_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
                 rest: method.rest,
                 required_params: method.required_params,
                 mutable_params,
-                return_ty: method.return_ty,
                 is_async: method.is_async,
-                may_throw: false,
+                ..FunctionType::new(params, method.return_ty)
             }));
             fields.push(Field {
                 name: method.name,
@@ -805,13 +803,9 @@ impl ModuleBuilder<'_> {
         // not a new erasure: same overload-slot decision recorded for the rest item
         let return_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
         Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![rest_list_ty],
             rest: Some(0),
             required_params: Some(0),
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(vec![rest_list_ty], return_ty)
         })))
     }
 
@@ -1141,16 +1135,14 @@ impl ModuleBuilder<'_> {
                             self.mutable_params_from_returned_tuple_state(&param_tys, return_ty);
                         let function_ty =
                             self.ctx.krate.types.intern(Type::Function(FunctionType {
-                                params: param_tys,
                                 rest: rest_index,
                                 required_params: Some(required_params),
                                 mutable_params,
-                                return_ty,
                                 is_async: matches!(
                                     self.ctx.krate.types.get(return_ty),
                                     Some(Type::Future(_))
                                 ),
-                                may_throw: false,
+                                ..FunctionType::new(param_tys, return_ty)
                             }));
                         // An optional method may be absent, exactly as an
                         // optional property may: its field holds the function
@@ -1226,12 +1218,7 @@ impl ModuleBuilder<'_> {
                     construct_signatures.push(FunctionType {
                         mutable_params: self
                             .mutable_params_from_returned_tuple_state(&params, return_ty),
-                        params,
-                        rest: None,
-                        required_params: None,
-                        return_ty,
-                        is_async: false,
-                        may_throw: false,
+                        ..FunctionType::new(params, return_ty)
                     });
                 }
             }

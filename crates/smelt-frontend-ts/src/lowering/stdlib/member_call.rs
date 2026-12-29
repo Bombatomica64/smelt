@@ -286,13 +286,8 @@ impl ModuleBuilder<'_> {
         closure_body.push_stmt(Stmt::Throw(error));
         let body_id = self.ctx.krate.push_body(closure_body);
         let function = FunctionType {
-            params: Vec::new(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: never_ty,
-            is_async: false,
             may_throw: true,
+            ..FunctionType::new(Vec::new(), never_ty)
         };
         let closure_ty = self.ctx.krate.types.intern(Type::Function(function));
         let callee = body.push_expr(Expr {
@@ -1665,15 +1660,7 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .map(|arg| Self::expr_ty(body, *arg))
                 .collect::<Vec<_>>();
-            let function = FunctionType {
-                params,
-                rest: None,
-                required_params: None,
-                mutable_params: Vec::new(),
-                return_ty: unknown,
-                is_async: false,
-                may_throw: false,
-            };
+            let function = FunctionType::new(params, unknown);
             let function_ty = self
                 .ctx
                 .krate
@@ -1881,15 +1868,7 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .map(|arg| Self::expr_ty(body, *arg))
                     .collect::<Vec<_>>();
-                let function = FunctionType {
-                    params,
-                    rest: None,
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty: unknown,
-                    is_async: false,
-                    may_throw: false,
-                };
+                let function = FunctionType::new(params, unknown);
                 let function_ty = self
                     .ctx
                     .krate

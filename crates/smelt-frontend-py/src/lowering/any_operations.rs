@@ -124,7 +124,7 @@ impl ModuleBuilder<'_> {
             return self.expression_with_hint(argument, body, Some(any));
         };
         let params = vec![any; lambda.parameters.as_deref().map_or(0, |parameters| parameters.iter().count())];
-        let ty = self.intern_type(Type::Function(FunctionType { params, return_ty: any, is_async: false, may_throw: false, rest: None, required_params: None, mutable_params: Vec::new() }));
+        let ty = self.intern_type(Type::Function(FunctionType::new(params, any)));
         self.expression_with_hint(argument, body, Some(ty))
     }
 

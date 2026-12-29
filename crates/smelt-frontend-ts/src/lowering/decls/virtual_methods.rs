@@ -56,13 +56,11 @@ impl ModuleBuilder<'_> {
             let mutable_params =
                 self.mutable_params_from_returned_tuple_state(&params, method.return_ty);
             let ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
                 rest: method.rest,
                 required_params: method.required_params,
                 mutable_params,
-                return_ty: method.return_ty,
                 is_async: method.is_async,
-                may_throw: false,
+                ..FunctionType::new(params, method.return_ty)
             }));
             fields.push(Field {
                 name: method.name,

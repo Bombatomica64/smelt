@@ -850,13 +850,10 @@ impl ModuleBuilder<'_> {
         let return_ty = self.substitute_type_params(signature.return_ty, substitutions);
         let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
         Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
             rest: signature.rest,
             required_params: signature.required_params,
             mutable_params,
-            return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         })))
     }
 

@@ -210,15 +210,16 @@ impl ModuleBuilder<'_> {
     ) -> FunctionType {
         let filled = rest.map_or(bound, |list| bound.min(list.index));
         FunctionType {
-            params: function.params.iter().copied().skip(filled).collect(),
             rest: function.rest.and_then(|index| index.checked_sub(filled)),
             required_params: function
                 .required_params
                 .map(|required| required.saturating_sub(filled)),
-            mutable_params: Vec::new(),
-            return_ty: function.return_ty,
             is_async: function.is_async,
             may_throw: function.may_throw,
+            ..FunctionType::new(
+                function.params.iter().copied().skip(filled).collect(),
+                function.return_ty,
+            )
         }
     }
 

@@ -1236,15 +1236,11 @@ impl ModuleBuilder<'_> {
         });
         closure_body.push_stmt(Stmt::Return(Some(result)));
         let body_id = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: param_tys,
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let closure_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(param_tys, return_ty)));
         outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params,
@@ -1939,16 +1935,14 @@ impl ModuleBuilder<'_> {
         closure_body.push_stmt(Stmt::Return(Some(result)));
         let body = self.ctx.krate.push_body(closure_body);
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: std::iter::once(first)
-                .chain(extra.iter().copied())
-                .map(|(_, ty)| ty)
-                .collect(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
             may_throw,
+            ..FunctionType::new(
+                std::iter::once(first)
+                    .chain(extra.iter().copied())
+                    .map(|(_, ty)| ty)
+                    .collect(),
+                return_ty,
+            )
         }));
         outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
@@ -1987,15 +1981,11 @@ impl ModuleBuilder<'_> {
         });
         closure_body.push_stmt(Stmt::Return(Some(result)));
         let body = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: Vec::new(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let closure_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(Vec::new(), return_ty)));
         outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params: Vec::new(),
@@ -2335,18 +2325,18 @@ impl ModuleBuilder<'_> {
             function.required_params
         };
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: function
-                .params
-                .iter()
-                .take(wrapped_params_len)
-                .map(|param| param.ty)
-                .collect(),
             rest,
             required_params,
-            mutable_params: Vec::new(),
-            return_ty: function.return_ty,
             is_async: function.is_async,
-            may_throw: false,
+            ..FunctionType::new(
+                function
+                    .params
+                    .iter()
+                    .take(wrapped_params_len)
+                    .map(|param| param.ty)
+                    .collect(),
+                function.return_ty,
+            )
         }));
         Ok(outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
@@ -2880,13 +2870,8 @@ impl ModuleBuilder<'_> {
         closure_body.push_stmt(Stmt::Throw(message));
         let body_id = self.ctx.krate.push_body(closure_body);
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: Vec::new(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: never_ty,
-            is_async: false,
             may_throw: true,
+            ..FunctionType::new(Vec::new(), never_ty)
         }));
         Ok(body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {

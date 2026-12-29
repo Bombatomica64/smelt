@@ -803,15 +803,10 @@ impl ModuleBuilder<'_> {
         closure_body.push_stmt(smelt_hir::Stmt::Return(Some(text)));
         let body_id = self.ctx.krate.push_body(closure_body);
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![item_ty],
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
             // MIR marks a closure whose body can throw (a throwing
             // `toString`), as it does for every lowered arrow.
             may_throw: false,
+            ..FunctionType::new(vec![item_ty], return_ty)
         }));
         let callback = body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {

@@ -1955,13 +1955,8 @@ impl Builder<'_> {
         body.id = body_id;
         self.new_bodies.push(body);
         let ty = self.krate.types.intern(Type::Function(FunctionType {
-            params: param_types,
-            rest: None,
             required_params: closure.required_params,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(param_types, return_ty)
         }));
         Some(self.caller.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {
@@ -2036,13 +2031,12 @@ fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<Ex
                 return None;
             };
             let function_ty = Type::Function(FunctionType {
-                params: function.params.iter().map(|param| param.ty).collect(),
-                rest: None,
                 required_params: function.required_params,
-                mutable_params: Vec::new(),
-                return_ty: function.return_ty,
                 is_async: function.is_async,
-                may_throw: false,
+                ..FunctionType::new(
+                    function.params.iter().map(|param| param.ty).collect(),
+                    function.return_ty,
+                )
             });
             let function_ty = krate.types.intern(function_ty);
             let args = args

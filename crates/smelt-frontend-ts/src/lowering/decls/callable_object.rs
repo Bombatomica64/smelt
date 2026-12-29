@@ -205,17 +205,19 @@ impl ModuleBuilder<'_> {
         substitutions: &std::collections::HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
     ) -> FunctionType {
         FunctionType {
-            params: signature
-                .params
-                .iter()
-                .map(|param| self.substitute_type_params(*param, substitutions))
-                .collect(),
             rest: signature.rest,
             required_params: signature.required_params,
             mutable_params: signature.mutable_params.clone(),
-            return_ty: self.substitute_type_params(signature.return_ty, substitutions),
             is_async: signature.is_async,
             may_throw: signature.may_throw,
+            ..FunctionType::new(
+                signature
+                    .params
+                    .iter()
+                    .map(|param| self.substitute_type_params(*param, substitutions))
+                    .collect(),
+                self.substitute_type_params(signature.return_ty, substitutions),
+            )
         }
     }
 

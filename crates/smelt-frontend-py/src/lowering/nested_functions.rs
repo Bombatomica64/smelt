@@ -254,14 +254,9 @@ impl ModuleBuilder<'_> {
     /// The type of the closure a nested `def` becomes.
     fn nested_type(&mut self, signature: &NestedSignature<'_>, result: &NestedResult) -> TypeId {
         self.intern_type(Type::Function(FunctionType {
-            params: signature.params.clone(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: result.answered,
-            is_async: result.is_async,
-            may_throw: false,
-        }))
+is_async: result.is_async,
+..FunctionType::new(signature.params.clone(), result.answered)
+}))
     }
 
     /// The parameters of a nested `def`, without the values of its defaults.

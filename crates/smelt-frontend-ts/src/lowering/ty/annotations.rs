@@ -460,13 +460,12 @@ impl ModuleBuilder<'_> {
             && let Item::Function(function) = self.item_ref(item).clone()
         {
             let function_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params: function.params.iter().map(|param| param.ty).collect(),
                 rest: function.rest,
-                required_params: None,
-                mutable_params: Vec::new(),
-                return_ty: function.return_ty,
                 is_async: function.is_async,
-                may_throw: false,
+                ..FunctionType::new(
+                    function.params.iter().map(|param| param.ty).collect(),
+                    function.return_ty,
+                )
             }));
             // An instantiation expression (`typeof match<Router<T>, T>`) names
             // the function at those type arguments: its own parameters are

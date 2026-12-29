@@ -941,13 +941,10 @@ impl ModuleBuilder<'_> {
                 ty
             }
             _ => self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params: params.iter().map(|param| param.ty).collect(),
                 rest: rest_index,
                 required_params: Some(required_params),
-                mutable_params: Vec::new(),
-                return_ty,
                 is_async: function.r#async,
-                may_throw: false,
+                ..FunctionType::new(params.iter().map(|param| param.ty).collect(), return_ty)
             })),
         };
         Ok(outer_body.push_expr(Expr {
