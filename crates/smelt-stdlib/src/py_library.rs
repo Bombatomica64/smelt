@@ -175,6 +175,8 @@ pub enum PyLibraryClass {
     BinaryFile,
     /// A primitive Python lock.
     Lock,
+    /// A Python thread notification flag.
+    Event,
     /// `os.stat_result`.
     Stat,
     /// `zoneinfo.ZoneInfo`.
@@ -264,6 +266,16 @@ const DATE: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// A shared notification flag.
+const EVENT: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Event,
+    name: "threading.Event",
+    symbol: "__SmeltPyEvent",
+    rust: "SmeltPyEvent",
+    is_ordered: false,
+    aliases: &[],
+};
+
 /// Python exposed the concrete class as `_thread.LockType` before 3.13.
 const LOCK: PyLibraryClassRow = PyLibraryClassRow {
     class: PyLibraryClass::Lock,
@@ -311,6 +323,7 @@ pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[
     TEXT_FILE,
     BINARY_FILE,
     LOCK,
+    EVENT,
     STAT,
     ZONE,
     DATE,
@@ -465,6 +478,7 @@ impl PyLibraryClass {
             Self::TextFile => &TEXT_FILE,
             Self::BinaryFile => &BINARY_FILE,
             Self::Lock => &LOCK,
+            Self::Event => &EVENT,
             Self::Stat => &STAT,
             Self::ZoneInfo => &ZONE,
             Self::Date => &DATE,

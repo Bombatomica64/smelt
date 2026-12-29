@@ -390,6 +390,8 @@ declare_needs! {
     PyFile,
     /// A primitive Python lock.
     PyLock,
+    /// A shared Python notification flag.
+    PyEvent,
     /// What an `OSError` of a failed system call tells (`py_exception.rs`).
     PyOsError,
     /// The evaluation of a module code asks for while it runs (`SmeltModule`),
@@ -676,7 +678,7 @@ const _: () = assert!(
 );
 
 /// The number of `u128` words [`RuntimeDemand`]'s bitset spans.
-const DEMAND_WORDS: usize = 2;
+const DEMAND_WORDS: usize = 3;
 
 /// The declared dependency graph: a family on the left is written against every
 /// family on the right, so demanding it demands them.
@@ -850,6 +852,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
     (Need::PyOsError, &[Need::PyException, Need::PyRepr]),
     (Need::PyText, &[Need::PyException, Need::PyRepr]),
+    (Need::PyEvent, &[Need::PyText]),
     (Need::PyLock, &[Need::PyText]),
     (Need::PyBytes, &[Need::PyText, Need::PyInt]),
     // A file or path answers lists of texts and counts in `int`s.
@@ -1813,18 +1816,23 @@ impl RuntimeDemand {
     /// Every need of `self` or of `other`.
     #[must_use]
     pub(crate) fn union(self, other: Self) -> Self {
-        let [low, high] = self.needs;
-        let [other_low, other_high] = other.needs;
+        let [low, middle, high] = self.needs;
+        let [other_low, other_middle, other_high] = other.needs;
         Self {
-            needs: [low | other_low, high | other_high],
+            needs: [low | other_low, middle | other_middle, high | other_high],
         }
     }
 
     /// Whether the program demands `need`.
     #[must_use]
     pub(crate) const fn has(&self, need: Need) -> bool {
-        let [low, high] = self.needs;
-        (if word(need) == 0 { low } else { high }) & bit(need) != 0
+        let [low, middle, high] = self.needs;
+        let held = match word(need) {
+            0 => low,
+            1 => middle,
+            _ => high,
+        };
+        held & bit(need) != 0
     }
 
     /// The proof that the program demands `need`, which the emitter needs to
@@ -1856,12 +1864,16 @@ impl RuntimeDemand {
             .map(|_| CarrierUse { _proof: () })
     }
 
-    /// The word of the bitset that holds `need`'s bit. [`word`] is 0 or 1 (the
+    /// The word of the bitset that holds `need`'s bit. [`word`] is 0, 1 or 2 (the
     /// assertion at [`DEMAND_WORDS`] bounds [`Need::ALL`]), so the destructured
-    /// pair needs no panicking index.
+    /// words need no panicking index.
     const fn word_mut(&mut self, need: Need) -> &mut u128 {
-        let [low, high] = &mut self.needs;
-        if word(need) == 0 { low } else { high }
+        let [low, middle, high] = &mut self.needs;
+        match word(need) {
+            0 => low,
+            1 => middle,
+            _ => high,
+        }
     }
 
     /// Records `need` as demanded.
@@ -2318,6 +2330,7 @@ impl RuntimeDemand {
             ClassRuntime::PyBytes => self.add(Need::PyBytes),
             ClassRuntime::PyCalendar => self.add(Need::PyCalendar),
             ClassRuntime::PyPath => self.add(Need::PyPath),
+            ClassRuntime::PyEvent => self.add(Need::PyEvent),
             ClassRuntime::PyLock => self.add(Need::PyLock),
             ClassRuntime::PyFile => self.add(Need::PyFile),
             ClassRuntime::PyBinaryFile => {

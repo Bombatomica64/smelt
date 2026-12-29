@@ -25,6 +25,7 @@ import socket
 import subprocess
 import sys
 import sysconfig
+import threading
 import time
 import traceback
 import types
@@ -999,6 +1000,7 @@ def should_materialize(
     # their own state, so leave those to the ordinary serializer.
     if type(value) in (
         _thread.LockType,
+        threading.Event,
         datetime.date,
         datetime.datetime,
         datetime.timedelta,

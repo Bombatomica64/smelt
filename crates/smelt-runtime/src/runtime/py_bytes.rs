@@ -15,6 +15,39 @@ impl SmeltPyBytes {
     }
     fn len(&self) -> SmeltPyInt { self.0.len().into() }
     fn hex(&self) -> String { self.0.iter().flat_map(|&byte| Self::hex_digits(byte)).collect() }
+    fn from_hex(text: &str) -> Result<Self, Box<dyn ::std::error::Error>> {
+        let invalid = |i| smelt_py_value_error(&format!("non-hexadecimal number found in fromhex() arg at position {i}"));
+        // CPython checks ASCII before parsing pairs. Whitespace may separate
+        // bytes, but cannot split a byte into two individual digits.
+        if let Some(i) = text.bytes().position(|b| !b.is_ascii()) { return Err(invalid(i)); }
+        let mut bytes = Vec::with_capacity(text.len() / 2);
+        let mut input = text.bytes().enumerate();
+        while let Some((i, first)) = input.next() {
+            if first.is_ascii_whitespace() || first == 0x0b { continue; }
+            if !first.is_ascii_hexdigit() { return Err(invalid(i)); }
+            let Some((j, second)) = input.next() else {
+                return Err(smelt_py_value_error("fromhex() arg must contain an even number of hexadecimal digits"));
+            };
+            if !second.is_ascii_hexdigit() { return Err(invalid(j)); }
+            bytes.push(u8::from_str_radix(&text[i..=j], 16).map_err(|_| invalid(i))?);
+        }
+        Ok(Self(bytes.into()))
+    }
+    fn grouped_hex(&self, sep: &str, width: &SmeltPyInt) -> Result<String, Box<dyn ::std::error::Error>> {
+        if sep.chars().count() != 1 { return Err(smelt_py_value_error("sep must be length 1.")); }
+        if !sep.is_ascii() { return Err(smelt_py_value_error("sep must be ASCII.")); }
+        let width = width.as_small().and_then(|n| i32::try_from(n).ok())
+            .ok_or_else(|| smelt_py_overflow_error("Python int too large to convert to C int"))?;
+        let size = width.unsigned_abs() as usize;
+        if size == 0 || size >= self.0.len() { return Ok(self.hex()); }
+        let mut result = String::new();
+        for (i, &byte) in self.0.iter().enumerate() {
+            let distance = if width < 0 { i } else { self.0.len() - i };
+            if i != 0 && distance.is_multiple_of(size) { result.push_str(sep); }
+            result.extend(Self::hex_digits(byte));
+        }
+        Ok(result)
+    }
     fn hex_digits(byte: u8) -> [char; 2] { [byte >> 4, byte & 15].map(|half| char::from_digit(u32::from(half), 16).unwrap_or('0')) }
     fn starts_with(&self, prefix: &Self) -> bool { self.0.starts_with(&prefix.0) }
     fn ends_with(&self, suffix: &Self) -> bool { self.0.ends_with(&suffix.0) }

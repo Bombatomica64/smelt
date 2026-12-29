@@ -49,4 +49,43 @@ pub(super) const ROWS: &[PyLibraryRow] = &[
         "SmeltPyLock::release",
     )
     .calls_nothing(),
+    PyLibraryRow::new(
+        Constructor,
+        "threading.Event",
+        "() -> Event",
+        "SmeltPyEvent::default",
+    )
+    .calls_nothing()
+    .never_raises(),
+    PyLibraryRow::new(
+        Method,
+        "threading.Event.set",
+        "(self) -> None",
+        "SmeltPyEvent::set",
+    )
+    .calls_nothing()
+    .never_raises(),
+    PyLibraryRow::new(
+        Method,
+        "threading.Event.clear",
+        "(self) -> None",
+        "SmeltPyEvent::clear",
+    )
+    .calls_nothing()
+    .never_raises(),
+    PyLibraryRow::new(
+        Method,
+        "threading.Event.is_set",
+        "(self) -> bool",
+        "SmeltPyEvent::is_set",
+    )
+    .calls_nothing()
+    .never_raises(),
+    PyLibraryRow::new(
+        Method,
+        "threading.Event.wait",
+        "(self, timeout: float | None = None) -> bool",
+        "SmeltPyEvent::wait",
+    )
+    .calls_nothing(),
 ];

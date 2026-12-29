@@ -563,6 +563,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_bytes" => Need::PyBytes,
         "py_calendar" => Need::PyCalendar,
         "py_path" => Need::PyPath,
+        "py_event" => Need::PyEvent,
         "py_lock" => Need::PyLock,
         "py_file" => Need::PyFile,
         "py_os_error" => Need::PyOsError,

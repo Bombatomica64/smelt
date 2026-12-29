@@ -94,3 +94,9 @@ fn os_errors_of_the_program() -> TestResult {
 fn exits_and_failed_files() -> TestResult {
     verified_program("exits_and_failed_files").map(drop)
 }
+
+/// Decode hex pairs, preserve whitespace rules and group from either end.
+#[test]
+fn library_hex() -> TestResult {
+    verified_program("library_hex").map(drop)
+}

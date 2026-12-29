@@ -77,3 +77,65 @@ impl SmeltPyRepr for SmeltPyLock {
     fn py_repr(&self) -> String { self.to_string() }
 }
 // @smelt:item-end
+
+// @smelt:item SmeltPyEvent when py_event
+/// Each set wakes all current waiters. Keep a generation so a subsequent
+/// clear cannot hide the notification before a waiter reacquires the mutex.
+#[derive(Clone, Debug, Default)]
+struct SmeltPyEvent(::std::sync::Arc<(::std::sync::Mutex<(bool, u64)>, ::std::sync::Condvar)>);
+
+#[allow(dead_code)]
+impl SmeltPyEvent {
+    fn state(&self) -> ::std::sync::MutexGuard<'_, (bool, u64)> {
+        self.0.0.lock().unwrap_or_else(::std::sync::PoisonError::into_inner)
+    }
+    fn is_set(&self) -> bool { self.state().0 }
+    fn clear(&self) { self.state().0 = false; }
+    fn set(&self) {
+        let mut state = self.state();
+        state.0 = true;
+        state.1 = state.1.wrapping_add(1);
+        drop(state);
+        self.0.1.notify_all();
+    }
+    #[allow(clippy::significant_drop_tightening, reason = "both wait operations consume the guard and release it atomically")]
+    fn wait(&self, timeout: &Option<f64>) -> Result<bool, Box<dyn ::std::error::Error>> {
+        let state = self.state();
+        if state.0 { return Ok(true); }
+        let generation = state.1;
+        let pending = |current: &mut (bool, u64)| current.1 == generation;
+        if let Some(seconds) = timeout {
+            if seconds.is_nan() || *seconds <= 0.0 { return Ok(false); }
+            if *seconds >= ::std::time::Duration::from_nanos(i64::MAX.unsigned_abs()).as_secs_f64() {
+                return Err(smelt_py_error(&["OverflowError", "ArithmeticError", "Exception", "BaseException"], "timestamp out of range for platform time_t"));
+            }
+            let duration = ::std::time::Duration::from_secs_f64(*seconds);
+            let (after, _) = self.0.1.wait_timeout_while(state, duration, pending)
+                .unwrap_or_else(::std::sync::PoisonError::into_inner);
+            Ok(after.1 != generation)
+        } else {
+            drop(self.0.1.wait_while(state, pending).unwrap_or_else(::std::sync::PoisonError::into_inner));
+            Ok(true)
+        }
+    }
+}
+impl PartialEq for SmeltPyEvent {
+    fn eq(&self, other: &Self) -> bool { ::std::sync::Arc::ptr_eq(&self.0, &other.0) }
+}
+impl Eq for SmeltPyEvent {}
+impl ::std::hash::Hash for SmeltPyEvent {
+    fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+        ::std::hash::Hash::hash(&::std::sync::Arc::as_ptr(&self.0), state);
+    }
+}
+impl ::std::fmt::Display for SmeltPyEvent {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        let state = if self.is_set() { "set" } else { "unset" };
+        write!(f, "<threading.Event at {:p}: {state}>", ::std::sync::Arc::as_ptr(&self.0))
+    }
+}
+impl SmeltPyRepr for SmeltPyEvent {
+    fn py_str(&self) -> String { self.to_string() }
+    fn py_repr(&self) -> String { self.to_string() }
+}
+// @smelt:item-end

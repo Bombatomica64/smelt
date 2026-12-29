@@ -26,6 +26,20 @@ pub(super) const ROWS: &[PyLibraryRow] = &[
         "SmeltPyBytes::decode",
     )
     .only_answers(),
+    PyLibraryRow::new(
+        super::PyLibraryKind::ClassMethod,
+        "builtins.bytes.fromhex",
+        "(string: str, /) -> bytes",
+        "SmeltPyBytes::from_hex",
+    )
+    .only_answers(),
+    PyLibraryRow::new(
+        Method,
+        "builtins.bytes.hex",
+        "(self, sep: str, bytes_per_sep: int = 1) -> str",
+        "SmeltPyBytes::grouped_hex",
+    )
+    .only_answers(),
     text("builtins.bytes.hex", "(self) -> str", "SmeltPyBytes::hex"),
     text(
         "builtins.bytes.startswith",

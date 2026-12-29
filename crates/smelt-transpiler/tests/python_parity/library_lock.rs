@@ -8,3 +8,9 @@ use crate::verified_program;
 fn library_lock() -> TestResult {
     verified_program("library_lock").map(|_| ())
 }
+
+/// Wait observes the shared flag and supports both polls and bounded waits.
+#[test]
+fn library_event() -> TestResult {
+    verified_program("library_event").map(|_| ())
+}

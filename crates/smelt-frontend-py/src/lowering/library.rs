@@ -235,6 +235,17 @@ impl ModuleBuilder<'_> {
     fn library_function_name(&self, callee: &Expr) -> Option<String> {
         let qualified = match callee {
             Expr::Name(name) if !self.program_binds_name(name.id.as_str()) => format!("builtins.{}", name.id),
+            Expr::Attribute(member) => {
+                if let Expr::Name(owner) = member.value.as_ref()
+                    && !self.program_binds_name(owner.id.as_str())
+                {
+                    let name = format!("builtins.{}.{}", owner.id, member.attr);
+                    let is_class_method = smelt_stdlib::py_library_functions(&name)
+                        .any(|function| function.row().kind == smelt_stdlib::PyLibraryKind::ClassMethod);
+                    return is_class_method.then_some(name);
+                }
+                self.qualified_reference(callee)?
+            }
             _ => self.qualified_reference(callee)?,
         };
         let named = smelt_stdlib::py_library_class_named(&qualified).map_or(qualified, |class| class.name.to_owned());
