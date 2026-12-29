@@ -290,9 +290,7 @@ impl ListBorrowFacts {
     pub fn loan_ends(&self, body: BodyKey) -> impl Iterator<Item = (LocalId, LoanEnd)> {
         self.element_locals
             .iter()
-            .filter(move |local| {
-                local.body == body && local.verdict == ElementLocalVerdict::View
-            })
+            .filter(move |local| local.body == body && local.verdict == ElementLocalVerdict::View)
             .flat_map(|local| local.ends.iter().map(|end| (local.local, *end)))
     }
 }

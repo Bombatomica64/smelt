@@ -509,6 +509,11 @@ impl FunctionEmitter<'_> {
                         && self
                             .binds_element_view(local.local, local.list)
                             .unwrap_or(false)
+                        // Written through a handle: the object's own cell.
+                        && (!local.writes_fields
+                            || self
+                                .local_decl(local.local)
+                                .is_ok_and(|decl| self.is_reference_class_type(decl.ty)))
                 })
                 .map(|local| {
                     let view = ElementView {

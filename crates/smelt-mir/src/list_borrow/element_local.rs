@@ -39,7 +39,8 @@ use super::{
 use crate::list_escape::{EscapeReason, ValueUse, rvalue_value_uses};
 use crate::loan::{self, Point};
 use crate::{
-    BodyKey, BodyOwner, Callee, LocalId, LocalInit, Operand, Place, Read, Rvalue, Statement, Terminator,
+    BodyKey, BodyOwner, Callee, LocalId, LocalInit, Operand, Place, Read, Rvalue, Statement,
+    Terminator,
 };
 
 /// A use of an element local that needs an owned value.
@@ -55,7 +56,8 @@ pub enum OwnedUse {
     Captured,
     /// Erased to an untyped value.
     Erased,
-    /// Written through a projection, or mutated in place.
+    /// Mutated in place, or written through anything but a field
+    /// ([`ElementLocal::writes_fields`]).
     Mutated,
     /// A use the classification does not model.
     Unmodelled,
@@ -127,6 +129,11 @@ pub struct ElementLocal {
     /// Where a view must give its guard back. None: it may keep it until the
     /// local is assigned again or the frame ends.
     pub ends: Vec<LoanEnd>,
+    /// Whether a field of the value is written through the local. Where the
+    /// value is a handle on an object with a cell of its own, that writes the
+    /// object and leaves the slot alone, so a view serves; a record held in the
+    /// slot needs its own copy.
+    pub writes_fields: bool,
 }
 
 /// A place where the guard of a view is given back, by the block's position
@@ -346,6 +353,7 @@ impl Analysis<'_> {
                     list: candidate.list,
                     verdict,
                     ends,
+                    writes_fields: Self::writes_fields(body, candidate.local),
                 });
             }
         }
@@ -426,6 +434,22 @@ impl Analysis<'_> {
             Some(Type::Union(subset)) if subset.len() < arms.len() && subset.iter().all(|arm| arms.contains(arm)))
     }
 
+    /// Whether `statement` stores into a field of `local`.
+    fn writes_field_of(statement: &Statement, local: LocalId) -> bool {
+        matches!(
+            statement,
+            Statement::AssignPlace { place: Place::Field { base, .. }, .. } if *base == local
+        )
+    }
+
+    /// Whether some statement of `body` stores into a field of `local`.
+    fn writes_fields(body: &BodyFacts<'_>, local: LocalId) -> bool {
+        body.blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .any(|statement| Self::writes_field_of(statement, local))
+    }
+
     /// The first use of `local` in `body` that needs an owned value, if any.
     fn owned_use(&self, body: &BodyFacts<'_>, local: LocalId) -> Option<OwnedUse> {
         let decl = body.locals.get(local_index(local))?;
@@ -448,8 +472,9 @@ impl Analysis<'_> {
                 if statement.defs() == Some(local) {
                     definitions = definitions.saturating_add(1);
                 }
+                let writes_field = Self::writes_field_of(statement, local);
                 statement.reads(|read| {
-                    if matches!(read, Read::Base(base) if base == local) {
+                    if !writes_field && matches!(read, Read::Base(base) if base == local) {
                         note(OwnedUse::Mutated);
                     }
                 });

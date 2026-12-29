@@ -2203,7 +2203,8 @@ impl FunctionEmitter<'_> {
                     // hold the representation markers or a symbol, which only a
                     // key rendered as `SmeltUnknown` can spell, so the entries
                     // are read directly.
-                    if matches!(dict, Operand::Move(Place::Local(_)))
+                    if let Operand::Move(place @ Place::Local(_)) = dict
+                        && !self.move_reads_through_reference(place)?
                         && matches!(
                             self.mir.types.get(self.operand_ty(dict)?),
                             Some(Type::JsMap(..))

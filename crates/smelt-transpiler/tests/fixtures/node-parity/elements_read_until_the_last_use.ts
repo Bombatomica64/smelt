@@ -181,3 +181,25 @@ console.log(thrown(three(), boom), thrown(three(), (id) => id));
 console.log(usedByTheHandler(three(), boom));
 console.log(rebound(three()), reboundBefore(three()));
 console.log(unused(three()), named([{ item: make(4), extra: 1 }]), pair(three()));
+
+// A field of the element written through the name: the list has the same object.
+class Counter { count = 0; constructor(public name: string) {} }
+function counted(counters: Counter[]): number {
+  let total = 0;
+  for (const counter of counters) {
+    counter.count += 2;
+    counter.name = counter.name + "!";
+    total += counter.count;
+  }
+  return total;
+}
+function countedThenAdded(counters: Counter[]): string {
+  const counter = counters[0]!;
+  counter.count = 7;
+  counters.push(counter);
+  counters[0] = new Counter("new");
+  return counters.map((each) => each.name + each.count).join();
+}
+const counters = [new Counter("a"), new Counter("b")];
+console.log(counted(counters), counters.map((each) => each.name + each.count).join());
+console.log(countedThenAdded(counters));
