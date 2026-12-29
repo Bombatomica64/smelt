@@ -140,15 +140,45 @@ fn methods_called_by_name(mir: &Mir) -> Option<HashSet<&str>> {
     Some(own.chain(["__call__"]).collect())
 }
 
-/// Whether a function type of the program takes or answers a dynamic value: a
-/// function of other types that is given as one reads its arguments.
+/// Whether a value of the program can be a function that takes or answers a dynamic
+/// value: a function of other types that is given as one reads its arguments.
+///
+/// Every value is held by a local, a global or a property. A function that is only
+/// called by its name is none, whatever it takes.
 fn has_dynamic_function(mir: &Mir) -> bool {
-    mir.types.all().iter().any(|ty| {
-        matches!(ty, Type::Function(_))
-            && ty
+    let types = &mir.types;
+    let locals = mir
+        .bodies()
+        .flat_map(|body| body.locals)
+        .map(|local| local.ty);
+    let globals = mir.globals.iter().map(|global| global.ty);
+    let classes = &mir.classes;
+    let shapes = &mir.interfaces;
+    let fields = classes.iter().flat_map(|class| &class.fields);
+    let properties = fields
+        .chain(shapes.iter().flat_map(|shape| &shape.fields))
+        .map(|field| field.ty);
+    let statics = classes.iter().flat_map(|class| &class.static_fields);
+    let mut seen = HashSet::new();
+    let mut open: Vec<TypeId> = locals
+        .chain(globals)
+        .chain(properties)
+        .chain(statics.map(|field| field.ty))
+        .collect();
+    while let Some(ty) = open.pop() {
+        let Some(held) = types.get(ty).filter(|_| seen.insert(ty)) else {
+            continue;
+        };
+        let takes_dynamic = matches!(held, Type::Function(_))
+            && held
                 .children()
-                .any(|child| matches!(mir.types.get(child), Some(Type::PyValue)))
-    })
+                .any(|child| matches!(types.get(child), Some(Type::PyValue)));
+        if takes_dynamic {
+            return true;
+        }
+        open.extend(held.children());
+    }
+    false
 }
 
 /// Whether both are containers of one kind, with entries of different types.
