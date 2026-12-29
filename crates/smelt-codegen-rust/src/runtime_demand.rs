@@ -1565,7 +1565,7 @@ impl RuntimeDemand {
         if mir.has_module_states {
             demand.add(Need::ModuleState);
         }
-        if mir.has_wider_names() {
+        if views.has_wider_names() {
             demand.add(Need::PyWide);
         }
         // A record built from a function known only at run time takes its name
