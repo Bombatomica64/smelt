@@ -254,7 +254,7 @@ pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
         _ => false,
     };
     let mut found = false;
-    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+    for_each_object_flow(mir, |source, slot| {
         found |= holds_typed_dict(source) && erased_slot(slot);
     });
     found || hands_to_erased_calls(mir, holds_typed_dict)
@@ -379,7 +379,7 @@ pub(crate) fn program_shares_dictionaries(mir: &Mir) -> bool {
 /// an untyped name of it: one flows into an untyped slot, and an untyped object is written.
 pub(crate) fn program_mixes_entries(mir: &Mir) -> bool {
     let mut lent = false;
-    crate::classify::for_each_value_flow_into_parts(mir, |from, slot| {
+    for_each_object_flow(mir, |from, slot| {
         lent |= is_property_dictionary(mir, peeled(mir, from))
             && is_untyped_object(mir, peeled(mir, slot));
     });
@@ -412,11 +412,77 @@ fn peeled(mir: &Mir, ty: TypeId) -> TypeId {
     smelt_hir::type_normalize::peel_optional(&mir.types, ty).0
 }
 
+/// The types of the values a promise or a generator of type `ty` hands on.
+fn handed_on(ty: &Type) -> impl Iterator<Item = TypeId> {
+    let parts = if let Type::Future(item) = ty {
+        [Some(*item), None]
+    } else if let Type::Generator {
+        yield_ty,
+        return_ty,
+        ..
+    } = ty
+    {
+        [Some(*yield_ty), Some(*return_ty)]
+    } else {
+        [None, None]
+    };
+    parts.into_iter().flatten()
+}
+
+/// Call `flow(source, slot)` for every value flow of the program
+/// ([`crate::classify::for_each_value_flow_into_parts`]), and for those a function
+/// makes when it flows into a slot of another type: each call through the slot hands
+/// the slot's parameters to the function's, and the function's answer to the slot's.
+/// A function in an untyped slot takes and answers untyped values, and a promise or
+/// a generator in one hands on untyped values.
+fn for_each_object_flow(mir: &Mir, mut flow: impl FnMut(TypeId, TypeId)) {
+    let mut flows = Vec::new();
+    crate::classify::for_each_value_flow_into_parts(mir, |from, slot| flows.push((from, slot)));
+    let mut seen = std::collections::HashSet::new();
+    while let Some((from, slot)) = flows.pop() {
+        if !seen.insert((from, slot)) {
+            continue;
+        }
+        flow(from, slot);
+        let ends = (peeled(mir, from), peeled(mir, slot));
+        match (mir.types.get(ends.0), mir.types.get(ends.1)) {
+            (Some(Type::Function(given)), Some(Type::Function(wanted))) => {
+                flows.extend(
+                    wanted
+                        .params
+                        .iter()
+                        .copied()
+                        .zip(given.params.iter().copied()),
+                );
+                flows.push((given.return_ty, wanted.return_ty));
+            }
+            (Some(Type::Function(given)), Some(Type::Unknown | Type::TypeParam { .. })) => {
+                flows.extend(given.params.iter().map(|param| (ends.1, *param)));
+                flows.push((given.return_ty, ends.1));
+            }
+            (Some(Type::Unknown | Type::TypeParam { .. }), Some(Type::Function(wanted))) => {
+                flows.extend(wanted.params.iter().map(|param| (*param, ends.0)));
+                flows.push((ends.0, wanted.return_ty));
+            }
+            (Some(given), Some(Type::Unknown | Type::TypeParam { .. })) => {
+                flows.extend(handed_on(given).map(|part| (part, ends.1)));
+            }
+            (Some(Type::Unknown | Type::TypeParam { .. }), Some(wanted)) => {
+                flows.extend(handed_on(wanted).map(|part| (ends.0, part)));
+            }
+            (Some(given), Some(wanted)) => {
+                flows.extend(handed_on(given).zip(handed_on(wanted)));
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Each value flow into a slot of a typed JavaScript dictionary: the type of the value
 /// and that of the slot, without their absences.
 fn typed_dictionary_flows(mir: &Mir) -> Vec<(TypeId, TypeId)> {
     let mut flows = Vec::new();
-    crate::classify::for_each_value_flow_into_parts(mir, |from, slot| {
+    for_each_object_flow(mir, |from, slot| {
         let ends = (peeled(mir, from), peeled(mir, slot));
         if is_property_dictionary(mir, ends.1) {
             flows.push(ends);

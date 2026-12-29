@@ -45,3 +45,17 @@ true false
 missing asserted undefined false true false 2 1
 true false
 0 1 b,a
+number or null false false
+number or null true false
+string or undefined false false
+string or undefined false true
+record or null false false
+record or null true false
+list, string or null false false
+list, string or null false false
+list, string or null true false
+list, string or undefined false false
+list, string or undefined false false
+list, string or undefined false true
+list false false
+passed on true false false false false true false false false false false false

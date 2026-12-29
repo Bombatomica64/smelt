@@ -51,4 +51,38 @@ console.log(Util.either(1), Util.either("a", "b"), Util.either(ps[0]!).length);
 console.log(new Util().first(words), new Util().first(ps, (p) => p.x > 1), first(words), first(ps, (p) => p.x > 1));
 console.log(new Shelf(words).picked(), new Shelf(ps, (p) => p.x > 1).picked());
 console.log(Shelf.of(words).picked(), Shelf.of(words, long).picked(), Shelf.of(ps, (p) => p.x < 2).picked());
+// The same where the callee also writes a list of the caller.
+class Sink {
+  static fill<T>(from: T[], into: T[], read?: (v: T) => T): T[] {
+    for (const v of from) into.push(read ? read(v) : v);
+    return into;
+  }
+  fill<T>(from: T[], into: T[], read?: (v: T) => T): T[] {
+    for (const v of from) into.push(read ? read(v) : v);
+    return into;
+  }
+}
+function fill<T>(from: T[], into: T[], read?: (v: T) => T): T[] {
+  if (read === undefined) return [from[0]!];
+  const out: T = read(from[0]!);
+  into.push(out);
+  return [out];
+}
+function fillAll<T>(from: T[], into: T[], reads: ((v: T, at: number) => T)[]): number {
+  reads.forEach((read, at) => into.push(read(from[at]!, at)));
+  return into.length;
+}
+function forwarded(read: (v: number) => number, maybe?: (v: number) => number): string {
+  const into: number[] = [];
+  const back = [fill([1, 2], into, read), fill([3], into, maybe), fill([4], into)];
+  Sink.fill([5], into, read);
+  Sink.fill([6], into, maybe);
+  new Sink().fill([7], into, read);
+  const size = fillAll([8, 9], into, [read, (v, at) => v + at]);
+  return JSON.stringify([back, into, size]);
+}
+console.log(forwarded((v) => v * 10), forwarded((v) => v + 1, (v) => -v));
+const upper = (p: Point): Point => ({ x: p.x, s: p.s.toUpperCase() });
+const kept: Point[] = [];
+console.log(fill(ps, kept, upper), fill(words, ["z"], (w) => w + w), Sink.fill(ps, kept, upper).length, kept);
 export {};

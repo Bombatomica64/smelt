@@ -1,13 +1,11 @@
 //! A type parameter that stands only inside a union parameter.
 
 use crate::common::TestResult;
-use crate::verify_decided_difference;
+use crate::verified_program;
 
-/// A defect, not a decided difference: Node prints `map 1 false` and `cleared 0`. The
-/// function writes to a converted copy of the caller's `Map` or `Set`. The fix makes
-/// this test fail: then drop the `.stdout` in favour of `.node.stdout` and call
-/// `verified_program`.
+/// Behaviour, against Node: a function whose type parameter only a union names
+/// writes the caller's own `Map` or `Set`.
 #[test]
 fn union_only_type_parameters() -> TestResult {
-    verify_decided_difference("union_only_type_parameters")
+    verified_program("union_only_type_parameters", &[]).map(drop)
 }
