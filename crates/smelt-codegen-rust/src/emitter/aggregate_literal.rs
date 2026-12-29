@@ -849,8 +849,38 @@ impl FunctionEmitter<'_> {
             };
             field_text.push(format!("{field_name}: {value}", value = value.delimited()));
         }
-        self.finish_record_literal(*name, args.len(), dest_ty, field_text)
-            .map(Some)
+        let extras = self.undeclared_literal_properties(*name, entries)?;
+        self.finish_record_literal_with_extras(
+            *name,
+            args.len(),
+            dest_ty,
+            field_text,
+            extras.as_ref(),
+        )
+        .map(Some)
+    }
+
+    /// The properties of the literal `entries` that the record `name` it is built as
+    /// does not declare (a `SmeltJsonExtras` expression, `crate::json_extras`).
+    fn undeclared_literal_properties(
+        &self,
+        name: Symbol,
+        entries: &[(Operand, Operand)],
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let undeclared = crate::json_extras::undeclared(self.mir, name, entries);
+        if undeclared.is_empty()
+            || crate::json_extras::storage(self.mir, self.context, name).is_none()
+        {
+            return Ok(None);
+        }
+        let mut properties = Vec::new();
+        for (key, value) in undeclared {
+            properties.push(format!(
+                "(JsString::from({key:?}), {})",
+                self.erase(value)?.delimited()
+            ));
+        }
+        Ok(Some(crate::json_extras::of_entries(&properties)))
     }
 
     /// The nominal record `name` (with `type_args` type arguments) at

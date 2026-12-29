@@ -1715,6 +1715,15 @@ impl ModuleBuilder<'_> {
             };
             let field = self.intern_source_name(field_key);
             let expected = self.class_field_type(candidate, field).ok()?;
+            // The record has no place for a getter or setter it does not declare:
+            // the literal is an object of its own, which the record is read from.
+            if Self::is_accessor_marker(body, *value)
+                && !fields
+                    .iter()
+                    .any(|declared| self.ctx.krate.symbols.source(declared.name) == Some(field_key))
+            {
+                return None;
+            }
             // A getter is stored as the field's accessor, so it fits when it
             // returns exactly the field's type.
             // A setter beside it is stored into the same accessor once the

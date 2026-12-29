@@ -142,13 +142,19 @@ impl<'mir> SettledProgram<'mir> {
         Ok(Cow::Owned(copy))
     }
 
-    /// `settled` with the records built from an object without a static type among
-    /// those whose copies take the properties the type does not declare, and with
+    /// `settled` with the records built from an object without a static type, or from
+    /// a literal with a property they do not declare, among those whose copies take the properties the type does not declare, and with
     /// each property such an object may have a getter for stored as an accessor
     /// (`untyped_builds`).
     fn with_untyped_builds(settled: Cow<'mir, Mir>) -> Cow<'mir, Mir> {
         let mut keeping = crate::untyped_builds::records(&settled);
         let getters = crate::untyped_builds::getter_slots(&settled, &keeping);
+        keeping.extend(smelt_mir::json_extras::records_built_as(
+            &settled,
+            &crate::json_extras::literal_targets(&settled),
+        ));
+        keeping.sort_unstable_by_key(|record| record.0);
+        keeping.dedup();
         keeping.retain(|name| !crate::json_extras::keeps_extras(&settled, *name));
         if keeping.is_empty() && getters.is_empty() {
             return settled;

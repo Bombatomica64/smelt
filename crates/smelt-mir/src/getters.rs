@@ -542,7 +542,6 @@ fn named_arms(types: &TypeInterner, ty: TypeId) -> Vec<Symbol> {
 /// An object literal's getter of that name can always be, since the literal may be given
 /// its other properties later. A class's can where an instance has what the record
 /// requires: its own members, and those the program writes to a value without a type.
-#[must_use]
 pub fn untyped_getters(mir: &Mir) -> impl Fn(Symbol, Symbol) -> bool {
     let spelled = |name| mir.names.get(name).or_else(|| mir.symbols.source(name));
     let mut names = HashSet::new();

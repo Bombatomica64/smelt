@@ -69,8 +69,7 @@ impl<T: 'static> SmeltAccessor<T> {
         let setter = accessor.get("__smelt_setter").map(|setter| {
             let this = ::std::rc::Rc::clone(&this);
             move |value| {
-                let _receiver = this();
-                /*@if this_channel*/let _smelt_this_guard = smelt_push_this(_receiver);/*@end*/
+                /*@if this_channel*/let _smelt_this_guard = smelt_push_this(this());/*@end*/
                 smelt_call_erased(setter.clone(), Vec::from([erase(value)]), "set");
             }
         });
