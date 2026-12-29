@@ -42,6 +42,7 @@ TYPESHED = {
     "datetime.date": "(year, month, day)",
     "datetime.datetime.isoformat": "(self, sep='T', timespec='auto')",
     "datetime.datetime.astimezone": "(self, tz=None)",
+    "datetime.datetime.replace": "(self, year=..., month=..., day=..., hour=..., minute=..., second=..., microsecond=..., tzinfo=..., *, fold=...)",
     "datetime.datetime.date": "(self, /)",
     "datetime.timedelta": "(days=0, seconds=0, microseconds=0, milliseconds=0, minutes=0, hours=0, weeks=0)",
     "builtins.bytes.startswith": "(self, prefix, start=None, end=None, /)",
@@ -94,6 +95,7 @@ def samples() -> dict[str, object]:
     return {
         "zoneinfo.ZoneInfo": zoneinfo.ZoneInfo("UTC"),
         "datetime.date": datetime.date.today(),
+        "datetime.datetime": datetime.datetime.now(datetime.timezone.utc),
         "datetime.timedelta": datetime.timedelta(),
         "pathlib.Path": folder,
         "io.TextIOWrapper": open(os.devnull),
@@ -230,6 +232,8 @@ def is_answer(value: object, answer: str) -> bool:
 def check_property(row: Row, holders: dict[str, object]) -> list[str]:
     """What is wrong with a row for an attribute."""
     owner, _, member = row.name.rpartition(".")
+    if row.kind == "ClassAttribute":
+        holders = {owner: denoted(owner)}
     if owner not in holders:
         return [f"`{owner}` has no sample to read `{member}` of"]
     value = getattr(holders[owner], member, MISSING)
@@ -246,7 +250,7 @@ def check_property(row: Row, holders: dict[str, object]) -> list[str]:
 
 def check_row(row: Row, holders: dict[str, object]) -> list[str]:
     """What is wrong with `row`."""
-    if row.kind == "Property":
+    if row.kind in ("Property", "ClassAttribute"):
         return check_property(row, holders)
     owner, _, member = row.name.rpartition(".")
     value = next(
@@ -274,7 +278,7 @@ def check_row(row: Row, holders: dict[str, object]) -> list[str]:
 def unmapped(rows: list[Row]) -> list[str]:
     """The parameters of CPython's that no row of a function takes."""
     lines = []
-    for name in dict.fromkeys(row.name for row in rows if row.kind != "Property"):
+    for name in dict.fromkeys(row.name for row in rows if row.kind not in ("Property", "ClassAttribute")):
         overloads = [row for row in rows if row.name == name]
         library = library_parameters(overloads[0], denoted(name)) or []
         taken = {

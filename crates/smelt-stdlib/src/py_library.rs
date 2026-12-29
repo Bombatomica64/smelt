@@ -39,6 +39,8 @@ pub enum PyLibraryKind {
     Property,
     /// A method called on the class: `Path.cwd`.
     ClassMethod,
+    /// A value read directly from a class, such as `datetime.timezone.utc`.
+    ClassAttribute,
 }
 
 /// One function of Python's standard library.
@@ -178,6 +180,8 @@ pub enum PyLibraryClass {
     Date,
     /// `datetime.datetime`.
     DateTime,
+    /// A timezone attached to a datetime.
+    TzInfo,
     /// `datetime.timedelta`.
     TimeDelta,
 }
@@ -267,6 +271,16 @@ const DATETIME: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// Fixed offsets and named zones share the tzinfo interface.
+const TZINFO: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::TzInfo,
+    name: "datetime.tzinfo",
+    symbol: "__SmeltPyTzInfo",
+    rust: "SmeltPyTzInfo",
+    is_ordered: false,
+    aliases: &["datetime.timezone"],
+};
+
 /// The row of `datetime.timedelta`.
 const DELTA: PyLibraryClassRow = PyLibraryClassRow {
     class: PyLibraryClass::TimeDelta,
@@ -287,6 +301,7 @@ pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[
     ZONE,
     DATE,
     DATETIME,
+    TZINFO,
     DELTA,
 ];
 
@@ -433,6 +448,7 @@ impl PyLibraryClass {
             Self::ZoneInfo => &ZONE,
             Self::Date => &DATE,
             Self::DateTime => &DATETIME,
+            Self::TzInfo => &TZINFO,
             Self::TimeDelta => &DELTA,
         }
     }

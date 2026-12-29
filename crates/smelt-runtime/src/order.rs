@@ -53,6 +53,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyZoneInfo"),
     Entry::Item("SmeltPyTimeDelta"),
     Entry::Item("SmeltPyDate"),
+    Entry::Item("SmeltPyTzInfo"),
     Entry::Item("SmeltPyDateTime"),
     Entry::Item("SmeltPyPath"),
     Entry::Item("SmeltPyFile"),

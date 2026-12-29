@@ -1,0 +1,15 @@
+2024-03-31T03:15:00.123456+02:00 zoneinfo.ZoneInfo(key='Europe/Rome')
+2024-03-31 03:15:00 datetime.datetime(2024, 3, 31, 3, 15)
+2024-03-31T03:15:00+02:00
+2024-10-27T02:30:00+01:00 zoneinfo.ZoneInfo(key='Europe/Rome')
+2024-10-27 02:30:00 datetime.datetime(2024, 10, 27, 2, 30, fold=1)
+2024-10-27T02:30:00+01:00
+2023-12-31T19:45:00+01:00 zoneinfo.ZoneInfo(key='Europe/Rome')
+2023-12-31 19:45:00 datetime.datetime(2023, 12, 31, 19, 45)
+2023-12-31T19:45:00+01:00
+2024-03-31T02:30:00+00:00
+2024-03-31T02:30:00+01:00
+invalid microsecond
+2024-03-31T02:30:00.000042
+2024-03-31T02:30:00.999999
+invalid microsecond

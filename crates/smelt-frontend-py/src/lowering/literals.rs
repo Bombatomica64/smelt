@@ -528,6 +528,9 @@ impl ModuleBuilder<'_> {
                 if Self::super_attribute(attr).is_some() {
                     return self.super_property_read(attr, body);
                 }
+                if let Some(function) = self.library_class_attribute(expr) {
+                    return self.library_method_op(function, Vec::new(), self.span(attr.range), body);
+                }
                 if let Some(constant) = self.math_constant_expression(attr, body) {
                     return Ok(constant);
                 }

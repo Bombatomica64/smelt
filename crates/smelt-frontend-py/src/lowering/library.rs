@@ -238,8 +238,14 @@ impl ModuleBuilder<'_> {
             _ => self.qualified_reference(callee)?,
         };
         let named = smelt_stdlib::py_library_class_named(&qualified).map_or(qualified, |class| class.name.to_owned());
-        let is_mapped = smelt_stdlib::py_library_functions(&named).next().is_some();
+        let is_mapped = smelt_stdlib::py_library_functions(&named).any(|function| function.row().kind != smelt_stdlib::PyLibraryKind::ClassAttribute);
         is_mapped.then_some(named)
+    }
+
+    /// Read a class attribute by its imported binding, including module aliases.
+    fn library_class_attribute(&self, expr: &Expr) -> Option<smelt_hir::PyLibraryFunction> {
+        let name = self.qualified_reference(expr)?;
+        smelt_stdlib::py_library_functions(&name).find(|function| function.row().kind == smelt_stdlib::PyLibraryKind::ClassAttribute)
     }
 
     /// The rows of the member `name` of a library class.
@@ -275,6 +281,9 @@ impl ModuleBuilder<'_> {
                 }
             }
             Expr::Attribute(attribute) => {
+                if let Some(function) = self.library_class_attribute(expr) {
+                    return self.library_type(library_declaration(function.row().signature)?.returns.as_deref()?);
+                }
                 let owner = self.static_receiver_type(&attribute.value, body)?;
                 Self::library_members(self.library_class_of(owner)?, attribute.attr.as_str()).collect()
             }

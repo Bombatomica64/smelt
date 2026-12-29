@@ -109,6 +109,41 @@ impl ::std::fmt::Display for SmeltPyDate {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { f.write_str(&self.iso()) }
 }
 // @smelt:item-end
+// @smelt:item SmeltPyTzInfo when py_calendar
+/// An attached zone is either a fixed ISO offset or a set of IANA rules.
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+enum SmeltPyTzInfo {
+    Fixed(chrono::FixedOffset),
+    Named(SmeltPyZoneInfo),
+}
+impl SmeltPyTzInfo {
+    fn utc() -> Self { Self::Fixed(chrono::Offset::fix(&chrono::Utc)) }
+}
+impl Default for SmeltPyTzInfo {
+    fn default() -> Self { Self::utc() }
+}
+impl ::std::fmt::Display for SmeltPyTzInfo {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match self {
+            Self::Named(zone) => write!(f, "{zone}"),
+            Self::Fixed(offset) if offset.local_minus_utc() == 0 => f.write_str("UTC"),
+            Self::Fixed(offset) => write!(f, "UTC{offset}"),
+        }
+    }
+}
+impl SmeltPyRepr for SmeltPyTzInfo {
+    fn py_str(&self) -> String { self.to_string() }
+    fn py_repr(&self) -> String {
+        let seconds = match self {
+            Self::Named(zone) => return zone.py_repr(),
+            Self::Fixed(offset) => offset.local_minus_utc(),
+        };
+        if seconds == 0 { return "datetime.timezone.utc".to_owned(); }
+        let days = if seconds < 0 { "days=-1, " } else { "" };
+        format!("datetime.timezone(datetime.timedelta({days}seconds={}))", seconds.rem_euclid(86400))
+    }
+}
+// @smelt:item-end
 // @smelt:item SmeltPyDateTime when py_calendar
 /// Keep the wall clock and offset together so repeated local hours stay distinct.
 #[derive(Clone, Debug, Default)]
@@ -116,6 +151,7 @@ struct SmeltPyDateTime {
     wall: chrono::NaiveDateTime,
     offset: Option<chrono::FixedOffset>,
     zone: Option<SmeltPyZoneInfo>,
+    fold: bool,
 }
 
 #[allow(dead_code)]
@@ -128,7 +164,7 @@ impl SmeltPyDateTime {
             Some((SmeltPyDate::parse(day).ok()?, tail))
         }).ok_or_else(invalid)?;
         if tail.is_empty() {
-            return Ok(Self { wall: date.0.and_time(chrono::NaiveTime::MIN), offset: None, zone: None });
+            return Ok(Self { wall: date.0.and_time(chrono::NaiveTime::MIN), offset: None, zone: None, fold: false });
         }
         let mut chars = tail.chars();
         chars.next();
@@ -150,7 +186,7 @@ impl SmeltPyDateTime {
         } else {
             date.0.and_time(Self::clock(time).ok_or_else(invalid)?)
         };
-        Ok(Self { wall, offset, zone: None })
+        Ok(Self { wall, offset, zone: None, fold: false })
     }
 
     fn clock(text: &str) -> Option<chrono::NaiveTime> {
@@ -184,7 +220,46 @@ impl SmeltPyDateTime {
         if !(1..=9999).contains(&instant.naive_utc().year()) || !(1..=9999).contains(&local.year()) {
             return Err(overflow());
         }
-        Ok(Self { wall: local.naive_local(), offset: Some(local.offset().fix()), zone: Some(zone.clone()) })
+        let wall = local.naive_local();
+        let fold = wall.and_local_timezone(zone.0).earliest().is_some_and(|first| first != local);
+        Ok(Self { wall, offset: Some(local.offset().fix()), zone: Some(zone.clone()), fold })
+    }
+
+    fn tzinfo(&self) -> Option<SmeltPyTzInfo> {
+        self.zone.clone().map(SmeltPyTzInfo::Named).or_else(|| self.offset.map(SmeltPyTzInfo::Fixed))
+    }
+
+    // replace keeps the wall time and fold, even when removing the zone.
+    fn replace_zone(&self, value: &Option<SmeltPyTzInfo>) -> Result<Self, Box<dyn ::std::error::Error>> {
+        use chrono::Offset;
+        let (offset, zone) = match value {
+            None => (None, None),
+            Some(SmeltPyTzInfo::Fixed(offset)) => (Some(*offset), None),
+            Some(SmeltPyTzInfo::Named(zone)) => {
+                let times = self.wall.and_local_timezone(zone.0);
+                let local = if self.fold { times.latest() } else { times.earliest() };
+                // In a spring gap Python uses the offset before the jump for
+                // fold=0 and the offset after it for fold=1 (PEP 495).
+                let offset = local.map(|t| t.offset().fix()).or_else(|| {
+                    let gap = chrono_tz::GapInfo::new(&self.wall, &zone.0)?;
+                    if self.fold { Some(gap.end?.offset().fix()) } else { Some(gap.begin?.1.fix()) }
+                }).ok_or_else(|| smelt_py_overflow_error("date value out of range"))?;
+                (Some(offset), Some(zone.clone()))
+            }
+        };
+        Ok(Self { offset, zone, ..self.clone() })
+    }
+
+    fn replace_microsecond(&self, value: &SmeltPyInt) -> Result<Self, Box<dyn ::std::error::Error>> {
+        use chrono::Timelike;
+        let wall = value.as_small().filter(|v| (0..=999999).contains(v))
+            .and_then(|v| self.wall.with_nanosecond(v as u32 * 1000))
+            .ok_or_else(|| smelt_py_value_error("microsecond must be in 0..999999"))?;
+        Ok(Self { wall, ..self.clone() })
+    }
+
+    fn replace_zone_and_microsecond(&self, value: &SmeltPyInt, zone: &Option<SmeltPyTzInfo>) -> Result<Self, Box<dyn ::std::error::Error>> {
+        self.replace_microsecond(value)?.replace_zone(zone)
     }
 
     fn iso(&self, sep: &str, timespec: &str) -> Result<String, Box<dyn ::std::error::Error>> {
@@ -241,21 +316,8 @@ impl SmeltPyRepr for SmeltPyDateTime {
         let mut args = format!("{}, {}, {}, {}, {}", t.year(), t.month(), t.day(), t.hour(), t.minute());
         if t.second() != 0 || t.nanosecond() != 0 { args.push_str(&format!(", {}", t.second())); }
         if t.nanosecond() != 0 { args.push_str(&format!(", {}", t.nanosecond() / 1000)); }
-        if let Some(zone) = &self.zone {
-            let first = t.and_local_timezone(zone.0).earliest().map(|dt| chrono::Offset::fix(dt.offset()));
-            if first != self.offset { args.push_str(", fold=1"); }
-            args.push_str(&format!(", tzinfo={}", zone.py_repr()));
-        } else if let Some(offset) = self.offset {
-            let seconds = offset.local_minus_utc();
-            if seconds == 0 {
-                args.push_str(", tzinfo=datetime.timezone.utc");
-            } else {
-                let mut fields = Vec::new();
-                if seconds < 0 { fields.push("days=-1".to_owned()); }
-                fields.push(format!("seconds={}", seconds.rem_euclid(86400)));
-                args.push_str(&format!(", tzinfo=datetime.timezone(datetime.timedelta({}))", fields.join(", ")));
-            }
-        }
+        if self.fold { args.push_str(", fold=1"); }
+        if let Some(zone) = self.tzinfo() { args.push_str(&format!(", tzinfo={}", zone.py_repr())); }
         format!("datetime.datetime({args})")
     }
 }

@@ -1,5 +1,5 @@
 //! Python calendar dates, day intervals and IANA time zones.
-use super::PyLibraryKind::{ClassMethod, Constructor, Method, Property};
+use super::PyLibraryKind::{ClassAttribute, ClassMethod, Constructor, Method, Property};
 use super::PyLibraryRow;
 
 /// A value derived from its arguments, without calling user code.
@@ -123,4 +123,36 @@ pub(super) const ROWS: &[PyLibraryRow] = &[
         "SmeltPyDateTime::date",
     )
     .never_raises(),
+    checked(
+        ClassAttribute,
+        "datetime.timezone.utc",
+        "() -> tzinfo",
+        "SmeltPyTzInfo::utc",
+    )
+    .never_raises(),
+    checked(
+        Property,
+        "datetime.datetime.tzinfo",
+        "(self) -> tzinfo | None",
+        "SmeltPyDateTime::tzinfo",
+    )
+    .never_raises(),
+    checked(
+        Method,
+        "datetime.datetime.replace",
+        "(self, *, tzinfo: tzinfo | None) -> datetime",
+        "SmeltPyDateTime::replace_zone",
+    ),
+    checked(
+        Method,
+        "datetime.datetime.replace",
+        "(self, *, microsecond: int) -> datetime",
+        "SmeltPyDateTime::replace_microsecond",
+    ),
+    checked(
+        Method,
+        "datetime.datetime.replace",
+        "(self, *, microsecond: int, tzinfo: tzinfo | None) -> datetime",
+        "SmeltPyDateTime::replace_zone_and_microsecond",
+    ),
 ];

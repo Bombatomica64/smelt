@@ -446,6 +446,7 @@ impl StdlibClass {
                 PyLibraryClass::ZoneInfo
                 | PyLibraryClass::Date
                 | PyLibraryClass::DateTime
+                | PyLibraryClass::TzInfo
                 | PyLibraryClass::TimeDelta => ClassRuntime::PyCalendar,
                 PyLibraryClass::Path | PyLibraryClass::Stat => ClassRuntime::PyPath,
                 PyLibraryClass::Bytes => ClassRuntime::PyBytes,

@@ -15,3 +15,9 @@ fn library_calendar() -> TestResult {
 fn library_timestamps() -> TestResult {
     verified_program("library_timestamps").map(|_| ())
 }
+
+/// Attaching or removing a zone keeps the wall time, including repeated hours.
+#[test]
+fn library_timezone() -> TestResult {
+    verified_program("library_timezone").map(|_| ())
+}
