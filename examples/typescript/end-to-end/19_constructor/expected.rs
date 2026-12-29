@@ -763,7 +763,7 @@ fn main() {
     let box_: Box_;
     let _smelt_tmp_1: Box_ = Box_::new(JsString::from("ok"));
     box_ = _smelt_tmp_1;
-    let _ = { smelt_console_log(format_args!("{}", box_.value.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", box_.value)); };
     return;
 }
 

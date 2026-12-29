@@ -78,7 +78,7 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             value.reads(|operand| {
-                let Operand::Copy(Place::Field { base, field }) = operand else {
+                let Some(Place::Field { base, field }) = operand.place() else {
                     return;
                 };
                 if let Some(&(source, target)) = casts.get(base)

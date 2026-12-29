@@ -774,7 +774,7 @@ fn main() {
     let user: User;
     let _smelt_tmp_1: User = User::new(JsString::from("u1"));
     user = _smelt_tmp_1;
-    let _ = { smelt_console_log(format_args!("{}", user.id.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", user.id)); };
     return;
 }
 

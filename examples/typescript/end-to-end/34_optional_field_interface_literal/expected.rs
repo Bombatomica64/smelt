@@ -806,7 +806,7 @@ pub(crate) fn label_of(config: &Config) -> JsString {
 pub(crate) fn count_plus_one(config: &Config) -> f64 {
     let mut _smelt_tmp_3: f64;
     let _smelt_tmp_5: f64;
-    let count: Option<f64> = config.count.clone();
+    let count: Option<f64> = config.count;
     let _smelt_tmp_2: bool = count.is_none();
     if _smelt_tmp_2 {
     _smelt_tmp_3 = -1.0;

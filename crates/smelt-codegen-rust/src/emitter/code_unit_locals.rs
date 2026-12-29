@@ -107,10 +107,10 @@ fn adds(mir: &Mir, body: Body<'_>, statement: &Statement, local: LocalId) -> boo
             value:
                 Rvalue::Binary {
                     op: BinOp::Add,
-                    lhs: Operand::Copy(read),
+                    lhs,
                     rhs,
                 },
-        } => read == place && is_piece(rhs),
+        } => lhs.place() == Some(place) && is_piece(rhs),
         Statement::Assign { .. }
         | Statement::AssignPlace { .. }
         | Statement::DictEntryUpdate { .. }

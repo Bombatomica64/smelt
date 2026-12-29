@@ -13,13 +13,13 @@ fn advance (FuncId(0)) -> i32
     %7 temp: Float
     %8 temp: i32
   bb0:
-    %2 = primitive_cast_float copy %0.field2
+    %2 = primitive_cast_float move %0.field2
     %3 = primitive_cast_float move %1
     %4 = move %2 + move %3
     %5 = move %4 | 0.0
     %6 = primitive_cast_int32 move %5
     %0.field2 = move %6
-    %7 = primitive_cast_float copy %0.field2
+    %7 = primitive_cast_float move %0.field2
     %8 = primitive_cast_int32 move %7
     return move %8
 
@@ -292,7 +292,7 @@ fn main (FuncId(6)) -> None
     %14 = call fn0(copy %0, move %13) -> bb5
   bb5:
     %15 = primitive_cast_float move %14
-    %16 = primitive_cast_float copy %0.field2
+    %16 = primitive_cast_float move %0.field2
     %17 = call @console_log(move %15, move %16) -> bb6
   bb6:
     %18 = primitive_cast_int32 3.0
@@ -302,12 +302,12 @@ fn main (FuncId(6)) -> None
     %22 = primitive_cast_float copy %1.field3
     %23 = primitive_cast_float copy %1.field4
     %24 = move %22 + move %23
-    %25 = primitive_cast_float copy %1.field7
+    %25 = primitive_cast_float move %1.field7
     %26 = move %25 == undefined
-    %27 = primitive_cast_float copy %1.field3
+    %27 = primitive_cast_float move %1.field3
     %28 = "" + move %27
     %29 = move %28 + ","
-    %30 = primitive_cast_float copy %1.field4
+    %30 = primitive_cast_float move %1.field4
     %31 = move %29 + move %30
     %32 = call @console_log(move %24, move %26, move %31) -> bb7
   bb7:
@@ -316,7 +316,7 @@ fn main (FuncId(6)) -> None
     %35 = primitive_cast_int32 255.0
     %2 = {"x": move %33, "y": move %34, "alpha": move %35}
     %37 = primitive_cast_float copy %2.field7
-    %38 = primitive_cast_float copy %2.field7
+    %38 = primitive_cast_float move %2.field7
     %39 = move %38 ?? 0.0
     %40 = move %39 + 1.0
     %41 = call @console_log(move %37, move %40) -> bb8
