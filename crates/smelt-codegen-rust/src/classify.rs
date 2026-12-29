@@ -95,29 +95,35 @@ use crate::structural_views::StructuralViews;
 pub(crate) fn reference_classes(mir: &Mir, views: &StructuralViews) -> HashSet<Symbol> {
     // A record viewed as another record type, and the type it is viewed as:
     // one object behind two static types (`crate::structural_views`).
-    references_with(mir, views.participants().collect())
+    references_with(mir, views.participants().collect(), views.has_wider_names())
 }
 
 /// The `TypedDict`s that a dictionary of no static type can be read as: the
 /// dictionary's other names then work on the instance.
-fn typed_dicts_read_from_dictionaries(mir: &Mir) -> impl Iterator<Item = Symbol> {
-    let has_other_names = mir.has_wider_names();
+fn typed_dicts_read_from_dictionaries(
+    mir: &Mir,
+    has_wider_names: bool,
+) -> impl Iterator<Item = Symbol> {
     let dicts = mir
         .classes
         .iter()
-        .filter(move |class| has_other_names && class.dictionary_takers().next().is_some());
+        .filter(move |class| has_wider_names && class.dictionary_takers().next().is_some());
     dicts.map(|class| class.name)
 }
 
 /// The records shared for a reason other than a structural view, which is what
 /// decides whether a view of a generic record can be told from a copy
 /// (`crate::structural_views`).
-pub(crate) fn references_besides_views(mir: &Mir) -> HashSet<Symbol> {
-    references_with(mir, HashSet::new())
+pub(crate) fn references_besides_views(mir: &Mir, has_wider_names: bool) -> HashSet<Symbol> {
+    references_with(mir, HashSet::new(), has_wider_names)
 }
 
 /// Every record a trigger of this module lifts, and `references`.
-fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol> {
+fn references_with(
+    mir: &Mir,
+    mut references: HashSet<Symbol>,
+    has_wider_names: bool,
+) -> HashSet<Symbol> {
     for closure in &mir.closures {
         collect_body_field_write_triggers(
             mir,
@@ -140,7 +146,7 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     collect_compared_instance_triggers(mir, &compared, &mut references);
     references.extend(compared);
     references.extend(crate::class_equality::identity_equal_classes(mir));
-    references.extend(typed_dicts_read_from_dictionaries(mir));
+    references.extend(typed_dicts_read_from_dictionaries(mir, has_wider_names));
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
     // An instance that can lose a field is the one object every holder reads.

@@ -136,9 +136,6 @@ struct Lookups {
 pub struct MirIndex {
     /// The lookups.
     lookups: OnceLock<Lookups>,
-    /// Whether a container is stored to at another type than its own
-    /// ([`Mir::has_wider_names`]).
-    wider_names: OnceLock<bool>,
 }
 
 impl Clone for MirIndex {
@@ -192,15 +189,6 @@ impl Mir {
     /// Drops the lookups, for a pass that has rewritten this MIR.
     pub(crate) fn clear_index(&mut self) {
         self.index = MirIndex::default();
-    }
-
-    /// [`crate::seen_at::stores_through_a_wider_name`] of this MIR.
-    #[must_use]
-    pub fn has_wider_names(&self) -> bool {
-        *self
-            .index
-            .wider_names
-            .get_or_init(|| crate::seen_at::stores_through_a_wider_name(self))
     }
 
     /// The class named `name`.

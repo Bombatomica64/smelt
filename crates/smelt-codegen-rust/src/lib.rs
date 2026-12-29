@@ -257,7 +257,11 @@ pub fn vec_list_locals(
     EmitError,
 > {
     let settled = SettledProgram::of(mir)?;
-    Ok(emitter::vec_list_locals_by_function(settled.mir()))
+    let has_strays = settled.planned_views().views.has_wider_names();
+    Ok(emitter::vec_list_locals_by_function(
+        settled.mir(),
+        has_strays,
+    ))
 }
 
 /// The classes whose instances the Rust backend emits as handles: every holder of

@@ -130,9 +130,8 @@ pub(super) fn vec_list_locals(
 
 /// [`vec_list_locals`] for every function of `mir`, from the same MIR verdict
 /// the emitter reads; functions with none are left out.
-pub(crate) fn by_function(mir: &Mir) -> HashMap<FuncId, HashSet<LocalId>> {
+pub(crate) fn by_function(mir: &Mir, has_strays: bool) -> HashMap<FuncId, HashSet<LocalId>> {
     let context_free = smelt_mir::analyze_list_escapes(mir);
-    let has_strays = mir.has_wider_names();
     context_free
         .into_iter()
         .filter_map(|body| {
