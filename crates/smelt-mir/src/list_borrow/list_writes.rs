@@ -5,7 +5,8 @@
 //! checks it. An answer is "may be written" unless the analysis shows otherwise.
 //! A call the analysis cannot follow, a callback whose every binding is not
 //! known, a getter, a setter, a conversion that runs program code and an `await`
-//! write every list they could reach, and two lists may be one unless their
+//! write every list they could reach (`operation_code` names what each operation may
+//! run), a store writes one unless the type of its base rules a list out, and two lists may be one unless their
 //! origins say that they are not.
 
 use std::collections::{HashMap, HashSet};
