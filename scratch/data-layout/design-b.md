@@ -62,7 +62,7 @@ Memory does not change (literals are already shared). `orders` also drops one te
 **A program that gains nothing:** with no literal union noted, the fact returns before any walk and the output is byte-identical. With unions that all stay text, it costs one walk at compile time and the output is again identical.
 
 ## 8. Proof and tests
-`Variants.antt` is checked with no holes: a slot answered "enum" only ever holds texts of its set, for any run-time data; `===`, `switch` and keys agree with the text. It moves to `proofs/` with shared cases run by both the proof and the Rust rule. It allows read-only plain names of a container; the rule here is stricter, so it stays covered. Tests against Node: one program per row of section 2, plus planted defects.
+`Variants.antt` is checked with no holes: a slot answered "enum" only ever holds texts of its set, for any run-time data; `===`, `switch` and keys agree with the text. It moves to `proofs/` with shared cases run by both the proof and the Rust rule. It allows read-only plain names of a container; the rule here is stricter, so it stays covered. Tests against Node: one program per row of sections 2 and 10, plus planted defects. One of each is for a generic body that returns an unchecked value as `T`: the program gives a text that is no arm, and the planted defect treats every `T` as passed through.
 
 ## 9. Questions
 Answered 29 Dec: `seen_at` is mine to write, Core switches its callers later. "Name + arms" is enough for the writer once it also takes the enum's type parameters and, per arm, whether its value is boxed.
@@ -87,7 +87,8 @@ So five walks become three, and generated code does not change.
 
 | Type | Answer |
 | --- | --- |
-| `T` given `Mode`, `T` a Rust generic | the instance's enum: a generic body cannot make a `T`, so what comes out went in. Containers of `T` follow their names (section 3) |
+| `T` given `Mode`, `T` a Rust generic, and every value the body gives at `T` came in at `T` | the instance's enum: what comes out went in. Containers of `T` follow their names (section 3) |
+| the same, but the body hands on an unchecked value as `T`: `value as T`, `JSON.parse(..) as T`, an `any` or `unknown` returned or stored as `T` | text, for every slot that value reaches, at every call. The rule reads the generic body once with `T` as a slot type: a definition at `T` that is not itself a read at `T` is a cast. This includes calls to other generics, so it follows the same fixed point |
 | the same, `T` erased | text: it passes through an untyped slot |
 | `T extends Mode` | text: the body may compare and return literals at `T` |
 | `keyof X` | enum if the keys are known names; `Object.keys(x) as (keyof X)[]` is a cast, so text |
