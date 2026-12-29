@@ -20,9 +20,10 @@ datetime.datetime(2024, 12, 31, 23, 59, 59, tzinfo=datetime.timezone(datetime.ti
 2024-01-01T12:34:00
 invalid timestamp
 invalid timestamp
+2024-01-02 03:04:05.123456
 2024-01-02 03
 2024-01-02 03:04
 2024-01-02 03:04:05
 2024-01-02 03:04:05.123
 2024-01-02 03:04:05.123456
-invalid precision
+invalid separator

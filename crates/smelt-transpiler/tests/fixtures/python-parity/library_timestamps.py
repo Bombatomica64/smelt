@@ -23,8 +23,10 @@ for value in ["2024-02-29", "2024-01-01T12:34", "2024-02-30", "2024-01-01T25:00"
         print("invalid timestamp")
 
 naive = datetime.fromisoformat("2024-01-02T03:04:05.123456789")
-for precision in ["hours", "minutes", "seconds", "milliseconds", "microseconds", "bad"]:
-    try:
-        print(naive.isoformat(" ", timespec=precision))
-    except ValueError:
-        print("invalid precision")
+for precision in ["auto", "hours", "minutes", "seconds", "milliseconds", "microseconds"]:
+    print(naive.isoformat(" ", timespec=precision))
+
+try:
+    print(naive.isoformat("two"))
+except TypeError:
+    print("invalid separator")
