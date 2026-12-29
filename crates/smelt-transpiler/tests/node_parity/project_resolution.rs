@@ -19,10 +19,9 @@ const MANIFEST: &str = "[project]\nname = \"node-parity\"\nversion = \"0.1.0\"\n
 /// What the values of `importer_resolution` are declared as. A parameter typed
 /// outside the crate is erased, and what is made of it has the type the checker
 /// gives it.
-const TYPED: [&str; 5] = [
+const TYPED: [&str; 4] = [
     "let versions: SmeltList<f64>;",
     "let text: JsString;",
-    "fn shout(word: SmeltUnknown) -> JsString",
     "fn doubled(shape: &SmeltUnknown) -> f64",
     "fn imported__module_common() -> Result<JsString,",
 ];
@@ -139,12 +138,12 @@ fn project_resolution() -> TestResult {
 /// alias in the project and in two of its packages is three files, the same
 /// package name in those two is two packages, and a package with a file for
 /// `import` and another for `require` is both, in one module and from a
-/// CommonJS one. A module the manifest leaves out has the alias of its own
+/// `CommonJS` one. A module the manifest leaves out has the alias of its own
 /// package, and a package that only one importer has is missing for the other.
 ///
 /// Type preservation, on the same source: each value has the type of the file
-/// its importer means, and so has one typed by the module left out and one by
-/// the package the other importer misses.
+/// its importer means, and so has one typed by the package the other importer
+/// misses. A type of the module left out is checked as what it is.
 #[test]
 fn importer_resolution() -> TestResult {
     let project = installed_project(
@@ -170,6 +169,22 @@ fn importer_resolution() -> TestResult {
     ensure(
         TYPED.iter().all(|typed| program.contains(typed)),
         format!("a value is not of the type its importer gives it:\n{program}"),
+    )?;
+    // `Kind`, from the module left out, is the string its own alias leads to.
+    let left = root.join("packages/left/src/index.ts");
+    let wrong = format!(
+        "{}export const wrong: Kind = 5;\n",
+        fs::read_to_string(&left)?
+    );
+    fs::write(&left, wrong)?;
+    let Err(refused) = smelt_in(root, &["build"]) else {
+        return Err("a number is accepted for a type of the module left out".into());
+    };
+    ensure(
+        refused
+            .to_string()
+            .contains("Type 'number' is not assignable to type 'string'"),
+        refused.to_string(),
     )
 }
 
