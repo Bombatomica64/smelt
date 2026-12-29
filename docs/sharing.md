@@ -83,11 +83,12 @@ where a part ends is a promise of the translation:
 - the answer there is "may be written" unless the analysis shows otherwise. A call it cannot follow, a callback
   not all of whose values are known, a getter or a setter, a conversion that runs program code, an `await` and a
   `yield` end every part they could reach;
-- two variables may hold one list unless what made each says that they do not.
+- two variables may hold one list unless what made each says that they do not. Their types are not asked: a push into
+  `row`, an element of `rows`, counts as a write of `rows` too, so `row` is a copy there (of the handle, not of the list).
 
 `scripts/list_view_cases.py` writes a program for each way to write a list, in each place where an element is in use or no
 longer is, and the parity test `lists_written_while_viewed` runs them all against Node. With one of those ways left out of
-`ListWrites`, some of them stop with "already borrowed".
+`ListWrites`, some of them stop with "already borrowed", or rustc refuses them.
 
 ## Where a view gives its list back
 
