@@ -33,18 +33,18 @@ anyhow = "1.0.104"
 
 # Ruff's library-layer crates are published independently of the `ty` CLI.
 # Keep this set on one version because their public database traits share types.
-ruff_db = { version = "0.0.23", features = ["os"] }
-ruff_python_ast = "0.0.23"
-ruff_text_size = "0.0.23"
-salsa = "0.28.5"
-ty_module_resolver = "0.0.23"
-ty_python_core = "0.0.23"
-ty_python_semantic = "0.0.23"
-ty_site_packages = "0.0.23"
-ty_vendored = "0.0.23"
+ruff_db = { version = "0.0.25", features = ["os"] }
+ruff_python_ast = "0.0.25"
+ruff_text_size = "0.0.25"
+salsa = "0.29.0"
+ty_module_resolver = "0.0.25"
+ty_python_core = "0.0.25"
+ty_python_semantic = "0.0.25"
+ty_site_packages = "0.0.25"
+ty_vendored = "0.0.25"
 workspace-hack.workspace = true
 
 [dev-dependencies]
 # Only the tests parse source directly to look up node offsets; the library
 # receives its AST from `ty`'s db-tracked parse.
-ruff_python_parser = "0.0.23"
+ruff_python_parser = "0.0.25"

@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use ruff_db::Db as RuffDb;
 use ruff_db::diagnostic::Diagnostic;
 use ruff_db::files::{File, Files};
-use ruff_db::system::{OsSystem, System, SystemPathBuf};
+use ruff_db::system::{OsSystem, System, SystemPath, SystemPathBuf};
 use ruff_db::vendored::VendoredFileSystem;
 use ty_module_resolver::{Db as ModuleResolverDb, SearchPathSettings};
 use ty_python_core::ProgramFile;
@@ -142,6 +142,12 @@ impl SemanticDb for SmeltTyDb {
 
     fn program_file(&self, file: File) -> ProgramFile<'_> {
         self.program().program_file(self, file)
+    }
+
+    // Every input in this database belongs to the same temporary project,
+    // even when imports resolve through several source roots.
+    fn project_root(&self, _file: File) -> &SystemPath {
+        self.system.current_directory()
     }
 
     fn python_version_with_source(&self, _file: File) -> &PythonVersionWithSource {
