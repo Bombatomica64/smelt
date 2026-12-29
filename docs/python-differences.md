@@ -69,7 +69,7 @@ with the class, `list[Color]` or `list[str | Color]`, keeps the members. A membe
 
 ### A dictionary with no static type that is also a `TypedDict`
 
-Listed on 2026-12-29. Fixtures: `typed_dict_same_dictionary`, `typed_dict_by_other_names`, `typed_dict_refusals`.
+Listed on 2026-12-29. Fixture: `typed_dict_raises_early`; `typed_dict_same_dictionary` for what agrees.
 
 ```python
 raw: Any = json.loads('{"id": 1}')

@@ -1,5 +1,9 @@
-"""A method called through `Any` takes a dictionary as a `TypedDict`."""
+"""A method called through `Any` takes a dictionary as a `TypedDict`.
 
+No function of the program has a parameter of type `Any`.
+"""
+
+import json
 from typing import Any, TypedDict
 
 
@@ -12,9 +16,6 @@ class Keeper:
         row["id"] += 1
 
 
-def run(keeper: Any, value: Any) -> None:
-    keeper.take(value)
-    print(value)
-
-
-run(Keeper(), {"id": 1})
+held: dict[str, Any] = {"keeper": Keeper(), "value": json.loads('{"id": 1}')}
+held["keeper"].take(held["value"])
+print(held["value"])

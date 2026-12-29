@@ -2,7 +2,7 @@
 
 use super::class_methods_across_modules::verified_modules;
 use crate::common::{TestResult, ensure};
-use crate::verified_program;
+use crate::{verified_difference, verified_program};
 
 /// Behaviour, against `CPython`: `print`, iteration and the views follow the order the
 /// keys were written in, not that of the class; a removed key comes back last; a key
@@ -122,11 +122,27 @@ fn typed_dict_refusals() -> TestResult {
     verified_program("typed_dict_refusals").map(drop)
 }
 
-/// A dictionary that a method called through `Any`, or a function given as a
+/// A dictionary that a method or operator used through `Any`, or a function given as a
 /// `Callable[[Any], None]`, takes as a `TypedDict` is still the caller's. The
 /// program has no other place that reads one, so each is a program of its own.
 #[test]
 fn typed_dict_taken_by_code_without_types() -> TestResult {
     verified_program("typed_dict_taken_by_method")?;
+    verified_program("typed_dict_taken_by_operator")?;
     verified_program("typed_dict_taken_by_function").map(drop)
+}
+
+/// A dictionary read as a `TypedDict` where it stands, and no function that takes
+/// an `Any`.
+#[test]
+fn typed_dict_read_in_place() -> TestResult {
+    verified_program("typed_dict_read_in_place").map(drop)
+}
+
+/// A decided difference (`docs/python-differences.md`): what does not fit raises at
+/// the read, or at the store through another name, and leaves the dictionary as it
+/// was. One dictionary is not two `TypedDict`s at once.
+#[test]
+fn typed_dict_raises_early() -> TestResult {
+    verified_difference("typed_dict_raises_early").map(drop)
 }
