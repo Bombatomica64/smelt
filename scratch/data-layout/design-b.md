@@ -24,7 +24,7 @@ A slot is an enum when every value that can be in it is a text of its set.
 | parameter or result of an exported function | sound at the border: Rust callers must pass the enum (Lorenzo's decision) |
 | function called through a value, interface or subclass | every possible target's slots join; unknown target: text |
 
-It is a greatest fixed point: start from "all noted slots are enums", remove what the table spoils, repeat along the reads. A narrowing (`if (s === "fast") mode = s`) is a plain string to this rule, so it gives text. That is a missed gain, never a wrong answer.
+It is a greatest fixed point: start from "all noted slots are enums", remove what the table spoils, repeat along the reads. A text tested against the set counts as sound too (section 10).
 
 ## 3. At which other slots the storage may be seen
 A list, map or record is one object under several names. A write under any name counts for all.
@@ -65,6 +65,57 @@ Memory does not change (literals are already shared). `orders` also drops one te
 `Variants.antt` is checked with no holes: a slot answered "enum" only ever holds texts of its set, for any run-time data; `===`, `switch` and keys agree with the text. It moves to `proofs/` with shared cases run by both the proof and the Rust rule. It allows read-only plain names of a container; the rule here is stricter, so it stays covered. Tests against Node: one program per row of section 2, plus planted defects.
 
 ## 9. Questions
-1. **Core:** does `seen_at` give your links what they need (slot, type, writes or not)? Which of us writes it? I propose that I do, and you switch your callers.
-2. **Core:** is anything in your open branches already this function? Then I start from it.
-3. **#702 / Recursive:** is "name + arms" enough input for the writer?
+Answered 29 Dec: `seen_at` is mine to write, Core switches its callers later. "Name + arms" is enough for the writer once it also takes the enum's type parameters and, per arm, whether its value is boxed.
+
+## 10. Added after the review, 29 Dec
+
+**Base.** Built on `feat/714-typed-dict`. The notes, the writer and the proof start now; `seen_at` goes on Core's final head, as a commit of its own.
+
+**`seen_at`, with Core's four needs.** Each answer is (slot, type, what is written). What is written: the key (`PropertyKey`: field, literal, computed = every property) and the type of the value, or unknown. A write known to fit is reported as such and counts for neither caller.
+1. Slots without a static type are listed as a type the storage is seen at.
+2. Calls whose target is not known read their arguments at the parameters' types: a method called by name, a class operator, a function type with an untyped parameter.
+3. The type can be a class for a dictionary (`TypedDict`).
+4. Not known = seen and written.
+
+**When it is asked.** It is a plain function of the MIR it is given; no answer outlives that MIR.
+- During lowering, `shown_values` and `list_checks` each ask at their own place, as today.
+- After the optimizer, `SettledProgram` asks once and keeps it. `classify`, `vec_list_locals`, `runtime_demand` and the enum rule read that one.
+
+So five walks become three, and generated code does not change.
+
+**Which is an enum**
+
+| Type | Answer |
+| --- | --- |
+| `T` given `Mode`, `T` a Rust generic | the instance's enum: a generic body cannot make a `T`, so what comes out went in. Containers of `T` follow their names (section 3) |
+| the same, `T` erased | text: it passes through an untyped slot |
+| `T extends Mode` | text: the body may compare and return literals at `T` |
+| `keyof X` | enum if the keys are known names; `Object.keys(x) as (keyof X)[]` is a cast, so text |
+| `Record<Mode, X>` | the keys stay text (an object's keys are strings to `Object.keys`, `in` and untyped code); an enum used as key gives its text. `Map<Mode, X>` keys can be enums |
+| template literal type | text, also when the checker could list its texts |
+| `"a" \| "b" \| null` / `undefined` | `Option<enum>` |
+| `"a" \| number`, `boolean \| "auto"` | the union as today, its text arm stays text |
+| one text, `kind: "circle"` | the same rule, no exception: an enum of one arm takes no bytes, so the field disappears from the struct |
+| `shape.kind` on the union | the enum of all arms' texts, made by a `match` on the arm held. This is the conversion any smaller set needs to go into a larger one |
+
+Containers are not converted: their sets must be equal, not only included.
+
+**Python `Literal["a", "b"]`.** In this PR, as the last commit. The notes and the rule are shared; missing today are the note in `literal_annotation` and the text side for `PyStr`.
+
+**How often each reason is the only one.** Counted with a script over the TypeScript checker (`scratch/data-layout/census/`). It is an approximation of the rule: writes through `any` or a wider type and plain names of a container are **not** counted, so the real number of text slots will be higher. Sets of two or more texts:
+
+| Program | Slots | Text | only a test | only a cast | Exported | Exported, text |
+| --- | --- | --- | --- | --- | --- | --- |
+| hono | 113 | 13 | 1 | 4 | 70 | 8 |
+| date-fns | 270 | 13 | 0 | 10 | 190 | 1 |
+| es-toolkit, radash, remeda | 9 | 0 | 0 | 0 | 5 | 0 |
+| RSSHub | 321 | 59 | 10 | 20 | 55 | 12 |
+| changesets, labeler | 37 | 5 | 0 | 0 | 22 | 3 |
+| depot, orders | 5 | 0 | 0 | 0 | 4 | 0 |
+
+- **Test (`if (s === "fast" || s === "slow") return s`): in this PR.** Rare in libraries, but 10 of the 59 in RSSHub, the largest application, and four of those are exported. The tested text becomes the arm there if every path to the read passed a test with a text of the set and nothing wrote `s` since. The proof gets this as a fourth way to make a value.
+- **Cast (`s as Mode`): stays text.** It checks nothing, so making it an arm would throw where Node goes on.
+
+**Exported slots that end as text.** 9 of 265 in the libraries by the script. The compiler gives the real list, with the reason and the place that caused it, and it comes with the PR.
+
+**In the PR:** compiler lines, Hono's compile time before and after, and depot and orders from the compiler's own output.
