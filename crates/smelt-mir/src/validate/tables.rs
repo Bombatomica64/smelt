@@ -83,6 +83,14 @@ fn validate_member_ids(mir: &Mir, errors: &mut Vec<ValidationError>) {
                 }
                 MirClassProtocol::ObjectRepr { .. } => {}
                 MirClassProtocol::PyEnum { .. } => {}
+                MirClassProtocol::PyTypedDict {
+                    as_dict,
+                    take_entries,
+                } => {
+                    for id in std::iter::once(as_dict).chain(take_entries) {
+                        check("protocol method", *id);
+                    }
+                }
             }
         }
     }

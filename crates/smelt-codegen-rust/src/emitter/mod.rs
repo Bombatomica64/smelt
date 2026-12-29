@@ -234,6 +234,7 @@ mod python_equality;
 mod python_methods;
 pub(crate) mod python_operators;
 mod python_ordering;
+mod python_typed_dict;
 pub(crate) mod python_value;
 mod receiver_bound_slot;
 mod record_slot_abi;

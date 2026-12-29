@@ -71,7 +71,8 @@ impl ModuleBuilder<'_> {
     /// cannot hold: `CPython` checks nothing here and fails later, where the
     /// value is used.
     pub(crate) fn at_dynamic_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let whole = self.tuple_at_slot(given, slot, body)?;
+        let entries = self.plain_dict_at(given, slot, body)?;
+        let whole = self.tuple_at_slot(entries, slot, body)?;
         let held = self.held_for(whole, slot, body);
         let value = self.at_class_bound(held, slot, body);
         let ty = Self::expr_ty(body, value);
@@ -450,7 +451,7 @@ impl ModuleBuilder<'_> {
             }
 
             // --- Binary / boolean / comparison operators ---
-            Expr::BinOp(b) => self.binop_expression(b, body),
+            Expr::BinOp(b) => self.typed_dict_union(b, body)?.map_or_else(|| self.binop_expression(b, body), Ok),
             Expr::BoolOp(b) => self.boolop_expression(b, body, type_hint),
             Expr::Compare(c) => self.compare_expression(c, body),
 
@@ -686,6 +687,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
 
+            Expr::Dict(d) if let Some(slot) = self.typed_dict_slot(d, type_hint) => self.typed_dict_made(d, slot, body),
             Expr::Dict(d) if d.items.iter().any(|item| item.key.is_none()) => self.unpacked_dict(d, type_hint, body),
             Expr::Dict(d) => {
                 let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Dict(..)));
@@ -2063,9 +2065,10 @@ impl ModuleBuilder<'_> {
         mut lower: impl FnMut(&mut Self, smelt_hir::ExprId, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let union_ty = Self::expr_ty(body, value);
-        let Some(Type::Union(members)) = self.ctx.krate.types.get(union_ty).cloned() else {
+        let Some(Type::Union(every)) = self.ctx.krate.types.get(union_ty).cloned() else {
             return Err(SmeltError::unsupported(span, "internal error: expected a union operand"));
         };
+        let members = self.held_members(value, every, body);
         if members.iter().any(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::None(_) | Type::Union(_)))) {
             return Err(SmeltError::unsupported(span, "an operation on a union with a `None` member is not supported; test for `None` first"));
         }
@@ -2781,7 +2784,8 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let (one, other) = self.tuple_operands(op, (left, right), body)?;
+        let entries = self.dicts_compared(op, (left, right), body)?;
+        let (one, other) = self.tuple_operands(op, entries, body)?;
         let pair = if matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
             (self.compared(one, Self::expr_ty(body, other), body), self.compared(other, Self::expr_ty(body, one), body))
         } else {

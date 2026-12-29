@@ -576,6 +576,13 @@ pub enum MirClassProtocol {
         /// What each constant also is, by the value in its field `value`.
         also: Option<smelt_hir::PyEnumData>,
     },
+    /// A Python `TypedDict` (`smelt_hir::ClassProtocol::PyTypedDict`).
+    PyTypedDict {
+        /// MIR function that makes a plain dictionary with the same entries.
+        as_dict: FuncId,
+        /// MIR function that takes the entries of a plain dictionary.
+        take_entries: Option<FuncId>,
+    },
     /// A Python exception class (`smelt_hir::ClassProtocol::PyException`).
     PyException {
         /// The builtin exception class the class's topmost program base

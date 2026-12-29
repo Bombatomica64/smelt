@@ -123,7 +123,14 @@ impl ModuleBuilder<'_> {
                 "json.dumps() supports one value argument and the `indent` keyword",
             ));
         }
-        let value = self.expression(&call.arguments.args[0], body)?;
+        let given = self.expression(&call.arguments.args[0], body)?;
+        // A dictionary of a `TypedDict` is written as the dictionary it is.
+        let value = if self.holds_typed_dict(Self::expr_ty(body, given)) {
+            let any = self.intern_type(Type::PyValue);
+            self.at_dynamic_slot(given, any, body)?
+        } else {
+            given
+        };
         let indent = match call.arguments.keywords.first() {
             Some(keyword) => self.json_indent_text(&keyword.value, body)?,
             None => None,
@@ -198,7 +205,7 @@ impl ModuleBuilder<'_> {
             ));
         }
         // Python declares that it answers `Any`.
-        let ty = type_hint.unwrap_or_else(|| self.intern_type(Type::PyValue));
+        let ty = type_hint.filter(|&slot| !self.holds_typed_dict(slot)).unwrap_or_else(|| self.intern_type(Type::PyValue));
         if !self.is_json_serializable_type(ty) || self.holds_write_only_json(ty) {
             return Err(SmeltError::unsupported(
                 self.span(call.range()),

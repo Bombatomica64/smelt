@@ -299,6 +299,16 @@ pub enum ClassProtocol {
         /// (`enum.IntEnum`, `enum.StrEnum`).
         also: Option<PyEnumData>,
     },
+    /// A Python `TypedDict`: an instance is a dictionary, whose keys are its
+    /// fields. A value of no static type that holds one is a `dict`.
+    PyTypedDict {
+        /// The method that makes a plain dictionary with the same entries.
+        as_dict: ItemId,
+        /// The method that takes the entries of a plain dictionary in place of
+        /// the instance's own, and raises for one of another type. A program that
+        /// holds no instance in a slot of no static type has none.
+        take_entries: Option<ItemId>,
+    },
     /// A Python exception class: an instance can be raised, caught by an
     /// `except` naming the class or any base, and recovered from the caught
     /// exception (`docs/design/python-exceptions.md`). The class's chain is its

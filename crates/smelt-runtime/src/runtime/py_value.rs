@@ -863,6 +863,51 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash + SmeltPropertyKey, V: SmeltPyType
     }
 }
 // @smelt:end
+// @smelt:if py_typed_dict
+/// A dictionary that the program holds as a struct with a field for each key.
+#[allow(dead_code)]
+trait SmeltPyTypedDict: SmeltPyTyped + Default {
+    //~ A plain dictionary with the same entries.
+    fn entries(&self) -> SmeltPyValue;
+    //~ Takes the entries of the plain dictionary `given` in place of its own.
+    //~ Raises where that lacks one or has one of another type.
+    fn take_entries(&self, given: &SmeltPyValue) -> Result<(), Box<dyn ::std::error::Error>>;
+}
+
+/// A dictionary held as a struct, in a slot of no static type.
+#[allow(dead_code)]
+fn smelt_py_typed_dict_value<T: SmeltPyTypedDict>(dict: T, identity: fn(&T) -> Option<usize>) -> SmeltPyValue {
+    SmeltPyValue::container(SmeltPyContainer {
+        value: dict,
+        name: "dict",
+        parts: |dict: &T| dict.entries().parts().unwrap_or_else(|| SmeltPyParts::Dict(Vec::new())),
+        shown: None,
+        identity,
+        change: None,
+        methods: Some(smelt_py_typed_dict_method),
+        // @smelt:if py_wide
+        wide: None,
+        // @smelt:end
+    })
+}
+
+/// The dictionary `value` as a struct; `None` for any other value.
+#[allow(dead_code)]
+fn smelt_py_typed_dict_read<T: SmeltPyTypedDict>(value: &SmeltPyValue) -> Option<T> {
+    let made = matches!(value.parts(), Some(SmeltPyParts::Dict(_))).then(T::default)?;
+    made.take_entries(value).ok().map(|()| made)
+}
+
+/// The method of a dictionary held as a struct: a plain one with its entries
+/// answers, and what that changed is stored.
+#[allow(dead_code)]
+fn smelt_py_typed_dict_method<T: SmeltPyTypedDict>(dict: &T, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+    let entries = dict.entries();
+    let answer = match &entries { SmeltPyValue::Object(plain) => plain.object_method(call)?, _ => None };
+    if matches!(call.method, "__setitem__" | "__delitem__" | "clear" | "pop" | "popitem" | "setdefault" | "update") { dict.take_entries(&entries)?; }
+    Ok(answer)
+}
+// @smelt:end
 // @smelt:if dep_indexmap
 impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for ::indexmap::IndexMap<K, V> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Dict) }

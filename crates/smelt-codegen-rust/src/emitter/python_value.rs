@@ -923,6 +923,14 @@ pub(crate) fn python_typed_class_impl_text(
             emitter.py_exception_downcast(class.name)?
         ));
     }
+    if let Some(dictionary) = super::python_typed_dict::TypedDictMethods::of(class) {
+        return dictionary.impl_text(
+            (mir, context),
+            (&own_type, impl_generics),
+            (source_name, context.is_reference_class(class.name)),
+            (&upward, &downward),
+        );
+    }
     let default_repr = format!("|_| \"<__main__.{source_name} object>\".to_owned()");
     let has_repr = super::py_text_protocol::class_has_python_repr(mir, context, class.name);
     let str_method = class.protocols.iter().find_map(|protocol| match protocol {
@@ -932,6 +940,7 @@ pub(crate) fn python_typed_class_impl_text(
         | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
         | MirClassProtocol::PyEnum { .. }
+        | MirClassProtocol::PyTypedDict { .. }
         | MirClassProtocol::PyException { .. } => None,
     });
     let repr = if has_repr {
@@ -1123,7 +1132,8 @@ fn exception_base(class: &smelt_mir::MirClass) -> Option<Symbol> {
         | MirClassProtocol::Eq { .. }
         | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
-        | MirClassProtocol::PyEnum { .. } => None,
+        | MirClassProtocol::PyEnum { .. }
+        | MirClassProtocol::PyTypedDict { .. } => None,
     })
 }
 

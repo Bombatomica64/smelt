@@ -1,0 +1,99 @@
+//! `TypedDict`: a struct with a field for each key, which behaves as the `dict` it is.
+
+use super::class_methods_across_modules::verified_modules;
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Behaviour, against `CPython`: `print`, iteration and the views follow the order the
+/// keys were written in, not that of the class; a removed key comes back last; a key
+/// that is missing raises `KeyError`, and one with `None` for its value is there.
+///
+/// Type preservation: a key is a field of its own type, and one that may be missing an
+/// `Option` of it.
+#[test]
+fn typed_dict_keys() -> TestResult {
+    let program = verified_program("typed_dict_keys")?;
+    ensure(
+        program.contains("    x: SmeltPyInt,\n")
+            && program.contains("    label: Option<String>,\n"),
+        "a key of a TypedDict is no field of its type",
+    )
+}
+
+/// Behaviour, against `CPython`: `{**a, "id": 2}`, `update`, `|`, `|=`, `copy`,
+/// `Row(..)`, and `==` with another and with a plain dictionary.
+#[test]
+fn typed_dict_copies() -> TestResult {
+    verified_program("typed_dict_copies").map(drop)
+}
+
+/// Behaviour, against `CPython`: a class made of another has its keys, `total=False`
+/// and `Required` say which ones may be missing, and one object is changed through the
+/// type of its base.
+#[test]
+fn typed_dict_inheritance() -> TestResult {
+    verified_program("typed_dict_inheritance").map(drop)
+}
+
+/// Behaviour, against `CPython`: a slot of no static type holds the same object, which
+/// is a `dict` there: `isinstance`, `type`, its methods and `|=`. A key the class does
+/// not declare is kept, from JSON too.
+#[test]
+fn typed_dict_as_object() -> TestResult {
+    verified_program("typed_dict_as_object").map(drop)
+}
+
+/// Behaviour, against `CPython`: a change made only through `Any` is seen by the typed
+/// name.
+#[test]
+fn typed_dict_changed_as_any() -> TestResult {
+    verified_program("typed_dict_changed_as_any").map(drop)
+}
+
+/// Behaviour, against `CPython`: `if d["kind"] == "a"` and `match d["kind"]` tell the
+/// classes of a union apart, with the reads of keys that only some have.
+#[test]
+fn typed_dict_unions() -> TestResult {
+    verified_program("typed_dict_unions").map(drop)
+}
+
+/// Behaviour, against `CPython`: stores, `+=` and unpacking into a union, where a key
+/// may be missing in one class and not in the other.
+#[test]
+fn typed_dict_union_writes() -> TestResult {
+    verified_program("typed_dict_union_writes").map(drop)
+}
+
+/// Behaviour, against `CPython`: `TypedDict("Name", {..})` with keys that are no Python
+/// names, and displays in slots of a union, a list, a default and a comprehension.
+#[test]
+fn typed_dict_forms() -> TestResult {
+    verified_program("typed_dict_forms").map(drop)
+}
+
+/// Behaviour, against `CPython`: nested and generic classes, `f(**d)`, a `Mapping`
+/// parameter, and displays in containers and in both sides of a conditional.
+#[test]
+fn typed_dict_places() -> TestResult {
+    verified_program("typed_dict_places").map(drop)
+}
+
+/// Behaviour, against `CPython`: a class of another module read, constructed, extended
+/// and spread.
+#[test]
+fn typed_dicts_of_modules() -> TestResult {
+    verified_modules("typed_dicts_of_modules")
+}
+
+/// Behaviour, against `CPython`: `**options: Unpack[Row]` in a function, a method and a nested
+/// function, called with keywords and with `**row`.
+///
+/// Type preservation: the parameter is the struct.
+#[test]
+fn typed_dict_keywords() -> TestResult {
+    let program = verified_program("typed_dict_keywords")?;
+    ensure(
+        program.contains("fn f(mut kw: Opts)"),
+        "the keywords of a TypedDict are no struct",
+    )
+}

@@ -66,3 +66,23 @@ The text is the same, so `==`, `in`, `print(name)`, sorting and lookups give the
 container differ (`['red']`, not `[<Color.RED: 'red'>]`), and `isinstance(name, Color)` is `False`. A container declared
 with the class, `list[Color]` or `list[str | Color]`, keeps the members. A member of an `IntEnum` is not affected: an
 `int` keeps it everywhere.
+
+### A dictionary read into a `TypedDict` from a value of no static type
+
+Listed on 2026-12-29. Fixture: `typed_dict_as_object` for what does agree.
+
+```python
+raw: Any = json.loads('{"id": 1}')
+row: Row = raw
+row["id"] = 2
+print(raw["id"])   # CPython: 2    generated: 1
+```
+
+A `TypedDict` is a struct with a field for each key, and a dictionary from `json.loads` is not one. Reading it at the
+type makes the struct, so the two are separate from then on. The other way there is one object: a `Row` in an `Any`
+slot is changed through both names.
+
+- A dictionary that lacks a required key, or has a value of another type for one, raises `TypeError` where it is read
+  at the type. CPython raises `KeyError` at the key, or nothing. Through `Any`, storing such a value, deleting a
+  required key and `clear()` raise in the same way.
+- A `Row` given to a parameter of type `Mapping` or `dict` is passed as a copy.

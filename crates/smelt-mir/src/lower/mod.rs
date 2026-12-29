@@ -860,6 +860,16 @@ fn lower_class_table_entry(
                 smelt_hir::ClassProtocol::PyEnum { also } => {
                     Some(crate::MirClassProtocol::PyEnum { also: *also })
                 }
+                smelt_hir::ClassProtocol::PyTypedDict {
+                    as_dict,
+                    take_entries,
+                } => {
+                    let function = |item: &smelt_hir::ItemId| item_functions.get(item).copied();
+                    function(as_dict).map(|plain| crate::MirClassProtocol::PyTypedDict {
+                        as_dict: plain,
+                        take_entries: take_entries.as_ref().and_then(function),
+                    })
+                }
                 smelt_hir::ClassProtocol::PyException {
                     builtin_base,
                     shown,
