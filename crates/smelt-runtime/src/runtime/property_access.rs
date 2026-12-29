@@ -83,6 +83,9 @@ fn smelt_reflect_set(target: &SmeltUnknown, key: &SmeltUnknown, value: SmeltUnkn
         if level > 0 && smelt_unknown_refused_change(level, object, 0, &key.to_string_lossy()).is_some() { return false; }
     }
 // @smelt:end
+// @smelt:if boxed_primitives
+    if [target, &holder].into_iter().any(|object| matches!(object, SmeltUnknown::Object(object) if smelt_refused_character_write(object, &key).is_some())) { return false; }
+// @smelt:end
 // @smelt:if define_properties
     if [target, &holder].into_iter().any(|object| smelt_property_holder(object).is_some_and(|id| !smelt_property_attributes(id, key.as_js_str()).writable)) { return false; }
 // @smelt:end
@@ -127,6 +130,7 @@ fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
 /// The `TypeError` message for writing `key` on `target` in strict code, when
 /// `target` is a value that holds no property: an absent one, or a primitive.
 fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<String> {
+    /*@if boxed_primitives*/if let SmeltUnknown::Object(object) = target && let Some(refused) = smelt_refused_character_write(object, key) { return Some(refused); }/*@end*/
     /*@if define_properties*/if let SmeltUnknown::Object(object) = target { return smelt_read_only_write(object, key.as_js_str()); }/*@end*/
     let key = key.to_string_lossy();
     let name = match smelt_own_symbol_key_value(&key) { Some(SmeltUnknown::Symbol(symbol)) => smelt_symbol_to_string(&symbol), _ => key };
@@ -296,6 +300,7 @@ fn smelt_written_accessor(object: &SmeltObject, key: &JsString) -> Option<SmeltO
 #[allow(dead_code)]
 fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: SmeltUnknown) {
     let key: JsString = key.into();
+    /*@if boxed_primitives*/if let Some(refused) = smelt_refused_character_write(object, &key) { smelt_throw_builtin_error("TypeError", refused); }/*@end*/
     let installs = matches!(&value, SmeltUnknown::Object(new) if smelt_is_accessor(new));
     let Some(accessor) = (!installs).then(|| smelt_written_accessor(object, &key)).flatten() else {
 // @smelt:if define_properties
@@ -895,6 +900,13 @@ fn smelt_index_key(value: &SmeltUnknown, key: &SmeltUnknown) -> SmeltUnknown {
 //~ prototype half.
 /// Whether a boxed-`String` wrapper answers `key` as one of its OWN properties.
 fn smelt_boxed_string_own_property(map: &SmeltObject, key: &str) -> bool { let Some(SmeltUnknown::String(text)) = map.get("__smelt_string").and_then(|_| map.get("value")) else { return false; }; key == "length" || smelt_canonical_array_index(key).is_some_and(|index| (index as usize) < text.len()) }
+// @smelt:if boxed_primitives
+/// Node's message for a write of a character or the `length` of a `String` object.
+fn smelt_refused_character_write(object: &SmeltObject, key: &JsString) -> Option<String> {
+    let key = key.to_string_lossy();
+    smelt_boxed_string_own_property(object, &key).then(|| format!("Cannot assign to read only property '{key}' of object '[object String]'"))
+}
+// @smelt:end
 /// Whether `value` has `key` as an own property (JS `Object.hasOwn`).
 fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized)) -> bool { let key = key.host_text(); let key: &str = &key;
     match value {

@@ -1,0 +1,13 @@
+a b undefined 2 true false
+a x b undefined y
+true Cannot assign to read only property '0' of object '[object String]'
+true Cannot assign to read only property '1' of object '[object String]'
+true Cannot assign to read only property '0' of object '[object String]'
+true Cannot assign to read only property 'length' of object '[object String]'
+true Cannot assign to read only property '0' of object '[object String]'
+true Cannot redefine property: 0
+made
+made
+made
+false true
+a far 1 2 ab 2

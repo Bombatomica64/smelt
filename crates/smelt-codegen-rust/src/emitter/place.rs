@@ -2296,6 +2296,11 @@ impl FunctionEmitter<'_> {
                 let base_text = self.erased_to_inspect(&self.local_value(base)?, base_ty)?;
                 self.unknown_index_expr(&base_text, index)
             }
+            // So is a class that is held erased (`String`).
+            Some(Type::Class { .. }) if self.is_erased_class_type(base_ty) => {
+                let base_text = self.erased_to_inspect(&self.local_value(base)?, base_ty)?;
+                self.unknown_index_expr(&base_text, index)
+            }
             // A narrowed optional union or `unknown` holds the value
             // the narrowing proved, whichever arm that is.
             Some(Type::Optional(..)) if self.is_optional_of_dynamic_shape(base_ty) => {

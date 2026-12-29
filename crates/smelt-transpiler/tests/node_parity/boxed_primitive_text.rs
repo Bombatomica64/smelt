@@ -32,3 +32,11 @@ fn boxed_strings() -> TestResult {
 fn string_objects_own_their_characters() -> TestResult {
     verified_program("string_objects_own_their_characters", &[]).map(drop)
 }
+
+/// `s[i]` of a parameter typed `String` reads the character, of a string and of a
+/// `String` object. It gave `undefined`. A write of a character or of `length`
+/// throws a `TypeError`, by whatever name the object is reached; it was made.
+#[test]
+fn string_object_characters_are_read_only() -> TestResult {
+    verified_program("string_object_characters_are_read_only", &[]).map(drop)
+}
