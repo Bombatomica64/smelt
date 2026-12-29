@@ -223,35 +223,52 @@ impl FunctionEmitter<'_> {
     /// use site, so a binding for it would be dead. An optional-typed callback is
     /// matched by name at runtime, so only a `Function`-typed local can skip it.
     pub(super) fn closure_binding_is_read(&self, local: LocalId) -> Result<bool, EmitError> {
+        Ok(
+            (self.closure_is_named(local)? || !self.closure_is_written_in_place(local)?)
+                && self.borrowed_callback(local)?.is_none(),
+        )
+    }
+
+    /// Whether anything reads the closure in `local` but the operations that can
+    /// write it in its place.
+    pub(super) fn closure_is_named(&self, local: LocalId) -> Result<bool, EmitError> {
         let is_function = matches!(
             self.mir.types.get(self.local_decl(local)?.ty),
             Some(Type::Function(_))
         );
-        let statement_names_local = |statement: &Statement| {
-            let inlined = if is_function {
-                statement.value().map_or_default(inlined_callback_operands)
-            } else {
-                Vec::new()
-            };
-            let mut named = false;
-            statement.reads(|read| {
-                let skipped = matches!(
-                    read,
-                    Read::Operand(operand)
-                        if inlined.iter().any(|callback| std::ptr::eq(*callback, operand))
-                );
-                if !skipped {
-                    read.read_locals(&mut |candidate| named |= candidate == local);
-                }
-            });
-            named
+        // The operands `value` reads that are not a closure it writes itself.
+        let named_by = |value: Option<&Rvalue>, operand: &Operand| {
+            operand.reads_local(local)
+                && !(is_function
+                    && value.is_some_and(|op| {
+                        inlined_callback_operands(op)
+                            .iter()
+                            .any(|callback| std::ptr::eq(*callback, operand))
+                    }))
         };
         Ok(self.function.blocks.iter().any(|block| {
-            block.statements.iter().any(statement_names_local)
-                || block
-                    .terminator
-                    .as_ref()
-                    .is_some_and(|terminator| terminator.reads_local(local))
+            let mut named = false;
+            for statement in &block.statements {
+                statement.reads(|read| {
+                    named |= match read {
+                        Read::Operand(operand) => named_by(statement.value(), operand),
+                        Read::Base(base) => base == local,
+                    };
+                });
+            }
+            if let Some(terminator) = &block.terminator {
+                let op = if let Terminator::Call {
+                    callee: Callee::Op(value, _),
+                    ..
+                } = terminator
+                {
+                    Some(value.as_ref())
+                } else {
+                    None
+                };
+                terminator.reads(|operand| named |= named_by(op, operand));
+            }
+            named
         }))
     }
 
@@ -287,16 +304,16 @@ impl FunctionEmitter<'_> {
 /// the use site (`closure_operand_expr` and its declared-type sibling) rather than
 /// by naming the closure's local.
 ///
-/// `ListCallback` inlines too, but is left out: its closures keep a binding.
 /// Anything not listed counts as naming the local, so a new callback rvalue costs
 /// at most a dead binding, never a missing one.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: the documented catch-all counts every other rvalue as naming the closure local"
 )]
-fn inlined_callback_operands(value: &Rvalue) -> Vec<&Operand> {
+pub(super) fn inlined_callback_operands(value: &Rvalue) -> Vec<&Operand> {
     match value {
-        Rvalue::ListReduce { callback, .. }
+        Rvalue::ListCallback { callback, .. }
+        | Rvalue::ListReduce { callback, .. }
         | Rvalue::ListFromLengthMap { callback, .. }
         | Rvalue::RegexReplaceCallback { callback, .. } => vec![callback],
         Rvalue::ListSort {

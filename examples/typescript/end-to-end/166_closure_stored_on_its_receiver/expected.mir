@@ -81,7 +81,7 @@ fn later (FuncId(5)) -> fn() -> String
     %0 param this: Ctx
     %1 temp: fn() -> String
   bb0:
-    %1 = closure ClosureId(0) [copy %0]
+    %1 = closure ClosureId(0) [move %0]
     return move %1
 
 fn new (FuncId(6)) -> Ctx

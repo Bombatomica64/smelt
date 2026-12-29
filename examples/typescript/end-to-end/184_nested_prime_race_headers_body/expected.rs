@@ -6151,14 +6151,11 @@ pub(crate) async fn with_deadline(ms: f64) -> Result<JsString, Box<dyn std::erro
     let _smelt_tmp_3: ::std::rc::Rc<dyn Fn() -> JsString>;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_2 = sleep__module_main(ms);
-    _smelt_tmp_3 = ::std::rc::Rc::new({
-    let ms = ms.clone();
-    move || {
+    _smelt_tmp_3 = ::std::rc::Rc::new(move || {
     let _smelt_tmp_1: JsString = JsString::from("deadline ") + &JsString::from(smelt_number_to_string(ms));
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(" won");
     _smelt_tmp_2
-    }
-});
+    });
     let deadline: SmeltFuture<JsString> = { let smelt_promise_callback = _smelt_tmp_3; let smelt_reaction_source = _smelt_tmp_2; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = ({ let _ = smelt_value; (smelt_promise_callback)() }); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
     let _smelt_tmp_5 = SmeltFuture::from_future_primed(Box::pin(dispatch_outer()));
     let _smelt_tmp_6: SmeltFuture<JsString> = { let smelt_awaited_0 = _smelt_tmp_5; let smelt_awaited_1 = deadline; smelt_promise_race(::std::vec![smelt_awaited_0, smelt_awaited_1]) };

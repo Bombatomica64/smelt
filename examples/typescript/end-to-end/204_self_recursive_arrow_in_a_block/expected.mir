@@ -27,7 +27,7 @@ fn countdowns (FuncId(0)) -> List<Float> throws
     %8 = list_push copy %0, move %7
     goto bb3
   bb3:
-    %1 = copy %2
+    %1 = move %2
     %1 = move %1 + 1.0
     goto bb1
   bb4:
@@ -60,7 +60,7 @@ fn kept (FuncId(1)) -> List<fn(Float) -> Float>
     %7 = list_push copy %0, copy %3
     goto bb3
   bb3:
-    %1 = copy %2
+    %1 = move %2
     %1 = move %1 + 1.0
     goto bb1
   bb4:

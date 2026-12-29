@@ -451,8 +451,7 @@ impl FunctionEmitter<'_> {
                 let local = self.local_decl(*dest)?;
                 let name = self.local_name(*dest)?;
                 if matches!(value, Rvalue::Closure { .. })
-                    && (!self.closure_binding_is_read(*dest)?
-                        || self.borrowed_callback(*dest)?.is_some())
+                    && !self.closure_binding_is_read(*dest)?
                 {
                     return Ok(());
                 }

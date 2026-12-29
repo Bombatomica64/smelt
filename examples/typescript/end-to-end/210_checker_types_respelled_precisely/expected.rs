@@ -6650,7 +6650,6 @@ pub(crate) fn run() -> () {
     let counts: SmeltRecord<JsString, f64>;
     let _smelt_tmp_4: SmeltList<f64>;
     let _smelt_tmp_6: SmeltList<JsString>;
-    let _smelt_tmp_9: ::std::rc::Rc<dyn Fn(f64) -> JsString>;
     let _smelt_tmp_15: f64;
     let _smelt_tmp_17: SmeltList<JsString>;
     let _smelt_tmp_19: Option<f64>;

@@ -1170,9 +1170,10 @@ impl<'a> BodyWalk<'a> {
 
     /// Record that list local `local`, read by a moved operand when `moved`,
     /// escapes for `reason`: a hand-off when the move publishes it for a
-    /// genuine reason, an escape otherwise.
+    /// genuine reason, an escape otherwise. A closure that is given the list
+    /// has it as the shared list it is typed as, and can change it at any call.
     fn escape_local(&mut self, local: LocalId, reason: EscapeReason, moved: bool) {
-        if moved && reason.is_genuine() {
+        if moved && reason.is_genuine() && reason != EscapeReason::Captured {
             self.groups.hand_off(local.0, reason);
         } else {
             self.groups.escape(local.0, reason);

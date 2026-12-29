@@ -28,7 +28,7 @@ fn describe (FuncId(0)) -> String
     %9 = this
     %9.field2 = move %1
     %10 = move %0 + " "
-    %11 = move %10 + copy %2
+    %11 = move %10 + move %2
     %12 = move %11 + " (built)"
     return move %12
 

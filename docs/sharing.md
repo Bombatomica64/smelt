@@ -228,19 +228,19 @@ ask for:
 
 | Copies rustc does not ask for | All | Distinct texts |
 | --- | --- | --- |
-| a field or an element behind a shared handle | 3,150 | 1,903 |
-| a closure's own copy of what it captures | 1,711 | 513 |
-| a name in a conversion or in the runtime | 1,655 | 640 |
-| the emitter's own, of a variable | 1,220 | 624 |
-| a field held in the variable itself | 869 | 487 |
-| a value just made, or in brackets | 677 | 300 |
-| kept by the pass: captured | 108 | 85 |
+| a field or an element behind a shared handle | 3,142 | 1,904 |
+| a name in a conversion or in the runtime | 1,643 | 638 |
+| the emitter's own, of a variable | 1,059 | 574 |
+| a field held in the variable itself | 857 | 486 |
+| a value just made, or in brackets | 666 | 299 |
+| a closure's own copy of what it captures | 140 | 84 |
 | kept by the pass: used again | 75 | 64 |
-| kept by the pass: referred | 21 | 16 |
+| kept by the pass: referred | 20 | 15 |
+| kept by the pass: captured | 13 | 12 |
 | kept by the pass: signature | 4 | 4 |
 | kept by the pass: written | 1 | 1 |
 
-Of 82,034 copies in 1,436 parity programs, 9,491 are not asked for, and no program prints anything else without
+Of 79,441 copies in 1,437 parity programs, 7,620 are not asked for, and no program prints anything else without
 them (29 December 2026, `scripts/forced_parity.py`).
 
 - **A name in a conversion.** The name a conversion binds is an owned value (`RustExpr::bound`): its last read gives
@@ -250,8 +250,10 @@ them (29 December 2026, `scripts/forced_parity.py`).
 - **Used again.** An operation is one step: what it holds on to is handed over first, and what it looks at is
   looked at after. `o.m()` on an untyped `o` reads the function out of `o` and then gives `o` as `this`, so `o`
   counts as used again by the operation itself.
-- **Captured.** A variable that a closure holds is copied everywhere, also after its last use. The model does not
-  say of a closure whether it took a copy of its own or shares a cell with the variable.
+- **Captured.** A closure takes a variable that the body is done with, and the body's own last read of one takes it
+  too ([`design/move-on-last-use.md`](design/move-on-last-use.md), "A captured variable"). What is left is a variable
+  that a closure or the body changes, which they share: a read copies what the cell holds.
+- **A closure's own copy.** About half of what is left are names inside the runtime's own templates.
 - **Referred.** A value that is only lent, given to a conversion written for a value of one's own.
 - **Signature.** A function of the runtime, or one that code out of view may call, says how it takes the value.
 - **Written.** A parameter taken by a reference that writes: the function hands on a copy of it.

@@ -163,13 +163,10 @@ let _smelt_tmp_10: ::std::rc::Rc<dyn Fn() -> ::std::rc::Rc<dyn Fn(JsString) -> f
 let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
 let _smelt_tmp_4 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 10.0;
-let _smelt_tmp_1 = ::std::rc::Rc::new({
-let offset = offset.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
-}
 });
 _smelt_tmp_1
 });
@@ -181,13 +178,10 @@ let _smelt_tmp_7: bool = !(_smelt_tmp_6);
 if _smelt_tmp_7 {
 _smelt_tmp_8 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 20.0;
-let _smelt_tmp_1 = ::std::rc::Rc::new({
-let offset = offset.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
-}
 });
 _smelt_tmp_1
 });
@@ -197,13 +191,10 @@ via_or_assign = Some(__smelt_logical_value_2);
 }
 _smelt_tmp_10 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 30.0;
-let _smelt_tmp_1 = ::std::rc::Rc::new({
-let offset = offset.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
-}
 });
 _smelt_tmp_1
 });

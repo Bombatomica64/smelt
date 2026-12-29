@@ -335,11 +335,6 @@ const isoValues = values.map((value) => value.toISOString());
 smelt_reset_this();
 let _smelt_tmp_1: SmeltUnknown = smelt_global_object();
 let _smelt_tmp_2: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_src = smelt_not_null(smelt_get_unknown_field(&_smelt_tmp_1, "values"), "array").into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id(), smelt_values.storage()), SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| SmeltUnknown::String(smelt_ch)).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => SmeltList::new(smelt_object_items(&smelt_value, usize::MAX)), _ => smelt_throw_not_iterable("value") } });
-let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
-let _smelt_tmp_1: () = smelt_check_method(&closure_arg_0, "toISOString", "value.toISOString");
-let _smelt_tmp_2: JsString = JsString::from((closure_arg_0).to_iso_string());
-_smelt_tmp_2
-});
 let iso_values: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
 let _smelt_tmp_1: () = smelt_check_method(&closure_arg_0, "toISOString", "value.toISOString");
 let _smelt_tmp_2: JsString = JsString::from((closure_arg_0).to_iso_string());
