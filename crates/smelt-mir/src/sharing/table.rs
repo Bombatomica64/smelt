@@ -12,10 +12,11 @@ use smelt_hir::Symbol;
 
 use super::clauses::{Choice, Judged};
 use super::decide::{Decision, Search, decide};
-use super::runs::{Prices, copied_today, estimate};
+use super::runs::{Prices, copied_today, estimate, second_choice};
 use super::search::Method;
 use super::signatures::{Exports, Signatures};
 use super::translate::{Model, Outside, Source, Spot};
+use super::views::{self, Views};
 use super::{Body, Name, Site};
 use crate::borrow_region::FieldNames;
 use crate::list_borrow::ListWrites;
@@ -134,42 +135,124 @@ pub struct Table {
     runs: u64,
 }
 
-/// The parameters of functions that `mir` is to take by reference, whose `shared`
-/// classes have handles for instances. A `library` is called from outside.
-///
-/// It is [`Table::of`] without what only a report reads: what is in the way of each
-/// copy, and what shows the answer to be the cheapest.
-///
-/// `None` if no answer is right: then every parameter is taken by value.
-#[must_use]
-pub fn lent_parameters(
-    mir: &Mir,
-    shared: &HashSet<Symbol, impl BuildHasher>,
-    library: bool,
-) -> Option<HashSet<Parameter>> {
-    let (model, _) = model_of(mir, shared, library);
-    let (runs, today) = (estimate(&model), copied_today(&model));
-    let prices = Prices {
-        runs: &runs,
-        today: &today,
-    };
-    let search = Search {
-        method: Method::BranchAndBound,
-        most: MOST,
-        weight: &prices.sites_first(),
-        certify: false,
-    };
-    let answer = decide(&model, search)?.answer;
-    let bodies = mir.functions.iter().zip(&model.names).enumerate();
-    let mut lent = HashSet::new();
-    for (row, (function, names)) in bodies {
-        let params = function.params.iter().filter(|param| {
-            let name = names.get(*param);
-            name.is_some_and(|it| !answer.owns(row, *it))
-        });
-        lent.extend(params.map(|param| (function.id, *param)));
+/// What the generated code refers to where it is.
+#[derive(Clone, Debug, Default)]
+pub struct References {
+    /// The parameters of functions that are taken by reference.
+    pub lent: HashSet<Parameter>,
+    /// The locals that refer to an element of a list.
+    pub views: Views,
+}
+
+impl References {
+    /// The references of `mir`, whose `shared` classes have handles for instances.
+    /// A `library` is called from outside.
+    ///
+    /// It is [`Table::of`] without what only a report reads: what is in the way of
+    /// each copy, and what shows the answer to be the cheapest.
+    ///
+    /// `None` if no answer is right: then every parameter is taken by value, and
+    /// every element is copied.
+    #[must_use]
+    pub fn of(
+        mir: &Mir,
+        shared: &HashSet<Symbol, impl BuildHasher>,
+        library: bool,
+    ) -> Option<Self> {
+        let mut program = Program::of(mir, shared, library);
+        let runs = estimate(&program.model);
+        let (decision, views) = program.decided(mir, &runs, Least::Sites)?;
+        let bodies = mir.functions.iter().zip(&program.model.names).enumerate();
+        let mut lent = HashSet::new();
+        for (row, (function, names)) in bodies {
+            let params = function.params.iter().filter(|param| {
+                let name = names.get(*param);
+                name.is_some_and(|it| !decision.answer.owns(row, *it))
+            });
+            lent.extend(params.map(|param| (function.id, *param)));
+        }
+        Some(Self { lent, views })
     }
-    Some(lent)
+}
+
+/// A program as the model sees it, and what the model does not say of it.
+pub(super) struct Program {
+    /// The model.
+    pub model: Model,
+    /// How its parameters are taken.
+    pub signatures: Signatures,
+    /// Which lists each statement may write.
+    writes: ListWrites,
+    /// The temporaries that only name a field.
+    fields: FieldNames,
+}
+
+impl Program {
+    /// The model of `mir`, whose `shared` classes have handles for instances. A
+    /// `library` is called from outside.
+    pub(super) fn of(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: bool) -> Self {
+        let handles = &shared.iter().copied().collect();
+        let exports = if library {
+            Exports::Outside
+        } else {
+            Exports::Inside
+        };
+        let signatures = Signatures::of(mir, handles, exports);
+        let writes = ListWrites::compute(mir);
+        let fields = FieldNames::compute(mir);
+        let model = Model::of(Source {
+            mir,
+            shared: handles,
+            signatures: &signatures,
+            writes: &writes,
+            fields: &fields,
+        });
+        Self {
+            model,
+            signatures,
+            writes,
+            fields,
+        }
+    }
+
+    /// The cheapest answer in which every view gives its list back in time, with
+    /// the views. A local whose view cannot is settled to own what it is given.
+    fn decided(&mut self, mir: &Mir, runs: &[u64], least: Least) -> Option<(Decision, Views)> {
+        let second = second_choice(&self.model, &copied_today(&self.model));
+        let prices = Prices {
+            runs,
+            second: &second,
+        };
+        let weight = match least {
+            Least::Sites => prices.sites_first(),
+            Least::Runs => prices.runs_first(),
+        };
+        let search = Search {
+            method: Method::BranchAndBound,
+            most: MOST,
+            weight: &weight,
+            certify: false,
+        };
+        loop {
+            let decision = decide(&self.model, search)?;
+            let decided = views::Decided {
+                mir,
+                model: &self.model,
+                answer: &decision.answer,
+                writes: &self.writes,
+                fields: &self.fields,
+            };
+            match decided.views() {
+                Ok(found) => return Some((decision, found)),
+                // Each time some open choice is settled, so this ends.
+                Err(refused) => {
+                    for kind in refused {
+                        *self.model.settled.get_mut(kind)? = Some(true);
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl Table {
@@ -184,26 +267,12 @@ impl Table {
         library: bool,
         least: Least,
     ) -> Option<Self> {
-        let (model, _) = model_of(mir, shared, library);
-        let (runs, today) = (estimate(&model), copied_today(&model));
-        let prices = Prices {
-            runs: &runs,
-            today: &today,
-        };
-        let weight = match least {
-            Least::Sites => prices.sites_first(),
-            Least::Runs => prices.runs_first(),
-        };
-        let search = Search {
-            method: Method::BranchAndBound,
-            most: MOST,
-            weight: &weight,
-            certify: false,
-        };
-        let decision = decide(&model, search)?;
+        let mut program = Program::of(mir, shared, library);
+        let runs = estimate(&program.model);
+        let (decision, _) = program.decided(mir, &runs, least)?;
         let copies = decision.answer.copies.iter().zip(&runs);
         Some(Self {
-            rows: rows(&model, &decision),
+            rows: rows(&program.model, &decision),
             functions: mir.functions.len(),
             runs: copies
                 .filter(|(is_copy, _)| **is_copy)
@@ -240,29 +309,6 @@ impl Table {
             BodyOwner::Closure(id) => self.functions.saturating_add(id.index()),
         })
     }
-}
-
-/// The model of `mir`, and how its parameters are taken.
-pub(super) fn model_of(
-    mir: &Mir,
-    shared: &HashSet<Symbol, impl BuildHasher>,
-    library: bool,
-) -> (Model, Signatures) {
-    let handles = &shared.iter().copied().collect();
-    let exports = if library {
-        Exports::Outside
-    } else {
-        Exports::Inside
-    };
-    let signatures = Signatures::of(mir, handles, exports);
-    let model = Model::of(Source {
-        mir,
-        shared: handles,
-        signatures: &signatures,
-        writes: &ListWrites::compute(mir),
-        fields: &FieldNames::compute(mir),
-    });
-    (model, signatures)
 }
 
 /// The rows of the bodies of `model`.

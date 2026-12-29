@@ -23,9 +23,11 @@ mod signatures;
 mod table;
 mod translate;
 mod uses;
+mod views;
 
 pub use measure::{Lender, Measured, Tried, measure};
-pub use table::{Class, Handed, Least, Obstacle, Position, Row, Table, Witness, lent_parameters};
+pub use table::{Class, Handed, Least, Obstacle, Position, References, Row, Table, Witness};
+pub use views::{BodyViews, LoanEnd, View, Views};
 
 #[cfg(test)]
 mod decide_tests;
@@ -33,6 +35,8 @@ mod decide_tests;
 mod shared_cases;
 #[cfg(test)]
 mod translate_tests;
+#[cfg(test)]
+mod views_tests;
 
 /// A name of one function: a local, a parameter, or the place that a store, a
 /// `return` or an argument fills. Numbered in each function, parameters first.

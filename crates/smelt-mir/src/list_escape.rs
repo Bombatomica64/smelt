@@ -123,8 +123,8 @@ use smelt_hir::{Type, TypeId};
 
 use self::summary::{ArgumentEffect, CallSummaries, ParamEffect, SummaryFacts};
 use crate::{
-    Callee, ClosureId, FuncId, GlobalProjection, LocalId, LocalKind, Mir, MirClosure, MirFunction,
-    Operand, Place, Rvalue, Statement, Terminator,
+    BodyOwner, Callee, ClosureId, FuncId, GlobalProjection, LocalId, LocalKind, Mir, MirClosure,
+    MirFunction, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// The class assigned to one list-typed local.
@@ -261,6 +261,15 @@ pub enum BodyKey {
     Function(FuncId),
     /// A closure body.
     Closure(ClosureId),
+}
+
+impl From<BodyKey> for BodyOwner {
+    fn from(key: BodyKey) -> Self {
+        match key {
+            BodyKey::Function(id) => Self::Function(id),
+            BodyKey::Closure(id) => Self::Closure(id),
+        }
+    }
 }
 
 /// The list-escape facts for one MIR body.

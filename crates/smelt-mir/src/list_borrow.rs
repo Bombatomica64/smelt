@@ -97,21 +97,18 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 mod call_cases;
 mod captured_reads;
 mod collection_walk;
-mod element_local;
 mod list_writes;
 mod method_walk;
 mod record_stores;
 
 pub use captured_reads::{CapturedReads, captured_reads, operand_base};
 pub use collection_walk::{CollectionStep, collection_walks_that_write, enumerations_that_delete};
-pub use element_local::{ElementLocal, ElementLocalVerdict, LoanEnd, OwnedUse, RangeHazard};
 pub(crate) use list_writes::ListWrites;
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
 use record_stores::{RecordStores, StoredReads};
 use smelt_hir::{Symbol, Type, TypeId};
 
-use crate::borrow_region::FieldNames;
 use crate::getter_names::ReadKey;
 use crate::getters::{Getters, makes_erased_getters};
 use crate::list_escape::{
@@ -200,9 +197,6 @@ pub struct ElementSite {
     pub verdict: SiteVerdict,
 }
 
-/// Per body, the element locals that may be views, with their list.
-type ViewTable = HashMap<BodyKey, HashMap<LocalId, LocalId>>;
-
 /// The lists of each body whose element reads release their borrow, or the
 /// callbacks whose walk does.
 type ReleaseTable = HashMap<BodyKey, HashMap<LocalId, HazardRoute>>;
@@ -217,10 +211,6 @@ pub struct ListBorrowFacts {
     walks: ReleaseTable,
     /// Every element read in a statement that runs source code.
     sites: Vec<ElementSite>,
-    /// Every local bound to an element read, with its verdict.
-    element_locals: Vec<ElementLocal>,
-    /// Per body, the element locals that may be views, with their list.
-    views: ViewTable,
     /// The record fields a statement reads while it may store into the same
     /// object.
     stored_reads: StoredReads,
@@ -272,28 +262,6 @@ impl ListBorrowFacts {
     #[must_use]
     pub fn sites(&self) -> &[ElementSite] {
         &self.sites
-    }
-
-    /// Every local bound to a list element read (`const item = xs[i]`), with
-    /// its verdict, in body order.
-    #[must_use]
-    pub fn element_locals(&self) -> &[ElementLocal] {
-        &self.element_locals
-    }
-
-    /// The list whose element `local` of `body` is bound to, when the local
-    /// may be a view of the slot ([`ElementLocalVerdict::View`]).
-    #[must_use]
-    pub fn element_view(&self, body: BodyKey, local: LocalId) -> Option<LocalId> {
-        self.views.get(&body)?.get(&local).copied()
-    }
-
-    /// Where the views of `body` give their guards back, each with its local.
-    pub fn loan_ends(&self, body: BodyKey) -> impl Iterator<Item = (LocalId, LoanEnd)> {
-        self.element_locals
-            .iter()
-            .filter(move |local| local.body == body && local.verdict == ElementLocalVerdict::View)
-            .flat_map(|local| local.ends.iter().map(|end| (local.local, *end)))
     }
 }
 
@@ -830,8 +798,6 @@ struct Analysis<'mir> {
     read_only: ReadOnlyArguments,
     /// Every body's effect, at the current fixpoint iteration.
     effects: HashMap<BodyKey, Effect>,
-    /// The temporaries that only name a field, once asked for.
-    field_names: std::cell::OnceCell<FieldNames>,
 }
 
 impl<'mir> Analysis<'mir> {
@@ -934,14 +900,7 @@ impl<'mir> Analysis<'mir> {
             converting_classes: converting_classes(mir),
             read_only: ReadOnlyArguments::compute(mir),
             effects: HashMap::new(),
-            field_names: std::cell::OnceCell::new(),
         }
-    }
-
-    /// The temporaries of the program that only name a field.
-    fn field_names(&self) -> &FieldNames {
-        self.field_names
-            .get_or_init(|| FieldNames::compute(self.mir))
     }
 
     /// The body of function `func`.
@@ -1039,48 +998,11 @@ impl<'mir> Analysis<'mir> {
                 }
             });
         }
-        let (mut element_locals, pending_locals) = self.element_locals();
         let solved = self.solve_requirements(
             pending
                 .iter()
-                .flat_map(|site| site.requirements.iter().copied())
-                .chain(pending_locals.iter().flat_map(|local| {
-                    let shorter = local.shorter.iter().flat_map(|(needed, _)| needed);
-                    local.requirements.iter().chain(shorter).copied()
-                })),
+                .flat_map(|site| site.requirements.iter().copied()),
         );
-        let failure = |requirements: &[ReqKey]| {
-            requirements
-                .iter()
-                .find_map(|requirement| match solved.get(requirement) {
-                    Some(Ok(_)) => None,
-                    Some(Err(route)) => Some(*route),
-                    None => Some(HazardRoute::Dynamic),
-                })
-        };
-        for pending_local in pending_locals {
-            let (Some(route), Some(local)) = (
-                failure(&pending_local.requirements),
-                element_locals.get_mut(pending_local.position),
-            ) else {
-                continue;
-            };
-            match pending_local.shorter {
-                Some((requirements, ends)) if failure(&requirements).is_none() => local.ends = ends,
-                _ => {
-                    local.verdict = ElementLocalVerdict::Released(RangeHazard::Write(route));
-                }
-            }
-        }
-        let mut views = ViewTable::new();
-        for local in &element_locals {
-            if local.verdict == ElementLocalVerdict::View {
-                views
-                    .entry(local.body)
-                    .or_default()
-                    .insert(local.local, local.list);
-            }
-        }
         for PendingSite { read, requirements } in pending {
             let mut bindings = 0u32;
             let mut failure = None;
@@ -1117,8 +1039,6 @@ impl<'mir> Analysis<'mir> {
             release,
             walks,
             sites,
-            element_locals,
-            views,
             stored_reads: self.stored_reads(),
         }
     }

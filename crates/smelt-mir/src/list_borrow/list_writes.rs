@@ -11,20 +11,19 @@
 use std::collections::{HashMap, HashSet};
 
 use super::captured_reads::{operand_base, written_captures};
+use super::method_walk::walk_parts;
 use super::{Analysis, BodyFacts, Frame, LocalTarget, ReqKey, Site, for_each_site};
-use crate::{
-    BodyKey, BodyOwner, LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
-};
+use crate::{BodyOwner, LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator};
 
 /// The lists whose elements each statement may write, of those the program reads
-/// an element of.
+/// an element of or walks with an array method.
 #[derive(Debug, Default)]
 pub(crate) struct ListWrites {
     /// By body, block position and statement, the terminator last. Each list
     /// once, in the order of the locals.
-    written: HashMap<(BodyKey, Site), Vec<LocalId>>,
+    written: HashMap<(BodyOwner, Site), Vec<LocalId>>,
     /// The variables that a closure puts another value in.
-    rebound: HashSet<(BodyKey, LocalId)>,
+    rebound: HashSet<(BodyOwner, LocalId)>,
 }
 
 impl ListWrites {
@@ -32,22 +31,30 @@ impl ListWrites {
     pub(crate) fn compute(mir: &Mir) -> Self {
         let mut analysis = Analysis::new(mir);
         analysis.solve_effects();
-        let mut written: HashMap<(BodyKey, Site), Vec<LocalId>> = HashMap::new();
+        let mut written: HashMap<(BodyOwner, Site), Vec<LocalId>> = HashMap::new();
         // What the callers must keep to for a list to stay as it is.
-        let mut waiting: Vec<((BodyKey, Site), LocalId, Vec<ReqKey>)> = Vec::new();
+        let mut waiting: Vec<((BodyOwner, Site), LocalId, Vec<ReqKey>)> = Vec::new();
         for body in &analysis.bodies {
             let lists = analysis.lists_read(body);
             if lists.is_empty() {
                 continue;
             }
+            let reachable: HashSet<LocalId> = lists
+                .iter()
+                .copied()
+                .filter(|list| !analysis.unpublished(body, *list))
+                .collect();
             for_each_site(body.blocks, |site, statement, terminator| {
                 let waits = statement.and_then(Statement::value).is_some_and(suspends)
                     || matches!(terminator, Some(Terminator::Await { .. }));
-                let key = (body.key, site);
+                let key = (BodyOwner::from(body.key), site);
                 let effect = analysis.site_effect(Frame::root(body), statement, terminator);
                 for list in &lists {
                     if waits || replaces(statement, terminator, *list) {
                         written.entry(key).or_default().push(*list);
+                        continue;
+                    }
+                    if !reachable.contains(list) {
                         continue;
                     }
                     match Analysis::interpret(body, &effect, LocalTarget::Local(*list)) {
@@ -71,28 +78,36 @@ impl ListWrites {
         written.values_mut().for_each(|lists| lists.sort_unstable());
         Self {
             written,
-            rebound: written_captures(mir),
+            rebound: written_captures(mir)
+                .into_iter()
+                .map(|(body, local)| (body.into(), local))
+                .collect(),
         }
     }
 
     /// Whether a closure may put another value in the variable `local`, one that
     /// `body` declares or captures.
     pub(crate) fn is_rebound(&self, body: BodyOwner, local: LocalId) -> bool {
-        self.rebound.contains(&(key_of(body), local))
+        self.rebound.contains(&(body, local))
     }
 
     /// The lists that the statement at `site` of `body`, or its terminator, may
     /// write an element of, take away, or put another list in the variable of.
     pub(crate) fn at(&self, body: BodyOwner, site: Site) -> &[LocalId] {
-        let found = self.written.get(&(key_of(body), site));
+        let found = self.written.get(&(body, site));
         found.map_or(&[], Vec::as_slice)
     }
 }
 
 impl Analysis<'_> {
-    /// The lists `body` reads an element of.
+    /// The lists `body` reads an element of, or walks with an array method.
     fn lists_read(&self, body: &BodyFacts<'_>) -> HashSet<LocalId> {
-        let mut lists = HashSet::new();
+        let mut lists: HashSet<LocalId> = body
+            .blocks
+            .iter()
+            .filter_map(walk_parts)
+            .map(|(list, _)| list)
+            .collect();
         for_each_site(body.blocks, |_, statement, terminator| {
             let mut read = |operand: &Operand| {
                 if let Operand::Copy(place) | Operand::Move(place) = operand
@@ -114,14 +129,6 @@ impl Analysis<'_> {
             }
         });
         lists
-    }
-}
-
-/// The key of a body.
-const fn key_of(body: BodyOwner) -> BodyKey {
-    match body {
-        BodyOwner::Function(id) => BodyKey::Function(id),
-        BodyOwner::Closure(id) => BodyKey::Closure(id),
     }
 }
 

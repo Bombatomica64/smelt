@@ -5,7 +5,7 @@
 //! often as a loop. Only which answer is called the cheapest depends on this, not
 //! whether it is right.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::search::Cost;
 use super::translate::Model;
@@ -61,25 +61,25 @@ fn blocks(body: &Body) -> Vec<u64> {
 pub(super) struct Prices<'a> {
     /// How often the site runs.
     pub runs: &'a [u64],
-    /// Whether the program copies there as it is.
-    pub today: &'a [bool],
+    /// Whether a copy there is the second choice of two that run as often
+    /// ([`second_choice`]).
+    pub second: &'a [bool],
 }
 
 impl Prices<'_> {
     /// What a copy at each site costs where the runs are to be the fewest. One
-    /// more run costs more than a copy at every site that has none today, which
-    /// decides between answers with as many runs: a copy changes its place only
-    /// for a gain.
+    /// more run costs more than a copy at every site that is a second choice,
+    /// which decides between answers with as many runs.
     pub(super) fn runs_first(self) -> Vec<Cost> {
         let run = self
             .runs
             .iter()
             .fold(1, |count: Cost, _| count.saturating_add(1));
-        let sites = self.runs.iter().zip(self.today);
+        let sites = self.runs.iter().zip(self.second);
         sites
-            .map(|(runs, is_copy)| {
+            .map(|(runs, is_second)| {
                 let turns = Cost::from(*runs).saturating_mul(run);
-                turns.saturating_add(Cost::from(!is_copy))
+                turns.saturating_add(Cost::from(*is_second))
             })
             .collect()
     }
@@ -117,6 +117,39 @@ pub(super) fn copied_today(model: &Model) -> Vec<bool> {
         }
     }
     today
+}
+
+/// Where a copy is the second choice, for a program that copies `today` where it
+/// does.
+///
+/// A copy changes its place only for a gain, so it is one wherever there is none
+/// today. An element is the exception: it is better copied where it is kept than
+/// where it is read, because the way that keeps it may not be taken, and the place
+/// may turn out to only look at it.
+pub(super) fn second_choice(model: &Model, today: &[bool]) -> Vec<bool> {
+    let mut second: Vec<bool> = today.iter().map(|copies| !copies).collect();
+    for body in &model.program {
+        let steps = || body.blocks.iter().flat_map(|block| &block.steps);
+        let elements: HashSet<usize> = steps()
+            .filter(|step| matches!(step, Step::Part { .. }))
+            .filter_map(Step::fills)
+            .collect();
+        for (site, _, from) in steps().filter_map(Step::hands) {
+            if let Some(known) = second.get_mut(site)
+                && elements.contains(&from)
+            {
+                *known = false;
+            }
+        }
+        for step in steps() {
+            if let Step::Part { site, .. } = step
+                && let Some(known) = second.get_mut(*site)
+            {
+                *known = true;
+            }
+        }
+    }
+    second
 }
 
 /// How often each site runs, for one run of every function no other calls.

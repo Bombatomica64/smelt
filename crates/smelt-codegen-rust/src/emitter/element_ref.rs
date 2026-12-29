@@ -39,43 +39,46 @@
 //! # Element locals
 //!
 //! A local bound to an element read, `const item = arr[i]`, is the hand port's
-//! `let item = &arr[i]` when the analysis answers
-//! [`smelt_mir::list_borrow::ElementLocalVerdict::View`] (every use only looks
-//! at the value; nothing writes, rebinds or moves the list from the definition
-//! until it runs again) and the Rust binding allows it
-//! ([`FunctionEmitter::element_views`]). The local is then declared
-//! `SmeltElementRef<'_, T>`, assigned `arr.element_ref(i, || missing)`, and
-//! every read of it is the place `(*item)`: a borrow use lends `&(*item)`, a
-//! use needing a `T` copies out of it (`(*item).clone()`, never a move).
+//! `let item = &arr[i]` when the program's cheapest answer makes it a reference
+//! ([`smelt_mir::sharing::References::views`]) and the Rust binding allows it
+//! ([`FunctionEmitter::element_views`]). The local is then declared as a guard,
+//! `Ref<'_, T>`, assigned `Ref::map(arr.borrow(), |list| &list[i])`, and every
+//! read of it is the place `(*item)`: a borrow use lends `&(*item)`, a use needing
+//! a `T` copies out of it (`(*item).clone()`, never a move). A read that may
+//! answer a missing value needs a guard that can hold one, `SmeltElementRef`.
 //!
-//! Where the list is written later on, the analysis says after which statement
-//! the view is no longer used ([`smelt_mir::list_borrow::LoanEnd`]), and
+//! Where the list is written later on, the answer says where the view is no
+//! longer used ([`smelt_mir::sharing::LoanEnd`]), and
 //! [`FunctionEmitter::give_back_after`] writes `drop(item);` there.
 //!
 //! Requirements, checked by the `list_element_local_view` node-parity fixture
-//! (and its planted defect: forcing a view over a released local panics
-//! "already borrowed") and the analysis tests:
+//! and the analysis tests:
 //!
 //! - behaviour: `(*item)` is the element the copying read would have copied,
-//!   or the missing value past the end; the guard lives until the local is
-//!   assigned again or the frame ends, which is exactly the range the analysis
-//!   checked, so no write of the list can meet it.
+//!   or the missing value past the end; the guard lives until it is dropped, the
+//!   local is assigned again or the frame ends, and the answer allows no write of
+//!   the list until then.
 //! - types: `(*item)` has the element's own type `T`; every consumer sees the
 //!   type it saw before.
+
+use std::collections::BTreeSet;
 
 use super::*;
 use crate::runtime_demand::Need;
 use crate::rust::{RustExpr, RustType};
 use smelt_mir::IndexBounds;
-use smelt_mir::list_borrow::{ElementBorrow, LoanEnd};
+use smelt_mir::list_borrow::ElementBorrow;
+use smelt_mir::sharing::LoanEnd;
 
 /// A local bound as a view of an element.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ElementView {
-    /// The list the element is in.
-    list: LocalId,
-    /// Whether the read may answer a missing value, which the view then holds.
-    may_miss: bool,
+    /// The lists it is given elements of.
+    lists: BTreeSet<LocalId>,
+    /// The values assigned to it that are copies.
+    copied: HashSet<*const Rvalue>,
+    /// Whether the guard may have to hold a value of its own: a missing one, or a
+    /// copy.
+    may_hold: bool,
 }
 
 /// The views given back at one statement.
@@ -313,7 +316,9 @@ impl FunctionEmitter<'_> {
 
     /// Whether some local is bound as a view of an element of `list`.
     pub(super) fn views_an_element_of(&self, list: LocalId) -> bool {
-        self.element_views().values().any(|view| view.list == list)
+        self.element_views()
+            .values()
+            .any(|view| view.lists.contains(&list))
     }
 
     /// Whether reading `place` reads through an element view binding: the
@@ -387,10 +392,10 @@ impl FunctionEmitter<'_> {
     fn given_back(&self) -> &HashMap<*const (), GivenBack> {
         self.given_back.get_or_init(|| {
             let mut found: HashMap<*const (), GivenBack> = HashMap::new();
-            let Some(body) = self.list_body.filter(|_| !self.element_views().is_empty()) else {
+            let Some(body) = self.body_views() else {
                 return found;
             };
-            for (local, end) in self.context.list_borrow_facts(self.mir).loan_ends(body) {
+            for (local, end) in body.ends.iter().copied() {
                 let (block, statement) = match end {
                     LoanEnd::After(block, statement) => (block, statement),
                     LoanEnd::Before(block) => (block, 0),
@@ -428,7 +433,7 @@ impl FunctionEmitter<'_> {
         let Some(view) = self.element_views().get(&local) else {
             return Ok(None);
         };
-        let guard = if view.may_miss {
+        let guard = if view.may_hold {
             "SmeltElementRef"
         } else {
             "::std::cell::Ref"
@@ -439,45 +444,57 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
-    /// The value an element view binding is assigned at its one definition
-    /// `local = xs[i]`: the view of the slot. `None` for any other assignment.
+    /// The value an element view binding is assigned by `local = xs[i]`: the view
+    /// of the slot. `None` for any other local.
     pub(super) fn element_view_definition(
         &self,
         local: LocalId,
         value: &Rvalue,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let Rvalue::Use(
-            Operand::Copy(Place::Index {
-                base,
-                index,
-                negative,
-                bounds,
-            })
-            | Operand::Move(Place::Index {
-                base,
-                index,
-                negative,
-                bounds,
-            }),
-        ) = value
+        let (Some(view), Rvalue::Use(read)) = (self.element_views().get(&local), value) else {
+            return Ok(None);
+        };
+        let Some(Place::Index {
+            base,
+            index,
+            negative,
+            bounds,
+        }) = read.place()
         else {
             return Ok(None);
         };
-        if self.element_views().get(&local).map(|view| view.list) != Some(*base) {
-            return Ok(None);
+        let ty = self.local_decl(local)?.ty;
+        if view.copied.contains(&std::ptr::from_ref(value)) {
+            let copy = self.local_value_expr(local, value, ty)?;
+            return Ok(Some(RustExpr::atom(format!(
+                "SmeltElementRef::Missing({})",
+                copy.delimited()
+            ))));
         }
-        let Some(Type::List(item_ty)) = self.mir.types.get(self.local_decl(*base)?.ty) else {
-            return Ok(None);
-        };
-        self.element_view_expr(*base, index, *negative, bounds, *item_ty)
-            .map(Some)
+        let slot = self.element_view_expr(*base, index, *negative, bounds, ty)?;
+        Ok(Some(if view.may_hold && *bounds != IndexBounds::Total {
+            RustExpr::atom(format!("SmeltElementRef::Slot({})", slot.delimited()))
+        } else {
+            slot
+        }))
+    }
+
+    /// What the cheapest answer refers to in this body. None in a body whose views
+    /// could not be given back in time ([`Self::check_given_back`]).
+    fn body_views(&self) -> Option<&smelt_mir::sharing::BodyViews> {
+        let body = self.list_body?;
+        if self.context.copies_elements(body) {
+            return None;
+        }
+        self.context.views(body.into())
     }
 
     /// The element locals of this body bound as views, with their lists.
     ///
-    /// [`smelt_mir::list_borrow`] answers the program-level questions: every
-    /// use only looks at the value, and nothing writes, rebinds or moves the
-    /// list while the local lives. The Rust binding adds its own:
+    /// [`smelt_mir::sharing`] answers for the program: every use only looks at the
+    /// value or copies it, and nothing writes, rebinds or moves the list while the
+    /// local refers to it. The Rust binding adds its own conditions
+    /// ([`Self::binds_element_view`]):
     ///
     /// - the copy is worth saving (`copy_costs`), and the list is a
     ///   `SmeltList`, not a frame-owned `Vec<T>` (`vec_list_locals`);
@@ -490,43 +507,33 @@ impl FunctionEmitter<'_> {
     /// - no call takes the local by `&mut`, which a view cannot lend.
     fn element_views(&self) -> &HashMap<LocalId, ElementView> {
         self.element_views.get_or_init(|| {
-            let Some(body) = self.list_body else {
-                return HashMap::new();
-            };
-            // The facts are a whole-program analysis computed on first
-            // request; a body with no element read (`x = list[i]`) has no
-            // element local, so it never asks for them.
-            if !self.body_reads_an_element() || self.context.copies_elements(body) {
-                return HashMap::new();
-            }
-            let facts = self.context.list_borrow_facts(self.mir);
-            facts
-                .element_locals()
-                .iter()
-                .filter(|local| {
-                    local.body == body
-                        && facts.element_view(body, local.local) == Some(local.list)
-                        && self
-                            .binds_element_view(local.local, local.list)
-                            .unwrap_or(false)
-                        // Written through a handle: the object's own cell.
-                        && (!local.writes_fields
-                            || self
-                                .local_decl(local.local)
-                                .is_ok_and(|decl| self.is_reference_class_type(decl.ty)))
+            let views = self.body_views().into_iter().flat_map(|body| &body.views);
+            views
+                .filter(|(local, view)| {
+                    let binds = |list: &LocalId| self.binds_element_view(**local, *list);
+                    view.lists.iter().all(|list| binds(list).unwrap_or(false))
                 })
-                .map(|local| {
+                .map(|(local, view)| {
+                    let copied = view.copied.iter();
+                    let copied: HashSet<_> = copied
+                        .filter_map(|(block, statement)| {
+                            let block = self.function.blocks.get(*block)?;
+                            block.statements.get(*statement)?.value()
+                        })
+                        .map(std::ptr::from_ref)
+                        .collect();
                     let view = ElementView {
-                        list: local.list,
-                        may_miss: self.element_read_answers_missing(local.local),
+                        lists: view.lists.clone(),
+                        may_hold: !copied.is_empty() || self.element_read_answers_missing(*local),
+                        copied,
                     };
-                    (local.local, view)
+                    (*local, view)
                 })
                 .collect()
         })
     }
 
-    /// Whether the element read that defines `local` answers a missing value
+    /// Whether some element read that defines `local` answers a missing value
     /// where there is no element: it is not proven in bounds, and does not throw.
     fn element_read_answers_missing(&self, local: LocalId) -> bool {
         self.function
@@ -534,35 +541,13 @@ impl FunctionEmitter<'_> {
             .iter()
             .flat_map(|block| &block.statements)
             .filter(|statement| statement.defs() == Some(local))
-            .any(|statement| {
-                matches!(
-                    statement.value(),
-                    Some(Rvalue::Use(
-                        Operand::Copy(Place::Index {
-                            bounds: IndexBounds::Total,
-                            ..
-                        }) | Operand::Move(Place::Index {
-                            bounds: IndexBounds::Total,
-                            ..
-                        })
-                    ))
-                )
+            .filter_map(Statement::value)
+            .any(|value| {
+                matches!(value, Rvalue::Use(read) if matches!(
+                    read.place(),
+                    Some(Place::Index { bounds: IndexBounds::Total, .. })
+                ))
             })
-    }
-
-    /// Whether some statement of this body reads a list element as its whole
-    /// value: the only shape an element local is defined by.
-    fn body_reads_an_element(&self) -> bool {
-        self.function.blocks.iter().any(|block| {
-            block.statements.iter().any(|statement| {
-                matches!(
-                    statement.value(),
-                    Some(Rvalue::Use(
-                        Operand::Copy(Place::Index { .. }) | Operand::Move(Place::Index { .. })
-                    ))
-                )
-            })
-        })
     }
 
     /// The Rust-side conditions on binding `local` as a view of `list`'s slot

@@ -30,7 +30,6 @@
 
 use super::*;
 use crate::rust::RustExpr;
-use smelt_mir::BodyKey;
 pub(super) use smelt_mir::borrow_region::NamedField;
 
 impl FunctionEmitter<'_> {
@@ -145,12 +144,8 @@ impl FunctionEmitter<'_> {
     /// element of it, which would outlive the guard.
     fn named_fields(&self) -> &HashMap<LocalId, NamedField> {
         self.named_fields.get_or_init(|| {
-            let owner = match self.list_body {
-                Some(BodyKey::Function(id)) => BodyOwner::Function(id),
-                Some(BodyKey::Closure(id)) => BodyOwner::Closure(id),
-                None => return HashMap::new(),
-            };
-            let Some(names) = self.context.field_names(self.mir).of(owner) else {
+            let owner = self.list_body.map(BodyOwner::from);
+            let Some(names) = owner.and_then(|it| self.context.field_names(self.mir).of(it)) else {
                 return HashMap::new();
             };
             names

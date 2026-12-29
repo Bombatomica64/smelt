@@ -436,9 +436,10 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 None => true,
                 // The variable holds the same list for as long as the closure runs.
                 Some(Outside::Captured) => !self.source.writes.is_rebound(self.body.owner, *list),
-                Some(
-                    Outside::Container | Outside::Global | Outside::Written | Outside::Unbound,
-                ) => false,
+                // The caller's variable. What puts another list in it ends the use
+                // of the elements ([`ListWrites`]).
+                Some(Outside::Written) => true,
+                Some(Outside::Container | Outside::Global | Outside::Unbound) => false,
             }
         })
     }

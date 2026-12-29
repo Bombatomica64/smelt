@@ -262,7 +262,7 @@ fn compare_programs(seed: u64) -> Result<(), String> {
 fn prices(runs: [u64; 3], today: [bool; 3]) -> Vec<Cost> {
     let prices = Prices {
         runs: &runs,
-        today: &today,
+        second: &today.map(|copies| !copies),
     };
     prices.sites_first()
 }
@@ -373,7 +373,7 @@ fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
     for today in [[true, false], [false, true]] {
         let prices = Prices {
             runs: &[1, 1],
-            today: &today,
+            second: &today.map(|copies| !copies),
         };
         for weight in [prices.sites_first(), prices.runs_first()] {
             compare(&model, &weight)?;
