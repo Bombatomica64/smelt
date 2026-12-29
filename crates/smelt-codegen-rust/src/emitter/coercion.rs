@@ -1266,7 +1266,7 @@ impl FunctionEmitter<'_> {
             // not apply.
             Some(Type::Function(function)) if self.is_iterable_thunk(function) => {
                 let (steps, items) = self.erased_iteration(
-                    &RustExpr::path("smelt_erased_iterable").postfix(".clone()").owned(),
+                    &RustExpr::path("smelt_erased_iterable").cloned_value(),
                     function.return_ty,
                     scope,
                 )?;

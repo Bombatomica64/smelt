@@ -54,6 +54,61 @@ def said(text: str) -> str:
     return text
 
 
+state = 1
+
+
+def change() -> int:
+    global state
+    state += 1
+    return 5
+
+
+class Box:
+    def __init__(self) -> None:
+        self.v = 1
+
+    def bump(self) -> int:
+        self.v += 1
+        return self.v
+
+
+def put(first: int, second: int, file: TextIO) -> None:
+    file.write(f"{first} {second}")
+
+
+def put_all(values: list[float], file: TextIO, end: str | None = None) -> None:
+    file.write(" ".join(str(value) for value in values) + (end or ""))
+
+
+def in_order(path: Path) -> None:
+    # What is read before a call keeps the value it had.
+    put(state, change(), open(path, "w"))
+    print(path.read_text())
+    box = Box()
+    put(box.v, box.bump(), open(path, "w"))
+    print(path.read_text())
+    put(second=box.bump(), first=box.v, file=open(path, "w"))
+    print(path.read_text())
+    numbers = [8, 9]
+    put(*numbers, file=open(path, "w"))
+    print(path.read_text())
+    put(**{"second": box.bump(), "first": box.v}, file=open(path, "w"))
+    print(path.read_text())
+    local = 1
+    put(local, (local := 7), open(path, "w"))
+    print(path.read_text(), local)
+
+
+def in_their_slots(path: Path) -> None:
+    # An operand takes the type its parameter has.
+    put_all([float(change()), 2.5], open(path, "w"))
+    print(path.read_text())
+    put_all([], open(path, "w"), "none" if change() else None)
+    print(path.read_text())
+    two = [open(path, "w").write("a"), open(path, "a").write("bc")]
+    print(two, path.read_text())
+
+
 def failing(path: Path) -> str:
     try:
         open(path, "w").write("x")
@@ -82,6 +137,8 @@ print((FOLDER / "j").read_text())
 made(FOLDER / "k").write("made")
 print((FOLDER / "k").read_text())
 print(emit([said("late")], open(FOLDER / "order", "w")), (FOLDER / "order").read_text())
+in_order(FOLDER / "n")
+in_their_slots(FOLDER / "n")
 print(failing(FOLDER / "missing" / "l"), failing(FOLDER / "l"))
 for old in FOLDER.iterdir():
     old.unlink()

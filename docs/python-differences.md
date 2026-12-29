@@ -111,4 +111,6 @@ is written at once in both.
 ### Values of the library
 
 Listed on 2026-12-28. `Path.parents` prints as a tuple, not as `<PosixPath.parents>`, and a file name that is not UTF-8 has
-each wrong byte replaced.
+each wrong byte replaced. An `OSError` the program makes keeps its arguments as
+their texts: `e.filename` of `OSError(2, "gone", Path("f"))` is a `str`, and `e.errno` of `OSError("a", "b")`, which is no
+number, is `None`.

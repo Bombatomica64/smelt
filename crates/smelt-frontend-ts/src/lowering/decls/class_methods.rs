@@ -6,6 +6,7 @@ use crate::SmeltError;
 use crate::lowering::arguments_forwarding::ARGUMENTS_LIST_NAME;
 use crate::lowering::js_text::js_str_literal;
 use crate::lowering::param_prelude::BoundParam;
+use crate::lowering::state::class_registry::StaticAccessorSig;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::support::visibility;
@@ -69,6 +70,39 @@ impl ModuleBuilder<'_> {
             methods.push(self.abstract_class_method_sig(method)?);
         }
         Ok(methods)
+    }
+
+    /// The static getters and setters among `elements`, published with
+    /// [`Self::class_static_method_signatures`] so the class's own bodies
+    /// read and write them (`ModuleBuilder::static_accessor`).
+    pub(in crate::lowering) fn class_static_accessor_signatures(
+        &mut self,
+        elements: &[ClassElement<'_>],
+    ) -> Result<Vec<StaticAccessorSig>, SmeltError> {
+        let mut accessors = Vec::new();
+        for element in elements {
+            let ClassElement::MethodDefinition(method) = element else {
+                continue;
+            };
+            let Some(prefix) = accessor_prefix(method.kind) else {
+                continue;
+            };
+            if !method.r#static || method.computed || method.value.body.is_none() {
+                continue;
+            }
+            let mut sig = self.abstract_class_method_sig(method)?;
+            let key = sig.name;
+            sig.name = self.accessor_method_name(prefix, key);
+            accessors.push(StaticAccessorSig { key, prefix, sig });
+        }
+        Ok(accessors)
+    }
+
+    /// The name of the method that the accessor half `prefix` of `key` is.
+    fn accessor_method_name(&mut self, prefix: &str, key: smelt_hir::Symbol) -> smelt_hir::Symbol {
+        let key = self.ctx.krate.symbols.get(key).unwrap_or("accessor");
+        let name = smelt_hir::SynthesizedName::new(format!("{prefix}{key}"));
+        self.ctx.krate.symbols.intern_synthesized(&name)
     }
 
     /// The instance methods among `elements` that declare their own type
@@ -803,24 +837,8 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.symbols.intern("new")
         } else {
             let source_name = self.property_key_symbol(&method.key)?;
-            let prefix = match method.kind {
-                MethodDefinitionKind::Get => Some("__smelt_get_"),
-                MethodDefinitionKind::Set => Some("__smelt_set_"),
-                _ => None,
-            };
-            prefix.map_or(source_name, |prefix| {
-                let source_name = self
-                    .ctx
-                    .krate
-                    .symbols
-                    .get(source_name)
-                    .unwrap_or("accessor");
-                self.ctx
-                    .krate
-                    .symbols
-                    .intern_synthesized(&smelt_hir::SynthesizedName::new(format!(
-                        "{prefix}{source_name}"
-                    )))
+            accessor_prefix(method.kind).map_or(source_name, |prefix| {
+                self.accessor_method_name(prefix, source_name)
             })
         };
         let (method_type_params, return_ty, lowered) = self.with_method_type_parameter_scope(
@@ -1317,5 +1335,15 @@ fn binding_source_name<'src>(pattern: &'src BindingPattern<'src>) -> Option<&'sr
     match pattern {
         BindingPattern::BindingIdentifier(binding) => Some(binding.name.as_str()),
         _ => None,
+    }
+}
+
+/// The prefix of the method a getter or a setter lowers to (`None` for any
+/// other method).
+const fn accessor_prefix(kind: MethodDefinitionKind) -> Option<&'static str> {
+    match kind {
+        MethodDefinitionKind::Get => Some("__smelt_get_"),
+        MethodDefinitionKind::Set => Some("__smelt_set_"),
+        MethodDefinitionKind::Constructor | MethodDefinitionKind::Method => None,
     }
 }

@@ -407,6 +407,8 @@ struct FnScope {
     /// The block that checks the arguments of the call being lowered, when it
     /// passes none that the block could come with.
     check_before_call: Option<smelt_hir::BlockId>,
+    /// The calls whose arguments are let go (`lowering/let_go.rs`).
+    letting_go: LettingGo,
 }
 
 /// What the `break`s of a loop being lowered tell the code after it.

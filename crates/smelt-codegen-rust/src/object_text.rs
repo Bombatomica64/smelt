@@ -97,7 +97,8 @@ impl Written {
         {
             self.operand(mir, locals, written);
         }
-        if let Rvalue::PyExceptionNew { args, .. } | Rvalue::PyExceptionArgsNew { args } = value {
+        if let Rvalue::PyExceptionNew { args, .. } | Rvalue::PyExceptionArgsNew { args, .. } = value
+        {
             for arg in args {
                 self.operand(mir, locals, arg);
             }

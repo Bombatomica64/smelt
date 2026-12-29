@@ -282,17 +282,24 @@ impl FunctionEmitter<'_> {
     }
 
     /// `SmeltPyExceptionArgs::new(..)`: the `args` `BaseException.__init__`
-    /// stores, each argument kept as its `str` and `repr`.
+    /// stores, each argument kept as its `str` and `repr`; `of_os_error(..)` where
+    /// `OSError.__init__` reads what a system call told in them.
     pub(super) fn py_exception_args_new_expr(
         &self,
         args: &[Operand],
+        of_os_error: bool,
     ) -> Result<RustExpr, EmitError> {
         let arg_texts = args
             .iter()
             .map(|arg| self.py_exception_arg_text(arg, &self.operand_borrow_expr(arg)?))
             .collect::<Result<Vec<_>, EmitError>>()?;
+        let constructor = if of_os_error && args.len() > 1 {
+            "of_os_error"
+        } else {
+            "new"
+        };
         Ok(RustExpr::atom(format!(
-            "SmeltPyExceptionArgs::new(vec![{}])",
+            "SmeltPyExceptionArgs::{constructor}(vec![{}])",
             arg_texts.join(", ")
         )))
     }

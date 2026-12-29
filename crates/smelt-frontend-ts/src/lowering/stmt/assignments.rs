@@ -73,20 +73,8 @@ impl ModuleBuilder<'_> {
             // The setter returns nothing: a static accessor write used as a
             // value (`a = (C.x = v)`) reads `undefined`.
             StaticWriteTarget::Accessor { setter, .. } => {
-                let callee = body.push_expr(Expr {
-                    kind: ExprKind::Item(setter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
-                    ty: self.item_expr_type(setter, span)?,
-                    span,
-                });
                 let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                body.push_expr(Expr {
-                    kind: ExprKind::Call {
-                        callee,
-                        args: vec![value],
-                    },
-                    ty: none_ty,
-                    span,
-                })
+                self.static_accessor_call(setter, vec![value], none_ty, span, body)?
             }
             StaticWriteTarget::Inherited {
                 access,
@@ -139,20 +127,8 @@ impl ModuleBuilder<'_> {
                         "a static accessor without a getter is read here",
                     ));
                 };
-                let callee = body.push_expr(Expr {
-                    kind: ExprKind::Item(getter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
-                    ty: self.item_expr_type(getter, span)?,
-                    span,
-                });
                 (
-                    body.push_expr(Expr {
-                        kind: ExprKind::Call {
-                            callee,
-                            args: Vec::new(),
-                        },
-                        ty,
-                        span,
-                    }),
+                    self.static_accessor_call(getter, Vec::new(), ty, span, body)?,
                     ty,
                 )
             }
@@ -206,6 +182,18 @@ impl ModuleBuilder<'_> {
         if let Some(write) = self.try_url_assignment_expression(assign, body)? {
             return Ok(Some(write));
         }
+        if let AssignmentTarget::PrivateFieldExpression(member) = &assign.left {
+            let private_use = PrivateUse::of_assignment(assign.operator);
+            let stored = self.on_private_class(
+                &member.object,
+                (member.field.name.as_str(), private_use),
+                body,
+                |this, tested| this.try_global_assignment_expression(assign, tested),
+            )?;
+            if stored.is_some() {
+                return Ok(stored);
+            }
+        }
         let Some(target) = self.assignment_target_mutable_global(&assign.left) else {
             return Ok(None);
         };
@@ -254,6 +242,17 @@ impl ModuleBuilder<'_> {
                 target
             }
             SimpleAssignmentTarget::PrivateFieldExpression(member) => {
+                let counted = self.on_private_class(
+                    &member.object,
+                    (member.field.name.as_str(), PrivateUse::Read),
+                    body,
+                    |this, tested| {
+                        this.try_global_update_expression(update, tested, keep_old_value)
+                    },
+                )?;
+                if counted.is_some() {
+                    return Ok(counted);
+                }
                 let Some(target) = self
                     .static_member_write_target(&member.object, &format!("#{}", member.field.name))
                 else {
@@ -333,11 +332,7 @@ impl ModuleBuilder<'_> {
         assign: &oxc::ast::ast::AssignmentExpression<'_>,
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
-        let private_use = if assign.operator == AssignmentOperator::Assign {
-            PrivateUse::Write
-        } else {
-            PrivateUse::Read
-        };
+        let private_use = PrivateUse::of_assignment(assign.operator);
         let target = self.assignment_target_expr(&assign.left, private_use, body)?;
         let value = self.assignment_value(assign, target, body)?;
         Ok((target, value))
@@ -1680,6 +1675,14 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(read) =
+            self.on_private_class(object, (field_name, private_use), body, |this, tested| {
+                this.private_field_member(object, (field_name, private_use), span, tested)
+                    .map(Some)
+            })?
+        {
+            return Ok(read);
+        }
         // `C.#n` (or `this.#n` in a static initializer or method) names a
         // private STATIC of the class, read like its public statics.
         if let Some(read) =

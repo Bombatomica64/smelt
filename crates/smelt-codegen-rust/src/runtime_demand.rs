@@ -1262,10 +1262,24 @@ fn writes_type_param_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]
         if let Rvalue::PyStr { value: text_of } | Rvalue::PyRepr { value: text_of } = value {
             return holds_param(text_of);
         }
-        if let Rvalue::PyExceptionNew { args, .. } | Rvalue::PyExceptionArgsNew { args } = value {
+        if let Rvalue::PyExceptionNew { args, .. } | Rvalue::PyExceptionArgsNew { args, .. } = value
+        {
             return args.iter().any(holds_param);
         }
         false
+    })
+}
+
+/// Whether a body makes an `OSError` of the number and the text of a failed
+/// system call: of two arguments at least, where one is a message.
+fn tells_of_a_system_call(mir: &Mir, blocks: &[BasicBlock]) -> bool {
+    assigned_values(blocks).any(|value| {
+        if let Rvalue::PyExceptionNew { classes, args } = value {
+            let is_os_error =
+                |class: &smelt_hir::Symbol| mir.symbols.get(*class) == Some("OSError");
+            return args.len() > 1 && classes.iter().any(is_os_error);
+        }
+        matches!(value, Rvalue::PyExceptionArgsNew { args, of_os_error: true } if args.len() > 1)
     })
 }
 
@@ -1862,6 +1876,9 @@ impl RuntimeDemand {
             self.add(Need::NullTest);
         }
         self.scan_body(mir, locals, blocks, return_ty);
+        if tells_of_a_system_call(mir, blocks) {
+            self.add(Need::PyOsError);
+        }
         self.scan_operands(language, mir, locals, blocks);
         if self.has(Need::RegexOps) {
             self.remove(Need::RegexOps);

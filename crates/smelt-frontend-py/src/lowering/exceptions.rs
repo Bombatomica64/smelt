@@ -423,9 +423,10 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, "`BaseException.__init__` takes no keyword arguments"));
         }
         let args = self.exception_args_values(&call.arguments.args, body)?;
+        let of_os_error = self.user_exception_class_of(class_ty).is_some_and(|class| self.is_os_error_class(class));
         let args_ty = self.py_exception_args_type();
         let args_sym = self.intern_name("args");
-        let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args }, ty: args_ty, span });
+        let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args, of_os_error }, ty: args_ty, span });
         let self_read = body.push_expr(HirExpr { kind: ExprKind::Local(self_local), ty: class_ty, span });
         let target = body.push_expr(HirExpr { kind: ExprKind::Field { receiver: self_read, field: args_sym }, ty: args_ty, span });
         body.push_stmt_to_block(block, HirStmt::Assign { target, value: packed });
@@ -500,13 +501,14 @@ impl ModuleBuilder<'_> {
             return Ok(body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args, type_args: smelt_hir::TypeArguments::NOT_ASKED }, ty: class_ty, span }));
         }
         let args_ty = self.py_exception_args_type();
+        let of_os_error = self.is_os_error_class(class_sym);
         let keyword_call = call.filter(|written| !written.arguments.keywords.is_empty());
         if !constructor.has_init {
             if keyword_call.is_some() {
                 return Err(SmeltError::unsupported(span, format!("{} takes no keyword arguments", init.label)));
             }
             let values = self.exception_args_values(call_args, body)?;
-            let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args: values }, ty: args_ty, span });
+            let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args: values, of_os_error }, ty: args_ty, span });
             return Ok(body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args: vec![packed], type_args: smelt_hir::TypeArguments::NOT_ASKED }, ty: class_ty, span }));
         }
         // Each argument is packed and also passed on to `__init__`: it is read
@@ -540,11 +542,14 @@ impl ModuleBuilder<'_> {
                 body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
                 local
             };
-            packed_reads.push(body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span }));
+            // `OSError` leaves its arguments to an `__init__` of the program.
+            if !of_os_error {
+                packed_reads.push(body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span }));
+            }
             let given = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
             passed.push(declared.next().map_or(Ok(given), |slot| self.float_at_slot(given, slot, body))?);
         }
-        let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args: packed_reads }, ty: args_ty, span });
+        let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args: packed_reads, of_os_error: false }, ty: args_ty, span });
         let mut args = vec![packed];
         args.extend(passed);
         args.extend(by_parameter);
@@ -1149,6 +1154,37 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// Whether the user exception class `class` derives from `OSError`.
+    fn is_os_error_class(&self, class: Symbol) -> bool {
+        let chain = self.ctx.krate.symbols.get(class).and_then(|name| self.exception_classes.get(name));
+        chain.is_some_and(|classes| classes.iter().any(|name| name == "OSError"))
+    }
+
+    /// Lower `e.errno` and what else an `OSError` tells of a failed system call,
+    /// `None` for any other attribute and for one that the class of `value`, a
+    /// subclass of the program, declares itself.
+    fn os_error_attribute(&mut self, value: smelt_hir::ExprId, attr: &ruff_python_ast::ExprAttribute, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Some(function) = smelt_stdlib::py_library_functions(&format!("builtins.OSError.{}", attr.attr)).next() else {
+            return Ok(None);
+        };
+        if let Some(class) = self.user_exception_class_of(Self::expr_ty(body, value)) {
+            let field = self.intern_name(attr.attr.as_str());
+            let classes = self.ctx.krate.symbols.get(class).and_then(|name| self.exception_classes.get(name)).cloned().unwrap_or_default();
+            let is_own = classes.iter().any(|name| {
+                let above = self.intern_name(name);
+                self.declares_instance_field(above, field) || self.own_properties(above).any(|property| property == attr.attr.as_str())
+            });
+            if is_own || !self.is_os_error_class(class) {
+                return Ok(None);
+            }
+        }
+        let span = self.span(attr.range);
+        let Some(exception) = self.raised_exception(value, span, body) else {
+            return Ok(None);
+        };
+        self.library_method_op(function, vec![exception], span, body).map(Some)
+    }
+
     /// Lower `e.attr` on an exception: `e.args`, the constructor arguments,
     /// and `e.value`, a `StopIteration`'s first argument or `None` (what an
     /// exhausted generator returned).
@@ -1173,8 +1209,8 @@ impl ModuleBuilder<'_> {
         if let Some(answer) = self.exception_own_attribute(exception, attr, body) {
             return Ok(answer);
         }
-        if let Some(function) = smelt_stdlib::py_library_functions(&format!("builtins.OSError.{}", attr.attr)).next() {
-            return self.library_method_op(function, vec![exception], span, body);
+        if let Some(told) = self.os_error_attribute(exception, attr, body)? {
+            return Ok(told);
         }
         if attr.attr.as_str() != "args" {
             return Err(SmeltError::unsupported(

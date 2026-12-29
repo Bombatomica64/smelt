@@ -433,7 +433,9 @@ impl FunctionEmitter<'_> {
                 classes,
                 catches_unclassified,
             } => self.py_exception_caught_by_expr(exception, classes, *catches_unclassified),
-            Rvalue::PyExceptionArgsNew { args } => self.py_exception_args_new_expr(args),
+            Rvalue::PyExceptionArgsNew { args, of_os_error } => {
+                self.py_exception_args_new_expr(args, *of_os_error)
+            }
             Rvalue::PyExceptionFromInstance { instance } => {
                 self.py_exception_from_instance_expr(instance)
             }
