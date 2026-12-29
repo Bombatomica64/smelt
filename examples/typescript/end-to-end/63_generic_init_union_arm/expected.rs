@@ -6578,7 +6578,7 @@ pub(crate) fn header_of(arg: SmeltUnion15, name: JsString) -> JsString {
     _smelt_tmp_7 = Some(SmeltUnion6::M2(_smelt_tmp_9));
     } else {
     _smelt_tmp_10 = match _smelt_tmp_5 { SmeltUnion13::M0(value) => value, SmeltUnion13::M1(_) => smelt_throw_union_arm("InitLike", "Response") };
-    _smelt_tmp_7 = _smelt_tmp_10.headers.clone();
+    _smelt_tmp_7 = _smelt_tmp_10.headers;
     }
     _smelt_tmp_4 = _smelt_tmp_7.is_some();
     } else {
@@ -6593,7 +6593,7 @@ pub(crate) fn header_of(arg: SmeltUnion15, name: JsString) -> JsString {
     _smelt_tmp_15 = Some(SmeltUnion6::M2(_smelt_tmp_17));
     } else {
     _smelt_tmp_18 = match _smelt_tmp_13 { SmeltUnion13::M0(value) => value, SmeltUnion13::M1(_) => smelt_throw_union_arm("InitLike", "Response") };
-    _smelt_tmp_15 = _smelt_tmp_18.headers.clone();
+    _smelt_tmp_15 = _smelt_tmp_18.headers;
     }
     copied = match _smelt_tmp_15 { Some(smelt_headers_init) => match smelt_headers_init { SmeltUnion6::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion6::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion6::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) }, None => SmeltHeaders::new() };
     _smelt_tmp_21 = (copied.get(&name)).map(JsString::from);

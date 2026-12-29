@@ -76,8 +76,8 @@ use smelt_stdlib::classes::{StdlibClass, typescript_stdlib_class};
 use crate::flow_graph::LocalSet;
 use crate::flow_graph::liveness::{Liveness, Point};
 use crate::{
-    BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, MirClass, Operand, Place,
-    Rvalue, Statement,
+    BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, MirClass, MirField,
+    MirInterface, Operand, Place, Rvalue, Statement,
 };
 
 /// Drops the unread assignments of one body. Returns whether there were any;
@@ -221,24 +221,41 @@ impl Uses {
 }
 
 /// The fields a read of which only loads a value: see the module docs.
-struct StoredFields(HashSet<(Symbol, Symbol)>);
+struct StoredFields {
+    /// By class and field.
+    classes: HashSet<(Symbol, Symbol)>,
+    /// By interface and field.
+    interfaces: HashSet<(Symbol, Symbol)>,
+}
 
 impl StoredFields {
-    /// Every `(class, field)` the program's classes store, less the names a
+    /// Every field the program's classes and interfaces store, less the names a
     /// getter answers anywhere.
-    fn of(classes: &[MirClass], accessor_fields: &[(Symbol, Symbol)]) -> Self {
+    fn of(
+        classes: &[MirClass],
+        interfaces: &[MirInterface],
+        accessor_fields: &[(Symbol, Symbol)],
+    ) -> Self {
         let computed: HashSet<Symbol> = classes
             .iter()
             .flat_map(|class| class.descriptors.iter().map(|descriptor| descriptor.name))
             .chain(accessor_fields.iter().map(|(_, field)| *field))
             .collect();
-        Self(
-            classes
+        let stored = |owner: Symbol, fields: &[MirField]| {
+            let names = fields.iter().map(|field| field.name);
+            let plain = names.filter(|name| !computed.contains(name));
+            plain.map(|name| (owner, name)).collect::<Vec<_>>()
+        };
+        Self {
+            classes: classes
                 .iter()
-                .flat_map(|class| class.fields.iter().map(|field| (class.name, field.name)))
-                .filter(|(_, field)| !computed.contains(field))
+                .flat_map(|class| stored(class.name, &class.fields))
                 .collect(),
-        )
+            interfaces: interfaces
+                .iter()
+                .flat_map(|interface| stored(interface.name, &interface.fields))
+                .collect(),
+        }
     }
 }
 
@@ -268,12 +285,13 @@ pub(super) fn for_each_body(
         functions,
         closures,
         classes,
+        interfaces,
         accessor_fields,
         types,
         symbols,
         ..
     } = mir;
-    let fields = StoredFields::of(classes, accessor_fields);
+    let fields = StoredFields::of(classes, interfaces, accessor_fields);
     let captures: Vec<Vec<TypeId>> = closures
         .iter()
         .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
@@ -548,14 +566,26 @@ impl Effects<'_> {
     }
 
     /// Whether `base.field` is a field a class of the program stores.
-    pub(super) fn loads_field(&self, base: LocalId, field: Symbol) -> bool {
-        self.language == Language::TypeScript
-            && self.bound_type(base).is_some_and(|ty| {
-                matches!(
-                    self.types.get(ty),
-                    Some(Type::Class { name, .. }) if self.fields.0.contains(&(*name, field))
-                )
-            })
+    fn loads_field(&self, base: LocalId, field: Symbol) -> bool {
+        self.field_key(base, field)
+            .is_some_and(|key| self.fields.classes.contains(&key))
+    }
+
+    /// Whether `field` is only a place in the object `base` holds, a class's or
+    /// an interface's: reading or writing it touches no other field.
+    pub(super) fn is_field_place(&self, base: LocalId, field: Symbol) -> bool {
+        self.field_key(base, field).is_some_and(|key| {
+            self.fields.classes.contains(&key) || self.fields.interfaces.contains(&key)
+        })
+    }
+
+    /// `field` by the TypeScript type of the object `base` holds.
+    fn field_key(&self, base: LocalId, field: Symbol) -> Option<(Symbol, Symbol)> {
+        let ty = self.bound_type(base)?;
+        let Some(Type::Class { name, .. }) = self.types.get(ty) else {
+            return None;
+        };
+        (self.language == Language::TypeScript).then_some((*name, field))
     }
 
     /// Whether `local` holds a tuple, whose items are only places in it.

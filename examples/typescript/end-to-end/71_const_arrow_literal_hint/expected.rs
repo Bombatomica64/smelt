@@ -854,7 +854,7 @@ fn main() {
     let _smelt_tmp_1: f64 = closure_arg_0.status.unwrap_or(0.0);
     let _smelt_tmp_2: JsString = JsString::from("required ") + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(" ");
-    let _smelt_tmp_4: JsString = closure_arg_0.label.clone().unwrap_or(JsString::from("-"));
+    let _smelt_tmp_4: JsString = closure_arg_0.label.unwrap_or(JsString::from("-"));
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4;
     _smelt_tmp_5
     });

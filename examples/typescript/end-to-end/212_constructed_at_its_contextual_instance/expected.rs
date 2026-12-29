@@ -6095,7 +6095,7 @@ fn main() {
     let _smelt_tmp_4: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_3);
     slot = SmeltRecord8a82cf4ec258a284 { option: SmeltUnion10::M1(_smelt_tmp_4) };
     _smelt_tmp_6 = match slot.option.clone() { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
-    let _smelt_tmp_7: JsString = unwrap_or(slot.option.clone(), JsString::from("-"));
+    let _smelt_tmp_7: JsString = unwrap_or(slot.option, JsString::from("-"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_6), SmeltFormatArg::Text(&_smelt_tmp_7)]); };
     _smelt_tmp_9 = SmeltUnion8::M0(JsString::from("a"));
     let _smelt_tmp_10: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_9);

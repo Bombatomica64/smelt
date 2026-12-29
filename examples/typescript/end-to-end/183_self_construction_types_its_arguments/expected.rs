@@ -1293,7 +1293,7 @@ impl<E: Clone + Default + 'static> App<E> {
     let _smelt_tmp_7: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
     let _smelt_tmp_8: ::std::rc::Rc<dyn Fn(JsString, Option<SmeltRecord8bd13dccfa873884<E>>) -> JsString>;
     let _smelt_tmp_10: ::std::rc::Rc<dyn Fn(JsString, Option<SmeltRecord8bd13dccfa873884<E>>) -> JsString>;
-    let _smelt_tmp_2: Option<Router<JsString>> = options.router.clone();
+    let _smelt_tmp_2: Option<Router<JsString>> = options.router;
     let _smelt_tmp_3: bool = _smelt_tmp_2.is_none();
     if _smelt_tmp_3 {
     let _smelt_tmp_5: ListRouter<JsString> = ListRouter::new();
@@ -1304,7 +1304,7 @@ impl<E: Clone + Default + 'static> App<E> {
     _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     closure_arg_0
     });
-    _smelt_tmp_8 = options.get_path.clone().unwrap_or({ let _smelt_adapted_callback = _smelt_tmp_7; ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: Option<SmeltRecord8bd13dccfa873884<E>>| (_smelt_adapted_callback)(smelt_arg0)) });
+    _smelt_tmp_8 = options.get_path.unwrap_or({ let _smelt_adapted_callback = _smelt_tmp_7; ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: Option<SmeltRecord8bd13dccfa873884<E>>| (_smelt_adapted_callback)(smelt_arg0)) });
     _smelt_tmp_10 = _smelt_tmp_8;
     this = App { router: _smelt_tmp_4, get_path: _smelt_tmp_10, _smelt_phantom: ::std::marker::PhantomData };
     return this;

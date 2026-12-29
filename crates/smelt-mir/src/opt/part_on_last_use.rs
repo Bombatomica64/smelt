@@ -19,8 +19,8 @@
 //!
 //! # Correctness
 //!
-//! - The field is only a place in the variable ([`Effects::loads_field`]): no
-//!   getter and no setter has the whole record.
+//! - The field is only a place in the variable ([`Effects::is_field_place`]):
+//!   no getter and no setter has the whole record.
 //! - Any other read of the variable, a call of a method on it and a call of a
 //!   function found in it included, is a read of every part.
 //! - The liveness is the one of [`Liveness`], along the edges of an unwinding call
@@ -52,7 +52,7 @@ fn run_body(blocks: &mut [BasicBlock], effects: &Effects<'_>, captures: &[LocalI
     let parts = Parts::of(blocks, local_count, |local, part| {
         private.contains(local)
             && match part {
-                Part::Field(field) => effects.loads_field(local, field),
+                Part::Field(field) => effects.is_field_place(local, field),
                 Part::Item(_) => effects.is_tuple(local),
             }
     });
@@ -105,3 +105,6 @@ fn give_up(
     }
     is_last
 }
+
+#[cfg(test)]
+mod tests;

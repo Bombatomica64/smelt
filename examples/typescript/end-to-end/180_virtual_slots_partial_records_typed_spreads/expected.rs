@@ -1798,7 +1798,7 @@ impl<T: Clone + Default + 'static> Parser<T> {
     let mut _smelt_tmp_5: T;
     let result: Parsed<T> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input) };
     let _smelt_tmp_4: bool = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().validate.clone()); (smelt_callable)(&result.value) };
-    let _smelt_tmp_5: T = if _smelt_tmp_4 { result.value.clone() } else { { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().fallback.clone()); (smelt_callable)() } };
+    let _smelt_tmp_5: T = if _smelt_tmp_4 { result.value } else { { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().fallback.clone()); (smelt_callable)() } };
     return Ok(_smelt_tmp_5);
     }
     fn validate(&self, value: T) -> bool {
@@ -1938,7 +1938,7 @@ pub(crate) fn apply(fn_: &dyn Fn(&SmeltList<JsString>) -> JsString) -> JsString 
 pub(crate) fn merge(options: &PartialOptions) -> Options {
     let __smelt_spread: Options = SMELT_GLOBAL_SMELT_IDENTITY__DEFAULTS_0.with(|smelt_value| smelt_value.borrow().clone());
     let __smelt_spread_1: PartialOptions = options.clone();
-    let _smelt_tmp_4: JsString = __smelt_spread_1.origin.clone().unwrap_or(__smelt_spread.origin.clone());
+    let _smelt_tmp_4: JsString = __smelt_spread_1.origin.unwrap_or(__smelt_spread.origin.clone());
     let _smelt_tmp_5: Options = Options { origin: _smelt_tmp_4, credentials: options.credentials.clone().or(__smelt_spread.credentials.clone().or(SmeltPresence::Absent)), max_age: options.max_age.clone().or(__smelt_spread.max_age.clone().or(SmeltPresence::Absent)) };
     return _smelt_tmp_5;
 }
