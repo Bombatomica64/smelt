@@ -178,6 +178,26 @@ fn a_field_leaves_its_record_while_the_one_beside_it_is_used() {
     assert_eq!(obstacles(&same), [Obstacle::UsedAgain]);
 }
 
+/// The record is whole again once the field has another value.
+#[test]
+fn a_field_leaves_its_record_before_it_is_stored_again() {
+    let given = |stored: &str| {
+        format!(
+            "{PAIR}function f(into: string[], all: Pair[], n: number): void {{
+                const p: Pair = {{ left: `l${{n}}`, right: `r${{n}}` }};
+                keep(into, p.left);
+                {stored}
+                all.push(p);
+            }}"
+        )
+    };
+    assert_eq!(obstacles(&given("p.left = `m${n}`;")), []);
+    assert_eq!(
+        obstacles(&given("p.right = `m${n}`;")),
+        [Obstacle::UsedAgain]
+    );
+}
+
 #[test]
 fn a_record_that_is_kept_while_its_field_is_used_is_copied_once() {
     let whole = format!(

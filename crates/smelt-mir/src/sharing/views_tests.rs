@@ -275,10 +275,12 @@ fn a_field_of_a_variable_that_is_given_away_is_no_reference() {
          return street.length + street.length + home.no.length;";
     assert!(!refers(through, "home"));
     assert!(refers(through, "street"));
-    // Nothing uses `home` once `u` is given away, only what was reached through it.
-    let further = "const home = u.home; const street = home.street; const no = home.no;\n\
-         into.push(u); return street.length + street.length + no.length + no.length;";
-    assert!(!refers(further, "home"));
+    // Nothing uses the two inner records once `w` is given away, only what was reached
+    // through them.
+    let further = "const w: User = { name: \"w\" + u.name, home: v.home };\n\
+         const street = w.home.street; const no = w.home.no; into.push(w);\n\
+         return street.length + street.length + no.length + no.length;";
+    assert!(!refers(further, "street"));
 }
 
 /// Of two single copies, the one of the text and not of the record it is in.
@@ -288,6 +290,16 @@ fn the_smaller_of_two_copies_is_made() {
          return street.length + street.length;";
     assert!(refers(read, "home"));
     assert!(!refers(read, "street"));
+}
+
+/// The two have different types in the generated code.
+#[test]
+fn a_local_given_a_variable_or_an_element_owns() {
+    let mixed = "let w = u; for (let i = 0; i < into.length; i++) w = into[i];\n\
+         return w.name.length + w.name.length;";
+    assert!(!refers(mixed, "w"));
+    let variables = "let w = u; if (first) w = v; return w.name.length + w.name.length;";
+    assert!(refers(variables, "w"));
 }
 
 /// A reference holds no copy, so a local that is given one somewhere owns.
