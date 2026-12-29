@@ -736,27 +736,26 @@ pub(crate) struct EmittableMir {
 /// record does not tell of, is known of the lowered program alone. Where one does, the
 /// program is lowered again with that (`smelt_codegen_rust::with_facts_of`).
 ///
-/// The getters are found before the program is optimized, which is most of the work.
-/// Settling its types can leave a value without one that had a type parameter, and the
-/// other facts need the optimized program, so it is asked once more after that.
+/// It is asked before it is optimized, so that only the lowering runs twice. Settling
+/// its types can leave a value without one that had a type parameter, so it is asked
+/// once more after that; what it told before is not new any more.
 pub(crate) fn lower_to_emittable_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
     let mut lowered = lower(krate)?;
-    let told = facts(|| smelt_codegen_rust::with_getters_of(krate, &lowered));
+    let told = facts_of(krate, &lowered);
     let krate = told.as_ref().unwrap_or(krate);
     if told.is_some() {
         lowered = lower(krate)?;
     }
     let settled = optimize_and_settle(lowered)?;
-    facts(|| smelt_codegen_rust::with_facts_of(krate, &settled.mir))
-        .map_or(Ok(settled), |asking| optimize_and_settle(lower(&asking)?))
+    facts_of(krate, &settled.mir).map_or(Ok(settled), |asking| optimize_and_settle(lower(&asking)?))
 }
 
-/// The answer of `find`, timed.
-fn facts(find: impl FnOnce() -> Option<smelt_hir::Crate>) -> Option<smelt_hir::Crate> {
+/// [`smelt_codegen_rust::with_facts_of`], timed.
+fn facts_of(krate: &smelt_hir::Crate, mir: &smelt_mir::Mir) -> Option<smelt_hir::Crate> {
     let start = std::time::Instant::now();
-    let told = find();
+    let told = smelt_codegen_rust::with_facts_of(krate, mir);
     timing::report("mir.facts", start.elapsed());
     told
 }
