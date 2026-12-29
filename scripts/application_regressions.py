@@ -70,20 +70,22 @@ def probe(smelt, directory, root, entry):
         target = directory / "rust-target"
         subprocess.run(["cargo", "build", "--target-dir", target], cwd=directory / "generated", check=True)
         if entry in TARGETS["smelt"]["entries"]:
-            check_command(directory / entry, [target / "debug/application"])
+            # argparse names the program after the file it runs as.
+            program = target / "debug" / Path(entry).name
+            shutil.copy2(target / "debug/application", program)
+            check_command(directory / entry, [program])
     return measurement
 
 
 def check_command(script, executable):
-    """Compare complete CLI runs, including their output files, in isolated directories."""
+    """Compare complete CLI runs, including their statuses and output files, in isolated directories."""
     def run(command, work, args, stdin, output):
         result = subprocess.run([*command, *args], cwd=work, input=stdin, capture_output=True,
                                 env=os.environ | {"GITHUB_OUTPUT": str(work / "outputs")}, timeout=60)
-        if result.returncode:
-            raise ValueError(f"{command} exited {result.returncode}: {result.stderr!r}")
-        return result.stdout, result.stderr, (work / output).read_bytes()
+        written = work / output
+        return result.returncode, result.stdout, result.stderr, written.read_bytes() if written.exists() else None
 
-    def compare(args, files, output, stdin=b""):
+    def compare(args, files, output, stdin=b"", status=0):
         results = []
         for command in ([sys.executable, script], executable):
             with tempfile.TemporaryDirectory() as scratch:
@@ -92,7 +94,9 @@ def check_command(script, executable):
                     (work / name).parent.mkdir(parents=True, exist_ok=True)
                     (work / name).write_text(contents)
                 results.append(run(command, work, args, stdin, output))
-        for label, expected, actual in zip(("stdout", "stderr", output), *results, strict=True):
+        if results[0][0] != status:
+            raise ValueError(f"{script.name} {args} exits {results[0][0]} under CPython, not {status}: {results[0][2]!r}")
+        for label, expected, actual in zip(("status", "stdout", "stderr", output), *results, strict=True):
             if actual != expected:
                 raise ValueError(f"{script.name} {args} differs on {label}: {expected!r} vs {actual!r}")
 
@@ -110,6 +114,9 @@ def check_command(script, executable):
                 {"out/remeda.json": json.dumps(TRACE), "old/remeda.json": json.dumps(previous)}, "out/ranking.md")
     else:
         raise ValueError(f"No command comparison for {script}")
+    # What argparse writes itself: the help, and the message of a line it refuses.
+    for args, status in ((["--help"], 0), (["-h"], 0), ([], 2), (["--bad"], 2), (["x", "--metadata"], 2), (["--out"], 2)):
+        compare(args, {}, "outputs", status=status)
 
 
 def prepare(name, target, directory, dashboard):
