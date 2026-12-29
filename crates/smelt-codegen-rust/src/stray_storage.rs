@@ -958,7 +958,7 @@ impl Crossing<'_> {
         value: &str,
     ) -> Result<String, EmitError> {
         if !matches!(self.mir.types.get(ty), Some(Type::Optional(..)))
-            && let Some(record) = records::Held::of(self.mir, self.context, (ty, text))
+            && let Some(record) = records::Held::of(self.mir, self.context, (ty, text))?
         {
             return Ok(record.taken(value));
         }
@@ -1083,7 +1083,7 @@ impl StrayField<'_> {
     /// object kept in its place ([`records`]). `None` when it holds no record.
     pub(crate) fn lent_or_stand_in(&self, read: &str) -> Result<Option<String>, EmitError> {
         let Crossing { mir, context, .. } = *self.crossing;
-        if records::Held::of(mir, context, self.wanted).is_none() {
+        if records::Held::of(mir, context, self.wanted)?.is_none() {
             return Ok(None);
         }
         let (own, key) = (address(self.cell.place), key_text(mir, self.name));

@@ -144,15 +144,7 @@ impl FunctionEmitter<'_> {
             return Ok(String::new());
         };
         let key = proto_method_key(spelling);
-        let mut args = Vec::new();
-        for param in self.function.params.iter().skip(1) {
-            let ty = self.local_decl(*param)?.ty;
-            let name = self.local_name(*param)?.into_owned();
-            args.push(
-                self.erase_rendered(&RustExpr::path(name).cloned_value(), ty)?
-                    .into_string(),
-            );
-        }
+        let args = self.erased_arguments()?;
         // The erased adapter answers `Result<SmeltUnknown, Box<dyn Error>>`:
         // a throwing method passes the error on, a non-throwing one never
         // receives one.

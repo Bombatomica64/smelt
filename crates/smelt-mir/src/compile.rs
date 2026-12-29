@@ -51,24 +51,35 @@ impl Error for CompileError {}
 ///
 /// Returns [`CompileError`] when lowering, optimization or validation fails.
 pub fn compile(krate: &smelt_hir::Crate) -> Result<Mir, CompileError> {
-    compile_observed(krate, |_, _| {})
+    optimize_observed(lower_observed(krate, |_, _| {})?, |_, _| {})
 }
 
-/// [`compile`], reporting each stage's label and wall-clock time to `observe`
-/// as it finishes (`mir.lower_hir`, `mir.optimize`, `mir.validate`).
+/// The first stage of [`compile`], lowering, with its label and wall-clock time
+/// reported to `observe` (`mir.lower_hir`).
 ///
 /// # Errors
 ///
-/// Returns [`CompileError`] when lowering, optimization or validation fails.
-pub fn compile_observed(
+/// Returns [`CompileError::Lower`] when `krate` cannot be lowered.
+pub fn lower_observed(
     krate: &smelt_hir::Crate,
     mut observe: impl FnMut(&'static str, Duration),
 ) -> Result<Mir, CompileError> {
     let start = Instant::now();
     let lowered = lower_hir(krate);
     observe("mir.lower_hir", start.elapsed());
-    let mut mir = lowered.map_err(CompileError::Lower)?;
+    lowered.map_err(CompileError::Lower)
+}
 
+/// The other stages of [`compile`] over the lowered `mir`, each reported to
+/// `observe` as it finishes (`mir.optimize`, `mir.validate`).
+///
+/// # Errors
+///
+/// Returns [`CompileError`] when optimization or validation fails.
+pub fn optimize_observed(
+    mut mir: Mir,
+    mut observe: impl FnMut(&'static str, Duration),
+) -> Result<Mir, CompileError> {
     let start = Instant::now();
     let optimized = opt::try_optimize(&mut mir);
     observe("mir.optimize", start.elapsed());

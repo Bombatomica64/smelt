@@ -1,0 +1,12 @@
+true dot 3,4 {"at":{"x":3,"y":4,"name":"s"}} true
+dot 9,4 {"x":9,"y":4,"name":"s"}
+text a {"at":"a"} true
+list 2 {"at":[1,2]} true
+null {"at":null} true
+true {"at":{"text":"l"}} { text: 'l' }
+read
+back text back
+true 5
+true {"pin":{"x":6,"y":8}}
+TypeError 6
+p {"pin":"p"}

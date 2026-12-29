@@ -90,6 +90,32 @@ impl FunctionEmitter<'_> {
         self.extract_rendered(value, ty, &self.render_scope())
     }
 
+    /// `value` of type `from` at the type `to`, through the same seam.
+    pub(crate) fn converted_value_text(
+        &self,
+        value: &RustExpr,
+        from: smelt_hir::TypeId,
+        to: smelt_hir::TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        self.rendered_at_type(value, from, to, &self.render_scope())
+    }
+
+    /// The record bound to `smelt_struct_value`, of type `from`, as an `Option` of the
+    /// type `to`: the same object, where it is one.
+    pub(crate) fn same_record_text(
+        &self,
+        from: smelt_hir::TypeId,
+        to: smelt_hir::TypeId,
+    ) -> Result<String, EmitError> {
+        if let Some(downcast) = self.downcast(from, to) {
+            return self.write_downcast(&downcast, to);
+        }
+        self.viewed_records(from, to).map_or_else(
+            || Ok("None".to_owned()),
+            |viewed| self.write_viewed_record(&viewed, to),
+        )
+    }
+
     /// The erased promise of a future whose payload has type `item_ty`: what an
     /// `async` method's `SmeltFuture` crosses an erased boundary as.
     pub(crate) fn erased_future_text(

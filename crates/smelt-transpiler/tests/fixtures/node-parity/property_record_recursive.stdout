@@ -1,0 +1,5 @@
+20 true true
+30
+40 {"v":1,"next":{"v":40,"next":null}}
+52 true {"v":1,"next":{"v":50,"next":{"v":52,"next":null}}}
+null { v: 1, next: null }

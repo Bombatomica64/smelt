@@ -81,6 +81,11 @@ pub trait SmeltLiveObject {
     fn smelt_live_become(&self, _record: ::std::rc::Rc<dyn SmeltLiveObject>) -> bool { false }
     //~ The object this one is a view of, once it is one (`smelt_live_become`).
     fn smelt_live_source(&self) -> Option<::std::rc::Rc<dyn SmeltLiveObject>> { None }
+// @smelt:if accessors
+    //~ Take over the getters and setters of `object`, whose place this record is
+    //~ about to take: they run on the record from then on.
+    fn smelt_take_accessors(&self, _object: &SmeltObject) {}
+// @smelt:end
 // @smelt:if viewed_objects
     //~ This object, when a read of it can run a getter: what asks for a key
     //~ alone then reads no value.

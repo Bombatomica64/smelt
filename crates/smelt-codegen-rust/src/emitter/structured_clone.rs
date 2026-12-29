@@ -414,7 +414,7 @@ fn record_impl_text(
         }
         if record.json_extras == Some(crate::json_extras::ExtrasStorage::OpenShape) {
             text.push_str(&format!(
-                "        {}::of_live(self).smelt_clone_in(memo)?.adopt_into_live(&smelt_copy);\n",
+                "        SmeltSpreadParts(vec![SmeltSpreadPart {{ keys: smelt_live_own_keys(self), extras: {}::of_live(self).smelt_clone_in(memo)? }}]).adopt_into_live(&smelt_copy);\n",
                 crate::json_extras::EXTRAS_TYPE
             ));
         }

@@ -161,7 +161,7 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     #131: Options = %6
     #132: String = "b"
     #133: String = %7
-    #134: Options = record_spread {origin: #133} copies [credentials: #130, max_age: #131] sources [#127]
+    #134: Options = record_spread {origin: #133} copies [credentials: #130, max_age: #131] sources [#127] written [None, Some(Symbol(33))]
     #135: Options = %8
     #136: String = #135.origin
     #137: Options = %8

@@ -139,6 +139,8 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     );
     // A value such a property cannot hold is kept beside the object's cell.
     references.extend(crate::absent_properties::kept_absences(mir).into_keys());
+    // The object behind such a record owns properties its type does not declare.
+    references.extend(crate::untyped_builds::records(mir));
     collect_virtual_slot_triggers(mir, &mut references);
     collect_override_triggers(mir, &mut references);
     // An object of a multiple-inheritance hierarchy is viewed as each of its
@@ -2040,10 +2042,9 @@ pub(crate) fn is_callable_shape(mir: &Mir, interface: &smelt_mir::MirInterface) 
 /// Whether some property of `interface` is stored as an accessor: an object
 /// literal supplies it through `get f()` (`accessor_prelude`).
 ///
-/// Accessor storage is spelled on the by-value struct only; the shared-cell
-/// record has plain fields, which would freeze a getter at the value it had
-/// when the record was built. Such a shape is therefore not lifted by
-/// [`collect_view_flow_triggers`], and is not a live record.
+/// Such a shape is not lifted by [`collect_view_flow_triggers`]: an erased view of its
+/// by-value struct has the getter itself, not a value of it. Read from an object without
+/// a static type (`crate::untyped_builds`) it is stored by reference all the same.
 pub(crate) fn has_accessor_fields(mir: &Mir, interface: &smelt_mir::MirInterface) -> bool {
     mir.accessor_fields
         .iter()

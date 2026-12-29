@@ -1049,7 +1049,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// What a call of this method answers.
-    fn own_answer(&self) -> TypeId {
+    pub(super) fn own_answer(&self) -> TypeId {
         self.answered_type(self.function, self.function.return_ty)
     }
 

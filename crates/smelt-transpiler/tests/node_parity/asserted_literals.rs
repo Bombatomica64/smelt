@@ -136,3 +136,26 @@ fn class_own_keys() -> TestResult {
         "an erased exception without a stack has no `stack` entry",
     )
 }
+
+/// Rule: an object literal asserted to a type owns the properties the type does not
+/// declare too, a getter as a getter.
+///
+/// Behaviour, against Node: JSON, keys, `in`, printing, a spread, `structuredClone`, a
+/// read at another type, and the literal in a list, a map, a record and an optional.
+/// Type preservation: the record keeps its declared field at its type.
+#[test]
+fn a_literal_keeps_what_its_type_does_not_declare() -> TestResult {
+    for fixture in [
+        "literal_undeclared_property",
+        "literal_undeclared_accessor",
+        "literal_undeclared_places",
+    ] {
+        let program = verified_program(fixture, &[])?;
+        let fields = declared_fields(&program, "Sized_")?;
+        ensure(
+            fields.starts_with("size: f64,"),
+            format!("`size` is a number: {fields}"),
+        )?;
+    }
+    Ok(())
+}
