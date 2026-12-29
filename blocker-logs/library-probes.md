@@ -1,6 +1,6 @@
 # Bug-library transpile probes (TypeScript + Python)
 
-_Generated 2026-12-28 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
+_Generated 2026-12-29 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
 
 Each library is checked out at a pinned ref (see `.github/compat/libraries.json`), prepared as the CI regression jobs prepare it (`scripts/ci_corpus.py`), given its `.github/compat/<name>/Smelt.toml`, and run through `smelt probe`. If a crate is emitted, its generated `cargo test` suite is run and counted. Otherwise the probe lowers the modules its entries and tests reach, past the first failure, to enumerate the distinct blocker classes. An abort at `(specialization: ...)` means the library's definition-time Python could not be run, usually because a dependency is not installed; what needed it is then counted as `definition-time metaprogramming ... requires host-runtime specialization`.
 
@@ -19,16 +19,16 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | [hono](https://github.com/honojs/hono) | TS | **yes** | 451 / 3 | — | — | — |
 | [radash](https://github.com/sodiray/radash) | TS | **yes** | 381 / 6 | — | — | — |
 | [ts-pattern](https://github.com/gvergnaud/ts-pattern) | TS | **yes** | 437 / 1 | — | — | — |
-| [valibot](https://github.com/fabian-hiller/valibot) | TS | **no** | n/a | `library/src/storages/globalMessage/globalMessage.ts` | 7 | unsupported-lowering 20, type-constraint 6 |
+| [valibot](https://github.com/fabian-hiller/valibot) | TS | **no** | n/a | `library/src/storages/globalMessage/globalMessage.ts` | 8 | unsupported-lowering 21, type-constraint 6 |
 | [neverthrow](https://github.com/supermacro/neverthrow) | TS | **no** | n/a | `src/result.ts` | 3 | unsupported-lowering 3 |
 | [immer](https://github.com/immerjs/immer) | TS | **no** | n/a | `__tests__/spec_ts.ts` | 5 | unresolved-reference 56, internal 15, unsupported-lowering 5 |
-| [rxjs](https://github.com/ReactiveX/rxjs) | TS | **no** | n/a | `packages/observable/src/observable.ts` | 9 | unresolved-reference 169, missing-stdlib 117, unsupported-lowering 12 |
+| [rxjs](https://github.com/ReactiveX/rxjs) | TS | **no** | n/a | `packages/observable/src/observable.ts` | 9 | unresolved-reference 171, missing-stdlib 122, unsupported-lowering 13 |
 | [date-fns](https://github.com/date-fns/date-fns) | TS | **yes** | 330 / 0 | — | — | — |
-| [returns](https://github.com/dry-python/returns) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 13 | unsupported-lowering 203, type-constraint 6 |
-| [result](https://github.com/rustedpy/result) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'typing_extensions')` | 7 | unsupported-lowering 13 |
-| [more-itertools](https://github.com/more-itertools/more-itertools) | PY | **no** | n/a | `more_itertools/recipes.py` | 30 | unsupported-lowering 700, type-constraint 94 |
-| [funcy](https://github.com/Suor/funcy) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 17 | unsupported-lowering 218, type-constraint 169 |
-| [toolz](https://github.com/pytoolz/toolz) | PY | **no** | n/a | `toolz/itertoolz.py` | 15 | unsupported-lowering 129, type-constraint 118 |
+| [returns](https://github.com/dry-python/returns) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 16 | unsupported-lowering 354, type-constraint 6 |
+| [result](https://github.com/rustedpy/result) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'typing_extensions')` | 9 | unsupported-lowering 15 |
+| [more-itertools](https://github.com/more-itertools/more-itertools) | PY | **no** | n/a | `more_itertools/recipes.py` | 30 | unsupported-lowering 1799, type-constraint 102 |
+| [funcy](https://github.com/Suor/funcy) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 23 | unsupported-lowering 499, type-constraint 172 |
+| [toolz](https://github.com/pytoolz/toolz) | PY | **no** | n/a | `toolz/itertoolz.py` | 19 | unsupported-lowering 524, type-constraint 134 |
 | [cachetools](https://github.com/tkem/cachetools) | PY | **no** | n/a | `src/cachetools/_cached.py` | 6 | type-constraint 31, unsupported-lowering 3 |
 
 ## remeda
@@ -66,14 +66,15 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 - Source: `fabian-hiller/valibot` @ `1f9b18338ad5`
 - Transpile: **no** — `smelt build` aborts at `library/src/storages/globalMessage/globalMessage.ts`
 - Tests passing: **n/a** (no Rust crate emitted)
-- Source files: 1083 · with blockers: 23
+- Source files: 1083 · with blockers: 24
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 15 | 15 | unsupported-lowering | computed member callee is not callable (…) |
+| 14 | 14 | unsupported-lowering | computed member callee is not callable (…) |
 | 3 | 3 | type-constraint | cannot prove `X` (…) is assigned whenever this read runs: when the program runs from `X`, nothing in |
 | 3 | 3 | type-constraint | cannot prove `X` (…) is assigned whenever this read runs: when the program runs from `X`, the statem |
 | 2 | 2 | unsupported-lowering | expect(…).resolves/rejects actual value must be a Promise<T> |
+| 2 | 2 | unsupported-lowering | string includes requires string receiver and argument |
 | 1 | 1 | unsupported-lowering | JSON.parse<T>() currently supports exactly one text argument |
 | 1 | 1 | unsupported-lowering | `X` is not modelled |
 | 1 | 1 | unsupported-lowering | describe blocks only support direct it/test/describe calls for now |
@@ -111,13 +112,13 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 - Source: `ReactiveX/rxjs` @ `c15b37f81ba5`
 - Transpile: **no** — `smelt build` aborts at `packages/observable/src/observable.ts`
 - Tests passing: **n/a** (no Rust crate emitted)
-- Source files: 376 · with blockers: 275
+- Source files: 376 · with blockers: 282
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 169 | 164 | unresolved-reference | unresolved identifier `X` |
-| 116 | 108 | missing-stdlib | unresolved package `X`: not a source file and not a modeled host module |
-| 4 | 4 | unsupported-lowering | the module binding `X` is read where Smelt has neither a slot nor an item for its value |
+| 171 | 166 | unresolved-reference | unresolved identifier `X` |
+| 121 | 113 | missing-stdlib | unresolved package `X`: not a source file and not a modeled host module |
+| 5 | 5 | unsupported-lowering | the module binding `X` is read where Smelt has neither a slot nor an item for its value |
 | 4 | 2 | unsupported-lowering | this-parameter abstract methods are not lowered yet |
 | 1 | 1 | unsupported-lowering | Set.add item must match the set element type |
 | 1 | 1 | missing-stdlib | `X` is not modeled |
@@ -140,19 +141,22 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 135 | 45 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
+| 265 | 49 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
 | 29 | 29 | unsupported-lowering | definition-time metaprogramming for 'X' requires host-runtime specialization |
 | 11 | 1 | unsupported-lowering | the decorator `X` on a function inside a function |
+| 9 | 4 | unsupported-lowering | unresolved name 'X' |
+| 7 | 3 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
 | 6 | 4 | type-constraint | nested closure parameters must have explicit type annotations |
 | 6 | 4 | unsupported-lowering | pytest.mark.parametrize supports only bool, number, string, None, tuple, and list literals |
 | 4 | 4 | unsupported-lowering | class 'X': multiple inheritance needs every base to be a plain class name |
 | 4 | 4 | unsupported-lowering | pytest.mark.parametrize names must be a string literal |
-| 4 | 3 | unsupported-lowering | unresolved name 'X' |
+| 4 | 3 | unsupported-lowering | unknown class field `X` |
+| 4 | 2 | unsupported-lowering | only `X` deletion is supported |
 | 4 | 1 | unsupported-lowering | pytest.mark.parametrize rows must be a list or tuple literal |
-| 3 | 3 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
-| 1 | 1 | unsupported-lowering | attribute access is only supported on class instances |
-| 1 | 1 | unsupported-lowering | subscript access requires a list, set, dict, tuple, or string |
-| 1 | 1 | unsupported-lowering | unsupported expression: bytes |
+| 3 | 3 | unsupported-lowering | attribute access is only supported on class instances |
+| 2 | 1 | unsupported-lowering | `X` is not an exception class |
+
+2 less frequent classes are not listed.
 
 ## result
 
@@ -168,7 +172,9 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 2 | 1 | unsupported-lowering | `X` accepts 0 positional sub-patterns (…) |
 | 2 | 1 | unsupported-lowering | `X` needs an exception class, an exception instance or None |
 | 2 | 1 | unsupported-lowering | function 'X' call argument count does not match parameters |
+| 1 | 1 | unsupported-lowering | attribute access is only supported on class instances |
 | 1 | 1 | unsupported-lowering | isinstance() of `X` is not supported |
+| 1 | 1 | unsupported-lowering | next() takes an iterator: a generator, or an object with a `X` |
 | 1 | 1 | unsupported-lowering | the yielded value must have the generator'X' |
 
 ## more-itertools
@@ -180,20 +186,20 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 291 | 2 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
-| 249 | 2 | unsupported-lowering | unknown class field `X` |
+| 1094 | 2 | unsupported-lowering | unknown class field `X` |
+| 548 | 2 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
+| 56 | 3 | unsupported-lowering | generator function 'X' needs an `X` or `X` return annotation |
 | 55 | 3 | type-constraint | function 'X' must have an explicit return type annotation |
-| 55 | 3 | unsupported-lowering | generator function 'X' needs an `X` or `X` return annotation |
-| 24 | 2 | unsupported-lowering | only an iterable can be unpacked |
 | 18 | 2 | type-constraint | parameter 'X' in 'X' must have a type annotation |
-| 13 | 2 | unsupported-lowering | unresolved name 'X' |
+| 16 | 2 | unsupported-lowering | unresolved name 'X' |
+| 14 | 3 | type-constraint | nested closure parameters must have explicit type annotations |
 | 13 | 1 | type-constraint | parameter 'X' must have an explicit type annotation |
-| 12 | 3 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
+| 12 | 2 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
 | 11 | 1 | unsupported-lowering | lambda expressions need an expected `X` type from their context (…) |
-| 6 | 2 | unsupported-lowering | nested class definitions are not yet supported |
-| 6 | 2 | type-constraint | nested closure parameters must have explicit type annotations |
-| 4 | 2 | unsupported-lowering | combinations() r must be a non-negative int literal: it fixes the arity of the yielded tuples |
-| 4 | 2 | unsupported-lowering | empty set() requires a set type annotation |
+| 9 | 2 | unsupported-lowering | nested class definitions are not yet supported |
+| 8 | 1 | unsupported-lowering | str.replace() requires exactly pattern and replacement string arguments; count is not supported yet |
+| 6 | 2 | unsupported-lowering | permutations() r must be a non-negative int literal: it fixes the arity of the yielded tuples |
+| 6 | 2 | unsupported-lowering | permutations() without r yields tuples as long as its source; pass r, or a source of static length |
 
 16 less frequent classes are not listed.
 
@@ -206,22 +212,22 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
+| 343 | 10 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
 | 147 | 17 | type-constraint | function 'X' must have an explicit return type annotation |
-| 121 | 10 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
-| 37 | 6 | unsupported-lowering | the decorator `X` on a function inside a function |
+| 47 | 7 | unsupported-lowering | the decorator `X` on a function inside a function |
+| 30 | 10 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
+| 17 | 5 | unsupported-lowering | nested class definitions are not yet supported |
 | 16 | 8 | type-constraint | parameter 'X' must have an explicit type annotation |
-| 14 | 9 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
-| 13 | 4 | unsupported-lowering | nested class definitions are not yet supported |
 | 12 | 3 | unsupported-lowering | generator function 'X' needs an `X` or `X` return annotation |
-| 4 | 3 | type-constraint | parameter 'X' in 'X' must have a type annotation |
+| 11 | 6 | unsupported-lowering | unresolved name 'X' |
+| 8 | 1 | unsupported-lowering | all() and any() currently support exactly one bool list argument |
+| 7 | 2 | unsupported-lowering | isinstance() of `X` is not supported |
+| 5 | 3 | type-constraint | parameter 'X' in 'X' must have a type annotation |
+| 4 | 3 | type-constraint | nested closure parameters must have explicit type annotations |
 | 4 | 3 | unsupported-lowering | pytest.mark.parametrize supports only bool, number, string, None, tuple, and list literals |
-| 4 | 3 | unsupported-lowering | unresolved name 'X' |
-| 4 | 1 | unsupported-lowering | attribute access is only supported on class instances |
-| 3 | 1 | unsupported-lowering | all() and any() currently support exactly one bool list argument |
-| 2 | 2 | unsupported-lowering | `X` declares fields without types; declare a `X` class with annotated fields instead |
-| 2 | 2 | unsupported-lowering | definition-time metaprogramming for 'X' requires host-runtime specialization |
+| 3 | 2 | unsupported-lowering | defaultdict() takes a default factory and an optional mapping |
 
-3 less frequent classes are not listed.
+9 less frequent classes are not listed.
 
 ## toolz
 
@@ -232,22 +238,22 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 86 | 13 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
+| 438 | 13 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
 | 79 | 11 | type-constraint | function 'X' must have an explicit return type annotation |
-| 23 | 4 | type-constraint | nested closure parameters must have explicit type annotations |
-| 11 | 6 | unsupported-lowering | unresolved name 'X' |
+| 39 | 5 | type-constraint | nested closure parameters must have explicit type annotations |
+| 18 | 8 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
+| 16 | 5 | unsupported-lowering | nested class definitions are not yet supported |
+| 12 | 6 | unsupported-lowering | unresolved name 'X' |
+| 11 | 1 | unsupported-lowering | class 'X' takes no keyword arguments |
 | 10 | 6 | type-constraint | parameter 'X' must have an explicit type annotation |
 | 9 | 1 | unsupported-lowering | generator function 'X' needs an `X` or `X` return annotation |
-| 8 | 5 | unsupported-lowering | nested class definitions are not yet supported |
-| 4 | 3 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
+| 5 | 2 | unsupported-lowering | lambda expressions need an expected `X` type from their context (…) |
 | 4 | 3 | type-constraint | parameter 'X' in 'X' must have a type annotation |
 | 4 | 2 | unsupported-lowering | class 'X': decorator 'X' is not supported |
-| 2 | 2 | type-constraint | method 'X' must have an explicit return type annotation |
-| 2 | 1 | unsupported-lowering | lambda expressions need an expected `X` type from their context (…) |
-| 2 | 1 | unsupported-lowering | native specialization adapter 'X' is required: definition 'X' has no source span |
-| 2 | 1 | unsupported-lowering | the decorator `X` on a function inside a function |
+| 3 | 1 | unsupported-lowering | a set item must have one type; this literal mixes types of tuple (…) |
+| 2 | 2 | unsupported-lowering | isinstance() needs a type name or a tuple of them |
 
-1 less frequent classes are not listed.
+5 less frequent classes are not listed.
 
 ## cachetools
 
@@ -271,25 +277,27 @@ Blocker classes hit by more than one probed library; fixing these unlocks the mo
 
 | Libraries hit | Total occ. | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 5 (funcy, more-itertools, result, returns, toolz) | 529 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
-| 5 (cachetools, funcy, more-itertools, returns, toolz) | 141 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
+| 5 (funcy, more-itertools, result, returns, toolz) | 1284 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
+| 5 (cachetools, funcy, more-itertools, returns, toolz) | 381 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
 | 4 (cachetools, funcy, more-itertools, toolz) | 293 | type-constraint | function 'X' must have an explicit return type annotation |
-| 4 (funcy, more-itertools, returns, toolz) | 52 | unsupported-lowering | the decorator `X` on a function inside a function |
+| 4 (funcy, more-itertools, returns, toolz) | 65 | unsupported-lowering | the decorator `X` on a function inside a function |
+| 4 (funcy, more-itertools, returns, toolz) | 63 | type-constraint | nested closure parameters must have explicit type annotations |
 | 4 (cachetools, funcy, more-itertools, toolz) | 48 | type-constraint | parameter 'X' must have an explicit type annotation |
-| 4 (funcy, more-itertools, returns, toolz) | 37 | type-constraint | nested closure parameters must have explicit type annotations |
-| 4 (cachetools, funcy, more-itertools, toolz) | 36 | type-constraint | parameter 'X' in 'X' must have a type annotation |
-| 4 (funcy, more-itertools, returns, toolz) | 32 | unsupported-lowering | unresolved name 'X' |
-| 3 (funcy, more-itertools, toolz) | 76 | unsupported-lowering | generator function 'X' needs an `X` or `X` return annotation |
+| 4 (funcy, more-itertools, returns, toolz) | 48 | unsupported-lowering | unresolved name 'X' |
+| 4 (cachetools, funcy, more-itertools, toolz) | 37 | type-constraint | parameter 'X' in 'X' must have a type annotation |
+| 4 (funcy, more-itertools, result, returns) | 7 | unsupported-lowering | attribute access is only supported on class instances |
+| 3 (more-itertools, returns, toolz) | 1099 | unsupported-lowering | unknown class field `X` |
+| 3 (funcy, more-itertools, toolz) | 77 | unsupported-lowering | generator function 'X' needs an `X` or `X` return annotation |
+| 3 (funcy, more-itertools, toolz) | 42 | unsupported-lowering | nested class definitions are not yet supported |
 | 3 (funcy, result, returns) | 33 | unsupported-lowering | definition-time metaprogramming for 'X' requires host-runtime specialization |
-| 3 (funcy, more-itertools, toolz) | 27 | unsupported-lowering | nested class definitions are not yet supported |
+| 3 (funcy, more-itertools, toolz) | 18 | unsupported-lowering | lambda expressions need an expected `X` type from their context (…) |
+| 3 (funcy, result, returns) | 9 | unsupported-lowering | isinstance() of `X` is not supported |
 | 3 (cachetools, more-itertools, toolz) | 7 | unsupported-lowering | class 'X': decorator 'X' is not supported |
-| 3 (funcy, more-itertools, returns) | 6 | unsupported-lowering | attribute access is only supported on class instances |
-| 2 (more-itertools, toolz) | 250 | unsupported-lowering | unknown class field `X` |
-| 2 (immer, rxjs) | 225 | unresolved-reference | unresolved identifier `X` |
-| 2 (more-itertools, toolz) | 13 | unsupported-lowering | lambda expressions need an expected `X` type from their context (…) |
+| 3 (funcy, returns, toolz) | 6 | unsupported-lowering | only `X` deletion is supported |
+| 2 (immer, rxjs) | 227 | unresolved-reference | unresolved identifier `X` |
 | 2 (funcy, returns) | 10 | unsupported-lowering | pytest.mark.parametrize supports only bool, number, string, None, tuple, and list literals |
 | 2 (more-itertools, toolz) | 4 | type-constraint | method 'X' must have an explicit return type annotation |
 | 2 (cachetools, funcy) | 3 | unsupported-lowering | `X` declares fields without types; declare a `X` class with annotated fields instead |
-| 2 (more-itertools, returns) | 3 | unsupported-lowering | unsupported expression: bytes |
-| 2 (funcy, result) | 2 | unsupported-lowering | isinstance() of `X` is not supported |
+| 2 (funcy, toolz) | 3 | unsupported-lowering | isinstance() needs a type name or a tuple of them |
+| 2 (funcy, returns) | 2 | unsupported-lowering | subscript access requires a list, set, dict, tuple, or string |
 
