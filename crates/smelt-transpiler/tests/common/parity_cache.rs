@@ -674,19 +674,15 @@ fn crate_cache_key(input: &CrateRunKeyInput<'_>) -> Option<String> {
 }
 
 /// Returns whether any project source file indicates non-determinism or
-/// external I/O.
+/// external I/O. A `package.json` that names dependencies does too: what npm
+/// installs for them is not in the project. One without (`{"type":"module"}`)
+/// is an input like any other.
 fn project_files_are_impure(project_files: &[FileEntry]) -> bool {
-    for (rel, bytes) in project_files {
-        if rel == "package.json" || rel.ends_with("/package.json") {
-            return true;
-        }
-        if let Ok(text) = std::str::from_utf8(bytes)
-            && source_contains_impure_token(text)
-        {
-            return true;
-        }
-    }
-    false
+    project_files.iter().any(|(rel, bytes)| {
+        let text = String::from_utf8_lossy(bytes);
+        let is_package = rel == "package.json" || rel.ends_with("/package.json");
+        (is_package && text.contains("ependencies")) || source_contains_impure_token(&text)
+    })
 }
 
 /// Validates purity and normalizes provenance comments across all generated
@@ -1292,6 +1288,28 @@ mod tests {
             test_key(p.path(), "UTC", "node-parity-zone").is_none(),
             "Instant::now outside prelude must not be cached",
         )
+    }
+
+    #[test]
+    fn a_package_json_is_cached_only_without_dependencies() -> TestResult {
+        let p = TempProject::new()?;
+        write_pure_fixture(
+            p.path(),
+            "fn main() {}\n",
+            "[package]\nname=\"test\"\n[dependencies]\n",
+        )?;
+        for (package, cacheable) in [
+            (r#"{"type":"module"}"#, true),
+            (r#"{"dependencies":{"left-pad":"1"}}"#, false),
+            (r#"{"devDependencies":{"left-pad":"1"}}"#, false),
+        ] {
+            fs::write(p.path().join("package.json"), package)?;
+            ensure(
+                test_key(p.path(), "UTC", "stdout").is_some() == cacheable,
+                format!("a project whose package.json is {package}"),
+            )?;
+        }
+        Ok(())
     }
 
     #[test]

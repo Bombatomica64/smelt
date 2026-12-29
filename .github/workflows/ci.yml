@@ -298,14 +298,9 @@ jobs:
         run: cargo test --doc ${{ steps.plan.outputs.args }}
 
   # PR test gate, sharded. Every shard unpacks build's archive (no compile) and
-  # runs:
-  #   * a `slice:K/N` partition of every test binary under nextest, one process
-  #     per test, so the slowest binaries (node_parity_tests, 134 programs;
-  #     hir_cli_typescript_tests) spread over all shards instead of running one
-  #     after the other;
-  #   * its share of the binaries whose tests must share one process
-  #     (scripts/ci_test_shard.py), including a quarter of the end-to-end
-  #     example loop, which alone took ten minutes.
+  # runs a `slice:K/N` partition of every test binary under nextest, one process
+  # per test, so the slowest binaries (node_parity_tests, the end-to-end
+  # examples) spread over all shards instead of running one after the other.
   # Generated crates compile through sccache, so their registry dependencies
   # are built once per job instead of once per test.
   test:
@@ -367,32 +362,16 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         run: echo "SMELT_PARITY_MANIFEST_WRITE=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.txt" >> "$GITHUB_ENV"
 
-      # The process-shared share is mostly one sequential loop (the end-to-end
-      # examples), so it runs beside the nextest partition rather than after
-      # it; its log is printed whole once both finish.
-      - name: Tests (nextest partition + process-shared binaries)
+      - name: Tests (nextest partition)
         env:
           SMELT_PARITY_CACHE_STATS_FILE: ${{ github.workspace }}/target/parity/stats.txt
         run: |
-          python3 scripts/ci_test_shard.py serial --shard ${{ matrix.shard }} --total 4 \
-            > serial.log 2>&1 &
-          serial=$!
-          set +e
-          cargo nextest run $NEXTEST_META \
-            --partition slice:${{ matrix.shard }}/4 \
-            -E "$(python3 scripts/ci_test_shard.py filter)" \
-            --no-fail-fast --no-tests=warn
-          nextest_status=$?
-          wait "$serial"
-          serial_status=$?
-          set -e
-          echo "::group::Process-shared binaries (libtest), exit $serial_status"
-          cat serial.log
-          echo "::endgroup::"
+          status=0
+          cargo nextest run $NEXTEST_META --partition slice:${{ matrix.shard }}/4 \
+            --no-fail-fast --no-tests=warn || status=$?
           df -h / | tail -1
-          echo "nextest exit $nextest_status, process-shared exit $serial_status"
           cat "$SMELT_PARITY_CACHE_STATS_FILE" || echo "no parity check used a manifest"
-          [ "$nextest_status" -eq 0 ] && [ "$serial_status" -eq 0 ]
+          exit "$status"
 
       - name: Save sccache
         if: ${{ always() }}

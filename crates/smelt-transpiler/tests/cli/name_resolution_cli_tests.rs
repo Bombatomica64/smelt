@@ -24,8 +24,7 @@ use crate::common;
 use std::{fs, path::Path};
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, ensure_eq, ensure_node_agrees,
-    ensure_python_agrees, smelt_in,
+    TempProject, TestResult, ensure_build_prints, ensure_node_agrees, ensure_python_agrees,
 };
 
 /// Writes a one-entry project at `root` around the files of `sources`.
@@ -42,12 +41,6 @@ fn write_project(root: &Path, entry: &str, sources: &[(&str, &str)]) -> TestResu
         ),
     )?;
     Ok(())
-}
-
-/// Builds the project at `root` and returns what the generated program prints.
-fn build_and_run(root: &Path) -> TestResult<String> {
-    smelt_in(root, &["build"])?;
-    cargo_run_manifest(&root.join("dist/Cargo.toml"))
 }
 
 /// `a.ts` and `b.ts` export the same three names with different values (A2).
@@ -153,12 +146,7 @@ fn typescript_names_resolve_like_node() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &TS_SOURCES)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &MAIN_TS_OUTPUT.to_owned(),
-        "the name-resolution program's output",
-    )
+    ensure_build_prints(root, MAIN_TS_OUTPUT, "the name-resolution program's output")
 }
 
 /// A Python method and a container keep their declared return types (A8).
@@ -196,10 +184,9 @@ fn python_declared_returns_are_kept() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.py", &[("main.py", MAIN_PY)])?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &MAIN_PY_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        MAIN_PY_OUTPUT,
         "the declared-returns program's output",
     )
 }
@@ -231,10 +218,9 @@ fn count_members_are_resolved_by_receiver_type() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &COUNT_MEMBERS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        COUNT_MEMBERS_OUTPUT,
         "the count-members program's output",
     )
 }
@@ -283,10 +269,9 @@ fn generic_record_helpers_instantiate_from_their_arguments() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &GENERIC_RECORDS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        GENERIC_RECORDS_OUTPUT,
         "the generic-records program's output",
     )?;
     let rust = fs::read_dir(root.join("dist/src"))?
@@ -371,10 +356,9 @@ fn a_callback_result_returned_as_t_keeps_its_runtime_value() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &UNCHECKED_RETURNS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        UNCHECKED_RETURNS_OUTPUT,
         "the unchecked-returns program's output",
     )
 }
@@ -457,10 +441,9 @@ fn parameters_shadow_host_globals_everywhere() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &HOST_SHADOW_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        HOST_SHADOW_OUTPUT,
         "the host-shadowing program's output",
     )
 }

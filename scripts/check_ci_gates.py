@@ -230,8 +230,12 @@ def workflow_violations(name, text):
     if "cargo test --doc" not in build:
         found.append("ci.yml: job `build` no longer runs the doctests nextest skips")
     test = jobs.get("test", "")
-    if "ci_test_shard.py serial" not in test or "ci_test_shard.py filter" not in test:
-        found.append("ci.yml: job `test` no longer runs the process-shared binaries it excludes")
+    shards = re.search(r"shard: \[([\d, ]+)\]", test)
+    total = len(shards.group(1).split(",")) if shards else 0
+    run = re.search(r"cargo nextest run (?:.*\\\n)*.*", test)
+    if run is None or f"--partition slice:${{{{ matrix.shard }}}}/{total} " not in run.group() + " " \
+            or re.search(r" -E | --filter", run.group()):
+        found.append("ci.yml: job `test` no longer runs every archived test on one of its shards")
     if "cargo fmt --all -- --check" not in jobs.get("ci-gates", ""):
         found.append("ci.yml: job `ci-gates` no longer checks formatting")
     if "scripts/publish-crates.sh" not in jobs.get("package", ""):
