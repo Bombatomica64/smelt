@@ -407,3 +407,19 @@ fn startup_function_name(
         .map(|name| name.as_str().to_owned())
         .ok_or_else(|| EmitError::new("module body has no planned Rust name"))
 }
+
+/// Catch an uncaught Python exit only after all of the program's cleanup
+/// (including its print guard) has run.
+pub(crate) fn fallible_main(context: &EmitContext, visibility: &str) -> String {
+    let error = crate::thrown::ERROR_BOX;
+    if context
+        .demand()
+        .has(crate::runtime_demand::Need::PySystemExit)
+    {
+        format!(
+            "{visibility}fn main() -> Result<::std::process::ExitCode, {error}> {{\n    SmeltPyException::finish(smelt_run_program())\n}}\nfn smelt_run_program() -> Result<(), {error}> {{\n"
+        )
+    } else {
+        format!("{visibility}fn main() -> Result<(), {error}> {{\n")
+    }
+}

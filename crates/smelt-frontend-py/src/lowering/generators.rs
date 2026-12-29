@@ -377,26 +377,8 @@ impl ModuleBuilder<'_> {
             return_ty,
         });
         let block = body.push_block(span);
-        let next = body.push_expr(HirExpr {
-            kind: ExprKind::GeneratorNext {
-                generator,
-                value: sent,
-                kind,
-                builtin: false,
-            },
-            ty: step_ty,
-            span,
-        });
         let step = body.push_local(self.synthetic_local("__smelt_step", step_ty, false, span));
         let step_pat = body.push_pattern(HirPattern::Binding(step));
-        body.push_stmt_to_block(
-            block,
-            HirStmt::Let {
-                pat: step_pat,
-                ty: step_ty,
-                value: Some(next),
-            },
-        );
         let step_value = body.push_expr(HirExpr {
             kind: ExprKind::Local(step),
             ty: step_ty,
@@ -417,6 +399,32 @@ impl ModuleBuilder<'_> {
         } else {
             (produced_value, None, yield_ty)
         };
+        // next(it, fallback) evaluates both arguments in order before
+        // resuming the iterator, even when it yields a value.
+        let (iterator, fallback) = fallback.map_or((generator, None), |otherwise| {
+            let fallback_ty = Self::expr_ty(body, otherwise);
+            let handle = self.bind_synthetic(block, "__smelt_generator", generator, generator_ty, span, body);
+            let held = self.bind_synthetic(block, "__smelt_default", otherwise, fallback_ty, span, body);
+            (Self::held_read(handle, span, body), Some(Self::held_read(held, span, body)))
+        });
+        let next = body.push_expr(HirExpr {
+            kind: ExprKind::GeneratorNext {
+                generator: iterator,
+                value: sent,
+                kind,
+                builtin: false,
+            },
+            ty: step_ty,
+            span,
+        });
+        body.push_stmt_to_block(
+            block,
+            HirStmt::Let {
+                pat: step_pat,
+                ty: step_ty,
+                value: Some(next),
+            },
+        );
         let result = body.push_local(self.synthetic_local("__smelt_next", result_ty, true, span));
         let result_pat = body.push_pattern(HirPattern::Binding(result));
         body.push_stmt_to_block(
