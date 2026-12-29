@@ -282,3 +282,27 @@ fn constants_that_read_declared_globals() -> TestResult {
         format!("a constant read from a global is not of its declared type:\n{program}"),
     )
 }
+
+/// A declared global is read, and called, wherever an expression can stand: in a
+/// parameter's default (after an earlier parameter too), a class field, a static
+/// field, a template string, an exported object and a default export. What is
+/// evaluated once keeps its value; what is evaluated at each call sees the
+/// latest one.
+///
+/// Type preservation, on the same source: each has the declared type.
+#[test]
+fn declared_globals_in_every_place() -> TestResult {
+    let program = verified_program("declared_global_uses", &["setup.ts", "uses.ts"])?;
+    ensure(
+        program.contains("width: f64") && program.contains("unit: JsString"),
+        format!("a field set from a global is not of its declared type:\n{program}"),
+    )
+}
+
+/// Rule (ECMA-262 13.2.5.5): an accessor of an object literal answers what its
+/// function returns. An exported object with one is no table of functions, so
+/// its getter is called at each read, in the module that imports it too.
+#[test]
+fn accessors_of_an_exported_object() -> TestResult {
+    verified_program("exported_object_accessors", &["lib.ts"]).map(drop)
+}

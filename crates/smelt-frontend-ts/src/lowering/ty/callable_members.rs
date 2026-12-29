@@ -231,10 +231,10 @@ impl ModuleBuilder<'_> {
             Expression::Identifier(identifier) => {
                 let name = identifier.name.as_str();
                 let local = self.scope.lookup(name)?;
-                Some(
-                    self.narrowed_type(name)
-                        .unwrap_or_else(|| Self::local_ty(body, local)),
-                )
+                // The type of a default is asked for apart from its function,
+                // whose earlier parameters are locals of another body.
+                self.narrowed_type(name)
+                    .or_else(|| Self::local_ty_checked(body, local))
             }
             _ => None,
         }

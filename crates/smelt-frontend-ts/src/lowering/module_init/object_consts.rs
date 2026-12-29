@@ -64,6 +64,14 @@ impl ModuleBuilder<'_> {
         if type_hint.is_some() && function_hint.is_none() {
             return Ok(false);
         }
+        // A namespace member is the function it names; an accessor is not, but
+        // what a call of it answers.
+        if object.properties.iter().any(|property| {
+            matches!(property, ObjectPropertyKind::ObjectProperty(own)
+                if own.kind != oxc::ast::ast::PropertyKind::Init)
+        }) {
+            return Ok(false);
+        }
         for property in &object.properties {
             let ObjectPropertyKind::ObjectProperty(object_property) = property else {
                 return Err(SmeltError::unsupported(
