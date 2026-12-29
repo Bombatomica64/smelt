@@ -1459,12 +1459,12 @@ impl ModuleBuilder<'_> {
         };
         // An `int` beside a generator of `float`s is answered as the `int` it is.
         let hint = item.filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Float)));
-        let default = default_ast.map(|default| self.expression_with_hint(default, body, hint)).transpose()?;
+        let default = default_ast.map(|written| self.expression_with_hint(written, body, hint)).transpose()?;
         if item.is_none() {
             return self.next_of_object((generator, default), call.range(), body).map(Some);
         }
         // Both arguments are evaluated before the generator is resumed.
-        let evaluated_in = default_ast.filter(|default| !default.is_literal_expr()).map(|_| body.push_block(span));
+        let evaluated_in = default_ast.filter(|written| !written.is_literal_expr()).map(|_| body.push_block(span));
         let [resumed, fallback] = [Some(generator), default].map(|argument| argument.map(|value| evaluated_in.map_or(value, |held| self.held_value(value, held, body))));
         let result = self.generator_resume_expression(resumed.unwrap_or(generator), None, smelt_hir::GeneratorResumeKind::Next, fallback, span, body)?;
         Self::block_result(evaluated_in, result, body).map(Some)
@@ -2006,11 +2006,11 @@ impl ModuleBuilder<'_> {
     fn lambda_argument(
         &mut self,
         lambda: &ruff_python_ast::ExprLambda,
-        param: TypeId,
+        declared_param: TypeId,
         instantiation: &Instantiation,
         body: &mut Body,
     ) -> Result<LoweredClosure, SmeltError> {
-        let param = if self.is_python_value(param) { self.any_lambda_type(lambda) } else { param };
+        let param = if self.is_python_value(declared_param) { self.any_lambda_type(lambda) } else { declared_param };
         let Some(declared) = self.callable_type(param).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),

@@ -362,6 +362,8 @@ pub enum PyInstanceTarget {
     Dict,
     /// `set`, whatever its items.
     Set,
+    /// `frozenset`, whatever its items.
+    FrozenSet,
     /// `tuple`, whatever its items.
     Tuple,
     /// A class of the program, or one below it.

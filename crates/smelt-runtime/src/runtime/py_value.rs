@@ -94,7 +94,7 @@ pub trait SmeltPyObject {
 /// A builtin type `isinstance` tests a dynamic value for.
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
-pub enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple }
+pub enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple/*@if py_frozen_set*/, FrozenSet/*@end*/ }
 
 /// The contents of a builtin container, each at its dynamic value.
 #[allow(dead_code)]
@@ -287,6 +287,10 @@ impl SmeltPyValue {
             (Self::Object(object), SmeltPyBuiltin::Int) => matches!(object.member_value(), Some(Self::Int(_))),
             (Self::Object(object), SmeltPyBuiltin::Str) => matches!(object.member_value(), Some(Self::Str(_))),
             // @smelt:end
+            // @smelt:if py_frozen_set
+            (Self::Object(_), SmeltPyBuiltin::FrozenSet) => self.is_frozen_set(),
+            (Self::Object(_), SmeltPyBuiltin::Set) if self.is_frozen_set() => false,
+            // @smelt:end
             (Self::Object(object), _) => matches!(
                 (object.parts(), builtin),
                 (Some(SmeltPyParts::List(_)), SmeltPyBuiltin::List)
@@ -392,6 +396,9 @@ impl SmeltPyValue {
             Self::Str(value) => smelt_py_hash_text(value),
             Self::Object(object) => match object.parts() {
                 Some(SmeltPyParts::Tuple(items)) => smelt_py_hash_tuple(&items.iter().map(Self::py_hash).collect::<Vec<_>>()),
+                // @smelt:if py_frozen_set
+                Some(SmeltPyParts::Set(items)) if self.is_frozen_set() => smelt_py_hash_frozen(&items.iter().map(Self::py_hash).collect::<Vec<_>>()),
+                // @smelt:end
                 Some(_) => smelt_panic_throw(smelt_py_unhashable(object.type_name())),
                 None => match object.hashed_as() {
                     SmeltPyHashed::Answer(value) => value.py_hash(),
@@ -416,11 +423,17 @@ impl SmeltPyValue {
         T::from_py_key(self).filter(|key| key.clone().into_py_value() == *self)
     }
     //~ [`Self::as_key`] of what is looked up in a set. A set has no hash and is looked up
-    //~ as the `frozenset` with its items, which no set here holds.
+    //~ as the `frozenset` with its items.
     fn as_member<T: SmeltPyTyped>(&self) -> Option<T> {
+        // @smelt:if py_frozen_set
+        if self.is_set() { return smelt_py_frozen(self.clone()).as_key("a set element"); }
+        // @smelt:end
         if self.is_set() { None } else { self.as_key("a set element") }
     }
     fn is_set(&self) -> bool { matches!(self, Self::Object(_)) && self.type_name() == "set" }
+    // @smelt:if py_frozen_set
+    fn is_frozen_set(&self) -> bool { matches!(self, Self::Object(_)) && self.type_name() == "frozenset" }
+    // @smelt:end
     // @smelt:if py_object_hash
     //~ Raises where this value cannot be `used` as a key or a member.
     fn check_hash(&self, used: &str) {
@@ -574,6 +587,18 @@ impl SmeltPyValue {
             Self::Object(object) => match object.parts() {
                 // @smelt:if py_object_hash
                 Some(SmeltPyParts::Tuple(items)) => return Self::hash_all(&items, state),
+                // @smelt:if py_frozen_set
+                //~ The members in any order.
+                Some(SmeltPyParts::Set(items)) if self.is_frozen_set() => {
+                    let mut all = 0_u64;
+                    for item in &items {
+                        let mut own = ::std::hash::DefaultHasher::new();
+                        item.hash_into(&mut own)?;
+                        all = all.wrapping_add(::std::hash::Hasher::finish(&own));
+                    }
+                    all.hash(state);
+                }
+                // @smelt:end
                 Some(_) => return Err(object.type_name()),
                 None => match object.hashed_as() {
                     SmeltPyHashed::Answer(value) => value.hash(state),
@@ -833,7 +858,7 @@ impl<T: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPrimSet<T> 
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
-        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(|items| items.into_iter().collect()), _ => None })
+        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) /*@if py_frozen_set*/if !value.is_frozen_set() /*@end*/=> items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(|items| items.into_iter().collect()), _ => None })
     }
 }
 // @smelt:end
@@ -913,7 +938,7 @@ impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyTyped for SmeltJsSet<T> {
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
-        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_value).collect(), _ => None })
+        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) /*@if py_frozen_set*/if !value.is_frozen_set() /*@end*/=> items.iter().map(T::from_py_value).collect(), _ => None })
     }
 }
 impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMap<K, V> {

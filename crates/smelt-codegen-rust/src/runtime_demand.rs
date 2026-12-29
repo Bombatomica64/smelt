@@ -401,6 +401,8 @@ declare_needs! {
     ListOrder,
     /// A Python tuple of any length (`py_tuple.rs`).
     PyTuple,
+    /// Python's `frozenset` (`py_frozen_set.rs`).
+    PyFrozenSet,
     /// The checks of a Python call bound at run time (`py_call_binding.rs`).
     PyCallBinding,
     /// The calls of a Python function value whose argument count only the run
@@ -914,6 +916,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::PyRepr,
             Need::SmeltList,
         ],
+    ),
+    (
+        Need::PyFrozenSet,
+        &[Need::PyException, Need::PyInt, Need::PyRepr, Need::PrimSet],
     ),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
@@ -2392,6 +2398,7 @@ impl RuntimeDemand {
             ClassRuntime::PyProcess => self.add(Need::PyProcess),
             ClassRuntime::PyTemporary => self.add(Need::PyTemporary),
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
+            ClassRuntime::PyFrozenSet => self.add(Need::PyFrozenSet),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),
             ClassRuntime::EventEmitter => self.add(Need::EventEmitter),

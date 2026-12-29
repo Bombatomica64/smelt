@@ -101,6 +101,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Set(_)) => Some("set"),
             Some(Type::Tuple(_)) => Some("tuple"),
             Some(Type::Class { .. }) if self.any_length_item(value_ty).is_some() => Some("tuple"),
+            Some(Type::Class { .. }) if self.frozen_members(value_ty).is_some() => Some("frozenset"),
             Some(Type::Class { .. }) => None,
             _ => {
                 return Err(SmeltError::unsupported(

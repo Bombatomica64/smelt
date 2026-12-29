@@ -922,6 +922,7 @@ impl ModuleBuilder<'_> {
             "list" => Some(PyInstanceTarget::List),
             "dict" => Some(PyInstanceTarget::Dict),
             "set" => Some(PyInstanceTarget::Set),
+            "frozenset" => Some(PyInstanceTarget::FrozenSet),
             "tuple" => Some(PyInstanceTarget::Tuple),
             _ => None,
         };
@@ -977,6 +978,7 @@ impl ModuleBuilder<'_> {
                 | (Some(Type::Set(_)), PyInstanceTarget::Set)
                 | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Tuple) if self.any_length_item(member).is_some() => InstanceAnswer::Always,
+                (Some(Type::Class { .. }), PyInstanceTarget::FrozenSet) if self.frozen_members(member).is_some() => InstanceAnswer::Always,
                 // `OrderedDict`, `defaultdict` and `Counter` are subclasses of `dict`.
                 (Some(&Type::Class { name, .. }), PyInstanceTarget::Dict)
                     if self.ctx.krate.symbols.get(name).and_then(PyCollectionClass::from_class_name).is_some_and(|class| class != PyCollectionClass::Deque) =>
@@ -1404,7 +1406,7 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `ty` is, or holds, one held at a protocol.
     fn holds_protocol_value(&self, ty: TypeId) -> bool {
         self.is_protocol_value(ty)
-            || (self.py_collection_item_type(ty).is_some() || self.any_length_item(ty).is_some() || matches!(
+            || (self.py_collection_item_type(ty).is_some() || self.is_immutable_container(ty) || matches!(
                 self.ctx.krate.types.get(ty),
                 Some(Type::Optional(..) | Type::Union(_) | Type::List(_) | Type::Set(_) | Type::Tuple(_) | Type::Dict(..))
             )) && self.ctx.krate.types.get(ty).is_some_and(|held| held.children().any(|child| self.holds_protocol_value(child)))
@@ -1475,7 +1477,7 @@ impl ModuleBuilder<'_> {
                 }
                 Type::Class { name: class, args: Vec::new() }
             }
-            PyInstanceTarget::List | PyInstanceTarget::Dict | PyInstanceTarget::Set | PyInstanceTarget::Tuple => return None,
+            PyInstanceTarget::List | PyInstanceTarget::Dict | PyInstanceTarget::Set | PyInstanceTarget::FrozenSet | PyInstanceTarget::Tuple => return None,
         };
         Some(self.intern_type(ty))
     }

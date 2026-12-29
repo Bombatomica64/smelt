@@ -514,6 +514,7 @@ impl FunctionEmitter<'_> {
                 PyInstanceTarget::List => "List",
                 PyInstanceTarget::Dict => "Dict",
                 PyInstanceTarget::Set => "Set",
+                PyInstanceTarget::FrozenSet => "FrozenSet",
                 PyInstanceTarget::Tuple => "Tuple",
                 PyInstanceTarget::Class(_) => "",
             };

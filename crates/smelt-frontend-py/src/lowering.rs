@@ -1153,6 +1153,7 @@ include!("lowering/list.rs");
 include!("lowering/callable_references.rs");
 // Tuples of any length (`*args`, `tuple[T, ...]`).
 include!("lowering/any_length_tuples.rs");
+include!("lowering/frozen_sets.rs");
 // `*xs` and `**d` at a call, and values only their slot types.
 include!("lowering/packed_arguments.rs");
 // Calls whose argument count only the run tells.

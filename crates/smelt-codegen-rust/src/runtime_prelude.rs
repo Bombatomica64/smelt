@@ -573,6 +573,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "counted_calls" => Need::CountedCalls,
         "list_order" => Need::ListOrder,
         "py_tuple" => Need::PyTuple,
+        "py_frozen_set" => Need::PyFrozenSet,
         "py_memo" => Need::PyMemo,
         "module_state" => Need::ModuleState,
         "py_value" => Need::PyValue,

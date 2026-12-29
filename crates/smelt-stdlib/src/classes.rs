@@ -81,6 +81,10 @@ pub enum StdlibClass {
     /// runtime type. The class's one type argument is the item type. A tuple
     /// of a written length is a Rust tuple.
     PyTuple,
+    /// Python's `frozenset[T]`, backed by the generated concrete
+    /// `SmeltPyFrozenSet<S>` runtime type. The class's one type argument is the
+    /// `set` that holds the members.
+    PyFrozenSet,
     /// JavaScript `RegExp`, backed by the generated regex runtime shim.
     RegExp,
     /// JavaScript `Set`, represented by set HIR values.
@@ -408,6 +412,7 @@ impl StdlibClass {
                     | Self::PyRange
                     | Self::PyLibrary(_)
                     | Self::PyTuple
+                    | Self::PyFrozenSet
             )
     }
 
@@ -455,6 +460,7 @@ impl StdlibClass {
                 PyLibraryClass::TemporaryDirectory => ClassRuntime::PyTemporary,
             },
             Self::PyTuple => ClassRuntime::PyTuple,
+            Self::PyFrozenSet => ClassRuntime::PyFrozenSet,
             Self::Response => ClassRuntime::Response,
             Self::Request => ClassRuntime::Request,
             Self::EventEmitter => ClassRuntime::EventEmitter,
@@ -571,6 +577,9 @@ pub const PY_RANGE_CLASS_NAME: &str = "__SmeltPyRange";
 /// Reserved synthetic class name of a Python tuple of any length (see
 /// [`StdlibClass::PyTuple`]).
 pub const PY_TUPLE_CLASS_NAME: &str = "__SmeltPyTuple";
+/// Reserved synthetic class name of a Python `frozenset` (see
+/// [`StdlibClass::PyFrozenSet`]).
+pub const PY_FROZEN_SET_CLASS_NAME: &str = "__SmeltPyFrozenSet";
 
 /// `Array.prototype` methods that READ an array without mutating it.
 ///
@@ -644,6 +653,7 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         PY_ORDERED_DICT_CLASS_NAME => Some(StdlibClass::PyOrderedDict),
         PY_RANGE_CLASS_NAME => Some(StdlibClass::PyRange),
         PY_TUPLE_CLASS_NAME => Some(StdlibClass::PyTuple),
+        PY_FROZEN_SET_CLASS_NAME => Some(StdlibClass::PyFrozenSet),
         "MatchFnResult" => Some(StdlibClass::MatchFnResult),
         "RegExp" => Some(StdlibClass::RegExp),
         "Set" => Some(StdlibClass::Set),
@@ -849,6 +859,8 @@ pub enum ClassRuntime {
     PyTemporary,
     /// A Python tuple of any length (`*args`, `tuple[T, ...]`).
     PyTuple,
+    /// Python's `frozenset`.
+    PyFrozenSet,
     /// WHATWG `Response`.
     Response,
     /// WHATWG `Request`.

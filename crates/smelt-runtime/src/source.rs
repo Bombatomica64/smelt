@@ -407,6 +407,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_tuple.rs"),
     },
     RuntimeModule {
+        name: "py_frozen_set",
+        source: include_str!("runtime/py_frozen_set.rs"),
+    },
+    RuntimeModule {
         name: "py_value",
         source: include_str!("runtime/py_value.rs"),
     },

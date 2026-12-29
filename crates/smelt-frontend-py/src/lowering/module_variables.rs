@@ -676,6 +676,9 @@ impl ModuleBuilder<'_> {
         if in_place && self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(None);
         }
+        if let Some(frozen) = self.frozen_set_update(aug.op, current, rhs, span, body)? {
+            return Ok(Some(frozen));
+        }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))
         })?;

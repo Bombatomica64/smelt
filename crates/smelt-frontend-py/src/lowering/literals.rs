@@ -1059,14 +1059,14 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let Some(hint) = type_hint else {
+        let Some(expected) = type_hint else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
                 "lambda expressions need an expected `Callable[...]` type from their context \
                  (annotate the assignment target or call parameter)",
             ));
         };
-        let hint = if self.is_python_value(hint) { self.any_lambda_type(lambda) } else { hint };
+        let hint = if self.is_python_value(expected) { self.any_lambda_type(lambda) } else { expected };
         let Some(function) = self.callable_type(hint).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
@@ -1668,7 +1668,9 @@ impl ModuleBuilder<'_> {
             Operator::BitXor => smelt_hir::SetBinaryOp::SymmetricDifference,
             _ => return Err(SmeltError::unsupported(span, format!("binary operator '{op}' is not defined for sets"))),
         };
-        self.set_algebra(set_op, (lhs, rhs), ("set operators require two sets of the same element type", span), body).map(Some)
+        let made = self.set_algebra(set_op, (lhs, rhs), ("set operators require two sets of the same element type", span), body)?;
+        // The first operand says which of the two kinds the answer is.
+        Ok(Some(if self.is_frozen_view(lhs, body) { self.frozen(made, body) } else { made }))
     }
 
     /// The set `op` makes of two others, refused with `mismatch` where no type holds

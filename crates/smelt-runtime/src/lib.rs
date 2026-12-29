@@ -179,6 +179,7 @@ mod runtime {
     include!("runtime/py_re_syntax.rs");
     include!("runtime/py_re.rs");
     include!("runtime/py_tuple.rs");
+    include!("runtime/py_frozen_set.rs");
     include!("runtime/py_value.rs");
     include!("runtime/py_value_ops.rs");
     include!("runtime/py_value_methods.rs");

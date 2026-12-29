@@ -147,7 +147,8 @@ fn smelt_py_operate(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyV
             // @smelt:if prim_set
             let (minuend, subtrahend) = (left.parts(), right.parts());
             if let (Some(members), Some(taken)) = (minuend.as_ref().and_then(SmeltPyParts::members), subtrahend.as_ref().and_then(SmeltPyParts::members)) {
-                return Ok(members.iter().filter(|member| !taken.contains(member)).cloned().collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value());
+                let kept = members.iter().filter(|member| !taken.contains(member)).cloned().collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value();
+                return Ok(/*@if py_frozen_set*/if left.is_frozen_set() { smelt_py_frozen(kept) } else { /*@end*/kept/*@if py_frozen_set*/ }/*@end*/);
             }
             // @smelt:end
         }
@@ -244,7 +245,11 @@ fn smelt_py_combined(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPy
             let (mine, theirs) = (own.iter().collect::<::std::collections::HashSet<_>>(), other.iter().collect::<::std::collections::HashSet<_>>());
             let kept = own.iter().filter(|member| op == SmeltPyArithmetic::Or || theirs.contains(member) == (op == SmeltPyArithmetic::And));
             let added = other.iter().filter(|member| op != SmeltPyArithmetic::And && !mine.contains(member));
-            Some(kept.chain(added).cloned().collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value())
+            let made = kept.chain(added).cloned().collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value();
+            // @smelt:if py_frozen_set
+            if left.is_frozen_set() { return Some(smelt_py_frozen(made)); }
+            // @smelt:end
+            Some(made)
         }
         // @smelt:end
         // @smelt:if js_keyed
@@ -271,6 +276,9 @@ fn smelt_py_arithmetic_in_place(op: SmeltPyArithmetic, left: &SmeltPyValue, righ
     // @smelt:if py_value_methods
     //~ `s |= t`, `s &= t`, `s ^= t` and `d |= e` are the methods that change it.
     let method = match (op, left.parts(), right.parts()) {
+        // @smelt:if py_frozen_set
+        _ if left.is_frozen_set() => None,
+        // @smelt:end
         (SmeltPyArithmetic::Or, Some(SmeltPyParts::Dict(_)), _) if left.type_name() != "Counter" => Some("update"),
         (SmeltPyArithmetic::Or, Some(SmeltPyParts::Set(_)), Some(SmeltPyParts::Set(_))) => Some("update"),
         (SmeltPyArithmetic::And, Some(SmeltPyParts::Set(_)), Some(SmeltPyParts::Set(_))) => Some("intersection_update"),

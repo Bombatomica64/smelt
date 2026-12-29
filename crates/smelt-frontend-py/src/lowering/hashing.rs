@@ -200,7 +200,7 @@ impl ModuleBuilder<'_> {
                 let all = self.py_numeric_call(PyNumericOp::HashTuple, hashes, span, body);
                 Self::block_result(Some(block), all, body)
             }
-            Some(Type::Class { .. }) if self.any_length_item(ty).is_some() => self.dynamic_hash(value, span, body),
+            Some(Type::Class { .. }) if self.is_immutable_container(ty) => self.dynamic_hash(value, span, body),
             Some(Type::Class { name, .. }) => self.instance_hash(value, name, span, body),
             _ => self.dynamic_hash(value, span, body),
         }

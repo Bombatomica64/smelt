@@ -340,6 +340,9 @@ impl ModuleBuilder<'_> {
         if in_place && self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(());
         }
+        if let Some(frozen) = self.frozen_set_update(aug.op, current, rhs, span, body)? {
+            return self.store_updated(frozen, (&aug.target, written), body, block);
+        }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             let op = aug.op;
             SmeltError::unsupported(
@@ -389,7 +392,12 @@ impl ModuleBuilder<'_> {
             let name = self.bind_temporary(compound, span, body, block);
             body.push_expr(HirExpr { kind: ExprKind::Local(name), ty: compound_ty, span })
         };
-        let stored = if self.is_narrowed(&aug.target) { self.store_place(&aug.target, body)? } else { written };
+        self.store_updated(updated, (&aug.target, written), body, block)
+    }
+
+    /// Stores `updated` where `written` was read, the place `target` names.
+    fn store_updated(&mut self, updated: smelt_hir::ExprId, (place, written): (&Expr, smelt_hir::ExprId), body: &mut Body, block: smelt_hir::BlockId) -> Result<(), SmeltError> {
+        let stored = if self.is_narrowed(place) { self.store_place(place, body)? } else { written };
         let target = self.subscript_store_target(stored, body)?;
         let value = self.stored_in(updated, target, body);
         body.push_stmt_to_block(block, HirStmt::Assign { target, value });

@@ -31,6 +31,7 @@ mod environment;
 mod float_dict_keys;
 mod float_text;
 mod flow_narrowing;
+mod frozen_sets;
 mod function_identity;
 mod function_type_arguments;
 mod generic_call_joins;

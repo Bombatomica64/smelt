@@ -357,12 +357,19 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let element_ty = *set_element_ty;
+        let is_frozen = self.is_frozen_view(set, body);
+        if is_frozen {
+            Self::require_frozen_set_method(method, self.span(call.range()))?;
+        }
         if method == "copy" {
             if !call.arguments.args.is_empty() || !call.arguments.keywords.is_empty() {
                 return Err(SmeltError::unsupported(
                     self.span(call.range()),
                     "set.copy() requires no arguments",
                 ));
+            }
+            if is_frozen {
+                return Ok(Some(self.whole_tuple(set, body)));
             }
             return Ok(Some(body.push_expr(HirExpr {
                 kind: ExprKind::SetCopy { set },
@@ -388,7 +395,7 @@ impl ModuleBuilder<'_> {
                 let left = if index == 0 { set } else { made };
                 made = self.set_algebra(op, (left, other), (SET_ITEMS, span), body)?;
             }
-            return Ok(Some(made));
+            return Ok(Some(if is_frozen { self.frozen(made, body) } else { made }));
         }
         let update = match method {
             // Each takes every item of the others, or drops it.
