@@ -131,9 +131,15 @@ struct Lookups {
     multiple_inheritance_hierarchy: std::collections::HashSet<Symbol>,
 }
 
-/// Lazily built [`Lookups`], which never serialize and never survive a clone.
+/// Lazily built answers, which never serialize and never survive a clone.
 #[derive(Default)]
-pub struct MirIndex(OnceLock<Lookups>);
+pub struct MirIndex {
+    /// The lookups.
+    lookups: OnceLock<Lookups>,
+    /// Whether a container is stored to at another type than its own
+    /// ([`Mir::has_wider_names`]).
+    wider_names: OnceLock<bool>,
+}
 
 impl Clone for MirIndex {
     fn clone(&self) -> Self {
@@ -150,7 +156,7 @@ impl std::fmt::Debug for MirIndex {
 impl Mir {
     /// The lookups, built on first use.
     fn lookups(&self) -> &Lookups {
-        self.index.0.get_or_init(|| {
+        self.index.lookups.get_or_init(|| {
             Lookups {
                 // A program with a duplicate never gets here (lowering and the
                 // validator both reject it); should one be built by hand, the
@@ -186,6 +192,15 @@ impl Mir {
     /// Drops the lookups, for a pass that has rewritten this MIR.
     pub(crate) fn clear_index(&mut self) {
         self.index = MirIndex::default();
+    }
+
+    /// [`crate::seen_at::stores_through_a_wider_name`] of this MIR.
+    #[must_use]
+    pub fn has_wider_names(&self) -> bool {
+        *self
+            .index
+            .wider_names
+            .get_or_init(|| crate::seen_at::stores_through_a_wider_name(self))
     }
 
     /// The class named `name`.

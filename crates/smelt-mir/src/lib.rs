@@ -70,6 +70,8 @@ pub mod presence;
 pub mod reachability;
 /// Record types that can be names of one object.
 pub mod record_storage;
+/// Where a storage is worked on through another name than its own.
+pub mod seen_at;
 /// Which types share their storage when a value of them is copied.
 pub mod shared_storage;
 pub mod sharing;
@@ -91,8 +93,6 @@ mod types;
 mod unused_records;
 /// MIR validation and diagnostics.
 mod validate;
-/// Whether a Python container can be given a value of another type.
-pub mod wide_stores;
 pub mod written_parameters;
 
 pub use closure_sites::{
