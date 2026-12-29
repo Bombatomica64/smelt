@@ -296,10 +296,7 @@ impl DisplayReader<'_> {
 
     /// Whether an item of `display`, of type `class`, has a key only running tells.
     fn is_read_from(&self, class: &TypedDictClass, display: &ruff_python_ast::ExprDict) -> bool {
-        display.items.iter().any(|item| match &item.key {
-            Some(key) => literal_key(key).is_none_or(|text| class.entry(text).is_none()),
-            None => self.has_other_keys(class, &item.value),
-        })
+        display.items.iter().any(|item| item.key.as_ref().map_or_else(|| self.has_other_keys(class, &item.value), |key| literal_key(key).is_none_or(|text| class.entry(text).is_none())))
     }
 }
 
