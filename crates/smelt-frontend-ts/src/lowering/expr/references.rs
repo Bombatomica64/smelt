@@ -1710,16 +1710,17 @@ impl ModuleBuilder<'_> {
         let Some(declared) =
             declared.filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)))
         else {
-            return Some(value);
+            return Some(self.read_of_set_global(name, value, span, body));
         };
-        Some(body.push_expr(Expr {
+        let value = body.push_expr(Expr {
             kind: ExprKind::UnknownCast {
                 value,
                 target: declared,
             },
             ty: declared,
             span,
-        }))
+        });
+        Some(self.read_of_set_global(name, value, span, body))
     }
 
     /// Build the value of a bare global-object reference (`globalThis`,
