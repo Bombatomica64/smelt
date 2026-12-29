@@ -95,6 +95,11 @@ const BUILD_ENV_VARS: &[&str] = &[
     "CARGO_UNSTABLE_CODEGEN_BACKEND",
 ];
 
+/// Folder of a project, and of its generated crate, for what `smelt build` recorded
+/// while it evaluated the program's classes. Neither Cargo nor the program reads it,
+/// and it names the project's temporary folder, which is another one in every run.
+const SPECIALIZATION_RECORDS: &str = ".smelt";
+
 /// Generated `Cargo.toml` dependencies whose presence marks a crate uncacheable
 /// (randomness, networking, databases, CLI argument parsing).
 const IMPURE_CARGO_DEPS: &[&str] = &[
@@ -659,8 +664,10 @@ fn crate_cache_key(input: &CrateRunKeyInput<'_>) -> Option<String> {
     if rustc_version_text().is_empty() {
         return None;
     }
-    let crate_files = collect_files_recursive(input.crate_dir, Some("target")).ok()?;
-    let project_files = collect_files_recursive(input.project_root, Some("dist")).ok()?;
+    let crate_files =
+        collect_files_recursive(input.crate_dir, &["target", SPECIALIZATION_RECORDS]).ok()?;
+    let project_files =
+        collect_files_recursive(input.project_root, &["dist", SPECIALIZATION_RECORDS]).ok()?;
     if crate_files.is_empty() || project_files.is_empty() {
         return None;
     }
@@ -1001,10 +1008,10 @@ fn rust_line_is_impure(line: &str, tz_explicit: bool) -> bool {
 }
 
 /// Recursively collects `(normalized_rel_path, bytes)` under `root`, skipping
-/// `skip_top_dir` at the top level and sorting deterministically by path.
-fn collect_files_recursive(root: &Path, skip_top_dir: Option<&str>) -> io::Result<FileBytes> {
+/// `skip_top_dirs` at the top level and sorting deterministically by path.
+fn collect_files_recursive(root: &Path, skip_top_dirs: &[&str]) -> io::Result<FileBytes> {
     let mut files = Vec::new();
-    collect_dir(root, root, skip_top_dir, &mut files)?;
+    collect_dir(root, root, skip_top_dirs, &mut files)?;
     files.sort_unstable_by(|left, right| left.0.cmp(&right.0));
     Ok(files)
 }
@@ -1013,7 +1020,7 @@ fn collect_files_recursive(root: &Path, skip_top_dir: Option<&str>) -> io::Resul
 fn collect_dir(
     root: &Path,
     dir: &Path,
-    skip_top_dir: Option<&str>,
+    skip_top_dirs: &[&str],
     out: &mut FileBytes,
 ) -> io::Result<()> {
     for raw_entry in fs::read_dir(dir)? {
@@ -1024,12 +1031,12 @@ fn collect_dir(
             .map_err(io::Error::other)?
             .to_string_lossy()
             .replace('\\', "/");
-        if skip_top_dir.is_some_and(|skip| rel == skip) {
+        if skip_top_dirs.contains(&rel.as_str()) {
             continue;
         }
         let file_type = entry.file_type()?;
         if file_type.is_dir() {
-            collect_dir(root, &path, None, out)?;
+            collect_dir(root, &path, &[], out)?;
         } else if file_type.is_file() {
             out.push((rel, fs::read(&path)?));
         }
@@ -1195,6 +1202,14 @@ mod tests {
         );
         write_pure_fixture(p1.path(), &rs_a1, cargo_a)?;
         write_pure_fixture(p2.path(), &rs_a2, cargo_a)?;
+        // What evaluating a class leaves in the crate names the project's folder.
+        for project in [&p1, &p2] {
+            for folder in ["dist/.smelt/specialization", ".smelt/specialization-cache"] {
+                let records = project.path().join(folder);
+                fs::create_dir_all(&records)?;
+                fs::write(records.join("k.json"), project.path().display().to_string())?;
+            }
+        }
 
         let k1 = test_key(p1.path(), "UTC", "node-parity-zone");
         let k2 = test_key(p2.path(), "UTC", "node-parity-zone");
