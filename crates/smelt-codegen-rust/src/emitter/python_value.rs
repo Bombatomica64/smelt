@@ -1312,7 +1312,7 @@ pub(crate) fn python_typed_union_impl_text(
             .collect::<Vec<_>>()
             .join(", ");
         format!(
-            "    fn misread(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> {{ [{reasons}].into_iter().find(|error| smelt_py_is_key_error(&**error)).unwrap_or_else(|| smelt_py_misfit::<Self>(value)) }}\n"
+            "    fn misread(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> {{ [{reasons}].into_iter().find(|error| smelt_py_is_key_error(error.as_ref())).unwrap_or_else(|| smelt_py_misfit::<Self>(value)) }}\n"
         )
     } else {
         String::new()

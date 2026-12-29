@@ -823,7 +823,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyTypedParams, &[Need::PyValue]),
-    (Need::PyTypedDict, &[Need::PyValueMethods]),
+    (Need::PyTypedDict, &[Need::PyValueMethods, Need::Record]),
     // A container raises Python's lookup errors (`smelt_py_key_error` is the
     // checked dict read's), counts in `int`s, prints through `repr`, and hands
     // out its contents as identity-bearing lists.
