@@ -27,9 +27,11 @@
 use std::fmt::Write as _;
 
 use smelt_hir::Symbol;
+use smelt_mir::Mir;
 
 use crate::EmitError;
 use crate::emitter::EmitContext;
+use crate::rust::RustExpr;
 
 /// The receiver of a trait object's method that takes the handle.
 const SHARED_SELF: &str = "self: ::std::rc::Rc<Self>";
@@ -368,6 +370,25 @@ pub(crate) fn address_text(context: &EmitContext, record: Symbol, handle: &str) 
         format!("{handle}.0.smelt_address()")
     } else {
         format!("::std::rc::Rc::as_ptr(&{handle}.0) as *const () as usize")
+    }
+}
+
+/// What `handle`, an expression of the record `record`'s handle type, holds: its own
+/// where nothing else has the handle, another count of it elsewhere.
+///
+/// Rust does not take apart a value whose type has a `Drop`, which the handle of some
+/// records has.
+pub(crate) fn held_by(
+    mir: &Mir,
+    context: &EmitContext,
+    record: Symbol,
+    handle: &RustExpr,
+) -> RustExpr {
+    let place = handle.read_in_place();
+    if crate::reference_storage::handle_has_drop(mir, context, record) {
+        RustExpr::chain(place.postfix(".0").into_string()).cloned_value()
+    } else {
+        place.part(0).cloned_value()
     }
 }
 

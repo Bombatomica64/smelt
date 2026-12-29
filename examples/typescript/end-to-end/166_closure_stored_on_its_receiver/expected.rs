@@ -6145,7 +6145,7 @@ impl SmeltLiveObject for Ctx {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Ctx {
-    fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Ctx {
     fn __smelt_project_into_smelt_unknown(self) -> SmeltUnknown {
@@ -6159,7 +6159,7 @@ impl SmeltFromUnknown for Ctx {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Ctx", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Sub>() { return Ctx(smelt_subclass_origin.0.clone()); }
+        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Sub>() { return Ctx(smelt_subclass_origin.0); }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "status") { smelt_result.0.borrow_mut().status = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Ctx", "status"); }
         smelt_result
