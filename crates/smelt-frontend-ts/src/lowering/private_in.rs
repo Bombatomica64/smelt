@@ -231,10 +231,11 @@ impl ModuleBuilder<'_> {
         at: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        match self.tested_frame(name, self.span(at.start, at.end), body) {
-            Some(frame) => Ok(frame),
-            None => self.class_value_expression(&declarer.text, at.start, at.end, body),
-        }
+        self.tested_frame(name, self.span(at.start, at.end), body)
+            .map_or_else(
+                || self.class_value_expression(&declarer.text, at.start, at.end, body),
+                Ok,
+            )
     }
 
     /// The class `object` was tested to be, where a private static is used on it
