@@ -47,7 +47,7 @@ phf_shared = { version = "0.14" }
 potential_utf = { version = "0.1", default-features = false, features = ["alloc", "zerovec"] }
 rand = { version = "0.10", default-features = false, features = ["std", "std_rng", "sys_rng"] }
 regex = { version = "1" }
-regex-automata = { version = "0.4", default-features = false, features = ["dfa", "hybrid", "meta", "nfa", "perf", "std", "unicode"] }
+regex-automata = { version = "0.4", default-features = false, features = ["dfa-onepass", "dfa-search", "hybrid", "meta", "nfa", "perf", "std", "unicode"] }
 regex-syntax = { version = "0.8" }
 rustc-hash = { version = "2" }
 serde = { version = "1", features = ["alloc", "derive"] }
@@ -87,7 +87,7 @@ proc-macro2 = { version = "1" }
 quote = { version = "1" }
 rand = { version = "0.10", default-features = false, features = ["std", "std_rng", "sys_rng"] }
 regex = { version = "1" }
-regex-automata = { version = "0.4", default-features = false, features = ["dfa", "hybrid", "meta", "nfa", "perf", "std", "unicode"] }
+regex-automata = { version = "0.4", default-features = false, features = ["dfa-onepass", "dfa-search", "hybrid", "meta", "nfa", "perf", "std", "unicode"] }
 regex-syntax = { version = "0.8" }
 rustc-hash = { version = "2" }
 serde = { version = "1", features = ["alloc", "derive"] }
