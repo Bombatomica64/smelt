@@ -113,7 +113,7 @@ There is no axiom and no hole. Notes on the edges:
 - A parameter needs no rule of its own. A call is an edge from the arguments to the parameters, and
   `Flow.invariant` holds for any graph.
 | `Sharing` | the model of `sharing.rs` in `smelt-mir`: which values are handed on without a copy ([`sharing.md`](sharing.md)) | `shares_as_copies`, `reads_same`: a program whose answer has no clash on any path reads at every look what it reads when every site copies |
-| `Settled` | `settled` in `sharing/check.rs`: the check of a whole answer | `settled_valid`: what it accepts has no clash on any path, whatever notes it is given |
+| `Settled` | `settled` in `sharing/check.rs`: the check of a whole answer | `settled_valid`: what it accepts has no clash on any path, whatever notes it is given. The notes of a block may leave out a reference that nothing uses from there on (`only`) |
 | `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
 
 ## What stays trusted
@@ -812,6 +812,7 @@ fail too.
 | a temporary filled again while it is read | `stores_apart`, `holds_apart`, `moves_apart` | 1 |
 | a reference to a reference points to its variable | `covers_turned` | 2 |
 | the notes of the next block need not follow | `arrived` | 0: the notes of the cases are the least ones |
+| they may leave out the references that are used, not the others | `points_only` | 0: the same |
 | `Sharing`: a reference is read at its own variable | `read_noted`, `at_lent`, `covers_turned` | not counted |
 
 And in the Rust of `check.rs`: the first six fail the shared cases, and all but the temporary fail the random programs

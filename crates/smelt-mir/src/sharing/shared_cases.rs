@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use super::check::settled;
+use super::check::{Uses, settled};
 use super::decide_tests::{compare, open_model};
 use super::search::Cost;
 use super::{Answer, Block, Body, Name, Step};
@@ -155,6 +155,7 @@ impl Case {
                 .filter(move |index| bits >> index & 1 == 1)
                 .collect::<BTreeSet<_>>()
         };
+        let uses = Uses::of_all(&self.program);
         let mut found = Vec::new();
         for copying in 0..1_usize << sites {
             for owning in 0..1_usize << names {
@@ -165,7 +166,7 @@ impl Case {
                     rest >>= count;
                 }
                 let copies = chosen(copying, sites);
-                if settled(&self.program, &self.answer(&owners, &copies)) {
+                if settled(&self.program, &self.answer(&owners, &copies), &uses) {
                     found.push(copies);
                     break;
                 }
@@ -224,7 +225,7 @@ fn the_check_answers_the_shared_cases() -> Result<(), String> {
         let mut case = Case::read(&entry["functions"])?;
         let copies = case.sites.all(&entry["copies"])?.into_iter().collect();
         let answer = case.answer(&case.owners, &copies);
-        let found = if settled(&case.program, &answer) {
+        let found = if settled(&case.program, &answer, &Uses::of_all(&case.program)) {
             "valid"
         } else {
             "clash"
