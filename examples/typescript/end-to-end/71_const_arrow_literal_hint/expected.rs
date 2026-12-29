@@ -840,7 +840,7 @@ fn main() {
     let _smelt_tmp_22: SmeltList<Opts>;
     let _smelt_tmp_23: f64;
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: Option<Opts>| {
-    let _smelt_tmp_1: Option<f64> = closure_arg_0.clone().as_ref().and_then(|_smelt_value| _smelt_value.status.clone());
+    let _smelt_tmp_1: Option<f64> = closure_arg_0.as_ref().and_then(|_smelt_value| _smelt_value.status.clone());
     let _smelt_tmp_2: f64 = _smelt_tmp_1.unwrap_or(0.0);
     let _smelt_tmp_3: JsString = JsString::from("optional ") + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(" ");

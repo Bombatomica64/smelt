@@ -129,7 +129,7 @@ impl ModuleBuilder<'_> {
             return Err(error);
         }
         if let Expr::Name(name) = call.func.as_ref()
-            && self.failed_definitions.contains(name.id.as_str())
+            && self.is_failed_name(name.id.as_str())
         {
             return Err(SmeltError::cascade(span, name.id.as_str()));
         }
@@ -257,6 +257,11 @@ impl ModuleBuilder<'_> {
                 match self.item_ref(*item) {
                     // Only lowering the arguments tells a generic class's.
                     Item::Class(class) if class.type_params.is_empty() => self.ctx.krate.types.lookup(&Type::Class { name: class.name, args: Vec::new() }),
+                    // A container of `collections`, whose methods are not those of a class.
+                    Item::Function(function) if !function.is_async => {
+                        let returned = function.return_ty;
+                        self.py_collection_of(returned).is_some().then_some(returned)
+                    }
                     _ => None,
                 }
             }
@@ -270,6 +275,17 @@ impl ModuleBuilder<'_> {
                 let owner = self.static_receiver_type(&attr.value, body)?;
                 let field = self.intern_name(attr.attr.as_str());
                 self.field_type(owner, field).ok()
+            }
+            // An item of one that has a type for its items.
+            Expr::Subscript(sub) if !sub.slice.is_slice_expr() => {
+                let owner = self.static_receiver_type(&sub.value, body)?;
+                if let Some(held) = self.py_collection_of(owner) {
+                    return (held.class != PyCollectionClass::Deque).then_some(held.value);
+                }
+                match self.ctx.krate.types.get(owner) {
+                    Some(&(Type::Dict(_, value) | Type::List(value))) => Some(value),
+                    _ => None,
+                }
             }
             _ => None,
         }
@@ -912,7 +928,7 @@ impl ModuleBuilder<'_> {
     /// constructor.
     fn unwritten_parameters(&self, function: &Function, is_bound: bool) -> usize {
         let first = function.params.first().and_then(|param| self.ctx.krate.symbols.get(param.name));
-        let has_receiver = is_bound && matches!(function.owner, FunctionOwner::ClassMethod { .. }) && first == Some("self");
+        let has_receiver = is_bound && matches!(function.owner, FunctionOwner::ClassMethod { .. }) && matches!(first, Some("self" | "this"));
         usize::from(has_receiver || first == Some("__smelt_args"))
     }
 

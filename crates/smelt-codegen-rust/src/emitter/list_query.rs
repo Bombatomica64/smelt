@@ -612,7 +612,7 @@ impl FunctionEmitter<'_> {
         let flattened_text = match self.mir.types.get(function_ty.return_ty) {
             Some(Type::List(callback_item_ty)) => {
                 let value_text = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     *callback_item_ty,
                     *dest_item_ty,
                     &self.render_scope(),
@@ -625,7 +625,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_)) => {
                 let unknown_ty = self.type_id(Type::Unknown)?;
                 let value_text = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     unknown_ty,
                     *dest_item_ty,
                     &self.render_scope(),
@@ -824,7 +824,7 @@ impl FunctionEmitter<'_> {
             let array =
                 self.erase_rendered(&RustExpr::path("smelt_array").cloned_value(), list_ty)?;
             return Ok(ListCallbackIterationParts {
-                prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.delimited()),
+                prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.named_for_a_look().delimited()),
                 iter_text: walked_array(borrow),
                 call_args: vec![self.carrier_format(self.carrier()?, format_args!(
                     "SmeltList::from(vec![{item}, SmeltUnknown::Number(smelt_index as f64), {array}])", item = item.delimited(), array = array.delimited()
@@ -917,7 +917,7 @@ impl FunctionEmitter<'_> {
             (
                 format!(
                     "let smelt_array = {owned_list_text}; ",
-                    owned_list_text = owned_list_text.delimited()
+                    owned_list_text = owned_list_text.named_for_a_look().delimited()
                 ),
                 walked_array(borrow),
             )
@@ -990,30 +990,24 @@ impl FunctionEmitter<'_> {
         let unknown_ty = self.type_id(Type::Unknown)?;
         let mut call_args = Vec::new();
         if let Some(item_param_ty) = function_ty.params.first().copied() {
-            call_args.push(
-                self.callback_call_arg_expr(
-                    function_ty,
-                    0,
+            call_args.push(self.callback_call_arg_expr(
+                function_ty,
+                0,
+                item_param_ty,
+                &self.rendered_at_type(
+                    &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Undefined")),
+                    unknown_ty,
                     item_param_ty,
-                    self.rendered_at_type(
-                        &self.carrier_expr(
-                            self.carrier()?,
-                            &RustExpr::atom("SmeltUnknown::Undefined"),
-                        ),
-                        unknown_ty,
-                        item_param_ty,
-                        &self.render_scope(),
-                    )?
-                    .into_string(),
-                ),
-            );
+                    &self.render_scope(),
+                )?,
+            ));
         }
         if let Some(index_param_ty) = function_ty.params.get(1).copied() {
             call_args.push(self.callback_call_arg_expr(
                 function_ty,
                 1,
                 index_param_ty,
-                self.callback_index_expr(index_param_ty)?.into_string(),
+                &self.callback_index_expr(index_param_ty)?,
             ));
         }
         let call_text = self.callback_invocation_expr(function_ty, &call_args.join(", "));
@@ -1237,9 +1231,9 @@ impl FunctionEmitter<'_> {
                 ));
             };
             if index == INDEX_ARG_INDEX {
-                let position = self.callback_index_expr(param_ty)?.into_string();
+                let position = self.callback_index_expr(param_ty)?;
                 call_args.push(
-                    self.callback_call_arg_expr(function_ty, index, param_ty, position)
+                    self.callback_call_arg_expr(function_ty, index, param_ty, &position)
                         .into_string(),
                 );
                 continue;

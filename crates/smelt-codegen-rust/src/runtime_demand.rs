@@ -528,6 +528,9 @@ declare_needs! {
     /// linked to it rather than copied (`into_linked_list`,
     /// `crate::list_links::shares_elements`).
     RecordListLinks,
+    /// A list of functions at a slot whose functions have another Rust type,
+    /// linked to it (`into_linked_function_list`, `crate::list_links::settle`).
+    FunctionListLinks,
     /// A list of a generic class's instance read through a handle at other type
     /// arguments, linked to it (`into_viewed_list`, `crate::class_widening`).
     ViewedLists,
@@ -903,6 +906,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     // The two element types are a live record and its dictionary view.
     (Need::RecordListLinks, &[Need::Unknown, Need::LinkedLists]),
+    (
+        Need::FunctionListLinks,
+        &[Need::FunctionIdentity, Need::LinkedLists],
+    ),
     (
         Need::ViewedLists,
         &[Need::Unknown, Need::LiveArrays, Need::LinkedLists],
@@ -2194,7 +2201,7 @@ impl RuntimeDemand {
                         self.add(Need::WideTuple);
                     }
                 }
-                Type::None(smelt_hir::Absence::Null) => self.add(Need::JsNull),
+                Type::None(smelt_hir::Absence::Null | smelt_hir::Absence::Declined) => self.add(Need::JsNull),
                 // Nothing beyond the always-emitted core: a scalar, a type
                 // parameter, the unit, a dict that is no record, a tuple
                 // narrower than three.
@@ -2371,6 +2378,7 @@ impl RuntimeDemand {
         self.scan_rvalue(value);
         self.scan_loose_equality(mir, locals, value);
         self.scan_list_order(mir, locals, value);
+        self.scan_js_order(mir, locals, value);
         if let Rvalue::ExternalClassInstance { class, args } = value
             && regexp_literal(mir, *class, args).is_some()
         {
@@ -3057,6 +3065,38 @@ fn holds_list(types: &smelt_hir::TypeInterner, ty: smelt_hir::TypeId) -> bool {
 }
 
 impl RuntimeDemand {
+    /// A JavaScript sort asks its items for their text and for `undefined`: an
+    /// item that is neither a string nor a scalar answers by its erased copy,
+    /// one of a type parameter where its type argument may be absent.
+    fn scan_js_order(&mut self, mir: &Mir, locals: &[LocalDecl], value: &Rvalue) {
+        let is_param =
+            |ty: smelt_hir::TypeId| matches!(mir.types.get(ty), Some(Type::TypeParam { .. }));
+        if let Rvalue::ListSort { list, .. } = value
+            && let Some(ty) = crate::place_types::operand_ty(mir, locals, list)
+            && matches!(mir.types.get(ty), Some(Type::List(item)) if is_param(*item))
+        {
+            self.add(Need::NullishTest);
+        }
+        if !has_python(mir)
+            && crate::js_order::ordered_by_text(mir, locals, value).is_some_and(|item| {
+                !is_param(item)
+                    && !matches!(
+                        mir.types.get(item),
+                        Some(
+                            Type::String
+                                | Type::PyStr
+                                | Type::Bool
+                                | Type::Int
+                                | Type::FixedInt(_)
+                                | Type::Float
+                        )
+                    )
+            })
+        {
+            self.add(Need::Unknown);
+        }
+    }
+
     /// Python's `<` of two values that are, or hold, a list orders the lists.
     fn scan_list_order(&mut self, mir: &Mir, locals: &[LocalDecl], rvalue: &Rvalue) {
         if let Rvalue::Binary {

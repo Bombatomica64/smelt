@@ -285,6 +285,9 @@ impl ModuleBuilder<'_> {
         if name == "NotImplemented" {
             return Ok(self.not_implemented(span, body));
         }
+        if self.is_failed_name(name) {
+            return Err(SmeltError::cascade(span, name));
+        }
         Err(SmeltError::unsupported(
             span,
             format!("unresolved name '{name}'"),

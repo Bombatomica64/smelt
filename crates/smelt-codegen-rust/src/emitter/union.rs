@@ -586,7 +586,9 @@ impl FunctionEmitter<'_> {
         self.context.union_name(self.mir, ty)
     }
 
-    /// Erase `value_text` to `SmeltUnknown` when its type is a concrete union.
+    /// `value_text`, of type `ty`, as the `SmeltUnknown` whose tag is looked at:
+    /// its erasure where `ty` is a concrete union or a type parameter this scope
+    /// spells as a Rust generic, neither of which has that tag.
     ///
     /// A concrete union stores a tagged `SmeltUnion…` enum, but JavaScript value
     /// operations (string coercion, structural `match`/`matches!`, `typeof`,
@@ -603,11 +605,14 @@ impl FunctionEmitter<'_> {
     /// the source expression is a place read as often as it is a temporary, so
     /// the clone belongs here rather than at each call site. Cloning a
     /// temporary is redundant but harmless; moving a place is a hard error.
-    pub(super) fn erase_concrete_union_expr(
+    pub(super) fn erased_to_inspect(
         &self,
         value_text: &RustExpr,
         ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if self.is_lifted_type_param(ty) {
+            return self.erase_rendered(&value_text.cloned_value(), ty);
+        }
         if self.concrete_union_members(ty).is_none() {
             return Ok(value_text.to_owned());
         }
@@ -1270,7 +1275,7 @@ impl FunctionEmitter<'_> {
             let is_callable = matches!(self.mir.types.get(member), Some(Type::Function(_)));
             let extracted = if is_callable {
                 self.extract_present(
-                    &RustExpr::path("value"),
+                    &RustExpr::bound("value"),
                     member,
                     &RenderScope::lexical(member_scope.clone()),
                 )?
@@ -1284,7 +1289,7 @@ impl FunctionEmitter<'_> {
                     format_args!("<{member_text} as SmeltFromUnknown>::smelt_from_unknown(value)"),
                 ))
             } else {
-                self.extract_present(&RustExpr::path("value"), member, &self.render_scope())?
+                self.extract_present(&RustExpr::bound("value"), member, &self.render_scope())?
             };
             if Some(position) == order.len().checked_sub(1) {
                 body.push_str(&format!(
@@ -1960,7 +1965,7 @@ impl FunctionEmitter<'_> {
         let rendered_value = self.rvalue_expr_for_dest(value, unknown_ty)?;
         let field_name = self.symbol_source_name(field)?;
         let union_text = self.union_name(base_ty);
-        let erased = self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
+        let erased = self.erased_to_inspect(&self.local_value(base)?, base_ty)?;
         Ok(format!(
             "{{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {union_text}::from_smelt_unknown(smelt_erased); }}",
             self.local_mut_value(base)?.delimited(),

@@ -383,9 +383,9 @@ impl FunctionEmitter<'_> {
             ""
         };
         Ok(RustExpr::atom(format!(
-            "matches!(smelt_unknown_js_relational_ordering(&({}), &({})), Some({strict}{or_equal}))",
-            left.delimited(),
-            right.delimited()
+            "matches!(smelt_unknown_js_relational_ordering({}, {}), Some({strict}{or_equal}))",
+            left.looked_at().delimited(),
+            right.looked_at().delimited()
         )))
     }
 }

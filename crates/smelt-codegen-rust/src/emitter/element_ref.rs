@@ -191,10 +191,11 @@ impl FunctionEmitter<'_> {
     /// `read`, a field read of an object that may be stored into, scoped so
     /// the guard ends with the block.
     pub(super) fn released_field_read(read: &RustExpr) -> RustExpr {
-        RustExpr::owned_block(format!(
+        RustExpr::loose(format!(
             "{{ let smelt_field = {}; smelt_field }}",
             read.delimited()
         ))
+        .owned()
     }
 
     /// `(*xs.element_ref(i, || missing))` for an element read of a plain list

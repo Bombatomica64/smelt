@@ -1,0 +1,7 @@
+state IDLE number 4 state BUSY
+True False 1
+Shelf(first=<Color.RED: 'red'>, label='none') False
+Shelf(first=<Color.RED: 'red'>, label=<Color.RED: 'red'>) True True RED
+True <Color.RED: 'red'> red! True
+state BUSY number 3 lamp text
+True False off red

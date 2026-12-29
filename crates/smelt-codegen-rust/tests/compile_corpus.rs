@@ -1716,16 +1716,7 @@ struct ExpectedFailure {
 ///
 /// A record whose fixture no longer exists also fails the tier, so this table
 /// cannot rot silently.
-const EXPECTED_FIXTURE_FAILURES: &[ExpectedFailure] = &[
-    // Each of these fails for the cause in its record, independent of the
-    // callback-generics work.
-    ExpectedFailure {
-        name: "static_generic_method_callback",
-        errors: 1,
-        cause: "a static generic method's callback parameter is emitted at the declared, not \
-                the substituted, type (E0308)",
-    },
-];
+const EXPECTED_FIXTURE_FAILURES: &[ExpectedFailure] = &[];
 
 /// Reads the fixture corpus from [`FIXTURE_DIR`], sorted by name.
 ///

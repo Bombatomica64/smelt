@@ -184,18 +184,12 @@ impl ModuleBuilder<'_> {
         Ok(Some(self.py_collection_type(class, args)))
     }
 
-    /// A container class named in annotation position without its type
-    /// arguments: refused, because the element types are what make it typed.
-    fn bare_py_collection_annotation(&self, annotation: &Expr) -> Option<SmeltError> {
+    /// A container class that `annotation` names without its type arguments, as
+    /// `Counter`: one of any values, as `list` alone is.
+    fn bare_py_collection_annotation(&mut self, annotation: &Expr) -> Option<TypeId> {
         let class = self.py_collection_class_of(annotation)?;
-        Some(SmeltError::unsupported(
-            self.span(annotation.range()),
-            format!(
-                "`{name}` needs its type arguments in an annotation, e.g. `{name}[{example}]`",
-                name = class.python_name(),
-                example = if class.arity() == 1 { "int" } else { "str, int" }
-            ),
-        ))
+        let any = self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, self.span(annotation.range()), class.python_name());
+        Some(self.py_collection_type(class, vec![any; class.arity()]))
     }
 
     /// Push one container method call typed `ty`.
@@ -235,7 +229,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, TypeId), SmeltError> {
         let span = self.span(iterable.range());
-        let hint = item.map(|element| self.intern_type(Type::List(element)));
+        // What says its own type is any iterable of the items, not a list of them.
+        let says_its_type = matches!(iterable, Expr::Name(_) | Expr::Attribute(_) | Expr::StringLiteral(_) | Expr::FString(_));
+        let hint = item.filter(|_| !says_its_type).map(|element| self.intern_type(Type::List(element)));
         let written = self.expression_with_hint(iterable, body, hint)?;
         let value = self.iterable_as_list(written, body);
         let value_ty = Self::expr_ty(body, value);
@@ -544,6 +540,9 @@ impl ModuleBuilder<'_> {
                     }
                 };
                 (format!("lambda: {empty}"), format!("<class '{}'>", name.id.as_str()))
+            }
+            Expr::Name(name) if let Some(class) = self.py_collection_class_of(factory) => {
+                (format!("lambda: {}()", name.id.as_str()), format!("<class 'collections.{}'>", class.python_name()))
             }
             Expr::Name(name) if matches!(self.items.get(name.id.as_str()).map(|item| self.item_ref(*item)), Some(Item::Class(_))) => {
                 let module = self.module_name();

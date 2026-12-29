@@ -423,6 +423,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "linked_lists" => Need::LinkedLists,
         "removals" => Need::Removals,
         "record_list_links" => Need::RecordListLinks,
+        "function_list_links" => Need::FunctionListLinks,
         "viewed_lists" => Need::ViewedLists,
         "function_identity" => Need::FunctionIdentity,
         "js_keyed" => Need::JsKeyed,

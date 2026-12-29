@@ -207,25 +207,51 @@ impl FunctionEmitter<'_> {
             && self.is_callable_handle(self.place_ty(place)?)?
             && !self.place_expr(place)?.is_borrowed_callback()
         {
-            // The function may know another length than its type.
-            let own_length = if self.context.demand().has(Need::FunctionLengths) {
-                format!(
-                    "{read}(&smelt_identity_source, {length}.0)",
-                    read = smelt_stdlib::runtime_symbols::function_length::READ_TYPED_OR
-                )
-            } else {
-                format!("{length}.0")
-            };
-            return Ok(Some(RustExpr::atom(format!(
-                "{{ let smelt_identity_source = {source}; let smelt_erased_callback = {callback}; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction {{ callback: smelt_erased_callback, length: {own_length}, object: None }} }}",
-                source = self.place_expr(place)?.cloned_value().delimited(),
-                callback = callback.delimited()
-            ))));
+            return Ok(Some(self.erased_from_identity_source(
+                &self.place_expr(place)?,
+                &callback,
+                length,
+            )));
         }
         Ok(Some(RustExpr::loose(format!(
             "SmeltErasedFunction {{ callback: {callback}, length: {length}.0, object: None }}",
             callback = callback.delimited()
         ))))
+    }
+
+    /// The erased callable of the typed function `source`, which `callback` calls
+    /// under the name `smelt_identity_source`; `length` is what its type says.
+    pub(super) fn erased_from_identity_source(
+        &self,
+        source: &RustExpr,
+        callback: &RustExpr,
+        length: usize,
+    ) -> RustExpr {
+        // The function may know another length than its type.
+        let own_length = if self.context.demand().has(Need::FunctionLengths) {
+            format!(
+                "{read}(&smelt_identity_source, {length}.0)",
+                read = smelt_stdlib::runtime_symbols::function_length::READ_TYPED_OR
+            )
+        } else {
+            format!("{length}.0")
+        };
+        RustExpr::atom(format!(
+            "{{ let smelt_identity_source = {source}; let smelt_erased_callback = {callback}; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction {{ callback: smelt_erased_callback, length: {own_length}, object: None }} }}",
+            source = source.cloned_value().delimited(),
+            callback = callback.delimited()
+        ))
+    }
+
+    /// Whether a function of type `source` may count its arguments
+    /// ([`super::counted_calls`]).
+    pub(super) fn may_count_calls(&self, source: &FunctionType) -> bool {
+        self.context.demand().has(Need::CountedCalls)
+            && source.rest.is_none()
+            && self
+                .context
+                .counted_calls()
+                .reach(self.mir, &source.params, source.return_ty)
     }
 
     /// `adapted`, the callback made of the typed function `smelt_identity_source`
@@ -236,12 +262,7 @@ impl FunctionEmitter<'_> {
             return Ok(adapted);
         };
         let place = operand.place().filter(|_| {
-            self.context.demand().has(Need::CountedCalls)
-                && source.rest.is_none()
-                && self
-                    .context
-                    .counted_calls()
-                    .reach(self.mir, &source.params, source.return_ty)
+            self.may_count_calls(source)
                 && !self.only_holds(operand, |called| !counted_calls::counts_its_list(called))
         });
         let Some(held) = place else {
@@ -253,10 +274,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(adapted);
         }
-        Ok(RustExpr::atom(format!(
-            "smelt_whole_callback(smelt_callable_object_key(&smelt_identity_source), {})",
-            adapted.delimited()
-        )))
+        Ok(whole_callback(&adapted))
     }
 
     /// Adapt a typed function operand to the runtime callback stored by
@@ -491,9 +509,9 @@ impl FunctionEmitter<'_> {
             return self.borrowed_default_function_expr(target, callee_bindings);
         }
         if let Some(local) = operand.local()
-            && let Some(id) = self.borrowed_selector(local)?
+            && let Some(callback) = self.borrowed_callback(local)?
         {
-            return self.borrowed_selector_expr(id);
+            return self.borrowed_callback_expr(&callback);
         }
         if let Some(adapter) =
             self.function_shape_adapter(operand, target, true, callee_bindings)?
@@ -645,4 +663,13 @@ pub(crate) fn is_erased_unknown_rest_function_in(
                 Some(Type::Unknown | Type::Never)
             )
     )
+}
+
+/// `adapted`, the callback made of the typed function `smelt_identity_source`,
+/// or the function that one holds only a part of.
+pub(super) fn whole_callback(adapted: &RustExpr) -> RustExpr {
+    RustExpr::atom(format!(
+        "smelt_whole_callback(smelt_callable_object_key(&smelt_identity_source), {})",
+        adapted.delimited()
+    ))
 }

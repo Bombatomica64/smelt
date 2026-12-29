@@ -51,6 +51,10 @@ pub enum UnresolvedTypeArgument {
     /// The source instantiates another signature than the item lowered here: an
     /// overload, whose parameters are not the implementation's.
     OtherSignature,
+    /// A parameter of the source names it and none of the lowered item does:
+    /// `payloadOf<T>(reply: Reply & Branded<T>)` takes an object whose brand
+    /// nothing stores, so what the caller's type claims of it is not checked.
+    DroppedByLowering,
     /// The checker resolved it to a type that has no spelling where it is used.
     NotSpelled,
     /// The checker's answer is `any`, which states nothing.
@@ -63,10 +67,11 @@ pub enum UnresolvedTypeArgument {
 
 impl UnresolvedTypeArgument {
     /// Every reason, in declaration order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::SynthesizedUse,
         Self::SynthesizedParameter,
         Self::OtherSignature,
+        Self::DroppedByLowering,
         Self::NotSpelled,
         Self::AnyType,
         Self::NotInstantiated,
@@ -80,6 +85,7 @@ impl UnresolvedTypeArgument {
             Self::SynthesizedUse => "synthesized-use",
             Self::SynthesizedParameter => "synthesized-parameter",
             Self::OtherSignature => "other-signature",
+            Self::DroppedByLowering => "dropped-by-lowering",
             Self::NotSpelled => "not-spelled",
             Self::AnyType => "any-type",
             Self::NotInstantiated => "not-instantiated",

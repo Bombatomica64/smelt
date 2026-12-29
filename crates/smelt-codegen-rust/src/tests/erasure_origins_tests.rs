@@ -153,10 +153,10 @@ fn a_lost_record_leaves_the_use_unexplained() {
     );
 }
 
-/// No argument says what the parameter is: each language loses it at the
-/// generic function, when its instance is chosen.
+/// No argument says what the parameter is, and the function is generic all the
+/// same: the type is lost at the call that leaves it open.
 #[test]
-fn a_type_parameter_no_call_fixes_is_lost_at_instance_selection() {
+fn a_type_parameter_a_call_leaves_open_is_lost_at_the_call() {
     let typescript = typescript(
         "function none<T>(): T[] {\n  return [];\n}\n\
          export function use(): number {\n  const empty = none();\n  return empty.length;\n}\n",
@@ -165,12 +165,20 @@ fn a_type_parameter_no_call_fixes_is_lost_at_instance_selection() {
         "from typing import TypeVar\n\nT = TypeVar(\"T\")\n\n\ndef none() -> list[T]:\n    return []\n\n\n\
          def use() -> int:\n    empty = none()\n    return len(empty)\n",
     );
-    for program in [typescript, python] {
+    for (program, lost_as) in [
+        (typescript, (LossStage::Frontend, "unfilled-generic")),
+        (python, (LossStage::CallSite, "erased-generic")),
+    ] {
         let view = program.traced();
         let found = origin(&view, UseKind::Value, ("use", "empty"));
+        assert_eq!((found.stage, found.reason.as_str()), lost_as, "{found:#?}");
+        let span = found.span.expect("a place in the source");
         assert_eq!(
-            (found.stage, found.reason.as_str(), found.owner.as_str()),
-            (LossStage::LiftGate, "erased-generic", "none"),
+            program.text.get(
+                usize::try_from(span.start).expect("a place in the text")
+                    ..usize::try_from(span.end).expect("a place in the text")
+            ),
+            Some("none()"),
             "{found:#?}"
         );
     }
@@ -316,10 +324,13 @@ fn a_type_hir_has_and_optimized_mir_does_not_is_lost_there() {
     }
 }
 
-/// A bounded type parameter is erased for the erased argument one call passes:
-/// what is behind it is that argument, however far it was handed on.
+/// An erased argument is lost where it is given: the generic functions it goes
+/// through keep their type parameters, so nothing in them is erased for it.
+///
+/// Corrected expectation. Old requirement: one erased argument erased `inner`
+/// and `middle` for every caller, and each use there named the argument.
 #[test]
-fn a_parameter_erased_by_its_caller_has_the_loss_of_the_argument() {
+fn an_erased_argument_is_lost_in_its_caller_alone() {
     let program = typescript(
         "function inner<T extends object>(value: T): T {\n  return value;\n}\n\
          function middle<T extends object>(value: T): T {\n  return inner(value);\n}\n\
@@ -328,12 +339,8 @@ fn a_parameter_erased_by_its_caller_has_the_loss_of_the_argument() {
     let view = program.traced();
     for owner in ["inner", "middle"] {
         assert_eq!(
-            lost(&program, origin(&view, UseKind::Value, (owner, "value"))),
-            (
-                LossStage::Source,
-                "external-type",
-                "middle(JSON.parse(text))"
-            ),
+            uses(&view, UseKind::Value, (owner, "value")).len(),
+            0,
             "{owner}"
         );
     }

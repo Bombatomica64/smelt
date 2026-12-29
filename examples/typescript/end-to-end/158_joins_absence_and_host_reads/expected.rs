@@ -5307,6 +5307,12 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
     value
 }
 
+/// [`smelt_not_null`] of a value that is only looked at.
+fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
+    smelt_refuse_null(value, expected);
+    value
+}
+
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
     if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }
@@ -6433,9 +6439,9 @@ pub(crate) async fn response_facts() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(201.0, JsString::from("Made"), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("hi")));
     let maybe: Option<SmeltResponse> = Some(_smelt_tmp_3);
     let missing: Option<SmeltResponse> = None::<SmeltResponse>;
-    let status: Option<f64> = maybe.clone().as_ref().map(|_smelt_value| _smelt_value.status());
-    let _smelt_tmp_6: Option<bool> = maybe.clone().as_ref().map(|_smelt_value| _smelt_value.ok());
-    let _smelt_tmp_7: Option<JsString> = maybe.clone().as_ref().map(|_smelt_value| JsString::from(_smelt_value.status_text()));
+    let status: Option<f64> = maybe.as_ref().map(|_smelt_value| _smelt_value.status());
+    let _smelt_tmp_6: Option<bool> = maybe.as_ref().map(|_smelt_value| _smelt_value.ok());
+    let _smelt_tmp_7: Option<JsString> = maybe.as_ref().map(|_smelt_value| JsString::from(_smelt_value.status_text()));
     let _smelt_tmp_8: Option<f64> = missing.as_ref().map(|_smelt_value| _smelt_value.status());
     let _ = { smelt_console_log(format_args!("{} {} {} {}", match &status { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_6 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_7 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_8 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_10 = !(maybe.is_none());

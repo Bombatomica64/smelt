@@ -64,6 +64,11 @@ pub(crate) struct MintedItems {
     /// accessor `__smelt_fn_typed_<key>_<ordinal>`.
     pub(crate) function_item_typed_accessors:
         ::std::cell::RefCell<::std::collections::BTreeMap<(usize, String), (usize, String)>>,
+    /// The function items read as a value at a type naming a type parameter in
+    /// scope (`return same` in `function stepFor<S>(): (x: S) => S`): each has
+    /// an accessor `__smelt_fn_at_<key>` that keeps one value per type the
+    /// parameter is given, so two reads at one type are `===`.
+    pub(crate) function_item_generic_accessors: RefCell<std::collections::BTreeSet<usize>>,
     /// One generated conversion function per class type recovered from an
     /// erased value: `__smelt_from_unknown_record_<ordinal>(SmeltUnknown) -> T`.
     ///
@@ -126,6 +131,8 @@ pub(super) struct MintedMark {
     function_item_erased_fn_accessors: Vec<usize>,
     /// Keys of `function_item_typed_accessors`.
     function_item_typed_accessors: Vec<(usize, String)>,
+    /// Keys of `function_item_generic_accessors`.
+    function_item_generic_accessors: Vec<usize>,
     /// Keys of `record_conversion_helpers`.
     record_conversion_helpers: Vec<String>,
     /// Keys of `record_adapter_helpers`.
@@ -159,6 +166,7 @@ impl MintedItems {
             function_item_accessors,
             function_item_erased_fn_accessors,
             function_item_typed_accessors,
+            function_item_generic_accessors,
             record_conversion_helpers,
             record_adapter_helpers,
             value_erasure_helpers,
@@ -178,6 +186,11 @@ impl MintedItems {
                 .borrow()
                 .keys()
                 .cloned()
+                .collect(),
+            function_item_generic_accessors: function_item_generic_accessors
+                .borrow()
+                .iter()
+                .copied()
                 .collect(),
             record_conversion_helpers: record_conversion_helpers.borrow().keys().cloned().collect(),
             record_adapter_helpers: record_adapter_helpers.borrow().keys().cloned().collect(),
@@ -201,6 +214,7 @@ impl MintedItems {
             function_item_accessors,
             function_item_erased_fn_accessors,
             function_item_typed_accessors,
+            function_item_generic_accessors,
             record_conversion_helpers,
             record_adapter_helpers,
             value_erasure_helpers,
@@ -218,6 +232,11 @@ impl MintedItems {
             function_item_typed_accessors,
             &mark.function_item_typed_accessors,
         );
+        function_item_generic_accessors.borrow_mut().retain(|key| {
+            mark.function_item_generic_accessors
+                .binary_search(key)
+                .is_ok()
+        });
         retain_keys(record_conversion_helpers, &mark.record_conversion_helpers);
         retain_keys(record_adapter_helpers, &mark.record_adapter_helpers);
         retain_keys(value_erasure_helpers, &mark.value_erasure_helpers);
@@ -333,6 +352,13 @@ impl EmitContext {
                     .keys()
                     .map(|(key, _)| *key),
             );
+            identity_keys.extend(
+                self.minted
+                    .function_item_generic_accessors
+                    .borrow()
+                    .iter()
+                    .copied(),
+            );
         }
         // The item's `Function.prototype.name`, carried on its value wrappers.
         let item_names: HashMap<usize, &str> = mir
@@ -424,6 +450,22 @@ impl EmitContext {
             };
             out.push_str(&format!(
                 "\ntype SmeltFnTyped{key}_{ordinal} = {rendered_type};\nfn __smelt_fn_typed_{key}_{ordinal}() -> SmeltFnTyped{key}_{ordinal} {{\n    thread_local! {{ static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped{key}_{ordinal}> = ::std::cell::OnceCell::new(); }}\n    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| {{ let smelt_function: SmeltFnTyped{key}_{ordinal} = {body};{link} smelt_function }}).clone())\n}}\n"
+            ));
+        }
+
+        // One value per item and type it is read at, where that type names a
+        // type parameter of the reader: which types those are is only known
+        // where the reader is instantiated.
+        for key in self.minted.function_item_generic_accessors.borrow().iter() {
+            let link = if links_identity {
+                format!(
+                    " smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_{key}());"
+                )
+            } else {
+                String::new()
+            };
+            out.push_str(&format!(
+                "\nfn __smelt_fn_at_{key}<F: ?Sized + 'static>(smelt_make: impl FnOnce() -> ::std::rc::Rc<F>) -> ::std::rc::Rc<F> {{\n    thread_local! {{ static SMELT_FN_AT: ::std::cell::RefCell<::std::collections::HashMap<::std::any::TypeId, ::std::rc::Rc<dyn ::std::any::Any>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }}\n    let smelt_known = SMELT_FN_AT.with(|smelt_at| smelt_at.borrow().get(&::std::any::TypeId::of::<F>()).cloned());\n    if let Some(smelt_function) = smelt_known.and_then(|smelt_any| smelt_any.downcast_ref::<::std::rc::Rc<F>>().cloned()) {{ return smelt_function; }}\n    let smelt_function = smelt_make();{link}\n    SMELT_FN_AT.with(|smelt_at| smelt_at.borrow_mut().insert(::std::any::TypeId::of::<F>(), ::std::rc::Rc::new(smelt_function.clone())));\n    smelt_function\n}}\n"
             ));
         }
 

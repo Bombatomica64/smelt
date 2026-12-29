@@ -50,7 +50,7 @@ pub(crate) fn claimed_results(mir: &Mir) -> BTreeMap<FuncId, Vec<ClaimedResult>>
     let mut results: BTreeMap<FuncId, Vec<ClaimedResult>> = BTreeMap::new();
     for function in &mir.functions {
         for param in &function.type_params {
-            if bodies(mir, function).any(|body| claims(mir, function, body, param.name)) {
+            if claims_values(mir, function, param.name) {
                 claimed.insert((function.id, param.name));
             }
         }
@@ -82,6 +82,24 @@ pub(crate) fn claimed_results(mir: &Mir) -> BTreeMap<FuncId, Vec<ClaimedResult>>
     results
 }
 
+/// Whether `function` puts a value that is none of its type parameter `param`
+/// where a type says one is.
+fn claims_values(mir: &Mir, function: &MirFunction, param: Symbol) -> bool {
+    bodies(mir, function).any(|body| claims(mir, function, body, param))
+}
+
+/// Whether `function` claims a value to be of its type parameter `param` and is
+/// given a callback that may answer any value, so that the value may be what
+/// the callback answered.
+pub(crate) fn claims_an_answer(mir: &Mir, function: &MirFunction, param: Symbol) -> bool {
+    function
+        .params
+        .iter()
+        .filter_map(|given| function.locals.get(given.index()))
+        .any(|given| answers_erased(mir, given.ty))
+        && claims_values(mir, function, param)
+}
+
 /// The body of `function` and those of the closures in it.
 fn bodies<'mir>(
     mir: &'mir Mir,
@@ -110,9 +128,8 @@ fn claims(mir: &Mir, function: &MirFunction, body: MirBody<'_>, param: Symbol) -
     };
     body.blocks.iter().any(|block| {
         let returned = match &block.terminator {
-            Some(Terminator::Return(value)) if matches!(body.owner, BodyOwner::Function(_)) => {
-                slots.claimed_at(function.return_ty, &slots.types_read([value]))
-            }
+            Some(Terminator::Return(value)) => returned_ty(mir, function, body.owner)
+                .is_some_and(|ty| slots.claimed_at(ty, &slots.types_read([value]))),
             _ => false,
         };
         returned
@@ -125,6 +142,17 @@ fn claims(mir: &Mir, function: &MirFunction, body: MirBody<'_>, param: Symbol) -
                 slot_ty(mir, body.locals, statement).is_some_and(|ty| slots.filled_by(ty, value))
             })
     })
+}
+
+/// What the body `owner`, of `function` or a closure in it, returns.
+fn returned_ty(mir: &Mir, function: &MirFunction, owner: BodyOwner) -> Option<TypeId> {
+    match owner {
+        BodyOwner::Function(_) => Some(function.return_ty),
+        BodyOwner::Closure(id) => mir
+            .closures
+            .get(id.index())
+            .map(|closure| closure.return_ty),
+    }
 }
 
 /// The slots of one body, for one type parameter.
@@ -144,7 +172,11 @@ impl Slots<'_> {
     }
 
     /// Whether `value` claims to be of the parameter in a slot of type `slot`.
+    /// Making a closure claims nothing: what its body returns may.
     fn filled_by(&self, slot: TypeId, value: &Rvalue) -> bool {
+        if matches!(value, Rvalue::Closure { .. }) {
+            return false;
+        }
         let mut read = Vec::new();
         value.reads(|operand| read.extend(self.types_read([operand])));
         self.claimed_at(slot, &read)

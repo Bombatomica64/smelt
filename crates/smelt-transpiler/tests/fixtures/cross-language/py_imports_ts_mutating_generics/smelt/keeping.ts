@@ -17,4 +17,8 @@ export class Shelf {
     this.first = name;
     return before;
   }
+
+  merge(other: string): string | null {
+    return this.first === null ? null : this.first + other;
+  }
 }

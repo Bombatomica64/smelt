@@ -73,8 +73,9 @@ impl SmeltDate {
 //~ The frontend dispatches every member of a `Date`-bounded receiver as the
 //~ `Date` operation it is (`d.getTime()`, `d.setDate(..)`), so the generic
 //~ body only needs the date behind a `D`: `smelt_date()` hands out the same
-//~ shared handle, and the emitter's date templates run on it. Only
-//~ `SmeltDate` implements it; a `Date` subclass keeps the erased parameter.
+//~ shared handle, and the emitter's date templates run on it. A call that
+//~ gives anything but a `Date` (an `any`, a `Date` subclass) is made at the
+//~ erased value, which hands out the date it holds.
 /// What generic code reads through a `Date` bound: the date itself.
 #[allow(dead_code)]
 pub trait DateLike {
@@ -82,8 +83,21 @@ pub trait DateLike {
     fn smelt_date(&self) -> SmeltDate;
     //~ `getTime()`.
     fn get_time(&self) -> f64 { self.smelt_date().get_time() }
+    //~ `setTime(..)` and what every other setter stores; answers the time value.
+    fn set_smelt_time(&self, time_ms: f64) -> f64 { self.smelt_date().set_time(time_ms).get_time() }
 }
 impl DateLike for SmeltDate { fn smelt_date(&self) -> SmeltDate { self.clone() } }
+
+// @smelt:item-end
+
+// @smelt:item impl_DateLike_for_SmeltUnknown when date & unknown
+/// The date behind an erased value, which a caller that has only an `any` gives.
+//~ A `Date` subclass keeps its time value in its marker record, so a setter
+//~ writes there; the record of a plain `Date` writes through to the date.
+impl DateLike for SmeltUnknown {
+    fn smelt_date(&self) -> SmeltDate { SmeltDate::smelt_from_unknown(self.clone()) }
+    fn set_smelt_time(&self, time_ms: f64) -> f64 { let time_ms = SmeltDate::clip(time_ms); if let Self::Object(date) = self { date.insert("__smelt_date", Self::Number(time_ms)); } time_ms }
+}
 
 // @smelt:item-end
 

@@ -34,11 +34,11 @@ fn typed_program(name: &str, erased: &[&str]) -> TestResult {
 /// Behaviour, against `CPython`: a builtin, a class, a bound, a static and an
 /// unbound method, a callable instance and a `partial` passed where a callable
 /// is wanted. The receiver and what a `partial` holds are those of the moment
-/// it is made. Types: only a callable at `T` held in a list or an optional
-/// is still erased.
+/// it is made. Types: nothing is erased, a callable at `T` held in a list or an
+/// optional included.
 #[test]
 fn callables_named_as_values() -> TestResult {
-    typed_program("generic_callables_named_as_values", &["fs", "opt"])
+    typed_program("generic_callables_named_as_values", &[])
 }
 
 /// Behaviour, against `CPython`: lambdas before and after what they receive, by
@@ -47,6 +47,14 @@ fn callables_named_as_values() -> TestResult {
 #[test]
 fn lambdas_take_their_types_from_the_call() -> TestResult {
     typed_program("generic_lambdas", &["hof_hof_lam", "hof_hof_named"])
+}
+
+/// Behaviour, against `CPython`: a lambda that a generic function lends its
+/// items reads them under every operator of their type: whole numbers of any
+/// size, text, tuples, sets, lists, dictionaries and optionals.
+#[test]
+fn lambdas_read_the_items_they_are_lent() -> TestResult {
+    typed_program("generic_lent_values", &[])
 }
 
 /// Behaviour, against `CPython`: arguments of several types keep each value as

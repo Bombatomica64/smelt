@@ -475,7 +475,9 @@ pub fn to_hir_with_options(
     let program = std::rc::Rc::clone(&ctx.program_classes);
     let distinct = program.distinct_classes();
     let text = distinct.text_of(path, source);
-    let module_ast = parse_module(text, file_id)?;
+    let mut module_ast = parse_module(text, file_id)?;
+    chained_assignment::split(&mut module_ast.body);
+    dict_slots::declare_held_classes(&mut module_ast.body);
     let specialization = lowering::specialization_for_path(path, text, options.specialization);
     // Resolve Python types via `ty` (no-op unless the `ty` feature is enabled).
     // The stem only names `ty`'s temporary module; lookups are keyed by offset.
@@ -511,9 +513,12 @@ fn is_generated_stub_file(path: &str, source: &str) -> bool {
 }
 
 pub(crate) mod attribute_accessors;
+mod chained_assignment;
+mod dict_slots;
 pub(crate) mod distinct_classes;
 pub(crate) mod enum_class;
 pub(crate) mod helpers;
+pub(crate) mod kept_members;
 pub(crate) mod lowering;
 pub(crate) mod name_resolution;
 pub(crate) mod package_shims;

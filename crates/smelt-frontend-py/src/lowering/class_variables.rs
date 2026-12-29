@@ -77,6 +77,8 @@ pub struct ProgramClasses {
     decorators: ProgramDecorators,
     /// The names of classes that several modules declare.
     distinct: crate::distinct_classes::DistinctClasses,
+    /// The annotations that keep the object put in their slot.
+    kept_members: crate::kept_members::KeptMembers,
     /// The types `ty` finds in each module of a program of several, with the
     /// module's path and source.
     types: Vec<(String, String, crate::ty_resolve::ResolvedTypes)>,
@@ -98,6 +100,8 @@ pub struct ProgramClasses {
     waiting_errors: std::cell::RefCell<Vec<SmeltError>>,
     /// The names of the copies of functions the program has.
     copies: std::cell::RefCell<HashSet<String>>,
+    /// The copy lowered for each instance (`smelt_hir::instances`).
+    made_copies: std::cell::RefCell<HashMap<InstanceId, MadeCopy>>,
     /// How a call of a value of each type that a protocol describes binds its
     /// arguments.
     described_callables: std::cell::RefCell<HashMap<TypeId, Vec<LocalCallback>>>,
@@ -164,6 +168,14 @@ impl ProgramClasses {
     /// The types of the module at `path`, when they were found in `source`.
     pub(crate) fn types_of(&self, path: &str, source: &str) -> Option<crate::ty_resolve::ResolvedTypes> {
         self.types.iter().find(|(known, text, _)| known == path && text == source).map(|(_, _, types)| types.clone())
+    }
+
+    /// The same program, with what the slots of `modules`, each its path and its
+    /// source, keep (`kept_members.rs`).
+    #[must_use]
+    pub fn with_kept_members(mut self, modules: &[(String, String)]) -> Self {
+        self.kept_members = crate::kept_members::KeptMembers::read(modules.iter().map(|(path, source)| (path.as_str(), source.as_str())));
+        self
     }
 
     /// The same program, with what its decorators may name.
@@ -356,6 +368,7 @@ impl ModuleBuilder<'_> {
             let mut program = ProgramClasses::default();
             program.add(stores);
             program.add_copied_stores();
+            program.kept_members = crate::kept_members::KeptMembers::of_modules(&[(self.path.clone(), module.clone())]);
             self.enter_program(std::rc::Rc::new(program));
         }
     }

@@ -1223,7 +1223,7 @@ impl Uses<'_> {
                 (Some(Type::Optional(inner, absence)), _) => {
                     match absence {
                         Absence::Undefined => arms.undefined = true,
-                        Absence::Null => arms.null = true,
+                        Absence::Null | Absence::Declined => arms.null = true,
                     }
                     pending.push((*inner, scope));
                 }

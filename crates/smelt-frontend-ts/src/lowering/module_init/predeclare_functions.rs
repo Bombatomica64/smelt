@@ -5,7 +5,7 @@
 use super::super::checker_types::iterator_shape::returned_expression_spans;
 use super::super::support::is_implemented_overload_signature;
 use super::super::{AssertionNarrowing, ModuleBuilder, RestParam};
-use crate::{OverloadSignature, SmeltError};
+use crate::{CloserResults, OverloadSignature, SmeltError};
 use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
 use smelt_hir::{ErasureReason, Function, FunctionOwner, FunctionType, Item, Param, Type};
 use std::collections::HashSet;
@@ -57,7 +57,7 @@ impl ModuleBuilder<'_> {
         let Some(id) = &function.id else {
             return;
         };
-        if let Ok(signature) = self.overload_signature(function) {
+        if let Ok(signature) = self.overload_signature(function, None) {
             let name = id.name.as_str();
             self.functions.push_overload(name.to_owned(), signature);
             let declared = self.functions.overloads(name).cloned().unwrap_or_default();
@@ -66,9 +66,14 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower a TypeScript overload declaration into callable metadata.
+    ///
+    /// A function with a body may leave out the type of a parameter that has a
+    /// default, and the return type: `lowered` is that function, with those its
+    /// body was found to have.
     pub(in crate::lowering) fn overload_signature(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
+        lowered: Option<&Function>,
     ) -> Result<OverloadSignature, SmeltError> {
         let mut type_params = self.push_function_type_parameter_scope(
             function.type_parameters.as_deref(),
@@ -83,7 +88,13 @@ impl ModuleBuilder<'_> {
         }
         let result = (|| {
             let mut params = Vec::new();
-            for param in &function.params.items {
+            for (index, param) in function.params.items.iter().enumerate() {
+                if param.type_annotation.is_none()
+                    && let Some(found) = lowered.and_then(|lowered| lowered.params.get(index))
+                {
+                    params.push(found.ty);
+                    continue;
+                }
                 let annotation = param.type_annotation.as_ref().ok_or_else(|| {
                     SmeltError::unsupported(
                         self.span(param.span.start, param.span.end),
@@ -131,6 +142,7 @@ impl ModuleBuilder<'_> {
                     .as_ref()
                     .map(|annotation| self.overload_return_types(annotation))
                     .transpose()?
+                    .or_else(|| lowered.map(|lowered| (lowered.return_ty, None)))
                     .ok_or_else(|| {
                         SmeltError::unsupported(
                             self.span(function.span.start, function.span.end),
@@ -163,8 +175,10 @@ impl ModuleBuilder<'_> {
                         _ => None,
                     })
                     .collect(),
-                body: None,
                 bindings: Vec::new(),
+                keeps_arity: false,
+                closer_results: CloserResults::None,
+                given: Vec::new(),
             })
         })();
         self.pop_type_parameter_scope();
