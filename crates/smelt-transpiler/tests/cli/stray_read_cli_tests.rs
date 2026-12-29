@@ -12,7 +12,7 @@
 use std::{fs, path::Path};
 
 use crate::common::{
-    TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, generated_fn, smelt_in,
+    TempProject, TestResult, ensure, ensure_program_prints, generated_fn, smelt_in,
 };
 
 /// Builds and runs the fixture `name`, checks it prints `expected` and answers
@@ -31,8 +31,7 @@ fn generated(name: &str, expected: &str) -> TestResult<String> {
          [output]\ntarget = \"dist\"\ncrate-name = \"reads\"\nkind = \"program\"\nbuild = false\n",
     )?;
     smelt_in(root, &["build"])?;
-    let output = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(&output, &expected.to_owned(), format!("{name}: output"))?;
+    ensure_program_prints(root, expected, format!("{name}: output"))?;
     let mut program = String::new();
     for file in fs::read_dir(root.join("dist/src"))? {
         let path = file?.path();

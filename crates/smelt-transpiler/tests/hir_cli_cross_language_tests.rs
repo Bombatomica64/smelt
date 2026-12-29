@@ -5,9 +5,9 @@ mod common;
 use std::fs;
 
 use common::{
-    SharedDepsCrate, TempProject, TestResult, cargo_run_manifest, cargo_run_shared, ensure,
-    ensure_eq, ensure_node_agrees, every_failure, example_dir, example_is_selected, example_names,
-    smelt, smelt_shared, utf8_path, verify_end_to_end_example, verify_python_end_to_end_example,
+    TempProject, TestResult, ensure, ensure_eq, ensure_node_agrees, ensure_program_prints,
+    every_failure, example_dir, example_is_selected, example_names, smelt, utf8_path,
+    verify_end_to_end_example, verify_python_end_to_end_example,
 };
 
 #[test]
@@ -44,8 +44,7 @@ build = true
 
     // `result` is a Python `float` printed by the Python entry, so CPython
     // prints `5.0`, not JavaScript's `5`.
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"5.0\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "5.0\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -67,7 +66,7 @@ entries = ["src/main.py"]
 [output]
 target = "./dist"
 crate-name = "cross_main_name"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -100,12 +99,7 @@ build = true
     // The dependency's own statement runs first.
     // `result` is a Python `float` printed by the Python entry, so CPython
     // prints `10.0`, not JavaScript's `10`.
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"loaded\n10.0\n".to_owned(),
-        "unexpected stdout",
-    )?;
+    ensure_program_prints(project_path, "loaded\n10.0\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -127,7 +121,7 @@ entries = ["src/main.py", "src/lib/__init__.py"]
 [output]
 target = "./dist"
 crate-name = "py_package_import"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -142,8 +136,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"15\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "15\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -165,7 +158,7 @@ entries = ["src/main.py", "src/httpx/__init__.py"]
 [output]
 target = "./dist"
 crate-name = "py_package_namespace_import"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -180,8 +173,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"15\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "15\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -203,7 +195,7 @@ entries = ["src/main.py"]
 [output]
 target = "./dist"
 crate-name = "py_ast_import_discovery"
-build = true
+build = false
 "#,
     )?;
     fs::write(project_path.join("src/pkg/__init__.py"), "")?;
@@ -239,8 +231,7 @@ print(result)
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"14\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "14\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -262,7 +253,7 @@ entries = ["src/main.ts", "src/math.py"]
 [output]
 target = "./dist"
 crate-name = "ts_imports_py"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -277,8 +268,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"13\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "13\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -419,7 +409,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "named_local_callback"
-build = true
+build = false
 "#,
     )?;
     fs::write(project_path.join("src/main.ts"), NAMED_LOCAL_CALLBACK_MAIN)?;
@@ -428,10 +418,9 @@ build = true
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
     // Every observer has to agree with the direct call on the first line.
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"true\na,ab\na,ab\ntrue\nfalse\na\nA,ABC,AB,ABCD\n2\n".to_owned(),
+    ensure_program_prints(
+        project_path,
+        "true\na,ab\na,ab\ntrue\nfalse\na\nA,ABC,AB,ABCD\n2\n",
         "unexpected stdout",
     )?;
 
@@ -525,7 +514,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "constructor_fields"
-build = true
+build = false
 "#,
     )?;
     fs::write(project_path.join("src/main.ts"), CONSTRUCTOR_FIELDS_MAIN)?;
@@ -536,9 +525,8 @@ build = true
         generated.contains("count: f64") && generated.contains("label: JsString"),
         "constructor-function fields must be typed from their writes",
     )?;
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
+    ensure_program_prints(
+        project_path,
         &expected,
         "constructor-function field behaviour",
     )?;
@@ -632,7 +620,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "same_named_foo"
-build = true
+build = false
 "#,
     )?;
     fs::write(project_path.join("src/alpha.ts"), SAME_NAMED_FOO_ALPHA)?;
@@ -643,10 +631,9 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"1/alpha-inner\nbetabeta/7\ngamma:true\n".to_owned(),
+    ensure_program_prints(
+        project_path,
+        "1/alpha-inner\nbetabeta/7\ngamma:true\n",
         "each module must read its own `Foo`",
     )?;
     Ok(())
@@ -689,7 +676,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "duplicate_class_name"
-build = true
+build = false
 "#,
     )?;
     // Both modules export a class named `Node`, with disjoint members: if the
@@ -706,12 +693,7 @@ build = true
     // Each class answers with its OWN members. Before the fix this failed to
     // lower at all ("unknown class method `bump`"); a rename that lost the
     // declaring module's field metadata instead printed an empty first line.
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"abc\n1\n2\n".to_owned(),
-        "unexpected stdout",
-    )?;
+    ensure_program_prints(project_path, "abc\n1\n2\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -806,7 +788,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "self_constructing_class"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -827,14 +809,12 @@ build = true
 
     // `describe('a')` sees the child the insert stored; `describe('b')` sees
     // nothing. Before the fix the generated crate did not compile at all.
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"set
+    ensure_program_prints(
+        project_path,
+        "set
 none
 1
-"
-        .to_owned(),
+",
         "unexpected stdout",
     )?;
 
@@ -916,7 +896,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ambiguous_class_name"
-build = true
+build = false
 "#,
     )?;
     fs::write(project_path.join("src/first.ts"), AMBIGUOUS_CLASS_LOSER)?;
@@ -928,14 +908,12 @@ build = true
 
     // Each class answers with its own members, and the winner's record holds
     // what its own method stored. Before the fix this did not lower at all.
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"first
+    ensure_program_prints(
+        project_path,
+        "first
 set
 none
-"
-        .to_owned(),
+",
         "unexpected stdout",
     )?;
 
@@ -1052,7 +1030,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "cross_kind_type_name"
-build = true
+build = false
 "#,
     )?;
     fs::write(project_path.join("src/shape.ts"), CROSS_KIND_NON_CLASSES)?;
@@ -1067,17 +1045,15 @@ build = true
     // values, the alias reached through the cycle with the CLASS (not the
     // union), the union alias with its own narrowing, and the interface with
     // its own field. Before the fix the crate did not compile.
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"held
+    ensure_program_prints(
+        project_path,
+        "held
 held/unwrapped
 named
 text:plain
 number:7
 tag:shape
-"
-        .to_owned(),
+",
         "unexpected stdout",
     )?;
 
@@ -1194,7 +1170,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "early_consumer"
-build = true
+build = false
 "#,
     )?;
     fs::write(project_path.join("src/context.ts"), EARLY_CONSUMER_CLASS)?;
@@ -1217,14 +1193,12 @@ build = true
     )?;
 
     // Same output as `node --experimental-strip-types` on the sources.
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"handled req
+    ensure_program_prints(
+        project_path,
+        "handled req
 handled inner
 slot 3
-"
-        .to_owned(),
+",
         "unexpected stdout",
     )?;
 
@@ -1270,7 +1244,7 @@ entries = ["src/base.ts", "src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "aliased_base"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -1288,12 +1262,7 @@ build = true
     // Node 22's output: the inherited `label` slot exists, the forwarded
     // `super(label)` filled it, and the inherited fluent method answers the
     // receiver, so the chained call reads the label it just wrote.
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"store:a/2\nstore:b\n".to_owned(),
-        "unexpected stdout",
-    )?;
+    ensure_program_prints(project_path, "store:a/2\nstore:b\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1339,17 +1308,51 @@ fn end_to_end_rust_goldens_cover_every_generated_file() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn end_to_end_examples_match_expected_outputs() -> TestResult {
-    // `example_is_selected` is unset in a normal run, so this verifies the
-    // whole corpus; the regeneration script uses it to narrow a rewrite to
-    // the fixtures it was asked for.
-    every_failure(
-        example_names("typescript", "input.ts")?
+/// The TypeScript end-to-end corpus, dealt over a few tests so that threads and
+/// CI's shards share it.
+///
+/// Every example is in exactly one of them: test `i` of `PARTS` takes each name
+/// whose position is `i` modulo their number.
+mod end_to_end_examples_match_expected_outputs {
+    use super::{TestResult, example_is_selected, example_names, verify_end_to_end_example};
+    use crate::common::every_failure;
+
+    /// Declares one test per name, and `PARTS`, the list of them.
+    macro_rules! parts {
+        ($($part:ident)*) => {
+            /// Every test of this module.
+            const PARTS: &[&str] = &[$(stringify!($part)),*];
+            $(
+                #[test]
+                fn $part() -> TestResult {
+                    verify_part(stringify!($part))
+                }
+            )*
+        };
+    }
+
+    parts! {
+        part_01 part_02 part_03 part_04 part_05 part_06 part_07 part_08
+        part_09 part_10 part_11 part_12 part_13 part_14 part_15 part_16
+    }
+
+    /// Verifies the examples of `part`. `example_is_selected` is unset in a
+    /// normal run; the regeneration script uses it to narrow a rewrite to the
+    /// fixtures it was asked for.
+    fn verify_part(part: &str) -> TestResult {
+        let index = PARTS
             .iter()
-            .filter(|name| example_is_selected(name))
-            .map(|name| verify_end_to_end_example(name)),
-    )
+            .position(|name| *name == part)
+            .ok_or("a part outside PARTS")?;
+        every_failure(
+            example_names("typescript", "input.ts")?
+                .iter()
+                .skip(index)
+                .step_by(PARTS.len())
+                .filter(|name| example_is_selected(name))
+                .map(|name| verify_end_to_end_example(name)),
+        )
+    }
 }
 
 /// Golden-checks the Python example corpus, which no test read before.
@@ -1394,7 +1397,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "namespace_rest_call"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -1433,12 +1436,7 @@ console.log(ns.compose(addOne, addOne, three)())
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"4\n5\na-b-c\n4\n5\n".to_owned(),
-        "unexpected stdout",
-    )?;
+    ensure_program_prints(project_path, "4\n5\na-b-c\n4\n5\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1488,8 +1486,7 @@ fn build_runs_runtime_fixtures() -> TestResult {
         let project = TempProject::new()?;
         let project_path = project.path();
         fs::create_dir_all(project_path.join("src"))?;
-        let shared = SharedDepsCrate::claim(name.replace('-', "_"))?;
-        let crate_name = shared.name();
+        let crate_name = name.replace('-', "_");
         fs::write(
             project_path.join("Smelt.toml"),
             format!(
@@ -1503,16 +1500,15 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "{crate_name}"
-build = true
+build = false
 "#
             ),
         )?;
         fs::write(project_path.join("src/main.ts"), &source)?;
         let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
-        smelt_shared(&["--manifest-path", &manifest_arg, "build"], &shared)?;
-        let actual_stdout = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
-        ensure_eq(
-            &actual_stdout,
+        smelt(&["--manifest-path", &manifest_arg, "build"])?;
+        ensure_program_prints(
+            project_path,
             &expected,
             format!("unexpected stdout for {name}"),
         )?;
@@ -1552,7 +1548,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "nested_compound_while"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -1585,13 +1581,8 @@ console.log(c[5][1]);
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
     // 4 choose 2 = 6 tuples; first is [0,1] and last is [2,3].
-    ensure_eq(
-        &actual_stdout,
-        &"6\n0\n1\n2\n3\n".to_owned(),
-        "unexpected stdout",
-    )?;
+    ensure_program_prints(project_path, "6\n0\n1\n2\n3\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1622,7 +1613,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "loop_body_switch"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -1659,10 +1650,9 @@ console.log(f(items));
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
     // (1+2+3) + 1 + (10+20) = 37; a dropped inner loop or non-iterating outer
     // loop would produce a smaller number.
-    ensure_eq(&actual_stdout, &"37\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "37\n", "unexpected stdout")?;
 
     Ok(())
 }

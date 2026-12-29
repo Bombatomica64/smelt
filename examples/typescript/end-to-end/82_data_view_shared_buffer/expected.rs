@@ -5415,6 +5415,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {

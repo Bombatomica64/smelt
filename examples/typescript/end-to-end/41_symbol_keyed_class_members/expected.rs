@@ -5221,6 +5221,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5667,16 +5680,16 @@ impl Holder {
     return _smelt_tmp_2;
     }
     fn __smelt_symbol_for_shared(&self) -> JsString {
-    return JsString::from("registry");
+    return smelt_text!("registry").clone();
     }
     fn __smelt_symbol_unique_same_at_914(&self) -> JsString {
-    return JsString::from("a");
+    return smelt_text!("a").clone();
     }
     fn __smelt_symbol_unique_same_at_945(&self) -> JsString {
-    return JsString::from("b");
+    return smelt_text!("b").clone();
     }
     fn plain(&self) -> JsString {
-    return JsString::from("plain");
+    return smelt_text!("plain").clone();
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]

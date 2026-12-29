@@ -5231,6 +5231,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6056,7 +6069,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_5: SmeltList<f64>;
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_0: SmeltList<f64> = countdowns()?;
-    _smelt_tmp_1 = JsString::join(_smelt_tmp_0.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    _smelt_tmp_1 = JsString::join(_smelt_tmp_0.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_1)); };
     let mut _smelt_tmp_3: SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>> = kept();
     _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: ::std::rc::Rc<dyn Fn(f64) -> f64>, _arg0: f64, _arg1: &SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>>| {
@@ -6067,7 +6080,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_1: f64 = (closure_arg_0)(3.0);
     _smelt_tmp_1
     }); let smelt_array = &_smelt_tmp_3; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_6 = JsString::join(_smelt_tmp_5.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    _smelt_tmp_6 = JsString::join(_smelt_tmp_5.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     let _smelt_tmp_8: f64 = in_block(true)?;
     let _smelt_tmp_9: f64 = in_block(false)?;

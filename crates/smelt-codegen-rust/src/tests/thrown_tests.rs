@@ -35,9 +35,9 @@ function boom(asRecord: boolean): void {
         rust_fn(&source, "boom"),
         r#"fn boom(as_record: bool) -> Result<(), Box<dyn std::error::Error>> {
 if as_record {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("code"), SmeltUnknown::Number(42.0 as f64)), (JsString::from("tag"), SmeltUnknown::String("record".into()))])))));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("code").clone(), SmeltUnknown::Number(42.0 as f64)), (smelt_text!("tag").clone(), SmeltUnknown::String(smelt_text!("record").clone()))])))));
 } else {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("a bare string".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("a bare string").clone())));
 }
 }"#
     );
@@ -87,7 +87,7 @@ let _smelt_tmp_1: bool = size.fract() == 0.0;
 let _smelt_tmp_2: bool = !(_smelt_tmp_1);
 let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { size <= 0.0 };
 if _smelt_tmp_3 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("Size must be an integer greater than zero.".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])))));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("Size must be an integer greater than zero.").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
 }
 return Ok(size);
 }"#
@@ -118,7 +118,7 @@ export function chunk(size: number): number {
         r#"fn chunk(size: f64) -> Result<f64, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: bool = size <= 0.0;
 if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("Size must be an integer greater than zero.".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])))));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("Size must be an integer greater than zero.").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
 }
 return Ok(size);
 }"#
@@ -155,9 +155,9 @@ export function reject(flag: boolean): number {
         rust_fn(&source, "reject"),
         r#"fn reject(flag: bool) -> Result<f64, Box<dyn std::error::Error>> {
 if flag {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("negative".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("negative").clone())));
 } else {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltRecord::from([(JsString::from("code"), 1.0)]).into_smelt_unknown()));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltRecord::from([(smelt_text!("code").clone(), 1.0)]).into_smelt_unknown()));
 }
 }"#
     );

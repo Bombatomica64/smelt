@@ -6071,6 +6071,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -6824,10 +6837,10 @@ impl Memo {
 use super::*;
 
 pub(crate) fn remember(key: JsString) -> SmeltFuture<JsString> {
-    let _smelt_tmp_2: JsString = JsString::from("value of ") + &key;
+    let _smelt_tmp_2: JsString = smelt_text!("value of ").clone() + &key;
     let pending: SmeltFuture<JsString> = SmeltFuture::resolved(_smelt_tmp_2);
     SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = key.clone();              let smelt_global_value = pending.clone();              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
-    let _smelt_tmp_4: JsString = key + &JsString::from("!");
+    let _smelt_tmp_4: JsString = key + smelt_text!("!");
     SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = _smelt_tmp_4;              let smelt_global_value = pending.clone();              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
     return pending;
 }
@@ -6846,22 +6859,22 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_17: SmeltRecord<JsString, SmeltFuture<JsString>>;
     let _smelt_tmp_18: Vec<JsString>;
     let _smelt_tmp_19: f64;
-    let _smelt_tmp_3 = remember(JsString::from("a"));
+    let _smelt_tmp_3 = remember(smelt_text!("a").clone());
     let first: SmeltFuture<JsString> = _smelt_tmp_3;
     _smelt_tmp_4 = first.clone().await?;
     _smelt_tmp_5 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_6 = _smelt_tmp_5.get(&JsString::from("a"));
+    _smelt_tmp_6 = _smelt_tmp_5.get(smelt_text!("a"));
     _smelt_tmp_7 = _smelt_tmp_6 == Some(first.clone());
     _smelt_tmp_8 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_9 = _smelt_tmp_8.get(&JsString::from("a!"));
+    _smelt_tmp_9 = _smelt_tmp_8.get(smelt_text!("a!"));
     _smelt_tmp_10 = _smelt_tmp_9 == Some(first);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_4), SmeltFormatArg::Bool(_smelt_tmp_7), SmeltFormatArg::Bool(_smelt_tmp_10)]); };
     let _smelt_tmp_12: Memo = Memo::new();
     memo = _smelt_tmp_12;
-    let _smelt_tmp_13 = memo.get(JsString::from("abc"));
+    let _smelt_tmp_13 = memo.get(smelt_text!("abc").clone());
     let one: SmeltFuture<f64> = _smelt_tmp_13;
     _smelt_tmp_14 = one.clone().await?;
-    let _smelt_tmp_15 = memo.get(JsString::from("abc"));
+    let _smelt_tmp_15 = memo.get(smelt_text!("abc").clone());
     _smelt_tmp_16 = _smelt_tmp_15 == one;
     _smelt_tmp_17 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_18 = Into::<Vec<_>>::into(_smelt_tmp_17.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&_smelt_tmp_17, smelt_key)).collect::<Vec<_>>());

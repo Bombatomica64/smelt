@@ -767,6 +767,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -803,9 +816,9 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 fn main() {
     let _smelt_tmp_0: f64 = total_down(4.0);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_0))); };
-    let _smelt_tmp_2: JsString = banner(JsString::from("ab"), 3.0);
+    let _smelt_tmp_2: JsString = banner(smelt_text!("ab").clone(), 3.0);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_2)); };
-    let _smelt_tmp_4: JsString = trim(JsString::from("done!!!"));
+    let _smelt_tmp_4: JsString = trim(smelt_text!("done!!!").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     return;
 }
@@ -862,13 +875,13 @@ pub(crate) fn banner(text: JsString, times: f64) -> JsString {
     }
 });
     { let smelt_next_value = _smelt_tmp_3; (*smelt_capture_repeat.borrow_mut()).bind(smelt_next_value); }
-    let _smelt_tmp_4: JsString = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_repeat.borrow()).bound())); (smelt_callable)(times, JsString::new()) };
+    let _smelt_tmp_4: JsString = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_repeat.borrow()).bound())); (smelt_callable)(times, smelt_text!("").clone()) };
     return _smelt_tmp_4;
 }
 
 pub(crate) fn trim(label: JsString) -> JsString {
     let smelt_capture_strip: ::std::rc::Rc<::std::cell::RefCell<SmeltBinding<::std::rc::Rc<dyn Fn(JsString) -> JsString>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltBinding::unbound()));
-    let suffix: JsString = JsString::from("!");
+    let suffix: JsString = smelt_text!("!").clone();
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_strip = ::std::rc::Rc::downgrade(&smelt_capture_strip);
     let suffix = suffix.clone();

@@ -1345,6 +1345,19 @@ fn smelt_host_buffer_to_integer(value: f64) -> i64 {
     if remainder < 0.0 { magnitude.wrapping_neg() } else { magnitude }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// A WHATWG `Headers` list: ordered name/value pairs, case-insensitive
 /// names, comma-joined reads, and the `Set-Cookie` carve-out.
 #[derive(Clone)]
@@ -1835,13 +1848,13 @@ fn smelt_global_init__decoder__1() -> SmeltTextDecoder {
 }
 
 fn smelt_global_init__headers__2() -> SmeltHeaders {
-    let _smelt_tmp_0: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("content-type"), JsString::from("text/plain"))]);
+    let _smelt_tmp_0: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("content-type").clone(), smelt_text!("text/plain").clone())]);
     let _smelt_tmp_1: SmeltHeaders = SmeltHeaders::from_pairs(_smelt_tmp_0.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>());
     return _smelt_tmp_1;
 }
 
 fn smelt_global_init__params__3() -> SmeltUrlSearchParams {
-    let _smelt_tmp_0: SmeltUrlSearchParams = SmeltUrlSearchParams::from_query(&JsString::from("a=1&b=2"));
+    let _smelt_tmp_0: SmeltUrlSearchParams = SmeltUrlSearchParams::from_query(smelt_text!("a=1&b=2"));
     return _smelt_tmp_0;
 }
 
@@ -1855,11 +1868,11 @@ fn main() {
     SMELT_GLOBAL_DECODER_1.with(|_| ());
     SMELT_GLOBAL_HEADERS_2.with(|_| ());
     SMELT_GLOBAL_PARAMS_3.with(|_| ());
-    let _smelt_tmp_4: f64 = encoded_length(&JsString::from("hello"));
+    let _smelt_tmp_4: f64 = encoded_length(smelt_text!("hello"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_4))); };
-    let _smelt_tmp_6: f64 = encoded_length(&JsString::from("héllo"));
+    let _smelt_tmp_6: f64 = encoded_length(smelt_text!("héllo"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
-    let _smelt_tmp_8: JsString = round_trip(&JsString::from("round trip"));
+    let _smelt_tmp_8: JsString = round_trip(smelt_text!("round trip"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     let _smelt_tmp_10: JsString = content_type();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
@@ -1875,8 +1888,8 @@ fn main() {
     _smelt_tmp_21 = JsString::from(_smelt_tmp_20.to_text());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = SMELT_GLOBAL_HEADERS_2.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_24 = (_smelt_tmp_23.get(&JsString::from("content-type"))).map(JsString::from);
-    _smelt_tmp_25 = _smelt_tmp_24.unwrap_or(JsString::from("none"));
+    _smelt_tmp_24 = (_smelt_tmp_23.get(smelt_text!("content-type"))).map(JsString::from);
+    _smelt_tmp_25 = _smelt_tmp_24.unwrap_or(smelt_text!("none").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
     return;
 }
@@ -1890,7 +1903,7 @@ use super::*;
 
 pub(crate) fn encoded_length(text: &JsString) -> f64 {
     let _smelt_tmp_1: SmeltTextEncoder = SMELT_GLOBAL_ENCODER_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_2: SmeltTypedArray = _smelt_tmp_1.encode(&text.clone());
+    let _smelt_tmp_2: SmeltTypedArray = _smelt_tmp_1.encode(text);
     let _smelt_tmp_3: f64 = _smelt_tmp_2.length();
     return _smelt_tmp_3;
 }
@@ -1898,40 +1911,40 @@ pub(crate) fn encoded_length(text: &JsString) -> f64 {
 pub(crate) fn round_trip(text: &JsString) -> JsString {
     let _smelt_tmp_1: SmeltTextDecoder = SMELT_GLOBAL_DECODER_1.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: SmeltTextEncoder = SMELT_GLOBAL_ENCODER_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_3: SmeltTypedArray = _smelt_tmp_2.encode(&text.clone());
+    let _smelt_tmp_3: SmeltTypedArray = _smelt_tmp_2.encode(text);
     let _smelt_tmp_4: JsString = JsString::from(_smelt_tmp_1.decode(&_smelt_tmp_3));
     return _smelt_tmp_4;
 }
 
 pub(crate) fn content_type() -> JsString {
     let _smelt_tmp_0: SmeltHeaders = SMELT_GLOBAL_HEADERS_2.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_1: Option<JsString> = (_smelt_tmp_0.get(&JsString::from("content-type"))).map(JsString::from);
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(JsString::from("none"));
+    let _smelt_tmp_1: Option<JsString> = (_smelt_tmp_0.get(smelt_text!("content-type"))).map(JsString::from);
+    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(smelt_text!("none").clone());
     return _smelt_tmp_2;
 }
 
 pub(crate) fn add_header() -> () {
     let _smelt_tmp_0: SmeltHeaders = SMELT_GLOBAL_HEADERS_2.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_1: () = _smelt_tmp_0.set(&JsString::from("x-extra"), &JsString::from("added"));
+    let _smelt_tmp_1: () = _smelt_tmp_0.set(smelt_text!("x-extra"), smelt_text!("added"));
     return;
 }
 
 pub(crate) fn extra() -> JsString {
     let _smelt_tmp_0: SmeltHeaders = SMELT_GLOBAL_HEADERS_2.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_1: Option<JsString> = (_smelt_tmp_0.get(&JsString::from("x-extra"))).map(JsString::from);
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(JsString::from("missing"));
+    let _smelt_tmp_1: Option<JsString> = (_smelt_tmp_0.get(smelt_text!("x-extra"))).map(JsString::from);
+    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(smelt_text!("missing").clone());
     return _smelt_tmp_2;
 }
 
 pub(crate) fn param_a() -> JsString {
     let _smelt_tmp_0: SmeltUrlSearchParams = SMELT_GLOBAL_PARAMS_3.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_1: Option<JsString> = (_smelt_tmp_0.get(&JsString::from("a"))).map(JsString::from);
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(JsString::from("none"));
+    let _smelt_tmp_1: Option<JsString> = (_smelt_tmp_0.get(smelt_text!("a"))).map(JsString::from);
+    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(smelt_text!("none").clone());
     return _smelt_tmp_2;
 }
 
 pub(crate) fn append_param() -> () {
     let _smelt_tmp_0: SmeltUrlSearchParams = SMELT_GLOBAL_PARAMS_3.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_1: () = _smelt_tmp_0.append(&JsString::from("c"), &JsString::from("3"));
+    let _smelt_tmp_1: () = _smelt_tmp_0.append(smelt_text!("c"), smelt_text!("3"));
     return;
 }

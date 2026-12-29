@@ -14,8 +14,7 @@ use crate::common;
 use std::fs;
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, ensure_node_agrees, smelt,
-    utf8_path,
+    TempProject, TestResult, ensure, ensure_node_agrees, ensure_program_prints, smelt, utf8_path,
 };
 
 /// Function items whose declared return indexes a type parameter.
@@ -211,8 +210,9 @@ function run(): void {
 run();
 "#;
 
-/// Build `source` as `src/main.ts`, run it, and return (generated Rust, stdout).
-fn build_and_run(crate_name: &str, source: &str) -> TestResult<(String, String)> {
+/// Build `source` as `src/main.ts`, check that it prints `expected`, and return
+/// the generated Rust.
+fn build_and_run(crate_name: &str, source: &str, expected: &str) -> TestResult<String> {
     let project = TempProject::new()?;
     let project_path = project.path();
     fs::create_dir_all(project_path.join("src"))?;
@@ -229,7 +229,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "{crate_name}"
-build = true
+build = false
 "#
         ),
     )?;
@@ -237,8 +237,8 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
     let generated = fs::read_to_string(project_path.join("dist/src/source_main.rs"))?;
-    let stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    Ok((generated, stdout))
+    ensure_program_prints(project_path, expected, "unexpected stdout")?;
+    Ok(generated)
 }
 
 /// `generated` declares every local of `locals` (`name`, Rust type) with that type.
@@ -273,7 +273,11 @@ fn ensure_locals(generated: &str, locals: &[(&str, &str)]) -> TestResult {
 fn indexed_access_return_is_typed_at_each_call() -> TestResult {
     let source = ITEM_CALLS;
     let expected = "2 ADA 3 true 40\n3 none\n3 number 2 3\n3\n3\n3\n";
-    let (generated, stdout) = build_and_run("indexed_access_return_is_typed_at_each_call", source)?;
+    let generated = build_and_run(
+        "indexed_access_return_is_typed_at_each_call",
+        source,
+        expected,
+    )?;
     ensure(
         generated.contains(
             "pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: &SmeltUnknown, key: &K) -> SmeltUnknown {",
@@ -304,7 +308,6 @@ fn indexed_access_return_is_typed_at_each_call() -> TestResult {
         generated.contains("    let last_of_person: SmeltUnion"),
         format!("`lastValue(person)` is not a generated union:\n{generated}"),
     )?;
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -325,9 +328,10 @@ fn indexed_access_return_is_typed_at_each_call() -> TestResult {
 fn overload_indexed_access_return_is_typed_at_each_call() -> TestResult {
     let source = OVERLOAD_CALLS;
     let expected = "5 2 string 37 3 2 3\n";
-    let (generated, stdout) = build_and_run(
+    let generated = build_and_run(
         "overload_indexed_access_return_is_typed_at_each_call",
         source,
+        expected,
     )?;
     ensure_locals(
         &generated,
@@ -349,7 +353,6 @@ fn overload_indexed_access_return_is_typed_at_each_call() -> TestResult {
             .contains("pub(crate) fn values(value: SmeltUnknown) -> SmeltList<SmeltUnknown> {"),
         format!("the unannotated implementation no longer takes the erased return:\n{generated}"),
     )?;
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -370,8 +373,11 @@ fn overload_indexed_access_return_is_typed_at_each_call() -> TestResult {
 fn unevaluated_indexed_access_keeps_the_erased_result() -> TestResult {
     let source = UNEVALUATED_CALLS;
     let expected = "2 3 two\n";
-    let (generated, stdout) =
-        build_and_run("unevaluated_indexed_access_keeps_the_erased_result", source)?;
+    let generated = build_and_run(
+        "unevaluated_indexed_access_keeps_the_erased_result",
+        source,
+        expected,
+    )?;
     ensure_locals(
         &generated,
         &[
@@ -381,7 +387,6 @@ fn unevaluated_indexed_access_keeps_the_erased_result() -> TestResult {
             ("forwarded", "f64"),
         ],
     )?;
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",

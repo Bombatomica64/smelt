@@ -5,7 +5,7 @@ use crate::common;
 use std::fs;
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, cargo_test_manifest, ensure, ensure_eq, smelt,
+    TempProject, TestResult, cargo_test_manifest, ensure, ensure_eq, ensure_program_prints, smelt,
     smelt_in, tool_missing, utf8_path,
 };
 
@@ -370,7 +370,7 @@ entries = ["src/main.py"]
 [output]
 target = "./dist"
 crate-name = "py_dotted_bases"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -419,12 +419,7 @@ print(Plain().value())
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
     // CPython 3.12 prints these four lines for the same source.
-    let actual_stdout = common::cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"3\n200\n4\n7\n".to_owned(),
-        "unexpected stdout",
-    )?;
+    ensure_program_prints(project_path, "3\n200\n4\n7\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -446,7 +441,7 @@ entries = ["src/main.py"]
 [output]
 target = "./dist"
 crate-name = "py_or_none"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -470,8 +465,7 @@ print(value)
     // CPython prints `a`: `obj.id or None` is the truthy string. This asserted
     // `Some("a")` -- Rust's `Option` Debug leaking into program output through
     // `console.log`/`print`, which no source language produces.
-    let actual_stdout = common::cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"a\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "a\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -652,7 +646,7 @@ entries = ["src/main.py", "src/arith.ts"]
 [output]
 target = "./dist"
 crate-name = "cross_run_reversed"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -670,8 +664,7 @@ build = true
     // The `print` is in the Python entry and `result` is a Python `float`, so
     // CPython prints `5.0` (`str(5.0)`): Python bodies format numbers the Python
     // way.
-    let actual_stdout = common::cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"5.0\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "5.0\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -944,10 +937,9 @@ serde_json = { version = "1", features = ["preserve_order"] }
         &1,
         format!("a declared crate appears once:\n{manifest}"),
     )?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"{\"a\":1}\n".to_owned(),
+    ensure_program_prints(
+        root,
+        "{\"a\":1}\n",
         "the crate runs under the declared edition",
     )
 }

@@ -261,6 +261,7 @@ sandbox and never runs in the generated program. Detail lives in:
 | `smelt-runtime` | Source of truth for the runtime code inlined into every generated crate. |
 | `smelt-stdlib` | Standard-library mapping metadata and diagnostic categories shared across frontends. |
 | `smelt-transpiler` | The `smelt` binary: manifest handling, lowering orchestration, reports. |
+| `smelt-parity-tests` | The parity suites of `smelt-transpiler` built without the compiler, for the edit loop (`scripts/parity.sh`). |
 | `smelt-gui` | GPUI desktop playground: edit TypeScript or Python and watch the Rust output. |
 
 The [architecture map](docs/architecture/index.html) shows where each concern
@@ -385,28 +386,32 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 85.14% |
-| Lines | 88.15% |
-| Regions | 82.45% |
-| Branches | 79.10% |
+| Functions | 84.43% |
+| Lines | 87.98% |
+| Regions | 82.11% |
+| Branches | 79.21% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.49% | 91.81% | 83.20% |
-| `smelt-frontend-py` | 93.88% | 90.50% | 81.45% |
-| `smelt-frontend-ts` | 94.81% | 90.40% | 80.30% |
-| `smelt-hir` | 91.68% | 86.73% | 78.85% |
-| `smelt-mir` | 96.01% | 95.23% | 85.75% |
+| `smelt-codegen-rust` | 94.53% | 91.92% | 83.38% |
+| `smelt-frontend-py` | 93.81% | 90.59% | 81.60% |
+| `smelt-frontend-ts` | 94.90% | 90.53% | 80.49% |
+| `smelt-hir` | 91.74% | 86.85% | 78.90% |
+| `smelt-mir` | 96.01% | 95.24% | 85.78% |
 | `smelt-py-types` | 87.37% | 95.62% | 87.93% |
-| `smelt-runtime` | 33.72% | 39.07% | 42.02% |
-| `smelt-specialize` | 71.82% | 79.54% | 60.25% |
-| `smelt-stdlib` | 90.44% | 88.08% | 94.15% |
-| `smelt-transpiler` | 84.91% | 82.38% | 72.46% |
+| `smelt-runtime` | 31.73% | 37.01% | 41.59% |
+| `smelt-specialize` | 72.00% | 79.62% | 60.57% |
+| `smelt-stdlib` | 86.73% | 84.92% | 94.44% |
+| `smelt-transpiler` | 84.91% | 82.67% | 73.26% |
 | `smelt-ts-model` | 96.88% | 95.29% | 84.62% |
-| `smelt-ts-types` | 95.50% | 96.20% | 90.86% |
+| `smelt-ts-types` | 95.48% | 96.08% | 90.93% |
 <!-- COVERAGE:END -->
+
+
+
+
 
 
 

@@ -33,9 +33,7 @@ use crate::common;
 
 use std::{fs, path::Path};
 
-use common::{
-    TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, ensure_node_agrees, smelt_in,
-};
+use common::{TempProject, TestResult, ensure, ensure_build_prints, ensure_node_agrees};
 
 /// Writes a one-entry project at `root` around the files of `sources`.
 fn write_project(root: &Path, entry: &str, sources: &[(&str, &str)]) -> TestResult {
@@ -51,12 +49,6 @@ fn write_project(root: &Path, entry: &str, sources: &[(&str, &str)]) -> TestResu
         ),
     )?;
     Ok(())
-}
-
-/// Builds the project at `root` and returns what the generated program prints.
-fn build_and_run(root: &Path) -> TestResult<String> {
-    smelt_in(root, &["build"])?;
-    cargo_run_manifest(&root.join("dist/Cargo.toml"))
 }
 
 /// Static fields read and written directly, through class values (a
@@ -101,12 +93,7 @@ fn static_fields_are_live_through_class_values() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &STATICS_OUTPUT.to_owned(),
-        "the live-statics program's output",
-    )?;
+    ensure_build_prints(root, STATICS_OUTPUT, "the live-statics program's output")?;
     // Type preservation: the storage keeps the field's own type.
     let generated = fs::read_to_string(root.join("dist/src/main.rs"))?;
     ensure(
@@ -147,10 +134,9 @@ fn static_fields_are_shared_across_modules() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &COUNTER_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        COUNTER_OUTPUT,
         "the cross-module statics program's output",
     )
 }
@@ -186,10 +172,9 @@ fn self_reading_constructor_function_field_stays_typed() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &SELF_READING_FIELD_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        SELF_READING_FIELD_OUTPUT,
         "the self-reading-field program's output",
     )?;
     let generated = fs::read_to_string(root.join("dist/src/main.rs"))?;
@@ -255,10 +240,9 @@ fn static_initializers_run_at_class_definition() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &STATIC_INITIALIZERS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        STATIC_INITIALIZERS_OUTPUT,
         "the static-initializers program's output",
     )?;
     // Type preservation: each storage cell has the initializer's own type,
@@ -338,10 +322,9 @@ fn class_values_enumerate_their_static_fields() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &CLASS_KEYS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        CLASS_KEYS_OUTPUT,
         "the class-value keys program's output",
     )
 }
@@ -376,10 +359,9 @@ fn class_value_writes_stay_live_beside_a_proxy() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &PROXY_STATICS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        PROXY_STATICS_OUTPUT,
         "the proxy-statics program's output",
     )?;
     let generated = fs::read_to_string(root.join("dist/src/main.rs"))?;
@@ -441,10 +423,9 @@ fn uninitialized_statics_read_undefined_until_written() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &UNINITIALIZED_STATICS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        UNINITIALIZED_STATICS_OUTPUT,
         "the uninitialized-statics program's output",
     )?;
     // Type preservation: the storage is the declared type widened with
@@ -527,10 +508,9 @@ fn factory_classes_have_per_evaluation_statics() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &FACTORY_STATICS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        FACTORY_STATICS_OUTPUT,
         "the per-evaluation statics program's output",
     )?;
     // Type preservation: the statics frame is a typed reference class whose
@@ -605,10 +585,9 @@ fn factory_class_expressions_are_class_values_per_evaluation() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &FACTORY_CLASS_EXPRESSION_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        FACTORY_CLASS_EXPRESSION_OUTPUT,
         "the per-evaluation class-expression program's output",
     )
 }
@@ -722,10 +701,9 @@ fn per_evaluation_subclasses_inherit_and_shadow_statics() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &FACTORY_SUBCLASS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        FACTORY_SUBCLASS_OUTPUT,
         "the per-evaluation subclasses program's output",
     )?;
     let all = generated_text(root)?;
@@ -808,10 +786,9 @@ fn per_evaluation_subclasses_through_erased_class_values() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &ERASED_SUBCLASS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        ERASED_SUBCLASS_OUTPUT,
         "the erased per-evaluation subclasses program's output",
     )?;
     let all = generated_text(root)?;
@@ -862,10 +839,9 @@ fn module_level_subclasses_of_returned_classes() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &MODULE_SUBCLASS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        MODULE_SUBCLASS_OUTPUT,
         "the module-level subclasses program's output",
     )?;
     let all = generated_text(root)?;
@@ -932,10 +908,9 @@ fn generic_per_evaluation_classes_keep_type_parameters() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &GENERIC_FACTORY_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        GENERIC_FACTORY_OUTPUT,
         "the generic per-evaluation classes program's output",
     )?;
     let all = generated_text(root)?;
@@ -1011,10 +986,9 @@ fn uninitialized_static_reads_stay_undefined_in_typed_slots() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &ABSENT_STATIC_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        ABSENT_STATIC_OUTPUT,
         "the absent static reads program's output",
     )?;
     let all = generated_text(root)?;
@@ -1093,10 +1067,9 @@ fn static_containers_share_identity_through_erased_values() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &STATIC_CONTAINERS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        STATIC_CONTAINERS_OUTPUT,
         "the static containers program's output",
     )?;
     let all = generated_text(root)?;
@@ -1140,10 +1113,9 @@ fn static_methods_bind_this_to_their_class() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &STATIC_THIS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        STATIC_THIS_OUTPUT,
         "the static `this` program's output",
     )?;
     let all = generated_text(root)?;
@@ -1175,8 +1147,7 @@ fn a_class_sharing_an_outer_mutable_binding_runs() -> TestResult {
         let temp = TempProject::new()?;
         let root = temp.path();
         write_project(root, "main.ts", &[("main.ts", text.as_str())])?;
-        let output = build_and_run(root)?;
-        ensure_eq(&output, &"0\n1\n".to_owned(), label)?;
+        ensure_build_prints(root, "0\n1\n", label)?;
     }
     Ok(())
 }

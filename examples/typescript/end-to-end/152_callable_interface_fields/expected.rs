@@ -5800,6 +5800,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6506,29 +6519,29 @@ fn main() {
     let _smelt_tmp_24: f64;
     let _smelt_tmp_2: Context = Context::new();
     c = _smelt_tmp_2;
-    let _ = c.set(JsString::from("a"), SmeltUnion3::M1(JsString::from("hello")));
-    let _ = c.set(JsString::from("b"), SmeltUnion3::M0(7.0));
-    let _smelt_tmp_5: f64 = c.get(JsString::from("a"));
+    let _ = c.set(smelt_text!("a").clone(), SmeltUnion3::M1(smelt_text!("hello").clone()));
+    let _ = c.set(smelt_text!("b").clone(), SmeltUnion3::M0(7.0));
+    let _smelt_tmp_5: f64 = c.get(smelt_text!("a").clone());
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_5))); };
-    let _smelt_tmp_7: f64 = c.get(JsString::from("b"));
+    let _smelt_tmp_7: f64 = c.get(smelt_text!("b").clone());
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_7))); };
     let _smelt_tmp_9: f64 = c.touch();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9))); };
-    let _smelt_tmp_11: JsString = c.echo(JsString::from("zz"));
+    let _smelt_tmp_11: JsString = c.echo(smelt_text!("zz").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
-    let _ = c.header(JsString::from("x-one"), Some(JsString::from("1")), None::<SetHeaderOptions>);
-    _smelt_tmp_14 = SmeltRecord::from([(JsString::from("append"), true)]);
-    let _ = c.header(JsString::from("x-one"), Some(JsString::from("2")), Some({ let smelt_record_map = _smelt_tmp_14; SetHeaderOptions { append: smelt_record_map.get_text("append").cloned().map(|smelt_value| smelt_value) } }));
-    let _ = c.header(JsString::from("x-two"), Some(JsString::from("2")), None::<SetHeaderOptions>);
-    let _ = c.header(JsString::from("x-two"), None::<JsString>, None::<SetHeaderOptions>);
-    _smelt_tmp_18 = c.0.borrow().headers.get(&JsString::from("x-one"));
+    let _ = c.header(smelt_text!("x-one").clone(), Some(smelt_text!("1").clone()), None::<SetHeaderOptions>);
+    _smelt_tmp_14 = SmeltRecord::from([(smelt_text!("append").clone(), true)]);
+    let _ = c.header(smelt_text!("x-one").clone(), Some(smelt_text!("2").clone()), Some({ let smelt_record_map = _smelt_tmp_14; SetHeaderOptions { append: smelt_record_map.get_text("append").cloned().map(|smelt_value| smelt_value) } }));
+    let _ = c.header(smelt_text!("x-two").clone(), Some(smelt_text!("2").clone()), None::<SetHeaderOptions>);
+    let _ = c.header(smelt_text!("x-two").clone(), None::<JsString>, None::<SetHeaderOptions>);
+    _smelt_tmp_18 = c.0.borrow().headers.get(smelt_text!("x-one"));
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_18 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    _smelt_tmp_20 = c.0.borrow().headers.contains_key(&JsString::from("x-two"));
+    _smelt_tmp_20 = c.0.borrow().headers.contains_key(smelt_text!("x-two"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
-    _smelt_tmp_22 = c.0.borrow().headers.get(&JsString::from("x-inner"));
+    _smelt_tmp_22 = c.0.borrow().headers.get(smelt_text!("x-inner"));
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_22 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     read = { let smelt_receiver = c.clone(); let smelt_identity = smelt_own_method_identity(&smelt_receiver.0, "Context::get"); let smelt_method = ::std::rc::Rc::new(move |smelt_arg0: JsString| smelt_receiver.get(smelt_arg0)) as ::std::rc::Rc<dyn Fn(JsString) -> f64>; smelt_link_function_identity_key(&smelt_method, smelt_identity); smelt_register_function_length_once(&smelt_method, 1.0); smelt_method };
-    _smelt_tmp_24 = (read)(JsString::from("a"));
+    _smelt_tmp_24 = (read)(smelt_text!("a").clone());
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_24))); };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(c.0.borrow().reads))); };
     return;
@@ -6548,7 +6561,7 @@ impl Context {
     let _smelt_tmp_2: f64 = self.0.borrow().reads + 1.0;
     self.0.borrow_mut().reads = _smelt_tmp_2;
     let _smelt_tmp_3: Option<JsString> = self.0.borrow().store.get(&key);
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(JsString::new());
+    let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(smelt_text!("").clone());
     let _smelt_tmp_5: f64 = _smelt_tmp_4.len() as f64;
     return _smelt_tmp_5;
     }
@@ -6579,7 +6592,7 @@ impl Context {
     _smelt_tmp_19 = value.expect("optional value was absent after narrowing");
     if _smelt_tmp_10 {
     _smelt_tmp_12 = previous.expect("optional value was absent after narrowing");
-    _smelt_tmp_13 = _smelt_tmp_12 + &JsString::from(", ");
+    _smelt_tmp_13 = _smelt_tmp_12 + smelt_text!(", ");
     _smelt_tmp_15 = _smelt_tmp_13 + &_smelt_tmp_19;
     (self.0.borrow_mut().headers).insert(name, _smelt_tmp_15);
     return;
@@ -6593,9 +6606,9 @@ impl Context {
     return key;
     }
     fn touch(&self) -> f64 {
-    let _ = self.set(JsString::from("inner"), SmeltUnion3::M0(42.0));
-    let _ = self.header(JsString::from("x-inner"), Some(JsString::from("yes")), None::<SetHeaderOptions>);
-    let _smelt_tmp_3: f64 = self.get(JsString::from("inner"));
+    let _ = self.set(smelt_text!("inner").clone(), SmeltUnion3::M0(42.0));
+    let _ = self.header(smelt_text!("x-inner").clone(), Some(smelt_text!("yes").clone()), None::<SetHeaderOptions>);
+    let _smelt_tmp_3: f64 = self.get(smelt_text!("inner").clone());
     return _smelt_tmp_3;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.

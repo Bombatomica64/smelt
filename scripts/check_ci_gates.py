@@ -60,6 +60,13 @@ ERASURE_BASELINES = sorted({row[1] for row in (*readme_results.TYPEDNESS_BASELIN
                                                *readme_results.UNKNOWN_BASELINES)}
                            | {"blocker-logs/typedness-baseline-python.json"})
 
+# The parity manifest (tests/common/parity_cache.rs) lets a run skip checks that
+# main's FULL run passed. It may only be read by an unlabelled pull request, and
+# only be saved from main after every shard passed.
+MANIFEST_READ_IF = "if: ${{ github.event_name == 'pull_request' && needs.build.outputs.full == 'false' }}"
+MANIFEST_SAVE_IF = "if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
+MANIFEST_JOB = "parity-manifest"
+
 # The selector of the one test binary that holds every runtime tier.
 TIER_FILTER = "binary_id(smelt-codegen-rust::runtime_tiers)"
 
@@ -173,9 +180,35 @@ def compile_violations(jobs):
     return found
 
 
+def parity_manifest_violations(name, text):
+    """Where a workflow could skip parity checks, or list ones main never passed."""
+    found = []
+    if re.search(r"\bSMELT_PARITY_CACHE\b", text):
+        found.append(f"{name}: sets SMELT_PARITY_CACHE; the mutable parity cache stays off in CI")
+    head, *_ = text.split("\njobs:\n", 1)
+    if "SMELT_PARITY_MANIFEST_READ" in head:
+        found.append(f"{name}: reads the parity manifest in every job")
+    for job, block in job_blocks(text).items():
+        settings, *steps = re.split(r"(?m)^      - ", block)
+        if "SMELT_PARITY_MANIFEST_READ" in settings:
+            found.append(f"{name}: job `{job}` reads the parity manifest in every run")
+        for step in steps:
+            if "SMELT_PARITY_MANIFEST_READ" in step and MANIFEST_READ_IF not in step:
+                found.append(f"{name}: job `{job}` reads the parity manifest outside an unlabelled "
+                             f"pull request (`{MANIFEST_READ_IF}`)")
+            if re.search(r"uses: actions/cache(?:/save)?@", step) and "target/parity" in step \
+                    and (name, job) != ("ci.yml", MANIFEST_JOB):
+                found.append(f"{name}: job `{job}` saves a parity manifest; only `{MANIFEST_JOB}` may")
+        if (name, job) == ("ci.yml", MANIFEST_JOB) \
+                and ("\n    needs: test\n" not in settings or f"\n    {MANIFEST_SAVE_IF}\n" not in settings):
+            found.append(f"ci.yml: job `{MANIFEST_JOB}` saves a manifest that main's test shards did not all "
+                         f"pass (`needs: test`, `{MANIFEST_SAVE_IF}`)")
+    return found
+
+
 def workflow_violations(name, text):
     """Rules on one workflow's text."""
-    found = pin_violations(name, text)
+    found = pin_violations(name, text) + parity_manifest_violations(name, text)
     for match in re.finditer(r"^\s+continue-on-error:", text, re.MULTILINE):
         step = step_id_of(text, match.start())
         if (name, step) not in ALLOWED_CONTINUE_ON_ERROR:
@@ -197,8 +230,12 @@ def workflow_violations(name, text):
     if "cargo test --doc" not in build:
         found.append("ci.yml: job `build` no longer runs the doctests nextest skips")
     test = jobs.get("test", "")
-    if "ci_test_shard.py serial" not in test or "ci_test_shard.py filter" not in test:
-        found.append("ci.yml: job `test` no longer runs the process-shared binaries it excludes")
+    shards = re.search(r"shard: \[([\d, ]+)\]", test)
+    total = len(shards.group(1).split(",")) if shards else 0
+    run = re.search(r"cargo nextest run (?:.*\\\n)*.*", test)
+    if run is None or f"--partition slice:${{{{ matrix.shard }}}}/{total} " not in run.group() + " " \
+            or re.search(r" -E | --filter", run.group()):
+        found.append("ci.yml: job `test` no longer runs every archived test on one of its shards")
     if "cargo fmt --all -- --check" not in jobs.get("ci-gates", ""):
         found.append("ci.yml: job `ci-gates` no longer checks formatting")
     if "scripts/publish-crates.sh" not in jobs.get("package", ""):

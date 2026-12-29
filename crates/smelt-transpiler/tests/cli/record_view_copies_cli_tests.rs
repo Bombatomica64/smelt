@@ -26,7 +26,7 @@ use crate::common;
 use std::{fs, path::Path};
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, ensure_node_agrees, smelt_in,
+    TempProject, TestResult, ensure, ensure_node_agrees, ensure_program_prints, smelt_in,
 };
 
 /// Writes a one-file project at `root` around `source`.
@@ -48,12 +48,7 @@ fn generated_output(source: &str, expected: &str, what: &str) -> TestResult<Stri
     let root = temp.path();
     write_project(root, source)?;
     smelt_in(root, &["build"])?;
-    let output = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &output,
-        &expected.to_owned(),
-        format!("{what}: generated Rust stdout\n--- generated\n{output}--- expected\n{expected}"),
-    )?;
+    ensure_program_prints(root, expected, format!("{what}: generated Rust stdout"))?;
     let mut text = String::new();
     for file in fs::read_dir(root.join("dist/src"))? {
         let path = file?.path();

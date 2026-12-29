@@ -5372,6 +5372,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -6060,18 +6073,18 @@ fn main() {
     let _smelt_tmp_14: (JsString, JsString);
     let _smelt_tmp_15: SmeltList<(JsString, JsString)>;
     let _smelt_tmp_4: JsString = configure(&(None::<Options>));
-    _smelt_tmp_5 = Options { label: Some(JsString::from("custom")), limit: None::<f64>, tags: None::<SmeltList<JsString>> };
+    _smelt_tmp_5 = Options { label: Some(smelt_text!("custom").clone()), limit: None::<f64>, tags: None::<SmeltList<JsString>> };
     let _smelt_tmp_6: JsString = configure(&Some(_smelt_tmp_5));
     _smelt_tmp_7 = Options { label: None::<JsString>, limit: Some(9.0), tags: None::<SmeltList<JsString>> };
     let _smelt_tmp_8: JsString = configure(&Some(_smelt_tmp_7));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_4), SmeltFormatArg::Text(&_smelt_tmp_6), SmeltFormatArg::Text(&_smelt_tmp_8)]); };
-    _smelt_tmp_10 = Tagged { value: JsString::from("a"), count: 2.0, _smelt_phantom: ::std::marker::PhantomData };
+    _smelt_tmp_10 = Tagged { value: smelt_text!("a").clone(), count: 2.0, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_11: JsString = first(&_smelt_tmp_10);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
-    _smelt_tmp_13 = (JsString::from("a"), JsString::from("/x"));
-    _smelt_tmp_14 = (JsString::from("b"), JsString::from("/y"));
+    _smelt_tmp_13 = (smelt_text!("a").clone(), smelt_text!("/x").clone());
+    _smelt_tmp_14 = (smelt_text!("b").clone(), smelt_text!("/y").clone());
     _smelt_tmp_15 = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_13, _smelt_tmp_14]; smelt_list_items });
-    let _smelt_tmp_16: Request = Request::new(_smelt_tmp_15, Some(JsString::from("ctx")));
+    let _smelt_tmp_16: Request = Request::new(_smelt_tmp_15, Some(smelt_text!("ctx").clone()));
     req = _smelt_tmp_16;
     no_routes = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![]; smelt_list_items });
     let _smelt_tmp_18: JsString = paths(&req);
@@ -6096,7 +6109,7 @@ impl Request {
     fn __smelt_get_context(&self) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_1: bool = self._context.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
     if !(_smelt_tmp_1) {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("no context".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])))));
+    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("no context").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
     }
     return Ok(self._context.clone().expect("optional value was absent after narrowing"));
     }
@@ -6121,9 +6134,9 @@ use super::*;
 
 pub(crate) fn configure(options: &Option<Options>) -> JsString {
     let _smelt_tmp_1: Option<JsString> = options.as_ref().and_then(|_smelt_value| _smelt_value.label.clone());
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(JsString::from("default"));
-    let _smelt_tmp_3: JsString = JsString::new() + &_smelt_tmp_2;
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from("/");
+    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(smelt_text!("default").clone());
+    let _smelt_tmp_3: JsString = smelt_text!("").clone() + &_smelt_tmp_2;
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + smelt_text!("/");
     let _smelt_tmp_5: Option<f64> = options.as_ref().and_then(|_smelt_value| _smelt_value.limit.clone());
     let _smelt_tmp_6: f64 = _smelt_tmp_5.unwrap_or(3.0);
     let _smelt_tmp_7: JsString = _smelt_tmp_4 + &JsString::from(smelt_number_to_string(_smelt_tmp_6));
@@ -6131,8 +6144,8 @@ pub(crate) fn configure(options: &Option<Options>) -> JsString {
 }
 
 pub(crate) fn first(tagged: &Tagged<JsString, f64>) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::new() + &tagged.value;
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("x");
+    let _smelt_tmp_1: JsString = smelt_text!("").clone() + &tagged.value;
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!("x");
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(smelt_number_to_string(tagged.count));
     return _smelt_tmp_3;
 }
@@ -6148,7 +6161,7 @@ pub(crate) fn paths(req: &Request) -> JsString {
     let path: JsString = closure_arg_0.1;
     path
     }); let smelt_array = &_smelt_tmp_2; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    let _smelt_tmp_5: JsString = JsString::join(_smelt_tmp_4.borrow().iter(), &JsString::from(","));
+    let _smelt_tmp_5: JsString = JsString::join(_smelt_tmp_4.borrow().iter(), smelt_text!(","));
     return _smelt_tmp_5;
 }
 
@@ -6163,6 +6176,6 @@ pub(crate) fn context_of(req: &Request) -> JsString {
         Ok(Err(_)) | Err(_) => {
         }
     }
-    _smelt_tmp_3 = context.unwrap_or(JsString::from("none"));
+    _smelt_tmp_3 = context.unwrap_or(smelt_text!("none").clone());
     return _smelt_tmp_3;
 }

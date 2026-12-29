@@ -5540,6 +5540,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -8242,55 +8255,55 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_36))); };
     _smelt_tmp_38 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_bytes(buffer.to_bytes()));
     _smelt_tmp_39 = _smelt_tmp_38.headers();
-    _smelt_tmp_40 = (_smelt_tmp_39.get(&JsString::from("content-type"))).map(JsString::from);
+    _smelt_tmp_40 = (_smelt_tmp_39.get(smelt_text!("content-type"))).map(JsString::from);
     _smelt_tmp_41 = _smelt_tmp_40.is_none();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_41)); };
     params = SmeltUrlSearchParams::new();
-    _smelt_tmp_44 = params.append(&JsString::from("a"), &JsString::from("1"));
-    _smelt_tmp_45 = params.append(&JsString::from("b"), &JsString::from("two"));
+    _smelt_tmp_44 = params.append(smelt_text!("a"), smelt_text!("1"));
+    _smelt_tmp_45 = params.append(smelt_text!("b"), smelt_text!("two"));
     _smelt_tmp_46 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(params.clone().to_text().into_bytes(), "application/x-www-form-urlencoded;charset=UTF-8".to_owned()));
     let _smelt_tmp_47: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_46; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_48 = _smelt_tmp_47.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_48)); };
     _smelt_tmp_50 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(params.to_text().into_bytes(), "application/x-www-form-urlencoded;charset=UTF-8".to_owned()));
     _smelt_tmp_51 = _smelt_tmp_50.headers();
-    _smelt_tmp_52 = (_smelt_tmp_51.get(&JsString::from("content-type"))).map(JsString::from);
-    _smelt_tmp_53 = _smelt_tmp_52.unwrap_or(JsString::from("null"));
+    _smelt_tmp_52 = (_smelt_tmp_51.get(smelt_text!("content-type"))).map(JsString::from);
+    _smelt_tmp_53 = _smelt_tmp_52.unwrap_or(smelt_text!("null").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_53)); };
     form = SmeltFormData::new();
-    _smelt_tmp_56 = form.append(&JsString::from("name"), SmeltFormDataValue::Text((JsString::from("smelt")).to_string()));
-    _smelt_tmp_57 = form.append(&JsString::from("kind"), SmeltFormDataValue::Text((JsString::from("codec")).to_string()));
-    _smelt_tmp_58 = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), { let smelt_boundary = smelt_multipart_boundary(); SmeltBody::from_blob(form.clone().to_multipart(&smelt_boundary), format!("multipart/form-data; boundary={smelt_boundary}")) }, { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
+    _smelt_tmp_56 = form.append(smelt_text!("name"), SmeltFormDataValue::Text((smelt_text!("smelt").clone()).to_string()));
+    _smelt_tmp_57 = form.append(smelt_text!("kind"), SmeltFormDataValue::Text((smelt_text!("codec").clone()).to_string()));
+    _smelt_tmp_58 = SmeltRequest::from_parts_with_init(smelt_text!("https://a.test"), (smelt_text!("POST").clone()).to_string(), SmeltHeaders::new(), { let smelt_boundary = smelt_multipart_boundary(); SmeltBody::from_blob(form.clone().to_multipart(&smelt_boundary), format!("multipart/form-data; boundary={smelt_boundary}")) }, { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_59: SmeltFuture<SmeltFormData> = { let smelt_request = _smelt_tmp_58; SmeltFuture::from_future(Box::pin(async move { let smelt_content_type = smelt_request.headers().get("content-type"); Ok::<_, Box<dyn std::error::Error>>(smelt_form_data_from_body(smelt_content_type, smelt_request.body().take_bytes()?)?) })) };
     parsed = _smelt_tmp_59.await?;
-    _smelt_tmp_61 = parsed.get(&JsString::from("name")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion20::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion20::M1(smelt_file) });
-    _smelt_tmp_62 = parsed.get(&JsString::from("kind")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion20::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion20::M1(smelt_file) });
+    _smelt_tmp_61 = parsed.get(smelt_text!("name")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion20::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion20::M1(smelt_file) });
+    _smelt_tmp_62 = parsed.get(smelt_text!("kind")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion20::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion20::M1(smelt_file) });
     let _ = { smelt_console_format(false, &[match &_smelt_tmp_61 { Some(smelt_value) => match smelt_value { SmeltUnion20::M0(smelt_value) => SmeltFormatArg::Text(smelt_value), smelt_value => SmeltFormatArg::Value(smelt_value) }, None => SmeltFormatArg::Null }, match &_smelt_tmp_62 { Some(smelt_value) => match smelt_value { SmeltUnion20::M0(smelt_value) => SmeltFormatArg::Text(smelt_value), smelt_value => SmeltFormatArg::Value(smelt_value) }, None => SmeltFormatArg::Null }]); };
-    _smelt_tmp_64 = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), { let smelt_boundary = smelt_multipart_boundary(); SmeltBody::from_blob(form.to_multipart(&smelt_boundary), format!("multipart/form-data; boundary={smelt_boundary}")) }, { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
+    _smelt_tmp_64 = SmeltRequest::from_parts_with_init(smelt_text!("https://a.test"), (smelt_text!("POST").clone()).to_string(), SmeltHeaders::new(), { let smelt_boundary = smelt_multipart_boundary(); SmeltBody::from_blob(form.to_multipart(&smelt_boundary), format!("multipart/form-data; boundary={smelt_boundary}")) }, { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_65 = _smelt_tmp_64.headers();
-    _smelt_tmp_66 = (_smelt_tmp_65.get(&JsString::from("content-type"))).map(JsString::from);
-    form_type = _smelt_tmp_66.unwrap_or(JsString::new());
-    _smelt_tmp_69 = JsString::from("multipart/form-data; boundary=");
+    _smelt_tmp_66 = (_smelt_tmp_65.get(smelt_text!("content-type"))).map(JsString::from);
+    form_type = _smelt_tmp_66.unwrap_or(smelt_text!("").clone());
+    _smelt_tmp_69 = smelt_text!("multipart/form-data; boundary=").clone();
     _smelt_tmp_70 = form_type.starts_with(&_smelt_tmp_69);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_70)); };
-    _smelt_tmp_72 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items });
-    blob = SmeltBlob::from_string_parts(_smelt_tmp_72.into(), JsString::from("text/plain"), None::<String>, None);
+    _smelt_tmp_72 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("hi").clone()]; smelt_list_items });
+    blob = SmeltBlob::from_string_parts(_smelt_tmp_72.into(), smelt_text!("text/plain").clone(), None::<String>, None);
     _smelt_tmp_74 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(blob.clone().to_bytes(), blob.clone().blob_type()));
     _smelt_tmp_75 = _smelt_tmp_74.headers();
-    _smelt_tmp_76 = (_smelt_tmp_75.get(&JsString::from("content-type"))).map(JsString::from);
-    _smelt_tmp_77 = _smelt_tmp_76.unwrap_or(JsString::from("null"));
+    _smelt_tmp_76 = (_smelt_tmp_75.get(smelt_text!("content-type"))).map(JsString::from);
+    _smelt_tmp_77 = _smelt_tmp_76.unwrap_or(smelt_text!("null").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_77)); };
     _smelt_tmp_79 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(blob.to_bytes(), blob.blob_type()));
     let _smelt_tmp_80: SmeltFuture<SmeltTypedArray> = { let smelt_response = _smelt_tmp_79; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltTypedArray::from_bytes(smelt_response.body().take_bytes()?)) })) };
     _smelt_tmp_81 = _smelt_tmp_80.await?;
     _smelt_tmp_82 = _smelt_tmp_81.length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_82))); };
-    request = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_bytes(bytes.clone().to_bytes()), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
+    request = SmeltRequest::from_parts_with_init(smelt_text!("https://a.test"), (smelt_text!("POST").clone()).to_string(), SmeltHeaders::new(), SmeltBody::from_bytes(bytes.clone().to_bytes()), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_85: SmeltFuture<SmeltArrayBuffer> = { let smelt_request = request; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltArrayBuffer::from_bytes(smelt_request.body().take_bytes()?)) })) };
     as_buffer = _smelt_tmp_85.await?;
     _smelt_tmp_87 = as_buffer.byte_length();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_87), false)); };
-    second = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_bytes(bytes.to_bytes()), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
+    second = SmeltRequest::from_parts_with_init(smelt_text!("https://a.test"), (smelt_text!("POST").clone()).to_string(), SmeltHeaders::new(), SmeltBody::from_bytes(bytes.to_bytes()), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_90: SmeltFuture<SmeltTypedArray> = { let smelt_request = second.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltTypedArray::from_bytes(smelt_request.body().take_bytes()?)) })) };
     _smelt_tmp_91 = _smelt_tmp_90.await?;
     _smelt_tmp_92 = _smelt_tmp_91.length();

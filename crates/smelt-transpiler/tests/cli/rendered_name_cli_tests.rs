@@ -12,7 +12,7 @@ use crate::common;
 
 use std::{fs, path::Path};
 
-use common::{TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, smelt_in};
+use common::{TempProject, TestResult, ensure, ensure_eq, ensure_program_prints, smelt_in};
 
 /// Writes a one-entry project at `root` around the files of `sources`.
 fn write_project(root: &Path, entry: &str, sources: &[(&str, &str)]) -> TestResult {
@@ -126,12 +126,7 @@ fn colliding_typescript_names_build_and_behave() -> TestResult {
     let root = temp.path();
     write_project(root, "main.ts", &[("main.ts", COLLIDING_TS)])?;
     smelt_in(root, &["build"])?;
-    let output = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &output,
-        &COLLIDING_TS_OUTPUT.to_owned(),
-        "the colliding program's output",
-    )?;
+    ensure_program_prints(root, COLLIDING_TS_OUTPUT, "the colliding program's output")?;
     let rust = generated_rust(root)?;
     for spelled in [
         // A user method never takes a trait method's name.
@@ -203,11 +198,10 @@ print(smelt_typeof(1), call(10))
     let root = temp.path();
     write_project(root, "main.py", &[("main.py", source)])?;
     smelt_in(root, &["build"])?;
-    let output = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
     // What CPython prints.
-    ensure_eq(
-        &output,
-        &"1 101 101\n1 2\nmine1 12\n".to_owned(),
+    ensure_program_prints(
+        root,
+        "1 101 101\n1 2\nmine1 12\n",
         "the colliding Python program's output",
     )?;
     let rust = generated_rust(root)?;
@@ -271,6 +265,5 @@ fn module_files_are_unique_and_stale_ones_are_removed() -> TestResult {
         "a file without the generated header must be kept",
     )?;
     fs::remove_file(src.join("keep.rs"))?;
-    let output = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(&output, &"1 2 3 4\n".to_owned(), "each module's function")
+    ensure_program_prints(root, "1 2 3 4\n", "each module's function")
 }

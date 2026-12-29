@@ -749,6 +749,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -850,15 +863,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_10: App = App::new();
     b = _smelt_tmp_10;
     _smelt_tmp_11 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString| {
-    let _smelt_tmp_2: JsString = JsString::from("custom ") + &closure_arg_1;
+    let _smelt_tmp_2: JsString = smelt_text!("custom ").clone() + &closure_arg_1;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &closure_arg_0;
     _smelt_tmp_3
     });
     b.0.borrow_mut().error_handler = _smelt_tmp_11;
     _smelt_tmp_12 = __smelt_fn_typed_5_0();
     _smelt_tmp_13 = (::std::rc::Rc::ptr_eq)(&{ let smelt_lhs_fn: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString> = b.0.borrow().error_handler.clone(); smelt_lhs_fn }, &{ let smelt_rhs_fn: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString> = _smelt_tmp_12; smelt_rhs_fn });
-    _smelt_tmp_15 = ({ let smelt_field = b.0.borrow().error_handler.clone(); smelt_field })(JsString::from("e"), JsString::from("t"));
-    _smelt_tmp_17 = ({ let smelt_field = a.0.borrow().error_handler.clone(); smelt_field })(JsString::from("e"), JsString::from("t"));
+    _smelt_tmp_15 = ({ let smelt_field = b.0.borrow().error_handler.clone(); smelt_field })(smelt_text!("e").clone(), smelt_text!("t").clone());
+    _smelt_tmp_17 = ({ let smelt_field = a.0.borrow().error_handler.clone(); smelt_field })(smelt_text!("e").clone(), smelt_text!("t").clone());
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_13, _smelt_tmp_15, _smelt_tmp_17)); };
     return Ok(());
 }
@@ -900,13 +913,13 @@ fn __smelt_fn_typed_5_0() -> SmeltFnTyped5_0 {
 use super::*;
 
 pub(crate) fn named_handler(err: &JsString, tag: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = tag + &JsString::from("!");
+    let _smelt_tmp_2: JsString = tag + smelt_text!("!");
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + err;
     return _smelt_tmp_3;
 }
 
 pub(crate) fn default_handler__module_main(err: &JsString, tag: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = tag + &JsString::from(":");
+    let _smelt_tmp_2: JsString = tag + smelt_text!(":");
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + err;
     return _smelt_tmp_3;
 }

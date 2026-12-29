@@ -767,6 +767,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -863,7 +876,7 @@ pub(crate) fn hoisted_call(n: f64) -> f64 {
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: Option<JsString>, closure_arg_2: Option<bool>| {
     let mut _smelt_tmp_8: f64;
     let _smelt_tmp_9: f64;
-    let label_1: JsString = closure_arg_1.unwrap_or(JsString::from("x"));
+    let label_1: JsString = closure_arg_1.unwrap_or(smelt_text!("x").clone());
     let _smelt_tmp_5: f64 = label_1.len() as f64;
     let _smelt_tmp_6: f64 = closure_arg_0 + _smelt_tmp_5;
     let _smelt_tmp_7: bool = closure_arg_2.is_none();
@@ -873,7 +886,7 @@ pub(crate) fn hoisted_call(n: f64) -> f64 {
     });
     let combine = _smelt_tmp_3;
     let early: f64 = (combine)(n, None, None);
-    let _smelt_tmp_5: f64 = (combine)(n, Some(JsString::from("abc")), Some(true));
+    let _smelt_tmp_5: f64 = (combine)(n, Some(smelt_text!("abc").clone()), Some(true));
     let _smelt_tmp_6: f64 = early + _smelt_tmp_5;
     return _smelt_tmp_6;
 }

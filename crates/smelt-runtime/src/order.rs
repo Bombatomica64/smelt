@@ -318,6 +318,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Blank("absences & unknown"),
     Entry::Item("impl_SmeltUnknown_for_wide_tuples"),
     Entry::Item("impl_serde_for_JsString"),
+    Entry::Item("smelt_text"),
     Entry::Item("impl_serde_Serialize_for_SmeltUnknown"),
     Entry::Item("smelt_json_stringify"),
     Entry::Item("smelt_json_quote"),

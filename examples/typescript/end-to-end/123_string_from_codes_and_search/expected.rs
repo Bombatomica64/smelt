@@ -824,6 +824,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -1149,7 +1162,7 @@ fn main() {
     let mut _smelt_tmp_24: SmeltRegExp;
     let mut _smelt_tmp_25: f64;
     let codes: Vec<f64> = vec![72.0, 101.0, 108.0, 108.0, 111.0];
-    let mut text: JsString = JsString::new();
+    let mut text: JsString = smelt_text!("").clone();
     let mut i: usize = 0;
     loop {
     _smelt_tmp_5 = codes.len();
@@ -1169,12 +1182,12 @@ fn main() {
     _smelt_tmp_17 = _smelt_tmp_16.len() as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_17))); };
     escape_re = smelt_regex!("[&<>'\"]", "");
-    _smelt_tmp_20 = { let smelt_haystack = JsString::from("I <b>"); let smelt_regex = escape_re; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
-    _smelt_tmp_21 = { let smelt_haystack = JsString::from("ab"); let smelt_regex = SmeltRegExp::new(JsString::from("b"), String::new()); smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
+    _smelt_tmp_20 = { let smelt_haystack = smelt_text!("I <b>"); let smelt_regex = escape_re; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
+    _smelt_tmp_21 = { let smelt_haystack = smelt_text!("ab"); let smelt_regex = SmeltRegExp::new(smelt_text!("b").clone(), String::new()); smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
     _smelt_tmp_22 = smelt_regex!("<", "");
-    _smelt_tmp_23 = { let smelt_haystack = JsString::from("héllo<"); let smelt_regex = _smelt_tmp_22; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
+    _smelt_tmp_23 = { let smelt_haystack = smelt_text!("héllo<"); let smelt_regex = _smelt_tmp_22; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
     _smelt_tmp_24 = smelt_regex!("y", "");
-    _smelt_tmp_25 = { let smelt_haystack = JsString::from("x"); let smelt_regex = _smelt_tmp_24; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
+    _smelt_tmp_25 = { let smelt_haystack = smelt_text!("x"); let smelt_regex = _smelt_tmp_24; smelt_regex.search_index(&smelt_haystack).map_or(-1.0, |smelt_index| smelt_index as f64) };
     let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_20), smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_25))); };
     return;
 }

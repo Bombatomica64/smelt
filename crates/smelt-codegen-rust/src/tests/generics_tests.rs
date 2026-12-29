@@ -126,7 +126,7 @@ _smelt_phantom: ::std::marker::PhantomData<(A, B)>,
 
 fn use_pair() -> JsString {
 let p: Pair<f64, JsString>;
-let _smelt_tmp_1: Pair<f64, JsString> = Pair::new(1.0, JsString::from("x"));
+let _smelt_tmp_1: Pair<f64, JsString> = Pair::new(1.0, smelt_text!("x").clone());
 p = _smelt_tmp_1;
 let _smelt_tmp_2: JsString = p.get_second();
 return _smelt_tmp_2;
@@ -1730,7 +1730,7 @@ export function fill(store: Store<[string, number]>): number {
 
     let body = rust_fn(&source, "fill");
     assert!(
-        body.contains("(store.add)(JsString::from(\"first\"), &{"),
+        body.contains("(store.add)(smelt_text!(\"first\").clone(), &{"),
         "the declared `&T` slot is called by reference:\n{body}"
     );
     assert!(
@@ -1856,7 +1856,7 @@ _smelt_phantom: ::std::marker::PhantomData<(T)>,
 }
 
 fn use_cell() -> JsString {
-let _smelt_tmp_0: Cell<JsString> = Cell::new(JsString::from("hi"));
+let _smelt_tmp_0: Cell<JsString> = Cell::new(smelt_text!("hi").clone());
 let _smelt_tmp_1: JsString = _smelt_tmp_0.get();
 return _smelt_tmp_1;
 }"#

@@ -725,6 +725,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -779,9 +792,9 @@ fn main() {
     let _smelt_tmp_25: bool;
     let mut _smelt_tmp_26: JsString;
     let _smelt_tmp_27: Shape;
-    let full: Shape = Shape { plain: Some(1.0), camel_case: Some(JsString::from("a")), snake_case: Some(JsString::from("b")), a_very_long_camel_name: Some(41.0) };
-    let partial: Shape = Shape { plain: None::<f64>, camel_case: Some(JsString::from("only")), snake_case: None::<JsString>, a_very_long_camel_name: None::<f64> };
-    let _smelt_tmp_6: Shape = Shape { plain: Some(2.0), camel_case: Some(JsString::from("deep")), snake_case: None::<JsString>, a_very_long_camel_name: None::<f64> };
+    let full: Shape = Shape { plain: Some(1.0), camel_case: Some(smelt_text!("a").clone()), snake_case: Some(smelt_text!("b").clone()), a_very_long_camel_name: Some(41.0) };
+    let partial: Shape = Shape { plain: None::<f64>, camel_case: Some(smelt_text!("only").clone()), snake_case: None::<JsString>, a_very_long_camel_name: None::<f64> };
+    let _smelt_tmp_6: Shape = Shape { plain: Some(2.0), camel_case: Some(smelt_text!("deep").clone()), snake_case: None::<JsString>, a_very_long_camel_name: None::<f64> };
     let nested: Wrapper = Wrapper { inner_shape: Some(_smelt_tmp_6) };
     let _smelt_tmp_8: JsString = number_of(full.plain);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
@@ -798,7 +811,7 @@ fn main() {
     inner = nested.inner_shape;
     _smelt_tmp_20 = inner.is_none();
     if _smelt_tmp_20 {
-    _smelt_tmp_21 = JsString::from("no inner");
+    _smelt_tmp_21 = smelt_text!("no inner").clone();
     } else {
     _smelt_tmp_22 = inner.clone().expect("optional value was absent after narrowing");
     let _smelt_tmp_23: JsString = text_of(_smelt_tmp_22.camel_case);
@@ -807,7 +820,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_25 = inner.is_none();
     if _smelt_tmp_25 {
-    _smelt_tmp_26 = JsString::from("no inner");
+    _smelt_tmp_26 = smelt_text!("no inner").clone();
     } else {
     _smelt_tmp_27 = inner.expect("optional value was absent after narrowing");
     let _smelt_tmp_28: JsString = number_of(_smelt_tmp_27.plain);
@@ -827,7 +840,7 @@ use super::*;
 pub(crate) fn text_of(value: Option<JsString>) -> JsString {
     let mut _smelt_tmp_2: JsString;
     let _smelt_tmp_1: bool = value.is_none();
-    let _smelt_tmp_2: JsString = if _smelt_tmp_1 { JsString::from("undefined") } else { value.expect("optional value was absent after narrowing") };
+    let _smelt_tmp_2: JsString = if _smelt_tmp_1 { smelt_text!("undefined").clone() } else { value.expect("optional value was absent after narrowing") };
     return _smelt_tmp_2;
 }
 
@@ -837,11 +850,11 @@ pub(crate) fn number_of(value: Option<f64>) -> JsString {
     let _smelt_tmp_4: f64;
     let _smelt_tmp_1: bool = value.is_none();
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = JsString::from("undefined");
+    _smelt_tmp_2 = smelt_text!("undefined").clone();
     } else {
     _smelt_tmp_3 = value.expect("optional value was absent after narrowing");
     _smelt_tmp_4 = _smelt_tmp_3 + 1.0;
-    _smelt_tmp_2 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
+    _smelt_tmp_2 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
     }
     return _smelt_tmp_2;
 }
