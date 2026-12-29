@@ -5815,6 +5815,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -7587,9 +7600,9 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_39: f64;
     let _smelt_tmp_42: ();
     let _smelt_tmp_44: ();
-    let _smelt_tmp_5: JsString = JsString::from("{\"id\":42,\"priority\":\"high\",\"shapes\":[{\"kind\":\"circle\",\"radius\":2},{\"kind\":\"square\",\"side\":3}],") + &JsString::from("\"totals\":{\"net\":10,\"tax\":2},\"range\":[1,5],");
-    let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from("\"tree\":{\"label\":\"root\",\"children\":[{\"label\":\"a\",\"children\":[]},{\"label\":\"b\",\"children\":[{\"label\":\"c\",\"children\":[]}]}]},");
-    let text: JsString = _smelt_tmp_6 + &JsString::from("\"ignored\":\"undeclared properties are dropped\"}");
+    let _smelt_tmp_5: JsString = smelt_text!("{\"id\":42,\"priority\":\"high\",\"shapes\":[{\"kind\":\"circle\",\"radius\":2},{\"kind\":\"square\",\"side\":3}],").clone() + smelt_text!("\"totals\":{\"net\":10,\"tax\":2},\"range\":[1,5],");
+    let _smelt_tmp_6: JsString = _smelt_tmp_5 + smelt_text!("\"tree\":{\"label\":\"root\",\"children\":[{\"label\":\"a\",\"children\":[]},{\"label\":\"b\",\"children\":[{\"label\":\"c\",\"children\":[]}]}]},");
+    let text: JsString = _smelt_tmp_6 + smelt_text!("\"ignored\":\"undeclared properties are dropped\"}");
     let _smelt_tmp_8: Order = load_order(&text)?;
     order = _smelt_tmp_8;
     _smelt_tmp_9 = order.note.is_none();
@@ -7599,13 +7612,13 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
     }); let smelt_array = &order.shapes; let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(Some(Some(smelt_item.clone()))) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = Into::<SmeltList<_>>::into(order.totals.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&order.totals, smelt_key)).collect::<Vec<_>>());
-    _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from("+"));
-    _smelt_tmp_17 = order.totals.get(&JsString::from("net"));
+    _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), smelt_text!("+"));
+    _smelt_tmp_17 = order.totals.get(smelt_text!("net"));
     _smelt_tmp_18 = _smelt_tmp_17.unwrap_or(f64::NAN);
-    _smelt_tmp_19 = order.totals.get(&JsString::from("tax"));
+    _smelt_tmp_19 = order.totals.get(smelt_text!("tax"));
     _smelt_tmp_20 = _smelt_tmp_19.unwrap_or(f64::NAN);
     _smelt_tmp_21 = _smelt_tmp_18 + _smelt_tmp_20;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_16), SmeltFormatArg::Number(_smelt_tmp_21)]); };
@@ -7614,19 +7627,19 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_25 = _smelt_tmp_23 - _smelt_tmp_24;
     let _smelt_tmp_26: f64 = count_nodes(&order.tree);
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_26))); };
-    _smelt_tmp_28 = text.replace_first(&JsString::from("\"id\":42"), &JsString::from("\"id\":7,\"note\":\"rush\""));
+    _smelt_tmp_28 = text.replace_first(smelt_text!("\"id\":42"), smelt_text!("\"id\":7,\"note\":\"rush\""));
     let _smelt_tmp_29: Order = smelt_json_decode_11(&_smelt_tmp_28)?;
     noted = _smelt_tmp_29;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(noted.id), match &noted.note { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    let _smelt_tmp_31: f64 = smelt_json_decode_1(&JsString::from("21"))?;
+    let _smelt_tmp_31: f64 = smelt_json_decode_1(smelt_text!("21"))?;
     let _smelt_tmp_32: f64 = double(_smelt_tmp_31);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_32))); };
-    let _smelt_tmp_34: (JsString, bool) = smelt_json_decode_13(&JsString::from("[\"left\",true]"))?;
+    let _smelt_tmp_34: (JsString, bool) = smelt_json_decode_13(smelt_text!("[\"left\",true]"))?;
     pair = _smelt_tmp_34;
     _smelt_tmp_35 = pair.0;
     _smelt_tmp_36 = pair.1;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_35), SmeltFormatArg::Bool(_smelt_tmp_36)]); };
-    let _smelt_tmp_38: SmeltList<f64> = smelt_json_decode_14(&JsString::from("[3,1,2]"))?;
+    let _smelt_tmp_38: SmeltList<f64> = smelt_json_decode_14(smelt_text!("[3,1,2]"))?;
     counts = _smelt_tmp_38;
     _smelt_tmp_39 = counts.len() as f64;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_39), smelt_console_number(counts.borrow().get(0).cloned().unwrap_or_else(|| smelt_number_hole())))); };
@@ -7717,11 +7730,11 @@ pub(crate) fn double(value: f64) -> f64 {
 pub(crate) async fn read_bodies() -> Result<(), Box<dyn std::error::Error>> {
     let request: SmeltRequest;
     let from_request: Square;
-    let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"circle\",\"radius\":1}")));
+    let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(smelt_text!("{\"kind\":\"circle\",\"radius\":1}")));
     let _smelt_tmp_4: SmeltFuture<Circle> = { let smelt_body_owner = _smelt_tmp_3; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_2(&smelt_text) })) };
     let from_response: Circle = _smelt_tmp_4.await?;
     let _ = { smelt_console_log(format_args!("{} {}", from_response.kind, smelt_console_number(from_response.radius))); };
-    request = SmeltRequest::from_parts_with_init(&JsString::from("http://example.test/"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"square\",\"side\":4}")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
+    request = SmeltRequest::from_parts_with_init(smelt_text!("http://example.test/"), (smelt_text!("POST").clone()).to_string(), SmeltHeaders::new(), SmeltBody::from_text(smelt_text!("{\"kind\":\"square\",\"side\":4}")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_8: SmeltFuture<Square> = { let smelt_body_owner = request; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_3(&smelt_text) })) };
     from_request = _smelt_tmp_8.await?;
     let _smelt_tmp_10: f64 = area(Some(Some(SmeltUnion4::M1(from_request))));

@@ -79,7 +79,7 @@ export function fill(d: number | undefined, rec: Record<string, number>): number
         "{source}"
     );
     assert!(
-        source.contains("rec.insert(JsString::from(\"k\"), __smelt_logical_value_"),
+        source.contains("rec.insert(smelt_text!(\"k\").clone(), __smelt_logical_value_"),
         "{source}"
     );
 }
@@ -119,7 +119,7 @@ export function run(flag: boolean, r1: Record<string, number>, r2: Record<string
     );
     // `Doc | "text"`: the string arm is a union variant, not an erased value.
     assert!(
-        source.contains("::M0(JsString::from(\"text\"));"),
+        source.contains("::M0(smelt_text!(\"text\").clone());"),
         "{source}"
     );
 }

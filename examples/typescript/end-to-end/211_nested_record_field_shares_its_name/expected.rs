@@ -5831,6 +5831,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6913,13 +6926,13 @@ impl SmeltFromUnknown for Post {
 }
 fn main() {
     let _smelt_tmp_9: JsString;
-    let _smelt_tmp_1: SmeltRecord2257120b23142496 = SmeltRecord2257120b23142496(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord2257120b23142496Inner { src: JsString::from("clip.mp4") })));
-    let _smelt_tmp_2: Video = Video(::std::rc::Rc::new(::std::cell::RefCell::new(VideoInner { type_: JsString::from("video"), id: 3.0, content: _smelt_tmp_1 })));
-    let _smelt_tmp_3: SmeltRecord968560a5e083af63 = SmeltRecord968560a5e083af63(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord968560a5e083af63Inner { body: JsString::from("yo"), video: _smelt_tmp_2 })));
-    let post: Post = Post(::std::rc::Rc::new(::std::cell::RefCell::new(PostInner { type_: JsString::from("post"), id: 2.0, content: _smelt_tmp_3 })));
+    let _smelt_tmp_1: SmeltRecord2257120b23142496 = SmeltRecord2257120b23142496(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord2257120b23142496Inner { src: smelt_text!("clip.mp4").clone() })));
+    let _smelt_tmp_2: Video = Video(::std::rc::Rc::new(::std::cell::RefCell::new(VideoInner { type_: smelt_text!("video").clone(), id: 3.0, content: _smelt_tmp_1 })));
+    let _smelt_tmp_3: SmeltRecord968560a5e083af63 = SmeltRecord968560a5e083af63(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord968560a5e083af63Inner { body: smelt_text!("yo").clone(), video: _smelt_tmp_2 })));
+    let post: Post = Post(::std::rc::Rc::new(::std::cell::RefCell::new(PostInner { type_: smelt_text!("post").clone(), id: 2.0, content: _smelt_tmp_3 })));
     let _smelt_tmp_5: SmeltRecord<JsString, SmeltUnknown> = match (smelt_not_null(post.clone(), "object")).into_smelt_unknown() { SmeltUnknown::Object(smelt_value) => smelt_value.smelt_shared_record(), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => smelt_function_record(smelt_value), _ => SmeltRecord::new() };
     let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into(smelt_host_buffer_record_index_keys(&_smelt_tmp_5).unwrap_or_else(|| _smelt_tmp_5.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&_smelt_tmp_5, smelt_key)).collect::<Vec<_>>()));
-    let _smelt_tmp_7: JsString = JsString::join(_smelt_tmp_6.borrow().iter(), &JsString::from(","));
+    let _smelt_tmp_7: JsString = JsString::join(_smelt_tmp_6.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     _smelt_tmp_9 = JsString::from(smelt_json_text(&post).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };

@@ -5185,6 +5185,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5645,22 +5658,22 @@ pub(crate) fn break_out_of_for_of() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_7 = x == 2.0;
     if _smelt_tmp_7 {
     _smelt_tmp_8 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_9 = JsString::from("finally ") + &JsString::from(smelt_number_to_string(x));
+    _smelt_tmp_9 = smelt_text!("finally ").clone() + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_10 = { let smelt_push_item = _smelt_tmp_9; _smelt_tmp_8.borrow_mut().push(smelt_push_item); _smelt_tmp_8.len() as f64 };
     break;
     } else {
     _smelt_tmp_11 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_12 = JsString::from("body ") + &JsString::from(smelt_number_to_string(x));
+    _smelt_tmp_12 = smelt_text!("body ").clone() + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_13 = { let smelt_push_item = _smelt_tmp_12; _smelt_tmp_11.borrow_mut().push(smelt_push_item); _smelt_tmp_11.len() as f64 };
     _smelt_tmp_14 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_15 = JsString::from("finally ") + &JsString::from(smelt_number_to_string(x));
+    _smelt_tmp_15 = smelt_text!("finally ").clone() + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_16 = { let smelt_push_item = _smelt_tmp_15; _smelt_tmp_14.borrow_mut().push(smelt_push_item); _smelt_tmp_14.len() as f64 };
     _smelt_tmp_2 = _smelt_tmp_2 + 1;
     continue;
     }
     }
     _smelt_tmp_17 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_18 = { let smelt_push_item = JsString::from("after for-of"); _smelt_tmp_17.borrow_mut().push(smelt_push_item); _smelt_tmp_17.len() as f64 };
+    _smelt_tmp_18 = { let smelt_push_item = smelt_text!("after for-of").clone(); _smelt_tmp_17.borrow_mut().push(smelt_push_item); _smelt_tmp_17.len() as f64 };
     return Ok(());
 }
 
@@ -5690,23 +5703,23 @@ pub(crate) fn continue_in_while() -> Result<(), Box<dyn std::error::Error>> {
     if _smelt_tmp_5 {
     _smelt_tmp_6 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_18 = i as f64;
-    _smelt_tmp_7 = JsString::from("finally ") + &JsString::from(smelt_number_to_string(_smelt_tmp_18));
+    _smelt_tmp_7 = smelt_text!("finally ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_18));
     _smelt_tmp_8 = { let smelt_push_item = _smelt_tmp_7; _smelt_tmp_6.borrow_mut().push(smelt_push_item); _smelt_tmp_6.len() as f64 };
     continue;
     } else {
     _smelt_tmp_9 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_19 = i as f64;
-    _smelt_tmp_10 = JsString::from("body ") + &JsString::from(smelt_number_to_string(_smelt_tmp_19));
+    _smelt_tmp_10 = smelt_text!("body ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_19));
     _smelt_tmp_11 = { let smelt_push_item = _smelt_tmp_10; _smelt_tmp_9.borrow_mut().push(smelt_push_item); _smelt_tmp_9.len() as f64 };
     _smelt_tmp_12 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_17 = i as f64;
-    _smelt_tmp_13 = JsString::from("finally ") + &JsString::from(smelt_number_to_string(_smelt_tmp_17));
+    _smelt_tmp_13 = smelt_text!("finally ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_17));
     _smelt_tmp_14 = { let smelt_push_item = _smelt_tmp_13; _smelt_tmp_12.borrow_mut().push(smelt_push_item); _smelt_tmp_12.len() as f64 };
     continue;
     }
     }
     _smelt_tmp_15 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_16 = { let smelt_push_item = JsString::from("after while"); _smelt_tmp_15.borrow_mut().push(smelt_push_item); _smelt_tmp_15.len() as f64 };
+    _smelt_tmp_16 = { let smelt_push_item = smelt_text!("after while").clone(); _smelt_tmp_15.borrow_mut().push(smelt_push_item); _smelt_tmp_15.len() as f64 };
     return Ok(());
 }
 
@@ -5739,25 +5752,25 @@ pub(crate) fn nested_try() -> () {
     _smelt_tmp_9 = x == 1.0;
     if _smelt_tmp_9 {
     _smelt_tmp_10 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_11 = JsString::from("inner ") + &JsString::from(smelt_number_to_string(x));
+    _smelt_tmp_11 = smelt_text!("inner ").clone() + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_12 = { let smelt_push_item = _smelt_tmp_11; _smelt_tmp_10.borrow_mut().push(smelt_push_item); _smelt_tmp_10.len() as f64 };
     _smelt_tmp_13 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_14 = JsString::from("outer ") + &JsString::from(smelt_number_to_string(x));
+    _smelt_tmp_14 = smelt_text!("outer ").clone() + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_15 = { let smelt_push_item = _smelt_tmp_14; _smelt_tmp_13.borrow_mut().push(smelt_push_item); _smelt_tmp_13.len() as f64 };
     _smelt_tmp_2 = _smelt_tmp_2 + 1;
     continue;
     } else {
     _smelt_tmp_16 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_17 = JsString::from("inner ") + &JsString::from(smelt_number_to_string(x));
+    _smelt_tmp_17 = smelt_text!("inner ").clone() + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_18 = { let smelt_push_item = _smelt_tmp_17; _smelt_tmp_16.borrow_mut().push(smelt_push_item); _smelt_tmp_16.len() as f64 };
     _smelt_tmp_19 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_20 = JsString::from("outer ") + &JsString::from(smelt_number_to_string(x));
+    _smelt_tmp_20 = smelt_text!("outer ").clone() + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_21 = { let smelt_push_item = _smelt_tmp_20; _smelt_tmp_19.borrow_mut().push(smelt_push_item); _smelt_tmp_19.len() as f64 };
     break;
     }
     }
     _smelt_tmp_28 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_29 = { let smelt_push_item = JsString::from("after nested"); _smelt_tmp_28.borrow_mut().push(smelt_push_item); _smelt_tmp_28.len() as f64 };
+    _smelt_tmp_29 = { let smelt_push_item = smelt_text!("after nested").clone(); _smelt_tmp_28.borrow_mut().push(smelt_push_item); _smelt_tmp_28.len() as f64 };
     return;
 }
 
@@ -5785,22 +5798,22 @@ pub(crate) fn loop_inside_try() -> Result<(), Box<dyn std::error::Error>> {
     if _smelt_tmp_6 {
     _smelt_tmp_7 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_19 = i as f64;
-    _smelt_tmp_8 = JsString::from("loop finally ") + &JsString::from(smelt_number_to_string(_smelt_tmp_19));
+    _smelt_tmp_8 = smelt_text!("loop finally ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_19));
     _smelt_tmp_9 = { let smelt_push_item = _smelt_tmp_8; _smelt_tmp_7.borrow_mut().push(smelt_push_item); _smelt_tmp_7.len() as f64 };
     break;
     } else {
     _smelt_tmp_10 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_18 = i as f64;
-    _smelt_tmp_11 = JsString::from("loop finally ") + &JsString::from(smelt_number_to_string(_smelt_tmp_18));
+    _smelt_tmp_11 = smelt_text!("loop finally ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_18));
     _smelt_tmp_12 = { let smelt_push_item = _smelt_tmp_11; _smelt_tmp_10.borrow_mut().push(smelt_push_item); _smelt_tmp_10.len() as f64 };
     i = i + 1;
     continue;
     }
     }
     _smelt_tmp_14 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_15 = { let smelt_push_item = JsString::from("still in try"); _smelt_tmp_14.borrow_mut().push(smelt_push_item); _smelt_tmp_14.len() as f64 };
+    _smelt_tmp_15 = { let smelt_push_item = smelt_text!("still in try").clone(); _smelt_tmp_14.borrow_mut().push(smelt_push_item); _smelt_tmp_14.len() as f64 };
     _smelt_tmp_16 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_17 = { let smelt_push_item = JsString::from("outer finally"); _smelt_tmp_16.borrow_mut().push(smelt_push_item); _smelt_tmp_16.len() as f64 };
+    _smelt_tmp_17 = { let smelt_push_item = smelt_text!("outer finally").clone(); _smelt_tmp_16.borrow_mut().push(smelt_push_item); _smelt_tmp_16.len() as f64 };
     return Ok(());
 }
 
@@ -5830,29 +5843,29 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_7 = x == 1.0;
     if _smelt_tmp_7 {
     _smelt_tmp_8 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_9 = JsString::from("caught ") + &JsString::from(smelt_number_to_string(x));
+    _smelt_tmp_9 = smelt_text!("caught ").clone() + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_10 = { let smelt_push_item = _smelt_tmp_9; _smelt_tmp_8.borrow_mut().push(smelt_push_item); _smelt_tmp_8.len() as f64 };
     _smelt_tmp_11 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_12 = JsString::from("finally ") + &JsString::from(smelt_number_to_string(x));
+    _smelt_tmp_12 = smelt_text!("finally ").clone() + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_13 = { let smelt_push_item = _smelt_tmp_12; _smelt_tmp_11.borrow_mut().push(smelt_push_item); _smelt_tmp_11.len() as f64 };
     break;
     } else {
     _smelt_tmp_14 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_15 = JsString::from("finally ") + &JsString::from(smelt_number_to_string(x));
+    _smelt_tmp_15 = smelt_text!("finally ").clone() + &JsString::from(smelt_number_to_string(x));
     _smelt_tmp_16 = { let smelt_push_item = _smelt_tmp_15; _smelt_tmp_14.borrow_mut().push(smelt_push_item); _smelt_tmp_14.len() as f64 };
     _smelt_tmp_2 = _smelt_tmp_2 + 1;
     continue;
     }
     }
     _smelt_tmp_17 = SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_18 = { let smelt_push_item = JsString::from("after catch"); _smelt_tmp_17.borrow_mut().push(smelt_push_item); _smelt_tmp_17.len() as f64 };
+    _smelt_tmp_18 = { let smelt_push_item = smelt_text!("after catch").clone(); _smelt_tmp_17.borrow_mut().push(smelt_push_item); _smelt_tmp_17.len() as f64 };
     return Ok(());
 }
 
 pub(crate) fn finally_throw_skips_own_catch(fail: bool) -> JsString {
     if fail {
-    return JsString::from("outer catch");
+    return smelt_text!("outer catch").clone();
     } else {
-    return JsString::from("from try");
+    return smelt_text!("from try").clone();
     }
 }

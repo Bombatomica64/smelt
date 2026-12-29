@@ -725,6 +725,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -872,8 +885,8 @@ fn main() {
     _smelt_tmp_25 = p.alpha.map(f64::from);
     _smelt_tmp_26 = _smelt_tmp_25.is_none();
     _smelt_tmp_27 = p.x as f64;
-    _smelt_tmp_28 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_27));
-    _smelt_tmp_29 = _smelt_tmp_28 + &JsString::from(",");
+    _smelt_tmp_28 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_27));
+    _smelt_tmp_29 = _smelt_tmp_28 + smelt_text!(",");
     _smelt_tmp_30 = p.y as f64;
     _smelt_tmp_31 = _smelt_tmp_29 + &JsString::from(smelt_number_to_string(_smelt_tmp_30));
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_24), _smelt_tmp_26, _smelt_tmp_31)); };
@@ -906,9 +919,9 @@ fn main() {
     let _smelt_tmp_59: i32 = bits(_smelt_tmp_58);
     _smelt_tmp_60 = _smelt_tmp_59 as f64;
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_53), smelt_console_number(_smelt_tmp_56), smelt_console_number(_smelt_tmp_60))); };
-    let _smelt_tmp_62: i32 = count(&JsString::from("banana"), &JsString::from("a"));
+    let _smelt_tmp_62: i32 = count(smelt_text!("banana"), smelt_text!("a"));
     _smelt_tmp_63 = _smelt_tmp_62 as f64;
-    let _smelt_tmp_64: i32 = count(&JsString::new(), &JsString::from("a"));
+    let _smelt_tmp_64: i32 = count(smelt_text!(""), smelt_text!("a"));
     _smelt_tmp_65 = _smelt_tmp_64 as f64;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_63), smelt_console_number(_smelt_tmp_65))); };
     let _smelt_tmp_67: i32 = wrap_around(7);
@@ -964,7 +977,7 @@ pub(crate) fn mix(a: i32, b: i32) -> i32 {
     let _smelt_tmp_9: f64 = a as f64;
     let _smelt_tmp_10: f64 = b as f64;
     let _smelt_tmp_11: f64 = _smelt_tmp_9 / _smelt_tmp_10;
-    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("sum as number"), smelt_console_number(sum), smelt_console_number(_smelt_tmp_8), smelt_console_number(_smelt_tmp_11))); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_text!("sum as number"), smelt_console_number(sum), smelt_console_number(_smelt_tmp_8), smelt_console_number(_smelt_tmp_11))); };
     _smelt_tmp_13 = a as f64;
     _smelt_tmp_14 = b as f64;
     _smelt_tmp_15 = ((({ let smelt_int32_v = (_smelt_tmp_13 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_mul({ let smelt_int32_v = (_smelt_tmp_14 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } })) as f64);

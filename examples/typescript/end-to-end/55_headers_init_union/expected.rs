@@ -5251,6 +5251,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5831,47 +5844,47 @@ fn main() {
     let _smelt_tmp_41: JsString;
     let _smelt_tmp_43: (JsString, JsString);
     let _smelt_tmp_44: (JsString, JsString);
-    let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("Content-Type"), JsString::from("text/plain"))]);
+    let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("Content-Type").clone(), smelt_text!("text/plain").clone())]);
     let _smelt_tmp_5: JsString = content_type_of(&(SmeltUnion5::M1(_smelt_tmp_4)));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    _smelt_tmp_7 = (JsString::from("content-type"), JsString::from("text/html"));
+    _smelt_tmp_7 = (smelt_text!("content-type").clone(), smelt_text!("text/html").clone());
     _smelt_tmp_8 = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_7]; smelt_list_items });
     let _smelt_tmp_9: JsString = content_type_of(&(SmeltUnion5::M0(_smelt_tmp_8)));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
-    _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("Content-Type"), JsString::from("application/json")]; smelt_list_items });
+    _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("Content-Type").clone(), smelt_text!("application/json").clone()]; smelt_list_items });
     _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_11]; smelt_list_items });
     _smelt_tmp_13 = SmeltHeaders::from_pairs(_smelt_tmp_12.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     let _smelt_tmp_14: JsString = content_type_of(&(SmeltUnion5::M2(_smelt_tmp_13)));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
-    _smelt_tmp_16 = (JsString::from("content-type"), JsString::from("text/html"));
+    _smelt_tmp_16 = (smelt_text!("content-type").clone(), smelt_text!("text/html").clone());
     html_pairs = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_16]; smelt_list_items });
     let _smelt_tmp_18: JsString = content_type_of(&(SmeltUnion5::M0(html_pairs)));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
-    _smelt_tmp_20 = SmeltRecord::from([(JsString::from("a"), JsString::from("1")), (JsString::from("b"), JsString::from("2"))]);
+    _smelt_tmp_20 = SmeltRecord::from([(smelt_text!("a").clone(), smelt_text!("1").clone()), (smelt_text!("b").clone(), smelt_text!("2").clone())]);
     _smelt_tmp_21 = InitLike { headers: Some(SmeltUnion5::M1(_smelt_tmp_20)) };
     let _smelt_tmp_22: JsString = first_header(&_smelt_tmp_21);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     _smelt_tmp_24 = InitLike { headers: None::<SmeltUnion5> };
     let _smelt_tmp_25: JsString = first_header(&_smelt_tmp_24);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
-    _smelt_tmp_27 = (JsString::from("a"), JsString::from("3"));
+    _smelt_tmp_27 = (smelt_text!("a").clone(), smelt_text!("3").clone());
     _smelt_tmp_28 = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_27]; smelt_list_items });
     _smelt_tmp_29 = InitLike { headers: Some(SmeltUnion5::M0(_smelt_tmp_28)) };
     let _smelt_tmp_30: JsString = first_header(&_smelt_tmp_29);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
-    _smelt_tmp_32 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-shared"), JsString::from("original")]; smelt_list_items });
+    _smelt_tmp_32 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("x-shared").clone(), smelt_text!("original").clone()]; smelt_list_items });
     _smelt_tmp_33 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_32]; smelt_list_items });
     source = SmeltHeaders::from_pairs(_smelt_tmp_33.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     copy = SmeltHeaders::from_pairs(source.clone().entries_sorted());
-    _smelt_tmp_36 = copy.set(&JsString::from("x-shared"), &JsString::from("changed"));
-    _smelt_tmp_37 = (source.get(&JsString::from("x-shared"))).map(JsString::from);
-    _smelt_tmp_38 = _smelt_tmp_37.unwrap_or(JsString::from("null"));
+    _smelt_tmp_36 = copy.set(smelt_text!("x-shared"), smelt_text!("changed"));
+    _smelt_tmp_37 = (source.get(smelt_text!("x-shared"))).map(JsString::from);
+    _smelt_tmp_38 = _smelt_tmp_37.unwrap_or(smelt_text!("null").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_38)); };
-    _smelt_tmp_40 = (copy.get(&JsString::from("x-shared"))).map(JsString::from);
-    _smelt_tmp_41 = _smelt_tmp_40.unwrap_or(JsString::from("null"));
+    _smelt_tmp_40 = (copy.get(smelt_text!("x-shared"))).map(JsString::from);
+    _smelt_tmp_41 = _smelt_tmp_40.unwrap_or(smelt_text!("null").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_41)); };
-    _smelt_tmp_43 = (JsString::from("content-type"), JsString::from("text/plain"));
-    _smelt_tmp_44 = (JsString::from("content-type"), JsString::from("text/css"));
+    _smelt_tmp_43 = (smelt_text!("content-type").clone(), smelt_text!("text/plain").clone());
+    _smelt_tmp_44 = (smelt_text!("content-type").clone(), smelt_text!("text/css").clone());
     two_values = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_43, _smelt_tmp_44]; smelt_list_items });
     let _smelt_tmp_46: JsString = content_type_of(&(SmeltUnion5::M0(two_values)));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_46)); };
@@ -5887,14 +5900,14 @@ use super::*;
 
 pub(crate) fn content_type_of(init: &SmeltUnion5) -> JsString {
     let _smelt_tmp_1: SmeltHeaders = match init.clone() { SmeltUnion5::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion5::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion5::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) };
-    let _smelt_tmp_2: Option<JsString> = (_smelt_tmp_1.get(&JsString::from("content-type"))).map(JsString::from);
-    let _smelt_tmp_3: JsString = _smelt_tmp_2.unwrap_or(JsString::from("none"));
+    let _smelt_tmp_2: Option<JsString> = (_smelt_tmp_1.get(smelt_text!("content-type"))).map(JsString::from);
+    let _smelt_tmp_3: JsString = _smelt_tmp_2.unwrap_or(smelt_text!("none").clone());
     return _smelt_tmp_3;
 }
 
 pub(crate) fn first_header(init: &InitLike) -> JsString {
     let copied: SmeltHeaders = match init.headers.clone() { Some(smelt_headers_init) => match smelt_headers_init { SmeltUnion5::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion5::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion5::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) }, None => SmeltHeaders::new() };
-    let _smelt_tmp_3: Option<JsString> = (copied.get(&JsString::from("a"))).map(JsString::from);
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(JsString::from("none"));
+    let _smelt_tmp_3: Option<JsString> = (copied.get(smelt_text!("a"))).map(JsString::from);
+    let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(smelt_text!("none").clone());
     return _smelt_tmp_4;
 }

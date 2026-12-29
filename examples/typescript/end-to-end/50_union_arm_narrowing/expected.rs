@@ -5343,6 +5343,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -6695,11 +6708,11 @@ fn main() {
     let _smelt_tmp_17: JsString = label(chosen);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     form = SmeltFormData::new();
-    _smelt_tmp_20 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items });
-    _smelt_tmp_21 = SmeltBlob::from_string_parts(_smelt_tmp_20.into(), JsString::from("text/plain"), Some(JsString::from("note.txt")), None);
-    _smelt_tmp_22 = form.append(&JsString::from("doc"), smelt_form_data_file_value(_smelt_tmp_21, None::<String>));
-    _smelt_tmp_23 = form.append(&JsString::from("text"), SmeltFormDataValue::Text((JsString::from("plain")).to_string()));
-    entry = form.get(&JsString::from("doc")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
+    _smelt_tmp_20 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("hi").clone()]; smelt_list_items });
+    _smelt_tmp_21 = SmeltBlob::from_string_parts(_smelt_tmp_20.into(), smelt_text!("text/plain").clone(), Some(smelt_text!("note.txt").clone()), None);
+    _smelt_tmp_22 = form.append(smelt_text!("doc"), smelt_form_data_file_value(_smelt_tmp_21, None::<String>));
+    _smelt_tmp_23 = form.append(smelt_text!("text"), SmeltFormDataValue::Text((smelt_text!("plain").clone()).to_string()));
+    entry = form.get(smelt_text!("doc")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
     _smelt_tmp_25 = match &entry { Some(SmeltUnion6::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };
     if _smelt_tmp_25 {
     _smelt_tmp_55 = entry.expect("optional value was absent after narrowing");
@@ -6711,21 +6724,21 @@ fn main() {
     _smelt_tmp_34 = _smelt_tmp_33.size();
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_28), SmeltFormatArg::Text(&_smelt_tmp_31), SmeltFormatArg::Number(_smelt_tmp_34)]); };
     } else {
-    let _ = { smelt_console_log(format_args!("{}", JsString::from("not a file"))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_text!("not a file"))); };
     }
-    text = form.get(&JsString::from("text")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
+    text = form.get(smelt_text!("text")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
     _smelt_tmp_38 = match &text { Some(SmeltUnion6::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };
     if _smelt_tmp_38 {
-    let _ = { smelt_console_log(format_args!("{}", JsString::from("unexpectedly a file"))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_text!("unexpectedly a file"))); };
     } else {
-    let _ = { smelt_console_log(format_args!("{}", JsString::from("not a file"))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_text!("not a file"))); };
     }
-    missing = form.get(&JsString::from("absent")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
+    missing = form.get(smelt_text!("absent")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
     _smelt_tmp_42 = match &missing { Some(SmeltUnion6::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };
     if _smelt_tmp_42 {
-    let _ = { smelt_console_log(format_args!("{}", JsString::from("unexpectedly a file"))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_text!("unexpectedly a file"))); };
     } else {
-    let _ = { smelt_console_log(format_args!("{}", JsString::from("absent is not a file"))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_text!("absent is not a file"))); };
     }
     _smelt_tmp_45 = Into::<Vec<_>>::into(SmeltList::new(form.values().into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) }).collect::<Vec<_>>()));
     _smelt_tmp_46 = 0;
@@ -6738,10 +6751,10 @@ fn main() {
     if _smelt_tmp_49 {
     _smelt_tmp_50 = match value { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_51 = JsString::from(_smelt_tmp_50.file_name());
-    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("file"), _smelt_tmp_51)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_text!("file"), _smelt_tmp_51)); };
     } else {
     _smelt_tmp_53 = match value { SmeltUnion6::M0(value) => value, SmeltUnion6::M1(_) => smelt_throw_union_arm("string", "File") };
-    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("text"), _smelt_tmp_53)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_text!("text"), _smelt_tmp_53)); };
     }
     _smelt_tmp_46 = _smelt_tmp_46 + 1;
     continue;
@@ -6767,20 +6780,20 @@ use super::*;
 pub(crate) fn pick(flag: bool) -> SmeltUnion2 {
     let mut _smelt_tmp_1: SmeltUnion2;
     if flag {
-    let _smelt_tmp_2: Doc = Doc::new(JsString::from("doc"));
+    let _smelt_tmp_2: Doc = Doc::new(smelt_text!("doc").clone());
     _smelt_tmp_1 = SmeltUnion2::M1(_smelt_tmp_2);
     } else {
-    _smelt_tmp_1 = SmeltUnion2::M0(JsString::from("text"));
+    _smelt_tmp_1 = SmeltUnion2::M0(smelt_text!("text").clone());
     }
     return _smelt_tmp_1;
 }
 
 pub(crate) fn branches(flag: bool) -> SmeltUnion2 {
     if flag {
-    let _smelt_tmp_1: Doc = Doc::new(JsString::from("doc"));
+    let _smelt_tmp_1: Doc = Doc::new(smelt_text!("doc").clone());
     return SmeltUnion2::M1(_smelt_tmp_1);
     } else {
-    return SmeltUnion2::M0(JsString::from("text"));
+    return SmeltUnion2::M0(smelt_text!("text").clone());
     }
 }
 
@@ -6792,11 +6805,11 @@ pub(crate) fn label(value: SmeltUnion2) -> JsString {
     let _smelt_tmp_1: bool = matches!(&value, SmeltUnion2::M0(_));
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match value { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("string", "Doc") };
-    _smelt_tmp_3 = JsString::from("text:") + &_smelt_tmp_2;
+    _smelt_tmp_3 = smelt_text!("text:").clone() + &_smelt_tmp_2;
     return _smelt_tmp_3;
     } else {
     _smelt_tmp_4 = match value { SmeltUnion2::M1(value) => value, SmeltUnion2::M0(_) => smelt_throw_union_arm("Doc", "string") };
-    _smelt_tmp_5 = JsString::from("doc:") + &_smelt_tmp_4.name;
+    _smelt_tmp_5 = smelt_text!("doc:").clone() + &_smelt_tmp_4.name;
     return _smelt_tmp_5;
     }
 }

@@ -5199,6 +5199,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -5774,48 +5787,48 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 
 // @smelt:prelude-end — generated program below
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let _smelt_tmp_0: JsString = encode(&JsString::from("hello"))?;
+    let _smelt_tmp_0: JsString = encode(smelt_text!("hello"))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_0)); };
-    let _smelt_tmp_2: JsString = encode(&JsString::new())?;
+    let _smelt_tmp_2: JsString = encode(smelt_text!(""))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_2)); };
-    let _smelt_tmp_4: JsString = encode(&JsString::from("a"))?;
-    let _smelt_tmp_5: JsString = encode(&JsString::from("ab"))?;
-    let _smelt_tmp_6: JsString = encode(&JsString::from("abc"))?;
+    let _smelt_tmp_4: JsString = encode(smelt_text!("a"))?;
+    let _smelt_tmp_5: JsString = encode(smelt_text!("ab"))?;
+    let _smelt_tmp_6: JsString = encode(smelt_text!("abc"))?;
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_4, _smelt_tmp_5, _smelt_tmp_6)); };
-    let _smelt_tmp_8: JsString = encode(&JsString::from("ÿ "))?;
+    let _smelt_tmp_8: JsString = encode(smelt_text!("ÿ "))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
-    let _smelt_tmp_10: JsString = decode(&JsString::from("aGVsbG8="))?;
+    let _smelt_tmp_10: JsString = decode(smelt_text!("aGVsbG8="))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
-    let _smelt_tmp_12: JsString = decode(&JsString::new())?;
+    let _smelt_tmp_12: JsString = decode(smelt_text!(""))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
-    let _smelt_tmp_14: JsString = decode(&JsString::from("YQ=="))?;
-    let _smelt_tmp_15: JsString = decode(&JsString::from("YWI="))?;
-    let _smelt_tmp_16: JsString = decode(&JsString::from("YWJj"))?;
+    let _smelt_tmp_14: JsString = decode(smelt_text!("YQ=="))?;
+    let _smelt_tmp_15: JsString = decode(smelt_text!("YWI="))?;
+    let _smelt_tmp_16: JsString = decode(smelt_text!("YWJj"))?;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_14), SmeltFormatArg::Text(&_smelt_tmp_15), SmeltFormatArg::Text(&_smelt_tmp_16)]); };
-    let _smelt_tmp_18: JsString = decode(&JsString::from("aGVsbG8"))?;
+    let _smelt_tmp_18: JsString = decode(smelt_text!("aGVsbG8"))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
-    let _smelt_tmp_20: JsString = decode(&JsString::from("YR=="))?;
+    let _smelt_tmp_20: JsString = decode(smelt_text!("YR=="))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
-    let _smelt_tmp_22: JsString = decode(&JsString::from("aGVs bG8="))?;
+    let _smelt_tmp_22: JsString = decode(smelt_text!("aGVs bG8="))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
-    let _smelt_tmp_24: JsString = encode(&JsString::from("round trip é"))?;
+    let _smelt_tmp_24: JsString = encode(smelt_text!("round trip é"))?;
     let _smelt_tmp_25: JsString = decode(&_smelt_tmp_24)?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
-    let _smelt_tmp_27: JsString = safe_encode(&JsString::from("Ā"));
+    let _smelt_tmp_27: JsString = safe_encode(smelt_text!("Ā"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
-    let _smelt_tmp_29: JsString = safe_encode(&JsString::from("ok"));
+    let _smelt_tmp_29: JsString = safe_encode(smelt_text!("ok"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_29)); };
-    let _smelt_tmp_31: JsString = safe_decode(&JsString::from("a"));
+    let _smelt_tmp_31: JsString = safe_decode(smelt_text!("a"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
-    let _smelt_tmp_33: JsString = safe_decode(&JsString::from("!!!!"));
+    let _smelt_tmp_33: JsString = safe_decode(smelt_text!("!!!!"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
-    let _smelt_tmp_35: JsString = safe_decode(&JsString::from("YR="));
+    let _smelt_tmp_35: JsString = safe_decode(smelt_text!("YR="));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
-    let _smelt_tmp_37: JsString = safe_decode(&JsString::from("YWJj"));
+    let _smelt_tmp_37: JsString = safe_decode(smelt_text!("YWJj"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
-    let _smelt_tmp_39: bool = decoded_brand(&JsString::from("****"));
+    let _smelt_tmp_39: bool = decoded_brand(smelt_text!("****"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_39)); };
-    let _smelt_tmp_41: bool = decoded_brand(&JsString::from("YWJj"));
+    let _smelt_tmp_41: bool = decoded_brand(smelt_text!("YWJj"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_41)); };
     return Ok(());
 }
@@ -5855,12 +5868,12 @@ pub(crate) fn safe_encode(value: &JsString) -> JsString {
         Err(error) => {
     _smelt_tmp_3 = matches!(&error, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_domexception"));
     if _smelt_tmp_3 {
-    _smelt_tmp_4 = JsString::from("E:") + &match smelt_get_unknown_field(&error, "name") { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
-    _smelt_tmp_5 = _smelt_tmp_4 + &JsString::from(":");
+    _smelt_tmp_4 = smelt_text!("E:").clone() + &match smelt_get_unknown_field(&error, "name") { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_5 = _smelt_tmp_4 + smelt_text!(":");
     _smelt_tmp_6 = _smelt_tmp_5 + &match smelt_get_unknown_field(&error, "message") { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
     return _smelt_tmp_6;
     } else {
-    return JsString::from("E:unexpected");
+    return smelt_text!("E:unexpected").clone();
     }
         }
     }
@@ -5884,12 +5897,12 @@ pub(crate) fn safe_decode(value: &JsString) -> JsString {
         Err(error) => {
     _smelt_tmp_3 = matches!(&error, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_domexception"));
     if _smelt_tmp_3 {
-    _smelt_tmp_4 = JsString::from("E:") + &match smelt_get_unknown_field(&error, "name") { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
-    _smelt_tmp_5 = _smelt_tmp_4 + &JsString::from(":");
+    _smelt_tmp_4 = smelt_text!("E:").clone() + &match smelt_get_unknown_field(&error, "name") { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_5 = _smelt_tmp_4 + smelt_text!(":");
     _smelt_tmp_6 = _smelt_tmp_5 + &match smelt_get_unknown_field(&error, "message") { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
     return _smelt_tmp_6;
     } else {
-    return JsString::from("E:unexpected");
+    return smelt_text!("E:unexpected").clone();
     }
         }
     }

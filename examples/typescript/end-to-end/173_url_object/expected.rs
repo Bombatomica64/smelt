@@ -5340,6 +5340,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -7174,7 +7187,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_65: bool;
     let _smelt_tmp_69: bool;
     let _smelt_tmp_70: JsString;
-    let _smelt_tmp_4: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://user:pw@example.com:8080/a/b/?x=1&y=2#frag"), None)?;
+    let _smelt_tmp_4: SmeltUrl = smelt_url_new_throwing(smelt_text!("https://user:pw@example.com:8080/a/b/?x=1&y=2#frag"), None)?;
     url = _smelt_tmp_4;
     _smelt_tmp_5 = JsString::from(url.href());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
@@ -7194,34 +7207,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_20 = JsString::from(url.href());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     _smelt_tmp_22 = url.search_params();
-    _smelt_tmp_23 = _smelt_tmp_22.append(&JsString::from("z"), &JsString::from("3"));
+    _smelt_tmp_23 = _smelt_tmp_22.append(smelt_text!("z"), smelt_text!("3"));
     _smelt_tmp_24 = url.search_params();
-    _smelt_tmp_25 = _smelt_tmp_24.delete(&JsString::from("x"));
+    _smelt_tmp_25 = _smelt_tmp_24.delete(smelt_text!("x"));
     _smelt_tmp_26 = JsString::from(url.search());
     _smelt_tmp_27 = url.search_params();
-    _smelt_tmp_28 = (_smelt_tmp_27.get(&JsString::from("y"))).map(JsString::from);
+    _smelt_tmp_28 = (_smelt_tmp_27.get(smelt_text!("y"))).map(JsString::from);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_26), match &_smelt_tmp_28 { Some(smelt_value) => SmeltFormatArg::Text(smelt_value), None => SmeltFormatArg::Null }]); };
-    _smelt_tmp_30 = JsString::from({ let smelt_url_value: JsString = JsString::from("?q=hello+world"); url.set_search(&smelt_url_value); smelt_url_value });
+    _smelt_tmp_30 = JsString::from({ let smelt_url_value: JsString = smelt_text!("?q=hello+world").clone(); url.set_search(&smelt_url_value); smelt_url_value });
     _smelt_tmp_31 = url.search_params();
-    _smelt_tmp_32 = (_smelt_tmp_31.get(&JsString::from("q"))).map(JsString::from);
+    _smelt_tmp_32 = (_smelt_tmp_31.get(smelt_text!("q"))).map(JsString::from);
     _smelt_tmp_33 = url.search_params();
-    _smelt_tmp_34 = _smelt_tmp_33.has(&JsString::from("y"));
+    _smelt_tmp_34 = _smelt_tmp_33.has(smelt_text!("y"));
     let _ = { smelt_console_format(false, &[match &_smelt_tmp_32 { Some(smelt_value) => SmeltFormatArg::Text(smelt_value), None => SmeltFormatArg::Null }, SmeltFormatArg::Bool(_smelt_tmp_34)]); };
-    _smelt_tmp_36 = JsString::from({ let smelt_url_value: JsString = JsString::from("443"); url.set_port(&smelt_url_value); smelt_url_value });
-    _smelt_tmp_37 = JsString::from({ let smelt_url_value: JsString = JsString::from("http:"); url.set_protocol(&smelt_url_value); smelt_url_value });
+    _smelt_tmp_36 = JsString::from({ let smelt_url_value: JsString = smelt_text!("443").clone(); url.set_port(&smelt_url_value); smelt_url_value });
+    _smelt_tmp_37 = JsString::from({ let smelt_url_value: JsString = smelt_text!("http:").clone(); url.set_protocol(&smelt_url_value); smelt_url_value });
     _smelt_tmp_38 = JsString::from(url.href());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_38)); };
     _smelt_tmp_40 = JsString::from(url.href());
-    _smelt_tmp_41 = SmeltRecord::from([(JsString::from("location"), _smelt_tmp_40)]);
+    _smelt_tmp_41 = SmeltRecord::from([(smelt_text!("location").clone(), _smelt_tmp_40)]);
     _smelt_tmp_42 = JsString::from(smelt_json_stringify(&_smelt_tmp_41.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_42)); };
-    let _smelt_tmp_44: JsString = trim_trailing_slash(&JsString::from("https://example.com/the/endpoint/?k=v"))?;
+    let _smelt_tmp_44: JsString = trim_trailing_slash(smelt_text!("https://example.com/the/endpoint/?k=v"))?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_44)); };
-    let _smelt_tmp_46: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://example.com/dir"), None)?;
+    let _smelt_tmp_46: SmeltUrl = smelt_url_new_throwing(smelt_text!("https://example.com/dir"), None)?;
     let _smelt_tmp_47: SmeltUrl = append_slash(_smelt_tmp_46);
     _smelt_tmp_48 = JsString::from(_smelt_tmp_47.pathname());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_48)); };
-    let _smelt_tmp_50: SmeltUrl = smelt_url_new_throwing(&JsString::from("../c?d=1"), Some(JsString::from("https://example.com/a/b/").to_string().as_str()))?;
+    let _smelt_tmp_50: SmeltUrl = smelt_url_new_throwing(smelt_text!("../c?d=1"), Some(smelt_text!("https://example.com/a/b/").clone().to_string().as_str()))?;
     relative = _smelt_tmp_50;
     _smelt_tmp_51 = JsString::from(relative.href());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_51)); };
@@ -7230,15 +7243,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_55 = JsString::from(_smelt_tmp_54.pathname());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_55)); };
     _smelt_tmp_57 = JsString::from(relative.href());
-    _smelt_tmp_58 = SmeltRequest::from_parts_with_init(&_smelt_tmp_57, (JsString::from("GET")).to_string(), SmeltHeaders::new(), SmeltBody::empty(), SmeltRequestInit::default());
+    _smelt_tmp_58 = SmeltRequest::from_parts_with_init(&_smelt_tmp_57, (smelt_text!("GET").clone()).to_string(), SmeltHeaders::new(), SmeltBody::empty(), SmeltRequestInit::default());
     _smelt_tmp_59 = JsString::from(_smelt_tmp_58.url());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_59)); };
-    _smelt_tmp_61 = JsString::new() + &JsString::from(relative.href());
+    _smelt_tmp_61 = smelt_text!("").clone() + &JsString::from(relative.href());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_61)); };
     let error;
     'smelt_catch_24: {
     'smelt_try_24: {
-    let _smelt_tmp_63: SmeltUrl = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_new_throwing(&JsString::from("not a url"), None))); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_63: SmeltUrl = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_new_throwing(smelt_text!("not a url"), None))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
             error = smelt_thrown_value(&*__smelt_error);
@@ -7249,7 +7262,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             break 'smelt_try_24;
         }
     };
-    let _smelt_tmp_64: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{}", JsString::from("parsed"))); })); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_64: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{}", smelt_text!("parsed"))); })); smelt_panic_catch_leave(); smelt_caught } {
         Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             error = smelt_panic_error_value(&*__smelt_panic);
@@ -7260,13 +7273,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     _smelt_tmp_65 = matches!(&error, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
     if _smelt_tmp_65 {
-    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error, "message")))); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_text!("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error, "message")))); };
     }
     }
     let error_1;
     'smelt_catch_32: {
     'smelt_try_32: {
-    let _smelt_tmp_67: JsString = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_set_href_throwing(&url, JsString::from("::")).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_67: JsString = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_set_href_throwing(&url, smelt_text!("::").clone()).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
             error_1 = smelt_thrown_value(&*__smelt_error);
@@ -7277,7 +7290,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             break 'smelt_try_32;
         }
     };
-    let _smelt_tmp_68: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{}", JsString::from("assigned"))); })); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_68: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{}", smelt_text!("assigned"))); })); smelt_panic_catch_leave(); smelt_caught } {
         Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             error_1 = smelt_panic_error_value(&*__smelt_panic);
@@ -7309,7 +7322,7 @@ pub(crate) fn trim_trailing_slash(input: &JsString) -> Result<JsString, Box<dyn 
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: JsString;
-    let _smelt_tmp_2: SmeltUrl = smelt_url_new_throwing(&input.clone(), None)?;
+    let _smelt_tmp_2: SmeltUrl = smelt_url_new_throwing(input, None)?;
     url = _smelt_tmp_2;
     _smelt_tmp_3 = JsString::from(url.pathname());
     _smelt_tmp_4 = JsString::from(url.pathname());
@@ -7323,13 +7336,13 @@ pub(crate) fn trim_trailing_slash(input: &JsString) -> Result<JsString, Box<dyn 
 
 pub(crate) fn append_slash(url: SmeltUrl) -> SmeltUrl {
     let _smelt_tmp_1: JsString = JsString::from(url.pathname());
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("/");
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!("/");
     let _smelt_tmp_3: JsString = JsString::from({ let smelt_url_value: JsString = _smelt_tmp_2; url.set_pathname(&smelt_url_value); smelt_url_value });
     return url;
 }
 
 pub(crate) fn move_through_alias(target: &SmeltUrl) -> () {
-    let _smelt_tmp_2: JsString = JsString::from({ let smelt_url_value: JsString = JsString::from("/moved"); target.set_pathname(&smelt_url_value); smelt_url_value });
-    let _smelt_tmp_3: JsString = JsString::from({ let smelt_url_value: JsString = JsString::new(); target.set_hash(&smelt_url_value); smelt_url_value });
+    let _smelt_tmp_2: JsString = JsString::from({ let smelt_url_value: JsString = smelt_text!("/moved").clone(); target.set_pathname(&smelt_url_value); smelt_url_value });
+    let _smelt_tmp_3: JsString = JsString::from({ let smelt_url_value: JsString = smelt_text!("").clone(); target.set_hash(&smelt_url_value); smelt_url_value });
     return;
 }

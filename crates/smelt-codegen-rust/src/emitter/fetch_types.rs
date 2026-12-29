@@ -209,18 +209,18 @@ impl FunctionEmitter<'_> {
                 EmitError::new(format!("`Headers` operation {op:?} is missing an argument"))
             })?;
             self.value_at_type(arg, string_ty)
-                .map(RustExpr::into_string)
+                .map(|name| name.looked_at().into_string())
         };
         let text = match op {
-            smelt_hir::HeadersOp::Get => receiver.postfix(format!(".get(&{})", name(0)?)),
-            smelt_hir::HeadersOp::Has => receiver.postfix(format!(".has(&{})", name(0)?)),
+            smelt_hir::HeadersOp::Get => receiver.postfix(format!(".get({})", name(0)?)),
+            smelt_hir::HeadersOp::Has => receiver.postfix(format!(".has({})", name(0)?)),
             smelt_hir::HeadersOp::Set => {
-                receiver.postfix(format!(".set(&{}, &{})", name(0)?, name(1)?))
+                receiver.postfix(format!(".set({}, {})", name(0)?, name(1)?))
             }
             smelt_hir::HeadersOp::Append => {
-                receiver.postfix(format!(".append(&{}, &{})", name(0)?, name(1)?))
+                receiver.postfix(format!(".append({}, {})", name(0)?, name(1)?))
             }
-            smelt_hir::HeadersOp::Delete => receiver.postfix(format!(".delete(&{})", name(0)?)),
+            smelt_hir::HeadersOp::Delete => receiver.postfix(format!(".delete({})", name(0)?)),
             smelt_hir::HeadersOp::Keys => receiver.postfix(".keys().into_iter().map(JsString::from).collect::<Vec<_>>()"),
             smelt_hir::HeadersOp::Values => receiver.postfix(".values().into_iter().map(JsString::from).collect::<Vec<_>>()"),
             smelt_hir::HeadersOp::Entries => receiver.postfix(".entries_sorted().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>()"),
@@ -283,8 +283,8 @@ impl FunctionEmitter<'_> {
         let init_text = self.operand_expr(init)?;
         match self.mir.types.get(init_ty) {
             Some(Type::String | Type::PyStr) => Ok(RustExpr::atom(format!(
-                "SmeltUrlSearchParams::from_query(&{init_text})",
-                init_text = init_text.tight()
+                "SmeltUrlSearchParams::from_query({init_text})",
+                init_text = init_text.looked_at().delimited()
             ))),
             Some(Type::Class { .. }) if self.is_url_search_params_class_type(init_ty)? => {
                 Ok(RustExpr::atom(format!(
@@ -340,19 +340,19 @@ impl FunctionEmitter<'_> {
                 ))
             })?;
             self.value_at_type(arg, string_ty)
-                .map(RustExpr::into_string)
+                .map(|name| name.looked_at().into_string())
         };
         let text = match op {
-            smelt_hir::UrlSearchParamsOp::Get => receiver.postfix(format!(".get(&{})", name(0)?)),
-            smelt_hir::UrlSearchParamsOp::GetAll => receiver.postfix(format!(".get_all(&{}).into_iter().map(JsString::from).collect::<Vec<_>>()", name(0)?)),
-            smelt_hir::UrlSearchParamsOp::Has => receiver.postfix(format!(".has(&{})", name(0)?)),
+            smelt_hir::UrlSearchParamsOp::Get => receiver.postfix(format!(".get({})", name(0)?)),
+            smelt_hir::UrlSearchParamsOp::GetAll => receiver.postfix(format!(".get_all({}).into_iter().map(JsString::from).collect::<Vec<_>>()", name(0)?)),
+            smelt_hir::UrlSearchParamsOp::Has => receiver.postfix(format!(".has({})", name(0)?)),
             smelt_hir::UrlSearchParamsOp::Set => {
-                receiver.postfix(format!(".set(&{}, &{})", name(0)?, name(1)?))
+                receiver.postfix(format!(".set({}, {})", name(0)?, name(1)?))
             }
             smelt_hir::UrlSearchParamsOp::Append => {
-                receiver.postfix(format!(".append(&{}, &{})", name(0)?, name(1)?))
+                receiver.postfix(format!(".append({}, {})", name(0)?, name(1)?))
             }
-            smelt_hir::UrlSearchParamsOp::Delete => receiver.postfix(format!(".delete(&{})", name(0)?)),
+            smelt_hir::UrlSearchParamsOp::Delete => receiver.postfix(format!(".delete({})", name(0)?)),
             smelt_hir::UrlSearchParamsOp::Sort => receiver.postfix(".sort()"),
             smelt_hir::UrlSearchParamsOp::ToText => receiver.postfix(".to_text()"),
             smelt_hir::UrlSearchParamsOp::Keys => receiver.postfix(".keys().into_iter().map(JsString::from).collect::<Vec<_>>()"),
@@ -501,7 +501,7 @@ impl FunctionEmitter<'_> {
                 headers,
                 body,
                 &self.operand_expr(input)?,
-                "JsString::from(\"GET\")",
+                "smelt_text!(\"GET\").clone()",
                 "SmeltHeaders::new()",
                 "SmeltBody::empty()",
                 "SmeltRequestInit::default()",
@@ -536,7 +536,7 @@ impl FunctionEmitter<'_> {
                 headers,
                 body,
                 &RustExpr::path("smelt_input_url"),
-                "JsString::from(\"GET\")",
+                "smelt_text!(\"GET\").clone()",
                 "SmeltHeaders::new()",
                 "SmeltBody::empty()",
                 "SmeltRequestInit::default()",
@@ -598,8 +598,8 @@ impl FunctionEmitter<'_> {
         let body_expr = self.init_body_expr(body, &RustExpr::opaque(body_default), true)?;
         let init_expr = self.request_init_expr(init_default, init_members, init_is_non_empty)?;
         Ok(RustExpr::atom(format!(
-            "SmeltRequest::from_parts_with_init(&{url_text}, ({method_expr}).to_string(), {headers_expr}, {body_expr}, {init_expr})",
-            url_text = url_text.tight(),
+            "SmeltRequest::from_parts_with_init({url_text}, ({method_expr}).to_string(), {headers_expr}, {body_expr}, {init_expr})",
+            url_text = url_text.looked_at().delimited(),
             method_expr = method_expr.delimited(),
             headers_expr = headers_expr.delimited(),
             body_expr = body_expr.delimited(),
@@ -694,8 +694,8 @@ impl FunctionEmitter<'_> {
     fn stored_member_value(member: smelt_hir::RequestInitMember, value: &RustExpr) -> RustExpr {
         if matches!(member, smelt_hir::RequestInitMember::Referrer) {
             return RustExpr::atom(format!(
-                "SmeltRequestInit::serialize_referrer(&{value})",
-                value = value.tight()
+                "SmeltRequestInit::serialize_referrer({value})",
+                value = value.looked_at().delimited()
             ));
         }
         // The init's text members are host `String`s.
@@ -893,8 +893,8 @@ impl FunctionEmitter<'_> {
         }
         match self.mir.types.get(body_ty) {
             Some(Type::String | Type::PyStr) => Ok(RustExpr::atom(format!(
-                "SmeltBody::from_text(&{body_text})",
-                body_text = body_text.tight()
+                "SmeltBody::from_text({body_text})",
+                body_text = body_text.looked_at().delimited()
             ))),
             Some(Type::None(_)) => Ok(RustExpr::atom("SmeltBody::empty()")),
             // An OPTIONAL body. WHATWG's constructor takes `BodyInit?` and an
@@ -1096,7 +1096,7 @@ impl FunctionEmitter<'_> {
                 "every EventEmitter operation takes an event name",
             ));
         };
-        let event_text = self.value_at_type(event, string_ty)?;
+        let event_text = self.value_at_type(event, string_ty)?.looked_at();
         let listener = |index: usize| -> Result<String, EmitError> {
             let arg = args.get(index).ok_or_else(|| {
                 EmitError::new(format!("`EventEmitter` operation {op:?} needs a listener"))
@@ -1108,19 +1108,19 @@ impl FunctionEmitter<'_> {
             smelt_hir::EventEmitterOp::On | smelt_hir::EventEmitterOp::Once => {
                 let once = matches!(op, smelt_hir::EventEmitterOp::Once);
                 RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_listener = match {} {{ SmeltUnknown::Function(smelt_function) => smelt_function, _ => ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)) }}; {receiver}.add(&{event_text}, smelt_listener, {once}) }}",
-                    listener(1)?, receiver = receiver.tight(), event_text = event_text.tight()
+                    "{{ let smelt_listener = match {} {{ SmeltUnknown::Function(smelt_function) => smelt_function, _ => ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)) }}; {receiver}.add({event_text}, smelt_listener, {once}) }}",
+                    listener(1)?, receiver = receiver.tight(), event_text = event_text.delimited()
                 )))
             }
             smelt_hir::EventEmitterOp::Off => RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_listener = match {} {{ SmeltUnknown::Function(smelt_function) => smelt_function, _ => ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)) }}; {receiver}.remove(&{event_text}, &smelt_listener) }}",
-                listener(1)?, receiver = receiver.tight(), event_text = event_text.tight()
+                "{{ let smelt_listener = match {} {{ SmeltUnknown::Function(smelt_function) => smelt_function, _ => ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)) }}; {receiver}.remove({event_text}, &smelt_listener) }}",
+                listener(1)?, receiver = receiver.tight(), event_text = event_text.delimited()
             ))),
             smelt_hir::EventEmitterOp::RemoveAll => {
-                receiver.postfix(format!(".remove_all(&{event_text})", event_text = event_text.tight()))
+                receiver.postfix(format!(".remove_all({event_text})", event_text = event_text.delimited()))
             }
             smelt_hir::EventEmitterOp::ListenerCount => {
-                receiver.postfix(format!(".listener_count(&{event_text})", event_text = event_text.tight()))
+                receiver.postfix(format!(".listener_count({event_text})", event_text = event_text.delimited()))
             }
             smelt_hir::EventEmitterOp::Emit => {
                 let mut erased = Vec::new();
@@ -1135,8 +1135,8 @@ impl FunctionEmitter<'_> {
                 // writes that same instance (`() => { this.hits += 1 }`, the
                 // everyday shape) then panicked with "already borrowed".
                 RustExpr::atom(format!(
-                    "{{ let smelt_emitter = {receiver}; smelt_emitter.emit(&{event_text}, Vec::from([{}]))? }}",
-                    erased.join(", "), receiver = receiver.named_for_a_look().delimited(), event_text = event_text.tight()
+                    "{{ let smelt_emitter = {receiver}; smelt_emitter.emit({event_text}, Vec::from([{}]))? }}",
+                    erased.join(", "), receiver = receiver.named_for_a_look().delimited(), event_text = event_text.delimited()
                 ))
             }
         })

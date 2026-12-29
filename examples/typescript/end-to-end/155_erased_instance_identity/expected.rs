@@ -6406,6 +6406,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -7197,7 +7210,7 @@ smelt_local.block_on(&smelt_runtime, async move {
 impl Context {
     fn new() -> Self {
     let mut this: Self = Context(::std::rc::Rc::new(::std::cell::RefCell::new(ContextInner { res: JsString::new(), headers: SmeltList::new(Vec::<JsString>::new()), count: 0.0 })));
-    this.0.borrow_mut().res = JsString::from("init");
+    this.0.borrow_mut().res = smelt_text!("init").clone();
     let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     this.0.borrow_mut().headers = _smelt_tmp_1;
     this.0.borrow_mut().count = 0.0;
@@ -7273,9 +7286,9 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         Err(err) => {
     back = __smelt_from_unknown_record_0((err).into_smelt_unknown());
-    back.0.borrow_mut().res = JsString::from("from-catch");
-    let _ = back.header(JsString::from("x-one"));
-    _smelt_tmp_12 = JsString::join(c.0.borrow().headers.borrow().iter(), &JsString::from(","));
+    back.0.borrow_mut().res = smelt_text!("from-catch").clone();
+    let _ = back.header(smelt_text!("x-one").clone());
+    _smelt_tmp_12 = JsString::join(c.0.borrow().headers.borrow().iter(), smelt_text!(","));
     _smelt_tmp_13 = (::std::rc::Rc::as_ptr(&(back).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c).0) as *const () as usize);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&c.0.borrow().res.clone()), SmeltFormatArg::Text(&_smelt_tmp_12), SmeltFormatArg::Number(c.0.borrow().count), SmeltFormatArg::Bool(_smelt_tmp_13)]); };
         }
@@ -7300,8 +7313,8 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     break 'smelt_catch_10;
     }
     back_1 = __smelt_from_unknown_record_0((err_1).into_smelt_unknown());
-    let _ = back_1.header(JsString::from("x-two"));
-    _smelt_tmp_19 = JsString::join(c.0.borrow().headers.borrow().iter(), &JsString::from(","));
+    let _ = back_1.header(smelt_text!("x-two").clone());
+    _smelt_tmp_19 = JsString::join(c.0.borrow().headers.borrow().iter(), smelt_text!(","));
     _smelt_tmp_20 = (::std::rc::Rc::as_ptr(&(back_1).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c).0) as *const () as usize);
     _smelt_tmp_21 = !((::std::rc::Rc::as_ptr(&(back_1).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c).0) as *const () as usize));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_19), SmeltFormatArg::Number(c.0.borrow().count), SmeltFormatArg::Bool(_smelt_tmp_20), SmeltFormatArg::Bool(_smelt_tmp_21)]); };

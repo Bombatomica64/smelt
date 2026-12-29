@@ -5249,6 +5249,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -6282,7 +6295,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_1: JsString = describe(SmeltUnion4::M0(_smelt_tmp_0));
     let _smelt_tmp_2: Square = Square::new(3.0);
     let _smelt_tmp_3: JsString = describe(SmeltUnion4::M1(_smelt_tmp_2));
-    let _smelt_tmp_4: JsString = describe(SmeltUnion4::M2(JsString::from("hex")));
+    let _smelt_tmp_4: JsString = describe(SmeltUnion4::M2(smelt_text!("hex").clone()));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Text(&_smelt_tmp_3), SmeltFormatArg::Text(&_smelt_tmp_4)]); };
     let _smelt_tmp_6: Circle = Circle::new(1.0);
     let _smelt_tmp_7: f64 = area(Some(SmeltUnion6::M0(_smelt_tmp_6)));
@@ -6291,8 +6304,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_10: f64 = area(None::<SmeltUnion6>);
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_7), smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_10))); };
     let _smelt_tmp_12: JsString = normalize(SmeltUnion10::M0(5.0));
-    let _smelt_tmp_13: JsString = normalize(SmeltUnion10::M1(JsString::from("42")));
-    let _smelt_tmp_14: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://a.test/p?q=1"), None)?;
+    let _smelt_tmp_13: JsString = normalize(SmeltUnion10::M1(smelt_text!("42").clone()));
+    let _smelt_tmp_14: SmeltUrl = smelt_url_new_throwing(smelt_text!("https://a.test/p?q=1"), None)?;
     let _smelt_tmp_15: JsString = normalize(SmeltUnion10::M2(_smelt_tmp_14));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_12), SmeltFormatArg::Text(&_smelt_tmp_13), SmeltFormatArg::Text(&_smelt_tmp_15)]); };
     let _smelt_tmp_17: JsString = widen(true);
@@ -6347,19 +6360,19 @@ pub(crate) fn describe(shape: SmeltUnion4) -> JsString {
     let _smelt_tmp_1: bool = matches!(&shape, SmeltUnion4::M0(_));
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match shape { SmeltUnion4::M0(value) => value, smelt_excluded => smelt_throw_union_arm("Circle", smelt_excluded.type_name()) };
-    _smelt_tmp_3 = JsString::from("circle ") + &JsString::from(smelt_number_to_string(_smelt_tmp_2.radius));
+    _smelt_tmp_3 = smelt_text!("circle ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_2.radius));
     return _smelt_tmp_3;
     } else {
     _smelt_tmp_4 = match shape.clone() { SmeltUnion4::M1(value) => SmeltUnion15::M0(value), SmeltUnion4::M2(value) => SmeltUnion15::M1(value), SmeltUnion4::M0(_) => smelt_throw_union_arm("Square | string", "Circle") };
     _smelt_tmp_5 = matches!(&_smelt_tmp_4, SmeltUnion15::M0(_));
     if _smelt_tmp_5 {
     _smelt_tmp_6 = match shape { SmeltUnion4::M1(value) => value, smelt_excluded => smelt_throw_union_arm("Square", smelt_excluded.type_name()) };
-    _smelt_tmp_7 = JsString::from("square ") + &JsString::from(smelt_number_to_string(_smelt_tmp_6.side));
+    _smelt_tmp_7 = smelt_text!("square ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_6.side));
     return _smelt_tmp_7;
     } else {
     _smelt_tmp_8 = match shape { SmeltUnion4::M2(value) => value, smelt_excluded => smelt_throw_union_arm("string", smelt_excluded.type_name()) };
     _smelt_tmp_9 = _smelt_tmp_8.to_upper_case();
-    _smelt_tmp_10 = JsString::from("named ") + &_smelt_tmp_9;
+    _smelt_tmp_10 = smelt_text!("named ").clone() + &_smelt_tmp_9;
     return _smelt_tmp_10;
     }
     }
@@ -6409,14 +6422,14 @@ pub(crate) fn normalize(mut input: SmeltUnion10) -> JsString {
     let _smelt_tmp_1: JsString = match &input { SmeltUnion10::M0(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)), SmeltUnion10::M1(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion10::M2(smelt_union_arm) => JsString::from(smelt_union_arm.href()) };
     input = SmeltUnion10::M1(_smelt_tmp_1);
     let _smelt_tmp_3: JsString = match input.clone() { SmeltUnion10::M1(value) => value, smelt_excluded => smelt_throw_union_arm("string", smelt_excluded.type_name()) };
-    let _smelt_tmp_4: JsString = JsString::from("http");
+    let _smelt_tmp_4: JsString = smelt_text!("http").clone();
     let _smelt_tmp_5: bool = _smelt_tmp_3.starts_with(&_smelt_tmp_4);
     if _smelt_tmp_5 {
     _smelt_tmp_6 = match input { SmeltUnion10::M1(value) => value, smelt_excluded => smelt_throw_union_arm("string", smelt_excluded.type_name()) };
     } else {
     _smelt_tmp_8 = match input { SmeltUnion10::M1(value) => value, smelt_excluded => smelt_throw_union_arm("string", smelt_excluded.type_name()) };
-    _smelt_tmp_9 = { let smelt_value = &_smelt_tmp_8; let smelt_target_len = 3.0 as usize; let smelt_pad = &JsString::from("0"); let smelt_current_len = smelt_value.len(); if smelt_current_len >= smelt_target_len || smelt_pad.is_empty() { smelt_value.to_owned() } else { let smelt_needed = smelt_target_len - smelt_current_len; let smelt_padding: JsString = smelt_pad.repeat(smelt_needed.div_ceil(smelt_pad.len())).slice(0, smelt_needed); smelt_padding + smelt_value } };
-    _smelt_tmp_6 = JsString::from("#") + &_smelt_tmp_9;
+    _smelt_tmp_9 = { let smelt_value = &_smelt_tmp_8; let smelt_target_len = 3.0 as usize; let smelt_pad = smelt_text!("0"); let smelt_current_len = smelt_value.len(); if smelt_current_len >= smelt_target_len || smelt_pad.is_empty() { smelt_value.to_owned() } else { let smelt_needed = smelt_target_len - smelt_current_len; let smelt_padding: JsString = smelt_pad.repeat(smelt_needed.div_ceil(smelt_pad.len())).slice(0, smelt_needed); smelt_padding + smelt_value } };
+    _smelt_tmp_6 = smelt_text!("#").clone() + &_smelt_tmp_9;
     }
     return _smelt_tmp_6;
 }
@@ -6430,7 +6443,7 @@ pub(crate) fn widen(flag: bool) -> JsString {
     let _smelt_tmp_9: f64;
     let mut value: SmeltUnion17 = SmeltUnion17::M0(7.0);
     if flag {
-    value = SmeltUnion17::M1(JsString::from("seven"));
+    value = SmeltUnion17::M1(smelt_text!("seven").clone());
     _smelt_tmp_2 = match value.clone() { SmeltUnion17::M1(value) => value, SmeltUnion17::M0(_) => smelt_throw_union_arm("string", "number") };
     _smelt_tmp_3 = _smelt_tmp_2.len() as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_3))); };
@@ -6441,7 +6454,7 @@ pub(crate) fn widen(flag: bool) -> JsString {
     } else {
     _smelt_tmp_8 = match value { SmeltUnion17::M0(value) => value, SmeltUnion17::M1(_) => smelt_throw_union_arm("number", "string") };
     _smelt_tmp_9 = _smelt_tmp_8 + 1.0;
-    _smelt_tmp_6 = JsString::from("n=") + &JsString::from(smelt_number_to_string(_smelt_tmp_9));
+    _smelt_tmp_6 = smelt_text!("n=").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_9));
     }
     return _smelt_tmp_6;
 }

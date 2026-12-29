@@ -5103,6 +5103,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5534,7 +5547,7 @@ fn main() {
     let _smelt_tmp_2: Option<JsString> = (::std::env::var("PORT").ok()).map(JsString::from);
     let _smelt_tmp_3: SmeltUnion3 = _smelt_tmp_2.map_or_else(|| SmeltUnion3::M1(3000.0), |smelt_value| SmeltUnion3::M0(smelt_value));
     let port: f64 = match &_smelt_tmp_3 { SmeltUnion3::M0(smelt_arm) => smelt_js_string_to_number(&(*smelt_arm)), SmeltUnion3::M1(smelt_arm) => *smelt_arm };
-    let zone: JsString = JsString::from("America/Santiago");
+    let zone: JsString = smelt_text!("America/Santiago").clone();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(port))); };
     let _ = { smelt_console_log(format_args!("{}", zone)); };
     return;

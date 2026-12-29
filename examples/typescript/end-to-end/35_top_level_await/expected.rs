@@ -5347,6 +5347,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5782,14 +5795,14 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_10: JsString;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_14: ();
-    let _smelt_tmp_2 = SmeltFuture::from_future_primed(Box::pin(greet(JsString::from("ada"))));
+    let _smelt_tmp_2 = SmeltFuture::from_future_primed(Box::pin(greet(smelt_text!("ada").clone())));
     first = _smelt_tmp_2.await?;
     let _ = { smelt_console_log(format_args!("{}", first)); };
     _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
     let _smelt_tmp_6 = SmeltFuture::from_future_primed(Box::pin(sum(_smelt_tmp_5)));
     total = _smelt_tmp_6.await?;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(total))); };
-    let _smelt_tmp_9 = SmeltFuture::from_future_primed(Box::pin(greet(JsString::from("grace"))));
+    let _smelt_tmp_9 = SmeltFuture::from_future_primed(Box::pin(greet(smelt_text!("grace").clone())));
     _smelt_tmp_10 = _smelt_tmp_9.await?;
     _smelt_tmp_11 = _smelt_tmp_10.len() as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_11))); };
@@ -5807,7 +5820,7 @@ smelt_local.block_on(&smelt_runtime, async move {
 use super::*;
 
 pub(crate) async fn greet(name: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: JsString = JsString::from("hello ") + &name;
+    let _smelt_tmp_1: JsString = smelt_text!("hello ").clone() + &name;
     return Ok(_smelt_tmp_1);
 }
 

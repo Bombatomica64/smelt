@@ -5347,6 +5347,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5797,7 +5810,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_4 = SMELT_GLOBAL_COUNT_0.with(::std::cell::Cell::get);
     _smelt_tmp_5 = true;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_4), _smelt_tmp_5)); };
-    _smelt_tmp_7 = vec![JsString::from("from callback")];
+    _smelt_tmp_7 = vec![smelt_text!("from callback").clone()];
     _smelt_tmp_8 = 0;
     loop {
     _smelt_tmp_9 = _smelt_tmp_7.len();
@@ -5808,7 +5821,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_12 = { smelt_spawn_promise_task(Box::pin(async move { if let Err(smelt_error) = _smelt_tmp_11.await { smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); } })); () };
     _smelt_tmp_8 = _smelt_tmp_8 + 1;
     }
-    let _smelt_tmp_13 = SmeltFuture::from_future_primed(Box::pin(later(JsString::from("top"))));
+    let _smelt_tmp_13 = SmeltFuture::from_future_primed(Box::pin(later(smelt_text!("top").clone())));
     _smelt_tmp_14 = { smelt_spawn_promise_task(Box::pin(async move { if let Err(smelt_error) = _smelt_tmp_13.await { smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); } })); () };
     let mut _smelt_tmp_15: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
     _smelt_tmp_16 = _smelt_tmp_15.await?;
@@ -5834,6 +5847,6 @@ pub(crate) fn bump() -> f64 {
 pub(crate) async fn later(label: JsString) -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_1: SmeltFuture<()> = SmeltFuture::resolved(());
     let _smelt_tmp_2: () = _smelt_tmp_1.await?;
-    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("async ran"), label)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_text!("async ran"), label)); };
     return Ok(());
 }
