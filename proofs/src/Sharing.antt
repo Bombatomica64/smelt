@@ -7,10 +7,15 @@
 -- the program with a copy at every site reads (`reads_same`), at any depth of calls. `Fewest` says which
 -- of those answers has the fewest copies.
 --
--- A site can also take a part of what a name holds: an element, or a field (`part`). Without a copy the
--- name it fills is a guard: it refers to the part, and what it was reached through stays borrowed.
--- Others write behind a shared handle too, so the program says where they may (`ends`). Nothing here
--- checks that it says so everywhere: that is what the translation is trusted for.
+-- A site hands on what the variable `x` holds, or a part of it: the fields on the way are its path. So one field may be
+-- lent or moved while another is used, and a field that was moved out can be stored again (`store`). `Places` says
+-- what the paths add, and that programs without them are asked what they were.
+--
+-- A site can also take what is behind a shared handle at a path: an element, or a field of an instance (`part`).
+-- Without a copy the name it fills is a guard: it refers to the part, and what it was reached through stays borrowed.
+-- Others write behind the handle too, so the program says where they may (`ends`). A guard that is still used there
+-- would stop the program when it runs, and rustc does not see it. Nothing here checks that the program says so
+-- everywhere: that is what the translation is trusted for.
 from Prim.Native.Nat use suc, zero, ℕ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from native.Int use ℤ, 𝟘
@@ -532,7 +537,7 @@ covered_at c (inside k d) e = go (either (same_cell c (inside k d)) (covers c d)
         let u = more g in (u.0 ++ [ k ], ap (inside k) u.1 ∙ sym (inner_last c u.0 k))
 
 -- a cell needs whatever is around it
-rests_covers : (d c : Cell) → covers d c ≡ true → rests c d ≡ true
+pub rests_covers : (d c : Cell) → covers d c ≡ true → rests c d ≡ true
 unfolding covers rests
 rests_covers d (slot x) e = rw (same_true d (slot x) e) (same_refl (slot x))
 rests_covers d (temp x) e = rw (same_true d (temp x) e) (same_refl (temp x))
@@ -610,7 +615,7 @@ give_same : (v : Values) (x : ℕ) (w : Value) (z : ℕ) → z ≡ x → give v 
 unfolding give
 give_same v x w z e = rw ((eqb-eq-true_iff z x).1 e) refl
 
-give_other : (v : Values) (x : ℕ) (w : Value) (z : ℕ) → z ≢ x → give v x w z ≡ v z
+pub give_other : (v : Values) (x : ℕ) (w : Value) (z : ℕ) → z ≢ x → give v x w z ≡ v z
 unfolding give
 give_other v x w z e = rw ((eqb-eq-false_iff z x).1 e) refl
 
@@ -659,7 +664,7 @@ unfolding way inner
 way_inner c [] r = refl
 way_inner c (k ∷ q) r = way_inner (inside k c) q r
 
-no_end : (q : Path) → q ++ [] ≡ q
+pub no_end : (q : Path) → q ++ [] ≡ q
 no_end [] = refl
 no_end (k ∷ q) = ap (λ i. k ∷ i) (no_end q)
 

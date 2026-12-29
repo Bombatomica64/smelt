@@ -1,0 +1,705 @@
+-- What the paths of fields add to `Sharing`, and what they leave as it was.
+--
+-- A program that names whole variables only is asked what the model without paths asked (`whole_valid`,
+-- `whole_reads_same`). Two parts of a variable that lie beside each other are never in each other's way
+-- (`beside_owned`, `beside_lent`); two of which one lies in the other always are, whichever way round
+-- (`overlap_owned`, `overlap_lent`); and a store into a part ends what was used of it (`stored_unused`).
+--
+-- A clash that is new with the paths is there for a reason: without it a program that reads a wrong value would pass.
+-- `lent_part_changed` and the theorems after it each give such a program, for any two paths that overlap. The use of
+-- what is around a part that is stored (`fills_in`) is the one rule that no wrong value asks for: rustc does (E0382).
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.Int use linear, ℤ, 𝟘, 𝟙
+from smelt.Calls use At, here, there
+from smelt.Sharing use
+    Answer, Arrives, Block, Cell, Clash, Copying, Fills, Filled, Live, Path, Pointers, Program, Rerun, Step, Store,
+    Turn, Uses, Valid, Value, Values, at, call, change, covers, ends, entry, fresh, held, inner, inside, kept, look,
+    meets, needs, outer, part, point, rests, same_cell, site, slot, starts, store, temp, through
+use smelt.Sharing
+use smelt.Settled
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+either : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true b e = inl refl
+either false b e = inr e
+
+or_left : (a b : Bool) → a ≡ true → (a || b) ≡ true
+or_left true b e = refl
+or_left false b e = absurd (grind_qf e)
+
+or_right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or_right true b e = refl
+or_right false b e = e
+
+must_not : (w : Bool) → (w ≡ true → ⊥) → w ≡ false
+must_not true h = absurd (h refl)
+must_not false h = refl
+
+contrary : (w : Bool) → w ≡ true → w ≡ false → ⊥
+contrary true e h = absurd (grind_qf h)
+contrary false e h = absurd (grind_qf e)
+
+-- WHOLE VARIABLES
+
+unfoldable pub empty : Path → Bool
+empty [] = true
+empty (k ∷ p) = false
+
+unfoldable pub whole_step : Step → Bool
+whole_step (fresh s x) = true
+whole_step (change x p) = empty p
+whole_step (store x p) = false
+whole_step (look x p) = empty p
+whole_step (site s y x p) = empty p
+whole_step (call g args) = true
+whole_step (part s y x p) = empty p
+whole_step (ends ss) = true
+
+unfoldable pub whole_steps : List Step → Bool
+whole_steps [] = true
+whole_steps (step ∷ rest) = whole_step step && whole_steps rest
+
+-- no step of the body names a part of a variable, or stores into one
+abbrev pub Whole : List Block → Type 0
+Whole b = (k : ℕ) (block : Block) → At 0 k b block → whole_steps block.0 ≡ true
+
+-- what a cell needs, in the model without fields
+unfoldable pub rests_whole : Cell → Cell → Bool
+rests_whole (slot x) d = same_cell (slot x) d
+rests_whole (temp x) d = same_cell (temp x) d
+rests_whole (outer x) d = same_cell (outer x) d
+rests_whole (kept y s c) d = same_cell (slot y) d || rests_whole c d
+rests_whole (inside k c) d = false
+
+-- the clashes of the model without fields, word for word
+pub data Clash_whole (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (rest : List Step) (next : List ℕ) :
+    Step → Type 0 where
+  overwritten : {step : Step} {x z : ℕ} {p : Path} → Sharing.Stores step x p → z ≢ x
+      → Live b rest next z [] → rests_whole (at (a.own f) π z) (slot x) ≡ true
+      → Clash_whole a f b π rest next step
+  lent_changed : {x : ℕ} {p : Path} → a.own f x ≡ false → Clash_whole a f b π rest next (change x p)
+  lent_moved : {s y x : ℕ} {p : Path} → a.copies s ≡ false → a.own f y ≡ true → a.own f x ≡ false
+      → Clash_whole a f b π rest next (site s y x p)
+  moved_used : {s y x z : ℕ} {p : Path} → a.copies s ≡ false → a.own f y ≡ true → a.own f x ≡ true → z ≢ y
+      → Live b rest next z [] → rests_whole (at (a.own f) π z) (slot x) ≡ true
+      → Clash_whole a f b π rest next (site s y x p)
+  lent_given : {g i x : ℕ} {args : List ℕ} → At 0 i args x → a.own g i ≡ true → a.own f x ≡ false
+      → Clash_whole a f b π rest next (call g args)
+  given_used : {g i x z : ℕ} {args : List ℕ} → At 0 i args x → a.own g i ≡ true → a.own f x ≡ true
+      → Live b rest next z [] → rests_whole (at (a.own f) π z) (slot x) ≡ true
+      → Clash_whole a f b π rest next (call g args)
+  given_twice : {g i j x z : ℕ} {args : List ℕ} → At 0 i args x → At 0 j args z → j ≢ i
+      → a.own g i ≡ true → a.own f x ≡ true → rests_whole (at (a.own f) π z) (slot x) ≡ true
+      → Clash_whole a f b π rest next (call g args)
+  part_moved : {s y x : ℕ} {p : Path} → a.copies s ≡ false → a.own f y ≡ true
+      → Clash_whole a f b π rest next (part s y x p)
+  held_itself : {s y x : ℕ} {p : Path} → a.copies s ≡ false → rests_whole (at (a.own f) π x) (slot y) ≡ true
+      → Clash_whole a f b π rest next (part s y x p)
+  part_ended : {ss : List ℕ} {z : ℕ} → Live b rest next z [] → through (at (a.own f) π z) ss ≡ true
+      → Clash_whole a f b π rest next (ends ss)
+
+pub data Rerun_whole (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (rest : List Step) (next : List ℕ) :
+    Step → Type 0 where
+  reused : {step : Step} {s x z : ℕ} → Sharing.Holds a.copies step s x → a.own f x ≡ false → z ≢ x
+      → Live b rest next z [] → rests_whole (at (a.own f) π z) (temp s) ≡ true
+      → Rerun_whole a f b π rest next step
+
+abbrev pub Valid_whole : Program → Answer → Type 0
+Valid_whole p a = (f : ℕ) (b : List Block) → At 0 f p b
+    → (step : Step) (rest : List Step) (next : List ℕ) (π : Pointers)
+    → Arrives (a.own f) a.copies b (step ∷ rest) next π
+    → (Clash_whole a f b π rest next step → ⊥) × (Rerun_whole a f b π rest next step → ⊥)
+
+is_empty : (p : Path) → empty p ≡ true → p ≡ []
+unfolding empty
+is_empty [] e = refl
+is_empty (k ∷ p) e = absurd (grind_qf e)
+
+unfoldable flat : Cell → Bool
+flat (slot x) = true
+flat (temp x) = true
+flat (outer x) = true
+flat (kept y s c) = flat c
+flat (inside k c) = false
+
+flat_at : (own : ℕ → Bool) (π : Pointers) (z : ℕ) → flat (π z) ≡ true → flat (at own π z) ≡ true
+unfolding flat
+flat_at own π z e = go (own z)
+  where
+    go : (t : Bool) → flat (cond t (slot z) (π z)) ≡ true
+    go true = refl
+    go false = e
+
+flat_reached : (c : Cell) (p : Path) → empty p ≡ true → flat c ≡ true → flat (inner c p) ≡ true
+unfolding inner
+flat_reached c p e h = subst (λ i. flat (inner c i) ≡ true) (sym (is_empty p e)) h
+
+flat_point : (π : Pointers) (y : ℕ) (c : Cell) → flat c ≡ true → ((z : ℕ) → flat (π z) ≡ true)
+    → (z : ℕ) → flat (point π y c z) ≡ true
+unfolding point
+flat_point π y c e h z = go (eqb z y)
+  where
+    go : (t : Bool) → flat (cond t c (π z)) ≡ true
+    go true = e
+    go false = h z
+
+flat_turned : (own copies : ℕ → Bool) (step : Step) (π ρ : Pointers) → Turn own copies step π ρ
+    → whole_step step ≡ true → ((z : ℕ) → flat (π z) ≡ true) → (z : ℕ) → flat (ρ z) ≡ true
+unfolding whole_step flat
+flat_turned own copies _ π ρ (Sharing.fresh_owned e) w h = h
+flat_turned own copies _ π ρ (Sharing.fresh_lent {s = s} {x = x} e) w h = flat_point π x (temp s) refl h
+flat_turned own copies _ π ρ Sharing.changed w h = h
+flat_turned own copies _ π ρ Sharing.put_in w h = h
+flat_turned own copies _ π ρ Sharing.looked w h = h
+flat_turned own copies _ π ρ Sharing.called w h = h
+flat_turned own copies _ π ρ (Sharing.owned e) w h = h
+flat_turned own copies _ π ρ (Sharing.copied {s = s} {y = y} e c) w h = flat_point π y (temp s) refl h
+flat_turned own copies _ π ρ (Sharing.borrowed {y = y} {x = x} {p = p} e c) w h =
+    flat_point π y (inner (at own π x) p) (flat_reached (at own π x) p w (flat_at own π x (h x))) h
+flat_turned own copies _ π ρ (Sharing.part_owned e) w h = h
+flat_turned own copies _ π ρ (Sharing.part_copied {s = s} {y = y} e c) w h = flat_point π y (temp s) refl h
+flat_turned own copies _ π ρ (Sharing.part_kept {s = s} {y = y} {x = x} {p = p} e c) w h =
+    flat_point π y (kept y s (inner (at own π x) p)) (flat_reached (at own π x) p w (flat_at own π x (h x))) h
+flat_turned own copies _ π ρ Sharing.ended w h = h
+
+whole_arrived : (own copies : ℕ → Bool) (b : List Block) (rest : List Step) (next : List ℕ) (π : Pointers)
+    → Whole b → Arrives own copies b rest next π → (whole_steps rest ≡ true) × ((z : ℕ) → flat (π z) ≡ true)
+unfolding whole_steps flat
+whole_arrived own copies b _ _ _ w (Sharing.enters {block = block} h) = (w 0 block h, λ z. refl)
+whole_arrived own copies b _ _ ρ w (Sharing.steps {step = step} {rest = rest} {next = next} {π = π} r t) =
+    let u = whole_arrived own copies b (step ∷ rest) next π w r in
+    let v = both (whole_step step) (whole_steps rest) u.0 in
+    (v.1, flat_turned own copies step π ρ t v.0 u.1)
+whole_arrived own copies b _ _ π w (Sharing.follows {next = next} {k = k} {block = block} r t h) =
+    (w k block h, (whole_arrived own copies b [] next π w r).1)
+
+whole_uses : (step : Step) (z : ℕ) (q : Path) → whole_step step ≡ true → Uses step z q → Uses step z []
+unfolding whole_step starts
+whole_uses _ z q w (Sharing.changes {p = p} e) = Sharing.changes (subst (λ i. starts i [] ≡ true) (sym (is_empty p w)) refl)
+whole_uses _ z q w (Sharing.fills_in e) = absurd (grind_qf w)
+whole_uses _ z q w (Sharing.looks {p = p} e) = Sharing.looks (subst (λ i. starts i [] ≡ true) (sym (is_empty p w)) refl)
+whole_uses _ z q w (Sharing.hands {p = p} e) = Sharing.hands (subst (λ i. starts i [] ≡ true) (sym (is_empty p w)) refl)
+whole_uses _ z q w (Sharing.passes t) = Sharing.passes t
+whole_uses _ z q w (Sharing.opens {p = p} e) = Sharing.opens (subst (λ i. starts i [] ≡ true) (sym (is_empty p w)) refl)
+
+whole_fills : (step : Step) (z : ℕ) (q : Path) → whole_step step ≡ true → Fills step z [] → Fills step z q
+unfolding whole_step
+whole_fills _ z q w Sharing.makes = Sharing.makes
+whole_fills _ z q w Sharing.sets = Sharing.sets
+whole_fills _ z q w Sharing.takes = Sharing.takes
+whole_fills _ z q w (Sharing.replaces e) = absurd (grind_qf w)
+
+-- what is used of a name is used of the whole
+whole_live : (b : List Block) (rest : List Step) (next : List ℕ) (z : ℕ) (q : Path) → Whole b
+    → whole_steps rest ≡ true → Live b rest next z q → Live b rest next z []
+unfolding whole_steps
+whole_live b _ _ z q w e (Sharing.now {step = step} {rest = rest} u) =
+    Sharing.now (whole_uses step z q (both (whole_step step) (whole_steps rest) e).0 u)
+whole_live b _ _ z q w e (Sharing.later {step = step} {rest = rest} {next = next} n l) =
+    let v = both (whole_step step) (whole_steps rest) e in
+    Sharing.later (λ h. n (whole_fills step z q v.0 h)) (whole_live b rest next z q w v.1 l)
+whole_live b _ _ z q w e (Sharing.onward {k = k} {block = block} t h l) =
+    Sharing.onward t h (whole_live b block.0 block.1 z q w (w k block h) l)
+
+-- the variables and the temporaries, which are all that a clash asks about
+unfoldable single : Cell → Bool
+single (slot x) = true
+single (temp x) = true
+single (outer x) = false
+single (kept y s c) = false
+single (inside k c) = false
+
+rests_flat : (c d : Cell) → flat c ≡ true → single d ≡ true → meets c d ≡ true → rests_whole c d ≡ true
+unfolding flat single meets rests covers rests_whole same_cell
+rests_flat (slot x) (slot y) f s e = go (either (eqb x y) (eqb x y) e)
+  where
+    go : (eqb x y ≡ true) ⊎ (eqb x y ≡ true) → eqb x y ≡ true
+    go (inl h) = h
+    go (inr h) = h
+rests_flat (slot x) (temp y) f s e = absurd (grind_qf e)
+rests_flat (temp x) (temp y) f s e = go (either (eqb x y) (eqb x y) e)
+  where
+    go : (eqb x y ≡ true) ⊎ (eqb x y ≡ true) → eqb x y ≡ true
+    go (inl h) = h
+    go (inr h) = h
+rests_flat (temp x) (slot y) f s e = absurd (grind_qf e)
+rests_flat (outer x) (slot y) f s e = absurd (grind_qf e)
+rests_flat (outer x) (temp y) f s e = absurd (grind_qf e)
+rests_flat (kept y t c) (slot x) f s e =
+    go (either (eqb y x) (meets c (slot x)) (first (either (eqb y x || meets c (slot x)) false e))) (rests_flat c (slot x) f s)
+  where
+    first : ((eqb y x || meets c (slot x)) ≡ true) ⊎ (false ≡ true) → (eqb y x || meets c (slot x)) ≡ true
+    first (inl h) = h
+    first (inr h) = absurd (grind_qf h)
+    go : (eqb y x ≡ true) ⊎ (meets c (slot x) ≡ true) → (meets c (slot x) ≡ true → rests_whole c (slot x) ≡ true)
+        → (eqb y x || rests_whole c (slot x)) ≡ true
+    go (inl h) more = or_left (eqb y x) (rests_whole c (slot x)) h
+    go (inr h) more = or_right (eqb y x) (rests_whole c (slot x)) (more h)
+rests_flat (kept y t c) (temp x) f s e = go (either (meets c (temp x)) false e) (rests_flat c (temp x) f s)
+  where
+    go : (meets c (temp x) ≡ true) ⊎ (false ≡ true) → (meets c (temp x) ≡ true → rests_whole c (temp x) ≡ true)
+        → rests_whole c (temp x) ≡ true
+    go (inl h) more = more h
+    go (inr h) more = absurd (grind_qf h)
+rests_flat (inside k c) d f s e = absurd (grind_qf f)
+rests_flat c (outer x) f s e = absurd (grind_qf s)
+rests_flat c (kept y t d) f s e = absurd (grind_qf s)
+rests_flat c (inside k d) f s e = absurd (grind_qf s)
+
+needs_flat : (own : ℕ → Bool) (π : Pointers) (z : ℕ) (q : Path) (d : Cell) → flat (π z) ≡ true → single d ≡ true
+    → needs own π z q d ≡ true → rests_whole (at own π z) d ≡ true
+unfolding needs flat
+needs_flat own π z q d f s e = go (own z) e
+  where
+    go : (t : Bool) → cond t (rests (inner (slot z) q) d) (meets (π z) d) ≡ true
+        → rests_whole (cond t (slot z) (π z)) d ≡ true
+    go true h = rests_flat (slot z) d refl s (Sharing.meets_inner (slot z) d q h)
+    go false h = rests_flat (π z) d f s h
+
+stores_all : (step : Step) (x : ℕ) (p : Path) → whole_step step ≡ true → Sharing.Stores step x p → p ≡ []
+unfolding whole_step
+stores_all _ x _ w Sharing.by_fresh = refl
+stores_all _ x p w Sharing.by_change = is_empty p w
+stores_all _ x p w Sharing.by_store = absurd (grind_qf w)
+stores_all _ x _ w Sharing.by_site = refl
+stores_all _ x _ w Sharing.by_part = refl
+
+mod _ (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (w : Whole b) (flat_all : (z : ℕ) → flat (π z) ≡ true) where
+  -- what an answer says of a part, the model without fields says of the whole
+  asked : (z : ℕ) (q : Path) (x : ℕ) (p : Path) → p ≡ [] → needs (a.own f) π z q (inner (slot x) p) ≡ true
+      → rests_whole (at (a.own f) π z) (slot x) ≡ true
+  unfolding inner single
+  asked z q x p h e =
+      needs_flat (a.own f) π z q (slot x) (flat_all z) refl
+        (subst (λ i. needs (a.own f) π z q (inner (slot x) i) ≡ true) h e)
+
+  clash_whole : (step : Step) (rest : List Step) (next : List ℕ) → whole_step step ≡ true
+      → whole_steps rest ≡ true → Clash a f b π rest next step → Clash_whole a f b π rest next step
+  unfolding whole_step inner
+  clash_whole step rest next s r (Sharing.overwritten {x = x} {z = z} {p = p} {q = q} t n l e) =
+      overwritten t n (whole_live b rest next z q w r l) (asked z q x p (stores_all step x p s t) e)
+  clash_whole _ rest next s r (Sharing.lent_changed Sharing.alters_change e) = lent_changed e
+  clash_whole _ rest next s r (Sharing.lent_changed Sharing.alters_store e) = absurd (grind_qf s)
+  clash_whole _ rest next s r (Sharing.lent_moved c h g) = lent_moved c h g
+  clash_whole _ rest next s r (Sharing.moved_used {x = x} {z = z} {p = p} {q = q} c h g n l e) =
+      moved_used c h g n (whole_live b rest next z q w r l) (asked z q x p (is_empty p s) e)
+  clash_whole _ rest next s r (Sharing.lent_given t h g) = lent_given t h g
+  clash_whole _ rest next s r (Sharing.given_used {x = x} {z = z} {q = q} t h g l e) =
+      given_used t h g (whole_live b rest next z q w r l) (asked z q x [] refl e)
+  clash_whole _ rest next s r (Sharing.given_twice {x = x} {z = z} t u n h g e) =
+      given_twice t u n h g (asked z [] x [] refl e)
+  clash_whole _ rest next s r (Sharing.part_moved c h) = part_moved c h
+  clash_whole _ rest next s r (Sharing.held_itself {y = y} {x = x} {p = p} c e) =
+      held_itself c (asked x p y [] refl e)
+  clash_whole _ rest next s r (Sharing.part_ended {z = z} {q = q} l e) =
+      part_ended (whole_live b rest next z q w r l) e
+
+  rerun_whole : (step : Step) (rest : List Step) (next : List ℕ) → whole_steps rest ≡ true
+      → Rerun a f b π rest next step → Rerun_whole a f b π rest next step
+  unfolding single
+  rerun_whole step rest next r (Sharing.reused {s = s} {z = z} {q = q} h g n l e) =
+      reused h g n (whole_live b rest next z q w r l) (needs_flat (a.own f) π z q (temp s) (flat_all z) refl e)
+
+-- In a program of whole variables, an answer that has no clash of the model without fields has none here either.
+pub whole_valid : (p : Program) (a : Answer) → ((f : ℕ) (b : List Block) → At 0 f p b → Whole b)
+    → Valid_whole p a → Valid p a
+unfolding whole_steps
+whole_valid p a w ok f b h step rest next π r =
+    let u = whole_arrived (a.own f) a.copies b (step ∷ rest) next π (w f b h) r in
+    let v = both (whole_step step) (whole_steps rest) u.0 in
+    let o = ok f b h step rest next π r in
+    (λ c. o.0 (clash_whole a f b π (w f b h) u.1 step rest next v.0 v.1 c),
+      λ c. o.1 (rerun_whole a f b π (w f b h) u.1 step rest next v.1 c))
+
+-- so what was proved without fields holds as it did
+pub whole_reads_same : (p : Program) (a : Answer) → ((f : ℕ) (b : List Block) → At 0 f p b → Whole b)
+    → Valid_whole p a → (b : List Block) (block : Block) → At 0 0 p b → At 0 0 b block
+    → (v : Values) (o : List Value)
+    → Sharing.Sharing p a 0 b block.0 block.1 outer (entry v []) o → Copying p b block.0 block.1 v o
+whole_reads_same p a w ok = Sharing.reads_same p a (whole_valid p a w ok)
+
+-- PARTS THAT OVERLAP
+
+abbrev pub overlap : Path → Path → Bool
+overlap p q = starts p q || starts q p
+
+-- two paths of which one goes through the other have a place in common
+meeting : (p q : Path) → overlap p q ≡ true → (r t : Path) × (p ++ r ≡ q ++ t)
+meeting p q e = go (either (starts p q) (starts q p) e)
+  where
+    go : (starts p q ≡ true) ⊎ (starts q p ≡ true) → (r t : Path) × (p ++ r ≡ q ++ t)
+    go (inl h) = let u = Sharing.starts_split p q h in (u.0, [], sym u.1 ∙ sym (Sharing.no_end q))
+    go (inr h) = let u = Sharing.starts_split q p h in ([], u.0, Sharing.no_end p ∙ u.1)
+
+around_path : (c : Cell) (p q : Path) → starts p q ≡ true → covers (inner c p) (inner c q) ≡ true
+around_path c p q e =
+    let u = Sharing.starts_split p q e in
+    subst (λ i. covers (inner c p) i ≡ true)
+      (Sharing.inner_inner c p u.0 ∙ ap (inner c) (sym u.1))
+      (Sharing.covers_inner (inner c p) (inner c p) u.0 (Sharing.covers_itself (inner c p) (inner c p) refl))
+
+-- The owner of a variable reads the part at p at some place that needs the part at q, if either is in the other.
+pub overlap_owned : (own : ℕ → Bool) (π : Pointers) (x : ℕ) (p q : Path) → own x ≡ true → overlap p q ≡ true
+    → (r : Path) × (starts p r ≡ true) × (needs own π x r (inner (slot x) q) ≡ true)
+unfolding needs
+overlap_owned own π x p q o e =
+    let u = meeting p q e in
+    (p ++ u.0, Sharing.starts_more p u.0,
+      rw o (Sharing.rests_covers (inner (slot x) q) (inner (slot x) (p ++ u.0))
+        (around_path (slot x) q (p ++ u.0)
+          (subst (λ i. starts q i ≡ true) (sym u.2) (Sharing.starts_more q u.1)))))
+
+-- a reference to the part at p needs the part at q, if either is in the other
+pub overlap_lent : (own : ℕ → Bool) (π : Pointers) (z x : ℕ) (p q r : Path) → own z ≡ false
+    → π z ≡ inner (slot x) p → overlap p q ≡ true → needs own π z r (inner (slot x) q) ≡ true
+unfolding needs meets
+overlap_lent own π z x p q r o h e = rw o (rw h (go (either (starts p q) (starts q p) e)))
+  where
+    c : Cell
+    c = inner (slot x) p
+    d : Cell
+    d = inner (slot x) q
+    go : (starts p q ≡ true) ⊎ (starts q p ≡ true) → (rests c d || covers c d) ≡ true
+    go (inl g) = or_right (rests c d) (covers c d) (around_path (slot x) p q g)
+    go (inr g) = or_left (rests c d) (covers c d) (Sharing.rests_covers d c (around_path (slot x) q p g))
+
+mine_part : (x : ℕ) (p : Path) → Settled.mine (inner (slot x) p) ≡ true
+unfolding Settled.mine
+mine_part x p = Settled.mine_inner (slot x) p
+
+-- Parts beside each other. The owner reads the part at q, whatever is changed or moved out at p.
+pub beside_owned : (own : ℕ → Bool) (π : Pointers) (x : ℕ) (p q : Path) → own x ≡ true
+    → starts p q ≡ false → needs own π x q (inner (slot x) p) ≡ false
+unfolding needs
+beside_owned own π x p q o e =
+    rw o (must_not (rests (inner (slot x) q) (inner (slot x) p))
+      (λ h. contrary (starts p q)
+        (Sharing.covers_starts x p q
+          (Settled.rests_around (inner (slot x) q) (inner (slot x) p) (mine_part x q) h)) e))
+
+pub beside_lent : (own : ℕ → Bool) (π : Pointers) (z x : ℕ) (p q r : Path) → own z ≡ false
+    → π z ≡ inner (slot x) q → overlap p q ≡ false → needs own π z r (inner (slot x) p) ≡ false
+unfolding needs meets
+beside_lent own π z x p q r o k e =
+    rw o (rw k (must_not (rests c d || covers c d) (λ h. contrary (starts p q || starts q p) (go (either (rests c d) (covers c d) h)) e)))
+  where
+    c : Cell
+    c = inner (slot x) q
+    d : Cell
+    d = inner (slot x) p
+    go : (rests c d ≡ true) ⊎ (covers c d ≡ true) → (starts p q || starts q p) ≡ true
+    go (inl h) = or_left (starts p q) (starts q p)
+        (Sharing.covers_starts x p q (Settled.rests_around c d (mine_part x q) h))
+    go (inr h) = or_right (starts p q) (starts q p) (Sharing.covers_starts x q p h)
+
+unfoldable stored_part : Step → Path
+stored_part (fresh s x) = []
+stored_part (change x p) = []
+stored_part (store x p) = p
+stored_part (look x p) = []
+stored_part (site s y x p) = []
+stored_part (call g args) = []
+stored_part (part s y x p) = []
+stored_part (ends ss) = []
+
+unfoldable store_kind : Step → Bool
+store_kind (fresh s x) = false
+store_kind (change x p) = false
+store_kind (store x p) = true
+store_kind (look x p) = false
+store_kind (site s y x p) = false
+store_kind (call g args) = false
+store_kind (part s y x p) = false
+store_kind (ends ss) = false
+
+-- a store uses only what is around the part
+around_only : (step : Step) (z x : ℕ) (p q : Path) → Uses step z q → step ≡ store x p → starts p q ≡ true → ⊥
+unfolding stored_part store_kind
+around_only _ z x p q (Sharing.fills_in {p = c} g) i e = contrary (starts p q) e (ap (λ j. starts j q) (sym (part_of i)) ∙ g)
+  where
+    part_of : Step.store z c ≡ Step.store x p → c ≡ p
+    part_of i = ap stored_part i
+around_only _ z x p q (Sharing.changes g) i e = absurd (grind_qf (ap store_kind i))
+around_only _ z x p q (Sharing.looks g) i e = absurd (grind_qf (ap store_kind i))
+around_only _ z x p q (Sharing.hands g) i e = absurd (grind_qf (ap store_kind i))
+around_only _ z x p q (Sharing.passes g) i e = absurd (grind_qf (ap store_kind i))
+around_only _ z x p q (Sharing.opens g) i e = absurd (grind_qf (ap store_kind i))
+
+-- after a store into a part nothing uses what was there: a part that was moved out is there again
+pub stored_unused : (b : List Block) (rest : List Step) (next : List ℕ) (x z : ℕ) (p q : Path)
+    → z ≡ x → starts p q ≡ true → Live b (store x p ∷ rest) next z q → ⊥
+stored_unused b rest next x z p q h e (Sharing.now u) = around_only (store x p) z x p q u refl e
+stored_unused b rest next x z p q h e (Sharing.later n l) =
+    n (subst (λ i. Fills (store x p) i q) (sym h) (Sharing.replaces e))
+
+-- WHAT A MISSING CLASH WOULD LET THROUGH
+
+-- a store can be filled anywhere, so every program runs
+unfoldable way : Cell → Path → Path
+way (slot x) r = r
+way (temp x) r = r
+way (outer x) r = r
+way (kept y s c) r = r
+way (inside k c) r = way c (k ∷ r)
+
+way_inner : (c : Cell) (q r : Path) → way (inner c q) r ≡ way c (q ++ r)
+unfolding way inner
+way_inner c [] r = refl
+way_inner c (k ∷ q) r = way_inner (inside k c) q r
+
+unfoldable tail : Path → Path
+tail [] = []
+tail (k ∷ p) = p
+
+way_back : (c : Cell) (p q : Path) → way c p ≡ way c q → p ≡ q
+unfolding way tail
+way_back (slot x) p q e = e
+way_back (temp x) p q e = e
+way_back (outer x) p q e = e
+way_back (kept y s c) p q e = e
+way_back (inside k c) p q e = ap tail (way_back c (k ∷ p) (k ∷ q) e)
+
+inner_back : (c : Cell) (p q : Path) → inner c p ≡ inner c q → p ≡ q
+inner_back c p q e =
+    way_back c p q
+      (ap (way c) (sym (Sharing.no_end p)) ∙ sym (way_inner c p []) ∙ ap (λ i. way i []) e ∙ way_inner c q []
+        ∙ ap (way c) (Sharing.no_end q))
+
+pub can_fill : (σ : Store) (c : Cell) (w : Value) → (τ : Store) × Filled σ τ c w
+can_fill σ c w = (λ d. new d (covers c d) refl, (there_too, others))
+  where
+    new : (d : Cell) (t : Bool) → covers c d ≡ t → ℤ
+    new d true e = w (Sharing.covered_at c d e).0
+    new d false e = σ d
+    at_part : (r : Path) (t : Bool) (e : covers c (inner c r) ≡ t) → new (inner c r) t e ≡ w r
+    at_part r true e = ap w (inner_back c (Sharing.covered_at c (inner c r) e).0 r (sym (Sharing.covered_at c (inner c r) e).1))
+    at_part r false e =
+        absurd (contrary (covers c (inner c r)) (Sharing.covers_inner c c r (Sharing.covers_itself c c refl)) e)
+    there_too : (r : Path) → new (inner c r) (covers c (inner c r)) refl ≡ w r
+    there_too r = at_part r (covers c (inner c r)) refl
+    others : (d : Cell) → covers c d ≡ false → new d (covers c d) refl ≡ σ d
+    others d e = aside (covers c d) refl
+      where
+        aside : (t : Bool) (g : covers c d ≡ t) → new d t g ≡ σ d
+        aside true g = absurd (contrary (covers c d) g e)
+        aside false g = refl
+
+-- In these programs the name 1 is a reference, the names 0 and 2 own, and no site copies.
+abbrev pub lends : Answer
+lends = record { own = λ f x. not (eqb x 1); copies = λ s. false }
+
+-- the Rust can read what the program with copies never reads
+abbrev pub Wrong : List Step → Type 0
+Wrong steps = (v : Values) × (o : List Value)
+    × Sharing.Sharing [ [ (steps, []) ] ] lends 0 [ (steps, []) ] steps [] outer (entry v []) o
+    × (Copying [ [ (steps, []) ] ] [ (steps, []) ] steps [] v o → ⊥)
+
+-- the steps that leave the value of a name as it is in the program with copies
+data Spares (z : ℕ) : Step → Type 0 where
+  spares_change : {x : ℕ} {p : Path} → z ≢ x → Spares z (change x p)
+  spares_store : {x : ℕ} {p : Path} → z ≢ x → Spares z (store x p)
+  spares_site : {s y x : ℕ} {p : Path} → z ≢ y → Spares z (site s y x p)
+
+one_look : (p : Program) (b : List Block) (v : Values) (z : ℕ) (w : Path) (t : Value)
+    → Copying p b [ look z w ] [] v [ t ] → (r : Path) → t r ≡ v z (w ++ r)
+unfolding Sharing.taken
+one_look p b v z w _ (Sharing.look k) r = refl
+
+two_looks : (p : Program) (b : List Block) (v : Values) (z : ℕ) (w : Path) (step : Step) (u t : Value)
+    → Spares z step → Copying p b (look z w ∷ step ∷ [ look z w ]) [] v (u ∷ [ t ]) → (r : Path) → u r ≡ t r
+unfolding Sharing.taken
+two_looks p b v z w _ _ t (spares_change {x = x} {p = c} n) (Sharing.look (Sharing.change h k)) r =
+    sym (one_look p b (Sharing.give v x (Sharing.placed c (h (Sharing.taken (v x) c)) (v x))) z w t k r
+      ∙ ap (λ i. i (w ++ r)) (Sharing.give_other v x (Sharing.placed c (h (Sharing.taken (v x) c)) (v x)) z n))
+two_looks p b v z w _ _ t (spares_store {x = x} {p = c} n) (Sharing.look (Sharing.store m k)) r =
+    sym (one_look p b (Sharing.give v x (Sharing.placed c m (v x))) z w t k r
+      ∙ ap (λ i. i (w ++ r)) (Sharing.give_other v x (Sharing.placed c m (v x)) z n))
+two_looks p b v z w _ _ t (spares_site {y = y} {x = x} {p = c} n) (Sharing.look (Sharing.site k)) r =
+    sym (one_look p b (Sharing.give v y (Sharing.taken (v x) c)) z w t k r
+      ∙ ap (λ i. i (w ++ r)) (Sharing.give_other v y (Sharing.taken (v x) c) z n))
+
+abbrev all : ℤ → Value
+all n = λ r. n
+
+abbrev start : Values
+start = λ x r. 𝟘
+
+-- the variable 0 is full of zeros, then the part of it at c is full of ones
+abbrev made : (τ : Store) × Filled (entry start []) τ (slot 0) (all 𝟘)
+made = can_fill (entry start []) (slot 0) (all 𝟘)
+
+abbrev Ones : Store → Path → Type 0
+Ones τ c = (r : Path) → τ (inner (inner (slot 0) c) r) ≡ 𝟙
+
+-- so a look at a part that overlaps finds the difference
+found : (τ : Store) (w c : Path) → overlap w c ≡ true → Ones τ c
+    → ((r : Path) → made.0 (inner (inner (slot 0) w) r) ≡ τ (inner (inner (slot 0) w) r)) → ⊥
+found τ w c e ones h =
+    let u = meeting w c e in
+    differ (sym (made.1.0 (w ++ u.0)) ∙ ap made.0 (sym (Sharing.inner_inner (slot 0) w u.0)) ∙ h u.0
+      ∙ ap τ (Sharing.inner_inner (slot 0) w u.0 ∙ ap (inner (slot 0)) u.2 ∙ sym (Sharing.inner_inner (slot 0) c u.1))
+      ∙ ones u.1)
+  where
+    differ : 𝟘 ≡ 𝟙 → ⊥
+    differ i = omega linear
+
+unfoldable in_two : Cell → Bool
+in_two (slot x) = eqb x 2
+in_two (temp x) = false
+in_two (outer x) = false
+in_two (kept y s c) = false
+in_two (inside k c) = in_two c
+
+in_two_inner : (c : Cell) (p : Path) → in_two (inner c p) ≡ in_two c
+unfolding in_two inner
+in_two_inner c [] = refl
+in_two_inner c (k ∷ p) = in_two_inner (inside k c) p
+
+not_in_two : (c r : Path) → covers (slot 2) (inner (inner (slot 0) c) r) ≡ false
+unfolding in_two
+not_in_two c r =
+    must_not (covers (slot 2) (inner (inner (slot 0) c) r))
+      (λ e. let u = Sharing.covered_at (slot 2) (inner (inner (slot 0) c) r) e in
+        contrary (in_two (inner (slot 2) u.0)) (in_two_inner (slot 2) u.0)
+          (ap in_two (sym u.1) ∙ in_two_inner (inner (slot 0) c) r ∙ in_two_inner (slot 0) c))
+
+-- 0 is full of zeros and the name 2 takes the part at c out of it, which leaves ones there
+abbrev gone : (c : Path) → (τ : Store) × Filled made.0 τ (inner (slot 0) c) (all 𝟙)
+gone c = can_fill made.0 (inner (slot 0) c) (all 𝟙)
+
+abbrev moved : (c : Path) → (τ : Store) × Filled (gone c).0 τ (slot 2) (Sharing.held made.0 (slot 0) c)
+moved c = can_fill (gone c).0 (slot 2) (Sharing.held made.0 (slot 0) c)
+
+gone_ones : (c : Path) → Ones (gone c).0 c
+gone_ones c = (gone c).1.0
+
+moved_ones : (c : Path) → Ones (moved c).0 c
+moved_ones c r = (moved c).1.1 (inner (inner (slot 0) c) r) (not_in_two c r) ∙ (gone c).1.0 r
+
+apart_names : (x y : ℕ) → eqb x y ≡ false → x ≢ y
+apart_names x y e = (eqb-eq-false_iff x y).0 e
+
+-- The program with copies reads the same twice, whatever step of these is between the two looks.
+same_lent : (p : Program) (b : List Block) (w : Path) (step : Step) (u t : Value) → Spares 1 step
+    → Copying p b [ fresh 0 0, site 0 1 0 w, look 1 [], step, look 1 [] ] [] start [ u, t ] → (r : Path) → u r ≡ t r
+same_lent p b w step u t s (Sharing.fresh n (Sharing.site k)) =
+    two_looks p b (Sharing.give (Sharing.give start 0 n) 1 (Sharing.taken (Sharing.give start 0 n 0) w)) 1 []
+      step u t s k
+
+same_owned : (p : Program) (b : List Block) (w : Path) (step : Step) (u t : Value) → Spares 0 step
+    → Copying p b [ fresh 0 0, look 0 w, step, look 0 w ] [] start [ u, t ] → (r : Path) → u r ≡ t r
+same_owned p b w step u t s (Sharing.fresh n k) = two_looks p b (Sharing.give start 0 n) 0 w step u t s k
+
+same_behind : (p : Program) (b : List Block) (w q : Path) (step : Step) (u t : Value) → Spares 0 step
+    → Copying p b [ fresh 0 0, site 0 1 0 w, look 0 q, step, look 0 q ] [] start [ u, t ] → (r : Path) → u r ≡ t r
+same_behind p b w q step u t s (Sharing.fresh n (Sharing.site k)) =
+    two_looks p b (Sharing.give (Sharing.give start 0 n) 1 (Sharing.taken (Sharing.give start 0 n 0) w)) 0 q
+      step u t s k
+
+-- a part changes while a reference to one that overlaps is used: `overwritten`
+pub lent_part_changed : (w c : Path) → overlap w c ≡ true
+    → Wrong [ fresh 0 0, site 0 1 0 w, look 1 [], change 0 c, look 1 [] ]
+unfolding point
+lent_part_changed w c e =
+    let u : Value = Sharing.held made.0 (inner (slot 0) w) [] in
+    let t : Value = Sharing.held (gone c).0 (inner (slot 0) w) [] in
+    (start, [ u, t ],
+      Sharing.fresh_owned (all 𝟘) refl made.1
+        (Sharing.borrow refl refl
+          (Sharing.look (Sharing.change (λ m. all 𝟙) (gone c).1 (Sharing.look Sharing.stop)))),
+      λ k. found (gone c).0 w c e (gone_ones c)
+        (same_lent _ _ w (change 0 c) u t (spares_change (apart_names 1 0 refl)) k))
+
+-- a part is stored while a reference to one that overlaps is used: `overwritten`
+pub lent_part_stored : (w c : Path) → overlap w c ≡ true
+    → Wrong [ fresh 0 0, site 0 1 0 w, look 1 [], store 0 c, look 1 [] ]
+unfolding point
+lent_part_stored w c e =
+    let u : Value = Sharing.held made.0 (inner (slot 0) w) [] in
+    let t : Value = Sharing.held (gone c).0 (inner (slot 0) w) [] in
+    (start, [ u, t ],
+      Sharing.fresh_owned (all 𝟘) refl made.1
+        (Sharing.borrow refl refl
+          (Sharing.look (Sharing.store (all 𝟙) (gone c).1 (Sharing.look Sharing.stop)))),
+      λ k. found (gone c).0 w c e (gone_ones c)
+        (same_lent _ _ w (store 0 c) u t (spares_store (apart_names 1 0 refl)) k))
+
+-- a part is moved out while a reference to one that overlaps is used: `moved_used`
+pub lent_part_moved : (w c : Path) → overlap w c ≡ true
+    → Wrong [ fresh 0 0, site 0 1 0 w, look 1 [], site 1 2 0 c, look 1 [] ]
+unfolding point
+lent_part_moved w c e =
+    let u : Value = Sharing.held made.0 (inner (slot 0) w) [] in
+    let t : Value = Sharing.held (moved c).0 (inner (slot 0) w) [] in
+    (start, [ u, t ],
+      Sharing.fresh_owned (all 𝟘) refl made.1
+        (Sharing.borrow refl refl
+          (Sharing.look (Sharing.move refl refl (gone c).1.1 (moved c).1 (Sharing.look Sharing.stop)))),
+      λ k. found (moved c).0 w c e (moved_ones c)
+        (same_lent _ _ w (site 1 2 0 c) u t (spares_site (apart_names 1 2 refl)) k))
+
+-- a part is moved out while the variable that holds it still reads one that overlaps: `moved_used`
+pub moved_part_read : (w c : Path) → overlap w c ≡ true
+    → Wrong [ fresh 0 0, look 0 w, site 1 2 0 c, look 0 w ]
+moved_part_read w c e =
+    let u : Value = Sharing.held made.0 (slot 0) w in
+    let t : Value = Sharing.held (moved c).0 (slot 0) w in
+    (start, [ u, t ],
+      Sharing.fresh_owned (all 𝟘) refl made.1
+        (Sharing.look (Sharing.move refl refl (gone c).1.1 (moved c).1 (Sharing.look Sharing.stop))),
+      λ k. found (moved c).0 w c e (moved_ones c)
+        (λ r. ap made.0 (Sharing.inner_inner (slot 0) w r)
+          ∙ same_owned _ _ w (site 1 2 0 c) u t (spares_site (apart_names 0 2 refl)) k r
+          ∙ ap (moved c).0 (sym (Sharing.inner_inner (slot 0) w r))))
+
+joined : (w c : Path) → inner (inner (slot 0) w) c ≡ inner (slot 0) (w ++ c)
+joined w c = Sharing.inner_inner (slot 0) w c
+
+-- a part is stored through a reference to what is around it: `lent_changed`
+pub stored_through : (w c q : Path) → overlap q (w ++ c) ≡ true
+    → Wrong [ fresh 0 0, site 0 1 0 w, look 0 q, store 1 c, look 0 q ]
+unfolding point
+stored_through w c q e =
+    let u : Value = Sharing.held made.0 (slot 0) q in
+    let t : Value = Sharing.held (gone (w ++ c)).0 (slot 0) q in
+    (start, [ u, t ],
+      Sharing.fresh_owned (all 𝟘) refl made.1
+        (Sharing.borrow refl refl
+          (Sharing.look
+            (Sharing.store (all 𝟙)
+              (subst (λ i. Filled made.0 (gone (w ++ c)).0 i (all 𝟙)) (sym (joined w c)) (gone (w ++ c)).1)
+              (Sharing.look Sharing.stop)))),
+      λ k. found (gone (w ++ c)).0 q (w ++ c) e (gone_ones (w ++ c))
+        (λ r. ap made.0 (Sharing.inner_inner (slot 0) q r)
+          ∙ same_behind _ _ w q (store 1 c) u t (spares_store (apart_names 0 1 refl)) k r
+          ∙ ap (gone (w ++ c)).0 (sym (Sharing.inner_inner (slot 0) q r))))
+
+-- a part is moved out through a reference to what is around it: `lent_moved`
+pub moved_through : (w c q : Path) → overlap q (w ++ c) ≡ true
+    → Wrong [ fresh 0 0, site 0 1 0 w, look 0 q, site 1 2 1 c, look 0 q ]
+unfolding point
+moved_through w c q e =
+    let d : Path = w ++ c in
+    let u : Value = Sharing.held made.0 (slot 0) q in
+    let last : (τ : Store) × Filled (gone d).0 τ (slot 2) (Sharing.held made.0 (inner (slot 0) w) c) =
+        can_fill (gone d).0 (slot 2) (Sharing.held made.0 (inner (slot 0) w) c) in
+    let t : Value = Sharing.held last.0 (slot 0) q in
+    (start, [ u, t ],
+      Sharing.fresh_owned (all 𝟘) refl made.1
+        (Sharing.borrow refl refl
+          (Sharing.look
+            (Sharing.move refl refl
+              (λ i h. (gone d).1.1 i (subst (λ j. covers j i ≡ false) (joined w c) h)) last.1
+              (Sharing.look Sharing.stop)))),
+      λ k. found last.0 q d e (λ r. last.1.1 (inner (inner (slot 0) d) r) (not_in_two d r) ∙ (gone d).1.0 r)
+        (λ r. ap made.0 (Sharing.inner_inner (slot 0) q r)
+          ∙ same_behind _ _ w q (site 1 2 1 c) u t (spares_site (apart_names 0 2 refl)) k r
+          ∙ ap last.0 (sym (Sharing.inner_inner (slot 0) q r))))

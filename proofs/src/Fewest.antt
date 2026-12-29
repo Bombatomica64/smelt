@@ -156,6 +156,10 @@ at_least sites w q copies e h = go w 0 q e h
 
 -- An answer that costs as much as the conflicts add up to is the cheapest. `K` says among which answers:
 -- all of them, or those with the same names lent, or the same parameters.
+--
+-- The conflicts here are of the model. The compiler finds its own with notes that stop at some depth of fields, so it
+-- can meet a conflict that no run has, for two parts further in than that. Then this theorem says nothing of it, and the
+-- compiler's answer is the cheapest of those that `settled` accepts with notes of that depth.
 pub fewest : (K : Answer → Type 0) (sites : List ℕ) (w : ℕ → ℕ) (q : Packing) (a : Answer)
     → packs sites w q ≡ true → Conflicts K q → cost w a.copies sites ≡ total q
     → (b : Answer) → K b → cost w a.copies sites ≤ cost w b.copies sites

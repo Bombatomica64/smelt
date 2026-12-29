@@ -169,7 +169,9 @@ The best answer is, in this order (decided 28 December 2026):
 Nothing depends on a hash order or a clock, so the answer does not change from one run to the next.
 
 The clauses are only part of what a right answer must satisfy, so where no group is cut no right answer costs
-less than the last one found. **Nothing relies on this search for soundness**: `settled` checks the final answer, and
+less than the last one found. "Right" is what `settled` accepts, and that depends on **how many fields deep the notes
+go**: further in, a note stands for all that is inside, so two parts beside each other count as one. A deeper note can
+accept an answer with fewer copies, and never refuses one. **Nothing relies on this search for soundness**: `settled` checks the final answer, and
 `Settled.settled_valid` is about that check. That the answer is the *cheapest* rests on the search,
 except in groups with as many conflicts that have no site in common as the answer has copies:
 `Fewest.at_least` proves those.

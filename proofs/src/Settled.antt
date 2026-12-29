@@ -1,7 +1,8 @@
 -- How an answer of `Sharing` is checked. The compiler brings two notes for every block: the parts of the
 -- names that are used from its start on, and where each reference may point there. `settled` walks every
 -- block once: the notes have to follow from each other, and no step may have a clash. Then no path has one
--- (`settled_valid`). How the notes were found does not matter.
+-- (`settled_valid`). How the notes were found does not matter, nor how far into a value they say exactly where a
+-- reference points: a note that says less may find a clash that is none, and never misses one.
 from Prim.Native.Nat use suc, zero, ℕ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from smelt.Calls use At, here, there
@@ -340,7 +341,7 @@ starts_then (k ∷ p) (j ∷ q) (i ∷ r) e h =
       (starts_then p q r u.1 w.1)
 
 -- of two starts of one path, one is a start of the other
-starts_either : (p q r : Path) → starts p r ≡ true → starts q r ≡ true
+pub starts_either : (p q r : Path) → starts p r ≡ true → starts q r ≡ true
     → (starts p q ≡ true) ⊎ (starts q p ≡ true)
 unfolding starts
 starts_either [] q r e h = inl refl
@@ -926,7 +927,7 @@ mine (outer i) = false
 mine (kept y s c) = false
 mine (inside k c) = mine c
 
-mine_inner : (c : Cell) (w : Path) → mine (inner c w) ≡ mine c
+pub mine_inner : (c : Cell) (w : Path) → mine (inner c w) ≡ mine c
 unfolding mine inner
 mine_inner c [] = refl
 mine_inner c (k ∷ w) = mine_inner (inside k c) w
@@ -1049,7 +1050,7 @@ through_stood t _ _ ss (by_field {c = d} {d = c} h) = through_stood false d c ss
 through_stood _ d _ ss (further_in {d = c} h) = through_stood true d c ss h
 
 -- what a variable of its own needs is around it
-rests_around : (e d : Cell) → mine e ≡ true → rests e d ≡ true → covers d e ≡ true
+pub rests_around : (e d : Cell) → mine e ≡ true → rests e d ≡ true → covers d e ≡ true
 unfolding rests covers mine
 rests_around (slot x) d m h = Sharing.covers_itself d (slot x) (sym (Sharing.same_true (slot x) d h))
 rests_around (temp x) d m h = Sharing.covers_itself d (temp x) (sym (Sharing.same_true (temp x) d h))
