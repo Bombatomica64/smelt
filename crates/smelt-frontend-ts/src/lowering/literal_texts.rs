@@ -28,7 +28,7 @@ impl ModuleBuilder<'_> {
         for (declaration, annotation) in declared.found {
             let stated = facts
                 .type_node_id_at(&self.path, annotation.start, annotation.end)
-                .map(|ty| literal_texts(facts, ty))
+                .map(|ty| literal_texts(facts, ty, &mut Vec::new()))
                 .filter(|texts| !texts.is_empty());
             if let Some(texts) = stated {
                 let span = self.span(declaration.start, declaration.end);
@@ -105,15 +105,18 @@ impl<'a> Visit<'a> for Declared {
 /// The literal unions in the type `id`.
 ///
 /// Only the containers HIR has a type for are looked into. An object type is
-/// not: each of its properties is a declaration of its own.
-fn literal_texts(facts: &TsTypeFacts, id: TsTypeId) -> LiteralTexts {
-    let Some(ty) = facts.types.get(id) else {
+/// not: each of its properties is a declaration of its own. Nor is a type inside
+/// itself (`type Tree = [string, Tree[]]`): `around` has the ones it is in.
+fn literal_texts(facts: &TsTypeFacts, id: TsTypeId, around: &mut Vec<TsTypeId>) -> LiteralTexts {
+    let Some(ty) = facts.types.get(id).filter(|_| !around.contains(&id)) else {
         return LiteralTexts::default();
     };
-    let inside = |parts: &[TsTypeId]| {
-        LiteralTexts::around(parts.iter().map(|part| literal_texts(facts, *part)))
+    around.push(id);
+    let mut inside = |parts: &[TsTypeId]| {
+        let parts = parts.iter();
+        LiteralTexts::around(parts.map(|part| literal_texts(facts, *part, around)))
     };
-    match &ty.kind {
+    let texts = match &ty.kind {
         TsTypeKind::Array { element, .. } => inside(&[*element]),
         TsTypeKind::Tuple { elements, .. } => inside(
             &elements
@@ -138,22 +141,25 @@ fn literal_texts(facts: &TsTypeFacts, id: TsTypeId) -> LiteralTexts {
                 .filter(|member| !is_absent(facts, **member))
                 .collect();
             if let [only] = present.as_slice() {
-                return literal_texts(facts, **only);
-            }
-            let texts = present.iter().map(|member| text_of(facts, **member));
-            let name = ty.alias.as_ref().map(|alias| alias.symbol.name.clone());
-            LiteralTexts {
-                own: texts
-                    .collect::<Option<_>>()
-                    .and_then(|texts| TextUnion::new(name, texts)),
-                inside: Vec::new(),
+                literal_texts(facts, **only, around)
+            } else {
+                let texts = present.iter().map(|member| text_of(facts, **member));
+                let name = ty.alias.as_ref().map(|alias| alias.symbol.name.clone());
+                LiteralTexts {
+                    own: texts
+                        .collect::<Option<_>>()
+                        .and_then(|texts| TextUnion::new(name, texts)),
+                    inside: Vec::new(),
+                }
             }
         }
         _ => LiteralTexts {
             own: text_of(facts, id).and_then(|text| TextUnion::new(None, vec![text])),
             inside: Vec::new(),
         },
-    }
+    };
+    around.pop();
+    texts
 }
 
 /// Whether the type `id` has only absent values.
