@@ -55,9 +55,6 @@ impl ModuleBuilder<'_> {
 
             // `x = value` — assignment to an already-declared local.
             Stmt::Assign(s) => {
-                if self.parser_assignment(s, body, block)? {
-                    return Ok(());
-                }
                 if self.record_lambda_template(s) {
                     return Ok(());
                 }
@@ -242,28 +239,6 @@ impl ModuleBuilder<'_> {
 
             // Standalone expression statement (e.g. a function call).
             Stmt::Expr(s) => {
-                if let Expr::Call(call) = s.value.as_ref() && self.parser_statement(call, body, block)? {
-                    return Ok(());
-                }
-                if let Expr::Call(call) = s.value.as_ref()
-                    && call.arguments.args.len() <= 1
-                    && call.arguments.keywords.is_empty()
-                    && self.qualified_callee(call).as_deref() == Some("sys.exit")
-                    && let Some(chain) = builtin_exception_chain("SystemExit")
-                {
-                    let exception = self.exception_new_expr(&chain, Some(call), self.span(call.range()), body)?;
-                    let thrown = if self.names_exception_context() {
-                        self.handling_step(smelt_hir::PyHandlingStep::Raised, exception, body)
-                    } else { exception };
-                    body.push_stmt_to_block(block, HirStmt::Throw(thrown));
-                    return Ok(());
-                }
-                if let Expr::Call(call) = s.value.as_ref()
-                    && let Some(run) = self.subprocess_run(call, smelt_hir::PyProcessOutput::Inherit, body)?
-                {
-                    body.push_stmt_to_block(block, HirStmt::Expr(run));
-                    return Ok(());
-                }
                 if let Expr::Call(call) = s.value.as_ref()
                     && self.pytest_raises_callable_statement(call, body, block)?
                 {

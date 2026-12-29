@@ -220,12 +220,19 @@ impl ModuleBuilder<'_> {
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
         let key = self.sought_key(&call.arguments.args[0], key_ty, body)?;
-        let default = call
-            .arguments
-            .args
-            .get(1)
-            .map(|default| self.stored_value(default, value_ty, "dict.get() default must match the dict value type", body))
-            .transpose()?;
+        let default = match call.arguments.args.get(1) {
+            // An absent key answers `None` without it too.
+            Some(Expr::NoneLiteral(_)) | None => None,
+            Some(written) => {
+                let value = self.expression_with_hint(written, body, Some(value_ty))?;
+                if !self.is_value_of(Self::expr_ty(body, value), value_ty) {
+                    // The answer is one of two types.
+                    let given = [("__smelt_dict", dict), ("__smelt_key", key), ("__smelt_default", value)];
+                    return self.template_value_of("__smelt_dict[__smelt_key] if __smelt_key in __smelt_dict else __smelt_default", None, &given, call.range(), body).map(Some);
+                }
+                Some(self.float_at_slot(value, value_ty, body)?)
+            }
+        };
         let ty = if default.is_some() {
             value_ty
         } else {

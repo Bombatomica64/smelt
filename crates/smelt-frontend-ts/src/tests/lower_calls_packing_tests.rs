@@ -6589,15 +6589,7 @@ const objectPatternMatches = patterns.delimiter.test(text);
     let stateless = body
         .exprs
         .iter()
-        .filter(|expr| {
-            matches!(
-                expr.kind,
-                ExprKind::RegexIsMatch {
-                    op: smelt_hir::RegexMatchOp::Search,
-                    ..
-                }
-            )
-        })
+        .filter(|expr| matches!(expr.kind, ExprKind::RegexIsMatch { .. }))
         .count();
     let stateful = body
         .exprs

@@ -31,6 +31,11 @@ const fn failure(name: &'static str, signature: &'static str, rust: &'static str
 /// `open`, the methods of files, and the exceptions their calls raise.
 pub(super) const ROWS: &[PyLibraryRow] = &[
     failure(
+        "builtins.SystemExit.code",
+        "(self) -> object",
+        "SmeltPyException::exit_code",
+    ),
+    failure(
         "builtins.OSError.errno",
         "(self) -> int | None",
         "SmeltPyException::os_errno",

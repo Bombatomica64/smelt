@@ -58,24 +58,30 @@ return Ok(());
 }
 
 fn read_write(path: String, text: String) -> Result<String, Box<dyn std::error::Error>> {
+let replaced: String;
+let parts: SmeltList<String>;
 let __smelt_made: SmeltPyTextFile;
 let __smelt_operand: SmeltPyInt;
-let _smelt_tmp_11: ();
-let _smelt_tmp_13: Option<SmeltPyInt>;
-let _smelt_tmp_16: String;
-let replaced: String = smelt_py_regex_replace(&"\\s+".to_owned(), &text, &"-".to_owned(), true);
-let parts: SmeltList<String> = Into::<SmeltList<_>>::into(fancy_regex::Regex::new(&"\\s+".to_owned()).expect("regex compile failed").split(&text).filter_map(Result::ok).map(str::to_owned).collect::<Vec<_>>());
-let _smelt_tmp_9: SmeltPyTextFile = SmeltPyTextFile::open(&path, "w", "UTF-8")?;
-__smelt_made = _smelt_tmp_9;
-let _smelt_tmp_10: SmeltPyInt = SmeltPyTextFile::write(&__smelt_made, &replaced)?;
-__smelt_operand = _smelt_tmp_10;
-_smelt_tmp_11 = SmeltPyTextFile::let_go(&__smelt_made);
-let _smelt_tmp_12: SmeltPyTextFile = SmeltPyTextFile::open(&path, "r", "UTF-8")?;
-_smelt_tmp_13 = Some(SmeltPyInt::Small(-1));
-let _smelt_tmp_14: String = SmeltPyTextFile::read(&_smelt_tmp_12, &_smelt_tmp_13)?;
-let _smelt_tmp_15: String = smelt_py_list_read(&parts, 0)?;
-_smelt_tmp_16 = _smelt_tmp_14 + &_smelt_tmp_15;
-return Ok(_smelt_tmp_16);
+let _smelt_tmp_13: ();
+let _smelt_tmp_15: Option<SmeltPyInt>;
+let _smelt_tmp_18: String;
+let _smelt_tmp_7: SmeltPyPattern = SmeltPyPattern::compile("\\s+", &SmeltPyInt::Small(0))?;
+let _smelt_tmp_8: String = SmeltPyPattern::sub(&_smelt_tmp_7, "-", &text, &SmeltPyInt::Small(0))?;
+replaced = _smelt_tmp_8;
+let _smelt_tmp_9: SmeltPyPattern = SmeltPyPattern::compile("\\s+", &SmeltPyInt::Small(0))?;
+let _smelt_tmp_10: SmeltList<String> = SmeltPyPattern::split_plain(&_smelt_tmp_9, &text, &SmeltPyInt::Small(0))?;
+parts = _smelt_tmp_10;
+let _smelt_tmp_11: SmeltPyTextFile = SmeltPyTextFile::open(&path, "w", "UTF-8")?;
+__smelt_made = _smelt_tmp_11;
+let _smelt_tmp_12: SmeltPyInt = SmeltPyTextFile::write(&__smelt_made, &replaced)?;
+__smelt_operand = _smelt_tmp_12;
+_smelt_tmp_13 = SmeltPyTextFile::let_go(&__smelt_made);
+let _smelt_tmp_14: SmeltPyTextFile = SmeltPyTextFile::open(&path, "r", "UTF-8")?;
+_smelt_tmp_15 = Some(SmeltPyInt::Small(-1));
+let _smelt_tmp_16: String = SmeltPyTextFile::read(&_smelt_tmp_14, &_smelt_tmp_15)?;
+let _smelt_tmp_17: String = smelt_py_list_read(&parts, 0)?;
+_smelt_tmp_18 = _smelt_tmp_16 + &_smelt_tmp_17;
+return Ok(_smelt_tmp_18);
 }"#
     );
 }

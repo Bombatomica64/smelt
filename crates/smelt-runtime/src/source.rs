@@ -379,6 +379,30 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_file.rs"),
     },
     RuntimeModule {
+        name: "py_system",
+        source: include_str!("runtime/py_system.rs"),
+    },
+    RuntimeModule {
+        name: "py_argparse",
+        source: include_str!("runtime/py_argparse.rs"),
+    },
+    RuntimeModule {
+        name: "py_process",
+        source: include_str!("runtime/py_process.rs"),
+    },
+    RuntimeModule {
+        name: "py_shutil",
+        source: include_str!("runtime/py_shutil.rs"),
+    },
+    RuntimeModule {
+        name: "py_re_syntax",
+        source: include_str!("runtime/py_re_syntax.rs"),
+    },
+    RuntimeModule {
+        name: "py_re",
+        source: include_str!("runtime/py_re.rs"),
+    },
+    RuntimeModule {
         name: "py_tuple",
         source: include_str!("runtime/py_tuple.rs"),
     },

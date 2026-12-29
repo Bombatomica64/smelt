@@ -25,7 +25,6 @@ aho-corasick = { version = "1" }
 allocator-api2 = { version = "0.2" }
 anstyle = { version = "1" }
 arrayvec = { version = "0.7" }
-clap = { version = "4", features = ["derive"] }
 compact_str = { version = "0.10" }
 dashmap = { version = "6", default-features = false, features = ["raw-api"] }
 either = { version = "1", default-features = false, features = ["use_std"] }

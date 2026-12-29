@@ -178,43 +178,12 @@ impl ModuleBuilder<'_> {
         range: TextRange,
         body: &mut Body,
         block: smelt_hir::BlockId,
-    ) {
+    ) -> Result<(), SmeltError> {
+        const MISMATCH: &str = "if __smelt_pattern.search(__smelt_text) is None:\n    raise AssertionError('Regex pattern did not match.')\n";
         let (exception_local, pattern) = match_values;
-        let string_ty = self.intern_type(Type::PyStr);
-        let bool_ty = self.intern_type(Type::Bool);
-        let caught = body.push_expr(HirExpr {
-            kind: ExprKind::Local(exception_local),
-            ty: string_ty,
-            span: self.span(range),
-        });
-        let matched = body.push_expr(HirExpr {
-            kind: ExprKind::RegexIsMatch {
-                op: RegexMatchOp::Search,
-                pattern,
-                haystack: caught,
-            },
-            ty: bool_ty,
-            span: self.span(range),
-        });
-        let mismatch = body.push_expr(HirExpr {
-            kind: ExprKind::UnaryOp {
-                op: UnaryOp::Not,
-                operand: matched,
-            },
-            ty: bool_ty,
-            span: self.span(range),
-        });
-        let failure_block = body.push_block(self.span(range));
-        let message = self.string_literal_expr("pytest.raises(...) match failed", range, body);
-        body.push_stmt_to_block(failure_block, HirStmt::Throw(message));
-        body.push_stmt_to_block(
-            block,
-            HirStmt::If {
-                cond: mismatch,
-                then_block: failure_block,
-                else_block: None,
-            },
-        );
+        let compiled = self.compiled_pattern(pattern, None, self.span(range), body)?;
+        let held = self.bind_temporary(compiled, self.span(range), body, block);
+        self.inline_template(MISMATCH, &[("__smelt_pattern", held), ("__smelt_text", exception_local)], range, body, block)
     }
 
     /// Return the call expression for a supported `pytest.raises(...)` call.

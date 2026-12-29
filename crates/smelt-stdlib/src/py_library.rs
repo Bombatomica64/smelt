@@ -15,9 +15,14 @@
 //!
 //! `scripts/check_py_library.py` compares every signature with `CPython`'s.
 
+mod argparse;
 mod bytes;
 mod files;
 mod pathlib;
+mod re;
+mod shutil;
+mod subprocess;
+mod system;
 
 use serde::{Deserialize, Serialize};
 
@@ -34,10 +39,26 @@ pub enum PyLibraryKind {
     Constructor,
     /// A method of a class's instances, or an operator's method.
     Method,
-    /// An attribute the class computes: `Path.name`.
+    /// An attribute the class computes, `Path.name`, or a variable of a module,
+    /// `sys.argv`.
     Property,
     /// A method called on the class: `Path.cwd`.
     ClassMethod,
+}
+
+/// What a call does with the functions the program gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the lowering and the emitter answer for each of these"
+)]
+pub enum PyGivenFunctions {
+    /// It calls none.
+    Unused,
+    /// It may call one before it answers.
+    Called,
+    /// The runtime holds on to them too, to call them later.
+    Kept,
 }
 
 /// One function of Python's standard library.
@@ -51,10 +72,25 @@ pub struct PyLibraryRow {
     /// A class is called by its own name. Some annotations say more than a type:
     ///
     /// * `StrPath` takes a text or a path, and passes it as it is.
+    /// * `GivenPath` does too, and is the answer's type where the call answers
+    ///   what it was given.
     /// * `Utf8` takes `None` or a name of UTF-8 written in the call, and passes
     ///   nothing: the function is the one for UTF-8.
     /// * `OpenTextMode` and `OpenBinaryMode` take a mode of `open` written in
     ///   the call.
+    /// * `CompiledPattern` takes a text or an `re.Pattern`, and passes the
+    ///   pattern, made with the `PatternFlags` of the call.
+    /// * `TakenGroups`, for the receiver, and `TakenGroupsPattern` ask that the
+    ///   program shows which pattern it is, and that each group of it takes
+    ///   part in every match. `TakenNumber` and `TakenName` ask it of one group.
+    /// * `GroupTexts` is what `re.findall` lists: a text, or a tuple of them
+    ///   for a pattern with several groups.
+    /// * `WholeMatch` takes a written `0`, and passes nothing.
+    /// * `Literal[...]` takes one of the values in it, written in the call, and
+    ///   passes nothing.
+    /// * `Command` takes a text, or a list of texts and paths.
+    /// * `Stream` and `Seconds` take values of several types, which the runtime
+    ///   tells apart by a trait; `None` is passed as `false`.
     /// * `Unused` takes any value and passes nothing.
     pub signature: &'static str,
     /// The runtime's function, called with each parameter by reference.
@@ -64,8 +100,8 @@ pub struct PyLibraryRow {
     /// Whether a call reads or changes anything but its arguments' values, or
     /// changes one of them.
     has_effect: bool,
-    /// Whether a call runs a function the program gave it.
-    calls_back: bool,
+    /// What a call does with the functions the program gave it.
+    pub given_functions: PyGivenFunctions,
 }
 
 impl PyLibraryRow {
@@ -83,7 +119,7 @@ impl PyLibraryRow {
             rust,
             raises: true,
             has_effect: true,
-            calls_back: true,
+            given_functions: PyGivenFunctions::Called,
         }
     }
 
@@ -95,10 +131,18 @@ impl PyLibraryRow {
         }
     }
 
+    /// The same row, of a function that keeps those it is given.
+    const fn keeps_functions(self) -> Self {
+        Self {
+            given_functions: PyGivenFunctions::Kept,
+            ..self
+        }
+    }
+
     /// The same row, of a function that calls none of the program's.
     const fn calls_nothing(self) -> Self {
         Self {
-            calls_back: false,
+            given_functions: PyGivenFunctions::Unused,
             ..self
         }
     }
@@ -108,7 +152,7 @@ impl PyLibraryRow {
     const fn only_answers(self) -> Self {
         Self {
             has_effect: false,
-            calls_back: false,
+            given_functions: PyGivenFunctions::Unused,
             ..self
         }
     }
@@ -123,6 +167,13 @@ impl PyLibraryRow {
                 .iter()
                 .any(|word| packed.contains(word));
         is_passed.then(|| before.matches(',').count())
+    }
+
+    /// Whether the row is for a pattern whose every group takes part in every
+    /// match.
+    #[must_use]
+    pub fn needs_taken_groups(&self) -> bool {
+        self.signature.contains("TakenGroups")
     }
 
     /// The name inside its class or module: `read_text`.
@@ -171,6 +222,26 @@ pub enum PyLibraryClass {
     BinaryFile,
     /// `os.stat_result`.
     Stat,
+    /// `re.Pattern`.
+    Pattern,
+    /// `re.Match`.
+    Match,
+    /// `argparse.ArgumentParser`, and its groups of arguments.
+    ArgumentParser,
+    /// What `add_subparsers` answers.
+    Commands,
+    /// `subprocess.CompletedProcess`, of texts or of `bytes`.
+    Completed,
+    /// `tempfile.TemporaryDirectory`.
+    TemporaryDirectory,
+}
+
+impl PyLibraryClass {
+    /// Whether the Rust type has the program's record of options as a type argument.
+    #[must_use]
+    pub const fn holds_options(self) -> bool {
+        matches!(self, Self::ArgumentParser | Self::Commands)
+    }
 }
 
 /// The row of `pathlib.Path`.
@@ -228,8 +299,83 @@ const STAT: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// The row of `re.Pattern`.
+const PATTERN: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Pattern,
+    name: "re.Pattern",
+    symbol: "__SmeltPyPattern",
+    rust: "SmeltPyPattern",
+    is_ordered: false,
+    aliases: &["typing.Pattern"],
+};
+
+/// The row of `re.Match`.
+const MATCH: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Match,
+    name: "re.Match",
+    symbol: "__SmeltPyMatch",
+    rust: "SmeltPyMatch",
+    is_ordered: false,
+    aliases: &["typing.Match"],
+};
+
+/// The row of `argparse.ArgumentParser`.
+const ARGUMENT_PARSER: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::ArgumentParser,
+    name: "argparse.ArgumentParser",
+    symbol: "__SmeltPyArgumentParser",
+    rust: "SmeltPyArgumentParser",
+    is_ordered: false,
+    aliases: &[
+        "argparse._ArgumentGroup",
+        "argparse._MutuallyExclusiveGroup",
+    ],
+};
+
+/// The row of `argparse._SubParsersAction`.
+const COMMANDS: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Commands,
+    name: "argparse._SubParsersAction",
+    symbol: "__SmeltPyCommands",
+    rust: "SmeltPyCommands",
+    is_ordered: false,
+    aliases: &[],
+};
+
+/// The row of `subprocess.CompletedProcess`.
+const COMPLETED: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Completed,
+    name: "subprocess.CompletedProcess",
+    symbol: "__SmeltPyCompleted",
+    rust: "SmeltPyCompleted",
+    is_ordered: false,
+    aliases: &[],
+};
+
+/// The row of `tempfile.TemporaryDirectory`.
+const TEMPORARY_DIRECTORY: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::TemporaryDirectory,
+    name: "tempfile.TemporaryDirectory",
+    symbol: "__SmeltPyTemporaryDirectory",
+    rust: "SmeltPyTemporaryDirectory",
+    is_ordered: false,
+    aliases: &[],
+};
+
 /// Every library class.
-pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[PATH, BYTES, TEXT_FILE, BINARY_FILE, STAT];
+pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[
+    PATH,
+    BYTES,
+    TEXT_FILE,
+    BINARY_FILE,
+    STAT,
+    PATTERN,
+    MATCH,
+    ARGUMENT_PARSER,
+    COMMANDS,
+    COMPLETED,
+    TEMPORARY_DIRECTORY,
+];
 
 /// The names of the classes an exception class is one of, itself first.
 type ExceptionChain = &'static [&'static str];
@@ -254,7 +400,116 @@ const EXCEPTIONS: &[(&str, ExceptionChain)] = &[
             "BaseException",
         ],
     ),
+    (
+        "shutil.Error",
+        &["Error", "OSError", "Exception", "BaseException"],
+    ),
+    (
+        "shutil.SameFileError",
+        &[
+            "SameFileError",
+            "Error",
+            "OSError",
+            "Exception",
+            "BaseException",
+        ],
+    ),
+    (
+        "subprocess.SubprocessError",
+        &["SubprocessError", "Exception", "BaseException"],
+    ),
+    (
+        "subprocess.CalledProcessError",
+        &[
+            "CalledProcessError",
+            "SubprocessError",
+            "Exception",
+            "BaseException",
+        ],
+    ),
+    (
+        "subprocess.TimeoutExpired",
+        &[
+            "TimeoutExpired",
+            "SubprocessError",
+            "Exception",
+            "BaseException",
+        ],
+    ),
+    (
+        "argparse.ArgumentError",
+        &["ArgumentError", "Exception", "BaseException"],
+    ),
+    (
+        "argparse.ArgumentTypeError",
+        &["ArgumentTypeError", "Exception", "BaseException"],
+    ),
+    ("re.error", PATTERN_ERROR),
+    ("re.PatternError", PATTERN_ERROR),
 ];
+
+/// `re.PatternError`, which was `re.error` before Python 3.13.
+const PATTERN_ERROR: ExceptionChain = &["PatternError", "Exception", "BaseException"];
+
+/// A constant of a library module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the lowering and the emitter answer for each of these"
+)]
+pub enum PyLibraryConstant {
+    /// An `int`.
+    Int(i64),
+    /// A `str`.
+    Str(&'static str),
+}
+
+/// The constants of the library's modules that are the same in every run.
+const CONSTANTS: &[(&str, PyLibraryConstant)] = &[
+    ("re.NOFLAG", PyLibraryConstant::Int(0)),
+    ("re.IGNORECASE", PyLibraryConstant::Int(2)),
+    ("re.I", PyLibraryConstant::Int(2)),
+    ("re.LOCALE", PyLibraryConstant::Int(4)),
+    ("re.L", PyLibraryConstant::Int(4)),
+    ("re.MULTILINE", PyLibraryConstant::Int(8)),
+    ("re.M", PyLibraryConstant::Int(8)),
+    ("re.DOTALL", PyLibraryConstant::Int(16)),
+    ("re.S", PyLibraryConstant::Int(16)),
+    ("re.UNICODE", PyLibraryConstant::Int(32)),
+    ("re.U", PyLibraryConstant::Int(32)),
+    ("re.VERBOSE", PyLibraryConstant::Int(64)),
+    ("re.X", PyLibraryConstant::Int(64)),
+    ("re.ASCII", PyLibraryConstant::Int(256)),
+    ("re.A", PyLibraryConstant::Int(256)),
+    ("sys.maxsize", PyLibraryConstant::Int(i64::MAX)),
+    ("subprocess.PIPE", PyLibraryConstant::Int(-1)),
+    ("subprocess.STDOUT", PyLibraryConstant::Int(-2)),
+    ("subprocess.DEVNULL", PyLibraryConstant::Int(-3)),
+    ("os.sep", PyLibraryConstant::Str("/")),
+    ("os.pathsep", PyLibraryConstant::Str(":")),
+    ("os.linesep", PyLibraryConstant::Str("\n")),
+    ("os.curdir", PyLibraryConstant::Str(".")),
+    ("os.pardir", PyLibraryConstant::Str("..")),
+    ("os.extsep", PyLibraryConstant::Str(".")),
+    ("os.devnull", PyLibraryConstant::Str("/dev/null")),
+];
+
+/// The variable of a module `name` spells: `sys.argv`.
+#[must_use]
+pub fn py_library_variable(name: &str) -> Option<PyLibraryFunction> {
+    py_library_functions(name)
+        .find(|function| function.row().signature.starts_with("()"))
+        .filter(|function| function.row().kind == PyLibraryKind::Property)
+}
+
+/// The value of the constant a qualified name denotes: `math.pi`.
+#[must_use]
+pub fn py_library_constant(name: &str) -> Option<PyLibraryConstant> {
+    CONSTANTS
+        .iter()
+        .find(|(constant, _)| *constant == name)
+        .map(|(_, value)| *value)
+}
 
 /// The classes an instance of the library's exception class `name`
 /// (`io.UnsupportedOperation`) is one of, that class first.
@@ -267,7 +522,16 @@ pub fn py_library_exception_chain(name: &str) -> Option<&'static [&'static str]>
 }
 
 /// Every table of functions, one for each module.
-const TABLES: &[&[PyLibraryRow]] = &[pathlib::ROWS, files::ROWS, bytes::ROWS];
+const TABLES: &[&[PyLibraryRow]] = &[
+    pathlib::ROWS,
+    files::ROWS,
+    bytes::ROWS,
+    re::ROWS,
+    system::ROWS,
+    argparse::ROWS,
+    subprocess::ROWS,
+    shutil::ROWS,
+];
 
 /// A function of the library, by its place in the tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -302,14 +566,13 @@ impl PyLibraryFunction {
     /// Whether a call does anything but answer.
     #[must_use]
     pub const fn has_effect(self) -> bool {
-        let row = self.row();
-        row.has_effect || row.calls_back
+        self.row().has_effect || self.calls_back()
     }
 
     /// Whether a call runs a function the program gave it.
     #[must_use]
     pub const fn calls_back(self) -> bool {
-        self.row().calls_back
+        !matches!(self.row().given_functions, PyGivenFunctions::Unused)
     }
 }
 
@@ -320,6 +583,26 @@ pub fn all_py_library_functions() -> impl Iterator<Item = PyLibraryFunction> {
         .enumerate()
         .flat_map(|(table, rows)| (0..rows.len()).map(move |row| PyLibraryFunction { table, row }))
 }
+
+/// The attribute `name` of an exception of the library: `returncode`, `errno`. A
+/// handler's variable has the type of every exception, so its class does not say.
+#[must_use]
+pub fn py_library_exception_attribute(name: &str) -> Option<PyLibraryFunction> {
+    all_py_library_functions().find(|function| {
+        function
+            .row()
+            .name
+            .rsplit_once('.')
+            .is_some_and(|(owner, attribute)| {
+                attribute == name
+                    && (py_library_exception_chain(owner).is_some()
+                        || BUILTIN_EXCEPTIONS.contains(&owner))
+            })
+    })
+}
+
+/// The builtin exceptions with attributes of their own.
+const BUILTIN_EXCEPTIONS: &[&str] = &["builtins.OSError", "builtins.SystemExit"];
 
 /// The overloads of the function `name`, in the order they are tried.
 pub fn py_library_functions(name: &str) -> impl Iterator<Item = PyLibraryFunction> {
@@ -361,6 +644,12 @@ impl PyLibraryClass {
             Self::TextFile => &TEXT_FILE,
             Self::BinaryFile => &BINARY_FILE,
             Self::Stat => &STAT,
+            Self::Pattern => &PATTERN,
+            Self::Match => &MATCH,
+            Self::ArgumentParser => &ARGUMENT_PARSER,
+            Self::Commands => &COMMANDS,
+            Self::Completed => &COMPLETED,
+            Self::TemporaryDirectory => &TEMPORARY_DIRECTORY,
         }
     }
 }
@@ -370,7 +659,7 @@ mod tests {
     use super::*;
 
     /// The classes with rows of their own whose instances are no library type.
-    const OTHER_OWNERS: &[&str] = &["builtins.str", "builtins.OSError"];
+    const OTHER_OWNERS: &[&str] = &["builtins.str"];
 
     #[test]
     fn a_class_finds_its_own_row() {
@@ -388,11 +677,17 @@ mod tests {
                 row.kind,
                 PyLibraryKind::Function | PyLibraryKind::Constructor
             );
+            // A variable of a module is read with no `self`.
+            let is_variable =
+                row.kind == PyLibraryKind::Property && row.signature.starts_with("()");
             assert_eq!(
                 owner.is_some_and(|name| {
-                    py_library_class_named(name).is_some() || OTHER_OWNERS.contains(&name)
+                    py_library_class_named(name).is_some()
+                        || py_library_exception_chain(name).is_some()
+                        || BUILTIN_EXCEPTIONS.contains(&name)
+                        || OTHER_OWNERS.contains(&name)
                 }),
-                is_member,
+                is_member && !is_variable,
                 "{}",
                 row.name
             );

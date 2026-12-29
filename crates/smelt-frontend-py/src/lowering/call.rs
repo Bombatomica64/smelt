@@ -27,12 +27,6 @@ impl ModuleBuilder<'_> {
         if let Expr::Lambda(lambda) = call.func.as_ref() {
             return self.immediate_lambda_call(lambda, call, body);
         }
-        if call.arguments.args.is_empty() && call.arguments.keywords.is_empty()
-            && self.qualified_callee(call).as_deref() == Some("sys.stdin.read")
-        {
-            let ty = self.intern_type(Type::PyStr);
-            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyStdinRead, ty, span }));
-        }
         if let Some(expr) = self.call_letting_go(call, body, type_hint)? {
             return Ok(expr);
         }
@@ -556,9 +550,6 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.string_predicate_call_expression(call, body)? {
             return Ok(Some(expr));
         }
-        if let Some(expr) = self.re_expanded_call_expression(call, body)? {
-            return Ok(Some(expr));
-        }
         if let Some(expr) = self.string_split_call_expression(call, body)? {
             return Ok(Some(expr));
         }
@@ -655,9 +646,6 @@ impl ModuleBuilder<'_> {
             return Ok(Some(expr));
         }
         if let Some(expr) = self.json_loads_call_expression(call, body, type_hint)? {
-            return Ok(Some(expr));
-        }
-        if let Some(expr) = self.re_module_call_expression(call, body)? {
             return Ok(Some(expr));
         }
         Ok(None)
@@ -1701,10 +1689,8 @@ impl ModuleBuilder<'_> {
             .vararg
             .map(|meta| {
                 let given = at_run_time.as_ref().map_or_else(|| call.arguments.args.get(meta.after..).unwrap_or_default(), |bound| bound.items.as_slice());
-                let hint = self.callable_type(meta.item_ty)
-                    .filter(|_| !self.mentions_unbound(meta.item_ty, &instantiation))
-                    .map(|_| meta.item_ty);
-                self.packed_arguments(given, hint, body).map(|packed| (meta.item_ty, packed))
+                let callable = (self.callable_type(meta.item_ty).is_some() && !self.mentions_unbound(meta.item_ty, &instantiation)).then_some(meta.item_ty);
+                self.packed_arguments(given, callable, body).map(|packed| (meta.item_ty, packed))
             })
             .transpose()?;
         // What the call says about the callee's type parameters: the type of
@@ -1794,6 +1780,10 @@ impl ModuleBuilder<'_> {
                 if expected != declared {
                     *arg = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: *arg }, ty: *expected, span: arg_span });
                 }
+                continue;
+            }
+            if let Some(shared) = self.shared_container(*arg, *expected, body) {
+                *arg = shared;
                 continue;
             }
             // A value is an `Optional` of its own type (a defaulted
@@ -2020,6 +2010,7 @@ impl ModuleBuilder<'_> {
         instantiation: &Instantiation,
         body: &mut Body,
     ) -> Result<LoweredClosure, SmeltError> {
+        let param = if self.is_python_value(param) { self.any_lambda_type(lambda) } else { param };
         let Some(declared) = self.callable_type(param).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),

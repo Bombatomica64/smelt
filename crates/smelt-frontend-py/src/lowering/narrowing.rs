@@ -407,9 +407,6 @@ impl ModuleBuilder<'_> {
     /// What a fact about the local, the module variable or the attribute `expr`
     /// names.
     fn narrowing_key(&mut self, expr: &Expr) -> Option<NarrowKey> {
-        if let Expr::Attribute(attr) = expr && let Some(field) = self.parser_field(attr) {
-            return self.scope.locals.get(&field).copied().map(NarrowKey::Local);
-        }
         let (name, attribute) = match expr {
             Expr::Name(name) => (name, None),
             // A test of `(name := value)` is one of the name it gives a value.
@@ -1236,10 +1233,6 @@ impl ModuleBuilder<'_> {
     /// What a fact about `tested`, a local, a module variable or an attribute of
     /// one, names, and the type it has there.
     fn tested_place(&mut self, tested: &Expr, body: &Body) -> Option<(NarrowKey, TypeId)> {
-        if let Expr::Attribute(attr) = tested && let Some(field) = self.parser_field(attr) {
-            let local = *self.scope.locals.get(&field)?;
-            return Some((NarrowKey::Local(local), Self::local_ty(body, local)));
-        }
         Some(match tested {
             Expr::Name(name) => {
                 if let Some((item, ty)) = self.read_module_variable(name.id.as_str()) {

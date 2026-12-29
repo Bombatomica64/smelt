@@ -265,15 +265,12 @@ def test_raises_forms():
             .filter(|expr| {
                 matches!(
                     expr.kind,
-                    ExprKind::RegexIsMatch {
-                        op: RegexMatchOp::Search,
-                        ..
-                    }
+                    ExprKind::PyLibraryCall { function, .. } if function.row().name == "re.Pattern.search"
                 )
             })
             .count()
             == 2,
-        "expected pytest.raises match= to lower to regex search checks",
+        "expected pytest.raises match= to search the text of the exception",
     )?;
     Ok(())
 }

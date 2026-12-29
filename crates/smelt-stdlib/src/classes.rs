@@ -447,6 +447,12 @@ impl StdlibClass {
                 PyLibraryClass::Bytes => ClassRuntime::PyBytes,
                 PyLibraryClass::TextFile => ClassRuntime::PyFile,
                 PyLibraryClass::BinaryFile => ClassRuntime::PyBinaryFile,
+                PyLibraryClass::Pattern | PyLibraryClass::Match => ClassRuntime::PyRe,
+                PyLibraryClass::ArgumentParser | PyLibraryClass::Commands => {
+                    ClassRuntime::PyArgparse
+                }
+                PyLibraryClass::Completed => ClassRuntime::PyProcess,
+                PyLibraryClass::TemporaryDirectory => ClassRuntime::PyTemporary,
             },
             Self::PyTuple => ClassRuntime::PyTuple,
             Self::Response => ClassRuntime::Response,
@@ -833,6 +839,14 @@ pub enum ClassRuntime {
     PyFile,
     /// The binary files Python's `open` answers, which read `bytes`.
     PyBinaryFile,
+    /// Python's `re.Pattern` and `re.Match`.
+    PyRe,
+    /// Python's `argparse.ArgumentParser`.
+    PyArgparse,
+    /// Python's `subprocess.CompletedProcess`.
+    PyProcess,
+    /// Python's `tempfile.TemporaryDirectory`.
+    PyTemporary,
     /// A Python tuple of any length (`*args`, `tuple[T, ...]`).
     PyTuple,
     /// WHATWG `Response`.

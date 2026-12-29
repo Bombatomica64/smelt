@@ -91,6 +91,9 @@ is written at once in both.
 ### Values of the library
 
 Listed on 2026-12-28. `Path.parents` prints as a tuple, not as `<PosixPath.parents>`, and a file name that is not UTF-8 has
-each wrong byte replaced. An `OSError` the program makes keeps its arguments as
-their texts: `e.filename` of `OSError(2, "gone", Path("f"))` is a `str`, and `e.errno` of `OSError("a", "b")`, which is no
-number, is `None`.
+each wrong byte replaced. The `filename` of an error that `shutil.rmtree(path)` raises, or that the program makes with a
+`Path` (`OSError(2, "gone", Path("f"))`), is a `str`, where CPython gives back the `Path`. `e.errno` of `OSError("a", "b")`,
+which is no number, is `None`.
+
+A positional argument of `argparse` with `nargs="*"`, `type=int` and a text as its default (`default="6"`) holds `6` when
+the command line gives it no word. CPython runs `type` on a default that is a text everywhere but there, and leaves `'6'`.

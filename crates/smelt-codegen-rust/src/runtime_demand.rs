@@ -290,16 +290,6 @@ declare_needs! {
     StreamWrite,
     /// `process.stdout` and `process.stderr` as values.
     ProcessStream,
-    /// Python command-line arguments.
-    PyArgv,
-    /// A command with inherited or captured streams.
-    PyProcessRun,
-    /// Python argument declarations lowered to clap.
-    PyParseArgs,
-    /// A text read from standard input.
-    PyStdinRead,
-    /// Python's os.environ, including the host's TZ.
-    PyEnviron,
     /// `process.env` as a value.
     ProcessEnv,
     /// The global `console` as a value.
@@ -329,8 +319,6 @@ declare_needs! {
     SlotWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
-    /// A Python exit escaping the program body sets its process status.
-    PySystemExit,
     /// The `__context__` of Python exceptions.
     PyExceptionContext,
     /// The class and the traceback of a Python exception as values.
@@ -386,6 +374,24 @@ declare_needs! {
     PyPath,
     /// The files Python's `open` answers (`py_file.rs`).
     PyFile,
+    /// Python's `re` (`py_re.rs`).
+    PyRe,
+    /// Python's `os`, and the variables of `sys` but its files (`py_system.rs`).
+    PySystem,
+    /// `sys.stdin`, `sys.stdout` and `sys.stderr` as files (`py_file.rs`).
+    PyStandardFiles,
+    /// The status a `SystemExit` ends the program with (`py_system.rs`).
+    PyExit,
+    /// Python's `argparse` (`py_argparse.rs`).
+    PyArgparse,
+    /// Python's `subprocess`.
+    PyProcess,
+    /// Python's `shutil` and the functions of `tempfile` (`py_shutil.rs`).
+    PyShutil,
+    /// Python's `tempfile.TemporaryDirectory`.
+    PyTemporary,
+    /// What a Python object that equals only itself has (`smelt_py_handle!`).
+    PyHandle,
     /// What an `OSError` of a failed system call tells (`py_exception.rs`).
     PyOsError,
     /// The evaluation of a module code asks for while it runs (`SmeltModule`),
@@ -636,11 +642,10 @@ declare_needs! {
     /// A value of type `RegExp`. The erased carrier brings the `SmeltRegExp`
     /// runtime along by itself, for a method called on an erased text.
     RegexpValues,
-    /// A regex op both languages lower to. Its dialect is its body's source
-    /// language: [`RuntimeDemand::scan_body_in`] resolves it to [`Need::DepRegex`]
-    /// in a Python body and [`Need::DepRegress`] in a TypeScript one, and it is
-    /// never left set.
-    RegexOps,
+    /// Splitting a text: a TypeScript separator may be a `RegExp`, so
+    /// [`RuntimeDemand::scan_body_in`] resolves this to [`Need::DepRegress`] in a
+    /// TypeScript body and drops it in a Python one. It is never left set.
+    TextSplit,
     /// The `rand` crate.
     DepRand,
     /// The `chrono` crate.
@@ -845,7 +850,61 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (
         Need::PyFile,
-        &[Need::PyText, Need::PyOsError, Need::PyInt, Need::SmeltList],
+        &[
+            Need::PyHandle,
+            Need::PyText,
+            Need::PyOsError,
+            Need::PyInt,
+            Need::SmeltList,
+        ],
+    ),
+    (
+        Need::PySystem,
+        &[
+            Need::PyText,
+            Need::PyOsError,
+            Need::PyInt,
+            Need::SmeltList,
+            Need::Record,
+        ],
+    ),
+    (Need::PyStandardFiles, &[Need::PyFile, Need::PyPrint]),
+    (Need::PyExit, &[Need::PyException, Need::PyInt]),
+    (
+        Need::PyProcess,
+        &[Need::PySystem, Need::PyBytes, Need::PyValue, Need::PyRepr],
+    ),
+    (
+        Need::PyShutil,
+        &[
+            Need::PyPath,
+            Need::PyOsError,
+            Need::PyValue,
+            Need::PyRepr,
+            Need::PrimSet,
+        ],
+    ),
+    (Need::PyTemporary, &[Need::PyShutil, Need::PyHandle]),
+    (
+        Need::PyArgparse,
+        &[
+            Need::PySystem,
+            Need::PyExit,
+            Need::PyPrint,
+            Need::PyRepr,
+            Need::DepRegex,
+        ],
+    ),
+    (
+        Need::PyRe,
+        &[
+            Need::PyText,
+            Need::PyInt,
+            Need::SmeltList,
+            Need::PyTuple,
+            Need::Record,
+            Need::DepRegex,
+        ],
     ),
     (
         Need::PyTuple,
@@ -1101,12 +1160,6 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
     ),
-    (
-        Need::PyParseArgs,
-        &[Need::PyArgv, Need::PyException, Need::PySystemExit],
-    ),
-    (Need::PyArgv, &[Need::SmeltList]),
-    (Need::PyEnviron, &[Need::Record]),
     (Need::ProcessEnv, &[Need::JsString, Need::Record]),
     (
         Need::ConsoleObject,
@@ -1717,6 +1770,11 @@ impl RuntimeDemand {
             demand.add(Need::DeepEq);
         }
         demand.close();
+        // Only a program that names `SystemExit` ends with a status of its own.
+        let names_exit = mir.symbols.lookup_rendered("SystemExit", "SystemExit");
+        if demand.has(Need::PyException) && names_exit.is_some() {
+            demand.add(Need::PyExit);
+        }
         // A class converts itself under a directive by its own methods. What
         // its own type cannot draw or convert is erased, which only a program
         // with the carrier has.
@@ -1860,9 +1918,9 @@ impl RuntimeDemand {
             .map(|_| CarrierUse { _proof: () })
     }
 
-    /// The word of the bitset that holds `need`'s bit. [`word`] is 0 or 1 (the
+    /// The word of the bitset that holds `need`'s bit. [`word`] is 0, 1 or 2 (the
     /// assertion at [`DEMAND_WORDS`] bounds [`Need::ALL`]), so the destructured
-    /// pair needs no panicking index.
+    /// words need no panicking index.
     const fn word_mut(&mut self, need: Need) -> &mut u128 {
         let [low, middle, high] = &mut self.needs;
         match word(need) {
@@ -1882,8 +1940,8 @@ impl RuntimeDemand {
         *self.word_mut(need) &= !bit(need);
     }
 
-    /// Records what one body of `language` demands, resolving its shared
-    /// regex ops ([`Need::RegexOps`]) to that language's regex dialect.
+    /// Records what one body of `language` demands, resolving
+    /// [`Need::TextSplit`] by that language.
     fn scan_body_in(
         &mut self,
         language: smelt_hir::Language,
@@ -1910,13 +1968,11 @@ impl RuntimeDemand {
             self.add(Need::PyOsError);
         }
         self.scan_operands(language, mir, locals, blocks);
-        if self.has(Need::RegexOps) {
-            self.remove(Need::RegexOps);
-            self.add(if language == smelt_hir::Language::Python {
-                Need::DepRegex
-            } else {
-                Need::DepRegress
-            });
+        if self.has(Need::TextSplit) {
+            self.remove(Need::TextSplit);
+            if language != smelt_hir::Language::Python {
+                self.add(Need::DepRegress);
+            }
         }
     }
 
@@ -2331,6 +2387,10 @@ impl RuntimeDemand {
                 self.add(Need::PyFile);
                 self.add(Need::PyBytes);
             }
+            ClassRuntime::PyRe => self.add(Need::PyRe),
+            ClassRuntime::PyArgparse => self.add(Need::PyArgparse),
+            ClassRuntime::PyProcess => self.add(Need::PyProcess),
+            ClassRuntime::PyTemporary => self.add(Need::PyTemporary),
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),
@@ -2472,13 +2532,6 @@ impl RuntimeDemand {
         value: &Rvalue,
     ) {
         self.scan_rvalue(value);
-        if let Rvalue::PyExceptionNew { classes, .. } = value
-            && classes
-                .iter()
-                .any(|class| mir.symbols.get(*class) == Some("SystemExit"))
-        {
-            self.add(Need::PySystemExit);
-        }
         self.scan_loose_equality(mir, locals, value);
         self.scan_list_order(mir, locals, value);
         self.scan_js_order(mir, locals, value);
@@ -2513,7 +2566,7 @@ impl RuntimeDemand {
             && !crate::place_types::operand_ty(mir, locals, pattern)
                 .is_some_and(|ty| mir.types.get(ty).is_some_and(Type::is_text))
         {
-            self.add(Need::RegexOps);
+            self.add(Need::DepRegress);
         }
         if let Rvalue::Use(operand) = value
             && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))
@@ -2950,7 +3003,6 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
     [
         (Need::DepReqwest, BackendDependency::Reqwest),
         (Need::DepSerdeJson, BackendDependency::SerdeJson),
-        (Need::PyParseArgs, BackendDependency::Clap),
         (Need::DepRegex, BackendDependency::Regex),
         (Need::DepRegress, BackendDependency::Regress),
         (Need::LocaleCompare, BackendDependency::IcuCollator),

@@ -1212,6 +1212,9 @@ impl ModuleBuilder<'_> {
         if let Some(told) = self.os_error_attribute(exception, attr, body)? {
             return Ok(told);
         }
+        if let Some(function) = smelt_stdlib::py_library_exception_attribute(attr.attr.as_str()) {
+            return self.library_method_op(function, vec![exception], span, body);
+        }
         if attr.attr.as_str() != "args" {
             return Err(SmeltError::unsupported(
                 span,

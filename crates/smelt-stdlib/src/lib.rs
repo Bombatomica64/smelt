@@ -71,9 +71,11 @@ pub use host_object::{
 pub use math::{MATH_FUNCTIONS, MathFunction, math_constant, math_function, number_constant};
 pub use node_modules::is_node_module;
 pub use py_library::{
-    PY_LIBRARY_CLASSES, PyLibraryClass, PyLibraryClassRow, PyLibraryFunction, PyLibraryKind,
-    PyLibraryRow, all_py_library_functions, py_library_class_named, py_library_class_of_symbol,
-    py_library_class_spelled, py_library_exception_chain, py_library_functions,
+    PY_LIBRARY_CLASSES, PyGivenFunctions, PyLibraryClass, PyLibraryClassRow, PyLibraryConstant,
+    PyLibraryFunction, PyLibraryKind, PyLibraryRow, all_py_library_functions,
+    py_library_class_named, py_library_class_of_symbol, py_library_class_spelled,
+    py_library_constant, py_library_exception_attribute, py_library_exception_chain,
+    py_library_functions, py_library_variable,
 };
 pub use recognition::{
     CallRecognition, MethodRecognition, TYPESCRIPT_CALLS, TYPESCRIPT_METHODS,

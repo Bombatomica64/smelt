@@ -554,8 +554,6 @@ pub enum PyStrOp {
     Title,
     /// `s.capitalize()`: `[s]`.
     Capitalize,
-    /// `re.escape(s)`: quote pattern syntax and verbose-mode whitespace.
-    RegexEscape,
     /// `s.swapcase()`: `[s]`.
     SwapCase,
     /// `s.zfill(width)`: `[s, width]`.
@@ -617,7 +615,6 @@ impl PyStrOp {
         match self {
             Self::Title => "title",
             Self::Capitalize => "capitalize",
-            Self::RegexEscape => "re_escape",
             Self::SwapCase => "swapcase",
             Self::ZFill => "zfill",
             Self::Center => "center",
@@ -914,17 +911,6 @@ pub enum GlobalPatternMethod {
     ReplaceAll,
     /// `text.matchAll(pattern)`.
     MatchAll,
-}
-
-/// A directly lowered regex boolean match operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RegexMatchOp {
-    /// Search for a match anywhere in the string.
-    Search,
-    /// Require the match to start at the beginning of the string.
-    Match,
-    /// Require the match to cover the full string.
-    FullMatch,
 }
 
 /// A directly lowered `node:events` `EventEmitter` operation.

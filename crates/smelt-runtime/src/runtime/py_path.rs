@@ -92,7 +92,7 @@ impl SmeltPyPath {
     fn suffix(&self) -> String { self.split_name().1 }
     fn suffixes(&self) -> SmeltList<String> { SmeltList::new(self.name().trim_start_matches('.').split('.').skip(1).map(|suffix| format!(".{suffix}")).collect()) }
     fn root(&self) -> String { self.root_text().to_owned() }
-    fn drive(_: &Self) -> String { String::new() }
+    const fn drive(_: &Self) -> String { String::new() }
     fn parent(&self) -> Self {
         let mut tail = self.tail();
         if tail.pop().is_none() { return self.clone(); }
@@ -605,12 +605,6 @@ impl SmeltPyGlobTask {
             }
         }
     }
-}
-
-/// A Python iterator over what a Rust one gives.
-#[allow(dead_code)]
-fn smelt_py_iterator<T: 'static>(mut items: impl Iterator<Item = T> + 'static) -> SmeltGenerator<T, (), ()> {
-    SmeltGenerator::new(move |_| Ok(items.next().map_or(SmeltGeneratorResult::Complete(()), SmeltGeneratorResult::Yielded)))
 }
 // @smelt:end
 // @smelt:item-end
