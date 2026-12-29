@@ -77,6 +77,13 @@ fn lists_written_by_any_name() -> TestResult {
     verified_program("lists_written_by_any_name", &[]).map(drop)
 }
 
+/// Behaviour, against Node: a field of an element is held while the element, or the
+/// field, is written through an `any` name for the list.
+#[test]
+fn element_fields_written_by_any_name() -> TestResult {
+    verified_program("element_fields_written_by_any_name", &[]).map(drop)
+}
+
 /// Behaviour, against Node: every way to write a list, in every place where one of
 /// its elements is in use or no longer is, also on the way out of the loop and in
 /// a handler (`scripts/list_view_cases.py` writes the source). A write that the

@@ -134,18 +134,18 @@ impl<'v> Runs<'v> {
                 ..
             } => Self::OwnGetters(body.iter().chain(given).collect()),
             Rvalue::RequestNew { input, headers, .. } => {
-                Self::OwnGetters([input].into_iter().chain(headers).collect())
+                Self::OwnGetters(std::iter::once(input).chain(headers).collect())
             }
 
             Rvalue::DictAssign {
                 target, sources, ..
-            } => Self::Accessors([target].into_iter().chain(sources).collect()),
+            } => Self::Accessors(std::iter::once(target).chain(sources).collect()),
             Rvalue::ReflectGet {
                 target, receiver, ..
             } => Self::Accessors([target, receiver].into()),
             Rvalue::ReflectSet {
                 target, receiver, ..
-            } => Self::Accessors([target].into_iter().chain(receiver).collect()),
+            } => Self::Accessors(std::iter::once(target).chain(receiver).collect()),
             Rvalue::OptionalField { receiver, field } => Self::Member(receiver, *field),
             Rvalue::OptionalIndex {
                 receiver, index, ..

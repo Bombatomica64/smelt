@@ -1624,9 +1624,9 @@ impl<'mir> Analysis<'mir> {
         let runs_unnamed = match Runs::by(value) {
             Runs::Nothing => false,
             Runs::Invokes(callee, args) => {
-                let bound = args.map(|args| Bound {
+                let bound = args.map(|given| Bound {
                     frame: &frame,
-                    args,
+                    args: given,
                 });
                 self.invoke(frame, callee, bound, effect);
                 false

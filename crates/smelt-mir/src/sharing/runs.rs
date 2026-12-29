@@ -167,10 +167,15 @@ fn elements(body: &Body) -> impl Iterator<Item = (usize, usize, Site, Name)> {
     })
 }
 
-/// Where `body` hands on what each name holds: the block, the step in it, and the
-/// site.
-fn handings(body: &Body) -> HashMap<Name, Vec<((usize, usize), Site)>> {
-    let mut found: HashMap<Name, Vec<((usize, usize), Site)>> = HashMap::new();
+/// A block, and a step in it.
+type StepAt = (usize, usize);
+
+/// Where a value is handed on, and at which site.
+type Handing = (StepAt, Site);
+
+/// Where `body` hands on what each name holds.
+fn handings(body: &Body) -> HashMap<Name, Vec<Handing>> {
+    let mut found: HashMap<Name, Vec<Handing>> = HashMap::new();
     for (block, it) in body.blocks.iter().enumerate() {
         for (position, step) in it.steps.iter().enumerate() {
             if let Some((site, _, from)) = step.hands() {
@@ -188,10 +193,10 @@ fn handings(body: &Body) -> HashMap<Name, Vec<((usize, usize), Site)>> {
 fn is_surely_kept(
     model: &Model,
     body: &Body,
-    (mut block, position): (usize, usize),
-    handed: &[((usize, usize), Site)],
+    (mut block, position): StepAt,
+    handed: &[Handing],
 ) -> bool {
-    let keeps: Vec<(usize, usize)> = handed
+    let keeps: Vec<StepAt> = handed
         .iter()
         .filter(|(_, site)| model.sites.get(*site).is_some_and(|spot| !spot.asks))
         .map(|(at, _)| *at)
