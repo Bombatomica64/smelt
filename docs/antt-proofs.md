@@ -209,7 +209,7 @@ The proofs do not show that the Rust is correct. Trusted are:
   removal through `remove_`, and that a dictionary read from a value of no static type (`take_entries`) splits its keys
   the same way. `tests/python_parity/typed_dicts.rs` runs these against CPython;
 - for `Moved`: that every access to the dictionary asks the struct first or takes the entries back (`js_map.rs`), and that
-  `stores_through_a_wider_name` (`wide_stores.rs`) finds every place where a dictionary may be read as a `TypedDict`,
+  `stores_through_a_wider_name` (`seen_at.rs`) finds every place where a dictionary may be read as a `TypedDict`,
   a call of the program's own code through a dynamic value included. In a program where it finds none the read makes a
   copy, so a place it misses loses a write: a **wrong value**;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write

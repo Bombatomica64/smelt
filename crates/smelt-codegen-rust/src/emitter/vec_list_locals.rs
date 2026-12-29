@@ -132,7 +132,7 @@ pub(super) fn vec_list_locals(
 /// the emitter reads; functions with none are left out.
 pub(crate) fn by_function(mir: &Mir) -> HashMap<FuncId, HashSet<LocalId>> {
     let context_free = smelt_mir::analyze_list_escapes(mir);
-    let has_strays = smelt_mir::wide_stores::stores_through_a_wider_name(mir);
+    let has_strays = mir.has_wider_names();
     context_free
         .into_iter()
         .filter_map(|body| {

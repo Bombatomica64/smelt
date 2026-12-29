@@ -100,7 +100,7 @@ pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
 /// The `TypedDict`s that a dictionary of no static type can be read as: the
 /// dictionary's other names then work on the instance.
 fn typed_dicts_read_from_dictionaries(mir: &Mir) -> impl Iterator<Item = Symbol> {
-    let has_other_names = smelt_mir::wide_stores::stores_through_a_wider_name(mir);
+    let has_other_names = mir.has_wider_names();
     let dicts = mir
         .classes
         .iter()
