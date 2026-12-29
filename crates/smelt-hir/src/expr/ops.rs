@@ -554,6 +554,8 @@ pub enum PyStrOp {
     Title,
     /// `s.capitalize()`: `[s]`.
     Capitalize,
+    /// `re.escape(s)`: quote pattern syntax and verbose-mode whitespace.
+    RegexEscape,
     /// `s.swapcase()`: `[s]`.
     SwapCase,
     /// `s.zfill(width)`: `[s, width]`.
@@ -615,6 +617,7 @@ impl PyStrOp {
         match self {
             Self::Title => "title",
             Self::Capitalize => "capitalize",
+            Self::RegexEscape => "re_escape",
             Self::SwapCase => "swapcase",
             Self::ZFill => "zfill",
             Self::Center => "center",

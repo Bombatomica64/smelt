@@ -42,7 +42,7 @@ fn describe_items (FuncId(0)) -> String
     switch move %9 ? bb2 : bb4
   bb2:
     %2 = copy %0[copy %7]!inb
-    switch copy %2.field14 ? bb5 : bb6
+    switch move %2.field14 ? bb5 : bb6
   bb3:
     %7 = copy %7 + 1
     goto bb1
@@ -50,7 +50,7 @@ fn describe_items (FuncId(0)) -> String
     %14 = "" + move %1
     %15 = move %14 + ":"
     %16 = copy %0[1.0]!inb
-    %17 = move %15 + copy %16.field13
+    %17 = move %15 + move %16.field13
     %18 = move %17 + ":"
     %19 = len move %0
     %20 = move %18 + move %19
@@ -64,11 +64,11 @@ fn describe_items (FuncId(0)) -> String
   bb7:
     switch move %10 ? bb8 : bb9
   bb8:
-    %12 = copy %2.field13 * 10.0
+    %12 = move %2.field13 * 10.0
     %2.field13 = move %12
     goto bb9
   bb9:
-    %1 = move %1 + copy %2.field13
+    %1 = move %1 + move %2.field13
     goto bb3
 
 fn aliases_share_the_record (FuncId(1)) -> None
@@ -96,7 +96,7 @@ fn aliases_share_the_record (FuncId(1)) -> None
     %6 = closure_call move %0()
     %7 = copy %2.field24
     %8 = copy %1.field24
-    %9 = call @console_log(copy %1.field5, copy %2.field5, copy %7.field22, copy %8.field7) -> bb1
+    %9 = call @console_log(copy %1.field5, copy %2.field5, move %7.field22, move %8.field7) -> bb1
   bb1:
     %10 = call @console_log(copy %1) -> bb2
   bb2:
@@ -153,9 +153,9 @@ fn main (FuncId(2)) -> None
     %17 = json_stringify move %2
     %18 = call @console_log(move %17) -> bb6
   bb6:
-    %19 = len copy %0.field0
-    %20 = move %19 + copy %0.field1
-    switch copy %0.field2 ? bb7 : bb8
+    %19 = len move %0.field0
+    %20 = move %19 + move %0.field1
+    switch move %0.field2 ? bb7 : bb8
   bb7:
     %21 = "loud"
     goto bb9
@@ -179,7 +179,7 @@ closure ClosureId(0) -> None
     %0.field5 = move %1
     %2 = copy %0.field24
     %3 = copy %0.field24
-    %4 = copy %3.field22 + 1.0
+    %4 = move %3.field22 + 1.0
     %2.field22 = move %4
     return undefined
 

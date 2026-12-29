@@ -30,14 +30,10 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
 
-#: Where checkout-library clones each library.
-REPOS = Path("target/compat-repos")
-
-#: The smelt binary the build job compiled.
-SMELT = "target/debug/smelt"
+from corpus_config import LIBRARIES, REPOS, SMELT
 
 #: Generated paths that are not smelt's output: cargo writes them when a job
 #: compiles the crate.
@@ -51,32 +47,6 @@ LISTED_FILES = 40
 
 #: Hidden marker of the pull request comment `report` keeps up to date.
 COMMENT_MARKER = "<!-- smelt-corpus-identity -->"
-
-
-class Library(NamedTuple):
-    """How to generate one library corpus."""
-
-    #: Whether its npm dependencies are installed first.
-    deps: bool
-    #: The `smelt` arguments that generate it, after `--manifest-path <clone>/Smelt.toml`.
-    smelt: list[str]
-
-
-#: The library corpora. Each `--allow-type-errors` is explained where the
-#: regression job runs it.
-LIBRARIES = {
-    "remeda": Library(deps=True, smelt=["build"]),
-    "radash": Library(deps=False, smelt=["build", "--allow-type-errors"]),
-    "ts-pattern": Library(deps=False, smelt=["build", "--allow-type-errors"]),
-    "date-fns": Library(deps=False, smelt=["build"]),
-    "hono": Library(deps=False, smelt=["build"]),
-    # `probe` runs the same whole-crate build and also writes the blocker
-    # report the es-toolkit job gates on.
-    "es-toolkit": Library(
-        deps=False,
-        smelt=["probe", "--allow-type-errors", "--format", "json", "--output", "probe.json"],
-    ),
-}
 
 #: Radash declares its Jest-style globals ambiently; the explicit import keeps
 #: `typed.test.ts` discoverable without changing any other upstream source.
@@ -114,7 +84,7 @@ def prepare(library: str, root: Path | None = None) -> None:
                              f"expected {DATE_FNS_TZ_SPECS}; recount after a pin bump")
         for path in specs:
             path.unlink()
-    if LIBRARIES[library].deps and not (root / "node_modules").is_dir():
+    if LIBRARIES[library]["deps"] and not (root / "node_modules").is_dir():
         # The lockfile's dependencies let the checker see what the library's
         # own `tsc` sees (remeda's types import `type-fest`).
         subprocess.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
@@ -124,7 +94,7 @@ def prepare(library: str, root: Path | None = None) -> None:
 def generate(library: str) -> None:
     """Transpile `library` with the build job's smelt."""
     command = [SMELT, "--manifest-path", str(clone(library) / "Smelt.toml"),
-               *LIBRARIES[library].smelt]
+               *LIBRARIES[library]["smelt"]]
     print("+ " + " ".join(command), flush=True)
     subprocess.run(command, check=True)
 
@@ -151,7 +121,9 @@ def compare(base: dict[str, bytes], new: dict[str, bytes]) -> dict[str, list[str
     }
 
 
-def select_base(ancestors: list[str], runs_of, artifacts: dict[str, int]) -> tuple[str | None, int | None, str]:
+def select_base(
+    ancestors: list[str], runs_of: Callable[[str], list[str]], artifacts: dict[str, int],
+) -> tuple[str | None, int | None, str]:
     """Choose main's output to compare with: (commit, run id, reason).
 
     `ancestors` is the first-parent history from the base, newest first;
@@ -336,7 +308,7 @@ def main(argv: list[str]) -> int:
     elif options.command == "prepare":
         prepare(options.library)
     elif options.command == "needs-deps":
-        print("true" if LIBRARIES[options.library].deps else "false")
+        print("true" if LIBRARIES[options.library]["deps"] else "false")
     elif options.command == "generate":
         generate(options.library)
     elif options.command == "diff":

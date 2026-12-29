@@ -90,7 +90,7 @@ fn main (FuncId(2)) -> None throws
     %15 = closure_call move %14("solo")
     %16 = call @console_log(move %15) -> bb7
   bb7:
-    %17 = call @console_log(copy %1.field1, copy %0.field1) -> bb8
+    %17 = call @console_log(move %1.field1, move %0.field1) -> bb8
   bb8:
     return undefined
 

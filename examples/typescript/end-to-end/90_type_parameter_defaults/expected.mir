@@ -53,13 +53,13 @@ fn label (FuncId(3)) -> U
   locals
     %0 param this: Slot<T, U, V>
   bb0:
-    return copy %0.field2
+    return move %0.field2
 
 fn count (FuncId(4)) -> V
   locals
     %0 param this: Slot<T, U, V>
   bb0:
-    return copy %0.field3
+    return move %0.field3
 
 fn new (FuncId(5)) -> Holder
   locals
@@ -86,7 +86,7 @@ fn describe (FuncId(6)) -> String
   bb1:
     %3 = string_upper move %2
     %4 = move %3 + ":"
-    %6 = call fn4(copy %0.field10) -> bb2
+    %6 = call fn4(move %0.field10) -> bb2
   bb2:
     %7 = move %6 + 1.0
     %8 = move %4 + move %7
@@ -107,13 +107,13 @@ fn name (FuncId(8)) -> A
   locals
     %0 param this: Config<A, B>
   bb0:
-    return copy %0.field13
+    return move %0.field13
 
 fn amount (FuncId(9)) -> B
   locals
     %0 param this: Config<A, B>
   bb0:
-    return copy %0.field14
+    return move %0.field14
 
 fn new (FuncId(10)) -> Pair<A, B>
   locals
@@ -130,7 +130,7 @@ fn tail (FuncId(11)) -> B
   locals
     %0 param this: Pair<A, B>
   bb0:
-    return copy %0.field21
+    return move %0.field21
 
 fn main (FuncId(12)) -> None
   locals
@@ -169,16 +169,16 @@ fn main (FuncId(12)) -> None
     %6 = call fn6(copy %0) -> bb3
   bb3:
     %7 = copy %0.field10
-    %8 = call @console_log_format(move %6, copy %7.field1) -> bb4
+    %8 = call @console_log_format(move %6, move %7.field1) -> bb4
   bb4:
-    %9 = call fn0(copy %0.field10, "two") -> bb5
+    %9 = call fn0(move %0.field10, "two") -> bb5
   bb5:
     %1 = move %9
     %10 = call fn3(copy %1) -> bb6
   bb6:
     %11 = call fn4(copy %1) -> bb7
   bb7:
-    %12 = call @console_log_format(move %10, move %11, copy %1.field1) -> bb8
+    %12 = call @console_log_format(move %10, move %11, move %1.field1) -> bb8
   bb8:
     %13 = call fn7<#17 = type 3, #18 = type 4>("width", 42.0) -> bb9
   bb9:

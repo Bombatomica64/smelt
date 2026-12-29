@@ -1065,7 +1065,7 @@ fn main() {
     let _smelt_tmp_3: Derived = Derived::new();
     derived = _smelt_tmp_3;
     let _smelt_tmp_4: JsString = derived.describe();
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_4), SmeltFormatArg::Text(&derived.label.clone()), SmeltFormatArg::Number(derived.extra)]); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_4), SmeltFormatArg::Text(&derived.label), SmeltFormatArg::Number(derived.extra)]); };
     let _smelt_tmp_6: Point3 = Point3::new(1.0, 2.0);
     point = _smelt_tmp_6;
     let _smelt_tmp_7: f64 = point.sum();

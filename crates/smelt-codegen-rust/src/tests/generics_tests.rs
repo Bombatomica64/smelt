@@ -1730,7 +1730,7 @@ export function fill(store: Store<[string, number]>): number {
 
     let body = rust_fn(&source, "fill");
     assert!(
-        body.contains("(store.add.clone())(smelt_text!(\"first\").clone(), &{"),
+        body.contains("(store.add)(smelt_text!(\"first\").clone(), &{"),
         "the declared `&T` slot is called by reference:\n{body}"
     );
     assert!(
@@ -1799,7 +1799,7 @@ export function build(): number {
 let _smelt_tmp_2: Cell<f64>;
 let _smelt_tmp_0: Cell<f64> = Cell::new(7.0);
 let _smelt_tmp_1: Pair<f64> = Pair::new(_smelt_tmp_0);
-_smelt_tmp_2 = _smelt_tmp_1.left.clone();
+_smelt_tmp_2 = _smelt_tmp_1.left;
 return _smelt_tmp_2.value;
 }"
     );
