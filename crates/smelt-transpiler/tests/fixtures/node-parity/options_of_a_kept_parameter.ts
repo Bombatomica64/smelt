@@ -30,6 +30,20 @@ const text = (value: number): string => {
   calls.push("text");
   return `<${value}>`;
 };
+function lazily<T>(key: (item: T, all: readonly T[]) => unknown): (item: T, all: readonly T[]) => T | null {
+  const erased: any = key;
+  const seen = new Set<unknown>();
+  return (item, all) => {
+    const made = erased(item, all);
+    if (seen.has(made)) return null;
+    seen.add(made);
+    return item;
+  };
+}
+function keyed<T, K>(item: T, key: (item: T) => K | undefined): string {
+  const made = key(item);
+  return made !== undefined ? "kept" : "none";
+}
 console.log(start(1, text), start(1, text, { first: 5 }), start(1, text, { make: (value) => `[${value}]` }));
 console.log(start(1, (value) => ({ value }), { first: 3 }), start(2, (value) => value * 2));
 console.log(named(1, text), named(1, text, { label: "l" }), named(1, text, { make: String, label: "" }));
@@ -37,3 +51,6 @@ console.log(calls.length);
 const months = reader({ widths: { a: "x", b: "yy" }, wide: "b", convert: (value) => value.length }, -1);
 console.log(months("xab", "a"), months("yya", "c"), months("zz", "a"));
 console.log(reader({ widths: { a: "x" } }, "no")("x", "a"));
+const once = lazily<number>((item) => item % 2);
+console.log([1, 2, 3, 4].map((item, _, all) => String(once(item, all))).join());
+console.log(keyed(1, (item) => item + 1), keyed("a", () => undefined), keyed("a", (): string | null => null));

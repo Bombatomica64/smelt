@@ -348,7 +348,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a value of `ty` lowers to a `Copy` Rust type: a number, a boolean,
     /// `null` or `undefined`, and an optional or a tuple of such values.
-    fn is_copy_type(&self, ty: TypeId) -> bool {
+    pub(super) fn is_copy_type(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::None(_)) => true,
             Some(Type::Optional(item, _)) => self.is_copy_type(*item),

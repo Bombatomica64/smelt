@@ -32,6 +32,7 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
     BodyOwner, Callee, LocalId, Mir, MirBody, Operand, Read, Rvalue, Statement, Terminator,
+    rvalue_mints_fresh_list,
 };
 
 use crate::{
@@ -240,10 +241,14 @@ impl Walk<'_> {
             Read::Operand(operand) => read_locals(operand, &mut read),
             Read::Base(local) => read.push(local),
         });
-        let is_new = statement.value().is_some_and(makes_new);
+        if let Some(value @ Rvalue::Closure { .. }) = statement.value() {
+            // What it captures is in it, and is not what it is called with.
+            self.closure(flow, value, statement.defs());
+            return;
+        }
+        let is_new = statement.value().is_some_and(rvalue_mints_fresh_list);
         self.join(flow, &read, statement.defs(), is_new);
         if let Some(value) = statement.value() {
-            self.closure(flow, value, statement.defs());
             self.casts(flow, value, statement.defs());
         }
     }
@@ -276,7 +281,7 @@ impl Walk<'_> {
         let mut read = Vec::new();
         terminator.reads(|operand| read_locals(operand, &mut read));
         let is_new = matches!(terminator, Terminator::Call { callee: Callee::Op(value, _), .. }
-            if makes_new(value));
+            if rvalue_mints_fresh_list(value));
         self.join(flow, &read, terminator.defs(), is_new);
     }
 
@@ -345,12 +350,6 @@ impl Walk<'_> {
             }
         }
     }
-}
-
-/// Whether `value` makes a list or a closure: what is put in it later is in
-/// nothing it was made from.
-fn makes_new(value: &Rvalue) -> bool {
-    smelt_mir::rvalue_mints_fresh_list(value) || matches!(value, Rvalue::Closure { .. })
 }
 
 /// Add the locals `operand` reads to `found`.

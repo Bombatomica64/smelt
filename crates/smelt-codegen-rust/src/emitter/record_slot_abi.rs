@@ -534,6 +534,14 @@ impl FunctionEmitter<'_> {
                         // The slot hands the body a borrow, the wrapped callable
                         // wants the value: copy it out, per call, only where the
                         // two genuinely disagree.
+                        (true, false)
+                            if from
+                                .params
+                                .get(index)
+                                .is_some_and(|ty| self.is_copy_type(*ty)) =>
+                        {
+                            format!("*smelt_arg{index}")
+                        }
                         (true, false) => format!("smelt_arg{index}.clone()"),
                         // The slot hands the body an owned value and the wrapped
                         // callable takes a borrow of it; Rust extends the borrow to

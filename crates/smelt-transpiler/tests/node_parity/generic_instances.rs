@@ -689,14 +689,18 @@ fn a_number_is_a_key_of_a_pattern() -> TestResult {
 #[test]
 fn options_that_hold_no_value_of_a_parameter_keep_it() -> TestResult {
     let program = verified_program("options_of_a_kept_parameter", &[])?;
-    for name in ["start", "named", "reader"] {
+    for name in ["start", "named", "reader", "lazily"] {
         let body = generated_fn(&program, name)?;
         ensure(
             !body.contains("SmeltUnknown>") && !body.contains("&SmeltUnknown"),
             format!("`{name}` erases its parameter in:\n{body}"),
         )?;
     }
-    Ok(())
+    let keyed = generated_fn(&program, "keyed")?;
+    ensure(
+        keyed.contains("made.smelt_is_undefined_tag()"),
+        format!("`keyed` copies the key to ask whether it is there in:\n{keyed}"),
+    )
 }
 
 /// Behaviour, against Node: a function made in a generic body is called with an
