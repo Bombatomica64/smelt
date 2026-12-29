@@ -1,0 +1,45 @@
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from native.Int use computes
+from smelt.Variants use closed, fits, gives, other, plan, read, stays_text, tested, text, variants
+use smelt.Variants
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- 0: Rec.status, 1: Wide.status (string), 2: a local read from Rec; texts 1 and 2 are the union
+unfoldable sure : ℕ → Bool
+sure k = not (eqb k 1)
+unfoldable texts : ℕ → List ℕ
+texts k = [ 1, 2 ]
+unfoldable reach : ℕ → ℕ → Bool
+reach h k = eqb h k || (eqb h 0 && eqb k 1)
+unfoldable both : ℕ → ℕ → Bool
+both h k = eqb h k || (eqb h 0 && eqb k 1) || (eqb h 1 && eqb k 0)
+
+mod _ where
+  unfolding computes Variants.runs sure texts reach both
+  -- a record handed to code that only reads strings, which also gets others
+  only_read : plan [ (0, text 1), (1, other), (2, read 0) ] [ (0, text 2) ] [ (0, 1) ] sure texts reach 0 [ 1, 2 ] ≡ variants
+  only_read = refl
+  the_local : plan [ (0, text 1), (1, other), (2, read 0) ] [ (0, text 2) ] [ (0, 1) ] sure texts reach 2 [ 1, 2 ] ≡ variants
+  the_local = refl
+  written_wider : plan [ (0, text 1), (1, other) ] [ (1, other) ] [ (0, 1) ] sure texts reach 0 [ 1, 2 ] ≡ stays_text
+  written_wider = refl
+  cast_back : plan [ (0, text 1), (1, other) ] [] [ (1, 0) ] sure texts both 0 [ 1, 2 ] ≡ stays_text
+  cast_back = refl
+  made_up_default : plan [ (0, text 1), (0, text 0) ] [] [] sure texts reach 0 [ 1, 2 ] ≡ stays_text
+  made_up_default = refl
+  a_wrong_reach : plan [ (0, text 1), (1, other) ] [] [ (1, 0) ] sure texts reach 0 [ 1, 2 ] ≡ stays_text
+  a_wrong_reach = refl
+  -- `if (s === "a" || s === "b") status = s`
+  tested_text : plan [ (0, tested [ 2, 1 ]) ] [] [] sure texts reach 0 [ 1, 2 ] ≡ variants
+  tested_text = refl
+  tested_for_more : plan [ (0, tested [ 1, 3 ]) ] [] [] sure texts reach 0 [ 1, 2 ] ≡ stays_text
+  tested_for_more = refl
+  -- `same<T>(x: T): T`, called with a status: 3 is its parameter, 4 its result, 2 takes the result
+  passed_through : plan [ (0, text 1), (3, read 0), (4, read 3), (2, read 4) ] [] [] sure texts reach 2 [ 1, 2 ] ≡ variants
+  passed_through = refl
+  -- the same function returning `value as T`
+  cast_to_parameter : plan [ (0, text 1), (3, read 0), (4, read 3), (4, other), (2, read 4) ] [] [] sure texts reach 2 [ 1, 2 ] ≡ stays_text
+  cast_to_parameter = refl
