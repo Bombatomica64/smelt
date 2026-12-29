@@ -233,7 +233,7 @@ impl FunctionEmitter<'_> {
             return Ok(converted);
         }
         let held = call(&RustExpr::path(HELD_REGEXP.to_owned()));
-        self.by_held_regexp(pattern, &held.delimited().to_string(), &converted)
+        self.by_held_regexp(pattern, held.delimited(), &converted)
     }
 
     /// The text of a pattern that holds no `RegExp`.
