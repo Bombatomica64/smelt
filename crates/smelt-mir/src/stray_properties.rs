@@ -354,8 +354,11 @@ fn known_type(mir: &Mir, body: MirBody<'_>, operand: &Operand) -> Option<TypeId>
     constant.type_in(&mir.types, language)
 }
 
+/// The key and the value of one entry of an object literal.
+type LiteralEntry = (Operand, Operand);
+
 /// The entries of the object literal that `body` puts in `local`, if it puts one there.
-fn literal_entries(body: MirBody<'_>, local: LocalId) -> Option<&[(Operand, Operand)]> {
+fn literal_entries(body: MirBody<'_>, local: LocalId) -> Option<&[LiteralEntry]> {
     let mut statements = body.blocks.iter().flat_map(|block| &block.statements);
     statements.find_map(|statement| match statement {
         Statement::Assign {
