@@ -435,10 +435,9 @@ impl Decided<'_> {
                 continue;
             };
             let mut steps = block.steps.iter().enumerate().skip(from);
-            let met =
-                steps.find(|(_, step)| step.uses().contains(&name) || step.fills() == Some(name));
+            let met = steps.find(|(_, step)| step.is_use_of(name) || step.fills() == Some(name));
             match met {
-                Some((position, step)) if step.uses().contains(&name) => {
+                Some((position, step)) if step.is_use_of(name) => {
                     return Some(places.get(index)?.get(position)?.position());
                 }
                 Some(_) => {}

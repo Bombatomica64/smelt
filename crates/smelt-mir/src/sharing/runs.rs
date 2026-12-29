@@ -157,6 +157,7 @@ fn elements(body: &Body) -> impl Iterator<Item = (usize, usize, Site, Name)> {
             Step::Part { site, to, .. } => Some((block, position, *site, *to)),
             Step::Fresh { .. }
             | Step::Change(..)
+            | Step::Store(..)
             | Step::Look(..)
             | Step::Site { .. }
             | Step::Ends(_)

@@ -11,9 +11,10 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use super::check::{Cell, Uses};
+use super::check::{Cell, Mark, Target, Uses};
+use super::region::Region;
 use super::translate::Kind;
-use super::{Body, Name, Site, Step};
+use super::{Body, Name, Path, Site, Step, WHOLE};
 
 /// One choice an answer makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -45,16 +46,23 @@ type Chain = Vec<(Choice, bool)>;
 /// A clause, and the reader of its clash.
 type Found = (Clause, Option<Name>);
 
-/// The references and the cells they may point to, each with one way it does.
-type Points = BTreeMap<Name, BTreeMap<Cell, Chain>>;
+/// The references and where they may point, each with one way it does.
+type Points = BTreeMap<Name, BTreeMap<Target, Chain>>;
 
 /// What is known where a step is taken.
 #[derive(Clone, Copy)]
 struct Moment<'a> {
     /// Where the references may point.
     points: &'a Points,
-    /// The names used after it.
-    later: &'a [Name],
+    /// What is used after it.
+    later: &'a [(Name, Region)],
+}
+
+impl<'a> Moment<'a> {
+    /// What is used after it of the names other than `but`.
+    fn others(self, but: Name) -> impl Iterator<Item = &'a (Name, Region)> {
+        self.later.iter().filter(move |(name, _)| *name != but)
+    }
 }
 
 /// One function under an answer.
@@ -97,140 +105,144 @@ impl Judged<'_> {
             return;
         };
         let is_reference = self.owning(filled, false);
-        let ways: BTreeMap<Cell, Chain> = match *step {
+        let ways: BTreeMap<Target, Chain> = match step {
             Step::Fresh { place, .. } => {
-                BTreeMap::from([(Cell::Temporary(place), vec![is_reference])])
+                BTreeMap::from([(Cell::Temporary(*place).into(), vec![is_reference])])
             }
-            Step::Site { site, .. } | Step::Part { site, .. } if self.is_copy(site) => {
-                let copied = vec![is_reference, (Choice::Copies(site), true)];
-                BTreeMap::from([(Cell::Temporary(site), copied)])
+            Step::Site { site, .. } | Step::Part { site, .. } if self.is_copy(*site) => {
+                let copied = vec![is_reference, (Choice::Copies(*site), true)];
+                BTreeMap::from([(Cell::Temporary(*site).into(), copied)])
             }
-            Step::Site { site, from, .. } => {
-                let handed = [is_reference, (Choice::Copies(site), false)];
-                self.ways(points, from)
+            Step::Site {
+                site, from, path, ..
+            } => {
+                let handed = [is_reference, (Choice::Copies(*site), false)];
+                self.ways(points, *from)
                     .into_iter()
-                    .map(|(cell, chain)| (cell, chain.into_iter().chain(handed).collect()))
+                    .map(|(target, chain)| {
+                        (target.at(path), chain.into_iter().chain(handed).collect())
+                    })
                     .collect()
             }
-            Step::Part { site, from, .. } => {
-                let taken = [is_reference, (Choice::Copies(site), false)];
-                let lent = (!self.has(from))
-                    .then(|| (Cell::Lent, vec![self.owning(from, false)]))
+            Step::Part {
+                site, from, path, ..
+            } => {
+                let taken = [is_reference, (Choice::Copies(*site), false)];
+                let lent = (!self.has(*from))
+                    .then(|| (Cell::Lent.into(), vec![self.owning(*from, false)]))
                     .into_iter();
-                lent.chain(self.ways(points, from))
-                    .filter_map(|(cell, chain)| {
-                        let part = cell.part(filled, site)?;
+                lent.chain(self.ways(points, *from))
+                    .filter_map(|(target, chain)| {
+                        let part = target.behind(path, filled, *site)?;
                         Some((part, chain.into_iter().chain(taken).collect()))
                     })
                     .collect()
             }
-            Step::Change(..) | Step::Look(..) | Step::Ends(_) | Step::Call { .. } => {
-                BTreeMap::new()
-            }
+            Step::Change(..)
+            | Step::Store(..)
+            | Step::Look(..)
+            | Step::Ends(_)
+            | Step::Call { .. } => BTreeMap::new(),
         };
         points.insert(filled, ways);
     }
 
-    /// The cells `name` may read, each with what makes it.
-    fn ways(self, points: &Points, name: Name) -> Vec<(Cell, Chain)> {
+    /// What `name` may read, each with what makes it.
+    fn ways(self, points: &Points, name: Name) -> Vec<(Target, Chain)> {
         if self.has(name) {
-            return vec![(Cell::Variable(name), vec![self.owning(name, true)])];
+            return vec![(Cell::Variable(name).into(), vec![self.owning(name, true)])];
         }
         points
             .get(&name)
             .into_iter()
             .flatten()
-            .map(|(cell, chain)| (cell.clone(), chain.clone()))
+            .map(|(target, chain)| (target.clone(), chain.clone()))
             .collect()
     }
 
-    /// A clause for each of `readers` whose value needs `cell`, where `needs` is
-    /// what else the clash takes.
-    fn clash(
+    /// A clause for each of `readers` that needs what is written at `mark`, where
+    /// `needs` is what else the clash takes.
+    fn clash<'r>(
         self,
         points: &Points,
-        cell: &Cell,
-        readers: impl Iterator<Item = Name>,
+        mark: Mark<'_>,
+        readers: impl Iterator<Item = &'r (Name, Region)>,
         needs: &[(Choice, bool)],
     ) -> Vec<Found> {
-        self.refused(points, readers, needs, |read| read.rests(cell))
+        let cell = mark.cell();
+        self.refused(points, readers, needs, |(name, region), read| {
+            if self.has(*name) {
+                mark.is_in(*name, region)
+            } else {
+                read.meets(&cell)
+            }
+        })
     }
 
     /// A clause for each of `readers` that reads a cell that `is_gone`.
-    fn refused(
+    fn refused<'r>(
         self,
         points: &Points,
-        readers: impl Iterator<Item = Name>,
+        readers: impl Iterator<Item = &'r (Name, Region)>,
         needs: &[(Choice, bool)],
-        is_gone: impl Fn(&Cell) -> bool,
+        is_gone: impl Fn(&(Name, Region), &Cell) -> bool,
     ) -> Vec<Found> {
         readers
             .flat_map(|reader| {
-                let ways = self.ways(points, reader).into_iter();
+                let ways = self.ways(points, reader.0).into_iter();
                 ways.map(move |way| (reader, way))
             })
-            .filter(|(_, (read, _))| is_gone(read))
+            .filter(|(reader, (read, _))| is_gone(reader, &read.cell))
             .map(|(reader, (_, chain))| {
                 let clause = refuted(needs.iter().copied().chain(chain));
-                (clause, Some(reader))
+                (clause, Some(reader.0))
             })
             .collect()
     }
 
     /// The clauses of the clashes of `step`, taken `at` a moment.
     fn step(self, step: &Step, at: Moment<'_>) -> Vec<Found> {
-        let others = |but: Name| at.later.iter().copied().filter(move |name| *name != but);
         match step {
             Step::Look(..) => Vec::new(),
             Step::Ends(sites) => {
-                let readers = at.later.iter().copied();
-                self.refused(at.points, readers, &[], |read| read.is_through(sites))
+                let readers = at.later.iter();
+                self.refused(at.points, readers, &[], |_, read| read.is_through(sites))
             }
             Step::Fresh { place, name } => {
                 let mut clauses = self.replaced(*name, at);
                 if !self.has(*name) {
                     let needs = [self.owning(*name, false)];
-                    let cell = Cell::Temporary(*place);
-                    clauses.extend(self.clash(at.points, &cell, others(*name), &needs));
+                    let mark = Mark::Temporary(*place);
+                    clauses.extend(self.clash(at.points, mark, at.others(*name), &needs));
                 }
                 clauses
             }
-            Step::Part { site, to, from, .. } => {
+            Step::Part {
+                site,
+                to,
+                from,
+                path,
+            } => {
                 let mut clauses = self.replaced(*to, at);
-                clauses.extend(self.taken((*site, *to, *from), at));
+                clauses.extend(self.taken((*site, *to), (*from, path), at));
                 clauses
             }
-            Step::Change(name, _) if self.has(*name) => {
+            Step::Change(name, path) | Step::Store(name, path) if self.has(*name) => {
                 let needs = [self.owning(*name, true)];
-                self.clash(at.points, &Cell::Variable(*name), others(*name), &needs)
+                let mark = Mark::Variable(*name, path);
+                self.clash(at.points, mark, at.others(*name), &needs)
             }
-            Step::Change(name, _) => vec![(vec![self.owning(*name, true)], None)],
-            Step::Site { site, to, from } => {
-                let filled = self.owning(*to, self.has(*to));
-                let copies = (Choice::Copies(*site), self.is_copy(*site));
+            Step::Change(name, _) | Step::Store(name, _) => {
+                vec![(vec![self.owning(*name, true)], None)]
+            }
+            Step::Site {
+                site,
+                to,
+                from,
+                path,
+            } => {
                 let mut clauses = self.replaced(*to, at);
-                if !self.has(*to) {
-                    if copies.1 {
-                        let cell = Cell::Temporary(*site);
-                        clauses.extend(self.clash(
-                            at.points,
-                            &cell,
-                            others(*to),
-                            &[filled, copies],
-                        ));
-                    }
-                    return clauses;
-                }
-                if copies.1 {
-                    return clauses;
-                }
-                let needs = [filled, copies, self.owning(*from, self.has(*from))];
-                if self.has(*from) {
-                    let given = Cell::Variable(*from);
-                    clauses.extend(self.clash(at.points, &given, others(*to), &needs));
-                } else {
-                    clauses.push((refuted(needs), None));
-                }
+                clauses.extend(self.handed((*site, *to), (*from, path), at));
                 clauses
             }
             Step::Call { function, args } => self.given(*function, args, at),
@@ -240,25 +252,58 @@ impl Judged<'_> {
     /// The clauses of a store into the variable of `name`: its value, or its
     /// guard.
     fn replaced(self, name: Name, at: Moment<'_>) -> Vec<Found> {
-        let others = at.later.iter().copied().filter(|other| *other != name);
-        self.clash(at.points, &Cell::Variable(name), others, &[])
+        self.clash(at.points, Mark::Variable(name, WHOLE), at.others(name), &[])
     }
 
-    /// The clauses of a part of `from` that `to` takes at `site`.
-    fn taken(self, (site, to, from): (Site, Name, Name), at: Moment<'_>) -> Vec<Found> {
+    /// The clauses of the part of `from` at `path` that `to` is given at `site`.
+    fn handed(
+        self,
+        (site, to): (Site, Name),
+        (from, path): (Name, &Path),
+        at: Moment<'_>,
+    ) -> Vec<Found> {
+        let filled = self.owning(to, self.has(to));
+        let copies = (Choice::Copies(site), self.is_copy(site));
+        match (filled.1, copies.1) {
+            (true, true) | (false, false) => Vec::new(),
+            (false, true) => {
+                let mark = Mark::Temporary(site);
+                self.clash(at.points, mark, at.others(to), &[filled, copies])
+            }
+            (true, false) => {
+                let needs = [filled, copies, self.owning(from, self.has(from))];
+                if self.has(from) {
+                    let mark = Mark::Variable(from, path);
+                    self.clash(at.points, mark, at.others(to), &needs)
+                } else {
+                    vec![(refuted(needs), None)]
+                }
+            }
+        }
+    }
+
+    /// The clauses of what `to` takes at `site`, from behind the handle that is the
+    /// part of `from` at `path`.
+    fn taken(
+        self,
+        (site, to): (Site, Name),
+        (from, path): (Name, &Path),
+        at: Moment<'_>,
+    ) -> Vec<Found> {
         let filled = self.owning(to, self.has(to));
         let copies = (Choice::Copies(site), self.is_copy(site));
         match (filled.1, copies.1) {
             (true, true) => Vec::new(),
             (false, true) => {
-                let others = at.later.iter().copied().filter(|name| *name != to);
-                self.clash(at.points, &Cell::Temporary(site), others, &[filled, copies])
+                let mark = Mark::Temporary(site);
+                self.clash(at.points, mark, at.others(to), &[filled, copies])
             }
             (true, false) => vec![(refuted([filled, copies]), None)],
             // Reached through the guard that it would replace.
             (false, false) => {
-                let through = std::iter::once(from);
-                self.clash(at.points, &Cell::Variable(to), through, &[copies])
+                let handle = (from, Region::at(path.clone()));
+                let guard = Mark::Variable(to, WHOLE);
+                self.clash(at.points, guard, std::iter::once(&handle), &[copies])
             }
         }
     }
@@ -279,12 +324,14 @@ impl Judged<'_> {
                 clauses.push((refuted(needs), None));
                 continue;
             }
-            let others = (0..)
+            let others: Vec<(Name, Region)> = (0..)
                 .zip(args)
                 .filter(|(other, _)| *other != index)
-                .map(|(_, name)| *name);
-            let readers = at.later.iter().copied().chain(others);
-            clauses.extend(self.clash(at.points, &Cell::Variable(*given), readers, &needs));
+                .map(|(_, name)| (*name, Region::whole()))
+                .collect();
+            let readers = at.later.iter().chain(&others);
+            let mark = Mark::Variable(*given, WHOLE);
+            clauses.extend(self.clash(at.points, mark, readers, &needs));
         }
         clauses
     }
@@ -298,7 +345,7 @@ impl Judged<'_> {
         clauses
     }
 
-    /// Every clash of `body`, which uses the names `uses`, in the order of its steps.
+    /// Every clash of `body`, where `uses` is what it uses, in the order of its steps.
     pub(super) fn clashes(self, body: &Body, uses: &Uses) -> Vec<Clash> {
         // As the check: a block that nothing leads to starts with no reference.
         let mut starts = vec![Points::new(); body.blocks.len()];
@@ -325,14 +372,14 @@ impl Judged<'_> {
                 };
                 // Nothing asks where a name points that is not used any more.
                 let handed = used
-                    .iter()
-                    .filter_map(|name| Some((name, points.get(name)?)));
+                    .names()
+                    .filter_map(|name| Some((name, points.get(&name)?)));
                 let mut is_new = false;
                 for (name, ways) in handed {
-                    let noted = known.entry(*name).or_default();
-                    for (cell, chain) in ways {
-                        if !noted.contains_key(cell) {
-                            noted.insert(cell.clone(), chain.clone());
+                    let noted = known.entry(name).or_default();
+                    for (target, chain) in ways {
+                        if !noted.contains_key(target) {
+                            noted.insert(target.clone(), chain.clone());
                             is_new = true;
                         }
                     }

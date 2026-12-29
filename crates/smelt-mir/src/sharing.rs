@@ -17,6 +17,7 @@ mod check;
 mod clauses;
 mod decide;
 mod measure;
+mod region;
 mod runs;
 mod search;
 mod signatures;
@@ -24,6 +25,8 @@ mod table;
 mod translate;
 mod uses;
 mod views;
+
+use region::Region;
 
 pub use measure::{Lender, Measured, Tried, measure};
 pub use table::{Class, Handed, Least, Obstacle, Position, References, Row, Table, Witness};
@@ -48,15 +51,12 @@ pub(crate) type Site = usize;
 /// A function of the program.
 pub(crate) type Function = usize;
 
-/// One step on the way from a name to a part of what it holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Key {
-    /// Through a handle that others may hold too: the part is in no variable.
-    Behind,
-}
+/// The way from a value to a part of it that the same variable holds: the number
+/// of a field at every step. Empty for the whole value.
+pub(crate) type Path = Vec<usize>;
 
-/// The way from a name to a part of what it holds. Empty for the whole value.
-pub(crate) type Path = Vec<Key>;
+/// The path of a whole value.
+const WHOLE: &Path = &Path::new();
 
 /// One step of a block.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,15 +69,18 @@ pub(crate) enum Step {
         /// The name.
         name: Name,
     },
-    /// The value of the name changes where it is held.
+    /// A part of the value of the name changes where it is held.
     ///
     /// Only a value Rust holds in the variable itself changes this way. A write
     /// through a handle that several names share is a [`Step::Look`]: every
     /// holder has to see it.
     Change(Name, Path),
+    /// A part of the value of the name is replaced. What is around it has to be
+    /// there, and nothing else: a field beside it may be moved out.
+    Store(Name, Path),
     /// The program looks at the value, or at a part of it.
     Look(Name, Path),
-    /// `to = from`.
+    /// `to = ` the part of `from` at `path`.
     Site {
         /// Its number.
         site: Site,
@@ -85,20 +88,23 @@ pub(crate) enum Step {
         to: Name,
         /// The name read.
         from: Name,
+        /// The way to what is handed on.
+        path: Path,
     },
-    /// `to = ` the part of `from` at `path`. Without a copy `to` is a guard: it
-    /// refers to the part, and what it was reached through stays borrowed.
+    /// `to = ` something behind the handle that is the part of `from` at `path`.
+    /// Without a copy `to` is a guard: it refers to what is there, and the handle
+    /// stays borrowed.
     Part {
         /// Its number, one of the same row as [`Step::Site`].
         site: Site,
         /// The name filled.
         to: Name,
-        /// The name whose part is read.
+        /// The name that holds the handle.
         from: Name,
-        /// The way to the part.
+        /// The way to the handle.
         path: Path,
     },
-    /// The parts taken at these sites may be written here.
+    /// What was taken from behind a handle at these sites may be written here.
     ///
     /// The check takes this from the program and cannot find one left out:
     /// `docs/sharing.md`, "What is trusted".
@@ -120,34 +126,64 @@ impl Step {
             Self::Fresh { name, .. }
             | Self::Site { to: name, .. }
             | Self::Part { to: name, .. } => Some(*name),
-            Self::Change(..) | Self::Look(..) | Self::Ends(_) | Self::Call { .. } => None,
-        }
-    }
-
-    /// The site this step is, with the name it fills and the one it reads.
-    pub(crate) const fn hands(&self) -> Option<(Site, Name, Name)> {
-        match self {
-            Self::Site { site, to, from } | Self::Part { site, to, from, .. } => {
-                Some((*site, *to, *from))
-            }
-            Self::Fresh { .. }
-            | Self::Change(..)
+            Self::Change(..)
+            | Self::Store(..)
             | Self::Look(..)
             | Self::Ends(_)
             | Self::Call { .. } => None,
         }
     }
 
-    /// The names whose value this step uses.
-    pub(crate) fn uses(&self) -> &[Name] {
-        match self {
-            Self::Fresh { .. } | Self::Ends(_) => &[],
-            Self::Change(name, _)
-            | Self::Look(name, _)
-            | Self::Site { from: name, .. }
-            | Self::Part { from: name, .. } => std::slice::from_ref(name),
-            Self::Call { args, .. } => args,
+    /// The name that this step gives another value, and where in it.
+    fn replaces(&self) -> Option<(Name, &Path)> {
+        if let Self::Store(name, path) = self {
+            Some((*name, path))
+        } else {
+            self.fills().map(|name| (name, WHOLE))
         }
+    }
+
+    /// The site this step is, with the name it fills and the one it reads.
+    pub(crate) const fn hands(&self) -> Option<(Site, Name, Name)> {
+        match self {
+            Self::Site { site, to, from, .. } | Self::Part { site, to, from, .. } => {
+                Some((*site, *to, *from))
+            }
+            Self::Fresh { .. }
+            | Self::Change(..)
+            | Self::Store(..)
+            | Self::Look(..)
+            | Self::Ends(_)
+            | Self::Call { .. } => None,
+        }
+    }
+
+    /// Gives `each` the parts of the values of names that this step uses.
+    fn for_each_use(&self, mut each: impl FnMut(Name, Region)) {
+        match self {
+            Self::Fresh { .. } | Self::Ends(_) => {}
+            Self::Change(name, path)
+            | Self::Look(name, path)
+            | Self::Site {
+                from: name, path, ..
+            }
+            | Self::Part {
+                from: name, path, ..
+            } => each(*name, Region::at(path.clone())),
+            Self::Store(name, path) => {
+                Region::around(path).for_each(|around| each(*name, around));
+            }
+            Self::Call { args, .. } => {
+                args.iter().for_each(|name| each(*name, Region::whole()));
+            }
+        }
+    }
+
+    /// Whether this step uses a part of the value of `name`.
+    fn is_use_of(&self, name: Name) -> bool {
+        let mut is_used = false;
+        self.for_each_use(|used, _| is_used |= used == name);
+        is_used
     }
 }
 

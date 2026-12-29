@@ -1,8 +1,9 @@
 //! Notes that say too little: [`Notes::of`] never gives them, so no program
 //! shows that [`Decided::settles`] refuses them.
 
-use super::super::{Answer, Block, Body, Step};
-use super::{Decided, Live, Notes, Reach, Uses};
+use super::super::region::Later;
+use super::super::{Answer, Block, Body, Path, Step};
+use super::{Decided, Notes, Reach, Uses};
 
 /// The name filled first, which owns its value.
 const FIRST: usize = 0;
@@ -21,6 +22,7 @@ fn handed_on(rest: Vec<Step>, second_owns: bool) -> (Body, Answer) {
             site: 0,
             to: SECOND,
             from: FIRST,
+            path: Path::new(),
         },
     ];
     let body = Body {
@@ -48,7 +50,7 @@ fn a_reference_that_the_next_block_does_not_know_is_refused() {
         place: 2,
         name: FIRST,
     };
-    let (body, answer) = handed_on(vec![refilled, Step::Look(SECOND, Vec::new())], false);
+    let (body, answer) = handed_on(vec![refilled, Step::Look(SECOND, Path::new())], false);
     let decided = Decided {
         answer: &answer,
         function: 0,
@@ -64,7 +66,7 @@ fn a_reference_that_no_later_step_uses_may_be_left_out() {
         place: 2,
         name: FIRST,
     };
-    let (body, answer) = handed_on(vec![refilled, Step::Look(FIRST, Vec::new())], false);
+    let (body, answer) = handed_on(vec![refilled, Step::Look(FIRST, Path::new())], false);
     let decided = Decided {
         answer: &answer,
         function: 0,
@@ -76,12 +78,12 @@ fn a_reference_that_no_later_step_uses_may_be_left_out() {
 
 #[test]
 fn a_later_use_that_the_block_does_not_know_is_refused() {
-    let (body, answer) = handed_on(vec![Step::Look(FIRST, Vec::new())], true);
+    let (body, answer) = handed_on(vec![Step::Look(FIRST, Path::new())], true);
     let decided = Decided {
         answer: &answer,
         function: 0,
     };
     let mut notes = Notes::of(&body, decided, Uses::of(&body).starts);
-    notes.live = vec![Live::new(); 2];
+    notes.live = vec![Later::default(); 2];
     assert!(!decided.settles(&body, &notes));
 }
