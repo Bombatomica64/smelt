@@ -154,7 +154,7 @@ impl FunctionEmitter<'_> {
             );
             let module_scope = self.render_scope();
             let Some(body) = self.inline_record_conversion(
-                &RustExpr::path("smelt_value"),
+                &RustExpr::bound("smelt_value"),
                 target,
                 &module_scope,
             )?

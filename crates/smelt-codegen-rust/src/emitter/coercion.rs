@@ -500,7 +500,7 @@ impl FunctionEmitter<'_> {
                     && self.dict_erases_live(*item)
                     && !self.dict_erases_live_at(operand, *item) =>
             {
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
+                let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 if self.is_prop_key_record_key(*key) {
                     return Ok(text.postfix(format!(
                         ".to_unknown_with(|smelt_value| {})",
@@ -1115,7 +1115,7 @@ impl FunctionEmitter<'_> {
                 ))))
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_none_or(|candidate| !candidate.is_text()) => {
-                let key_text = self.rendered_at_type(&RustExpr::path("smelt_key"), self.type_id(Type::String)?, *key, scope)?;
+                let key_text = self.rendered_at_type(&RustExpr::bound("smelt_key"), self.type_id(Type::String)?, *key, scope)?;
                 let item_text = self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?;
                 if self.dict_uses_js_key_map(*key) {
                     return Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
@@ -1316,7 +1316,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("an iterator is extracted as a generator"));
         };
-        let value = RustExpr::path("smelt_value");
+        let value = RustExpr::bound("smelt_value");
         let mut inward = Vec::new();
         for ty in [next_ty, return_ty] {
             inward.push(format!(

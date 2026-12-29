@@ -379,7 +379,7 @@ impl FunctionEmitter<'_> {
                 reference = reference.delimited()
             ))));
         }
-        let named = self.typeof_by_shape(&RustExpr::path("smelt_value"), inner)?;
+        let named = self.typeof_by_shape(&RustExpr::bound("smelt_value"), inner)?;
         Ok(named.map(|present| {
             RustExpr::atom(format!(
                 "match {reference} {{ Some(smelt_value) => {present}, None => {absent:?} }}",

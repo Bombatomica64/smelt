@@ -29,11 +29,7 @@ use crate::{EmitError, class_proto, classes, reference_origin};
 /// Whether the handle type of the record `record` has a `Drop`: a handle that
 /// releases a candidate root of the cycle collector, or keeps the closures of its
 /// object alive. Rust moves no field out of such a value.
-pub(crate) fn handle_has_drop(
-    mir: &Mir,
-    context: &EmitContext,
-    record: smelt_hir::Symbol,
-) -> bool {
+pub(crate) fn handle_has_drop(mir: &Mir, context: &EmitContext, record: smelt_hir::Symbol) -> bool {
     context.cycle_plan().is_root(record)
         || context.weak_receivers().has_weak_fields(record)
         || emitter::weak_receiver::holds_others_closures(mir, context, record)

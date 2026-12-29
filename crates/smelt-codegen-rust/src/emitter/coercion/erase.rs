@@ -663,7 +663,7 @@ impl FunctionEmitter<'_> {
                 Ok(value_text.postfix(format!(".to_unknown_with(|smelt_value| {value_wrap})", value_wrap = value_wrap.delimited())))
             }
             Some(Type::Dict(key, item)) => {
-                let key_wrap = self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *key)?;
+                let key_wrap = self.property_key_to_string_expr(&RustExpr::bound("smelt_key"), *key)?;
                 let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "SmeltUnknown::Object(SmeltObject::new({}.into_iter().map(|(smelt_key, smelt_value)| ({key_wrap}, {value_wrap})).collect()))",
@@ -1135,7 +1135,7 @@ impl FunctionEmitter<'_> {
                             field_place(field.name, &field_name)?
                         };
                         let present_ty = crate::presence_storage::stored_value_type(self.mir, field.ty);
-                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), present_ty)?;
+                        let field_value = self.erase_rendered(&RustExpr::bound("smelt_value"), present_ty)?;
                         let present = format!(
                             "if {}",
                             crate::presence_storage::is_present_expr(&storage).delimited()
@@ -1148,7 +1148,7 @@ impl FunctionEmitter<'_> {
                         return Ok(FieldEntry::when(own_key, present, held));
                     }
                     if let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty) {
-                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
+                        let field_value = self.erase_rendered(&RustExpr::bound("smelt_value"), inner)?;
                         // A `p: T | null` field holds `null` when its `Option` is
                         // empty, so its key is present with a `null` value; an
                         // absent `undefined` is omitted, as JavaScript omits it.
@@ -1494,9 +1494,7 @@ impl FunctionEmitter<'_> {
         // erased ABI and narrowed straight back never reads the snapshot at
         // all (`lazy_view`). A generic one stays eager, because the `'static`
         // boxed builder could not name its type parameters.
-        if is_shared
-            && self.rust_shape(target)? != RustShape::GenericClass
-        {
+        if is_shared && self.rust_shape(target)? != RustShape::GenericClass {
             let lazy = crate::lazy_view::lazy_reference_object_expr(
                 &RustExpr::chain(object_id),
                 &format!(
@@ -1504,9 +1502,14 @@ impl FunctionEmitter<'_> {
                     write_through = write_through.delimited()
                 ),
             );
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_object_value = {value_text}; SmeltUnknown::Object({lazy}) }}", value_text = value_text.delimited(), lazy = lazy.delimited()
-            ))));
+            return Ok(RustExpr::atom(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "{{ let smelt_object_value = {value_text}; SmeltUnknown::Object({lazy}) }}",
+                    value_text = value_text.delimited(),
+                    lazy = lazy.delimited()
+                ),
+            )));
         }
         let whole = if self.erasure_takes_fields(target, name)? {
             ""

@@ -406,7 +406,7 @@ impl FunctionEmitter<'_> {
                     .ok_or_else(|| EmitError::new("internal: a copy between no two records"))?;
                 self.write_record_step(
                     step,
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     (source, target),
                     &module_scope,
                 )
@@ -864,7 +864,7 @@ impl FunctionEmitter<'_> {
             Some(spelling) => {
                 RustExpr::atom(self.hoisted_value_conversion(source_value, spelling)?)
             }
-            None => self.extract_rendered(&RustExpr::path("smelt_value"), source_value, scope)?,
+            None => self.extract_rendered(&RustExpr::bound("smelt_value"), source_value, scope)?,
         };
         let unwrap = match &hoists {
             Some(spelling) => RustExpr::atom(self.hoisted_value_erasure(source_value, spelling)?),
@@ -904,7 +904,7 @@ impl FunctionEmitter<'_> {
             spelling.to_owned(),
             || {
                 let module_scope = self.render_scope();
-                self.extract_rendered(&RustExpr::path("smelt_value"), value, &module_scope)
+                self.extract_rendered(&RustExpr::bound("smelt_value"), value, &module_scope)
             },
         )?;
         Ok(format!(
@@ -922,7 +922,7 @@ impl FunctionEmitter<'_> {
         let ordinal = self.hoisted_helper(
             &self.context.minted.record_adapter_helpers,
             (spelling.to_owned(), "SmeltUnknown".to_owned()),
-            || self.erase_rendered(&RustExpr::path("smelt_value"), value),
+            || self.erase_rendered(&RustExpr::bound("smelt_value"), value),
         )?;
         Ok(format!(
             "{}{ordinal}(smelt_typed.clone())",

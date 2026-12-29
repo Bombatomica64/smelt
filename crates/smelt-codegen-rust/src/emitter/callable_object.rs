@@ -228,12 +228,17 @@ impl FunctionEmitter<'_> {
                     lazy_erase.delimited()
                 )
             }
-            ErasedCallReceiver::Snapshot(slot) => format!(
-                "smelt_push_this({})",
-                RustExpr::path(self.receiver_snapshot_name(slot)?)
-                    .cloned_value()
-                    .delimited()
-            ),
+            // The snapshot is taken with the member read, so a call that reads
+            // the member for the last time reads its receiver for the last time.
+            ErasedCallReceiver::Snapshot(slot) => {
+                let snapshot = RustExpr::path(self.receiver_snapshot_name(slot)?);
+                let receiver = if matches!(callee, Operand::Move(_)) {
+                    snapshot.given_up()
+                } else {
+                    snapshot.cloned_value()
+                };
+                format!("smelt_push_this({})", receiver.delimited())
+            }
             // A generated callee with a concrete static type resets the
             // channel itself, at its frame's entry (`this_frame`), so its plain
             // call installs nothing. Only an ERASED callee can be a runtime
@@ -792,10 +797,8 @@ impl FunctionEmitter<'_> {
         let erased = if erased_receiver {
             self.erase(&receiver)?
         } else {
-            let lazy = self.lazy_receiver_erasure(
-                &RustExpr::path("smelt_bound_receiver").cloned_value(),
-                receiver_ty,
-            )?;
+            let lazy =
+                self.lazy_receiver_erasure(&RustExpr::bound("smelt_bound_receiver"), receiver_ty)?;
             RustExpr::atom(format!(
                 "{{ let smelt_bound_receiver = {}; {} }}",
                 self.operand_expr(&receiver)?.cloned_value().delimited(),

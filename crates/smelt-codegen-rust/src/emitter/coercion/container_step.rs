@@ -332,14 +332,14 @@ impl FunctionEmitter<'_> {
             .get(source)
             .zip(types.get(target))
             .ok_or_else(unexpected)?;
-        let item = RustExpr::path("smelt_value");
+        let item = RustExpr::bound("smelt_value");
         Ok(match (step, from, to) {
             (ContainerStep::List(list), Type::List(held), Type::List(wanted)) => {
                 self.write_list_step(list, value, (*held, *wanted), scope)?
             }
             (ContainerStep::Future, Type::Future(held), Type::Future(wanted)) => {
                 let awaited = self.rendered_at_type(
-                    &RustExpr::path("smelt_future_value"),
+                    &RustExpr::bound("smelt_future_value"),
                     *held,
                     *wanted,
                     scope,
@@ -535,7 +535,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("internal: two generators were expected"));
         };
-        let item = RustExpr::path("smelt_value");
+        let item = RustExpr::bound("smelt_value");
         let adapters = [
             (wanted_next, held_next),
             (wanted_return, held_return),
@@ -618,7 +618,7 @@ impl FunctionEmitter<'_> {
         wanted_key: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let erase = Self::dict_live_erase_closure(
-            &self.erase_rendered(&RustExpr::path("smelt_value"), held)?,
+            &self.erase_rendered(&RustExpr::bound("smelt_value"), held)?,
         );
         let owned = value.cloned_value();
         let named = |ty| self.mir.types.get(ty) == Some(&Type::String);
@@ -695,14 +695,14 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("internal: two dictionaries were expected"));
         };
-        let named = RustExpr::path("smelt_key");
+        let named = RustExpr::bound("smelt_key");
         let key_text = if types.get(*key).is_some_and(Type::is_text) {
             self.property_key_to_string_expr(&named, *held_key)?
         } else {
             self.rendered_at_type(&named, *held_key, *key, &self.part_scope(source, 0, scope))?
         };
         let item = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             *held,
             *wanted,
             &self.part_scope(source, 1, scope),

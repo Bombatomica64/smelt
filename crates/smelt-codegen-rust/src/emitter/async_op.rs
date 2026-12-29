@@ -703,7 +703,8 @@ impl FunctionEmitter<'_> {
                 &scope,
             );
         }
-        let value = self.rendered_at_type(&RustExpr::path("smelt_value"), settled, item, &scope)?;
+        let value =
+            self.rendered_at_type(&RustExpr::bound("smelt_value"), settled, item, &scope)?;
         let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, item);
         let exception = self
             .concrete_union_members(present)
@@ -1215,7 +1216,7 @@ impl FunctionEmitter<'_> {
         let resolve_source = if resolve_by_ref {
             RustExpr::path("smelt_value").cloned_value()
         } else {
-            RustExpr::path("smelt_value")
+            RustExpr::bound("smelt_value")
         };
         let resolve_value = self.rendered_at_type(
             &resolve_source,
@@ -1316,7 +1317,7 @@ impl FunctionEmitter<'_> {
         callback: &Operand,
         value_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let value = RustExpr::path("smelt_value");
+        let value = RustExpr::bound("smelt_value");
         match self.mir.types.get(self.operand_ty(callback)?) {
             Some(Type::Function(function)) if function.rest != Some(0) => {
                 match function.params.first() {
@@ -1347,7 +1348,7 @@ impl FunctionEmitter<'_> {
             _ => value_ty,
         };
         let fulfilled = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             *value_ty,
             *output_ty,
             &self.render_scope(),

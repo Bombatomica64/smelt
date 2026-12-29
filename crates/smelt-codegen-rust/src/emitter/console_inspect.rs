@@ -1234,7 +1234,7 @@ impl FunctionEmitter<'_> {
                 "console optional rendering requires an optional operand",
             ));
         };
-        let present = self.console_value(&RustExpr::path("smelt_value"), inner, absent)?;
+        let present = self.console_value(&RustExpr::bound("smelt_value"), inner, absent)?;
         Ok(RustExpr::atom(format!(
             "match {} {{ Some(smelt_value) => {present}, None => {:?}.to_owned() }}",
             self.operand_expr(operand)?.looked_at().delimited(),

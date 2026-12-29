@@ -1357,7 +1357,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let key_text =
-            self.object_key_at_key(&RustExpr::path("smelt_key"), *source_key, *target_key)?;
+            self.object_key_at_key(&RustExpr::bound("smelt_key"), *source_key, *target_key)?;
         let value_text = self.rendered_at_type(
             &RustExpr::path("smelt_value").cloned_value(),
             *source_value,
@@ -2125,7 +2125,7 @@ impl FunctionEmitter<'_> {
                 // `String`-keyed backing stores them prefixed, a `SmeltUnknown`-keyed
                 // one stores the tag directly, and both hand back the tag.
                 if self.mir.types.get(*key_ty).is_some_and(Type::is_text) {
-                    let key_text = self.host_utf8_text(RustExpr::path("smelt_key"));
+                    let key_text = self.host_utf8_text(RustExpr::bound("smelt_key"));
                     Ok(RustExpr::atom_on(
                         &dict_text,
                         format!(

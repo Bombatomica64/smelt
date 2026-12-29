@@ -533,7 +533,7 @@ impl FunctionEmitter<'_> {
         } else {
             let reservation = helper_reservation::reserve(&self.context.minted, helpers, key);
             let _outer = helper_reservation::suspend(&self.conversions.record_conversion_stack);
-            let whole = RustExpr::path("smelt_value");
+            let whole = RustExpr::bound("smelt_value");
             let body = if self.concrete_union_members(ty).is_some() {
                 self.erased_arms(ty, &whole)?
             } else {

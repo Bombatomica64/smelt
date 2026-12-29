@@ -883,7 +883,7 @@ pub(crate) fn python_typed_class_impl_text(
                 context,
                 concrete,
                 class.name,
-                &RustExpr::path("smelt_value"),
+                &RustExpr::bound("smelt_value"),
             )?;
             for DescendantHandle {
                 name, args, is_own, ..

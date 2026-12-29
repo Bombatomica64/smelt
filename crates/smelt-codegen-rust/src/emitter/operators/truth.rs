@@ -284,7 +284,7 @@ impl FunctionEmitter<'_> {
             Truth::Present(_) => RustExpr::atom(format!(
                 "match {} {{ Some(smelt_value) => {}, None => false }}",
                 value.cloned_value().tight(),
-                self.write_truth(present, &RustExpr::path("smelt_value"), Untested::Dropped)?
+                self.write_truth(present, &RustExpr::bound("smelt_value"), Untested::Dropped)?
                     .delimited()
             )),
             Truth::Integer

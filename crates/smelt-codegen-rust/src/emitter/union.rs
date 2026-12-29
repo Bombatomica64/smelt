@@ -756,7 +756,7 @@ impl FunctionEmitter<'_> {
         let mut placed = Vec::new();
         for (index, arm) in self.placed_arms(list, item) {
             let fits = self.erased_shape_test(arm, "smelt_value", 0);
-            let extracted = self.extract_rendered(&RustExpr::path("smelt_value"), arm, scope)?;
+            let extracted = self.extract_rendered(&RustExpr::bound("smelt_value"), arm, scope)?;
             let stored = self.rendered_at_type(&extracted, arm, item, scope)?;
             placed.push(format!(
                 "{index} if {fits} => {stored}",
@@ -2182,11 +2182,13 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
-        Ok(Some(RustExpr::atom(format!(
-            "match &{} {{ {arms} }}",
-            self.local_value(base)?.tight()
+        Ok(Some(
+            RustExpr::atom(format!(
+                "match &{} {{ {arms} }}",
+                self.local_value(base)?.tight()
+            ))
+            .owned(),
         ))
-        .owned()))
     }
 
     /// The value of the field `field` that the matched arm `smelt_union_arm`, of
