@@ -9,6 +9,7 @@ use oxc::ast::ast::{
 use oxc::ast_visit::Visit;
 use oxc::parser::Parser;
 use oxc::span::SourceType;
+use smelt_ts_model::AskedBy;
 
 use crate::lowering::{js_str_text, module_export_name};
 
@@ -25,9 +26,11 @@ pub struct ModuleRequest {
     /// module is not evaluated for it.
     pub type_only: bool,
     /// Whether the module is evaluated when code asks for it, and not before
-    /// this one: `import("./m")`, and an `import x = require("./m")` that
-    /// stands after code that runs.
+    /// this one: `import("./m")`, a call `require("./m")`, and an
+    /// `import x = require("./m")` that stands after code that runs.
     pub on_demand: bool,
+    /// What asks for it.
+    pub by: AskedBy,
 }
 
 /// One name a module exports from another.
@@ -67,6 +70,7 @@ pub fn scan_module_requests(source: &str, declaration: bool) -> Vec<ModuleReques
                         names: (!names.is_empty()).then_some(names),
                         type_only: import.import_kind == ImportOrExportKind::Type,
                         on_demand: false,
+                        by: AskedBy::Import,
                     })
                 }
                 Statement::ExportFromDeclaration(export) => Some(ModuleRequest {
@@ -74,12 +78,14 @@ pub fn scan_module_requests(source: &str, declaration: bool) -> Vec<ModuleReques
                     names: None,
                     type_only: export.export_kind == ImportOrExportKind::Type,
                     on_demand: false,
+                    by: AskedBy::Import,
                 }),
                 Statement::ExportAllDeclaration(export) => Some(ModuleRequest {
                     specifier: specifier(&export.source),
                     names: None,
                     type_only: export.export_kind == ImportOrExportKind::Type,
                     on_demand: false,
+                    by: AskedBy::Import,
                 }),
                 other => {
                     let Some((import, required)) = crate::commonjs_modules::required(other) else {
@@ -92,17 +98,19 @@ pub fn scan_module_requests(source: &str, declaration: bool) -> Vec<ModuleReques
                         names: None,
                         type_only,
                         on_demand: !type_only && !leading,
+                        by: AskedBy::Require,
                     })
                 }
             })
             .collect();
         let mut loaded = LoadedSpecifiers(Vec::new());
         loaded.visit_program(program);
-        requests.extend(loaded.0.into_iter().map(|specifier| ModuleRequest {
+        requests.extend(loaded.0.into_iter().map(|(specifier, by)| ModuleRequest {
             specifier,
             names: None,
             type_only: false,
             on_demand: true,
+            by,
         }));
         let types = crate::type_imports::specifiers(program).into_iter();
         requests.extend(types.map(|specifier| ModuleRequest {
@@ -110,18 +118,21 @@ pub fn scan_module_requests(source: &str, declaration: bool) -> Vec<ModuleReques
             names: None,
             type_only: true,
             on_demand: false,
+            by: AskedBy::Import,
         }));
         requests
     })
 }
 
-/// The literal specifiers of the `import(..)` expressions of a module.
-struct LoadedSpecifiers(Vec<String>);
+/// The literal specifiers of the `import(..)` expressions of a module, and of
+/// its `require(..)` calls.
+struct LoadedSpecifiers(Vec<(String, AskedBy)>);
 
 impl<'a> Visit<'a> for LoadedSpecifiers {
     fn visit_import_expression(&mut self, import: &ImportExpression<'a>) {
         if let Expression::StringLiteral(source) = &import.source {
-            self.0.push(specifier(source));
+            let by = crate::loaded_modules::asked_by(import);
+            self.0.push((specifier(source), by));
         }
         oxc::ast_visit::walk::walk_import_expression(self, import);
     }
@@ -167,11 +178,15 @@ fn with_program<T>(source: &str, declaration: bool, read: impl FnOnce(&Program<'
     } else {
         SourceType::default().with_typescript(true)
     };
-    read(&Parser::new(&allocator, source, source_type).parse().program)
+    let mut program = Parser::new(&allocator, source, source_type).parse().program;
+    crate::commonjs_modules::mark_required_calls(&mut program, &allocator);
+    read(&program)
 }
 
 #[cfg(test)]
 mod tests {
+    use smelt_ts_model::AskedBy::{Import, Require};
+
     use super::{ModuleRequest, scan_module_requests, scan_re_exports};
 
     /// `specifier`, its names and whether it is type-only, in short.
@@ -212,21 +227,27 @@ mod tests {
     fn a_module_asked_for_by_running_code_is_on_demand() {
         let source = "import './first'; import early = require('./early'); function f() {\n\
             return import('./lazy'); }\nf(); import late = require('./late');\n\
-            import type types = require('./types'); f(name => import(name));\n";
+            import type types = require('./types'); f(name => import(name));\n\
+            const called = require('./called'); f((require) => require('./own'));\n\
+            import { createRequire as make } from 'node:module';\n\
+            const load = make(import.meta.url); load('./made');\n";
         let on_demand: Vec<_> = scan_module_requests(source, false)
             .into_iter()
-            .map(|request| (request.specifier, request.on_demand))
+            .map(|request| (request.specifier, request.on_demand, request.by))
             .collect();
         let expected = [
-            ("./first", false),
-            ("./early", false),
-            ("./late", true),
-            ("./types", false),
-            ("./lazy", true),
+            ("./first", false, Import),
+            ("./early", false, Require),
+            ("./late", true, Require),
+            ("./types", false, Require),
+            ("node:module", false, Import),
+            ("./lazy", true, Import),
+            ("./called", true, Require),
+            ("./made", true, Require),
         ];
         assert_eq!(
             on_demand,
-            expected.map(|(name, late)| (name.to_owned(), late))
+            expected.map(|(name, late, by)| (name.to_owned(), late, by))
         );
     }
 

@@ -699,15 +699,15 @@ fn percent_mapping_misuse_rejects() -> TestResult {
 fn isinstance_unsupported_forms_reject() -> TestResult {
     let source = py!(r#"
 def f(x: int) -> bool:
-    return isinstance(x, bytes)
+    return isinstance(x, complex)
 "#);
     let mut ctx = HirCtx::new();
     let errors = lower_errors(source, &mut ctx)?;
     ensure(
         first_error(&errors)?
             .message
-            .contains("isinstance() of `bytes`"),
-        "expected an isinstance diagnostic naming `bytes`",
+            .contains("isinstance() of `complex`"),
+        "expected an isinstance diagnostic naming `complex`",
     )
 }
 

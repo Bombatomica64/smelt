@@ -854,6 +854,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Class { name, .. }) => {
                 py_text_protocol::class_has_python_repr(self.mir, self.context, *name)
                     || self.is_py_exception_type(ty)
+                    || self.is_py_library_class(ty)
             }
             Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
                 self.is_python_only_type(*item)

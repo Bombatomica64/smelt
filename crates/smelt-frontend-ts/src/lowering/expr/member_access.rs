@@ -7,6 +7,7 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::checker_types::MemberRead;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_text;
+use crate::lowering::private_in::PrivateUse;
 use oxc::ast::ast::{Argument, ChainElement, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
@@ -1439,9 +1440,14 @@ impl ModuleBuilder<'_> {
                         span,
                     }))
                 } else {
-                    self.object_has_own_expr(member.span, &mut closure_body, lhs, rhs)
-                        .ok()
-                        .flatten()
+                    self.object_has_own_expr(
+                        (member.span, smelt_hir::PropertyLookup::Own),
+                        &mut closure_body,
+                        lhs,
+                        rhs,
+                    )
+                    .ok()
+                    .flatten()
                 }
             }
             _ => None,
@@ -1995,7 +2001,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let read = self.private_field_member(
             &member.object,
-            member.field.name.as_str(),
+            (member.field.name.as_str(), PrivateUse::Read),
             member.span,
             body,
         )?;

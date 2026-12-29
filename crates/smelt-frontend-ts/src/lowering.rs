@@ -44,6 +44,7 @@ mod param_prelude;
 mod peel;
 mod postfix_deferral;
 mod presence_tested_locals;
+mod private_in;
 mod promise_resolution;
 mod record_reads;
 mod resolve;
@@ -966,6 +967,8 @@ fn parse_module<'a>(
 ) -> Result<(Program<'a>, ModuleShapes), Vec<SmeltError>> {
     let mut parsed = parse_as_written(allocator, source, path);
     if parsed.diagnostics.is_empty() {
+        crate::untyped_declarations::write_any(&mut parsed.program, allocator);
+        crate::commonjs_modules::mark_required_calls(&mut parsed.program, allocator);
         if let Some(uses) = rewrites.members {
             crate::prototype_members::rewrite(&mut parsed.program, uses, allocator);
         }
@@ -1479,6 +1482,56 @@ impl<'a> oxc::ast_visit::Visit<'a> for IntegrityLevelCollector {
     }
 }
 
+/// Scan one TypeScript source for code that makes an iterator of its own: a
+/// `yield`, or the name `iterator` (`[Symbol.iterator]`, `const { iterator } =
+/// Symbol`).
+///
+/// The per-file half of the crate-level pre-pass behind
+/// `HirCtx::makes_iterators`. Parse failures answer `false`, so scanning never
+/// blocks a build.
+#[must_use]
+pub fn scan_makes_iterators(source: &str, path: &str) -> bool {
+    let named = source.contains("yield") || source.contains("iterator");
+    if !named || is_generated_declaration_file(path, source) || is_typescript_declaration_path(path)
+    {
+        return false;
+    }
+    let allocator = Allocator::default();
+    let parsed = Parser::new(
+        &allocator,
+        source,
+        SourceType::default().with_typescript(true),
+    )
+    .with_options(ParseOptions::default())
+    .parse();
+    if !parsed.diagnostics.is_empty() {
+        return false;
+    }
+    let mut collector = IteratorCollector { found: false };
+    oxc::ast_visit::Visit::visit_program(&mut collector, &parsed.program);
+    collector.found
+}
+
+/// Finds a `yield`, or the name `iterator` read, declared or written as a key.
+struct IteratorCollector {
+    /// Whether one was found.
+    found: bool,
+}
+
+impl<'a> oxc::ast_visit::Visit<'a> for IteratorCollector {
+    fn visit_yield_expression(&mut self, _: &oxc::ast::ast::YieldExpression<'a>) {
+        self.found = true;
+    }
+
+    fn visit_identifier_name(&mut self, name: &oxc::ast::ast::IdentifierName<'a>) {
+        self.found |= name.name == "iterator";
+    }
+
+    fn visit_string_literal(&mut self, literal: &oxc::ast::ast::StringLiteral<'a>) {
+        self.found |= js_str_text(literal.value) == "iterator";
+    }
+}
+
 /// Return whether an assignment-target member names a reassigned modeled host
 /// global (`globalThis.<Name>` / `global.<Name>` / `self.<Name>`, static or a
 /// string-literal computed key), yielding the modeled host constructor name.
@@ -1807,6 +1860,12 @@ struct ModuleBuilder<'ctx> {
     types: state::type_scope::TypeScope,
     /// Currently processing class name, if any.
     current_class: Option<String>,
+    /// The classes around the current place, innermost last, for the private
+    /// names they declare ([`private_in`]).
+    private_scopes: Vec<private_in::PrivateScope>,
+    /// The object a private static is used on that was tested to be its class, by
+    /// its place, with the name of the class (`private_in`).
+    tested_private_class: Option<(oxc::span::Span, String)>,
     /// What `this` names in a type annotation, inside a class ([`this_types`]).
     this_type: Option<this_types::ThisType>,
     /// The class whose static field initializer is being lowered, if any.

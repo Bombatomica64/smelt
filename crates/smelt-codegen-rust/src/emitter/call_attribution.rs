@@ -485,7 +485,7 @@ impl Attribution<'_> {
         };
         let closure = emitter.mir_closure(id)?;
         let function = FunctionEmitter::closure_function(self.mir, closure, None)?;
-        let child = emitter.child_for_closure(&function, &closure.captures)?;
+        let child = emitter.child_for_closure(&function, closure)?;
         self.sites(emitter, &child, body, file, &sites)
     }
 
@@ -671,7 +671,7 @@ impl Attribution<'_> {
             let mut parent = FunctionEmitter::new(self.mir, self.context, owner)?;
             parent.apply_crate_generic_decision();
             let function = FunctionEmitter::closure_function(self.mir, closure, None)?;
-            let emitter = parent.child_for_closure(&function, &closure.captures)?;
+            let emitter = parent.child_for_closure(&function, closure)?;
             let parameters = closure
                 .params
                 .iter()

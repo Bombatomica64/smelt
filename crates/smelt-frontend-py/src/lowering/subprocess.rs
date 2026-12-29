@@ -39,13 +39,10 @@ impl ModuleBuilder<'_> {
         for word in &words.elts {
             let value = self.expression(word, body)?;
             let ty = Self::expr_ty(body, value);
-            if self.is_path(ty) {
-                argv.push(self.path_operation(
-                    PyPathOp::Text,
-                    vec![value],
-                    self.span(word.range()),
-                    body,
-                ));
+            let class = self.library_class_of(ty).map(|row| row.class);
+            if class == Some(smelt_stdlib::PyLibraryClass::Path) {
+                let word_span = self.span(word.range());
+                argv.push(self.python_text_expr(value, false, word_span, body)?);
             } else if ty == string {
                 argv.push(value);
             } else {

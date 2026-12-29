@@ -1,10 +1,16 @@
-//! `Reflect.apply` and `Reflect.construct`, written as the operations they are.
+//! The functions of `Reflect` that another form says, written as that form.
 //!
 //! `Reflect.apply(f, self, args)` calls `f` as `f.apply(self, args)` does, and
 //! `Reflect.construct(C, args)` is `new C(...args)`. Each is rewritten to that
 //! form before lowering, so the arguments reach the callee as they do from the
 //! form's own lowering. A `Reflect.construct` with a third argument
 //! constructs for another class, which no syntax says, and is left as it is.
+//!
+//! `Reflect.isExtensible` and `Reflect.getOwnPropertyDescriptor` are the functions
+//! `Object` has under those names. `Reflect.preventExtensions` and
+//! `Reflect.setPrototypeOf` are too, and answer `true` where `Object`'s answer the
+//! object. What is left (`get`, `set`, `defineProperty`, ..) answers in a way of its
+//! own and is lowered under its name.
 
 use oxc::allocator::{Allocator, Vec as ArenaVec};
 use oxc::ast::ast::{
@@ -14,8 +20,8 @@ use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{Visit, VisitMut, walk_mut};
 use oxc::span::GetSpan;
 
-/// Rewrite every call of the host's `Reflect.apply` and `Reflect.construct` in
-/// `program`. A module that binds the name `Reflect` itself is left as written.
+/// Rewrite every call of a function of the host's `Reflect` that another form says
+/// in `program`. A module that binds the name `Reflect` itself is left as written.
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the crate's entry points call it; `pub` here would be an unreachable_pub"
@@ -106,8 +112,53 @@ impl<'a> ReflectCalls<'a> {
                     &self.builder,
                 ))
             }
+            ("isExtensible", 1) | ("getOwnPropertyDescriptor", 2) => {
+                Some(self.call_of_object(call))
+            }
+            ("preventExtensions", 1) | ("setPrototypeOf", 2) => {
+                let changed = self.call_of_object(call);
+                let mut steps = ArenaVec::new_in(&self.allocator);
+                steps.push(changed);
+                steps.push(Expression::new_boolean_literal(
+                    call.span,
+                    true,
+                    &self.builder,
+                ));
+                Some(Expression::new_sequence_expression(
+                    call.span,
+                    steps,
+                    &self.builder,
+                ))
+            }
             _ => None,
         }
+    }
+
+    /// The function of `Object` with the name of the one `call` calls, called with its
+    /// arguments, which are taken out of it.
+    fn call_of_object(&self, call: &mut CallExpression<'a>) -> Expression<'a> {
+        let (object_span, member_span, name) = match &call.callee {
+            Expression::StaticMemberExpression(member) => (
+                member.object.span(),
+                member.span,
+                IdentifierName::new(member.property.span, member.property.name, &self.builder),
+            ),
+            _ => (
+                call.span,
+                call.span,
+                IdentifierName::new(call.span, "", &self.builder),
+            ),
+        };
+        let object = Expression::new_identifier(object_span, "Object", &self.builder);
+        let callee = Expression::new_static_member_expression(
+            member_span,
+            object,
+            name,
+            false,
+            &self.builder,
+        );
+        let arguments = std::mem::replace(&mut call.arguments, ArenaVec::new_in(&self.allocator));
+        Expression::new_call_expression(call.span, callee, None, arguments, false, &self.builder)
     }
 
     /// The first argument of `call`, removed from it.

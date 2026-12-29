@@ -335,9 +335,12 @@ impl ModuleBuilder<'_> {
     fn hold_typed(&mut self, value: &mut Expr, type_hint: Option<TypeId>, block: smelt_hir::BlockId, body: &mut Body) -> Result<(String, TypeId), SmeltError> {
         let held = self.expression_with_hint(value, body, type_hint)?;
         let (ty, span) = (Self::expr_ty(body, held), Self::expr_span(body, held));
-        let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
-        let pat = body.push_pattern(HirPattern::Binding(local));
-        body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(held) });
+        let local = self.already_held(held, body, block).unwrap_or_else(|| {
+            let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
+            let pat = body.push_pattern(HirPattern::Binding(local));
+            body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(held) });
+            local
+        });
         let name = format!("__smelt_held_{}", local.0);
         self.scope.locals.insert(name.clone(), local);
         *value = name_expr(&name, value.range());

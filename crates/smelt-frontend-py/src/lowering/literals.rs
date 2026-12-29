@@ -561,16 +561,6 @@ impl ModuleBuilder<'_> {
                     return Ok(read);
                 }
                 let receiver = self.expression(&attr.value, body)?;
-                if self.is_path(Self::expr_ty(body, receiver)) {
-                    let op = match attr.attr.as_str() {
-                        "parent" => Some(PyPathOp::Parent),
-                        "name" => Some(PyPathOp::Name),
-                        _ => None,
-                    };
-                    if let Some(operation) = op {
-                        return Ok(self.path_operation(operation, vec![receiver], self.span(attr.range), body));
-                    }
-                }
                 // A property is a method the program writes.
                 self.special_methods_ran(&[receiver], &[attr.attr.as_str()], body);
                 self.attribute_expression(receiver, attr, body)
@@ -780,8 +770,12 @@ impl ModuleBuilder<'_> {
 
             Expr::Named(named) => self.named_expression(named, body),
 
+            Expr::BytesLiteral(written) => {
+                let ty = self.library_class_type(smelt_stdlib::PyLibraryClass::Bytes.row());
+                Ok(body.push_expr(HirExpr { kind: ExprKind::PyBytesLiteral { bytes: written.value.bytes().collect() }, ty, span: self.span(expr.range()) }))
+            }
+
             Expr::TString(_)
-            | Expr::BytesLiteral(_)
             | Expr::EllipsisLiteral(_)
             | Expr::Starred(_)
             | Expr::Slice(_)
@@ -1295,7 +1289,7 @@ impl ModuleBuilder<'_> {
                 self.ctx.krate.types.get(expr_ty),
                 Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)
             ) && !formats_itself
-                && (self.is_path(expr_ty) || self.has_python_text(expr_ty)
+                && (self.has_python_text(expr_ty)
                 || self.class_text_method(expr_ty, false).is_some())
         {
             self.python_text_expr(interpolated, false, interp_span, body)?
@@ -1553,13 +1547,11 @@ impl ModuleBuilder<'_> {
         }
         let left = self.expression(&b.left, body)?;
         let right = self.expression(&b.right, body)?;
+        if let Some(answer) = self.library_operator(b.op, left, right, span, body)? {
+            return Ok(answer);
+        }
         let is_set_operator = matches!(b.op, Operator::BitOr | Operator::BitAnd | Operator::BitXor | Operator::Sub);
         let (lhs, rhs) = if is_set_operator { (self.view_as_set(&b.left, left, body), self.view_as_set(&b.right, right, body)) } else { (left, right) };
-        if b.op == Operator::Div && (self.is_path(Self::expr_ty(body, lhs)) || self.is_path(Self::expr_ty(body, rhs))) {
-            let base = self.path_part(lhs, span, body)?;
-            let part = self.path_part(rhs, span, body)?;
-            return Ok(self.path_operation(PyPathOp::Join, vec![base, part], span, body));
-        }
         if let Some(expr) = self.set_operator_expression(b.op, lhs, rhs, span, body)? {
             return Ok(expr);
         }
@@ -2041,8 +2033,17 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> smelt_hir::LocalId {
+        self.hold_operand(value, ("__smelt_operand", span), body, block)
+    }
+
+    /// Bind `value` to a fresh immutable local of `block` that is named after
+    /// `name`: to the one that holds it, for a value made for a call.
+    fn hold_operand(&mut self, value: smelt_hir::ExprId, (name, span): (&str, Span), body: &mut Body, block: smelt_hir::BlockId) -> smelt_hir::LocalId {
+        if let Some(held) = self.already_held(value, body, block) {
+            return held;
+        }
         let ty = Self::expr_ty(body, value);
-        let local = body.push_local(self.synthetic_local("__smelt_operand", ty, false, span));
+        let local = body.push_local(self.synthetic_local(name, ty, false, span));
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
         local
@@ -2064,6 +2065,9 @@ impl ModuleBuilder<'_> {
         {
             return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_expression(member, attr, inner));
         }
+        if let Some(read) = self.library_attribute(receiver, attr, body)? {
+            return Ok(read);
+        }
         if receiver_ty == self.py_exception_type() {
             return self.exception_attribute_expr(receiver, attr, body);
         }
@@ -2072,6 +2076,11 @@ impl ModuleBuilder<'_> {
         }
         if let Some(read) = self.instance_class_variable_read(attr, receiver, body)? {
             return Ok(read);
+        }
+        if matches!(attr.ctx, ruff_python_ast::ExprContext::Load)
+            && let Some(told) = self.os_error_attribute(receiver, attr, body)?
+        {
+            return Ok(told);
         }
         let field = self.intern_name(attr.attr.as_str());
         if matches!(attr.ctx, ruff_python_ast::ExprContext::Store) {
@@ -2999,7 +3008,10 @@ impl ModuleBuilder<'_> {
         let answered = match self.dynamic_contains(asked, searched, span, body) {
             Some(contains) => Some(contains),
             None if self.is_walked_once(Self::expr_ty(body, searched)) => Some(self.generator_contains(asked, searched, span, body)?),
-            None => self.py_collection_contains(asked, searched, span, body)?,
+            None => match self.library_method_of(searched, "__contains__", asked, span, body)? {
+                Some(contains) => Some(contains),
+                None => self.py_collection_contains(asked, searched, span, body)?,
+            },
         };
         if let Some(contains) = answered {
             if op == CmpOp::NotIn {

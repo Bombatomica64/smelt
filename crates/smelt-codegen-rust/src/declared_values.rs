@@ -89,9 +89,12 @@ fn declared_values(mir: &Mir) -> Vec<(usize, DeclaredWrapper)> {
 }
 
 /// The wrapper `closure` at the declared types of its item, or `None` when the
-/// closure is at them already, as each of a function that is not generic is, or
-/// wraps the item at another shape (`item_value_at_rest_signature` of the
-/// frontend), which is no instance of it.
+/// item is not generic and the closure is at them already, or when it wraps the
+/// item at another shape (`item_value_at_rest_signature` of the frontend), which
+/// is no instance of it.
+///
+/// The frontend leaves the wrapper of `<T>(items: T[]) => T | undefined` at the
+/// declared types: the value it is stored as is still at an instance.
 fn declared_value(mir: &Mir, closure: &MirClosure) -> Option<DeclaredWrapper> {
     let call = forwarded_call(mir, closure)?;
     let item = call.item;
@@ -99,7 +102,11 @@ fn declared_value(mir: &Mir, closure: &MirClosure) -> Option<DeclaredWrapper> {
     let declared = param_types(&item.locals, &item.params)?;
     let is_declared = declared == param_types(&closure.locals, &closure.params)?
         && item.return_ty == answered(mir, item, closure.return_ty);
-    if !has_item_shape || is_declared {
+    let is_generic = || {
+        let mentions = |ty: TypeId| crate::deep_equality::mentions_type_param(mir, ty, 0);
+        declared.iter().copied().any(mentions) || mentions(item.return_ty)
+    };
+    if !has_item_shape || (is_declared && !is_generic()) {
         return None;
     }
     let mut wrapper = closure.clone();

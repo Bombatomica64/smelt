@@ -1,0 +1,13 @@
+2 4 null
+3 true true [ 1, null, 9 ]
+3 undefined true [ [ 'a', undefined ], [ 'b', 2 ], [ 'c', undefined ] ]
+3 [ 'a', null, null ] 1 [ 'a', '-', '-' ]
+text undefined string [4,["a",null]]
+3
+4 true true
+3 true
+24
+a null
+b
+[ null, 2 ]
+3

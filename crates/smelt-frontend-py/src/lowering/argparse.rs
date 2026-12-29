@@ -175,7 +175,7 @@ impl ModuleBuilder<'_> {
                 }
                 Some("default") if matches!(arg.kind, Kind::Path | Kind::Text) => {
                     let ty = if arg.kind == Kind::Path {
-                        self.path_type()
+                        self.library_class_type(smelt_stdlib::PyLibraryClass::Path.row())
                     } else {
                         text
                     };
@@ -262,7 +262,7 @@ impl ModuleBuilder<'_> {
             use smelt_hir::PyArgumentKind as Kind;
             let base = match arg.kind {
                 Kind::Text => text,
-                Kind::Path => self.path_type(),
+                Kind::Path => self.library_class_type(smelt_stdlib::PyLibraryClass::Path.row()),
                 Kind::Many => self.intern_type(Type::List(text)),
                 Kind::Flag => self.intern_type(Type::Bool),
             };

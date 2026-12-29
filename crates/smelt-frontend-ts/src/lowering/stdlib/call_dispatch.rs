@@ -1313,14 +1313,13 @@ impl<'builder> ModuleBuilder<'builder> {
             Self::timer_call,
             Self::number_to_string_call,
             Self::number_format_call,
-            Self::commonjs_require_call,
             Self::object_integrity_call,
             Self::object_metadata_mutation_call,
             Self::object_get_own_property_symbols_call,
             Self::object_projection_call,
             Self::object_has_own_call,
             Self::reflect_has_call,
-            Self::reflect_delete_property_call,
+            Self::reflect_property_call,
             Self::object_get_own_property_descriptor_call,
             // Before the collection and list dispatches: `slice`, `set` and `fill`
             // are names those own for other receivers, and the family's receiver

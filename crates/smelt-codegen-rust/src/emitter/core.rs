@@ -94,6 +94,7 @@ impl<'mir> FunctionEmitter<'mir> {
             keyed_locals: HashMap::new(),
             list_body: (function.id != FuncId::SYNTHETIC)
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
+            closure: None,
             statement: std::cell::Cell::default(),
             element_views: ::std::cell::OnceCell::new(),
             given_back: ::std::cell::OnceCell::new(),
@@ -170,11 +171,12 @@ impl<'mir> FunctionEmitter<'mir> {
     pub(crate) fn child_for_closure<'c>(
         &'c self,
         function: &'c MirFunction,
-        captures: &[smelt_mir::MirClosureCapture],
+        closure: &MirClosure,
     ) -> Result<FunctionEmitter<'c>, EmitError>
     where
         'mir: 'c,
     {
+        let captures = &closure.captures;
         let base_initializer =
             self.role
                 .base_initializer()
@@ -197,6 +199,7 @@ impl<'mir> FunctionEmitter<'mir> {
         };
         let mut child = FunctionEmitter::new(self.mir, self.context, function)?;
         child.role = emit_role::EmitRole::Closure(scope);
+        child.closure = Some(closure.id);
         child.binding_uses = std::rc::Rc::clone(&self.binding_uses);
         Ok(child)
     }

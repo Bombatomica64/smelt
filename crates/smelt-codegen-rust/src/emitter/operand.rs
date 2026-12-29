@@ -583,6 +583,20 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The property key `key` for an argument position spelled `&JsString`: a
+    /// string where it is, any other key by the string made of it.
+    pub(super) fn property_key_reference_expr(&self, key: &Operand) -> Result<RustExpr, EmitError> {
+        let key_ty = self.operand_ty(key)?;
+        if self.indexes_utf16() && self.mir.types.get(key_ty) == Some(&Type::String) {
+            return self.shared_reference_argument_expr(key, key_ty);
+        }
+        let mut text = self.property_key_to_string_expr(&self.operand_expr(key)?, key_ty)?;
+        if !self.indexes_utf16() {
+            text = RustExpr::chain(format!("JsString::from({})", text.delimited())).owned();
+        }
+        Ok(text.lent())
+    }
+
     /// [`Self::property_key_to_string_expr`] as a Rust `String`, the key type
     /// of a Python dict and the text a JavaScript key is built from.
     fn property_key_rust_string(

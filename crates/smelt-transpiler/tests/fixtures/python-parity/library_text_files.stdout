@@ -1,0 +1,20 @@
+['a', 'a/b', 'a/b/two.py', 'a/one.txt', 'top.py']
+['smelt-probe-dir/a/b/two.py', 'smelt-probe-dir/top.py'] ['a']
+'one\ntwo\nthree' 'one\ntwo\r\nthree'
+smelt-probe-dir/log.txt a False <_io.TextIOWrapper name='smelt-probe-dir/log.txt' mode='a' encoding='utf-8'>
+True
+'first\n'
+'second line\n'
+'first\n' ['second line\n'] ''
+b'\xc3\xa9 = 1\n' 7 é = 1
+
+18
+missing [Errno 2] No such file or directory: 'smelt-probe-dir/nope'
+directory [Errno 21] Is a directory: 'smelt-probe-dir/a'
+other [Errno 20] Not a directory: 'smelt-probe-dir/log.txt/x' NotADirectoryError(20, 'Not a directory')
+UnsupportedOperation not writable
+I/O operation on closed file.
+True
+kept
+['left.txt'] True
+False []

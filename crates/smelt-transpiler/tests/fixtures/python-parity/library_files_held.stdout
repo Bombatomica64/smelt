@@ -1,0 +1,19 @@
+True 2 1: one
+2: due è
+
+9
+9 True False
+bcd 3
+b'a\nb' [b'cd\n', b'ef\n'] False
+{'a': 3, 'b': 6}
+1: one smelt-probe-three/log
+a smelt-probe-three/out
+caffè
+'utf-8' codec can't decode byte 0xe8 in position 4: invalid continuation byte
+'caff�\n' 'caff\n'
+'ascii' codec can't encode character '\xe8' in position 0: ordinal not in range(128)
+unsupported not writable
+288890 True 288890 1249975000
+'0\n1\n2' '\n3\n' '4\n'
+done False
+written when the program ends

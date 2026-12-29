@@ -341,56 +341,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Lower simple text-mode Python `open(...).read()` and `open(...).write(text)` calls.
-    pub(super) fn file_io_call_expression(
-        &mut self,
-        call: &ruff_python_ast::ExprCall,
-        body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Expr::Attribute(method) = call.func.as_ref() else {
-            return Ok(None);
-        };
-        let Expr::Call(open_call) = method.value.as_ref() else {
-            return Ok(None);
-        };
-        let Expr::Name(open_name) = open_call.func.as_ref() else {
-            return Ok(None);
-        };
-        if open_name.id.as_str() != "open" || self.program_binds_name("open") {
-            return Ok(None);
-        }
-        let path = self.open_path_argument(open_call, body)?;
-        match method.attr.as_str() {
-            "read" => {
-                if !call.arguments.args.is_empty() || !call.arguments.keywords.is_empty() {
-                    return Err(SmeltError::unsupported(
-                        self.span(call.range()),
-                        "open(...).read() currently supports no read size argument",
-                    ));
-                }
-                let ty = self.intern_type(Type::PyStr);
-                Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::FileReadText { path },
-                    ty,
-                    span: self.span(call.range()),
-                })))
-            }
-            "write" => {
-                if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
-                    return Err(SmeltError::unsupported(
-                        self.span(call.range()),
-                        "open(...).write(text) requires exactly one text argument",
-                    ));
-                }
-                let text = self.expression(&call.arguments.args[0], body)?;
-                self.require_string_exprs(&[text], body, call.range())?;
-                let span = self.span(call.range());
-                Ok(Some(self.machine_int_as_py_int(ExprKind::FileWriteText { path, text }, span, body)))
-            }
-            _ => Ok(None),
-        }
-    }
-
     /// Lower a small chrono-backed Python `datetime.datetime.*` subset.
     pub(super) fn datetime_call_expression(
         &mut self,
@@ -516,31 +466,6 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(attr.range),
         })))
-    }
-
-    /// Extract and validate the path argument from text-mode `open(...)`.
-    fn open_path_argument(
-        &mut self,
-        open_call: &ruff_python_ast::ExprCall,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if open_call.arguments.args.is_empty() || open_call.arguments.args.len() > 2 {
-            return Err(SmeltError::unsupported(
-                self.span(open_call.range()),
-                "open() currently supports path and optional text mode only",
-            ));
-        }
-        if let Some(mode) = open_call.arguments.args.get(1)
-            && !matches!(mode, Expr::StringLiteral(_))
-        {
-            return Err(SmeltError::unsupported(
-                self.span(mode.range()),
-                "open() mode must be a static text mode",
-            ));
-        }
-        let path = self.expression(&open_call.arguments.args[0], body)?;
-        self.require_string_exprs(&[path], body, open_call.range())?;
-        Ok(path)
     }
 
     /// Extract URL text from `urllib.parse.urlparse(url)`.

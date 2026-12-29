@@ -231,6 +231,7 @@ mod py_call_binding;
 mod py_collections;
 mod py_exception;
 mod py_int;
+mod py_library;
 mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
@@ -277,6 +278,7 @@ pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 pub(crate) mod host_members;
 mod types;
 pub(crate) mod union;
+mod union_absence;
 mod union_projection;
 mod union_step;
 pub(crate) mod untyped_reads;
@@ -2361,6 +2363,8 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// `None` for synthetic emitters, whose element reads keep the copying
     /// form.
     list_body: Option<smelt_mir::BodyKey>,
+    /// The closure whose body this emitter renders, or plans.
+    closure: Option<smelt_mir::ClosureId>,
     /// The statement being rendered; see [`Self::read_is_released`].
     statement: std::cell::Cell<element_ref::RenderedStatement>,
     /// The element locals of this body bound as views of their list's slot

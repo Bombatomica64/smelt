@@ -158,7 +158,13 @@ impl FunctionEmitter<'_> {
             })
             .ok_or_else(|| EmitError::new("record spread source lacks the copied field"))?;
         let receiver = self.operand_borrow_expr(source)?;
-        let storage = self.presence_storage_place(&receiver, source_ty, field.name, false)?;
+        let storage = self.presence_storage_place(
+            &receiver,
+            crate::missing_elements::whole_local(source),
+            source_ty,
+            field.name,
+            false,
+        )?;
         // What the source's field holds; an accessor runs its getter.
         let held = if crate::accessor_prelude::is_accessor_field_of_type(
             self.mir, source_ty, field.name,

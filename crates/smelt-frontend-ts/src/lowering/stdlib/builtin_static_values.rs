@@ -161,6 +161,33 @@ impl ModuleBuilder<'_> {
                     },
                 ))
             }
+            // `Reflect.get(target, key)`: `target[key]`.
+            ("Reflect", "get") => {
+                let ty = erased(self, "Reflect.get operand");
+                Some(self.builtin_value_closure(
+                    [("target", ty), ("propertyKey", ty)],
+                    (None, 2),
+                    ty,
+                    span,
+                    outer_body,
+                    |this, body, [target, key]| this.reflect_get((target, key, None), span, body),
+                ))
+            }
+            // `Reflect.set(target, key, value)`: `target[key] = value`.
+            ("Reflect", "set") => {
+                let ty = erased(self, "Reflect.set operand");
+                let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+                Some(self.builtin_value_closure(
+                    [("target", ty), ("propertyKey", ty), ("value", ty)],
+                    (None, 3),
+                    bool_ty,
+                    span,
+                    outer_body,
+                    |this, body, [target, key, value]| {
+                        this.reflect_set((target, key, value, None), span, body)
+                    },
+                ))
+            }
             // `Reflect.deleteProperty(target, key)`: `delete target[key]`.
             ("Reflect", "deleteProperty") => {
                 let target_ty = erased(self, "Reflect.deleteProperty target");
@@ -174,6 +201,36 @@ impl ModuleBuilder<'_> {
                     outer_body,
                     |this, body, [target, key]| {
                         this.reflect_delete_property(target, key, span, body)
+                    },
+                ))
+            }
+            ("Reflect", "defineProperty") => {
+                let target_ty = erased(self, "Reflect function value");
+                let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+                Some(self.builtin_value_closure(
+                    [
+                        ("target", target_ty),
+                        ("propertyKey", target_ty),
+                        ("attributes", target_ty),
+                    ],
+                    (None, 3),
+                    bool_ty,
+                    span,
+                    outer_body,
+                    |this, body, defined| this.reflect_define(defined, span, body),
+                ))
+            }
+            ("Reflect" | "Object", "getOwnPropertyDescriptor") => {
+                let target_ty = erased(self, "Reflect function value");
+                Some(self.builtin_value_closure(
+                    [("target", target_ty), ("propertyKey", target_ty)],
+                    (None, 2),
+                    target_ty,
+                    span,
+                    outer_body,
+                    |this, body, property| {
+                        let found = this.property_descriptor(property, span, body);
+                        Self::erase_to_unknown(found, target_ty, span, body)
                     },
                 ))
             }

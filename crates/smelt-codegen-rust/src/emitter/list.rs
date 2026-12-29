@@ -1036,7 +1036,11 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let float_ty = self.type_id(Type::Float)?;
-        let list_text = self.erase(list)?;
+        let mut list_text = self.erase(list)?;
+        // `new String(text).slice(1)` is one of its text.
+        if self.context.demand().has(Need::BoxedPrimitives) {
+            list_text = RustExpr::chain(format!("smelt_out_of_box({})", list_text.delimited()));
+        }
         let start_text = start.map_or_else(
             || Ok(RustExpr::chain("0.0")),
             |operand| self.value_at_type(operand, float_ty),

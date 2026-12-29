@@ -45,12 +45,22 @@
 //! every class, the closures stored into the field, and those its getters
 //! answer; the answer of a call is what the called functions return. A field
 //! stored again with its own value, as a subclass does that declares it anew,
-//! gains nothing. Anything else is not known.
+//! gains nothing. What a closure captured is what the local of the body that
+//! creates it holds, where that local gets one value. Anything else is not known.
+//!
+//! # The one item a value is
+//!
+//! Untyped code gets the declared value of a generic function
+//! ([`crate::declared_values`]) where every function that the converted value can
+//! be is a value of that one item ([`SlotFunctions::one_item`]). That says which
+//! function it is, not that there is one: a place of an optional type is
+//! converted as one, and its absent value stays absent.
 //!
 //! # Requirements
 //!
 //! Behavior: at every read, whatever has run before, the function that is found
-//! is one of the set, or the answer is that the set is not known. `Called.antt`
+//! is one of the set, or the answer is that the set is not known; a function
+//! found where `one_item` names an item is a value of that item. `Called.antt`
 //! (`docs/antt-proofs.md`) proves it of a list of facts: the stores, copies,
 //! methods, getters and returns of a program, and the slots that code without
 //! types can write. It also proves that an object which such code has is in a
@@ -67,7 +77,8 @@ use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::opt::shared_locals::SharedLocals;
 use smelt_mir::{
     BasicBlock, BodyOwner, Callee, ClosureId, Constant, GlobalProjection, HirOrigin, LocalDecl,
-    LocalId, Mir, MirBody, MirGlobalInit, Operand, Place, Rvalue, Statement, Terminator,
+    LocalId, Mir, MirBody, MirClosure, MirGlobalInit, Operand, Place, Rvalue, SiteLookup,
+    Statement, Terminator,
 };
 
 use crate::untyped_fields::UntypedFields;
@@ -104,6 +115,8 @@ pub(super) enum HeldFunction {
     },
     /// The answer of a call of the function inside.
     Answer(Box<Self>),
+    /// What a closure captured in this local of its own.
+    Captured(ClosureId, LocalId),
 }
 
 impl HeldFunction {
@@ -145,7 +158,9 @@ impl HeldFunction {
                     Rvalue::Use(source)
                     // A receiver installed for its calls leaves it that function.
                     | Rvalue::BindThis { callee: source, .. }
-                    | Rvalue::BindOwnThis { callee: source },
+                    | Rvalue::BindOwnThis { callee: source }
+                    // What an optional holds, once it is known to be there.
+                    | Rvalue::PresentValue { value: source, .. },
                 ) => source.clone(),
                 Written::Value(Rvalue::ClosureCall { callee, .. })
                 | Written::Answer(Callee::Indirect(callee)) => {
@@ -155,6 +170,10 @@ impl HeldFunction {
                 Written::Answer(Callee::Static(function, _)) => {
                     calls = calls.saturating_add(1);
                     held = Some(Self::Body(BodyOwner::Function(*function)));
+                    break;
+                }
+                Written::Captured(closure, local) => {
+                    held = Some(Self::Captured(closure, local));
                     break;
                 }
                 Written::Value(_) | Written::Answer(_) => return None,
@@ -212,6 +231,8 @@ enum SlotContents {
     /// Something that is not a closure definition, or closures of different
     /// names.
     Unknown,
+    /// No function: `undefined` or `null`.
+    Absent,
 }
 
 /// What writes a local.
@@ -220,32 +241,54 @@ enum Written<'b> {
     Value(&'b Rvalue),
     /// The answer of this callee.
     Answer(&'b Callee),
+    /// The creation of this closure, which captured the local.
+    Captured(ClosureId, LocalId),
 }
 
 /// A body, with the locals of it that some closure can change.
 pub(super) struct OwnBody<'b> {
     /// Its blocks.
     blocks: &'b [BasicBlock],
+    /// The closure it is the body of.
+    closure: Option<&'b MirClosure>,
     /// Whether a statement elsewhere can write a local.
     is_shared: Box<dyn Fn(LocalId) -> bool + 'b>,
 }
 
 impl<'b> OwnBody<'b> {
-    /// The body `body`, of the program `shared` was computed for.
-    pub(super) fn of(body: MirBody<'b>, shared: &'b SharedLocals) -> Self {
+    /// The body `body` of `mir`, which `shared` was computed for.
+    pub(super) fn of(mir: &'b Mir, body: MirBody<'b>, shared: &'b SharedLocals) -> Self {
         let written = shared.of_body(body.owner);
-        Self::with(body.blocks, move |local| {
+        let closure = match body.owner {
+            BodyOwner::Closure(id) => mir.closure(id),
+            BodyOwner::Function(_) => None,
+        };
+        Self::with(body.blocks, closure, move |local| {
             written.is_some_and(|locals| locals.contains(&local))
         })
     }
 
-    /// The body made of `blocks`, where a local that `is_shared` can be written
-    /// by a statement elsewhere.
-    pub(super) fn with(blocks: &'b [BasicBlock], is_shared: impl Fn(LocalId) -> bool + 'b) -> Self {
+    /// The body made of `blocks`, of `closure` where it is one's, where a local
+    /// that `is_shared` can be written by a statement elsewhere.
+    pub(super) fn with(
+        blocks: &'b [BasicBlock],
+        closure: Option<&'b MirClosure>,
+        is_shared: impl Fn(LocalId) -> bool + 'b,
+    ) -> Self {
         Self {
             blocks,
+            closure,
             is_shared: Box::new(is_shared),
         }
+    }
+
+    /// The closure this body is of, where its creation put a value in `local`.
+    fn capturing(&self, local: LocalId) -> Option<ClosureId> {
+        let closure = self.closure?;
+        let mut targets = closure.captures.iter().map(|capture| capture.target_local);
+        targets
+            .any(|target| target == Some(local))
+            .then_some(closure.id)
     }
 }
 
@@ -259,6 +302,8 @@ pub(crate) struct SlotFunctions {
     stored: HashMap<FunctionSlot, Option<Vec<ClosureId>>>,
     /// The closures a function answers, for one that answers nothing else.
     answers: HashMap<BodyOwner, Vec<ClosureId>>,
+    /// Where a captured function comes from, for a local that gets one value.
+    captured: HashMap<(ClosureId, LocalId), HeldFunction>,
     /// The slots that code without types can store into.
     untyped: UntypedFields,
 }
@@ -272,8 +317,9 @@ impl SlotFunctions {
         };
         let properties = properties_by_name(mir);
         let shared = SharedLocals::of(mir);
+        slots.captured = captured_functions(mir, &shared);
         for body in mir.bodies() {
-            if let Some(closures) = returned_closures(&OwnBody::of(body, &shared)) {
+            if let Some(closures) = returned_closures(&OwnBody::of(mir, body, &shared)) {
                 slots.answers.insert(body.owner, closures);
             }
         }
@@ -285,10 +331,12 @@ impl SlotFunctions {
                 MirGlobalInit::Call(function) => {
                     slots.answers.get(&BodyOwner::Function(*function)).cloned()
                 }
+                MirGlobalInit::Constant(Constant::Undefined | Constant::None) => Some(Vec::new()),
                 MirGlobalInit::Constant(_) => None,
             };
             let slot = FunctionSlot::Global(index);
             match contents {
+                Some(closures) if closures.is_empty() => slots.record(slot, SlotContents::Absent),
                 Some(closures) => {
                     for id in closures {
                         slots.record(slot, closure_contents(mir, id));
@@ -312,7 +360,7 @@ impl SlotFunctions {
         }
         match self.slots.get(&slot)? {
             SlotContents::Closures(_, closure) => Some(*closure),
-            SlotContents::Unknown => None,
+            SlotContents::Unknown | SlotContents::Absent => None,
         }
     }
 
@@ -339,6 +387,22 @@ impl SlotFunctions {
         })
     }
 
+    /// The function item that `held` is a value of whichever function it is, by
+    /// the one of them that is stored first; `None` where it can be something
+    /// else, or where what it can be is not known.
+    pub(super) fn one_item<'m>(&self, mir: &'m Mir, held: &HeldFunction) -> Option<&'m MirClosure> {
+        let functions = self.functions(mir, held)?;
+        let mut wrappers = functions.iter().map(|owner| match owner {
+            BodyOwner::Closure(id) => mir.closure(*id),
+            BodyOwner::Function(_) => None,
+        });
+        let first = wrappers.next()??;
+        let item = first.function_item_key?;
+        wrappers
+            .all(|other| other.is_some_and(|wrapper| wrapper.function_item_key == Some(item)))
+            .then_some(first)
+    }
+
     /// Every function `held` can be, when they are known: the one of the body,
     /// those stored into the global, or, for a member, the methods of its name,
     /// the closures stored into the field and those its getters answer.
@@ -352,6 +416,9 @@ impl SlotFunctions {
                     return None;
                 }
                 self.stored.get(&slot)?.as_deref().map(closures)
+            }
+            HeldFunction::Captured(closure, local) => {
+                self.functions(mir, self.captured.get(&(*closure, *local))?)
             }
             HeldFunction::Answer(function) => {
                 let mut answered = Vec::new();
@@ -400,6 +467,7 @@ impl SlotFunctions {
                 }
             }
             SlotContents::Unknown => *stored = None,
+            SlotContents::Absent => {}
         }
         let merged = match (self.slots.get(&slot), contents) {
             (None, first_store) => first_store,
@@ -415,7 +483,7 @@ impl SlotFunctions {
 
     /// Record every slot store in one body.
     fn scan_body(&mut self, mir: &Mir, scanned: MirBody<'_>, shared: &SharedLocals) {
-        let body = &OwnBody::of(scanned, shared);
+        let body = &OwnBody::of(mir, scanned, shared);
         let stores = body.blocks.iter().flat_map(|block| &block.statements);
         for statement in stores {
             let (slot, value) = match statement {
@@ -459,7 +527,7 @@ impl SlotFunctions {
         properties: &HashMap<&str, HashSet<Symbol>>,
         shared: &SharedLocals,
     ) {
-        let own = OwnBody::of(body, shared);
+        let own = OwnBody::of(mir, body, shared);
         let values = body.blocks.iter().flat_map(BasicBlock::values);
         for value in values {
             let Rvalue::Dict(entries) = value else {
@@ -559,6 +627,41 @@ fn reads_field(
             if matches!(operand_source(body, operand), Some(Written::Value(source)) if read(source)))
 }
 
+/// Where each captured function of `mir` comes from.
+///
+/// A closure can run at any time after it is created, so a local that gets a
+/// second value is left out. Before it has its one value there is no function.
+fn captured_functions(
+    mir: &Mir,
+    shared: &SharedLocals,
+) -> HashMap<(ClosureId, LocalId), HeldFunction> {
+    let mut found = HashMap::new();
+    for (closure, lookup) in mir.closures.iter().zip(mir.closure_sites()) {
+        let SiteLookup::One(site) = lookup else {
+            continue;
+        };
+        let Some(creator) = mir.body(site.owner) else {
+            continue;
+        };
+        for capture in &closure.captures {
+            let present = match mir.types.get(capture.ty) {
+                Some(Type::Optional(payload, _)) => *payload,
+                _ => capture.ty,
+            };
+            let is_function = matches!(mir.types.get(present), Some(Type::Function(_)));
+            let (true, Some(target)) = (is_function, capture.target_local) else {
+                continue;
+            };
+            let source = Operand::Copy(Place::Local(capture.source_local));
+            let own = OwnBody::of(mir, creator, shared);
+            if let Some(held) = HeldFunction::of(mir, &own, creator.locals, &source) {
+                found.insert((closure.id, target), held);
+            }
+        }
+    }
+    found
+}
+
 /// The closures a body returns, when every `return` returns one.
 fn returned_closures(body: &OwnBody<'_>) -> Option<Vec<ClosureId>> {
     let returned = body
@@ -590,6 +693,12 @@ fn stored_closure(mir: &Mir, body: &OwnBody<'_>, value: &Rvalue) -> SlotContents
 /// The closure an operand of a body holds, followed through the body's
 /// single-assignment locals.
 fn operand_closure(mir: &Mir, body: &OwnBody<'_>, operand: &Operand) -> SlotContents {
+    if matches!(
+        operand,
+        Operand::Const(Constant::Undefined | Constant::None)
+    ) {
+        return SlotContents::Absent;
+    }
     match operand_source(body, operand) {
         Some(Written::Value(Rvalue::Closure { id, .. })) => closure_contents(mir, *id),
         _ => SlotContents::Unknown,
@@ -605,6 +714,10 @@ fn operand_source<'b>(body: &OwnBody<'b>, operand: &Operand) -> Option<Written<'
         return None;
     };
     for _ in 0..COPY_CHAIN_LIMIT {
+        // Whether another body writes it is asked where it was captured.
+        if let Some(closure) = body.capturing(local) {
+            return Some(Written::Captured(closure, local));
+        }
         // A closure that writes it can have run since.
         if (body.is_shared)(local) {
             return None;

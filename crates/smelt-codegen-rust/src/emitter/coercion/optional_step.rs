@@ -177,6 +177,14 @@ impl FunctionEmitter<'_> {
             Layers::of(source_undefined, source_null),
             Layers::of(target_undefined, target_null),
         );
+        // An absent value the target has no layer for is one of its type
+        // parameter's, in that arm of the union.
+        if self.erased_parameter_arm(wanted).is_some()
+            && into != Layers::None
+            && (source_undefined && !target_undefined || source_null && !target_null)
+        {
+            return Some(OptionalStep::ByAbsence);
+        }
         // An erased target can hold either absence as a tag, so it takes the
         // ordinary erasure, which keeps them apart.
         let into_erased = matches!(
@@ -306,10 +314,16 @@ impl FunctionEmitter<'_> {
             }
             OptionalStep::Unwrapped => {
                 let absence = self.optional_absence(source);
-                Ok(match self.held_absence(target, absence, scope)? {
-                    Some(absent) => owned.postfix(format!(".unwrap_or({})", absent.delimited())),
-                    None => owned.postfix(PRESENT_AFTER_NARROWING),
-                })
+                // One narrowed to the union it holds is present.
+                let absent_value = self.held_absence(target, absence, scope)?;
+                Ok(
+                    match absent_value.filter(|_| self.concrete_union_members(target).is_none()) {
+                        Some(absent) => {
+                            owned.postfix(format!(".unwrap_or({})", absent.delimited()))
+                        }
+                        None => owned.postfix(PRESENT_AFTER_NARROWING),
+                    },
+                )
             }
             OptionalStep::UnwrappedConverted => {
                 let optional = (payload(source), self.optional_absence(source));

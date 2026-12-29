@@ -378,19 +378,13 @@ pub(super) fn for_each_emitted_body(
         visit(emitter, owner)?;
         for closure in closures.get(&owner.index()).into_iter().flatten() {
             let function = FunctionEmitter::closure_function(mir, closure, None)?;
-            visit(
-                &emitter.child_for_closure(&function, &closure.captures)?,
-                owner,
-            )?;
+            visit(&emitter.child_for_closure(&function, closure)?, owner)?;
             // The wrapper of a function read as a value is rendered again in
             // that function's shared accessor, a module-level item no type
             // parameter is in scope of.
             if closure.function_item_key.is_some() {
                 let _module_level = HoistedModuleItemScope::enter(emitter);
-                visit(
-                    &emitter.child_for_closure(&function, &closure.captures)?,
-                    owner,
-                )?;
+                visit(&emitter.child_for_closure(&function, closure)?, owner)?;
             }
         }
         Ok::<(), EmitError>(())

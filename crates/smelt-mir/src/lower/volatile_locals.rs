@@ -563,6 +563,21 @@ fn assigned_fields(krate: &smelt_hir::Crate) -> FieldWrites {
             {
                 writes.any_field(&krate.types, ty);
             }
+            // `Reflect.set(o, k, v)` and `Object.defineProperty(o, k, d)`, of an object
+            // seen through its erased view.
+            if let ExprKind::ReflectSet { key, .. } = expr.kind {
+                if let Some(ExprKind::Literal(smelt_hir::Literal::String(name))) =
+                    expr_kind(body, key)
+                {
+                    writes.named_field(name);
+                } else {
+                    writes.any_field_of_anything = true;
+                }
+            }
+            writes.any_field_of_anything |= matches!(
+                expr.kind,
+                ExprKind::DefineProperties { .. } | ExprKind::ReflectDefine { .. }
+            );
             // `re.test(s)` writes `re.lastIndex`, in whatever function it is.
             if let Some(ty) = expr
                 .kind
