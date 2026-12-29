@@ -713,13 +713,13 @@ impl FunctionEmitter<'_> {
             &self.part_scope(source, 1, scope),
         )?;
         let collected = self.collected_container_type(target, scope)?;
-        if let Some(kept) = kept {
+        if let Some(stray) = kept {
             return Ok(RustExpr::opaque(format!(
                 "{}.smelt_carried().map(|(smelt_key, smelt_value)| ({}, match smelt_value {{ Ok(smelt_value) => {}, Err(smelt_stray) => {} }})).collect::<{collected}>()",
                 value.tight(),
                 key_text.delimited(),
                 item.delimited(),
-                kept.delimited()
+                stray.delimited()
             )));
         }
         Ok(RustExpr::opaque(format!(

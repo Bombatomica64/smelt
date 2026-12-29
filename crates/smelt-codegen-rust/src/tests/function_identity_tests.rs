@@ -62,7 +62,7 @@ fn an_optional_instance_compares_by_key_with_its_interface() {
     }
     assert!(body("last").contains(".map(Some)"), "{}", body("last"));
     assert!(
-        body("held").contains("Some(Loop(LoopSmeltView::Knot(k.0.clone())))"),
+        body("held").contains("Some(Loop(LoopSmeltView::Knot(k.0)))"),
         "{}",
         body("held")
     );

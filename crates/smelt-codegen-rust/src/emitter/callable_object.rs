@@ -13,7 +13,7 @@ impl FunctionEmitter<'_> {
         if self.is_reference_class_type(ty) {
             return RustExpr::atom(format!(
                 "{{ let smelt_callable_slot = {}.0.borrow().{SMELT_CALL}.clone(); smelt_callable_slot }}",
-                object.tight()
+                object.read_in_place().tight()
             ))
             .owned();
         }

@@ -1363,12 +1363,12 @@ impl FunctionEmitter<'_> {
         let value = RustExpr::bound("smelt_value");
         let value_text = self.rendered_at_type(&value, *source_value, *target_value, &scope)?;
         let receiver = self.operand_expr(source)?.read_in_place();
-        if let Some(kept) = kept {
+        if let Some(stray) = kept {
             return Ok(Some(receiver.postfix(format!(
                 ".smelt_carried().map(|(smelt_key, smelt_value)| ({key_text}, match smelt_value {{ Ok(smelt_value) => {value_text}, Err(smelt_stray) => {kept} }}))",
                 key_text = key_text.delimited(),
                 value_text = value_text.delimited(),
-                kept = kept.delimited()
+                kept = stray.delimited()
             ))));
         }
         Ok(Some(receiver.postfix(format!(
