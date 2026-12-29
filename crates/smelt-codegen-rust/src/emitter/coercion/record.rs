@@ -1273,7 +1273,8 @@ pub(crate) fn erased_function_field_expr(
             };
             if rest_item(index, *param).is_some() {
                 return format!(
-                    "{reference}smelt_args.iter().skip({index}).cloned().map(SmeltFromUnknown::smelt_from_unknown).collect()"
+                    "{reference}{}.map(SmeltFromUnknown::smelt_from_unknown).collect()",
+                    taken_arguments::REMAINING
                 );
             }
             format!(
@@ -1305,8 +1306,8 @@ pub(crate) fn erased_function_field_expr(
     } else {
         format!("Ok::<SmeltUnknown, {ERROR_BOX}>(({call}).into_smelt_unknown())")
     };
-    let body =
-        taken_arguments::taking(function.params.len(), RustExpr::atom(returned)).into_string();
+    let taken = function.rest.unwrap_or(function.params.len());
+    let body = taken_arguments::taking(taken, RustExpr::atom(returned)).into_string();
     let adapter = |callable: &str| {
         format!(
             "{{ let smelt_function_value: {rendered} = {callable}; let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {body}); smelt_link_function_identity(&smelt_erased_function, &smelt_function_origin); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }}"
