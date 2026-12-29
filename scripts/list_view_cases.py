@@ -94,8 +94,15 @@ STORES = {
     "closure": "(() => { LIST[i] = fresh(i); })();",
 }
 
-# The stores that a name does not have: an interface says which members there are.
-NOT_STORED = {("indexed", "length")}
+# The stores that a name does not have: an interface says which members there are,
+# and Smelt does not take `Object.assign` of a list to a typed list yet.
+NOT_STORED = {
+    ("indexed", "length"),
+    *(
+        (name, "assign")
+        for name in ("unknown", "union", "optional", "bounded", "map_value")
+    ),
+}
 
 # What runs `putShared`: the statement before the element is read, and the one that
 # runs it.

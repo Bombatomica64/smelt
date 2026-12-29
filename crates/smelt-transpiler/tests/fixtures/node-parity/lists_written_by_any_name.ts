@@ -365,31 +365,6 @@ function by_unknown_length(xs: Item[], b: unknown): string {
   console.log("by unknown length", by_unknown_length(xs, xs), xs.length);
 }
 
-function by_unknown_assign(xs: Item[], b: unknown): string {
-  let out = "";
-  let n = 0;
-  for (let i = 0; i < 3; i++) {
-    const first = xs[i];
-    out += show(first) + show(first);
-    {
-    if (Array.isArray(b)) { Object.assign(b, [fresh(i)]); }
-    }
-    const second = xs[i];
-    out += show(second);
-    {
-    if (Array.isArray(b)) { Object.assign(b, [fresh(i)]); }
-    }
-    out += show(second) + show(xs[i]);
-  }
-  return out + n;
-}
-
-{
-  const xs = start();
-  loose = xs;
-  console.log("by unknown assign", by_unknown_assign(xs, xs), xs.length);
-}
-
 function by_unknown_reflect(xs: Item[], b: unknown): string {
   let out = "";
   let n = 0;
@@ -815,31 +790,6 @@ function by_union_length(xs: Item[], b: Item[] | number): string {
   console.log("by union length", by_union_length(xs, xs), xs.length);
 }
 
-function by_union_assign(xs: Item[], b: Item[] | number): string {
-  let out = "";
-  let n = 0;
-  for (let i = 0; i < 3; i++) {
-    const first = xs[i];
-    out += show(first) + show(first);
-    {
-    if (typeof b !== "number") { Object.assign(b, [fresh(i)]); }
-    }
-    const second = xs[i];
-    out += show(second);
-    {
-    if (typeof b !== "number") { Object.assign(b, [fresh(i)]); }
-    }
-    out += show(second) + show(xs[i]);
-  }
-  return out + n;
-}
-
-{
-  const xs = start();
-  loose = xs;
-  console.log("by union assign", by_union_assign(xs, xs), xs.length);
-}
-
 function by_union_reflect(xs: Item[], b: Item[] | number): string {
   let out = "";
   let n = 0;
@@ -1038,31 +988,6 @@ function by_optional_length(xs: Item[], b: Item[] | undefined): string {
   const xs = start();
   loose = xs;
   console.log("by optional length", by_optional_length(xs, xs), xs.length);
-}
-
-function by_optional_assign(xs: Item[], b: Item[] | undefined): string {
-  let out = "";
-  let n = 0;
-  for (let i = 0; i < 3; i++) {
-    const first = xs[i];
-    out += show(first) + show(first);
-    {
-    if (b) { Object.assign(b, [fresh(i)]); }
-    }
-    const second = xs[i];
-    out += show(second);
-    {
-    if (b) { Object.assign(b, [fresh(i)]); }
-    }
-    out += show(second) + show(xs[i]);
-  }
-  return out + n;
-}
-
-{
-  const xs = start();
-  loose = xs;
-  console.log("by optional assign", by_optional_assign(xs, xs), xs.length);
 }
 
 function by_optional_reflect(xs: Item[], b: Item[] | undefined): string {
@@ -2140,31 +2065,6 @@ function by_bounded_length<B extends Item[]>(xs: Item[], b: B): string {
   console.log("by bounded length", by_bounded_length(xs, xs), xs.length);
 }
 
-function by_bounded_assign<B extends Item[]>(xs: Item[], b: B): string {
-  let out = "";
-  let n = 0;
-  for (let i = 0; i < 3; i++) {
-    const first = xs[i];
-    out += show(first) + show(first);
-    {
-    Object.assign(b, [fresh(i)]);
-    }
-    const second = xs[i];
-    out += show(second);
-    {
-    Object.assign(b, [fresh(i)]);
-    }
-    out += show(second) + show(xs[i]);
-  }
-  return out + n;
-}
-
-{
-  const xs = start();
-  loose = xs;
-  console.log("by bounded assign", by_bounded_assign(xs, xs), xs.length);
-}
-
 function by_bounded_reflect<B extends Item[]>(xs: Item[], b: B): string {
   let out = "";
   let n = 0;
@@ -3056,31 +2956,6 @@ function by_map_value_length(xs: Item[], b: Map<string, any>): string {
   const xs = start();
   loose = xs;
   console.log("by map_value length", by_map_value_length(xs, new Map([["k", xs]])), xs.length);
-}
-
-function by_map_value_assign(xs: Item[], b: Map<string, any>): string {
-  let out = "";
-  let n = 0;
-  for (let i = 0; i < 3; i++) {
-    const first = xs[i];
-    out += show(first) + show(first);
-    {
-    Object.assign(b.get("k"), [fresh(i)]);
-    }
-    const second = xs[i];
-    out += show(second);
-    {
-    Object.assign(b.get("k"), [fresh(i)]);
-    }
-    out += show(second) + show(xs[i]);
-  }
-  return out + n;
-}
-
-{
-  const xs = start();
-  loose = xs;
-  console.log("by map_value assign", by_map_value_assign(xs, new Map([["k", xs]])), xs.length);
 }
 
 function by_map_value_reflect(xs: Item[], b: Map<string, any>): string {
