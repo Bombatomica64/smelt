@@ -134,6 +134,7 @@ impl<'mir> SettledProgram<'mir> {
     /// `settled` with each property that may hold a value its type does not have
     /// read as it is held where the use takes one ([`smelt_mir::read_kept_values`]).
     fn with_kept_reads(settled: Cow<'mir, Mir>) -> Result<Cow<'mir, Mir>, EmitError> {
+        let spelled = settled.types.late_count();
         let Some(strays) = kept_properties(&settled) else {
             return Ok(settled);
         };
@@ -141,7 +142,7 @@ impl<'mir> SettledProgram<'mir> {
         let types = settled.types.clone();
         let mut copy = settled.into_owned();
         // Planning asked about types the program does not spell.
-        copy.types.forget_late();
+        copy.types.forget_late_after(spelled);
         smelt_mir::read_kept_values(&mut copy, &|object, field| {
             object_records(&types, object).any(|record| {
                 strays.may_be_undeclared(record, field)
