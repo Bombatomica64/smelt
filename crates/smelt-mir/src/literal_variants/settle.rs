@@ -14,7 +14,7 @@
 //! argument and the result of a direct call. A copy between two types converts, as every
 //! copy does.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use smelt_hir::literal_texts::TextUnion;
 use smelt_hir::type_normalize::peel_optional;
@@ -23,16 +23,16 @@ use smelt_hir::{BinOp, PrimitiveCastOp, Span, Symbol, Type, TypeId, TypeInterner
 use super::{LiteralVariants, has};
 use crate::definitions::Slot;
 use crate::stray_properties::receiver_types;
-use crate::text_fields::{Field, TextFields};
+use crate::text_fields::{Field, OtherNames, TextFields};
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, Constant, GlobalProjection, LocalDecl, LocalId, LocalInit, LocalKind,
-    Mir, Operand, Place, ReadMut, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, Constant, GlobalProjection, LocalDecl, LocalId,
+    LocalInit, LocalKind, Mir, Operand, Place, ReadMut, Rvalue, Statement, Terminator,
 };
 
-/// Retypes the variables of `mir` that can be enums. Answers whether there is one. The
-/// objects of `untyped` records may be reached through a value of no type.
-pub fn settle_literal_variants(mir: &mut Mir, untyped: &HashSet<Symbol>) -> bool {
-    let fields = TextFields::of(mir, untyped);
+/// Retypes the variables of `mir` that can be enums. Answers whether there is one.
+/// `names` says how else its objects are reached.
+pub fn settle_literal_variants(mir: &mut Mir, names: &OtherNames) -> bool {
+    let fields = TextFields::of(mir, names);
     let found = LiteralVariants::of(mir, &fields);
     if found.enums.is_empty() {
         return false;
@@ -61,6 +61,8 @@ pub fn settle_literal_variants(mir: &mut Mir, untyped: &HashSet<Symbol>) -> bool
     let properties = properties.collect();
     mir.variants = variants;
     retype(mir, &unions, properties);
+    // The default of a match that names every text is reached no more.
+    crate::reachability::remove_unreachable_blocks(mir);
     true
 }
 
@@ -152,10 +154,7 @@ struct Property {
 }
 
 /// Gives each of `properties` the type of its enum where a record declares it.
-fn retype_properties(
-    mir: &mut Mir,
-    properties: &HashMap<Field, u32>,
-) -> HashMap<Field, Property> {
+fn retype_properties(mir: &mut Mir, properties: &HashMap<Field, u32>) -> HashMap<Field, Property> {
     let mut found = HashMap::new();
     let types = &mut mir.types;
     let mut settle = |record: Symbol, fields: &mut Vec<crate::MirField>| {
@@ -222,12 +221,16 @@ struct Program<'mir> {
 }
 
 impl Program<'_> {
+    /// The texts of `union`.
+    fn texts(&self, union: u32) -> &[String] {
+        let found = usize::try_from(union).ok();
+        let found = found.and_then(|index| self.variants.get(index));
+        found.map_or(&[], TextUnion::texts)
+    }
+
     /// Whether `text` is one of `union`.
     fn is_of(&self, text: &str, union: u32) -> bool {
-        usize::try_from(union)
-            .ok()
-            .and_then(|index| self.variants.get(index))
-            .is_some_and(|own| has(own.texts(), text))
+        has(self.texts(union), text)
     }
 
     /// Makes `constant` the arm of `union` it is the text of. Answers whether it now
@@ -350,6 +353,17 @@ impl Rewriter<'_> {
         }
     }
 
+    /// Whether the enum at `place` may be absent.
+    fn is_optional(&self, place: &Place) -> bool {
+        let ty = match place {
+            Place::Local(local) => self.locals.get(local.index()).map(|decl| decl.ty),
+            Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
+                self.property(place).map(|own| own.ty)
+            }
+        };
+        ty.is_some_and(|ty| matches!(self.types.get(ty), Some(Type::Optional(..))))
+    }
+
     /// The property at `place`, if that is an enum.
     fn property(&self, place: &Place) -> Option<Property> {
         let (object, field) = match place {
@@ -357,7 +371,10 @@ impl Rewriter<'_> {
             Place::Global {
                 base,
                 projection: GlobalProjection::Field(field),
-            } => (*self.program.globals.get(usize::try_from(*base).ok()?)?, field),
+            } => (
+                *self.program.globals.get(usize::try_from(*base).ok()?)?,
+                field,
+            ),
             Place::Local(_) | Place::Index { .. } | Place::Global { .. } => return None,
         };
         self.property_of(object, *field)
@@ -408,7 +425,10 @@ impl Rewriter<'_> {
         field: Option<Symbol>,
         before: &mut Vec<Statement>,
     ) {
-        match ty.zip(field).and_then(|(ty, field)| self.property_of(ty, field)) {
+        match ty
+            .zip(field)
+            .and_then(|(ty, field)| self.property_of(ty, field))
+        {
             Some(own) => self.fitted(value, own.union, before),
             None => self.text(value, before),
         }
@@ -703,18 +723,31 @@ impl Rewriter<'_> {
                 self.given(value, union, before);
             }
             Terminator::Match {
-                scrutinee, arms, ..
+                scrutinee,
+                arms,
+                default,
             } => {
                 let union = self.operand_union(scrutinee).filter(|union| {
                     arms.iter().all(|arm| {
                         matches!(&arm.label, Constant::String(text) if self.program.is_of(text, *union))
                     })
                 });
+                let is_optional = scrutinee
+                    .place()
+                    .is_some_and(|place| self.is_optional(place));
                 self.given(scrutinee, union, before);
+                let Some(union) = union else { return };
+                // Nothing is left for the default when the arms name every text.
+                if !is_optional
+                    && self.program.texts(union).iter().all(|text| {
+                        let mut labels = arms.iter().map(|arm| &arm.label);
+                        labels.any(|label| matches!(label, Constant::String(one) if one == text))
+                    })
+                {
+                    *default = None;
+                }
                 for arm in arms {
-                    if let Some(union) = union {
-                        self.program.name_text(&mut arm.label, union);
-                    }
+                    self.program.name_text(&mut arm.label, union);
                 }
             }
             Terminator::Await {

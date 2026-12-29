@@ -115,10 +115,10 @@ impl<'mir> PropertyKey<'mir> {
         let (object, key) = match place {
             Place::Local(_) => return None,
             Place::Field { base, field } => (body.local_decl(*base)?.ty, Self::Field(*field)),
-            Place::Index { base, index, .. } => {
-                (body.local_decl(*base)?.ty, Self::of_index(index))
+            Place::Index { base, index, .. } => (body.local_decl(*base)?.ty, Self::of_index(index)),
+            Place::Global { base, projection } => {
+                (mir.global(*base)?.ty, projected_key(projection))
             }
-            Place::Global { base, projection } => (mir.global(*base)?.ty, projected_key(projection)),
         };
         Some((object, key))
     }
@@ -566,9 +566,9 @@ const fn changed_property(value: &Rvalue) -> Option<(LocalId, PropertyKey<'_>)> 
 
 /// One property of a record.
 #[derive(Debug, Clone)]
-pub(crate) struct Property {
+struct Property {
     /// Its symbol.
-    pub(crate) symbol: Symbol,
+    symbol: Symbol,
     /// Its name in the source.
     name: String,
     /// Its type.
@@ -601,7 +601,7 @@ struct Record {
 
 /// What an object is seen as.
 #[derive(Debug, Clone)]
-pub(crate) enum Seen {
+enum Seen {
     /// A record, by name, with its properties at the type arguments seen.
     Record(Symbol, Vec<Property>),
     /// A dictionary with text keys and typed values.
@@ -1054,23 +1054,6 @@ impl StrayProperties {
                     .extend(wide);
             }
         }
-    }
-
-    /// What each record type and typed dictionary of the program is seen as.
-    pub(crate) fn views(&self) -> impl Iterator<Item = &Seen> {
-        self.seen.values()
-    }
-
-    /// Whether an object of the record `owner` with the properties `stored` can be
-    /// seen as `view`.
-    pub(crate) fn shows(&self, view: &Seen, owner: Symbol, stored: &[Property]) -> bool {
-        view.shows(&self.types, owner, stored, self.computed.get(&owner))
-    }
-
-    /// Whether an instance of `owner` answers `property` by a getter or a method.
-    pub(crate) fn answers(&self, owner: Symbol, property: Symbol) -> bool {
-        let answered = self.computed.get(&owner);
-        answered.is_some_and(|names| names.contains(&property))
     }
 
     /// Whether the property `property` of the record `owner` is one.

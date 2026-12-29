@@ -13,7 +13,7 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    Base64Op, CryptoOp, HashOp, HostModuleOp, Language, PathOp, PrimitiveCastOp,
+    Base64Op, CryptoOp, HashOp, HostModuleOp, Language, PathOp, PrimitiveCastOp, StaticMember,
     StringNormalizeForm, Symbol, Type, TypeId,
 };
 
@@ -22,8 +22,8 @@ use crate::closure_sites::SiteLookup;
 use crate::opt::shared_locals::SharedLocals;
 use crate::text_fields::TextFields;
 use crate::{
-    BodyOwner, Callee, Constant, FuncId, GlobalProjection, HirOrigin, LocalId, Mir, MirBody, MirFunction,
-    MirGlobalInit, Operand, Place, Rvalue, Statement, Terminator,
+    BodyOwner, Callee, Constant, FuncId, GlobalProjection, HirOrigin, LocalId, Mir, MirBody,
+    MirFunction, MirGlobalInit, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// What the program puts in the properties of its records.
@@ -116,10 +116,16 @@ pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow<'mir>) -> Definitions<
     let mut found = Definitions::default();
     // A test compares whole texts.
     let shared = matches!(follow, Follow::Whole(_)).then(|| SharedLocals::of(mir));
+    let classes = classes_as_values(mir);
     let called: HashSet<FuncId> = mir
         .functions
         .iter()
-        .filter(|function| calls_are_direct(function))
+        .filter(|function| {
+            let constructs = |class| classes.as_ref().is_some_and(|all| !all.contains(class));
+            calls_are_direct(function)
+                || function.language == Language::TypeScript
+                    && matches!(&function.origin, HirOrigin::ClassConstructor { class, .. } if constructs(class))
+        })
         .map(|function| function.id)
         .collect();
     for (index, global) in mir.globals.iter().enumerate() {
@@ -174,6 +180,26 @@ pub(crate) fn calls_are_direct(function: &MirFunction) -> bool {
         && function.language == Language::TypeScript
         && !function.is_generator
         && !function.is_test
+}
+
+/// The classes the program has as values, which code that does not know the class can
+/// construct. `None` when it reads one that is not known here.
+fn classes_as_values(mir: &Mir) -> Option<HashSet<Symbol>> {
+    let mut found = HashSet::new();
+    let blocks = mir.bodies().flat_map(|body| body.blocks);
+    for value in blocks.flat_map(crate::BasicBlock::values) {
+        match value {
+            Rvalue::ClassValue { class, .. } => {
+                found.insert(*class);
+            }
+            Rvalue::StaticDispatch {
+                member: StaticMember::ClassValue | StaticMember::Construct,
+                ..
+            } => return None,
+            _ => {}
+        }
+    }
+    Some(found)
 }
 
 /// A value whose text is that of `slot`.
@@ -310,7 +336,7 @@ fn define_by_terminator<'mir>(
                     reader.value(value)
                 }
                 Callee::BaseInit(function) => {
-                    pass_arguments(reader, *function, args, false, found);
+                    pass_arguments(reader, *function, args, called.contains(function), found);
                     Made::Anything
                 }
                 Callee::Indirect(_) | Callee::Builtin(_) => Made::Anything,

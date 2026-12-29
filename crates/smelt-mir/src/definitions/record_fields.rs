@@ -6,13 +6,14 @@
 //! is made or changed gives its properties any text. One is not seen here: an object
 //! that comes from a value of no type, whose record has no followed property.
 
-use smelt_hir::{RecordMerge, Symbol, TypeId};
+use smelt_hir::{RecordMerge, Symbol, Type, TypeId};
 
 use super::{Definitions, Made, Reader, Slot, of_slot};
-use crate::int_bools::{operand_ty, place_ty};
+use crate::int_bools::{declared_field, operand_ty, place_ty};
+use crate::lower::settled_fields;
 use crate::stray_properties::{PropertyKey, receiver_types};
 use crate::text_fields::record_name;
-use crate::{LocalId, Operand, Place, Rvalue};
+use crate::{BodyOwner, LocalId, Operand, Place, Rvalue};
 
 impl<'mir> Reader<'mir> {
     /// Where the text of the property `field` of an object of type `ty` comes from.
@@ -76,8 +77,11 @@ impl<'mir> Reader<'mir> {
             self.hand(operand, ty, found);
         } else if let Rvalue::Dict(entries) = value {
             self.fill(entries, ty, found);
-        } else if let Rvalue::Struct { fields, .. } = value {
+        } else if let Rvalue::Struct { class, fields } = value {
             self.set(fields, ty, found);
+            for slot in self.unset(*class, fields) {
+                found.add(slot, Made::Anything);
+            }
         } else if let Rvalue::RecordSpread {
             entries, copies, ..
         } = value
@@ -96,6 +100,44 @@ impl<'mir> Reader<'mir> {
         {
             self.change(ty, found);
         }
+    }
+
+    /// The followed properties that an object of `class` can be seen without, when it is
+    /// made with `entries`. One that may be left out is `undefined` there, which is no
+    /// text; any other shows what is made up for it.
+    ///
+    /// A constructor stores the rest after it makes the object, before anything sees
+    /// it, and the constructor of the class it extends answers for what it inherits.
+    fn unset(&self, class: Symbol, entries: &[(Symbol, Operand)]) -> Vec<Slot> {
+        let Some(fields) = self.fields else {
+            return Vec::new();
+        };
+        let built = match self.body.owner {
+            BodyOwner::Function(id) => self.mir.function(id),
+            BodyOwner::Closure(_) => None,
+        };
+        let built = built.and_then(|function| settled_fields(self.mir, function));
+        let settled = built
+            .filter(|(own, _)| *own == class)
+            .map(|(_, stored)| stored);
+        let own = self.mir.class_named(class).map(|found| &found.fields);
+        let is_own = |name| own.is_some_and(|all| all.iter().any(|field| field.name == name));
+        let is_optional = |name| {
+            let declared = declared_field(self.mir, class, name);
+            declared.is_some_and(|field| {
+                matches!(self.mir.types.get(field.ty), Some(Type::Optional(..)))
+            })
+        };
+        let missing = fields.of_record(class).filter(|(name, _)| {
+            let is_given = entries.iter().any(|(given, _)| given == name);
+            let is_stored = settled
+                .as_ref()
+                .is_some_and(|stored| stored.contains(name) || !is_own(*name));
+            !is_given && !is_stored && !is_optional(*name)
+        });
+        missing
+            .map(|(_, (record, field))| Slot::Field(record, field))
+            .collect()
     }
 
     /// The definitions of the properties of an object of type `ty` that `entries` give.
@@ -149,7 +191,7 @@ impl<'mir> Reader<'mir> {
         let given = operand_ty(self.mir, self.body, operand);
         let is_dictionary = given.is_some_and(|own| {
             let mut held = receiver_types(types, own).into_iter();
-            held.any(|one| matches!(types.get(one), Some(smelt_hir::Type::Dict(..))))
+            held.any(|one| matches!(types.get(one), Some(Type::Dict(..))))
         });
         if !is_dictionary {
             return;

@@ -9,8 +9,8 @@
 //! ```
 //!
 //! `stop` writes the `mode` of a `Car`, so the two properties are one variable: whatever
-//! is put in either is in both. That is so for each two records one object can be seen
-//! as, which their types say ([`Seen::holds`]). And it is so for the `kind` of each record
+//! is put in either is in both. That is so for each two records an object goes between
+//! ([`OtherNames`]). And it is so for the `kind` of each record
 //! of a union that the program reads the `kind` of: what tells them apart is one enum.
 //!
 //! A property is followed when its declaration states a union of string literals and so
@@ -25,12 +25,21 @@ use smelt_hir::literal_texts::TextUnion;
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Span, Symbol, Type, TypeId};
 
-use crate::int_bools::field_ty;
-use crate::stray_properties::{PropertyKey, Seen, StrayProperties, receiver_types};
+use crate::int_bools::{declared_field, field_ty};
+use crate::stray_properties::{PropertyKey, receiver_types};
 use crate::{Mir, MirBody, Operand, Place, Statement};
 
 /// A property of a record: the names of both.
 pub(crate) type Field = (Symbol, Symbol);
+
+/// The names an object of a record has besides one of that record.
+#[derive(Debug, Default)]
+pub struct OtherNames {
+    /// The records whose objects may have a name of no type, or one of a dictionary.
+    pub untyped: HashSet<Symbol>,
+    /// Each record with another that an object of it is handed on as, or is copied to.
+    pub views: HashSet<(Symbol, Symbol)>,
+}
 
 /// The text properties that are followed.
 #[derive(Debug, Default)]
@@ -42,8 +51,8 @@ pub(crate) struct TextFields {
 }
 
 impl TextFields {
-    /// Those of `mir`. The objects of `untyped` records may have a name of no type.
-    pub(crate) fn of(mir: &Mir, untyped: &HashSet<Symbol>) -> Self {
+    /// Those of `mir`, whose objects have the names `other` says.
+    pub(crate) fn of(mir: &Mir, other: &OtherNames) -> Self {
         let declared = declared_unions(mir);
         if declared.is_empty() {
             return Self::default();
@@ -51,7 +60,7 @@ impl TextFields {
         let names: HashSet<Symbol> = declared.keys().map(|(_, field)| *field).collect();
         let mut groups = Groups::default();
         for (record, field) in declared.keys() {
-            if untyped.contains(record) {
+            if other.untyped.contains(record) {
                 groups.refuse((*record, *field));
             }
         }
@@ -59,7 +68,7 @@ impl TextFields {
             groups.refuse(*field);
         }
         join_heritage(mir, &names, &mut groups);
-        join_views(&StrayProperties::of(mir), &names, &mut groups);
+        join_views(mir, &other.views, &names, &mut groups);
         for body in mir.bodies() {
             join_accesses(mir, body, &names, &mut groups);
         }
@@ -82,7 +91,9 @@ impl TextFields {
 
     /// Every property, with the variable it is.
     pub(crate) fn all(&self) -> impl Iterator<Item = (Field, Field)> + '_ {
-        self.variables.iter().map(|(own, variable)| (*own, *variable))
+        self.variables
+            .iter()
+            .map(|(own, variable)| (*own, *variable))
     }
 
     /// The followed properties of the record `record`, with the variable of each.
@@ -94,7 +105,9 @@ impl TextFields {
 
     /// Each variable, with the texts it is declared to be one of.
     pub(crate) fn unions(&self) -> impl Iterator<Item = (Field, &TextUnion)> {
-        self.unions.iter().map(|(variable, union)| (*variable, union))
+        self.unions
+            .iter()
+            .map(|(variable, union)| (*variable, union))
     }
 }
 
@@ -163,65 +176,52 @@ fn join_heritage(mir: &Mir, names: &HashSet<Symbol>, groups: &mut Groups) {
     }
 }
 
-/// Makes one variable of the properties `names` of each two records that one object can
-/// be seen as.
-fn join_views(strays: &StrayProperties, names: &HashSet<Symbol>, groups: &mut Groups) {
-    let mut views = HashMap::<Symbol, Vec<&Seen>>::new();
-    let mut dictionaries = Vec::new();
-    let mut records = Vec::new();
-    for seen in strays.views() {
-        let Seen::Record(record, properties) = seen else {
-            dictionaries.push(seen);
-            continue;
-        };
-        records.push((*record, properties));
-        for property in properties {
-            if names.contains(&property.symbol) {
-                views.entry(property.symbol).or_default().push(seen);
+/// Makes one variable of the properties `names` of each two records that an object goes
+/// between.
+fn join_views(
+    mir: &Mir,
+    views: &HashSet<(Symbol, Symbol)>,
+    names: &HashSet<Symbol>,
+    groups: &mut Groups,
+) {
+    let has = |record, name| declared_field(mir, record, name).is_some();
+    for (from, to) in views {
+        for name in names {
+            match (has(*from, *name), has(*to, *name)) {
+                (true, true) => groups.join((*from, *name), (*to, *name)),
+                // Something else than a property answers it, or it is added; or the
+                // object is one of another record still.
+                (false, true) => {
+                    for record in seen_with(views, *from) {
+                        groups.refuse((record, *name));
+                    }
+                }
+                (_, false) => {}
             }
         }
     }
-    for (record, stored) in records {
-        let is_seen_as = |view: &Seen| strays.shows(view, record, stored);
-        let in_dictionary = std::cell::LazyCell::new(|| {
-            let mut all = dictionaries.iter();
-            all.any(|view| is_seen_as(view))
-        });
-        for name in names {
-            let own = (record, *name);
-            let has_it = stored.iter().any(|property| property.symbol == *name);
-            // What another view adds is kept beside the object, with no type.
-            if strays.stores(record, *name) || (has_it && *in_dictionary) {
-                groups.refuse(own);
+}
+
+/// The records an object of `record` may have come from or go to by `views`, however
+/// many it takes, and itself.
+fn seen_with(views: &HashSet<(Symbol, Symbol)>, record: Symbol) -> HashSet<Symbol> {
+    let mut found = HashSet::from([record]);
+    loop {
+        let before = found.len();
+        for (from, to) in views {
+            if found.contains(from) || found.contains(to) {
+                found.extend([*from, *to]);
             }
-            // It is not there, and no view adds it or finds a getter or a method.
-            if !has_it && !strays.answers(record, *name) && !strays.stores(record, *name) {
-                continue;
-            }
-            for view in views.get(name).into_iter().flatten() {
-                if let Seen::Record(other, _) = view
-                    && *other != record
-                    && is_seen_as(view)
-                {
-                    if has_it {
-                        groups.join(own, (*other, *name));
-                    } else {
-                        groups.refuse((*other, *name));
-                    }
-                }
-            }
+        }
+        if found.len() == before {
+            return found;
         }
     }
 }
 
 /// Makes one variable of the properties that one read or write in `body` can reach: that
 /// of each record of a union. Refuses those it reaches in another way than by their name.
-fn join_accesses(
-    mir: &Mir,
-    body: MirBody<'_>,
-    names: &HashSet<Symbol>,
-    groups: &mut Groups,
-) {
+fn join_accesses(mir: &Mir, body: MirBody<'_>, names: &HashSet<Symbol>, groups: &mut Groups) {
     let mut see = |place: &Place| {
         let Some((object, key)) = PropertyKey::of_place(mir, body, place) else {
             return;
@@ -308,7 +308,10 @@ impl Groups {
 
     /// The variables, for the properties that are `declared` with a union.
     fn settle(self, declared: &HashMap<Field, &TextUnion>) -> TextFields {
-        let joined = self.next.keys().filter(|field| !declared.contains_key(field));
+        let joined = self
+            .next
+            .keys()
+            .filter(|field| !declared.contains_key(field));
         let undeclared = joined.map(|field| self.root(*field));
         let refused: HashSet<Field> = self
             .refused

@@ -65,7 +65,7 @@ impl FunctionEmitter<'_> {
             let arm_flow = self.emit_match_arm(self.block(default_block)?, join, out)?;
             arms_diverge = arms_diverge && arm_flow.diverges();
             out.push_str("        }\n");
-        } else {
+        } else if !labels.name_all {
             // A synthesized empty catch-all arm falls through, so the match as
             // a whole never diverges.
             out.push_str("        _ => {}\n");
@@ -243,7 +243,7 @@ impl FunctionEmitter<'_> {
                 &mut visited.clone(),
             )?;
             out.push_str("        }\n");
-        } else {
+        } else if !labels.name_all {
             out.push_str("        _ => {}\n");
         }
         // Every arm ended with the set reset to the snapshot; close the
@@ -371,9 +371,11 @@ impl FunctionEmitter<'_> {
         arms: &[smelt_mir::MatchArm],
         out: &mut String,
     ) -> Result<MatchLabels, EmitError> {
+        let scrutinee_ty = self.operand_ty(scrutinee)?;
         let labels = MatchLabels {
-            scrutinee_ty: self.operand_ty(scrutinee)?,
+            scrutinee_ty,
             by_units: self.match_reads_units(scrutinee, arms)?,
+            name_all: self.mir.arms_name_all(scrutinee_ty, arms),
         };
         let reads_element = scrutinee
             .place()
@@ -482,6 +484,7 @@ impl FunctionEmitter<'_> {
         MatchLabels {
             scrutinee_ty,
             by_units,
+            ..
         }: MatchLabels,
     ) -> Result<String, EmitError> {
         if by_units {
@@ -535,6 +538,8 @@ pub(super) struct MatchLabels {
     scrutinee_ty: TypeId,
     /// Whether the head answers the code units of a string.
     by_units: bool,
+    /// Whether the arms name every value there is, so that nothing is left for a `_`.
+    pub(super) name_all: bool,
 }
 
 /// Where the arms of a function-level `match` rejoin (see

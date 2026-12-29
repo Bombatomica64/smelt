@@ -128,6 +128,7 @@ mod module_map;
 pub(crate) mod names;
 mod object_text;
 mod options;
+pub(crate) mod other_names;
 mod packed_calls;
 pub(crate) mod param_scopes;
 pub(crate) mod place_types;

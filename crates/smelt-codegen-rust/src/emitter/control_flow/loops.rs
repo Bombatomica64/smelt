@@ -770,7 +770,8 @@ impl FunctionEmitter<'_> {
                 self.emit_join_region_arm(default_block, join, stop, out)?;
                 out.push_str("        }\n");
             }
-            _ => out.push_str("        _ => {}\n"),
+            None if labels.name_all => {}
+            Some(_) | None => out.push_str("        _ => {}\n"),
         }
         match_declared.close();
         out.push_str("    }\n");

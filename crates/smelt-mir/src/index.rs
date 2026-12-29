@@ -298,6 +298,22 @@ impl Mir {
             .get(*self.lookups().names.interfaces.get(&name)?)
     }
 
+    /// Whether `arms` name every value of type `ty`: each text of an enum of texts.
+    #[must_use]
+    pub fn arms_name_all(&self, ty: smelt_hir::TypeId, arms: &[crate::MatchArm]) -> bool {
+        let Some(smelt_hir::Type::Variants(union)) = self.types.get(ty) else {
+            return false;
+        };
+        let found = usize::try_from(*union).ok();
+        let found = found.and_then(|index| self.variants.get(index));
+        found.is_some_and(|own| {
+            own.texts().iter().all(|text| {
+                let mut labels = arms.iter().map(|arm| &arm.label);
+                labels.any(|label| matches!(label, crate::Constant::Variant(_, one) if one == text))
+            })
+        })
+    }
+
     /// Whether a class is named `name`.
     #[must_use]
     pub fn has_class(&self, name: Symbol) -> bool {

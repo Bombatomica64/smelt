@@ -372,10 +372,7 @@ impl FunctionEmitter<'_> {
     /// lowers to a type whose `Copy`-ness depends on its parameters, and a wrong
     /// answer here would emit a move out of a borrowed place.
     fn place_type_is_copy_scalar(&self, place: &Place) -> Result<bool, EmitError> {
-        Ok(matches!(
-            self.mir.types.get(self.place_ty(place)?),
-            Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::Variants(_))
-        ))
+        Ok(self.passes_by_copy(self.place_ty(place)?))
     }
 
     /// Render one argument for a parameter the callee takes by shared reference.

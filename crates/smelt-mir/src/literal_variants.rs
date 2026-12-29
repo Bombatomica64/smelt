@@ -40,6 +40,7 @@ mod settle;
 pub use settle::settle_literal_variants;
 
 use crate::definitions::{self, Definitions, Follow, Made, Slot, Source};
+pub use crate::text_fields::OtherNames;
 use crate::text_fields::{Field, TextFields};
 use crate::{BodyOwner, FuncId, LocalId, LocalKind, Mir};
 
@@ -164,10 +165,7 @@ fn is_text(mir: &Mir, ty: TypeId) -> bool {
 }
 
 /// The union each variable is declared with.
-fn declared_unions<'mir>(
-    mir: &'mir Mir,
-    fields: &'mir TextFields,
-) -> HashMap<Slot, Texts<'mir>> {
+fn declared_unions<'mir>(mir: &'mir Mir, fields: &'mir TextFields) -> HashMap<Slot, Texts<'mir>> {
     let noted: HashMap<Span, &TextUnion> = mir
         .literal_texts
         .iter()

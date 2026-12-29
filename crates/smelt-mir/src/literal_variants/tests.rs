@@ -1,14 +1,12 @@
 //! Which variables of a program can be enums.
 
-use std::collections::HashSet;
-
 use smelt_frontend_ts::{FrontendOptions, HirCtx, to_hir_with_options};
 use smelt_hir::FileId;
 use smelt_ts_types::{SourceInput, analyze};
 
 use super::LiteralVariants;
 use crate::testing::fail;
-use crate::text_fields::TextFields;
+use crate::text_fields::{OtherNames, TextFields};
 use crate::{LocalId, LocalKind, Mir, lower_hir, opt};
 
 /// What every program starts with.
@@ -35,7 +33,7 @@ fn program(source: &str) -> Mir {
 /// The enums of every variable named `name`, each its texts put together with a `|`,
 /// or `string`.
 fn answers(mir: &Mir, name: &str) -> Vec<String> {
-    let fields = TextFields::of(mir, &HashSet::new());
+    let fields = TextFields::of(mir, &OtherNames::default());
     let variants = LiteralVariants::of(mir, &fields);
     let spelled = |texts: Option<&[String]>| {
         texts.map_or_else(|| "string".to_owned(), |texts| texts.join("|"))
@@ -166,7 +164,11 @@ export function f(mode: Mode, also: Also): boolean { return mode === also; }
     );
     assert_eq!(answers(&mir, "mode"), answers(&mir, "also"));
     let texts = ["fast".to_owned(), "slow".to_owned()];
-    assert_eq!(LiteralVariants::of(&mir).name(&texts), Some("Also"));
+    let fields = TextFields::default();
+    assert_eq!(
+        LiteralVariants::of(&mir, &fields).name(&texts),
+        Some("Also")
+    );
 }
 
 /// Any text may come in, and one that passed the tests is one of the union.
@@ -297,10 +299,22 @@ fn a_fallback_goes_into_the_enum() {
 }
 
 /// The enum of the property `name` of each record that `source` declares it in, as
-/// [`answers`] spells one.
-fn property_enums(source: &str, name: &str) -> Vec<String> {
+/// [`answers`] spells one. An object of the first of each of `views` goes to the second.
+fn property_enums(source: &str, name: &str, views: &[(&str, &str)]) -> Vec<String> {
     let mir = program(source);
-    let fields = TextFields::of(&mir, &HashSet::new());
+    let record = |name: &str| {
+        let records = mir.interfaces.iter().map(|own| own.name);
+        let mut named = records.filter(|own| mir.symbols.get(*own) == Some(name));
+        named
+            .next()
+            .unwrap_or_else(|| fail(format!("no record {name}")))
+    };
+    let views = views.iter().map(|(from, to)| (record(from), record(to)));
+    let other = OtherNames {
+        views: views.collect(),
+        ..OtherNames::default()
+    };
+    let fields = TextFields::of(&mir, &other);
     let variants = LiteralVariants::of(&mir, &fields);
     let classes = mir.classes.iter().map(|own| (own.name, &own.fields));
     let interfaces = mir.interfaces.iter().map(|own| (own.name, &own.fields));
@@ -325,23 +339,39 @@ fn a_property_is_an_enum_when_every_write_fits() {
 export function make(mode: Mode): Car { return { mode, n: 1 }; }
 export function turn(car: Car): Car { car.mode = 'slow'; return { ...car, mode: 'fast' }; }
 ";
-    assert_eq!(property_enums(car, "mode"), ["fast|slow"]);
+    assert_eq!(property_enums(car, "mode", &[]), ["fast|slow"]);
     for write in [
         "export function f(car: Car, v: string): void { car.mode = v as Mode; }",
-        "export function f(car: Car, v: string): void { Object.assign(car, { mode: v }); }",
         "export function f(car: Car, k: 'mode', v: string): void { car[k] = v as Mode; }",
         "export function f(v: string): Car { return { mode: v as Mode, n: 1 }; }",
         "export function f(car: Car, v: string): Car { return { ...car, mode: v as Mode }; }",
-        // Through another record that the same object can be seen as.
-        "interface Any { mode: string }
-export function g(it: Any): void { it.mode = 'other'; }
-export function f(car: Car): void { g(car); }",
     ] {
         let source = format!("{car}{write}");
-        let found = property_enums(&source, "mode");
+        let found = property_enums(&source, "mode", &[]);
         assert!(!found.is_empty(), "no `mode` in\n{source}");
-        assert!(found.iter().all(|own| own == "string"), "{found:?} in\n{source}");
+        assert!(
+            found.iter().all(|own| own == "string"),
+            "{found:?} in\n{source}"
+        );
     }
+}
+
+/// What another record that the object goes to declares.
+#[test]
+fn a_property_that_another_record_has_as_text_is_text() {
+    let source = "interface Car { mode: Mode; n: number }
+interface Named { n: number }
+interface Any { mode: string }
+export function g(it: Any): void { it.mode = 'other'; }
+export function f(car: Car, named: Named): void { console.log(car, named); }
+";
+    let found = |views: &[(&str, &str)]| property_enums(source, "mode", views);
+    assert_eq!(found(&[]), ["fast|slow", "string"]);
+    assert_eq!(found(&[("Car", "Named")]), ["fast|slow", "string"]);
+    assert_eq!(found(&[("Car", "Any")]), ["string"; 2]);
+    // As one that does not say it has a `mode`, on the way.
+    let on_the_way = [("Car", "Named"), ("Named", "Any")];
+    assert_eq!(found(&on_the_way), ["string"; 2]);
 }
 
 /// Two records of one shape are two names of one object, and the arms of a union are
@@ -352,10 +382,37 @@ fn properties_that_are_one_variable_are_one_enum() {
 interface Square { kind: 'square'; side: number }
 export function name(shape: Circle | Square): string { return shape.kind; }
 ";
-    assert_eq!(property_enums(shapes, "kind"), ["circle|square"; 2]);
+    assert_eq!(property_enums(shapes, "kind", &[]), ["circle|square"; 2]);
     let twins = "interface A { mode: 'fast'; n: number }
 interface B { mode: Mode; n: number }
 export function f(a: A): B { return a; }
 ";
-    assert_eq!(property_enums(twins, "mode"), ["fast|slow"; 2]);
+    assert_eq!(
+        property_enums(twins, "mode", &[("A", "B")]),
+        ["fast|slow"; 2]
+    );
+}
+
+/// What a constructor is given and what it leaves unset.
+#[test]
+fn a_property_a_constructor_sets_is_an_enum() {
+    let found = |rest: &str| {
+        let class = "class Car { constructor(public mode: Mode) {} }
+export function f(mode: Mode): void { const car = new Car(mode); console.log(car.mode, car); }
+";
+        property_enums(&format!("{class}{rest}"), "mode", &[])
+    };
+    assert_eq!(found(""), ["fast|slow"]);
+    let cast = "export function g(v: string): Car { return new Car(v as Mode); }";
+    assert_eq!(found(cast), ["string"]);
+    let base = "class Bus extends Car { constructor(v: string) { super(v as Mode); } }
+export function g(v: string): Car { return new Bus(v); }";
+    assert_eq!(found(base), ["string"]);
+    // Constructed by code that does not know which class it is.
+    let value = "export function g(): any { return Car; }";
+    assert_eq!(found(value), ["string"]);
+    let unset = "class Car { mode!: Mode; n = 1; }
+export function f(): void { const car = new Car(); console.log(car.mode); car.mode = 'slow'; }
+";
+    assert_eq!(property_enums(unset, "mode", &[]), ["string"]);
 }

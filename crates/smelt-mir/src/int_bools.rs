@@ -23,7 +23,7 @@ use smelt_hir::{
 
 use crate::{
     Callee, Constant, GlobalProjection, LocalId, Mir, MirBody, MirClass, MirClassProtocol,
-    MirFunction, Operand, Place, Rvalue, Statement, Terminator,
+    MirField, MirFunction, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// Whether some `int` of `mir` can hold a `bool`.
@@ -329,17 +329,19 @@ pub(crate) fn field_ty(mir: &Mir, record: TypeId, field: Symbol) -> Option<TypeI
     let Type::Class { name, .. } = held else {
         return None;
     };
-    mir.class_mro(*name)
+    declared_field(mir, *name, field).map(|found| found.ty)
+}
+
+/// The declaration of `field` in the class or interface `record`, or in what it
+/// inherits.
+pub(crate) fn declared_field(mir: &Mir, record: Symbol, field: Symbol) -> Option<&MirField> {
+    let stated = mir.interface_named(record).into_iter();
+    mir.class_mro(record)
         .into_iter()
         .filter_map(|class| mir.class_named(class))
         .flat_map(|class| &class.fields)
-        .chain(
-            mir.interface_named(*name)
-                .into_iter()
-                .flat_map(|interface| &interface.fields),
-        )
+        .chain(stated.flat_map(|interface| &interface.fields))
         .find(|candidate| candidate.name == field)
-        .map(|found| found.ty)
 }
 
 /// The type of an element of the container type `container`.
