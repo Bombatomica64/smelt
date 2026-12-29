@@ -9,7 +9,8 @@
 //! A variable whose type has no value of a parameter in it, only functions that take
 //! or give one (`{ make?: (value: Date) => T }`), holds no missing one either
 //! ([`crate::stored_params`]). One is passed through it all the same when it holds a
-//! function made here, which may be called with it.
+//! function made here, which may be called with it. A missing `T` is in no variable
+//! that only has values of `U`, unless a cast made it one.
 //!
 //! Every operation counts, one this module knows nothing of included: a write to a
 //! property, a `Map`, a variable a closure captures, a call of a function another
@@ -28,14 +29,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Type, TypeId};
+use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
     BodyOwner, Callee, LocalId, Mir, MirBody, Operand, Read, Rvalue, Statement, Terminator,
 };
 
 use crate::{
     generic_bindings::visit_type_params,
-    stored_params::{may_hold_function, stores_type_param},
+    stored_params::{may_hold_function, stored_type_params},
 };
 
 /// A variable of one body of a function: its own, or a closure's.
@@ -46,8 +47,10 @@ pub(crate) type Variable = (BodyOwner, LocalId);
 pub(crate) struct MissingFlow {
     /// The variables each one passes its value to.
     passes: HashMap<Variable, Vec<Variable>>,
-    /// Those whose type has a value of a type parameter in it.
-    storing: HashSet<Variable>,
+    /// The type parameters each one has values of in it, by its type.
+    storing: HashMap<Variable, HashSet<Symbol>>,
+    /// The pairs of `passes` in which the value becomes one of another parameter.
+    casts: HashSet<(Variable, Variable)>,
     /// Those a function can be in, by their type.
     calling: HashSet<Variable>,
     /// Those that hold a function made here, as it is made.
@@ -106,16 +109,49 @@ impl MissingFlow {
         sources: impl IntoIterator<Item = Variable>,
         through: Through,
     ) -> HashSet<Variable> {
-        self.walk(sources, |variable| match through {
-            Through::All => true,
-            // One of a type that is neither is where an element read in place was
-            // used up (`${items[i]}`), and is passed no further.
-            Through::Holding => {
-                self.storing.contains(variable)
-                    || self.holds_own_function(variable)
-                    || !self.calling.contains(variable)
+        match through {
+            Through::All => self.walk(sources, |_| true),
+            Through::Holding => self.holding(sources),
+        }
+    }
+
+    /// The variables that may hold a missing value `sources` do. Each is followed
+    /// as one of its own type parameter.
+    fn holding(&self, sources: impl IntoIterator<Item = Variable>) -> HashSet<Variable> {
+        let every: HashSet<Symbol> = self.storing.values().flatten().copied().collect();
+        let mut used_up = HashSet::new();
+        let mut pending: Vec<(Variable, Symbol)> = Vec::new();
+        for source in sources {
+            // An element read in place is used up in what is made of it
+            // (`${items[i]}`), and is passed no further.
+            if !self.calling.contains(&source) && !self.storing.contains_key(&source) {
+                used_up.insert(source);
             }
-        })
+            let of = if self.holds_own_function(&source) {
+                Some(&every)
+            } else {
+                self.storing.get(&source)
+            };
+            pending.extend(of.into_iter().flatten().map(|param| (source, *param)));
+        }
+        let mut reached = HashSet::new();
+        while let Some((variable, param)) = pending.pop() {
+            let stored = self.storing.get(&variable);
+            let holds = stored.is_some_and(|params| params.contains(&param))
+                || self.holds_own_function(&variable);
+            if !holds || !reached.insert((variable, param)) {
+                continue;
+            }
+            for to in self.passes.get(&variable).into_iter().flatten() {
+                pending.push((*to, param));
+                if self.casts.contains(&(variable, *to)) {
+                    let becomes = self.storing.get(to).into_iter().flatten();
+                    pending.extend(becomes.map(|other| (*to, *other)));
+                }
+            }
+        }
+        used_up.extend(reached.into_iter().map(|(variable, _)| variable));
+        used_up
     }
 
     /// The variables that `sources` reach through those that `keep`, which each
@@ -161,8 +197,9 @@ impl Walk<'_> {
             let Some(ty) = self.mentioned_type(local) else {
                 continue;
             };
-            if stores_type_param(self.mir, ty) {
-                flow.storing.insert((self.body.owner, local));
+            let stored = stored_type_params(self.mir, ty);
+            if !stored.is_empty() {
+                flow.storing.insert((self.body.owner, local), stored);
             }
             if may_hold_function(self.mir, ty) {
                 flow.calling.insert((self.body.owner, local));
@@ -207,11 +244,35 @@ impl Walk<'_> {
         self.join(flow, &read, statement.defs(), is_new);
         if let Some(value) = statement.value() {
             self.closure(flow, value, statement.defs());
+            self.casts(flow, value, statement.defs());
+        }
+    }
+
+    /// Record that `value` makes `dest` of what it reads, by a cast (`item as U`).
+    fn casts(&self, flow: &mut MissingFlow, value: &Rvalue, dest: Option<LocalId>) {
+        let (Rvalue::Use(operand) | Rvalue::UnknownCast { value: operand, .. }) = value else {
+            return;
+        };
+        let mut read = Vec::new();
+        read_locals(operand, &mut read);
+        if let Some(to) = dest.and_then(|local| self.variable(local)) {
+            flow.casts.extend(
+                read.into_iter()
+                    .filter_map(|local| self.variable(local))
+                    .map(|from| (from, to)),
+            );
         }
     }
 
     /// Record what `terminator` passes.
     fn terminator(&self, flow: &mut MissingFlow, terminator: &Terminator) {
+        if let Terminator::Call {
+            callee: Callee::Op(value, _),
+            ..
+        } = terminator
+        {
+            self.casts(flow, value, terminator.defs());
+        }
         let mut read = Vec::new();
         terminator.reads(|operand| read_locals(operand, &mut read));
         let is_new = matches!(terminator, Terminator::Call { callee: Callee::Op(value, _), .. }

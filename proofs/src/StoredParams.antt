@@ -2,7 +2,7 @@
 --
 -- A list read past its end gives `undefined`, which is no value of the type parameter the list is of. A function that
 -- takes or gives a `T` has no value of `T` in it, and nor has a record all of whose fields are such functions.
--- `stores_type_param` in stored_params.rs reads the fields of a record to tell. A record it is reading already, and one
+-- `stored_type_params` in stored_params.rs reads the fields of a record to tell. A record it is reading already, and one
 -- whose fields it does not know, it takes to hold every parameter its arguments mention.
 --
 -- `free_sound`: where the answer is no, every value is one of the type as far as missing elements go, so whatever

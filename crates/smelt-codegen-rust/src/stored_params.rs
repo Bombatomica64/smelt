@@ -17,15 +17,15 @@ use smelt_mir::Mir;
 
 use crate::generic_bindings::collect_type_param_occurrences;
 
-/// Whether a value of type `ty` is one of a type parameter, or has one in it.
-pub(crate) fn stores_type_param(mir: &Mir, ty: TypeId) -> bool {
+/// The type parameters a value of type `ty` is of, or has values of in it.
+pub(crate) fn stored_type_params(mir: &Mir, ty: TypeId) -> HashSet<Symbol> {
     let mut stored = HashSet::new();
     Stored {
         mir,
         open: Vec::new(),
     }
     .add(ty, &mut stored);
-    !stored.is_empty()
+    stored
 }
 
 /// Whether a value of type `ty` can be, or have in it, a function: one of its type

@@ -67,6 +67,17 @@ function ways<T>(items: T[]): string {
 function written<T>(items: T[]): string {
   return `${items[items.length]}`;
 }
+function cast<T, U>(items: T[], other: U): string {
+  const item = items[items.length];
+  const taken = item as unknown as U;
+  const same = [other].map(() => taken);
+  return same[0] === undefined ? "absent" : "there";
+}
+function narrowed<T, U extends T>(items: T[], other: U): string {
+  const item = items[items.length];
+  const taken = item as U;
+  return taken === undefined ? "absent" : other === undefined ? "none" : "there";
+}
 function stored<T>(items: T[]): string {
   const say = (item: T): string => (item === undefined ? "absent" : "there");
   const held = { say, count: items.length };
@@ -112,9 +123,20 @@ function inherited<T>(items: T[]): string {
 function present<T>(items: T[]): string {
   return items.map((item) => (item === undefined ? "absent" : "there")).join();
 }
+function widened<T, U extends T>(items: U[], other: T, own: boolean): T {
+  const read: U = items[items.length];
+  const taken: T = read;
+  return own ? other : taken;
+}
+function widens<V, W extends V>(items: W[], other: V): string {
+  const got: V = widened<V, W>(items, other, false);
+  return got === undefined ? "absent" : "there";
+}
 console.log(direct([1]), direct(["a"]), twice([1]), twice([true]));
 console.log(record([1]), record(["a"]), assigned([1]), assigned(["a"]), listed([1]), listed(["a"]));
 console.log(delayed([1]), delayed(["a"]), swapped([1]), swapped(["a"]), inherited([1]), inherited(["a"]));
 console.log(present([1, 2]), present(["a"]), inRecord([1], { name: "only" }));
 console.log(absent([1]), absent(["a"]), ways([1]), ways(["a"]), ways(["a", "b", "c"]), stored([1]), stored(["a"]));
 console.log(written([1]), written(["a"]), written([true]));
+console.log(cast(["a"], "b"), cast([1], 2), narrowed<string, string>(["a"], "b"));
+console.log(widens(["a"], "b"), widens([1], 2));
