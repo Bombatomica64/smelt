@@ -224,7 +224,8 @@ fn untyped_declarations() -> TestResult {
 /// before one is there say so, and a binding of the same name is the binding.
 ///
 /// Type preservation, on the same source: a read in the other module has the
-/// type of the declaration.
+/// type of the declaration, so `last ?? "none"` has a `string | undefined` on
+/// its left.
 #[test]
 fn declared_globals() -> TestResult {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
@@ -241,9 +242,13 @@ fn declared_globals() -> TestResult {
     agrees_with_node(root, "declared_globals", &[])?;
     let program = generated(root)?;
     ensure(
-        ["fn count() -> f64", "fn label() -> JsString"]
-            .iter()
-            .all(|typed| program.contains(typed)),
+        [
+            "fn count() -> f64",
+            "fn label() -> JsString",
+            ".unwrap_or(JsString::from(\"none\"))",
+        ]
+        .iter()
+        .all(|typed| program.contains(typed)),
         format!("a read of a global is not of its declared type:\n{program}"),
     )
 }
