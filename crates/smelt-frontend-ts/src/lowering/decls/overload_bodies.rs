@@ -1005,7 +1005,10 @@ impl ModuleBuilder<'_> {
                         ExprKind::Closure(closure) => Some(closure.body),
                         _ => None,
                     };
-                    Some((self.value_type(body, expr)?, closure))
+                    let held = self
+                        .entry_that_may_miss(body, expr)
+                        .or_else(|| self.value_type(body, expr))?;
+                    Some((held, closure))
                 })
                 .collect();
         values
@@ -1025,6 +1028,21 @@ impl ModuleBuilder<'_> {
                 _ => ty,
             })
             .collect()
+    }
+
+    /// The type of the lookup behind the value `expr` of `body`, one that a slot with
+    /// no room for a missing entry converted
+    /// ([`Self::absent_static_at_slot`]): `o[k]` of a dictionary, returned as a `T[K]`.
+    fn entry_that_may_miss(&self, body: BodyId, expr: ExprId) -> Option<TypeId> {
+        let value = self.expr_in(body, expr)?;
+        let ExprKind::OptionalCoalesce { optional, fallback } = value.kind else {
+            return None;
+        };
+        // A fallback the source writes has a place of its own.
+        let is_conversion = self.expr_in(body, fallback)?.span == value.span;
+        is_conversion
+            .then(|| self.expr_in(body, optional).map(|read| read.ty))
+            .flatten()
     }
 
     /// The type of each value `body`, the body of `function`, gives its caller,

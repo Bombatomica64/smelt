@@ -921,6 +921,14 @@ impl ModuleBuilder<'_> {
         self.respell_and_lower(facts, id, start, end)
     }
 
+    /// Whether the checker says that the call at `start..end` never answers
+    /// `undefined`.
+    pub(in crate::lowering) fn checker_says_present(&self, start: u32, end: u32) -> bool {
+        self.ts_facts
+            .zip(self.checker_call_type_id(start, end))
+            .is_some_and(|(facts, id)| !checker_type_admits_undefined(facts, id))
+    }
+
     /// Whether the checker types the expression at `start..end` as the
     /// source's `unknown` (a dynamic boundary, see [`Self::checker_call_type`]).
     pub(in crate::lowering) fn checker_types_as_unknown(&self, start: u32, end: u32) -> bool {
