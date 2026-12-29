@@ -276,8 +276,9 @@ pub(super) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
                 most: search.most.saturating_sub(*spent),
                 ..search
             };
-            let group = solve(&standing, clauses, left)?;
+            let mut group = solve(&standing, clauses, left)?;
             *spent = spent.saturating_add(group.found.looked);
+            group.found.looked = *spent;
             for (choice, value) in group.choices.iter().zip(&group.found.values) {
                 open.extend(standing.choose(*choice, *value));
             }

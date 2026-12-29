@@ -53,7 +53,8 @@ pub struct Tried {
     pub parameters: (usize, usize),
     /// How many locals that are no parameter are references.
     pub lent_locals: usize,
-    /// How many partial answers were looked at, in all and in one group.
+    /// How many partial answers were looked at, in all and at most for one group,
+    /// over all rounds.
     pub looked: (usize, usize),
     /// How many groups took too long, and have the best answer that was found by
     /// then.
