@@ -8,7 +8,7 @@
 //! write every list they could reach, and two lists may be one unless their
 //! origins say that they are not.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::captured_reads::{operand_base, written_captures};
 use super::{Analysis, BodyFacts, Frame, LocalTarget, ReqKey, Site, for_each_site};
@@ -20,8 +20,9 @@ use crate::{
 /// an element of.
 #[derive(Debug, Default)]
 pub(crate) struct ListWrites {
-    /// By body, block position and statement, the terminator last.
-    written: HashSet<(BodyKey, Site, LocalId)>,
+    /// By body, block position and statement, the terminator last. Each list
+    /// once, in the order of the locals.
+    written: HashMap<(BodyKey, Site), Vec<LocalId>>,
     /// The variables that a closure puts another value in.
     rebound: HashSet<(BodyKey, LocalId)>,
 }
@@ -31,9 +32,9 @@ impl ListWrites {
     pub(crate) fn compute(mir: &Mir) -> Self {
         let mut analysis = Analysis::new(mir);
         analysis.solve_effects();
-        let mut written = HashSet::new();
+        let mut written: HashMap<(BodyKey, Site), Vec<LocalId>> = HashMap::new();
         // What the callers must keep to for a list to stay as it is.
-        let mut waiting: Vec<((BodyKey, Site, LocalId), Vec<ReqKey>)> = Vec::new();
+        let mut waiting: Vec<((BodyKey, Site), LocalId, Vec<ReqKey>)> = Vec::new();
         for body in &analysis.bodies {
             let lists = analysis.lists_read(body);
             if lists.is_empty() {
@@ -42,30 +43,32 @@ impl ListWrites {
             for_each_site(body.blocks, |site, statement, terminator| {
                 let waits = statement.and_then(Statement::value).is_some_and(suspends)
                     || matches!(terminator, Some(Terminator::Await { .. }));
+                let key = (body.key, site);
                 let effect = analysis.site_effect(Frame::root(body), statement, terminator);
                 for list in &lists {
-                    let key = (body.key, site, *list);
                     if waits || replaces(statement, terminator, *list) {
-                        written.insert(key);
+                        written.entry(key).or_default().push(*list);
                         continue;
                     }
                     match Analysis::interpret(body, &effect, LocalTarget::Local(*list)) {
                         Err(_) => {
-                            written.insert(key);
+                            written.entry(key).or_default().push(*list);
                         }
                         Ok(needed) if needed.is_empty() => {}
-                        Ok(needed) => waiting.push((key, needed)),
+                        Ok(needed) => waiting.push((key, *list, needed)),
                     }
                 }
             });
         }
-        let roots = waiting.iter().flat_map(|(_, needed)| needed).copied();
+        let roots = waiting.iter().flat_map(|(.., needed)| needed).copied();
         let solved = analysis.solve_requirements(roots);
         let holds = |needed: &ReqKey| matches!(solved.get(needed), Some(Ok(_)));
-        let broken = waiting
-            .into_iter()
-            .filter(|(_, needed)| !needed.iter().all(holds));
-        written.extend(broken.map(|(key, _)| key));
+        for (key, list, needed) in waiting {
+            if !needed.iter().all(holds) {
+                written.entry(key).or_default().push(list);
+            }
+        }
+        written.values_mut().for_each(|lists| lists.sort_unstable());
         Self {
             written,
             rebound: written_captures(mir),
@@ -78,10 +81,11 @@ impl ListWrites {
         self.rebound.contains(&(key_of(body), local))
     }
 
-    /// Whether the statement at `site` of `body`, or its terminator, may write an
-    /// element of `list`, put another list in the variable, or take it away.
-    pub(crate) fn may_write(&self, body: BodyOwner, site: Site, list: LocalId) -> bool {
-        self.written.contains(&(key_of(body), site, list))
+    /// The lists that the statement at `site` of `body`, or its terminator, may
+    /// write an element of, take away, or put another list in the variable of.
+    pub(crate) fn at(&self, body: BodyOwner, site: Site) -> &[LocalId] {
+        let found = self.written.get(&(key_of(body), site));
+        found.map_or(&[], Vec::as_slice)
     }
 }
 

@@ -487,10 +487,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             .statement
             .map_or(u32::MAX, |index| u32::try_from(index).unwrap_or(u32::MAX));
         let site = (position, statement);
-        let locals = (0..).map(LocalId).take(self.body.locals.len());
-        let lists: Vec<LocalId> = locals
-            .filter(|list| self.source.writes.may_write(self.body.owner, site, *list))
-            .collect();
+        let lists = self.source.writes.at(self.body.owner, site).to_vec();
         if lists.is_empty() {
             return;
         }
