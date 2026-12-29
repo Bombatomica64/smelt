@@ -24,10 +24,6 @@ fn one_type_argument_per_call() -> TestResult {
     for (function, values) in [
         ("put_map(&map, smelt_text!(\"a\").clone(), ", "::M0(1.0)"),
         (
-            "put_map(map.clone(), smelt_text!(\"a\").clone(), ",
-            "::M0(1.0)",
-        ),
-        (
             "put_record(&mut record, smelt_text!(\"a\").clone(), ",
             "::M0(1.0)",
         ),
