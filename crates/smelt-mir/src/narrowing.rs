@@ -294,6 +294,10 @@ impl<'mir> Tests<'mir> {
     }
 
     /// Whether `value` is of a type that has no absent value.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "what any other operation gives may be absent"
+    )]
     fn stores_present(&self, value: &Rvalue) -> bool {
         match value {
             Rvalue::Use(Operand::Const(constant)) => constant.absence(self.language).is_none(),

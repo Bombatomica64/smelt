@@ -22,10 +22,11 @@ impl<'mir> Reader<'mir> {
             .zip(ty)
             .and_then(|(fields, object)| fields.of_object(self.mir, object, field))
             .map_or(Made::Anything, |variables| {
-                let variables = variables.into_iter();
-                variables.fold(Made::NO_TEXT, |made, (record, name)| {
-                    made.with(of_slot(Slot::Field(record, name)))
-                })
+                variables
+                    .into_iter()
+                    .fold(Made::NO_TEXT, |made, (record, name)| {
+                        made.with(of_slot(Slot::Field(record, name)))
+                    })
             })
     }
 
@@ -112,12 +113,12 @@ impl<'mir> Reader<'mir> {
         let Some(fields) = self.fields else {
             return Vec::new();
         };
-        let built = match self.body.owner {
+        let function = match self.body.owner {
             BodyOwner::Function(id) => self.mir.function(id),
             BodyOwner::Closure(_) => None,
         };
-        let built = built.and_then(|function| settled_fields(self.mir, function));
-        let settled = built
+        let settled = function
+            .and_then(|constructor| settled_fields(self.mir, constructor))
             .filter(|(own, _)| *own == class)
             .map(|(_, stored)| stored);
         let own = self.mir.class_named(class).map(|found| &found.fields);

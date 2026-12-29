@@ -54,11 +54,10 @@ pub fn settle_literal_variants(mir: &mut Mir, names: &OtherNames) -> bool {
         .iter()
         .filter_map(|(slot, texts)| Some((*slot, *numbers.get(texts)?)))
         .collect();
-    let properties = fields.all().filter_map(|(own, variable)| {
-        let union = numbers.get(found.of_field(variable)?)?;
-        Some((own, *union))
-    });
-    let properties: HashMap<Field, u32> = properties.collect();
+    let properties: HashMap<Field, u32> = fields
+        .all()
+        .filter_map(|(own, variable)| Some((own, *numbers.get(found.of_field(variable)?)?)))
+        .collect();
     mir.variants = variants;
     retype(mir, &unions, &properties);
     // The default of a match that names every text is reached no more.
@@ -68,14 +67,16 @@ pub fn settle_literal_variants(mir: &mut Mir, names: &OtherNames) -> bool {
 
 /// Gives each variable of `unions` and each of `properties` the type of its enum, and
 /// every body the conversions that takes.
-fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>, properties: &HashMap<Field, u32>) {
+fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>, fields: &HashMap<Field, u32>) {
     let globals: Vec<TypeId> = mir.globals.iter().map(|global| global.ty).collect();
-    let properties = retype_properties(mir, properties);
-    let spelled = properties.keys().filter_map(|(_, field)| {
-        let text = mir.names.get(*field).or_else(|| mir.symbols.get(*field))?;
-        Some((text.to_owned(), *field))
-    });
-    let spelled = spelled.collect();
+    let properties = retype_properties(mir, fields);
+    let spelled = properties
+        .keys()
+        .filter_map(|(_, field)| {
+            let text = mir.names.get(*field).or_else(|| mir.symbols.get(*field))?;
+            Some((text.to_owned(), *field))
+        })
+        .collect();
     let params = mir
         .functions
         .iter()
@@ -194,8 +195,7 @@ fn retype_properties(mir: &mut Mir, properties: &HashMap<Field, u32>) -> HashMap
 /// `ty`, a string or that beside an absent value, with the enum of `union` for the string.
 fn with_union(types: &mut TypeInterner, ty: TypeId, union: u32) -> TypeId {
     match types.get(ty) {
-        Some(Type::Optional(inner, absence)) => {
-            let (inner, absence) = (*inner, *absence);
+        Some(&Type::Optional(inner, absence)) => {
             let held = with_union(types, inner, union);
             types.intern(Type::Optional(held, absence))
         }
@@ -223,8 +223,8 @@ struct Program<'mir> {
 impl Program<'_> {
     /// The texts of `union`.
     fn texts(&self, union: u32) -> &[String] {
-        let found = usize::try_from(union).ok();
-        let found = found.and_then(|index| self.variants.get(index));
+        let number = usize::try_from(union).ok();
+        let found = number.and_then(|index| self.variants.get(index));
         found.map_or(&[], TextUnion::texts)
     }
 
@@ -235,6 +235,10 @@ impl Program<'_> {
 
     /// Makes `constant` the arm of `union` it is the text of. Answers whether it now
     /// fits the enum: an absent value does as it is.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a constant that is neither a text nor an absent value is no value of the enum"
+    )]
     fn name_text(&self, constant: &mut Constant, union: u32) -> bool {
         match constant {
             Constant::String(text) if self.is_of(text, union) => {
@@ -427,7 +431,7 @@ impl Rewriter<'_> {
     ) {
         match ty
             .zip(field)
-            .and_then(|(ty, field)| self.property_of(ty, field))
+            .and_then(|(object, name)| self.property_of(object, name))
         {
             Some(own) => self.fitted(value, own.union, before),
             None => self.text(value, before),
@@ -436,8 +440,8 @@ impl Rewriter<'_> {
 
     /// A temporary for a value of `local`: of type `given`, or as text.
     fn temporary(&mut self, local: LocalId, given: Option<TypeId>) -> LocalId {
-        let text = self.texts.get(local.index()).copied();
-        let text = text.unwrap_or(TypeId(u32::MAX));
+        let known = self.texts.get(local.index()).copied();
+        let text = known.unwrap_or(TypeId(u32::MAX));
         let span = self.locals.get(local.index()).map(|decl| decl.span);
         let made = LocalId(u32::try_from(self.locals.len()).unwrap_or(u32::MAX));
         self.locals.push(LocalDecl {
@@ -485,7 +489,7 @@ impl Rewriter<'_> {
                 self.text(index, before);
             }
             Place::Global {
-                projection: crate::GlobalProjection::Index { index, .. },
+                projection: GlobalProjection::Index { index, .. },
                 ..
             } => self.text(index, before),
             Place::Field { base, .. } => self.text_local(base, before),
@@ -511,8 +515,8 @@ impl Rewriter<'_> {
 
     /// `operand` for a slot of the enum `union`, or for one of text. What it reads is
     /// converted where it is stored.
-    fn given(&mut self, operand: &mut Operand, union: Option<u32>, before: &mut Vec<Statement>) {
-        let Some(union) = union else {
+    fn given(&mut self, operand: &mut Operand, slot: Option<u32>, before: &mut Vec<Statement>) {
+        let Some(union) = slot else {
             self.text(operand, before);
             return;
         };
@@ -526,6 +530,10 @@ impl Rewriter<'_> {
 
     /// The operands of `value`, which is stored in something of type `into`. Answers the
     /// type of what it gives when that is an enum.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an operation that is not here works on the text"
+    )]
     fn operands(
         &mut self,
         value: &mut Rvalue,
@@ -540,9 +548,12 @@ impl Rewriter<'_> {
             }
             Rvalue::PresentValue { value: operand, .. } => self.present(operand),
             Rvalue::GlobalGet { global } => self.given.get(&Slot::Global(*global)).copied(),
-            Rvalue::GlobalSet { global, value } => {
+            Rvalue::GlobalSet {
+                global,
+                value: stored,
+            } => {
                 let union = self.program.unions.get(&Slot::Global(*global)).copied();
-                self.given(value, union, before);
+                self.given(stored, union, before);
                 self.given.get(&Slot::Global(*global)).copied()
             }
             // One of the two values: both as the enum of the variable it goes to.
@@ -567,21 +578,20 @@ impl Rewriter<'_> {
             | Rvalue::RecordSpread {
                 entries: fields, ..
             } => {
-                for (field, value) in fields {
-                    self.entry(value, into, Some(*field), before);
+                for (field, held) in fields {
+                    self.entry(held, into, Some(*field), before);
                 }
                 None
             }
             Rvalue::Dict(entries) if into.is_some_and(|ty| self.is_record(ty)) => {
-                for (key, value) in entries {
-                    let field = match key {
-                        Operand::Const(Constant::String(text)) => {
-                            self.program.spelled.get(text).copied()
-                        }
-                        _ => None,
+                for (key, held) in entries {
+                    let field = if let Operand::Const(Constant::String(text)) = key {
+                        self.program.spelled.get(text).copied()
+                    } else {
+                        None
                     };
                     self.text(key, before);
-                    self.entry(value, into, field, before);
+                    self.entry(held, into, field, before);
                 }
                 None
             }
@@ -664,17 +674,20 @@ impl Rewriter<'_> {
         if self.converts(*dest, gives) {
             let held = self.temporary(*dest, gives);
             let stored = Rvalue::Use(Operand::Move(Place::Local(held)));
-            let value = std::mem::replace(value, stored);
-            before.push(Statement::Assign { dest: held, value });
+            before.push(Statement::Assign {
+                dest: held,
+                value: std::mem::replace(value, stored),
+            });
         }
     }
 
     /// Rewrites a store in a part of something, with what has to run first pushed to
     /// `before`.
     fn store(&mut self, statement: &mut Statement, before: &mut Vec<Statement>) {
-        let property = match &*statement {
-            Statement::AssignPlace { place, .. } => self.property(place),
-            _ => None,
+        let property = if let Statement::AssignPlace { place, .. } = &*statement {
+            self.property(place)
+        } else {
+            None
         };
         let Some(value) = statement.value_mut() else {
             return;
@@ -727,7 +740,7 @@ impl Rewriter<'_> {
                 arms,
                 default,
             } => {
-                let union = self.operand_union(scrutinee).filter(|union| {
+                let tested = self.operand_union(scrutinee).filter(|union| {
                     arms.iter().all(|arm| {
                         matches!(&arm.label, Constant::String(text) if self.program.is_of(text, *union))
                     })
@@ -735,8 +748,8 @@ impl Rewriter<'_> {
                 let is_optional = scrutinee
                     .place()
                     .is_some_and(|place| self.is_optional(place));
-                self.given(scrutinee, union, before);
-                let Some(union) = union else { return };
+                self.given(scrutinee, tested, before);
+                let Some(union) = tested else { return };
                 // Nothing is left for the default when the arms name every text.
                 if !is_optional
                     && self.program.texts(union).iter().all(|text| {
@@ -761,6 +774,10 @@ impl Rewriter<'_> {
 
     /// Has a call whose result is of another type than the variable it is stored in
     /// give it to a temporary. Answers the store that is left to do.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a call and an `await` give a result; nothing else does"
+    )]
     fn result(&mut self, terminator: &mut Terminator) -> Option<Statement> {
         let (dest, gives) = match terminator {
             Terminator::Call { dest, callee, .. } => {
@@ -772,7 +789,7 @@ impl Rewriter<'_> {
                         Rvalue::GlobalGet { global } | Rvalue::GlobalSet { global, .. } => {
                             self.given.get(&Slot::Global(*global)).copied()
                         }
-                        Rvalue::PresentValue { value, .. } => self.present(value),
+                        Rvalue::PresentValue { value: read, .. } => self.present(read),
                         _ => None,
                     },
                     Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => None,

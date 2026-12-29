@@ -82,8 +82,7 @@ pub(super) fn tested_texts<'mir>(
     };
     let has_test = body.blocks.iter().any(|block| {
         block.statements.iter().any(|statement| {
-            let value = statement.value();
-            value.is_some_and(|value| {
+            statement.value().is_some_and(|value| {
                 [true, false].iter().any(|is| tests.proves(value, *is).is_some())
             })
         }) || matches!(&block.terminator, Some(Terminator::Match { scrutinee, arms, .. })
@@ -118,6 +117,10 @@ impl<'mir> TextTests<'mir> {
 impl<'mir> Test<'mir> for TextTests<'mir> {
     type Known = TestedTexts<'mir>;
 
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only an equality says which text a value is"
+    )]
     fn proves(&self, value: &'mir Rvalue, outcome: bool) -> Option<TestedTexts<'mir>> {
         let Rvalue::Binary { op, lhs, rhs } = value else {
             return None;

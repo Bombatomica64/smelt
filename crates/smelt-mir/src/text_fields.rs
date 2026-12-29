@@ -166,8 +166,10 @@ fn join_heritage(mir: &Mir, names: &HashSet<Symbol>, groups: &mut Groups) {
         parents.map(|parent| (interface.name, parent.parent))
     });
     for (own, parent) in bases.chain(parents) {
-        let fields = mir.class_named(parent).map(|class| &class.fields);
-        let fields = fields.or_else(|| mir.interface_named(parent).map(|found| &found.fields));
+        let fields = mir
+            .class_named(parent)
+            .map(|class| &class.fields)
+            .or_else(|| mir.interface_named(parent).map(|found| &found.fields));
         for field in fields.into_iter().flatten() {
             if names.contains(&field.name) {
                 groups.join((own, field.name), (parent, field.name));
@@ -330,9 +332,9 @@ impl Groups {
         }
         let unions = texts
             .into_iter()
-            .filter_map(|(root, texts)| {
-                let texts = texts.into_iter().cloned().collect();
-                Some((root, TextUnion::new(None, texts)?))
+            .filter_map(|(root, own)| {
+                let own_texts = own.into_iter().cloned().collect();
+                Some((root, TextUnion::new(None, own_texts)?))
             })
             .collect();
         TextFields { variables, unions }

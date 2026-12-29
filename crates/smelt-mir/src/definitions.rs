@@ -140,15 +140,15 @@ pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow<'mir>) -> Definitions<
     for body in mir.bodies() {
         define_parameters(mir, body, &called, &mut found);
         let mut reader = Reader::new(mir, body, follow);
-        let tests = shared
+        let own_tests = shared
             .as_ref()
-            .and_then(|shared| tested_texts(mir, body, shared));
-        let mut define = |reader: &Reader<'mir>, at| match at {
-            At::Statement(statement) => define_by_statement(reader, statement, &mut found),
-            At::End(terminator) => define_by_terminator(reader, terminator, &called, &mut found),
+            .and_then(|program| tested_texts(mir, body, program));
+        let mut define = |at_place: &Reader<'mir>, at| match at {
+            At::Statement(statement) => define_by_statement(at_place, statement, &mut found),
+            At::End(terminator) => define_by_terminator(at_place, terminator, &called, &mut found),
         };
         for block in body.blocks {
-            if let Some(tests) = &tests {
+            if let Some(tests) = &own_tests {
                 tests.walk(block, &mut |at, tested| {
                     reader.tested.clone_from(tested);
                     define(&reader, at);
@@ -184,6 +184,10 @@ pub(crate) fn calls_are_direct(function: &MirFunction) -> bool {
 
 /// The classes the program has as values, which code that does not know the class can
 /// construct. `None` when it reads one that is not known here.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "two operations give a class; every other one gives something else"
+)]
 fn classes_as_values(mir: &Mir) -> Option<HashSet<Symbol>> {
     let mut found = HashSet::new();
     let blocks = mir.bodies().flat_map(|body| body.blocks);
@@ -300,9 +304,16 @@ fn define_by_statement<'mir>(
 }
 
 /// The definition of a module's `let` that `value` makes.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "two operations store in a module variable; no other one does"
+)]
 fn define_global<'mir>(reader: &Reader<'mir>, value: &'mir Rvalue, found: &mut Definitions<'mir>) {
     let (global, made) = match value {
-        Rvalue::GlobalSet { global, value } => (global, reader.operand(value)),
+        Rvalue::GlobalSet {
+            global,
+            value: stored,
+        } => (global, reader.operand(stored)),
         Rvalue::GlobalTextPush { global, piece } => (global, reader.part(piece)),
         _ => return,
     };

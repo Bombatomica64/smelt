@@ -169,24 +169,25 @@ fn declared_unions<'mir>(mir: &'mir Mir, fields: &'mir TextFields) -> HashMap<Sl
     let noted: HashMap<Span, &TextUnion> = mir
         .literal_texts
         .iter()
-        .filter_map(|(span, noted)| Some((*span, noted.own.as_ref()?)))
+        .filter_map(|(span, note)| Some((*span, note.own.as_ref()?)))
         .collect();
-    let locals = mir.bodies().flat_map(|body| {
+    let all_locals = mir.bodies().flat_map(|body| {
         let declared = body.locals.iter().zip(0_u32..);
         declared.map(move |(local, index)| (Slot::Local(body.owner, LocalId(index)), local))
     });
-    let locals = locals.filter_map(|(slot, local)| {
+    let locals = all_locals.filter_map(|(slot, local)| {
         let declares = local.kind != LocalKind::Temp && is_text(mir, local.ty);
         let union = noted.get(&local.span).filter(|_| declares)?;
         Some((slot, union.texts()))
     });
-    let answers = mir.literal_answers.iter().filter_map(|(function, noted)| {
-        let texts = noted.own.as_ref()?.texts();
+    let answers = mir.literal_answers.iter().filter_map(|(function, note)| {
+        let texts = note.own.as_ref()?.texts();
         is_text(mir, mir.function(*function)?.return_ty).then_some((Slot::Answer(*function), texts))
     });
-    let fields = fields.unions();
-    let fields = fields.map(|((record, field), union)| (Slot::Field(record, field), union.texts()));
-    locals.chain(answers).chain(fields).collect()
+    let properties = fields
+        .unions()
+        .map(|((record, field), union)| (Slot::Field(record, field), union.texts()));
+    locals.chain(answers).chain(properties).collect()
 }
 
 /// The type of the values of `slot`.
@@ -270,11 +271,11 @@ fn with_given_unions<'mir>(
     definitions: &Definitions<'mir>,
     held: &HashMap<Slot, Held<'mir>>,
 ) -> HashMap<Slot, Texts<'mir>> {
-    let given = sources(definitions).filter_map(|(slot, source)| match source {
+    let read_by = sources(definitions).filter_map(|(slot, source)| match source {
         Source::Slot(read) | Source::Tested(read) => Some((read, slot)),
         Source::Text(_) | Source::Caller => None,
     });
-    let given = given.filter(|(_, slot)| !declared.contains_key(slot));
+    let given = read_by.filter(|(_, slot)| !declared.contains_key(slot));
     let mut unions = joined_unions(mir, declared, given);
     unions.retain(|slot, texts| declared.contains_key(slot) || holds_only(held, *slot, texts));
     let taken = copies(definitions).filter(|(read, _)| !unions.contains_key(read));
@@ -296,18 +297,19 @@ fn joined_unions<'mir>(
     unions: &HashMap<Slot, Texts<'mir>>,
     pairs: impl Iterator<Item = (Slot, Slot)>,
 ) -> HashMap<Slot, Texts<'mir>> {
-    let own = unions.iter();
-    let own = own.map(|(slot, texts)| (*slot, BTreeSet::from([*texts])));
+    let own = unions
+        .iter()
+        .map(|(slot, texts)| (*slot, BTreeSet::from([*texts])));
     let found = spread(own.collect(), pairs);
-    let whole = |unions: &BTreeSet<Texts<'mir>>| {
-        let largest = unions.iter().copied().max_by_key(|texts| texts.len())?;
+    let whole = |several: &BTreeSet<Texts<'mir>>| {
+        let largest = several.iter().copied().max_by_key(|texts| texts.len())?;
         let includes = |part: &&[String]| part.iter().all(|text| has(largest, text));
-        unions.iter().all(includes).then_some(largest)
+        several.iter().all(includes).then_some(largest)
     };
     found
         .into_iter()
         .filter(|(slot, _)| slot_type(mir, *slot).is_some_and(|ty| is_text(mir, ty)))
-        .filter_map(|(slot, unions)| Some((slot, whole(&unions)?)))
+        .filter_map(|(slot, several)| Some((slot, whole(&several)?)))
         .collect()
 }
 
@@ -343,14 +345,14 @@ impl Spread for Held<'_> {
                 *self = Self::Any;
                 true
             }
-            (Self::Texts(own), Self::Texts(more)) => own.add(more),
+            (Self::Texts(own), Self::Texts(others)) => own.add(others),
         }
     }
 }
 
 /// Whether every text of `slot` is one of `union`.
 fn holds_only(held: &HashMap<Slot, Held<'_>>, slot: Slot, union: Texts<'_>) -> bool {
-    held.get(&slot).is_none_or(|held| held.is_only(union))
+    held.get(&slot).is_none_or(|own| own.is_only(union))
 }
 
 /// The texts each variable holds. A caller outside the program gives a parameter one of
@@ -380,8 +382,10 @@ fn held_texts<'mir>(
         }
         Held::Texts(texts)
     };
-    let stated = definitions.0.iter();
-    let stated = stated.map(|(slot, made)| (*slot, own(*slot, made)));
+    let stated = definitions
+        .0
+        .iter()
+        .map(|(slot, made)| (*slot, own(*slot, made)));
     spread(stated.collect(), copies(definitions))
 }
 

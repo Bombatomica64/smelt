@@ -319,8 +319,8 @@ impl Mir {
         let Some(smelt_hir::Type::Variants(union)) = self.types.get(ty) else {
             return false;
         };
-        let found = usize::try_from(*union).ok();
-        let found = found.and_then(|index| self.variants.get(index));
+        let number = usize::try_from(*union).ok();
+        let found = number.and_then(|index| self.variants.get(index));
         found.is_some_and(|own| {
             own.texts().iter().all(|text| {
                 let mut labels = arms.iter().map(|arm| &arm.label);

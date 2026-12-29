@@ -242,12 +242,12 @@ impl<'mir, T: Test<'mir>> BranchFacts<'mir, T> {
             let Some(dest) = statement.defs() else {
                 continue;
             };
-            let value = statement.value();
-            let proves = value.map(|value| {
+            let stored = statement.value();
+            let proves = stored.map(|value| {
                 [true, false].map(|outcome| (outcome, self.proves(value, outcome, &facts)))
             });
             facts.forget(dest);
-            if let Some(value) = value {
+            if let Some(value) = stored {
                 facts.now.add(&self.test.stored(dest, value));
             }
             for (outcome, proof) in proves.into_iter().flatten() {
@@ -303,20 +303,22 @@ impl<'mir, T: Test<'mir>> BranchFacts<'mir, T> {
     }
 
     /// What `value` being `outcome` proves, `None` when it is no test.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "the test itself says what any other operation proves"
+    )]
     fn proves(
         &self,
         value: &'mir Rvalue,
         outcome: bool,
         facts: &Facts<T::Known>,
     ) -> Option<Implied<T::Known>> {
-        let held = |operand: &Operand, outcome: bool| {
-            facts.when.get(&(operand.local()?, outcome)).cloned()
-        };
-        let truth = |operand: &Operand, outcome: bool| {
-            let own = operand.local().filter(|_| outcome);
+        let held = |operand: &Operand, is: bool| facts.when.get(&(operand.local()?, is)).cloned();
+        let truth = |operand: &Operand, is: bool| {
+            let own = operand.local().filter(|_| is);
             own.and_then(|local| self.test.truthy(local))
                 .map(Implied::Known)
-                .or_else(|| held(operand, outcome))
+                .or_else(|| held(operand, is))
         };
         match value {
             Rvalue::Use(Operand::Const(Constant::Bool(constant))) => {

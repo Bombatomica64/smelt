@@ -166,8 +166,12 @@ fn see_dynamic<'mir>(
             step: PyCallStep::Held,
             ..
         } => found.push(pass(None)),
-        Rvalue::PyValueRead { value, target, .. } => found.push(SeenAt {
-            slot: slot(value),
+        Rvalue::PyValueRead {
+            value: read,
+            target,
+            ..
+        } => found.push(SeenAt {
+            slot: slot(read),
             ty: Some(*target),
             act: Act::Read,
         }),

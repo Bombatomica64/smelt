@@ -106,9 +106,10 @@ fn meet(
         _ => {
             found.untyped.extend(record_name(held));
             found.untyped.extend(record_name(wanted));
-            let within = held.children().chain(wanted.children());
-            let within = crate::untyped_records::records_within(mir, within);
-            found.untyped.extend(within);
+            let parts = held.children().chain(wanted.children());
+            found
+                .untyped
+                .extend(crate::untyped_records::records_within(mir, parts));
         }
     }
 }
@@ -120,9 +121,10 @@ fn arity(ty: &Type) -> usize {
 
 /// The record `ty` is.
 const fn record_name(ty: &Type) -> Option<Symbol> {
-    match ty {
-        Type::Class { name, .. } => Some(*name),
-        _ => None,
+    if let Type::Class { name, .. } = ty {
+        Some(*name)
+    } else {
+        None
     }
 }
 
