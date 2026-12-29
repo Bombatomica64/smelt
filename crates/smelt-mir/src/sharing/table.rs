@@ -16,7 +16,9 @@ use super::runs::{Prices, copied_today, estimate};
 use super::search::Method;
 use super::signatures::{Exports, Signatures};
 use super::translate::{Model, Outside, Source, Spot};
-use super::{Body, Name, Site, Step};
+use super::{Body, Name, Site};
+use crate::borrow_region::FieldNames;
+use crate::list_borrow::ListWrites;
 use crate::written_parameters::Parameter;
 use crate::{BlockId, BodyOwner, LocalId, Mir};
 
@@ -257,6 +259,8 @@ pub(super) fn model_of(
         mir,
         shared: handles,
         signatures: &signatures,
+        writes: &ListWrites::compute(mir),
+        fields: &FieldNames::compute(mir),
     });
     (model, signatures)
 }
@@ -319,7 +323,7 @@ impl Decided<'_> {
         };
         let mut handed = BTreeMap::new();
         for step in body.blocks.iter().flat_map(|block| &block.steps) {
-            let Step::Site { site, to, .. } = *step else {
+            let Some((site, to, _)) = step.hands() else {
                 continue;
             };
             let Some(spot) = self.model.sites.get(site) else {
@@ -431,8 +435,7 @@ pub(super) fn witness_of(model: &Model, decision: &Decision, site: Site) -> Opti
     (0..model.program.len()).find_map(|function| {
         let body = model.program.get(function)?;
         let mut steps = body.blocks.iter().flat_map(|block| &block.steps);
-        let is_here =
-            steps.any(|step| matches!(step, Step::Site { site: other, .. } if *other == site));
+        let is_here = steps.any(|step| step.hands().is_some_and(|(other, ..)| other == site));
         let decided = Decided {
             model,
             decision,

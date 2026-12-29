@@ -17,11 +17,19 @@ is a reference, and whether each site **copies**. A site that does not copy move
 into a reference. An argument of a call and the parameter it fills are decided together: a signature
 says it for both.
 
+A site can also take a **part** of what a name holds: `item = xs[i]`. Without a copy the name it fills is a
+**guard**, a reference to the element where it is (`Ref` in the Rust). Others hold the list too and may write it, so
+the program says at which steps they may (`ends`), and no guard may be used after one. A part is never moved out. The
+variable a guard was reached through stays as it is while the guard is used: another list is not put in it, and it is
+not given away. That holds along the whole way, for a part of a part too, and a guard is not replaced by one that was
+reached through itself (`node = node.children[0]` in a loop copies the handle).
+
 ## What each MIR operation becomes
 
 | MIR | Steps |
 | --- | --- |
 | `y = x`, same type | a site from `x` to `y` |
+| `y = xs[i]`, an element of the type of `y` | a part from `xs` to `y`, at a site |
 | any other `y = op(..)` | what the operands say, then a new value for `y` |
 | an operand the operation holds on to, or makes its result of | a site into a name of its own that owns |
 | a value of a type parameter that the operation asks about | the same: the question is put to the erased value, and the conversion takes it |
@@ -30,7 +38,8 @@ says it for both.
 | any other operand | a look at the name |
 | `return x`, `throw x`, `await x` | a site into a name that owns |
 | a condition, a `switch` | a look |
-| a call of a known function | one site for each argument whose type is the parameter's, the writes, the looks, then the call |
+| a call of a known function | one site for each argument whose type is the parameter's, the writes, the looks, then the call. For `xs[i]` the site takes a part |
+| anything that may write the list `xs`, or waits | the end of the parts taken from `xs`, before its operands and again before its looks |
 | any other call | a site into a name that owns for each argument, a look at the callee |
 | the result of a call, a caught exception | a new value, on that edge only |
 | `x.f = v`, `x[i] = v`, `xs.push(v)` | `v` as an operand, then the write (below) |
@@ -62,6 +71,19 @@ or lends **inside a field**, behind a handle, where rustc sees no more than the 
 Which parameters a function writes into is found once, in `written_parameters.rs`. The emitter writes `&mut` by
 it and the pass takes its signatures from it. It follows calls, callbacks and the operations that can throw.
 
+## What is trusted
+
+`settled` checks the answer against the steps. It cannot see a step that the translation left out. For most steps
+rustc would refuse the program that comes of it. **One is different**: where the translation does not say that a
+statement may write a list, the program is accepted, compiles, and stops with "already borrowed" when it runs. So
+where a part ends is a promise of the translation:
+
+- it comes from one place, `ListWrites` in `list_borrow/list_writes.rs`;
+- the answer there is "may be written" unless the analysis shows otherwise. A call it cannot follow, a callback
+  not all of whose values are known, a getter or a setter, a conversion that runs program code, an `await` and a
+  `yield` end every part they could reach;
+- two variables may hold one list unless what made each says that they do not.
+
 ## What is settled beforehand
 
 The answer is the cheapest **given these signatures**:
@@ -78,7 +100,8 @@ The answer is the cheapest **given these signatures**:
 | the receiver of a method | by reference |
 | a value that is no handle and that the function writes into | by a reference that writes |
 | a parameter whose type Rust copies for nothing, or that a closure of the function holds | owned |
-| a local that is no parameter | owned |
+| a local that is only ever given an element of a list | open: a guard, or an owner |
+| any other local | owned |
 
 The last row is a limit of the emitter and not of Rust. A reference to a value made on one branch only
 (`c ? data : data.toLowerCase()`) needs a hidden variable that keeps the value, which it does not write yet.
@@ -91,7 +114,8 @@ name of a generator owns.
 
 Each of these is a copy whatever the answer says, or keeps the treatment it has:
 
-- a value read out of a **field or an element**, or out of a **module variable**, which go on holding it;
+- a value read out of a **field**, a dictionary or a **module variable**, which go on holding it, and an element
+  that goes to a place that keeps it: an element is never moved out, so there is nothing to decide;
 - a variable that a **closure** holds too: the closure may write it whenever it runs. This is stricter than Rust
   where nothing uses the variable after the closure is made, and the closure could take it. The MIR of a closure
   does not say so, and the emitter may write one closure twice;

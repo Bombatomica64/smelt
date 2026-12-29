@@ -7,7 +7,6 @@ use std::time::Instant;
 use serde::Serialize;
 use smelt_hir::Symbol;
 
-use super::Step;
 use super::decide::{Decision, Search, decide};
 use super::runs::{Prices, copied_today, estimate};
 use super::search::{Cost, Method};
@@ -339,10 +338,10 @@ fn ends(model: &Model) -> BTreeMap<usize, Ends> {
     let mut ends = BTreeMap::new();
     for (body, kinds) in model.program.iter().zip(&model.kind) {
         for step in body.blocks.iter().flat_map(|block| &block.steps) {
-            if let Step::Site { site, to, from } = step
-                && let (Some(giver), Some(taker)) = (kinds.get(*from), kinds.get(*to))
+            if let Some((site, to, from)) = step.hands()
+                && let (Some(giver), Some(taker)) = (kinds.get(from), kinds.get(to))
             {
-                ends.insert(*site, (*giver, *taker));
+                ends.insert(site, (*giver, *taker));
             }
         }
     }

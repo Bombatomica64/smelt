@@ -98,12 +98,14 @@ mod call_cases;
 mod captured_reads;
 mod collection_walk;
 mod element_local;
+mod list_writes;
 mod method_walk;
 mod record_stores;
 
 pub use captured_reads::{CapturedReads, captured_reads, operand_base};
 pub use collection_walk::{CollectionStep, collection_walks_that_write, enumerations_that_delete};
 pub use element_local::{ElementLocal, ElementLocalVerdict, LoanEnd, OwnedUse, RangeHazard};
+pub(crate) use list_writes::ListWrites;
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
 use record_stores::{RecordStores, StoredReads};

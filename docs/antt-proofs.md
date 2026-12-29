@@ -111,7 +111,7 @@ There is no axiom and no hole. Notes on the edges:
   whole number that `a / b` reaches, and it is above `a / b` by at most a part in 2^53. IEEE 754 gives both.
 - A parameter needs no rule of its own. A call is an edge from the arguments to the parameters, and
   `Flow.invariant` holds for any graph.
-| `Sharing` | the model of `sharing.rs` in `smelt-mir`: which values are handed on without a copy ([`sharing.md`](sharing.md)) | `shares_as_copies`, `reads_same`: a program whose answer has no clash on any path reads at every look what it reads when every site copies |
+| `Sharing` | the model of `sharing.rs` in `smelt-mir`: which values are handed on without a copy, and which elements of a shared list are read in place ([`sharing.md`](sharing.md)) | `shares_as_copies`, `reads_same`: a program whose answer has no clash on any path reads at every look what it reads when every site copies, whatever others write into the parts that `ends` names |
 | `Settled` | `settled` in `sharing/check.rs`: the check of a whole answer | `settled_valid`: what it accepts has no clash on any path, whatever notes it is given |
 | `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
 
@@ -219,7 +219,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   that the generated Rust gives the borrow back as soon as the value cannot be used any more;
 - for `Sharing`: the translation of MIR into steps (`sharing/translate.rs`, the tables of [`sharing.md`](sharing.md)). A
   value that is taken for a handle and is none loses the difference between a write that others see and one
-  that they do not: a **wrong value**. That an answer the search calls the cheapest is so, where no
+  that they do not: a **wrong value**. A statement that may write a list and is not said to (`Step::Ends`, from
+  `list_borrow/list_writes.rs`) lets an element be read in place across the write: the program **stops with
+  "already borrowed"**. That an answer the search calls the cheapest is so, where no
   conflicts certify it;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;

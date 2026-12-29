@@ -102,17 +102,17 @@ pub(super) fn copied_today(model: &Model) -> Vec<bool> {
     let mut today = vec![false; model.sites.len()];
     for (body, kinds) in model.program.iter().zip(&model.kind) {
         for step in body.blocks.iter().flat_map(|block| &block.steps) {
-            let Step::Site { site, to, from } = step else {
+            let Some((site, to, from)) = step.hands() else {
                 continue;
             };
             let is_lent = |name: usize| {
                 let settled = kinds.get(name).and_then(|kind| model.settled.get(*kind));
                 settled.is_some_and(|it| *it == Some(false))
             };
-            let copies = model.sites.get(*site).is_some_and(|spot| spot.copies);
-            if let Some(known) = today.get_mut(*site) {
+            let copies = model.sites.get(site).is_some_and(|spot| spot.copies);
+            if let Some(known) = today.get_mut(site) {
                 // What a settled signature only lends is copied to be kept, move or not.
-                *known = !is_lent(*to) && (copies || is_lent(*from));
+                *known = !is_lent(to) && (copies || is_lent(from));
             }
         }
     }
@@ -170,8 +170,8 @@ pub(super) fn estimate(model: &Model) -> Vec<u64> {
     for ((body, times), function) in model.program.iter().zip(&blocks).zip(functions) {
         for (block, runs) in body.blocks.iter().zip(times) {
             for step in &block.steps {
-                if let Step::Site { site, .. } = step
-                    && let Some(known) = sites.get_mut(*site)
+                if let Some((site, ..)) = step.hands()
+                    && let Some(known) = sites.get_mut(site)
                 {
                     *known = runs.saturating_mul(function).min(MOST);
                 }
