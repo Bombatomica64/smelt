@@ -7,9 +7,10 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::spread_arguments::CallArg;
 use oxc::ast::ast::Expression;
 use oxc::span::GetSpan;
-use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Type};
+use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Span, Type};
 
 impl ModuleBuilder<'_> {
     /// Call `object[key](..)` through the value the member read produces.
@@ -505,25 +506,42 @@ impl ModuleBuilder<'_> {
             );
         }
         let expanded = self.expanded_call_arguments(&call.arguments, body)?;
-        let (limit, expanded) = if rest.is_some() {
-            (expanded.len(), expanded)
+        let span = self.span(call.span.start, call.span.end);
+        let args = if rest.is_some() {
+            let mut args = expanded
+                .into_iter()
+                .map(|argument| self.lower_call_arg(argument, None, body))
+                .collect::<Result<Vec<_>, _>>()?;
+            self.iterable_arguments_at_slots(&mut args, &function.params, function.rest, body)?;
+            args
         } else {
-            let limit = function.params.len();
-            (
-                limit,
-                self.distribute_trailing_list_spread(expanded, &function.params, body)?,
-            )
+            self.fixed_value_call_arguments(callee, function, expanded, span, body)?
         };
-        let mut expanded = expanded.into_iter();
+        self.pack_value_call_arguments(function, args, &[], span, body)
+    }
+
+    /// The arguments of a call through a function value without a rest
+    /// parameter: a list spread fills the parameters it covers, and what no
+    /// parameter takes is only evaluated.
+    pub(super) fn fixed_value_call_arguments(
+        &mut self,
+        callee: &mut smelt_hir::ExprId,
+        function: &smelt_hir::FunctionType,
+        expanded: Vec<CallArg<'_>>,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        let mut expanded = self
+            .distribute_trailing_list_spread(expanded, &function.params, body)?
+            .into_iter();
         let mut args = expanded
             .by_ref()
-            .take(limit)
+            .take(function.params.len())
             .map(|argument| self.lower_call_arg(argument, None, body))
             .collect::<Result<Vec<_>, _>>()?;
-        self.iterable_arguments_at_slots(&mut args, &function.params, function.rest, body)?;
-        let span = self.span(call.span.start, call.span.end);
+        self.iterable_arguments_at_slots(&mut args, &function.params, None, body)?;
         self.thread_dropped_arguments(callee, &mut args, expanded, span, body)?;
-        self.pack_value_call_arguments(function, args, &[], span, body)
+        Ok(args)
     }
 
     /// Call through a transparent assertion: `(f as Fn)(..)`.
