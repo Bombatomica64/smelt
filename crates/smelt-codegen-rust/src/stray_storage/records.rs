@@ -16,8 +16,9 @@
 //! A read at the record's own type, `a.next`, answers a `Cell` with the values of
 //! `plain` at that moment, made for that read, that *stands in* for it: it has
 //! `plain`'s identity, so `a.next === plain`. A property a `Cell` requires and `plain`
-//! lacks throws, as it does for any object converted to a `Cell`. So does a call of a
-//! method of `Cell`, which `plain` has not (`smelt_own_method`).
+//! lacks throws, as it does for any object converted to a `Cell`. A call of a method of
+//! `Cell` runs `plain`'s own of that name, and throws when it has none
+//! (`emitter::stand_in_method`).
 //!
 //! A property that holds a union of records takes an instance of any arm, and a read of
 //! another object at the union's type answers a stand-in of the arm the object is
@@ -202,13 +203,13 @@ impl<'text> Held<'text> {
                     .iter()
                     .map(|(index, record)| {
                         format!(
-                            "{name}::M{index}(smelt_record) => smelt_stands_for(&{}, smelt_id), ",
+                            "{name}::M{index}(smelt_record) => smelt_stands_for(&{}, smelt_object), ",
                             record.cell
                         )
                     })
                     .collect();
                 format!(
-                    "smelt_stand_in_arm({value}, |smelt_held: &{}, smelt_id| match smelt_held {{ {}#[allow(unreachable_patterns)] _ => {{}} }})",
+                    "smelt_stand_in_arm({value}, |smelt_held: &{}, smelt_object| match smelt_held {{ {}#[allow(unreachable_patterns)] _ => {{}} }})",
                     self.text,
                     arms.concat()
                 )

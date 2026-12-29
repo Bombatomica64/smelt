@@ -275,6 +275,7 @@ mod typeof_str_locals;
 mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 pub(crate) mod host_members;
+mod stand_in_method;
 mod types;
 pub(crate) mod union;
 mod union_absence;
@@ -741,9 +742,10 @@ impl EmitContext {
             }
         }
         let demand = RuntimeDemand::of_with(mir, &reference_classes, known);
-        let owned_callback_params = compute_owned_callback_params(mir, &demand, &widened_classes)?;
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
         let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
+        let owned_callback_params =
+            compute_owned_callback_params(mir, &demand, &widened_classes, &strays)?;
         crate::stray_storage::trace(mir, &structural_views, &strays);
         let mut map_viewed_classes =
             live_view::map_viewed_classes(mir, &reference_classes, &demand);
@@ -1251,6 +1253,7 @@ fn compute_owned_callback_params(
     mir: &Mir,
     demand: &RuntimeDemand,
     widened: &HashSet<Symbol>,
+    strays: &crate::stray_storage::StrayPlan,
 ) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
     let mut owned = HashSet::new();
     let bound_targets_are_read =
@@ -1268,10 +1271,11 @@ fn compute_owned_callback_params(
         } else {
             HashSet::new()
         };
-        // Called on a view, the method hands its callback to the object's own
-        // method through the erased adapter, which holds it.
+        // Called on a view, or on a record that stands in for another object, the
+        // method hands its callback to the object's own method, which may hold it.
         let forwards = demand.has(Need::Unknown)
-            && crate::class_proto::method_may_run_on_a_view(mir, widened, function);
+            && (crate::class_proto::method_may_run_on_a_view(mir, widened, function)
+                || matches!(function.origin, HirOrigin::ClassMethod { class, .. } if strays.stands_in(class)));
         for param in &function.params {
             let local = function
                 .locals

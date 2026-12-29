@@ -57,8 +57,9 @@
 //!   the snapshot view in an `unknown` slot, and its typed comparisons. One
 //!   that is (passed as `Record<string, T>`, or built from one) is live, and
 //!   its impl carries the declaration's type parameters.
-//! - A shape with a **getter-backed property** keeps its by-value struct,
-//!   the only representation that stores an accessor.
+//! - A shape with a **getter-backed property** hands its getter and setter out
+//!   as the accessor they are (`crate::accessor_prelude`), which the erased object
+//!   runs at each read and write.
 //! - A **value** record (never written, compared or shared) has no identity to
 //!   share and stays a by-value struct; `classify` lifts it when one of its
 //!   values reaches a slot that could observe one.
@@ -99,7 +100,6 @@ pub(crate) fn live_records(
                 && reference_classes.contains(&interface.name)
                 && crate::classes::find_class(mir, interface.name).is_none()
                 && !crate::classify::is_callable_shape(mir, interface)
-                && !crate::classify::has_accessor_fields(mir, interface)
         })
         .map(|interface| interface.name)
         .collect()
@@ -840,6 +840,48 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// The method by which the live record `name` (`rust_name` in Rust) takes over the
+    /// getters and setters of an erased object it is about to be
+    /// (`SmeltObject::smelt_adopt`). Empty for one that stores no accessor.
+    fn take_accessors_text(
+        &self,
+        target: TypeId,
+        (name, rust_name): (Symbol, &str),
+    ) -> Result<String, EmitError> {
+        let mut takes = String::new();
+        for field in self.class_or_interface_fields(name) {
+            if !field.visibility.is_own_property()
+                || !crate::accessor_prelude::is_accessor_field(self.mir, name, field.name)
+            {
+                continue;
+            }
+            let conversions = self.accessor_conversions(name, &field, &self.render_scope())?;
+            let taken = crate::accessor_prelude::of_adopted_expr(rust_name, &conversions);
+            let place = if self.is_view_target_type(target) {
+                let generics =
+                    crate::structural_views::own_generics_text(self.mir, self.context, name)?;
+                let inner = format!("{rust_name}Inner{generics}");
+                format!(
+                    "::std::cell::RefCell::borrow_mut(&{}).{}",
+                    crate::accessor_prelude::own_cell_expr("self", &inner),
+                    self.context.names().field_text(self.mir, field.name)
+                )
+            } else {
+                self.reference_field_write_place("self", target, field.name)?
+            };
+            takes.push_str(&format!(
+                " if let Some(smelt_found) = smelt_getter_of(object, {key:?}) {{ let smelt_taken = {taken}; {place} = smelt_taken; }}",
+                key = self.symbol_source_name(field.name)?,
+                taken = taken.delimited()
+            ));
+        }
+        Ok(if takes.is_empty() {
+            takes
+        } else {
+            format!("    fn smelt_take_accessors(&self, object: &SmeltObject) {{{takes} }}\n")
+        })
+    }
+
     /// Render `impl SmeltLiveObject` for the live record `name`, whose Rust
     /// type is `rust_name`.
     ///
@@ -957,6 +999,14 @@ impl FunctionEmitter<'_> {
             } else {
                 typed
             };
+            // A plain value takes the place of an accessor: the object runs a setter
+            // itself.
+            let converted =
+                if crate::accessor_prelude::is_accessor_field(self.mir, name, field.name) {
+                    crate::accessor_prelude::constant_expr(&converted)
+                } else {
+                    converted
+                };
             let key = self.symbol_source_name(field.name)?;
             let place = self.reference_field_write_place("self", target, field.name)?;
             // A field that can be empty loses the property itself: the typed code that
@@ -1064,6 +1114,7 @@ impl FunctionEmitter<'_> {
             };
         let live_address = cases::address_text(self.context, name, "self");
         let keyed = self.keyed_record_impl_text((name, rust_name), &part, &arms)?;
+        let take_accessors = self.take_accessors_text(target, (name, rust_name))?;
         // The whole impl is the typed-to-erased crossing of this record, which
         // `smelt-unknown-report` classifies by the `impl SmeltLiveObject for`
         // marker.
@@ -1096,7 +1147,7 @@ impl FunctionEmitter<'_> {
                  \x20   fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> {{ {live_cell} }}\n\
                  \x20   fn smelt_live_address(&self) -> usize {{ {live_address} }}\n\
                  \x20   fn smelt_live_handle(&self) -> &dyn ::std::any::Any {{ self }}\n\
-                 {always_present_method}{open_entries}{remove_method}\
+                 {take_accessors}{always_present_method}{open_entries}{remove_method}\
                  }}\n{keyed}"
             ),
         ))

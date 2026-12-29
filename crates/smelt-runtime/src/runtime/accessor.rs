@@ -63,6 +63,25 @@ impl<T: 'static> SmeltAccessor<T> {
         if !accessor.contains_key("__smelt_setter") { return Some(Self::Getter(getter, "Object")); }
         Some(Self::Property(getter, ::std::rc::Rc::new(move |value| smelt_index_assign(&mut SmeltUnknown::Object(written.clone()), key, erase(value)))))
     }
+    /// The accessor of a record that became the object `accessor` was a property of; both halves run on `this`, that object now.
+    fn of_adopted(accessor: SmeltObject, this: impl Fn() -> SmeltUnknown + 'static, recover: impl Fn(SmeltUnknown) -> T + 'static, erase: impl Fn(T) -> SmeltUnknown + 'static) -> Self {
+        let this = ::std::rc::Rc::new(this);
+        let setter = accessor.get("__smelt_setter").map(|setter| {
+            let this = ::std::rc::Rc::clone(&this);
+            move |value| {
+                let _receiver = this();
+                /*@if this_channel*/let _smelt_this_guard = smelt_push_this(_receiver);/*@end*/
+                smelt_call_erased(setter.clone(), Vec::from([erase(value)]), "set");
+            }
+        });
+        let getter = ::std::rc::Rc::new(move || recover(smelt_resolve_accessor(SmeltUnknown::Object(accessor.clone()), || this())));
+        match setter { Some(setter) => Self::Property(getter, ::std::rc::Rc::new(setter)), None => Self::Getter(getter, "Object") }
+    }
+}
+/// The accessor of the property `key` of `object`, when that has a getter.
+#[allow(dead_code)]
+fn smelt_getter_of(object: &SmeltObject, key: &str) -> Option<SmeltObject> {
+    smelt_written_accessor(object, &JsString::from(key)).filter(|accessor| accessor.contains_key("__smelt_get"))
 }
 impl<T: IntoSmeltUnknown + 'static> IntoSmeltUnknown for SmeltAccessor<T> { fn into_smelt_unknown(self) -> SmeltUnknown { self.into_property(T::into_smelt_unknown) } }
 impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltAccessor<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::constant(T::smelt_from_unknown(value)) } }

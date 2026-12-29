@@ -12,6 +12,9 @@
 //! `structuredClone` of one builds a record that owns the same properties in the
 //! same order, so the records they build are among them.
 //!
+//! A getter of the object runs at each read of the record's property, which is stored
+//! as an accessor for it ([`getter_slots`]).
+//!
 //! What `JSON.parse` builds at a declared type is not here: its decoder keeps what
 //! the type does not declare itself (`crate::json_extras`).
 #![expect(
@@ -62,12 +65,42 @@ pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
     let targets = slots.into_iter().map(TypeId).collect::<Vec<_>>();
     let mut records = smelt_mir::json_extras::records_built_as(mir, &targets);
     records.retain(|name| {
-        mir.interface_named(*name).is_some_and(|interface| {
-            !crate::classify::is_callable_shape(mir, interface)
-                && !crate::classify::has_accessor_fields(mir, interface)
-        })
+        mir.interface_named(*name)
+            .is_some_and(|interface| !crate::classify::is_callable_shape(mir, interface))
     });
     records
+}
+
+/// The properties of the records [`records`] names that need [`getter_slots`]; none, at
+/// no cost, in a program without a getter.
+pub(crate) fn getters_of_untyped(mir: &Mir) -> Vec<(Symbol, Symbol)> {
+    if mir.declared_getters.is_empty() {
+        return Vec::new();
+    }
+    getter_slots(mir, &records(mir))
+}
+
+/// The properties of `records` that the object one of them is read from may have a
+/// getter for, which are not stored as accessors yet.
+///
+/// JavaScript runs `get id() { .. }` of an untyped object at each read of `item.id`, so
+/// the record keeps the getter and not the value it gave once
+/// (`crate::accessor_prelude`).
+pub(crate) fn getter_slots(mir: &Mir, records: &[Symbol]) -> Vec<(Symbol, Symbol)> {
+    if mir.declared_getters.is_empty() {
+        return Vec::new();
+    }
+    let may_be_getter = smelt_mir::getters::untyped_getters(mir);
+    records
+        .iter()
+        .filter_map(|record| mir.interface_named(*record))
+        .flat_map(|interface| {
+            crate::classes::effective_interface_fields(mir, interface)
+                .into_iter()
+                .map(|field| (interface.name, field.name))
+        })
+        .filter(|slot| may_be_getter(slot.0, slot.1) && !mir.accessor_fields.contains(slot))
+        .collect()
 }
 
 /// The values the block computes. One that can throw inside a `try` is the

@@ -131,3 +131,22 @@ fn a_copy_of_a_view_shares_what_the_object_holds() -> TestResult {
 fn a_generic_closure_keeps_the_record_it_is_given() -> TestResult {
     verify_node_parity("property_record_generic_closure")
 }
+
+/// Rule: A method called on a property that holds an object of another type is that
+/// object's own of the same name, with its arguments, its result and what it throws. An
+/// object that has none throws a `TypeError`, and an instance runs the class's.
+#[test]
+fn a_method_of_a_kept_object_is_its_own() -> TestResult {
+    for use_ in ["method", "async_method", "accessor", "arguments", "results"] {
+        let program = verified_program(&format!("kept_object_{use_}"), &[])?;
+        ensure(
+            program.contains("struct HolderInner {\n    shape: Shape,"),
+            format!("`{use_}`: the property stores a `Shape`"),
+        )?;
+        ensure(
+            program.contains("= smelt_stood_for(&self.0) { return "),
+            format!("`{use_}`: the method asks for the object kept"),
+        )?;
+    }
+    Ok(())
+}

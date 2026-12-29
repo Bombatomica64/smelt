@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner, TypeParamDef};
 
 use crate::getter_names::{GetterNames, ReadKey, STATIC_GETTER, STATIC_SETTER};
+use crate::stray_properties::{PropertyKey, property_writes};
 use crate::{
     BasicBlock, Body, Callee, Constant, HirOrigin, Mir, Operand, Place, Read, Rvalue, Terminator,
 };
@@ -254,6 +255,11 @@ impl Getters {
 
     /// Those of `mir`.
     pub(crate) fn of_mir(mir: &Mir) -> Self {
+        Self::of_mir_with(mir, &|_| false)
+    }
+
+    /// Those of `mir`, where an object may have been given each property `added` admits.
+    fn of_mir_with(mir: &Mir, added: &dyn Fn(Symbol) -> bool) -> Self {
         let mut classes = Classes::new();
         for class in &mir.classes {
             let shape = classes.entry(class.name).or_default();
@@ -284,7 +290,10 @@ impl Getters {
             .iter()
             .map(|interface| {
                 let fields = interface.fields.iter();
-                let wanted = fields.map(|it| Wanted::of(&mir.types, it.name, it.ty, it.optional));
+                let wanted = fields.map(|it| {
+                    let may_lack = it.optional || added(it.name);
+                    Wanted::of(&mir.types, it.name, it.ty, may_lack)
+                });
                 (interface.name, wanted.collect())
             })
             .collect();
@@ -525,6 +534,37 @@ fn named_arms(types: &TypeInterner, ty: TypeId) -> Vec<Symbol> {
         }
     }
     names
+}
+
+/// Whether the property `name` of the record `record` can be a getter of the object it is
+/// read from, when that has no static type.
+///
+/// An object literal's getter of that name can always be, since the literal may be given
+/// its other properties later. A class's can where an instance has what the record
+/// requires: its own members, and those the program writes to a value without a type.
+#[must_use]
+pub fn untyped_getters(mir: &Mir) -> impl Fn(Symbol, Symbol) -> bool {
+    let spelled = |name| mir.names.get(name).or_else(|| mir.symbols.source(name));
+    let mut names = HashSet::new();
+    let mut is_any = false;
+    for (receiver, key) in property_writes(mir) {
+        let held = smelt_hir::type_normalize::peel_optional(&mir.types, receiver).0;
+        if !matches!(mir.types.get(held), Some(Type::Unknown))
+            && !is_untyped_record(&mir.types, held)
+        {
+            continue;
+        }
+        match key {
+            PropertyKey::Field(name) => names.extend(spelled(name)),
+            PropertyKey::Named(name) => {
+                names.insert(name.as_str());
+            }
+            PropertyKey::Computed => is_any = true,
+        }
+    }
+    let added = |name| is_any || spelled(name).is_none_or(|text| names.contains(text));
+    let found = Getters::of_mir_with(mir, &added);
+    move |record, name| found.stored.may_be(name) || found.members.contains(&(record, name))
 }
 
 /// Whether an erased record of `mir` can hold a getter: an object literal or a

@@ -240,7 +240,7 @@ fn source_in(mut ctx: HirCtx, ts: &str) -> String {
         mir
     };
     let first = lowered(&ctx.krate);
-    let mir = asking_kept_properties(&ctx.krate, &first).map_or(first, |asking| lowered(&asking));
+    let mir = with_facts_of(&ctx.krate, &first).map_or(first, |asking| lowered(&asking));
     match emit_source(&mir) {
         Ok(source) => source,
         Err(err) => panic!("Rust source: {err}"),

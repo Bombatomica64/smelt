@@ -143,15 +143,18 @@ impl<'mir> SettledProgram<'mir> {
     }
 
     /// `settled` with the records built from an object without a static type among
-    /// those whose copies take the properties the type does not declare
+    /// those whose copies take the properties the type does not declare, and with
+    /// each property such an object may have a getter for stored as an accessor
     /// (`untyped_builds`).
     fn with_untyped_builds(settled: Cow<'mir, Mir>) -> Cow<'mir, Mir> {
         let mut keeping = crate::untyped_builds::records(&settled);
+        let getters = crate::untyped_builds::getter_slots(&settled, &keeping);
         keeping.retain(|name| !crate::json_extras::keeps_extras(&settled, *name));
-        if keeping.is_empty() {
+        if keeping.is_empty() && getters.is_empty() {
             return settled;
         }
         let mut copy = settled.into_owned();
+        copy.accessor_fields.extend(getters);
         copy.json_extras_records.extend(keeping);
         copy.json_extras_records
             .sort_unstable_by_key(|record| record.0);
@@ -192,14 +195,29 @@ impl<'mir> SettledProgram<'mir> {
     }
 }
 
-/// `krate` asking the properties of `mir`, the program lowered from it, what they hold.
+/// `krate` with what only `mir`, the program lowered from it, tells, so that it is
+/// lowered again. `None` where `mir` tells nothing new, which is most programs.
 ///
-/// Each question that the declared type of a property answered is put to the value
-/// instead, where the program may leave one there that the type does not have
-/// ([`smelt_hir::Crate::asking_values`]). `None` where it asks nothing new, which is
-/// every program that writes no property through a wider type.
+/// - A property of a record that an object without a static type may have a getter for
+///   is one with a getter ([`smelt_hir::Crate::accessor_fields`]), so a read of it runs
+///   code.
+/// - Each question that the declared type of a property answered is put to the value
+///   instead, where the program may leave one there that the type does not have
+///   ([`smelt_hir::Crate::asking_values`]).
 #[must_use]
-pub fn asking_kept_properties(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_hir::Crate> {
+pub fn with_facts_of(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_hir::Crate> {
+    let getters = crate::untyped_builds::getters_of_untyped(mir);
+    let asking = asking_kept_properties(krate, mir);
+    if getters.is_empty() {
+        return asking;
+    }
+    let mut told = asking.unwrap_or_else(|| krate.clone());
+    told.accessor_fields.extend(getters);
+    Some(told)
+}
+
+/// `krate` asking the properties of `mir` what they hold, where that is anything new.
+fn asking_kept_properties(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_hir::Crate> {
     if krate
         .bodies
         .iter()

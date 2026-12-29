@@ -56,3 +56,32 @@ fn a_clone_copies_what_an_untyped_object_owns() -> TestResult {
 fn an_assertion_reads_an_untyped_object_in_place() -> TestResult {
     untyped_builds(&["returned", "asserted_list", "asserted_in_try"])
 }
+
+/// Rule: A getter of an object without a static type runs at each read of the record it
+/// is, with the object as `this`, and its setter at each write; a copy holds the value.
+#[test]
+fn a_getter_of_an_untyped_object_runs_at_each_read() -> TestResult {
+    let uses = [
+        "each_read",
+        "and_setter",
+        "one_object",
+        "of_class",
+        "given_member",
+        "order",
+        "nested",
+        "copied",
+    ];
+    for use_ in uses {
+        let program = verified_program(&format!("untyped_getter_{use_}"), &[])?;
+        ensure(
+            program.contains("tag: Option<JsString>,")
+                || program.contains("tag: SmeltAccessor<Option<JsString>>,"),
+            format!("`{use_}`: `Item` stores a text"),
+        )?;
+        ensure(
+            program.contains(": SmeltAccessor<"),
+            format!("`{use_}`: `Item` stores the getter"),
+        )?;
+    }
+    Ok(())
+}

@@ -230,6 +230,18 @@ pub(crate) fn of_object_expr(
     ))
 }
 
+/// The accessor of `self`, a record of the Rust type `name` that takes the place of the
+/// object whose property had the accessor object `smelt_found`. It holds its record
+/// weakly, because the record holds it.
+pub(crate) fn of_adopted_expr(name: &str, conversions: &AccessorConversions) -> RustExpr {
+    RustExpr::atom(format!(
+        "{ACCESSOR_TYPE}::<{value_ty}>::of_adopted(smelt_found, {{ let smelt_weak = ::std::rc::Rc::downgrade(&self.0); move || smelt_weak.upgrade().map_or(SmeltUnknown::Undefined, |smelt_cell| IntoSmeltUnknown::into_smelt_unknown({name}(smelt_cell))) }}, |smelt_value| {recover}, |smelt_value| {erase})",
+        value_ty = conversions.value_ty,
+        recover = conversions.recover.delimited(),
+        erase = conversions.erase.delimited()
+    ))
+}
+
 /// Reads an accessor field: runs the getter.
 pub(crate) fn read_expr(field_text: &RustExpr) -> RustExpr {
     field_text.postfix(".get()").owned()

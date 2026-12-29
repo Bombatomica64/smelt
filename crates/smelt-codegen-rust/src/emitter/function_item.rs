@@ -690,22 +690,6 @@ impl FunctionEmitter<'_> {
         Ok(())
     }
 
-    /// The statement by which the method `method` throws when its receiver stands in
-    /// for an object of another type (`crate::stray_storage::records`), which lacks the
-    /// method. Empty for a class none of whose instances may.
-    fn own_method_prologue(&self, method: Symbol) -> Result<String, EmitError> {
-        let HirOrigin::ClassMethod { class, .. } = self.function.origin else {
-            return Ok(String::new());
-        };
-        if !self.context.strays().stands_in(class) {
-            return Ok(String::new());
-        }
-        Ok(format!(
-            "    smelt_own_method(&self.0, {:?});\n",
-            self.symbol_source_name(method)?
-        ))
-    }
-
     /// Whether this method declares Rust generics of its own: its own
     /// generics list (`""` when it does not).
     pub(super) fn method_own_generics_declared(&self) -> String {
