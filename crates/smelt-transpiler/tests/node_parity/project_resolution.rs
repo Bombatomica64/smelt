@@ -267,3 +267,18 @@ fn unset_declared_globals() -> TestResult {
         format!("a read of a global is not of its declared type:\n{program}"),
     )
 }
+
+/// Rule (ECMA-262 16.2.1.6.5, module evaluation): a constant's initializer runs
+/// once, where the constant is declared. One that reads or calls a declared
+/// global keeps the value it had then, for every module that imports the
+/// constant, whatever the global is set to after.
+///
+/// Type preservation, on the same source: the constant has the declared type.
+#[test]
+fn constants_that_read_declared_globals() -> TestResult {
+    let program = verified_program("declared_globals_in_constants", &["setup.ts", "values.ts"])?;
+    ensure(
+        program.contains("fn total(more: f64) -> f64"),
+        format!("a constant read from a global is not of its declared type:\n{program}"),
+    )
+}
