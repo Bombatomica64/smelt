@@ -73,20 +73,8 @@ impl ModuleBuilder<'_> {
             // The setter returns nothing: a static accessor write used as a
             // value (`a = (C.x = v)`) reads `undefined`.
             StaticWriteTarget::Accessor { setter, .. } => {
-                let callee = body.push_expr(Expr {
-                    kind: ExprKind::Item(setter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
-                    ty: self.item_expr_type(setter, span)?,
-                    span,
-                });
                 let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                body.push_expr(Expr {
-                    kind: ExprKind::Call {
-                        callee,
-                        args: vec![value],
-                    },
-                    ty: none_ty,
-                    span,
-                })
+                self.static_accessor_call(setter, vec![value], none_ty, span, body)?
             }
             StaticWriteTarget::Inherited {
                 access,
@@ -139,20 +127,8 @@ impl ModuleBuilder<'_> {
                         "a static accessor without a getter is read here",
                     ));
                 };
-                let callee = body.push_expr(Expr {
-                    kind: ExprKind::Item(getter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
-                    ty: self.item_expr_type(getter, span)?,
-                    span,
-                });
                 (
-                    body.push_expr(Expr {
-                        kind: ExprKind::Call {
-                            callee,
-                            args: Vec::new(),
-                        },
-                        ty,
-                        span,
-                    }),
+                    self.static_accessor_call(getter, Vec::new(), ty, span, body)?,
                     ty,
                 )
             }

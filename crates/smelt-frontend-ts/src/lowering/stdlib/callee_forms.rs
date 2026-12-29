@@ -226,6 +226,15 @@ impl ModuleBuilder<'_> {
         {
             return Ok(expr);
         }
+        // A private static that holds a function: `C.#double(4)`.
+        if !call.optional
+            && !member.optional
+            && let Some(callee) =
+                self.static_member_read(&member.object, &private_name, member.span, body)?
+            && let Some(expr) = self.callable_member_value_call(call, callee, body)?
+        {
+            return Ok(expr);
+        }
         if let Some(expr) = self.private_callable_field_call(call, member, body)? {
             return Ok(expr);
         }

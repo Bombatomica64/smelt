@@ -26,3 +26,17 @@ fn a_private_name_is_tested_against_the_class_that_declares_it() -> TestResult {
 fn a_private_member_of_an_untyped_value_is_one_of_its_class() -> TestResult {
     verified_program("private_members_of_untyped", &[]).map(drop)
 }
+
+/// `value.#count` with an untyped `value` and a static `#count`: the value is the
+/// class itself, or the `TypeError` Node throws; fields, methods and accessors.
+#[test]
+fn a_private_static_of_an_untyped_value_is_on_the_class_itself() -> TestResult {
+    verified_program("private_statics_of_untyped", &[]).map(drop)
+}
+
+/// A class's own bodies read and write its static accessors, its own and
+/// inherited ones, by the class's name and by `this`, which may be a subclass.
+#[test]
+fn static_accessors_in_the_bodies_of_their_class() -> TestResult {
+    verified_program("static_accessors_in_their_class", &[]).map(drop)
+}
