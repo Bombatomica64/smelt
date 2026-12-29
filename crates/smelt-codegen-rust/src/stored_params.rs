@@ -17,8 +17,13 @@ use smelt_mir::Mir;
 
 use crate::generic_bindings::collect_type_param_occurrences;
 
-/// The type parameters a value of type `ty` is of, or has values of in it.
-pub(crate) fn stored_type_params(mir: &Mir, ty: TypeId) -> HashSet<Symbol> {
+/// What a missing value is one of: a type parameter, or nothing the types say, as
+/// in an erased place.
+pub(crate) type Kind = Option<Symbol>;
+
+/// The type parameters a value of type `ty` is of, or has values of in it, and
+/// `None` where it can have an erased one.
+pub(crate) fn stored_kinds(mir: &Mir, ty: TypeId) -> HashSet<Kind> {
     let mut stored = HashSet::new();
     Stored {
         mir,
@@ -49,10 +54,13 @@ struct Stored<'mir> {
 
 impl Stored<'_> {
     /// Add the type parameters whose values a value of type `ty` has in it.
-    fn add(&mut self, ty: TypeId, stored: &mut HashSet<Symbol>) {
+    fn add(&mut self, ty: TypeId, stored: &mut HashSet<Kind>) {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { name }) => {
-                stored.insert(*name);
+                stored.insert(Some(*name));
+            }
+            Some(Type::Unknown) => {
+                stored.insert(None);
             }
             Some(Type::Function(_)) | None => {}
             Some(Type::Class { name, args }) => self.add_record(*name, args, stored),
@@ -65,13 +73,19 @@ impl Stored<'_> {
     }
 
     /// [`Self::add`] for the record `name` at the type arguments `args`.
-    fn add_record(&mut self, name: Symbol, args: &[TypeId], stored: &mut HashSet<Symbol>) {
+    fn add_record(&mut self, name: Symbol, args: &[TypeId], stored: &mut HashSet<Kind>) {
         // The fields of a class another one extends are not all it has, and a
         // record met again in its own fields can have its arguments swapped there.
-        if self.open.contains(&name) || !self.declares_all_fields(name) {
+        if self.open.contains(&name) {
+            return;
+        }
+        if !self.declares_all_fields(name) {
+            let mut named = HashSet::new();
             for arg in args {
-                collect_type_param_occurrences(self.mir, *arg, stored);
+                collect_type_param_occurrences(self.mir, *arg, &mut named);
             }
+            stored.extend(named.into_iter().map(Some));
+            stored.insert(None);
             return;
         }
         self.open.push(name);
@@ -83,7 +97,7 @@ impl Stored<'_> {
         for param in own {
             let given = declared
                 .iter()
-                .position(|candidate| *candidate == param)
+                .position(|candidate| Some(*candidate) == param)
                 .map(|at| args.get(at));
             match given {
                 Some(Some(arg)) => self.add(*arg, stored),

@@ -719,6 +719,15 @@ fn a_function_made_here_is_called_with_a_missing_element() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: an element past the end of a `U[]` is `undefined` in a
+/// value of another parameter it can become: by a bound (`U extends T`, two of
+/// them, a guard), through an erased variable, by a function it is given to.
+#[test]
+fn a_missing_element_becomes_one_of_another_parameter() -> TestResult {
+    verified_program("missing_elements_of_related_parameters", &[])?;
+    Ok(())
+}
+
 /// Behaviour, against Node: an element past the end of a `T[]` is `undefined`
 /// where any value is taken: a variable, an item, an argument.
 #[test]

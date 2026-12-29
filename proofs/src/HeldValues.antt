@@ -113,7 +113,7 @@ unfoldable pub Fine : (ℕ → Value → Type 0) → ℕ → Option Value → Ty
 Fine Has ty none = Unit
 Fine Has ty (some v) = Has ty v
 
-pub gives_sound : (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (s : ℕ → Bool) (σ : State) (ty : ℕ)
+gives_sound : (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (s : ℕ → Bool) (σ : State) (ty : ℕ)
     → ((x : ℕ) → s x ≡ true → Fine Has (D x) (σ x))
     → (m : Source) (o : Option Value) → gives_typed s m ≡ true → Gives Has D σ ty m o → Fine Has ty o
 unfolding gives_typed Fine

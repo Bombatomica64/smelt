@@ -6,8 +6,9 @@
 -- whose fields it does not know, it takes to hold every parameter its arguments mention.
 --
 -- `free_sound`: where the answer is no, every value is one of the type as far as missing elements go, so whatever
--- is passed to such a variable leaves it whole. `passed_sound`: so `MissingFlow::reached_from`, which stops at such a
--- variable, still reaches all that a missing element can be in, in every run and in any order.
+-- is passed to such a variable leaves it whole. `ways_sound`: so `MissingFlow::holding`, which stops at such a variable
+-- and follows a missing element as one of each parameter it can become, still reaches all that one can be in, in every
+-- run and in any order.
 --
 -- A function made in the body can be called with a missing element. That is a definition of its parameter, which the
 -- Rust finds by reaching the variable the function is in, so it goes through such a variable whatever its type
@@ -15,12 +16,12 @@
 from Prim.Native.Nat use suc, zero, ℕ
 from native.Bool use eqb, eqb-eq-true_iff
 from smelt.Default use In
-from smelt.HeldValues use Fine, Gives, Program, Runs, Source, assign, either, element, first, given, gives_sound, gives_typed, held, name, put, read, second, start
+from smelt.HeldValues use put
 from smelt.TypeTests use Value
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use Option, none, some, some_inj
 from std.Path use refl, subst, sym, ◌≡◌
 
 pub data Ty : Type 0 where
@@ -217,56 +218,65 @@ free_sound F P c n Q t e q i h =
     let k = found F P c h n [] tt in
     absurd (grind_qf (e, found_any (λ x. names F P n [] t x) Q q i (subst (λ x. names F P n [] t x ≡ true) k.2 k.1)))
 
--- A value fits a type when each part of it that is of a parameter is there. `Fit q v` is that for the parts of q.
-abbrev pub Fits : Fields → List ℕ → (ℕ → Value → Type 0) → (ℕ → Ty) → ℕ → Value → Type 0
-Fits F Q Fit T ty v = (q : ℕ) → In q Q → Holds F top (T ty) q → Fit q v
+-- A missing `U` can become a missing `T`: by a bound (`U extends T`, which a store crosses without a cast, and a guard
+-- `item is U` the other way), by a cast, through an erased place, which is a kind of its own here, and in a function that
+-- is called. `W` are these steps, and a value may take any number of them.
+pub data Way (W : List (ℕ × ℕ)) : ℕ → ℕ → Type 0 where
+  same : {p : ℕ} → Way W p p
+  then : {p q r : ℕ} → In (p, q) W → Way W q r → Way W p r
 
--- the walk stops at a variable of a type that stores none: a definition of it needs no look
-unfoldable pub stopped : (ℕ → Bool) → (ℕ → Bool) → Program → Bool
-stopped stored s [] = true
-stopped stored s (d ∷ ds) = (not (s d.0) || (not (stored d.0) || gives_typed s d.1)) && stopped stored s ds
+-- how a variable is defined: with a value of its type, with an element that may be missing, or from a variable
+pub data Move : Type 0 where
+  whole : Move
+  missing : Move
+  from_ : ℕ → Move
 
-either_way : (a b c : Bool) → (not a || (not b || c)) ≡ true → a ≡ true → (b ≡ false) ⊎ (c ≡ true)
-either_way true false c e h = inl refl
-either_way true true c e h = inr e
-either_way false b c e h = absurd (grind_qf h)
+-- What such a definition can give a variable of type t. A part of the new value that is of q is made of parts that are of
+-- a kind which can become q, so it is there where those are.
+pub data Makes (F : Fields) (W : List (ℕ × ℕ)) (Fit : ℕ → Value → Type 0) (T : ℕ → Ty) (σ : ℕ → Option Value) (t : Ty)
+    : Move → Value → Type 0 where
+  typed : {w : Value} → ((q : ℕ) → Holds F top t q → Fit q w) → Makes F W Fit T σ t whole w
+  lost : {w : Value} → Makes F W Fit T σ t missing w
+  made : {x : ℕ} {v w : Value} → σ x ≡ some v
+    → ((q : ℕ) → Holds F top t q → ((p : ℕ) → Way W p q → Holds F top (T x) p → Fit p v) → Fit q w)
+    → Makes F W Fit T σ t (from_ x) w
 
-defined : (stored s : ℕ → Bool) (p : Program) (d : ℕ × Source) → stopped stored s p ≡ true → In d p
-    → s d.0 ≡ true → (stored d.0 ≡ false) ⊎ (gives_typed s d.1 ≡ true)
-unfolding stopped
-defined stored s [] d c i h = absurd i
-defined stored s (x ∷ xs) d c (inl q) h =
-    subst (λ y. (stored y.0 ≡ false) ⊎ (gives_typed s y.1 ≡ true)) q
-      (either_way (s x.0) (stored x.0) (gives_typed s x.1)
-        (split (not (s x.0) || (not (stored x.0) || gives_typed s x.1)) (stopped stored s xs) c).0
-        (subst (λ y. s y.0 ≡ true) (sym q) h))
-defined stored s (x ∷ xs) d c (inr i) h =
-    defined stored s xs d (split (not (s x.0) || (not (stored x.0) || gives_typed s x.1)) (stopped stored s xs) c).1 i h
+-- what the variables can hold after some of the moves ran, in any order
+pub data Moved (F : Fields) (W : List (ℕ × ℕ)) (Fit : ℕ → Value → Type 0) (T : ℕ → Ty) (p : List (ℕ × Move))
+    : (ℕ → Option Value) → Type 0 where
+  none_ran : Moved F W Fit T p (λ x. none)
+  ran : {σ : ℕ → Option Value} {x : ℕ} {m : Move} {w : Value}
+    → Moved F W Fit T p σ → In (x, m) p → Makes F W Fit T σ (T x) m w → Moved F W Fit T p (put σ x (some w))
 
--- What the walk does not reach fits its type, at every point of every run.
-pub passed_sound : (F : Fields) (P : Declared) → Closed F P → (n : ℕ) (Q : List ℕ)
-    (Fit : ℕ → Value → Type 0) (T : ℕ → Ty) (D : ℕ → ℕ) (s : ℕ → Bool) (p : Program)
-    → stopped (λ x. stores F P n Q (T (D x))) s p ≡ true
-    → (σ : ℕ → Option Value) → Runs (Fits F Q Fit T) D p σ
-    → (x : ℕ) → s x ≡ true → Fine (Fits F Q Fit T) (D x) (σ x)
-unfolding Fine put
-passed_sound F P c n Q Fit T D s p e σ start x h = tt
-passed_sound F P c n Q Fit T D s p e σ (assign {σ = τ} {x = y} {m = m} {o = o} r i g) x h =
-    go (eqb x y) refl (passed_sound F P c n Q Fit T D s p e τ r)
+-- The pairs of a variable and a parameter the walk did not reach, `s`: it goes from every variable to those it is passed
+-- to, as each kind the value can become there, and stops only where the type has no value of that one.
+abbrev pub Walked : (ℕ → ℕ → Bool) → List (ℕ × ℕ) → (ℕ → ℕ → Bool) → List (ℕ × Move) → Type 0
+Walked stored W s p =
+    ((y q : ℕ) → In (y, missing) p → stored y q ≡ true → s y q ≡ true → ⊥)
+      × ((y x q r : ℕ) → In (y, from_ x) p → stored y q ≡ true → s y q ≡ true → Way W r q → s x r ≡ true)
+
+-- So a pair it did not reach is a variable with no missing value of that parameter, at every point of every run.
+pub ways_sound : (F : Fields) (P : Declared) → Closed F P → (n : ℕ) (W : List (ℕ × ℕ)) (Fit : ℕ → Value → Type 0)
+    (T : ℕ → Ty) (s : ℕ → ℕ → Bool) (p : List (ℕ × Move)) → Walked (λ x q. names F P n [] (T x) q) W s p
+    → (σ : ℕ → Option Value) → Moved F W Fit T p σ
+    → (x q : ℕ) → s x q ≡ true → (v : Value) → σ x ≡ some v → Holds F top (T x) q → Fit q v
+unfolding put Meets Notes
+ways_sound F P c n W Fit T s p k σ none_ran x q u v e h = absurd (grind_qf e)
+ways_sound F P c n W Fit T s p k σ (ran {σ = τ} {x = y} {m = m} {w = w} r i g) x q u v e h =
+    go (ways_sound F P c n W Fit T s p k τ r) (eqb x y) refl e
   where
-    Has : ℕ → Value → Type 0
-    Has = Fits F Q Fit T
-    whatever : (w : Option Value) → stores F P n Q (T (D y)) ≡ false → Fine Has (D y) w
-    whatever none k = tt
-    whatever (some v) k = λ q j a. absurd (free_sound F P c n Q (T (D y)) k q j a)
-    pick : ((z : ℕ) → s z ≡ true → Fine Has (D z) (τ z))
-        → (stores F P n Q (T (D y)) ≡ false) ⊎ (gives_typed s m ≡ true) → Fine Has (D y) o
-    pick old (inl k) = whatever o k
-    pick old (inr k) = gives_sound Has D s τ (D y) old m o k g
-    go : (b : Bool) → eqb x y ≡ b → ((z : ℕ) → s z ≡ true → Fine Has (D z) (τ z))
-        → Fine Has (D x) (cond b o (τ x))
-    go false k old = old x h
-    go true k old =
-        let q : x ≡ y = (eqb-eq-true_iff x y).0 k in
-        subst (λ z. Fine Has (D z) o) (sym q)
-          (pick old (defined (λ z. stores F P n Q (T (D z))) s p (y, m) e i (subst (λ z. s z ≡ true) q h)))
+    Old : Type 0
+    Old = (z o : ℕ) → s z o ≡ true → (a : Value) → τ z ≡ some a → Holds F top (T z) o → Fit o a
+    written : {t : Ty} {o : ℕ} → Holds F top t o → names F P n [] t o ≡ true
+    written {t = t} a = let f = found F P c a n [] tt in subst (λ z. names F P n [] t z ≡ true) f.2 f.1
+    new : Old → (d : Move) → In (y, d) p → Makes F W Fit T τ (T y) d w → s y q ≡ true → Holds F top (T y) q → Fit q w
+    new old whole j (typed f) a b = f q b
+    new old missing j lost a b = absurd (k.0 y q j (written b) a)
+    new old (from_ z) j (made {v = o} l f) a b =
+        f q b (λ t way d. old z t (k.1 y z q t j (written b) a way) o l d)
+    go : Old → (b : Bool) → eqb x y ≡ b → cond b (some w) (τ x) ≡ some v → Fit q v
+    go old false d l = old x q u v l h
+    go old true d l =
+        let a : x ≡ y = (eqb-eq-true_iff x y).0 d in
+        subst (λ z. Fit q z) (some_inj.0 l)
+          (new old m i g (subst (λ z. s z q ≡ true) a u) (subst (λ z. Holds F top (T z) q) a h))

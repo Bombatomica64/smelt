@@ -76,11 +76,12 @@ impl MissingElements {
     /// Find them, to a fixpoint over the calls between functions.
     pub(crate) fn of(mir: &Mir) -> Self {
         let asserted = AssertedOptionals::compute(mir);
-        let searched: Vec<(FuncId, Search<'_>)> = mir
+        let mut searched: Vec<(FuncId, Search<'_>)> = mir
             .functions
             .iter()
             .map(|function| (function.id, Search::of(mir, &asserted, function)))
             .collect();
+        carry_ways(mir, &mut searched);
         Self {
             variables: reached_in(mir, &searched, Question::Presence),
             with_filled: reached_in(mir, &searched, Question::Text),
@@ -298,6 +299,35 @@ fn settle_reached(
     found
 }
 
+/// Give each function the ways a missing value of one of its type parameters
+/// becomes one of another in a function it calls, to a fixpoint over the calls.
+fn carry_ways(mir: &Mir, searched: &mut [(FuncId, Search<'_>)]) {
+    let position: HashMap<FuncId, usize> = searched
+        .iter()
+        .enumerate()
+        .map(|(at, (id, _))| (*id, at))
+        .collect();
+    let mut grows = true;
+    while grows {
+        grows = false;
+        for at in 0..searched.len() {
+            let Some((_, caller)) = searched.get(at) else {
+                continue;
+            };
+            let mut steps = Vec::new();
+            for (callee, slots) in &caller.converting {
+                let ways = position.get(callee).and_then(|index| searched.get(*index));
+                if let Some((_, function)) = ways {
+                    steps.extend(function.flow.carried(mir, slots));
+                }
+            }
+            if let Some((_, own)) = searched.get_mut(at) {
+                grows |= own.flow.add_ways(steps);
+            }
+        }
+    }
+}
+
 /// The searched functions that `does` holds of, and those that call one, to a
 /// fixpoint over the calls between functions.
 fn called_by(
@@ -340,6 +370,9 @@ struct Search<'mir> {
     /// The variables a call of each function leaves a missing value in, when
     /// that function leaves one in the part of it named.
     left_by: Vec<(FuncId, Part, Variable)>,
+    /// The calls of functions known here: of each argument and of the answer, the
+    /// type the function declares and the one it has here.
+    converting: Vec<(FuncId, Vec<(TypeId, TypeId)>)>,
     /// The variables the function returns.
     returned: Vec<Variable>,
     /// Whether it returns an element as it reads it, or loses an absence in
@@ -362,10 +395,18 @@ impl<'mir> Search<'mir> {
             left_in: Vec::new(),
             filled: Vec::new(),
             left_by: Vec::new(),
+            converting: Vec::new(),
             returned: Vec::new(),
             returns_missing: false,
             flow: MissingFlow::default(),
         };
+        search.flow.add_bounds(mir, &function.type_params);
+        if let Some(class) = mir.classes.iter().find(|class| {
+            let mut own = class.methods.iter().chain(&class.static_methods);
+            class.constructor == Some(function.id) || own.any(|id| *id == function.id)
+        }) {
+            search.flow.add_bounds(mir, &class.type_params);
+        }
         let body = function.as_mir_body();
         search.body(body, function.return_ty, &HashSet::new());
         for block in body.blocks {
@@ -710,14 +751,18 @@ impl<'mir> Search<'mir> {
             });
             self.unknown_code(body, given, dest);
         }
+        // An element a function made here is called with as it is read
+        // (`say(items[i])`).
+        let mut calls_with_element = false;
+        value.reads(|operand| calls_with_element |= self.reads_element(body, operand));
+        for callee in called.iter().filter(|_| calls_with_element) {
+            self.left_in
+                .extend(callee.local().map(|local| (body.owner, local)));
+        }
         // An element put into a container as it is read (`held.push(items[i])`).
         let puts_element = smelt_mir::list_escape::rvalue_stored_operands(value)
             .into_iter()
-            .any(|operand| {
-                matches!(operand.place(), Some(Place::Index { base, .. })
-                    if self.held_type(body, *base)
-                        .is_none_or(|held| may_be_of_param(self.mir, held)))
-            });
+            .any(|operand| self.reads_element(body, operand));
         if puts_element
             || self.stores_absence(body, value, dest)
             || self.literal_loses_absence(body, value, dest)
@@ -747,6 +792,13 @@ impl<'mir> Search<'mir> {
         if let Some(list) = widened {
             self.leave(body, list, true);
         }
+    }
+
+    /// Whether `operand` reads an element of a type parameter in place.
+    fn reads_element(&self, body: MirBody<'_>, operand: &Operand) -> bool {
+        matches!(operand.place(), Some(Place::Index { base, .. })
+            if self.held_type(body, *base)
+                .is_none_or(|held| may_be_of_param(self.mir, held)))
     }
 
     /// Whether `body`, which returns a `return_ty`, returns an optional value at a
@@ -793,6 +845,7 @@ impl<'mir> Search<'mir> {
         let answers = self.local_mentions(body, *dest);
         match callee {
             Callee::Static(function, _) | Callee::BaseInit(function) => {
+                self.converts(body, *function, args, *dest);
                 let given = args.iter().any(|operand| self.fillable(body, operand));
                 if answers || given {
                     self.calls.insert(*function);
@@ -822,6 +875,28 @@ impl<'mir> Search<'mir> {
             }
             Callee::Builtin(_) => {}
         }
+    }
+
+    /// Record the types a call of `callee` with `args`, answering `dest`, gives and
+    /// takes.
+    fn converts(&mut self, body: MirBody<'_>, callee: FuncId, args: &[Operand], dest: LocalId) {
+        let Some(function) = self.mir.function(callee) else {
+            return;
+        };
+        let answer = body
+            .local_decl(dest)
+            .map(|decl| (function.return_ty, decl.ty));
+        let given = function
+            .params
+            .iter()
+            .zip(args)
+            .filter_map(|(param, operand)| {
+                let declared = function.as_mir_body().local_decl(*param)?.ty;
+                let here = crate::place_types::operand_ty(self.mir, body.locals, operand)?;
+                Some((declared, here))
+            });
+        self.converting
+            .push((callee, given.chain(answer).collect()));
     }
 
     /// Whether `operand` is a function value answering a value of a type
