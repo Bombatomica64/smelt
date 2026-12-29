@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           - { ref: scratch/borrow-move-copy, name: bin-bm }
-          - { ref: scratch/look-only, name: bin-lo }
+          - { ref: ed698d99523b95d8986886b5f925ea1131b792d8, name: bin-cr }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -76,4 +76,4 @@ jobs:
 # build 1798470364
 # bm 1
 # bm 5
-# bm 32
+# bm 33
