@@ -412,10 +412,26 @@ fn ts_type_params(krate: &Crate, params: &[smelt_hir::TypeParamDef]) -> String {
     format!("<{declared}>")
 }
 
+/// Whether `class` is made for a Python `TypedDict`, which is its keys: every other
+/// member of it is Smelt's.
+fn is_typed_dict(class: &smelt_hir::Class) -> bool {
+    class
+        .protocols
+        .iter()
+        .any(|protocol| matches!(protocol, smelt_hir::ClassProtocol::PyTypedDict { .. }))
+}
+
 /// TypeScript `(a: number, b?: string): R` of a function.
 fn ts_signature(krate: &Crate, function: &Function) -> String {
+    ts_signature_of(krate, function, |_| true)
+}
+
+/// [`ts_signature`] of a function up to the first parameter that is not `declared`:
+/// arguments are given by position, so one after it would land in its place.
+fn ts_signature_of(krate: &Crate, function: &Function, declared: impl Fn(&str) -> bool) -> String {
     let params = caller_params(krate, function)
         .into_iter()
+        .take_while(|(param, _)| declared(symbol_name(krate, param.name)))
         .map(|(param, optional)| {
             let rest = function
                 .params
@@ -529,7 +545,11 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                         ts_base(krate, class, &surface)
                     ),
                 );
-                for field in &class.fields {
+                let is_row = is_typed_dict(class);
+                let is_declared =
+                    |member: &str| !(is_row && smelt_hir::is_typed_dict_member(member));
+                let fields = class.fields.iter();
+                for field in fields.filter(|field| is_declared(symbol_name(krate, field.name))) {
                     push_fmt(
                         &mut out,
                         format_args!(
@@ -540,7 +560,7 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                     );
                 }
                 if let Some(constructor) = class.constructor.and_then(|id| function_of(krate, id)) {
-                    let signature = ts_signature(krate, constructor);
+                    let signature = ts_signature_of(krate, constructor, is_declared);
                     let params = signature
                         .rsplit_once("): ")
                         .map_or(signature.as_str(), |(head, _)| head);
@@ -551,7 +571,7 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                 {
                     let called = methods
                         .iter()
-                        .filter(|id| !is_property_function(class, **id));
+                        .filter(|id| !is_row && !is_property_function(class, **id));
                     for method in called.filter_map(|id| function_of(krate, *id)) {
                         let method_name = method_source_name(method);
                         if is_synthesized(krate, method_name) {

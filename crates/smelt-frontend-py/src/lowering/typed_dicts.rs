@@ -91,12 +91,6 @@ struct TypedDicts {
     literal_names: HashMap<String, Expr>,
 }
 
-/// The names of a class made for a `TypedDict` that no field may take.
-const TYPED_DICT_MEMBERS: [&str; 10] = ["self", "smelt_order", "smelt_rest", "ordered_keys", "add_key", "as_dict", "take_entries", "joined_keys", "key_at", "item_at"];
-
-/// How a method of one key, or of a class, starts.
-const TYPED_DICT_PREFIXES: [&str; 8] = ["get_", "set_", "remove_", "has_", "item_of_", "set_item_of_", "remove_item_of_", "copy_of_"];
-
 /// The builtin types and generic ones no value of which is `None`.
 const NEVER_NONE: [&str; 27] = [
     "int", "str", "float", "bool", "bytes", "bytearray", "complex", "list", "dict", "set", "frozenset", "tuple", "List", "Dict", "Set", "FrozenSet", "Tuple", "Sequence", "Mapping",
@@ -405,12 +399,11 @@ fn declared_key(stmt: &Stmt) -> Option<(String, &Expr)> {
 fn typed_dict_field(key: &str, taken: &[TypedDictEntry]) -> String {
     let spelled = key.chars().map(|part| if part.is_ascii_alphanumeric() || part == '_' { part } else { '_' }).collect::<String>();
     let is_name = ruff_python_parser::parse_expression(&spelled).is_ok_and(|parsed| matches!(parsed.syntax().body.as_ref(), Expr::Name(_)));
-    let is_member = |name: &str| TYPED_DICT_MEMBERS.contains(&name) || TYPED_DICT_PREFIXES.iter().any(|prefix| name.starts_with(prefix));
     let mut field = if spelled.starts_with("__") || spelled.starts_with(|first: char| first.is_ascii_digit()) || spelled.is_empty() {
         format!("key_{}", spelled.trim_start_matches('_'))
     } else if !is_name {
         format!("{spelled}_")
-    } else if is_member(&spelled) {
+    } else if smelt_hir::is_typed_dict_member(&spelled) {
         format!("key_{spelled}")
     } else {
         spelled

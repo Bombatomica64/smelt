@@ -172,3 +172,22 @@ fn typed_dict_of_its_own_keys() -> TestResult {
         "a dictionary of declared keys keeps a place for others",
     )
 }
+
+/// Behaviour, against `CPython`: a function handed to `sorted` changes the dictionaries
+/// it takes, which the list shows, though no variable of the program holds the function.
+#[test]
+fn typed_dict_taken_by_key() -> TestResult {
+    verified_program("typed_dict_taken_by_key").map(drop)
+}
+
+/// Behaviour, against `CPython`, and no cost: a function that takes any value and is only
+/// called by its name reads no dictionary as a `TypedDict`, so the containers of the
+/// program are stored without a second name.
+#[test]
+fn typed_dict_printed() -> TestResult {
+    let program = verified_program("typed_dict_printed")?;
+    ensure(
+        !program.contains("is_wide"),
+        "a program that only prints has the storage of a dictionary with two names",
+    )
+}
