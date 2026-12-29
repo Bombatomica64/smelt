@@ -5,8 +5,10 @@
     reason = "crate-visible helpers are shared with the parent module"
 )]
 
+use std::collections::BTreeMap;
+
 use smelt_hir::Type;
-use smelt_mir::{Constant, Mir, Operand, Rvalue, Statement};
+use smelt_mir::{Constant, Mir, Operand, Read, Rvalue, Statement};
 
 /// Iterates over all rvalues that can require generated backend dependencies.
 pub(crate) fn rvalues(mir: &Mir) -> impl Iterator<Item = &Rvalue> {
@@ -93,7 +95,7 @@ pub(crate) fn stdlib_class_of_class_symbol(
 /// de-duplicated so slot emission is deterministic.
 #[must_use]
 pub(crate) fn host_override_slot_names(mir: &Mir) -> Vec<(String, String)> {
-    let mut names = std::collections::BTreeMap::new();
+    let mut names = BTreeMap::new();
     for rvalue in rvalues(mir) {
         let (Rvalue::HostGlobalRead { class }
         | Rvalue::HostGlobalWrite { class, .. }
@@ -106,6 +108,35 @@ pub(crate) fn host_override_slot_names(mir: &Mir) -> Vec<(String, String)> {
         }
     }
     names.into_iter().collect()
+}
+
+/// The characters that the texts of a Python program name (`\N{EM DASH}`), as a pattern
+/// of `re` may: each name in capitals with its character, none when Unicode does not
+/// have the name.
+#[must_use]
+pub(crate) fn python_character_names(mir: &Mir) -> BTreeMap<String, Option<char>> {
+    let mut known = BTreeMap::new();
+    let mut read = |operand: &Operand| {
+        if let Operand::Const(Constant::String(text)) = operand {
+            let braced = text.split("\\N{").skip(1);
+            for (name, _) in braced.filter_map(|rest| rest.split_once('}')) {
+                known.insert(name.to_ascii_uppercase(), unicode_names2::character(name));
+            }
+        }
+    };
+    for block in mir.bodies().flat_map(|body| body.blocks) {
+        for statement in &block.statements {
+            statement.reads(|value| {
+                if let Read::Operand(operand) = value {
+                    read(operand);
+                }
+            });
+        }
+        if let Some(terminator) = &block.terminator {
+            terminator.reads(&mut read);
+        }
+    }
+    known
 }
 
 /// Sanitize a host constructor name into the upper-cased `thread_local!` slot

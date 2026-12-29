@@ -41,6 +41,24 @@ fn library_regex_repeats_in_either_case() -> TestResult {
     verified_program("library_regex_repeats_in_either_case").map(drop)
 }
 
+/// Behaviour, against `CPython`: characters named in a pattern, in a set and when the
+/// program runs, and names Unicode does not have.
+///
+/// Cost: a program holds the names its own texts have, and one without any has no table.
+#[test]
+fn library_regex_named_characters() -> TestResult {
+    let program = verified_program("library_regex_named_characters")?;
+    ensure(
+        program.contains("(\"EM DASH\", Some("),
+        "a named character is not in the program",
+    )?;
+    let plain = verified_program("library_regex_scanner")?;
+    ensure(
+        !plain.contains("smelt_py_named_character"),
+        "a program that names no character holds the table",
+    )
+}
+
 /// Behaviour, against `CPython`: a scanner asks one long text for a match from many
 /// places, in characters, and a text that changed is not the one searched before.
 #[test]

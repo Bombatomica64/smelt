@@ -376,6 +376,8 @@ declare_needs! {
     PyFile,
     /// Python's `re` (`py_re.rs`).
     PyRe,
+    /// The characters a text of the program names (`\N{EM DASH}`), for `re`.
+    PyCharacterNames,
     /// Python's `os`, and the variables of `sys` but its files (`py_system.rs`).
     PySystem,
     /// `sys.stdin`, `sys.stdout` and `sys.stderr` as files (`py_file.rs`).
@@ -2071,6 +2073,11 @@ impl RuntimeDemand {
         match value {
             Constant::Symbol(_) => self.add(Need::Symbol),
             Constant::BigInt(_) => self.add(Need::BigInt),
+            Constant::String(text)
+                if language == smelt_hir::Language::Python && text.contains("\\N{") =>
+            {
+                self.add(Need::PyCharacterNames);
+            }
             // A Python `int` literal is the arbitrary-precision `int` runtime.
             Constant::PyInt(_) => self.add(Need::PyInt),
             Constant::String(_) | Constant::StringUnits(_)

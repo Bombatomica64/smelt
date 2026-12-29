@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 96255,
+      "concrete": 96322,
       "generic": 2825,
-      "erased": 5436
+      "erased": 5437
     },
     "reads": {
-      "concrete": 6937,
+      "concrete": 6938,
       "generic": 452,
       "erased": 161
     },
     "calls": {
-      "concrete": 24062,
+      "concrete": 24088,
       "generic": 440,
-      "erased": 1263
+      "erased": 1264
     }
   },
   "test_files": [],
@@ -9928,6 +9928,23 @@
         "concrete": 36,
         "generic": 0,
         "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/library_regex_named_characters.py": {
+      "values": {
+        "concrete": 67,
+        "generic": 0,
+        "erased": 1
+      },
+      "reads": {
+        "concrete": 1,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 26,
+        "generic": 0,
+        "erased": 1
       }
     }
   }

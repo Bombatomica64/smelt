@@ -101,8 +101,9 @@ the command line gives it no word. CPython runs `type` on a default that is a te
 `stdout` or `stderr` of a finished process (`subprocess.run`) that the call did not capture raises a `TypeError` when the
 program reads it. CPython answers `None`.
 
-A pattern of `re` that names a character (`\N{EM DASH}`) does not run: Smelt says so where the program writes the pattern, and
-raises a `re.PatternError` for one made at run time. One pattern may not refer to groups in either case both with `re.ASCII`
+A pattern of `re` names a character (`\N{EM DASH}`) by a name that some text of the program has. A name that only comes from
+outside, such as in a pattern read from a file, raises a `re.PatternError`: a generated program does not hold the names of
+all of Unicode. One pattern may not refer to groups in either case both with `re.ASCII`
 and without it (`(?i)(a)(?a:\1)`). Where a part that can be empty is repeated without a limit, a group may tell the last text it
 took and not the empty one after it (`(x*)*`), and a lazy part may take more (`(?:.??)*b` on `abab` ends at 4, in CPython at 2).
 

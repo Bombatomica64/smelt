@@ -175,7 +175,7 @@ impl SmeltPyTokens {
     }
     /// `\x..`, `\u....`, `\U........` and `\N{...}`, the same in and out of a set.
     fn coded(&mut self, escape: &mut String) -> Result<Option<char>, SmeltPyPatternError> {
-        let digits = match escape.as_str() { "\\x" => 2, "\\u" => 4, "\\U" => 8, "\\N" => return Err(self.named_character()?), _ => return Ok(None) };
+        let digits = match escape.as_str() { "\\x" => 2, "\\u" => 4, "\\U" => 8, "\\N" => return self.named_character().map(Some), _ => return Ok(None) };
         self.get_while(digits, escape, |digit| digit.is_ascii_hexdigit())?;
         let size = escape.chars().count();
         if size != digits.saturating_add(2) { return Err(self.error(format!("incomplete escape {escape}"), size)); }
@@ -183,10 +183,15 @@ impl SmeltPyTokens {
         if code > 0x10_FFFF { return Err(self.error(format!("bad escape {escape}"), size)); }
         char::from_u32(code).map(Some).ok_or_else(|| SmeltPyPatternError::Engine(format!("the surrogate {escape}")))
     }
-    fn named_character(&mut self) -> Result<SmeltPyPatternError, SmeltPyPatternError> {
+    fn named_character(&mut self) -> Result<char, SmeltPyPatternError> {
         if !self.matches("{")? { return Err(self.error("missing {", 0)); }
         let name = self.get_until("}", "character name")?;
-        Ok(SmeltPyPatternError::Engine(format!("the character name \\N{{{name}}}")))
+        // @smelt:if py_character_names
+        if let Some((_, character)) = smelt_py_named_character(&name) {
+            return character.ok_or_else(|| self.error(format!("undefined character name {}", smelt_py_quoted(&name)), name.chars().count().saturating_add(4)));
+        }
+        // @smelt:end
+        Err(SmeltPyPatternError::Engine(format!("the character name \\N{{{name}}}, which no text of the program has")))
     }
     fn octal(&self, escape: &str) -> Result<char, SmeltPyPatternError> {
         let code = u32::from_str_radix(escape.get(1..).unwrap_or(""), 8).unwrap_or(0);

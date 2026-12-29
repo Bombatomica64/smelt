@@ -137,6 +137,12 @@ fn emit_slot(
             }
             Ok(())
         }
+        "py_character_names" => {
+            for (name, character) in stdlib::python_character_names(mir) {
+                writer.line(format!("    ({name:?}, {character:?}),"));
+            }
+            Ok(())
+        }
         "class_value_builders" => {
             for line in class_value_builders(mir, context)? {
                 writer.line(line);
@@ -559,6 +565,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_path" => Need::PyPath,
         "py_file" => Need::PyFile,
         "py_re" => Need::PyRe,
+        "py_character_names" => Need::PyCharacterNames,
         "py_system" => Need::PySystem,
         "py_standard_files" => Need::PyStandardFiles,
         "py_exit" => Need::PyExit,
