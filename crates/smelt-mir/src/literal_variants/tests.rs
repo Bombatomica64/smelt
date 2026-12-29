@@ -244,3 +244,19 @@ export function f(mode: Mode, given: unknown): void {
 ";
     check(source, "mine", "string");
 }
+
+/// A captured variable is one variable: a closure that stores any text there makes it a
+/// string on both sides.
+#[test]
+fn a_captured_variable_has_one_type() {
+    let source = "export function f(n: number): void {
+  let mode: Mode = 'fast';
+  const change = (): void => { mode = 'slow'; };
+  change();
+  console.log(mode, n);
+}
+";
+    check(source, "mode", "fast|slow");
+    let cast = source.replace("mode = 'slow'", "mode = String(n) as Mode");
+    check(&cast, "mode", "string");
+}

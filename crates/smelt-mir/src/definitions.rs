@@ -158,7 +158,7 @@ pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow) -> Definitions<'mir> 
 
 /// Whether every call of `function` in the program is a direct one. A method can be
 /// called through an interface or a subclass (`integer_range::parameters`).
-fn calls_are_direct(function: &MirFunction) -> bool {
+pub(crate) fn calls_are_direct(function: &MirFunction) -> bool {
     matches!(function.origin, HirOrigin::Body(_))
         && function.language == Language::TypeScript
         && !function.is_generator
@@ -201,15 +201,14 @@ fn define_parameters(
     }
 }
 
-/// A closure and the body around it share a captured variable: what one writes, the
-/// other reads.
-fn define_captures(mir: &Mir, found: &mut Definitions<'_>) {
-    for (closure, site) in mir.closures.iter().zip(mir.closure_sites()) {
-        for (position, capture) in closure.captures.iter().enumerate() {
-            let Some(inner) = capture.target_local else {
-                continue;
-            };
-            let inside = Slot::Local(BodyOwner::Closure(closure.id), inner);
+/// Each variable a closure captures, as the closure names it and as the body around does
+/// (`None` where that body is not known). The two are one variable.
+pub(crate) fn captures(mir: &Mir) -> impl Iterator<Item = (Slot, Option<Slot>)> + '_ {
+    let sites = mir.closures.iter().zip(mir.closure_sites());
+    sites.flat_map(|(closure, site)| {
+        let captures = closure.captures.iter().enumerate();
+        captures.filter_map(move |(position, capture)| {
+            let inside = Slot::Local(BodyOwner::Closure(closure.id), capture.target_local?);
             let around = match &site {
                 SiteLookup::One(made) => made
                     .captures
@@ -218,13 +217,21 @@ fn define_captures(mir: &Mir, found: &mut Definitions<'_>) {
                     .map(|local| Slot::Local(made.owner, local)),
                 SiteLookup::Unconstructed | SiteLookup::Many => None,
             };
-            let Some(outside) = around else {
-                found.add(inside, Made::Anything);
-                continue;
-            };
-            found.add(inside, of_slot(outside));
-            found.add(outside, of_slot(inside));
-        }
+            Some((inside, around))
+        })
+    })
+}
+
+/// What a closure writes to a captured variable, the body around it reads, and the
+/// other way round.
+fn define_captures(mir: &Mir, found: &mut Definitions<'_>) {
+    for (inside, around) in captures(mir) {
+        let Some(outside) = around else {
+            found.add(inside, Made::Anything);
+            continue;
+        };
+        found.add(inside, of_slot(outside));
+        found.add(outside, of_slot(inside));
     }
 }
 

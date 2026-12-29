@@ -65,9 +65,14 @@ impl<'mir> LiteralVariants<'mir> {
         let unions = with_given_unions(mir, declared, &definitions);
         let enums = unions
             .into_iter()
-            .filter(|(slot, texts)| held.get(slot).is_none_or(|held| held.is_only(texts)))
+            .filter(|(slot, texts)| {
+                held.get(slot).is_none_or(|held| held.is_only(texts)) && has_own_type(mir, *slot)
+            })
             .collect();
-        Self { enums, names }
+        Self {
+            enums: agreed(mir, enums),
+            names,
+        }
     }
 
     /// The texts of the enum that `local` of the body `owner` can be.
@@ -92,6 +97,37 @@ impl<'mir> LiteralVariants<'mir> {
     #[must_use]
     pub fn name(&self, texts: &[String]) -> Option<&'mir str> {
         self.names.get(texts).copied()
+    }
+}
+
+/// Whether the type of `slot` is written nowhere but there. The result of a method, a
+/// generator or an `async` function is also in the type of what it overrides or answers.
+fn has_own_type(mir: &Mir, slot: Slot) -> bool {
+    let Slot::Answer(function) = slot else {
+        return true;
+    };
+    mir.function(function)
+        .is_some_and(|own| definitions::calls_are_direct(own) && !own.is_async)
+}
+
+/// `enums` less those whose variable has another name that is of another type: a
+/// closure and the body around it have one variable between them.
+fn agreed<'mir>(mir: &Mir, mut enums: HashMap<Slot, Texts<'mir>>) -> HashMap<Slot, Texts<'mir>> {
+    let names: Vec<_> = definitions::captures(mir).collect();
+    loop {
+        let before = enums.len();
+        for (inside, around) in &names {
+            let outside = around.and_then(|slot| enums.get(&slot));
+            if outside != enums.get(inside) {
+                enums.remove(inside);
+                if let Some(slot) = around {
+                    enums.remove(slot);
+                }
+            }
+        }
+        if enums.len() == before {
+            return enums;
+        }
     }
 }
 
