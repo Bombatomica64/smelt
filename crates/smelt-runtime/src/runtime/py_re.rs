@@ -102,18 +102,24 @@ impl SmeltPyPattern {
     }
 
     /// Where the first match from `start` on is.
-    fn spans(&self, text: &str, start: usize, search: SmeltPySearch) -> Result<Option<SmeltPySpans>, Box<dyn ::std::error::Error>> {
-        let needs = SmeltPyTextNeeds { last_newline: text.ends_with('\n'), wide_words: !text.is_ascii() };
+    fn spans(&self, text: &str, is_ascii: bool, start: usize, search: SmeltPySearch) -> Result<Option<SmeltPySpans>, Box<dyn ::std::error::Error>> {
+        let needs = SmeltPyTextNeeds { last_newline: text.ends_with('\n'), wide_words: !is_ascii };
         let program = self.program(needs, search).map_err(|error| error.raised(&self.0.source))?;
         let found = program.captures_from_pos(text, start).map_err(|error| SmeltPyPatternError::Engine(error.to_string()).raised(&self.0.source))?;
         Ok(found.map(|groups| (0..groups.len()).map(|group| groups.get(group).map(|part| (part.start(), part.end()))).collect()))
     }
 
     fn first(&self, text: &str, pos: &SmeltPyInt, endpos: &SmeltPyInt, search: SmeltPySearch) -> Result<Option<SmeltPyMatch>, Box<dyn ::std::error::Error>> {
-        let part = SmeltPyPart::of(text, pos, endpos);
+        //~ A text searched from its start is copied for a match only.
+        if pos.to_i64_saturating() <= 0 && SmeltPyPart::is_past(text, endpos) {
+            let found = self.spans(text, text.is_ascii(), 0, search)?;
+            return Ok(found.map(|spans| SmeltPyMatch::new(self, &SmeltPySubject::of(text), spans, &SmeltPyPart::whole(text))));
+        }
+        let subject = SmeltPySubject::of(text);
+        let part = SmeltPyPart::of(&subject, pos, endpos);
         let Some(start) = part.start else { return Ok(None) };
-        let found = self.spans(text.get(..part.end).unwrap_or(text), start, search)?;
-        Ok(found.map(|spans| SmeltPyMatch::new(self, &text.into(), spans, &part)))
+        let found = self.spans(text.get(..part.end).unwrap_or(text), subject.is_ascii, start, search)?;
+        Ok(found.map(|spans| SmeltPyMatch::new(self, &subject, spans, &part)))
     }
     //~ In the whole text; the functions with `_in` take `pos` and `endpos`.
     fn search(&self, text: &str) -> Result<Option<SmeltPyMatch>, Box<dyn ::std::error::Error>> { self.search_in(text, &0i64.into(), &i64::MAX.into()) }
@@ -124,8 +130,9 @@ impl SmeltPyPattern {
     fn full_match_in(&self, text: &str, pos: &SmeltPyInt, endpos: &SmeltPyInt) -> Result<Option<SmeltPyMatch>, Box<dyn ::std::error::Error>> { self.first(text, pos, endpos, SmeltPySearch::Whole) }
 
     fn matches(&self, text: &str, pos: &SmeltPyInt, endpos: &SmeltPyInt) -> SmeltPyMatches {
-        let part = SmeltPyPart::of(text, pos, endpos);
-        SmeltPyMatches { pattern: self.clone(), text: text.into(), start: part.start.unwrap_or(0), past_empty: false, done: part.start.is_none(), part }
+        let text = SmeltPySubject::of(text);
+        let part = SmeltPyPart::of(&text, pos, endpos);
+        SmeltPyMatches { pattern: self.clone(), text, start: part.start.unwrap_or(0), past_empty: false, done: part.start.is_none(), part }
     }
     fn all_spans(&self, text: &str) -> SmeltPyMatches { self.matches(text, &0i64.into(), &i64::MAX.into()) }
     //~ `re.finditer`, each match found when it is asked for.
@@ -227,27 +234,75 @@ impl SmeltPyRepr for SmeltPyPattern {
 struct SmeltPyPart { pos: usize, endpos: usize, start: Option<usize>, end: usize }
 
 impl SmeltPyPart {
-    fn of(text: &str, pos: &SmeltPyInt, endpos: &SmeltPyInt) -> Self {
-        let clamped = |position: &SmeltPyInt| usize::try_from(position.to_i64_saturating()).unwrap_or(0);
-        let (pos, endpos) = (clamped(pos), clamped(endpos));
-        if pos == 0 && endpos >= text.len() { return Self { pos, endpos: if text.is_ascii() { text.len() } else { text.chars().count() }, start: Some(0), end: text.len() }; }
-        let length = text.chars().count();
-        let (pos, endpos) = (pos.min(length), endpos.min(length));
-        let byte = |position: usize| text.char_indices().nth(position).map_or(text.len(), |(at, _)| at);
-        let (start, end) = (byte(pos), byte(endpos));
+    const fn whole(text: &str) -> Self { Self { pos: 0, endpos: usize::MAX, start: Some(0), end: text.len() } }
+    fn clamped(position: &SmeltPyInt) -> usize { usize::try_from(position.to_i64_saturating()).unwrap_or(0) }
+    //~ No text has more characters than bytes.
+    fn is_past(text: &str, position: &SmeltPyInt) -> bool { Self::clamped(position) >= text.len() }
+    fn of(subject: &SmeltPySubject, pos: &SmeltPyInt, endpos: &SmeltPyInt) -> Self {
+        let text = &subject.text;
+        let (endpos, end) = if Self::is_past(text, endpos) { (usize::MAX, text.len()) } else { subject.place(Self::clamped(endpos)) };
+        let (pos, start) = subject.place(Self::clamped(pos));
         Self { pos, endpos, start: Some(start).filter(|start| *start <= end), end }
+    }
+}
+
+/// A text that is searched. `CPython` counts its places in characters, and the
+/// engine in bytes.
+struct SmeltPySubject {
+    text: ::std::rc::Rc<str>,
+    is_ascii: bool,
+    /// The place asked for last, in characters and in bytes: a scanner asks for
+    /// the next one from there.
+    near: ::std::cell::Cell<(usize, usize)>,
+}
+
+/// From this many bytes on, the text searched last is kept for the next search.
+const SMELT_PY_KEPT_SUBJECT: usize = 256;
+
+thread_local! {
+    /// The long text searched last: a scanner searches one text from many places.
+    static SMELT_PY_SUBJECT: ::std::cell::RefCell<Option<::std::rc::Rc<SmeltPySubject>>> = const { ::std::cell::RefCell::new(None) };
+}
+
+impl SmeltPySubject {
+    fn of(text: &str) -> ::std::rc::Rc<Self> {
+        let made = || ::std::rc::Rc::new(Self { text: text.into(), is_ascii: text.is_ascii(), near: ::std::cell::Cell::default() });
+        if text.len() < SMELT_PY_KEPT_SUBJECT { return made(); }
+        SMELT_PY_SUBJECT.with(|last| {
+            let mut last = last.borrow_mut();
+            if last.as_ref().is_none_or(|known| *known.text != *text) { *last = Some(made()); }
+            last.clone().unwrap_or_else(made)
+        })
+    }
+    fn length(&self) -> usize { if self.is_ascii { self.text.len() } else { self.text.chars().count() } }
+    /// The place of the character `position`, or the end of the text.
+    fn place(&self, position: usize) -> (usize, usize) {
+        if self.is_ascii { let place = position.min(self.text.len()); return (place, place); }
+        let (characters, bytes) = Some(self.near.get()).filter(|near| near.0 <= position).unwrap_or_default();
+        let mut after = self.text.get(bytes..).unwrap_or("").char_indices();
+        let place = after.nth(position.saturating_sub(characters)).map_or_else(|| (self.length(), self.text.len()), |(at, _)| (position, bytes.saturating_add(at)));
+        self.near.set(place);
+        place
+    }
+    /// How many characters come before the place `byte`.
+    fn characters(&self, byte: usize) -> usize {
+        if self.is_ascii { return byte; }
+        let (characters, bytes) = Some(self.near.get()).filter(|near| near.1 <= byte).unwrap_or_default();
+        let place = characters.saturating_add(self.text.get(bytes..byte).unwrap_or("").chars().count());
+        self.near.set((place, byte));
+        place
     }
 }
 
 /// The matches of a pattern in a text, one after the other: an empty match may
 /// touch the one before it, and not be at the place of an empty one.
-struct SmeltPyMatches { pattern: SmeltPyPattern, text: ::std::rc::Rc<str>, start: usize, past_empty: bool, done: bool, part: SmeltPyPart }
+struct SmeltPyMatches { pattern: SmeltPyPattern, text: ::std::rc::Rc<SmeltPySubject>, start: usize, past_empty: bool, done: bool, part: SmeltPyPart }
 
 impl SmeltPyMatches {
     fn next_spans(&mut self) -> Result<Option<SmeltPySpans>, Box<dyn ::std::error::Error>> {
         if self.done { return Ok(None); }
         let search = if self.past_empty { SmeltPySearch::PastEmpty } else { SmeltPySearch::Anywhere };
-        let found = self.pattern.spans(self.text.get(..self.part.end).unwrap_or(&self.text), self.start, search)?;
+        let found = self.pattern.spans(self.text.text.get(..self.part.end).unwrap_or(&self.text.text), self.text.is_ascii, self.start, search)?;
         match found.as_ref().and_then(|spans| spans.first().copied().flatten()) {
             Some((start, end)) => { self.past_empty = start == end; self.start = end; }
             None => self.done = true,
@@ -299,15 +354,15 @@ impl SmeltPyGroupTexts for SmeltPyValue {
 #[derive(Clone)]
 struct SmeltPyMatch(::std::rc::Rc<SmeltPyMatchState>);
 
-struct SmeltPyMatchState { pattern: SmeltPyPattern, text: ::std::rc::Rc<str>, spans: SmeltPySpans, part: SmeltPyPart }
+struct SmeltPyMatchState { pattern: SmeltPyPattern, text: ::std::rc::Rc<SmeltPySubject>, spans: SmeltPySpans, part: SmeltPyPart }
 
 #[allow(dead_code)]
 impl SmeltPyMatch {
-    fn new(pattern: &SmeltPyPattern, text: &::std::rc::Rc<str>, spans: SmeltPySpans, part: &SmeltPyPart) -> Self {
+    fn new(pattern: &SmeltPyPattern, text: &::std::rc::Rc<SmeltPySubject>, spans: SmeltPySpans, part: &SmeltPyPart) -> Self {
         Self(::std::rc::Rc::new(SmeltPyMatchState { pattern: pattern.clone(), text: ::std::rc::Rc::clone(text), spans, part: *part }))
     }
     fn at(&self, group: usize) -> Option<(usize, usize)> { self.0.spans.get(group).copied().flatten() }
-    fn text_at(&self, group: usize) -> Option<String> { self.at(group).and_then(|(start, end)| self.0.text.get(start..end)).map(str::to_owned) }
+    fn text_at(&self, group: usize) -> Option<String> { self.at(group).and_then(|(start, end)| self.0.text.text.get(start..end)).map(str::to_owned) }
     //~ `m.group()`, which every match has.
     fn whole(&self) -> String { self.text_at(0).unwrap_or_default() }
     //~ A group that takes part in every match, which the compiler has checked.
@@ -328,12 +383,7 @@ impl SmeltPyMatch {
     fn group_dict(&self) -> SmeltRecord<String, SmeltPyValue> { self.0.pattern.named_groups().map(|(name, group)| (name.clone(), self.held(group))).collect() }
     // @smelt:end
 
-    /// A place in the text, counted in characters.
-    fn characters(&self, byte: usize) -> SmeltPyInt {
-        let before = self.0.text.get(..byte).unwrap_or("");
-        if before.is_ascii() { byte.into() } else { before.chars().count().into() }
-    }
-    fn span_at(&self, group: usize) -> (SmeltPyInt, SmeltPyInt) { self.at(group).map_or_else(|| ((-1i64).into(), (-1i64).into()), |(start, end)| (self.characters(start), self.characters(end))) }
+    fn span_at(&self, group: usize) -> (SmeltPyInt, SmeltPyInt) { self.at(group).map_or_else(|| ((-1i64).into(), (-1i64).into()), |(start, end)| (self.0.text.characters(start).into(), self.0.text.characters(end).into())) }
     fn span(&self, group: &SmeltPyInt) -> Result<(SmeltPyInt, SmeltPyInt), Box<dyn ::std::error::Error>> { Ok(self.span_at(self.0.pattern.group_of(group)?)) }
     fn span_called(&self, name: &str) -> Result<(SmeltPyInt, SmeltPyInt), Box<dyn ::std::error::Error>> { Ok(self.span_at(self.0.pattern.group_called(name)?)) }
     fn start(&self, group: &SmeltPyInt) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { Ok(self.span(group)?.0) }
@@ -342,8 +392,8 @@ impl SmeltPyMatch {
     fn end_called(&self, name: &str) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { Ok(self.span_called(name)?.1) }
 
     fn pos(&self) -> SmeltPyInt { self.0.part.pos.into() }
-    fn endpos(&self) -> SmeltPyInt { self.0.part.endpos.into() }
-    fn string(&self) -> String { self.0.text.to_string() }
+    fn endpos(&self) -> SmeltPyInt { self.0.part.endpos.min(self.0.text.length()).into() }
+    fn string(&self) -> String { self.0.text.text.to_string() }
     fn pattern(&self) -> SmeltPyPattern { self.0.pattern.clone() }
     /// The group that closed last.
     fn last_group(&self) -> Option<usize> {
@@ -354,7 +404,7 @@ impl SmeltPyMatch {
     fn last_name(&self) -> Option<String> { self.0.pattern.0.text.names.get(self.last_group()?.checked_sub(1)?).cloned().flatten() }
     fn expand(&self, template: &str) -> Result<String, Box<dyn ::std::error::Error>> {
         let mut out = String::new();
-        SmeltPyTemplate::read(template, &self.0.pattern)?.write(&self.0.text, &self.0.spans, &mut out);
+        SmeltPyTemplate::read(template, &self.0.pattern)?.write(&self.0.text.text, &self.0.spans, &mut out);
         Ok(out)
     }
 }
@@ -382,7 +432,7 @@ impl SmeltJsKeyEq for SmeltPyMatch { fn same_js_key(&self, other: &Self) -> bool
 // @smelt:end
 //~ What a variable holds before its first store.
 impl Default for SmeltPyPattern { fn default() -> Self { Self(::std::rc::Rc::new(SmeltPyPatternState { source: String::new(), given: 0, text: SmeltPyPatternText::default(), programs: ::std::cell::RefCell::default() })) } }
-impl Default for SmeltPyMatch { fn default() -> Self { Self::new(&SmeltPyPattern::default(), &"".into(), vec![Some((0, 0))], &SmeltPyPart { pos: 0, endpos: 0, start: Some(0), end: 0 }) } }
+impl Default for SmeltPyMatch { fn default() -> Self { Self::new(&SmeltPyPattern::default(), &SmeltPySubject::of(""), vec![Some((0, 0))], &SmeltPyPart::whole("")) } }
 // @smelt:if unknown
 // @smelt:if py_value
 impl IntoSmeltUnknown for SmeltPyPattern { fn into_smelt_unknown(self) -> SmeltUnknown { smelt_py_value_into_erased(self.into_py_value()) } }

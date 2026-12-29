@@ -33,3 +33,10 @@ fn library_regex_values() -> TestResult {
 fn library_regex_syntax() -> TestResult {
     verified_program("library_regex_syntax").map(drop)
 }
+
+/// Behaviour, against `CPython`: a scanner asks one long text for a match from many
+/// places, in characters, and a text that changed is not the one searched before.
+#[test]
+fn library_regex_scanner() -> TestResult {
+    verified_program("library_regex_scanner").map(drop)
+}
