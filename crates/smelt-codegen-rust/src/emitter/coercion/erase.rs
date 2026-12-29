@@ -301,7 +301,8 @@ impl FunctionEmitter<'_> {
                 .borrow_mut()
                 .entry(key)
                 .or_insert(accessor_body);
-            return Ok(RustExpr::chain(format!("__smelt_fn_value_{key}()")));
+            let value = RustExpr::chain(format!("__smelt_fn_value_{key}()"));
+            return self.after_call(operand, value);
         }
         if let Some(erased_call) = self.erased_call_assignment_expr(operand)? {
             return Ok(erased_call);
@@ -349,22 +350,12 @@ impl FunctionEmitter<'_> {
         &self,
         operand: &Operand,
     ) -> Result<bool, EmitError> {
-        let Some(local) = operand.local() else {
-            return Ok(false);
-        };
-        let Some(closure_id) = self.closure_definitions().get(&local).copied() else {
-            return Ok(false);
-        };
-        Ok(self
-            .mir
-            .closures
-            .get(usize::try_from(closure_id.0).unwrap_or(usize::MAX))
-            .is_some_and(|closure| {
-                closure.this_binding == smelt_hir::ClosureThis::Constructor
-                    && closure.function_item_key.is_none()
-                    && !closure.is_generator
-                    && !matches!(self.mir.types.get(closure.return_ty), Some(Type::Future(_)))
-            }))
+        Ok(self.created_closure(operand).is_some_and(|closure| {
+            closure.this_binding == smelt_hir::ClosureThis::Constructor
+                && closure.function_item_key.is_none()
+                && !closure.is_generator
+                && !matches!(self.mir.types.get(closure.return_ty), Some(Type::Future(_)))
+        }))
     }
 
     /// The erased value an absent `Option<inner>` stands for.
@@ -442,6 +433,34 @@ impl FunctionEmitter<'_> {
         &self,
         operand: &Operand,
     ) -> Result<Option<RustExpr>, EmitError> {
+        self.call_written_at_erasure(operand, self.type_id(Type::Unknown)?)
+    }
+
+    /// `value`, which stands for what `operand` holds, after the call that
+    /// answered it, where that call is written only where its answer is erased.
+    pub(super) fn after_call(
+        &self,
+        operand: &Operand,
+        value: RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let answered = self.operand_ty(operand)?;
+        Ok(match self.call_written_at_erasure(operand, answered)? {
+            Some(call) => RustExpr::atom(format!(
+                "{{ let _ = {}; {} }}",
+                call.delimited(),
+                value.delimited()
+            )),
+            None => value,
+        })
+    }
+
+    /// The call that assigns `operand`, with its answer at type `wanted`, where
+    /// no statement of its own makes it.
+    fn call_written_at_erasure(
+        &self,
+        operand: &Operand,
+        wanted: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
         else {
             return Ok(None);
@@ -478,14 +497,12 @@ impl FunctionEmitter<'_> {
                 }) = &block.terminator
                     && dest == local
                 {
-                    let unknown_ty = self.type_id(Type::Unknown)?;
-                    return Ok(Some(self.call_expr_for_dest(callee, args, unknown_ty)?));
+                    return Ok(Some(self.call_expr_for_dest(callee, args, wanted)?));
                 }
             }
             return Ok(None);
         };
-        let unknown_ty = self.type_id(Type::Unknown)?;
-        Ok(Some(self.rvalue_expr_for_dest(value, unknown_ty)?))
+        Ok(Some(self.rvalue_expr_for_dest(value, wanted)?))
     }
 
     /// Box a typed [`RenderedValue`] into the erased `SmeltUnknown` runtime form.

@@ -23,6 +23,7 @@ use super::slot_function_names::{CalledBody, FunctionSlot, HeldFunction, OwnBody
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::FunctionLength;
+use smelt_mir::DeclaredValue;
 
 /// How many `a = b` copies are followed back to a closure definition.
 const COPY_CHAIN_LIMIT: usize = 16;
@@ -289,13 +290,45 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         accepts: impl Fn(CalledBody<'_>) -> bool,
     ) -> bool {
-        let own = OwnBody::with(&self.function.blocks, |local| {
+        self.held_function(operand)
+            .is_some_and(|held| self.slot_functions().only_holds(self.mir, &held, accepts))
+    }
+
+    /// Where the function `operand` holds comes from.
+    fn held_function(&self, operand: &Operand) -> Option<HeldFunction> {
+        let closure = self.closure.and_then(|id| self.mir.closure(id));
+        let own = OwnBody::with(&self.function.blocks, closure, |local| {
             self.is_changed_elsewhere(local)
         });
-        let Some(held) = HeldFunction::of(self.mir, &own, &self.function.locals, operand) else {
-            return false;
-        };
-        self.slot_functions().only_holds(self.mir, &held, accepts)
+        HeldFunction::of(self.mir, &own, &self.function.locals, operand)
+    }
+
+    /// The closure that `operand` is, where this body creates it and puts no
+    /// other function in that local.
+    pub(super) fn created_closure(&self, operand: &Operand) -> Option<&MirClosure> {
+        match self.held_function(operand)? {
+            HeldFunction::Body(BodyOwner::Closure(id)) => self.mir.closure(id),
+            HeldFunction::Body(BodyOwner::Function(_))
+            | HeldFunction::Global(_)
+            | HeldFunction::Field { .. }
+            | HeldFunction::Answer(_)
+            | HeldFunction::Captured(..) => None,
+        }
+    }
+
+    /// The declared value ([`crate::declared_values`]) of the function `operand`
+    /// holds, with the key of its item, where every function it can hold is a value of one item
+    /// ([`SlotFunctions::one_item`]).
+    pub(super) fn declared_item(&self, operand: &Operand) -> Option<(usize, DeclaredValue)> {
+        if self.mir.declared_item_values.is_empty() {
+            return None;
+        }
+        let held = self.held_function(operand)?;
+        let key = self
+            .slot_functions()
+            .one_item(self.mir, &held)?
+            .function_item_key?;
+        Some((key, *self.mir.declared_item_values.get(&key)?))
     }
 
     /// What the program stores into its slots.
