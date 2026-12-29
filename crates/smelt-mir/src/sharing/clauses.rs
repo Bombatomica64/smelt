@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use super::check::{Cell, later_uses};
+use super::check::{Cell, Uses};
 use super::translate::Kind;
 use super::{Body, Name, Site, Step};
 
@@ -46,7 +46,7 @@ type Chain = Vec<(Choice, bool)>;
 type Found = (Clause, Option<Name>);
 
 /// The references and the cells they may point to, each with one way it does.
-type Points = BTreeMap<(Name, Cell), Chain>;
+type Points = BTreeMap<Name, BTreeMap<Cell, Chain>>;
 
 /// What is known where a step is taken.
 #[derive(Clone, Copy)]
@@ -97,12 +97,14 @@ impl Judged<'_> {
             return;
         };
         let is_reference = self.owning(filled, false);
-        let ways: Vec<(Cell, Chain)> = match *step {
-            Step::Fresh { place, .. } => vec![(Cell::Temporary(place), vec![is_reference])],
-            Step::Site { site, .. } if self.is_copy(site) => vec![(
+        let ways: BTreeMap<Cell, Chain> = match *step {
+            Step::Fresh { place, .. } => {
+                BTreeMap::from([(Cell::Temporary(place), vec![is_reference])])
+            }
+            Step::Site { site, .. } if self.is_copy(site) => BTreeMap::from([(
                 Cell::Temporary(site),
                 vec![is_reference, (Choice::Copies(site), true)],
-            )],
+            )]),
             Step::Site { site, from, .. } => {
                 let handed = [is_reference, (Choice::Copies(site), false)];
                 self.ways(points, from)
@@ -110,13 +112,9 @@ impl Judged<'_> {
                     .map(|(cell, chain)| (cell, chain.into_iter().chain(handed).collect()))
                     .collect()
             }
-            Step::Change(_) | Step::Look(_) | Step::Call { .. } => Vec::new(),
+            Step::Change(_) | Step::Look(_) | Step::Call { .. } => BTreeMap::new(),
         };
-        points.retain(|(name, _), _| *name != filled);
-        points.extend(
-            ways.into_iter()
-                .map(|(cell, chain)| ((filled, cell), chain)),
-        );
+        points.insert(filled, ways);
     }
 
     /// The cells `name` may read, each with what makes it.
@@ -125,9 +123,10 @@ impl Judged<'_> {
             return vec![(Cell::Variable(name), vec![self.owning(name, true)])];
         }
         points
-            .range((name, Cell::Variable(0))..)
-            .take_while(|((other, _), _)| *other == name)
-            .map(|((_, cell), chain)| (*cell, chain.clone()))
+            .get(&name)
+            .into_iter()
+            .flatten()
+            .map(|(cell, chain)| (*cell, chain.clone()))
             .collect()
     }
 
@@ -228,21 +227,24 @@ impl Judged<'_> {
     }
 
     /// The clauses of every clash of `body`.
-    pub(super) fn clauses(self, body: &Body) -> Vec<Clause> {
-        let clashes = self.clashes(body).into_iter();
+    pub(super) fn clauses(self, body: &Body, uses: &Uses) -> Vec<Clause> {
+        let clashes = self.clashes(body, uses).into_iter();
         let mut clauses: Vec<Clause> = clashes.map(|clash| clash.clause).collect();
         clauses.sort();
         clauses.dedup();
         clauses
     }
 
-    /// Every clash of `body`, in the order of its steps.
-    pub(super) fn clashes(self, body: &Body) -> Vec<Clash> {
-        let uses = later_uses(body);
+    /// Every clash of `body`, which uses the names `uses`, in the order of its steps.
+    pub(super) fn clashes(self, body: &Body, uses: &Uses) -> Vec<Clash> {
         // As the check: a block that nothing leads to starts with no reference.
         let mut starts = vec![Points::new(); body.blocks.len()];
         let mut work: VecDeque<usize> = (0..body.blocks.len()).collect();
+        let mut waits = vec![true; body.blocks.len()];
         while let Some(index) = work.pop_front() {
+            if let Some(known) = waits.get_mut(index) {
+                *known = false;
+            }
             let (Some(block), Some(start)) = (body.blocks.get(index), starts.get(index)) else {
                 continue;
             };
@@ -251,23 +253,35 @@ impl Judged<'_> {
                 self.advance(step, &mut points);
             }
             for next in &block.next {
-                let Some(known) = starts.get_mut(*next) else {
+                let (Some(known), Some(used), Some(is_waiting)) = (
+                    starts.get_mut(*next),
+                    uses.starts.get(*next),
+                    waits.get_mut(*next),
+                ) else {
                     continue;
                 };
-                let before = known.len();
-                for (at, chain) in &points {
-                    if !known.contains_key(at) {
-                        known.insert(*at, chain.clone());
+                // Nothing asks where a name points that is not used any more.
+                let handed = used
+                    .iter()
+                    .filter_map(|name| Some((name, points.get(name)?)));
+                let mut is_new = false;
+                for (name, ways) in handed {
+                    let noted = known.entry(*name).or_default();
+                    for (cell, chain) in ways {
+                        if !noted.contains_key(cell) {
+                            noted.insert(*cell, chain.clone());
+                            is_new = true;
+                        }
                     }
                 }
-                if before != known.len() && !work.contains(next) {
+                if is_new && !std::mem::replace(is_waiting, true) {
                     work.push_back(*next);
                 }
             }
         }
         let mut clashes = Vec::new();
         for (index, ((block, mut points), after)) in
-            body.blocks.iter().zip(starts).zip(&uses).enumerate()
+            body.blocks.iter().zip(starts).zip(&uses.later).enumerate()
         {
             for (position, (step, later)) in block.steps.iter().zip(after).enumerate() {
                 let moment = Moment {
