@@ -150,3 +150,12 @@ fn a_part_that_is_put_back_stays() {
         &["copy"],
     );
 }
+
+/// The first name still refers to the part when the second one is given it.
+#[test]
+fn a_part_another_reference_needs_stays() {
+    assert_parts(
+        "export function f(): number { const r: Line = { name: \"n\", tags: [\"t\"] }; const a = r.tags; const b = r.tags; console.log(b); return a.length; }\n",
+        &["copy", "copy"],
+    );
+}

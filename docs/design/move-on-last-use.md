@@ -60,9 +60,10 @@ that takes a move for the end of a variable would forget the closure.
 ## A part of a variable
 
 `const words = card.words` takes the list out of `card` when nothing reads `card.words` again, although
-`card.title` is still to be read (`crates/smelt-mir/src/opt/part_on_last_use.rs`). A field of a record and an
-item of a tuple have an entry of their own in the liveness (`flow_graph/parts.rs`). A read of the whole
-variable, a call of a function found in it included, is a read of each part.
+`card.title` is still to be read. The sharing answer decides it (`docs/sharing.md`): a site that hands a part to an
+owner without a copy moves it, and so does the site of a reference that is the last to need the part, for the locals
+that cannot be a reference in the generated code. `crates/smelt-mir/src/sharing/moves.rs` then writes the moves into the
+program that is emitted. A read of the whole variable, a call of a function found in it included, is a read of each part.
 
 | Where the part is read | What the Rust does |
 | --- | --- |
@@ -76,7 +77,7 @@ variable, a call of a function found in it included, is a read of each part.
 
 Rust takes no part out of a type with a `Drop`. Smelt writes one only for the object behind a handle, never for
 a record or a tuple held by value. A mistake in the rule is a use of a moved value, so the program does not
-compile; `proofs/src/Parts.antt` proves the rule itself.
+compile; `Settled.settled_valid` and `Settled.last_need` of the proofs are the rule itself.
 
 ## Requirements
 

@@ -11,8 +11,8 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use super::check::{Cell, Mark, Uses};
-use super::region::Region;
+use super::check::{Before, Cell, Mark, Uses, onward, walk_back};
+use super::region::{Later, Region};
 use super::translate::Kind;
 use super::{Body, Name, Path, Site, Step, WHOLE};
 
@@ -55,12 +55,12 @@ struct Moment<'a> {
     /// Where the references may point.
     points: &'a Points,
     /// What is used after it.
-    later: &'a [(Name, Region)],
+    later: &'a Later,
 }
 
 impl<'a> Moment<'a> {
     /// What is used after it of the names other than `but`.
-    fn others(self, but: Name) -> impl Iterator<Item = &'a (Name, Region)> {
+    fn others(self, but: Name) -> impl Iterator<Item = (Name, &'a Region)> {
         self.later.iter().filter(move |(name, _)| *name != but)
     }
 }
@@ -101,11 +101,10 @@ impl Judged<'_> {
         (Choice::Owns(self.choice(name)), owns)
     }
 
-    /// Where the references may point after `step`.
-    fn advance(self, step: &Step, points: &mut Points) {
-        let Some(filled) = step.fills().filter(|name| !self.has(*name)) else {
-            return;
-        };
+    /// Where the references may point after `step`. The reference that it fills, with
+    /// where that pointed before.
+    fn advance(self, step: &Step, points: &mut Points) -> Before<BTreeMap<Cell, Chain>> {
+        let filled = step.fills().filter(|name| !self.has(*name))?;
         let is_reference = self.owning(filled, false);
         let ways: BTreeMap<Cell, Chain> = match step {
             Step::Fresh { place, .. } => {
@@ -149,7 +148,7 @@ impl Judged<'_> {
             | Step::Ends(_)
             | Step::Call { .. } => BTreeMap::new(),
         };
-        points.insert(filled, ways);
+        Some((filled, points.insert(filled, ways)))
     }
 
     /// What `name` may read, each with what makes it.
@@ -171,13 +170,13 @@ impl Judged<'_> {
         self,
         points: &Points,
         mark: Mark<'_>,
-        readers: impl Iterator<Item = &'r (Name, Region)>,
+        readers: impl Iterator<Item = (Name, &'r Region)>,
         needs: &[(Choice, bool)],
     ) -> Vec<Found> {
         let cell = mark.cell();
         self.refused(points, readers, needs, |(name, region), read| {
-            if self.has(*name) {
-                mark.is_in(*name, region)
+            if self.has(name) {
+                mark.is_in(name, region)
             } else {
                 read.meets(&cell)
             }
@@ -188,16 +187,16 @@ impl Judged<'_> {
     fn refused<'r>(
         self,
         points: &Points,
-        readers: impl Iterator<Item = &'r (Name, Region)>,
+        readers: impl Iterator<Item = (Name, &'r Region)>,
         needs: &[(Choice, bool)],
-        is_gone: impl Fn(&(Name, Region), &Cell) -> bool,
+        is_gone: impl Fn((Name, &Region), &Cell) -> bool,
     ) -> Vec<Found> {
         readers
             .flat_map(|reader| {
                 let ways = self.ways(points, reader.0).into_iter();
                 ways.map(move |way| (reader, way))
             })
-            .filter(|(reader, (read, _))| is_gone(reader, read))
+            .filter(|(reader, (read, _))| is_gone(*reader, read))
             .map(|(reader, (_, chain))| {
                 let clause = refuted(needs.iter().copied().chain(chain));
                 (clause, Some(reader.0))
@@ -306,9 +305,14 @@ impl Judged<'_> {
             (true, false) => vec![(refuted([filled, copies]), None)],
             // Reached through the guard that it would replace.
             (false, false) => {
-                let handle = (from, Region::at(path.clone()));
+                let handle = Region::at(path.clone());
                 let guard = Mark::Variable(to, WHOLE);
-                self.clash(at.points, guard, std::iter::once(&handle), &[copies])
+                self.clash(
+                    at.points,
+                    guard,
+                    std::iter::once((from, &handle)),
+                    &[copies],
+                )
             }
         }
     }
@@ -329,12 +333,12 @@ impl Judged<'_> {
                 clauses.push((refuted(needs), None));
                 continue;
             }
-            let others: Vec<(Name, Region)> = (0..)
+            let whole = Region::whole();
+            let others = (0..)
                 .zip(args)
                 .filter(|(other, _)| *other != index)
-                .map(|(_, name)| (*name, Region::whole()))
-                .collect();
-            let readers = at.later.iter().chain(&others);
+                .map(|(_, name)| (*name, &whole));
+            let readers = at.later.iter().chain(others);
             let mark = Mark::Variable(*given, WHOLE);
             clauses.extend(self.clash(at.points, mark, readers, &needs));
         }
@@ -368,11 +372,9 @@ impl Judged<'_> {
                 self.advance(step, &mut points);
             }
             for next in &block.next {
-                let (Some(known), Some(used), Some(is_waiting)) = (
-                    starts.get_mut(*next),
-                    uses.starts.get(*next),
-                    waits.get_mut(*next),
-                ) else {
+                let (Some(known), Some(used), Some(is_waiting)) =
+                    (starts.get_mut(*next), uses.get(*next), waits.get_mut(*next))
+                else {
                     continue;
                 };
                 // Nothing asks where a name points that is not used any more.
@@ -395,21 +397,32 @@ impl Judged<'_> {
             }
         }
         let mut clashes = Vec::new();
-        for (index, ((block, mut points), after)) in
-            body.blocks.iter().zip(starts).zip(&uses.later).enumerate()
-        {
-            for (position, (step, later)) in block.steps.iter().zip(after).enumerate() {
-                let moment = Moment {
-                    points: &points,
-                    later,
-                };
-                let found = self.step(step, moment).into_iter();
-                clashes.extend(found.map(|(clause, reader)| Clash {
+        for (index, (block, mut points)) in body.blocks.iter().zip(starts).enumerate() {
+            let steps = block.steps.iter();
+            let before = steps.map(|step| self.advance(step, &mut points)).collect();
+            let mut found = Vec::with_capacity(block.steps.len());
+            let mut later = onward(block, uses);
+            walk_back(
+                block,
+                (before, &mut points),
+                &mut later,
+                |step, known, after| {
+                    found.push(self.step(
+                        step,
+                        Moment {
+                            points: known,
+                            later: after,
+                        },
+                    ));
+                    true
+                },
+            );
+            for (position, here) in found.into_iter().rev().enumerate() {
+                clashes.extend(here.into_iter().map(|(clause, reader)| Clash {
                     clause,
                     at: (index, position),
                     reader,
                 }));
-                self.advance(step, &mut points);
             }
         }
         clashes

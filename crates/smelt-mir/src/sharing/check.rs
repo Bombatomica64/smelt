@@ -167,20 +167,15 @@ pub(super) struct Notes {
     reach: Vec<Reach>,
 }
 
-/// What is used later, name by name.
-pub(super) type Used = Vec<(Name, Region)>;
+/// What some path uses from the start of each block of a function on. No answer changes
+/// it.
+pub(super) type Uses = Vec<Later>;
 
-/// What some path uses. No answer changes it.
-#[derive(Clone, Debug, Default)]
-pub(super) struct Uses {
-    /// From the start of each block on.
-    pub starts: Vec<Later>,
-    /// After each step, by block.
-    pub later: Vec<Vec<Used>>,
-}
+/// The reference a step filled, with what was known of it before.
+pub(super) type Before<T> = Option<(Name, Option<T>)>;
 
-/// The reference a step filled, with where it pointed before.
-type Before = Option<(Name, Option<BTreeSet<Cell>>)>;
+/// The end of a block: what each step of it filled, and what is known of each reference.
+pub(super) type End<'n, T> = (Vec<Before<T>>, &'n mut BTreeMap<Name, T>);
 
 /// What is known right after a step.
 #[derive(Clone, Copy)]
@@ -247,7 +242,7 @@ impl Decided<'_> {
 
     /// Where the references may point after `step`. The reference that it fills, with
     /// where that pointed before.
-    fn advance(self, step: &Step, reach: &mut Reach) -> Before {
+    fn advance(self, step: &Step, reach: &mut Reach) -> Before<BTreeSet<Cell>> {
         let filled = step.fills().filter(|name| !self.owns(*name))?;
         let targets: BTreeSet<Cell> = match step {
             Step::Fresh { place, .. } => BTreeSet::from([Cell::Temporary(*place)]),
@@ -283,35 +278,9 @@ impl Decided<'_> {
     }
 
     /// Goes through `block`, and says how to go back.
-    fn ahead(self, block: &Block, reach: &mut Reach) -> Vec<Before> {
+    fn ahead(self, block: &Block, reach: &mut Reach) -> Vec<Before<BTreeSet<Cell>>> {
         let steps = block.steps.iter();
         steps.map(|step| self.advance(step, reach)).collect()
-    }
-
-    /// Goes back through `block`, from what is known and used at its end to its start,
-    /// for as long as `visit` says so of each step. Whether it did of all.
-    fn back(
-        self,
-        block: &Block,
-        (before, reach): (Vec<Before>, &mut Reach),
-        later: &mut Later,
-        mut visit: impl FnMut(&Step, Moment<'_>) -> bool,
-    ) -> bool {
-        let mut steps = block.steps.iter().zip(before).rev();
-        steps.all(|(step, filled)| {
-            match filled {
-                Some((name, Some(targets))) => {
-                    reach.insert(name, targets);
-                }
-                Some((name, None)) => {
-                    reach.remove(&name);
-                }
-                None => {}
-            }
-            let goes_on = visit(step, Moment { reach, later });
-            later.step_back(step);
-            goes_on
-        })
     }
 
     /// The site of `step`, if it is the last to need a part of a variable. What refers
@@ -331,8 +300,7 @@ impl Decided<'_> {
         let is_last = if self.owns(*from) {
             !self.answer.copies(*site) && self.unread(at, part, Some(*to))
         } else {
-            let mut later = at.later.iter();
-            !later.any(|(name, region)| part.is_in(name, region))
+            !at.later.needs(*from, path)
         };
         (is_last && !path.is_empty()).then_some(*site)
     }
@@ -419,9 +387,20 @@ impl Decided<'_> {
             });
             let mut later = onward(block, &notes.live);
             leads_on
-                && self.back(block, (before, &mut points), &mut later, |step, at| {
-                    self.fine(step, at)
-                })
+                && walk_back(
+                    block,
+                    (before, &mut points),
+                    &mut later,
+                    |step, now, after| {
+                        self.fine(
+                            step,
+                            Moment {
+                                reach: now,
+                                later: after,
+                            },
+                        )
+                    },
+                )
                 && live.includes(&later)
         })
     }
@@ -438,62 +417,57 @@ fn has_all(known: &Reach, used: &Later, points: &Reach) -> bool {
 }
 
 /// What is used from the end of `block` on.
-fn onward(block: &Block, known: &[Later]) -> Later {
+pub(super) fn onward(block: &Block, uses: &[Later]) -> Later {
     let mut later = Later::default();
-    for used in block.next.iter().filter_map(|next| known.get(*next)) {
+    for used in block.next.iter().filter_map(|next| uses.get(*next)) {
         later.extend(used);
     }
     later
 }
 
-impl Uses {
-    /// What the paths of `body` use.
-    pub(super) fn of(body: &Body) -> Self {
-        let starts = Self::starts(body);
-        let after = |block: &Block| {
-            let mut later = onward(block, &starts);
-            let mut used: Vec<Used> = Vec::with_capacity(block.steps.len());
+/// Goes back through `block`, from what is `known` and used `later` at its end to its
+/// start, for as long as `visit` says so of each step. It gets what is known in front
+/// of the step, and what is used after it. Whether it said so of all.
+pub(super) fn walk_back<T>(
+    block: &Block,
+    (before, known): End<'_, T>,
+    later: &mut Later,
+    mut visit: impl FnMut(&Step, &BTreeMap<Name, T>, &Later) -> bool,
+) -> bool {
+    let mut steps = block.steps.iter().zip(before).rev();
+    steps.all(|(step, filled)| {
+        match filled {
+            Some((name, Some(old))) => {
+                known.insert(name, old);
+            }
+            Some((name, None)) => {
+                known.remove(&name);
+            }
+            None => {}
+        }
+        let goes_on = visit(step, known, later);
+        later.step_back(step);
+        goes_on
+    })
+}
+
+/// What the paths of `body` use.
+pub(super) fn uses(body: &Body) -> Uses {
+    let mut live = vec![Later::default(); body.blocks.len()];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for (index, block) in body.blocks.iter().enumerate().rev() {
+            let mut first = onward(block, &live);
             for step in block.steps.iter().rev() {
-                let regions = later.iter();
-                used.push(
-                    regions
-                        .map(|(name, region)| (name, region.clone()))
-                        .collect(),
-                );
-                later.step_back(step);
+                first.step_back(step);
             }
-            used.reverse();
-            used
-        };
-        Self {
-            later: body.blocks.iter().map(after).collect(),
-            starts,
-        }
-    }
-
-    /// What each function of `program` uses.
-    pub(super) fn of_all(program: &[Body]) -> Vec<Self> {
-        program.iter().map(Self::of).collect()
-    }
-
-    /// What is used from the start of each block on.
-    fn starts(body: &Body) -> Vec<Later> {
-        let mut live = vec![Later::default(); body.blocks.len()];
-        let mut changed = true;
-        while changed {
-            changed = false;
-            for (index, block) in body.blocks.iter().enumerate().rev() {
-                let mut first = onward(block, &live);
-                for step in block.steps.iter().rev() {
-                    first.step_back(step);
-                }
-                if let Some(known) = live.get_mut(index) {
-                    changed |= known.extend(&first);
-                }
+            if let Some(known) = live.get_mut(index) {
+                changed |= known.extend(&first);
             }
         }
-        live
     }
+    live
 }
 
 impl Notes {
@@ -551,7 +525,7 @@ pub(super) fn settled_to(exact: usize, program: &[Body], answer: &Answer, uses: 
             exact,
         };
         uses.get(function).is_some_and(|known| {
-            let notes = Notes::of(body, decided, known.starts.clone());
+            let notes = Notes::of(body, decided, known.clone());
             decided.settles(body, &notes)
         })
     })
@@ -573,12 +547,18 @@ pub(super) fn leaving(program: &[Body], answer: &Answer, uses: &[Uses]) -> Vec<S
             function,
             exact: EXACT_FIELDS,
         };
-        let mut notes = Notes::of(body, decided, known.starts.clone());
+        let mut notes = Notes::of(body, decided, known.clone());
         for (block, reach) in body.blocks.iter().zip(&mut notes.reach) {
             let before = decided.ahead(block, reach);
             let mut later = onward(block, &notes.live);
-            decided.back(block, (before, reach), &mut later, |step, at| {
-                found.extend(decided.leaves(step, at));
+            walk_back(block, (before, reach), &mut later, |step, now, after| {
+                found.extend(decided.leaves(
+                    step,
+                    Moment {
+                        reach: now,
+                        later: after,
+                    },
+                ));
                 true
             });
         }

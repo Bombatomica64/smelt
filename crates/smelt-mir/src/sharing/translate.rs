@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId, UnknownKind};
 
-use super::check::Uses;
+use super::check::{Uses, onward, uses};
 use super::signatures::{Signatures, Taken, is_handle};
 use super::uses::{Held, converts_a_parameter, takes_contents};
 use super::{Block, Body, Name, Path, Site, Step};
@@ -137,7 +137,8 @@ pub(super) struct Source<'mir> {
 impl Model {
     /// The names that each body uses. Every answer that is tried asks for them.
     pub(super) fn uses(&self) -> &[Uses] {
-        self.used.get_or_init(|| Uses::of_all(&self.program))
+        self.used
+            .get_or_init(|| self.program.iter().map(uses).collect())
     }
 
     /// The model of a program.
@@ -201,17 +202,20 @@ impl Model {
     fn give_up_parts(&mut self) {
         let mut last = Vec::new();
         for (body, uses) in self.program.iter().zip(self.uses()) {
-            let after = uses.later.iter().flatten();
-            let steps = body.blocks.iter().flat_map(|block| &block.steps);
-            last.extend(steps.zip(after).filter_map(|(step, later)| match step {
-                Step::Site {
-                    site, from, path, ..
-                } if !path.is_empty() => {
-                    let mut again = later.iter().filter(|(name, _)| name == from);
-                    (!again.any(|(_, region)| region.hits(path))).then_some(*site)
+            for block in &body.blocks {
+                let mut later = onward(block, uses);
+                for step in block.steps.iter().rev() {
+                    if let Step::Site {
+                        site, from, path, ..
+                    } = step
+                        && !path.is_empty()
+                        && !later.needs(*from, path)
+                    {
+                        last.push(*site);
+                    }
+                    later.step_back(step);
                 }
-                _ => None,
-            }));
+            }
         }
         for site in last {
             if let Some(spot) = self.sites.get_mut(site) {
@@ -568,10 +572,14 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     }
 
     /// The guards that the generated code reads where it uses `local`, a
-    /// temporary that only names a field.
+    /// temporary that only names a field of an object behind a handle. A field that
+    /// is a place in its variable is read where the program reads it.
     fn reads_through(&mut self, local: LocalId, looks: &mut Vec<Part>) {
         let mut at = local;
-        while let Some((root, _)) = self.fields.and_then(|names| names.get(&at)) {
+        while let Some((root, field)) = self.fields.and_then(|names| names.get(&at)) {
+            if self.field_in(*root, *field).is_some() {
+                return;
+            }
             at = *root;
             if self.guards.contains(&at) {
                 looks.extend(self.named(at).map(|name| (name, Path::new())));
@@ -693,9 +701,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     /// grows where two numbers are added.
     fn is_used_up(&self, operation: &Rvalue, operand: &Operand) -> bool {
         let ty = operand
-            .local()
-            .and_then(|local| self.body.local_decl(local))
-            .and_then(|decl| self.source.mir.types.get(decl.ty));
+            .place()
+            .and_then(|place| place_ty(self.source.mir, self.body, place))
+            .and_then(|found| self.source.mir.types.get(found));
         if let Rvalue::DictProjection { .. } = operation {
             return matches!(ty, Some(Type::JsMap(key, _))
                 if !self.source.mir.types.get(*key).is_some_and(Type::is_text));

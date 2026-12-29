@@ -1442,6 +1442,20 @@ no_clash a f b π m step rest next l k n e (Sharing.held_itself {s = s} {y = y} 
 no_clash a f b π m step rest next l k n e (Sharing.part_ended {ss = ss} {z = z} {q = q} v r) =
     past_by (a.own f) π m ss z q l l k (named_has z q l (n z q v)) (ended_past a f m ss l e) (n z q v) r
 
+-- A site of a reference may be the last to need the part it refers to. Where the check of a move to an owner holds
+-- there, no name used later but the one it fills reads the part, on any path: the name may take it out.
+pub last_need : (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (m : Reach) (s y x : ℕ) (w : Path)
+    (rest : List Step) (next : List ℕ) (l : Later)
+    → Covers (a.own f) π m (used (site s y x w) ++ before (site s y x w) l)
+    → ((z : ℕ) (q : Path) → Live b rest next z q → has z q l ≡ true)
+    → apart (a.own f) m (variable x w) y l ≡ true
+    → (z : ℕ) (q : Path) → z ≢ y → Live b rest next z q → needs (a.own f) π z q (inner (slot x) w) ≡ true → ⊥
+unfolding inner held_in starts spared used before
+last_need a f b π m s y x w rest next l k n e z q u v r =
+    apart_from (a.own f) m (variable x w) y z q l e (n z q v) u
+      (λ i d. read_noted (a.own f) π m (used (site s y x w) ++ before (site s y x w) l) z q i (variable x w) k
+        (named_filled x y z w l u (named_has z q l (n z q v))) d r)
+
 no_rerun : (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (m : Reach) (step : Step) (rest : List Step)
     (next : List ℕ) (l : Later) → Covers (a.own f) π m (used step ++ before step l)
     → ((z : ℕ) (q : Path) → Live b rest next z q → has z q l ≡ true)

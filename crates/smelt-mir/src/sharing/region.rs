@@ -91,6 +91,12 @@ impl Later {
         self.0.keys().copied()
     }
 
+    /// Whether some of what `name` holds at `path` is used later.
+    pub(super) fn needs(&self, name: Name, path: &Path) -> bool {
+        let mut regions = self.0.get(&name).into_iter().flatten();
+        regions.any(|region| region.hits(path))
+    }
+
     /// Whether everything in `other` is used later.
     pub(super) fn includes(&self, other: &Self) -> bool {
         other.iter().all(|(name, region)| {

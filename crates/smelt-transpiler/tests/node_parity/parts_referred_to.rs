@@ -55,3 +55,11 @@ fn a_part_is_compared_with_an_optional_in_place() -> TestResult {
         format!("`same` must compare the part in place:\n{same}"),
     )
 }
+
+/// Behaviour, against Node: a part read into a name stays what it was when it is
+/// written through another holder of the record: one of type `any`, a union, a class or
+/// a list that has it, a closure, a function or `Reflect`.
+#[test]
+fn a_part_stays_what_it_was_when_it_is_written_through_any() -> TestResult {
+    verified_program("parts_written_through_any", &[]).map(drop)
+}

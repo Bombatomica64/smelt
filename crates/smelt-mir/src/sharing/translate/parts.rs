@@ -64,7 +64,7 @@ impl Translation<'_, '_> {
     }
 
     /// The number of `field` in what `base` holds, if it is only a place there.
-    fn field_in(&self, base: LocalId, field: Symbol) -> Option<usize> {
+    pub(super) fn field_in(&self, base: LocalId, field: Symbol) -> Option<usize> {
         let ty = self.body.local_decl(base)?.ty;
         let mir = self.source.mir;
         let is_place = self.is_script

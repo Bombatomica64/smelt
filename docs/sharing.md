@@ -127,7 +127,8 @@ where one does not, the local is settled to own and the answer is looked for aga
   used, nothing tells the emitter to: such a variable is not referred to.
 
 The emitter (`part_ref.rs`) binds `&` only where a copy would cost something and both variables are plain bindings.
-Elsewhere the local keeps a copy, and so does each that is reached through it. A method's `self` is not referred to as a
+Elsewhere the local takes the part out if it is the last to need it (`leaving` in `sharing/check.rs`, `last_need` of the
+proofs), and keeps a copy otherwise, and so does each that is reached through it. A method's `self` is not referred to as a
 whole: a method that a subclass inherits is written for the subclass.
 
 ## What is settled beforehand
@@ -293,4 +294,4 @@ them (29 December 2026, `scripts/forced_parity.py`).
 - **Written.** A parameter taken by a reference that writes: the function hands on a copy of it.
 - **A field held in the variable itself.** Its last read takes it out
   ([`design/move-on-last-use.md`](design/move-on-last-use.md), "A part of a variable"). What is left is lent to a
-  function, or read by a conversion. Next: the same clauses, about a path of a name instead of a name.
+  function, or read by a conversion.
