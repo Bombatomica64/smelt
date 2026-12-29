@@ -477,8 +477,13 @@ impl ModuleBuilder<'_> {
             Some(ty) => ty,
             None if may_miss => {
                 let item = self.index_type(receiver_ty)?;
-                let absence = smelt_hir::Absence::Undefined;
-                self.ctx.krate.types.intern(Type::Optional(item, absence))
+                // An untyped item is `undefined` past the end by itself.
+                if self.ctx.krate.types.get(item) == Some(&Type::Unknown) {
+                    item
+                } else {
+                    let absence = smelt_hir::Absence::Undefined;
+                    self.ctx.krate.types.intern(Type::Optional(item, absence))
+                }
             }
             None => self.index_type(receiver_ty)?,
         };
