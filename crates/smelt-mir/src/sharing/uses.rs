@@ -79,6 +79,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::ErasedArrayLike { .. }
             | Rvalue::PresentValue { .. }
             | Rvalue::PyValueRead { .. }
+            | Rvalue::PyParseArgs { .. }
             | Rvalue::BoundValue { .. }
             | Rvalue::OptionalCoalesce { .. }
             | Rvalue::OptionalDefault { .. }
@@ -413,6 +414,11 @@ impl<'mir> Held<'mir> {
             | Rvalue::PyExceptionHandling { .. }
             | Rvalue::PyExceptionTraceback { .. }
             | Rvalue::PyWrite { .. }
+            | Rvalue::PyPath { .. }
+            | Rvalue::PyProcessRun { .. }
+            | Rvalue::PyArgv
+            | Rvalue::PyStdinRead
+            | Rvalue::PyEnviron
             | Rvalue::PyExceptionValue { .. }
             | Rvalue::PyExceptionCaughtBy { .. }
             | Rvalue::PyExceptionInstance { .. }
