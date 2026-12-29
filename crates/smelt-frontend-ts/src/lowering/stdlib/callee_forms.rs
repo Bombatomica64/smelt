@@ -7,6 +7,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::private_in::PrivateUse;
 use oxc::ast::ast::Expression;
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Type};
@@ -212,8 +213,25 @@ impl ModuleBuilder<'_> {
         // See `intern_private_name`; a `#`-spelled name matches no builtin
         // or stdlib member either, which is exactly right.
         let private_name = format!("#{}", member.field.name.as_str());
+        let read = (member.field.name.as_str(), PrivateUse::Read);
+        if let Some(called) =
+            self.on_private_class(&member.object, read, body, |this, tested| {
+                this.private_member_call(call, member, tested).map(Some)
+            })?
+        {
+            return Ok(called);
+        }
         if let Some(expr) =
             self.class_static_method_call_named(call, &member.object, &private_name, body)?
+        {
+            return Ok(expr);
+        }
+        // A private static that holds a function: `C.#double(4)`.
+        if !call.optional
+            && !member.optional
+            && let Some(callee) =
+                self.static_member_read(&member.object, &private_name, member.span, body)?
+            && let Some(expr) = self.callable_member_value_call(call, callee, body)?
         {
             return Ok(expr);
         }

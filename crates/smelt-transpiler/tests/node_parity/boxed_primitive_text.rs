@@ -25,3 +25,10 @@ fn boxed_primitive_reads() -> TestResult {
 fn boxed_strings() -> TestResult {
     verified_program("boxed_strings", &[]).map(drop)
 }
+
+/// The characters of a `String` object are its own read-only properties, listed by
+/// `Object.keys` and described so, and a copy made property by property keeps them.
+#[test]
+fn string_objects_own_their_characters() -> TestResult {
+    verified_program("string_objects_own_their_characters", &[]).map(drop)
+}
