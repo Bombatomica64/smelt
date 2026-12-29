@@ -128,7 +128,7 @@ impl SmeltPyException {
     }
 
 // @smelt:if py_system_exit
-    fn with_status(mut self, status: u8) -> Self {
+    const fn with_status(mut self, status: u8) -> Self {
         self.exit_status = Some(status);
         self
     }
