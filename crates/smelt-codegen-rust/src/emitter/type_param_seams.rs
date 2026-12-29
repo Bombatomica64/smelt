@@ -74,7 +74,7 @@ pub(super) fn seams(
         };
         pending.extend(closures_made(&closure.blocks));
         let body = FunctionEmitter::closure_function(mir, closure, None)?;
-        let child = emitter.child_for_closure(&body, &closure.captures)?;
+        let child = emitter.child_for_closure(&body, closure)?;
         BodySeams::of(&child, &types, BodyOwner::Closure(id)).walk(&mut found)?;
     }
     context.minted.rollback_to(&mark);

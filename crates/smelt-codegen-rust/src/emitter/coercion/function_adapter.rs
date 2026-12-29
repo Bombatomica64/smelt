@@ -6,6 +6,7 @@ use super::adapter_plan::{
     AdapterPlan, Answer, Argument, ArgumentSource, CallErrors, Held, Passing, Tie, Wanted, Wrapped,
 };
 use super::*;
+use crate::emitter::absent_value::PRESENT_AFTER_NARROWING;
 
 /// The binding of an adapter that holds the function it calls.
 const HELD_FUNCTION: &str = "_smelt_adapted_callback";
@@ -250,7 +251,7 @@ impl FunctionEmitter<'_> {
         self.with_adapter(operand, target, lent, callee_bindings, |asked| {
             let site = AdapterSite {
                 function: &asked.function,
-                source: self.operand_ty(operand)?,
+                source: self.present_ty(operand)?,
                 length: self.operand_function_length(operand)?,
                 substitution: asked.substitution,
                 scope: &self.render_scope(),
@@ -277,24 +278,19 @@ impl FunctionEmitter<'_> {
     ) -> Result<Option<RustExpr>, EmitError> {
         let types = &self.mir.types;
         let (Some(Type::Function(wanted)), Some(Type::Function(held))) =
-            (types.get(target), types.get(self.operand_ty(operand)?))
+            (types.get(target), types.get(self.present_ty(operand)?))
         else {
             return Ok(None);
         };
         if self.held(held, false) == Held::Erased {
             return Ok(None);
         }
-        let key = operand
-            .local()
-            .and_then(|local| self.closure_definitions().get(&local).copied())
-            .map(|id| self.mir_closure(id))
-            .transpose()?
-            .and_then(|closure| closure.function_item_key);
-        let declared = key.and_then(|item| self.mir.declared_item_values.get(&item));
-        let Some(value) = declared.filter(|_| {
-            wanted.parameters().takes_untyped(types)
-                && !crate::deep_equality::mentions_type_param(self.mir, target, 0)
-        }) else {
+        if !wanted.parameters().takes_untyped(types)
+            || crate::deep_equality::mentions_type_param(self.mir, target, 0)
+        {
+            return Ok(None);
+        }
+        let Some((_, value)) = self.declared_item(operand) else {
             return Ok(None);
         };
         // At its own type, whose parameters it takes as that type says, except
@@ -303,11 +299,86 @@ impl FunctionEmitter<'_> {
             Some(accessor) => RustExpr::from(accessor),
             None => self.closure_expr_for_type(value.closure, value.ty)?,
         };
-        if value.ty == target {
-            return Ok(Some(function));
+        let whole = if value.ty == target {
+            function
+        } else {
+            self.adapted_function(&function, (value.ty, target), &self.render_scope())?
+        };
+        self.after_call(operand, whole).map(Some)
+    }
+
+    /// The type of what `operand` holds where it is not absent.
+    pub(in crate::emitter) fn present_ty(&self, operand: &Operand) -> Result<TypeId, EmitError> {
+        let ty = self.operand_ty(operand)?;
+        Ok(smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0)
+    }
+
+    /// What `place`, of type `ty`, holds, as the function it is: an optional one
+    /// reaches a function type only where the source tested or claimed it present.
+    pub(in crate::emitter) fn present_function_expr(
+        &self,
+        place: &Place,
+        ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let mut held = self.place_expr(place)?;
+        let mut layer = self.mir.types.get(ty);
+        while let Some(Type::Optional(inner, _)) = layer {
+            layer = self.mir.types.get(*inner);
+            held = match layer {
+                Some(Type::Optional(..)) => held.cloned_value().postfix(".flatten()"),
+                _ => held.cloned_value().postfix(PRESENT_AFTER_NARROWING),
+            };
         }
-        self.adapted_function(&function, (value.ty, target), &self.render_scope())
-            .map(Some)
+        Ok(held)
+    }
+
+    /// An optional `operand` converted to `target`, where the function it holds
+    /// has a declared value there ([`Self::declared_item_value`],
+    /// [`Self::function_item_erased_accessor`]). That stands for the present
+    /// function alone: the absent value converts as any does. `None` for every
+    /// other operand.
+    pub(in crate::emitter) fn declared_present_value(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let types = &self.mir.types;
+        let Some(Type::Optional(_, absence)) = types.get(self.operand_ty(operand)?) else {
+            return Ok(None);
+        };
+        let (slot, is_optional) = match types.get(target) {
+            Some(Type::Optional(slot, kept)) if kept == absence => (*slot, true),
+            _ => (target, false),
+        };
+        let declared = if types.get(slot) == Some(&Type::Unknown) {
+            self.declared_item(operand)
+                .is_some()
+                .then(|| self.erase_function_operand(operand))
+                .transpose()?
+        } else {
+            self.declared_item_value(operand, slot)?
+        };
+        let Some(present) = declared else {
+            return Ok(None);
+        };
+        let held = self.operand_expr(operand)?;
+        let mapped = present.delimited();
+        let absent = if is_optional {
+            None
+        } else {
+            self.held_absence(target, *absence, scope)?
+        };
+        Ok(Some(match absent {
+            Some(value) => held.postfix(format!(
+                ".as_ref().map_or({}, |_| {mapped})",
+                value.delimited()
+            )),
+            None if is_optional => held.postfix(format!(".as_ref().map(|_| {mapped})")),
+            None => held
+                .postfix(format!(".as_ref().map(|_| {mapped})"))
+                .postfix(PRESENT_AFTER_NARROWING),
+        }))
     }
 
     /// What `then` answers about the adapter
@@ -323,7 +394,7 @@ impl FunctionEmitter<'_> {
         callee_bindings: Option<&CalleeTypeParamBindings>,
         then: impl FnOnce(&AskedAdapter<'_>) -> Result<Answered, EmitError>,
     ) -> Result<Option<Answered>, EmitError> {
-        let source = self.operand_ty(operand)?;
+        let source = self.present_ty(operand)?;
         let (Some(Type::Function(at_site)), Some(Type::Function(to)), Some(place)) = (
             self.mir.types.get(source),
             self.mir.types.get(target),
@@ -337,7 +408,7 @@ impl FunctionEmitter<'_> {
         let declared = self.nested_slot_declaration(operand)?;
         let _declared_abi = self.enter_declared_slot_abi(declared.is_some());
         let from = declared.as_ref().unwrap_or(at_site);
-        let place_text = self.place_expr(place)?;
+        let place_text = self.present_function_expr(place, self.operand_ty(operand)?)?;
         let is_parameter = self.is_function_parameter_place(place)?;
         let wrapped = Wrapped {
             abi: from,
@@ -1210,27 +1281,18 @@ impl FunctionEmitter<'_> {
         &self,
         operand: &Operand,
     ) -> Result<Option<(usize, String)>, EmitError> {
-        let Some(local) = operand.local() else {
-            return Ok(None);
-        };
-        let Some(closure_id) = self.closure_definitions().get(&local).copied() else {
-            return Ok(None);
-        };
-        let Some(closure) = self
-            .mir
-            .closures
-            .get(id_index(closure_id.0, "closure index does not fit usize")?)
-        else {
-            return Ok(None);
-        };
-        let Some(key) = closure.function_item_key else {
-            return Ok(None);
-        };
         // The one value of an item read at several instances is at none of
         // them: untyped code hands it anything.
-        let (value, source_ty) = match self.mir.declared_item_values.get(&key) {
-            Some(declared) => (declared.closure, declared.ty),
-            None => (closure_id, self.operand_ty(operand)?),
+        let (key, value, source_ty) = if let Some((key, declared)) = self.declared_item(operand) {
+            (key, declared.closure, declared.ty)
+        } else {
+            let created = self.created_closure(operand);
+            let Some((key, wrapper)) =
+                created.and_then(|closure| Some((closure.function_item_key?, closure.id)))
+            else {
+                return Ok(None);
+            };
+            (key, wrapper, self.operand_ty(operand)?)
         };
         let Some(Type::Function(_)) = self.mir.types.get(source_ty) else {
             return Ok(None);

@@ -2290,6 +2290,8 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// `None` for synthetic emitters, whose element reads keep the copying
     /// form.
     list_body: Option<smelt_mir::BodyKey>,
+    /// The closure whose body this emitter renders, or plans.
+    closure: Option<smelt_mir::ClosureId>,
     /// The statement being rendered; see [`Self::read_is_released`].
     statement: std::cell::Cell<element_ref::RenderedStatement>,
     /// The element locals of this body bound as views of their list's slot

@@ -46,6 +46,16 @@
      "counting": ["counts"], "ask": {"answer": {"slot": "maker"}}, "answer": "whole"},
     {"name": "answer_of_a_slot_written_without_types",
      "facts": [["store", "maker", "make"], ["returns", "make", "plain"], ["untyped", "maker"]],
-     "counting": [], "ask": {"answer": {"slot": "maker"}}, "answer": "whole"}
+     "counting": [], "ask": {"answer": {"slot": "maker"}}, "answer": "whole"},
+    {"name": "taken_by_a_closure", "facts": [["store", "say", "plain"], ["store", "say", "other"]],
+     "counting": ["counts"], "ask": {"taken": {"slot": "say"}}, "answer": "typed"},
+    {"name": "taken_after_another_store", "facts": [["store", "say", "plain"], ["store", "say", "counts"]],
+     "counting": ["counts"], "ask": {"taken": {"slot": "say"}}, "answer": "whole"},
+    {"name": "taken_from_a_slot_written_without_types", "facts": [["store", "say", "plain"], ["untyped", "say"]],
+     "counting": [], "ask": {"taken": {"slot": "say"}}, "answer": "whole"},
+    {"name": "taken_answer", "facts": [["store", "make", "build"], ["returns", "build", "plain"]],
+     "counting": ["counts"], "ask": {"taken": {"answer": {"slot": "make"}}}, "answer": "typed"},
+    {"name": "taken_answer_not_followed", "facts": [["store", "make", "build"], ["returns", "build", "plain"], ["unsaid", "build"]],
+     "counting": [], "ask": {"taken": {"answer": {"slot": "make"}}}, "answer": "whole"}
   ]
 }

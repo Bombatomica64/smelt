@@ -610,6 +610,9 @@ impl FunctionEmitter<'_> {
         value_text: &RustExpr,
         ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if self.is_lifted_type_param(ty) {
+            return self.erase_rendered(&value_text.cloned_value(), ty);
+        }
         if self.concrete_union_members(ty).is_none() {
             return Ok(value_text.to_owned());
         }

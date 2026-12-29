@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::common::{TestResult, ensure, ensure_eq, generated_fn};
-use crate::verified_program;
+use crate::{verified_program, verify_decided_difference};
 
 /// What every type parameter of these fixtures is bounded by.
 const BOUNDS: &str = ": Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
@@ -522,6 +522,61 @@ fn a_generic_function_held_untyped_takes_any_value() -> TestResult {
 #[test]
 fn a_generic_instance_is_called_through_every_untyped_function_type() -> TestResult {
     verified_program("declared_callables", &[]).map(drop)
+}
+
+/// Behaviour, against Node: such a function was in a typed place first, a
+/// constant, a captured variable, a field or an answer. The place is read once,
+/// absent where it is absent, and the function keeps its one identity.
+///
+/// Type preservation: the typed place still holds the instance.
+#[test]
+fn a_generic_instance_erased_late_is_its_declaration() -> TestResult {
+    let program = verified_program("late_erased_instances", &[])?;
+    ensure(
+        program.contains("step: ::std::rc::Rc<dyn Fn(f64) -> f64>"),
+        format!("`step` is not a function of numbers in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a variable that got another function since is given
+/// to untyped code as that one.
+#[test]
+fn a_reassigned_function_is_erased_as_what_it_holds() -> TestResult {
+    verified_program("reassigned_functions", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a call whose answer is only used untyped is still
+/// made, once.
+#[test]
+fn a_call_that_answers_a_generic_function_is_made_once() -> TestResult {
+    verified_program("erased_answers", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a function in an optional place that a test found
+/// present is the one that is called.
+#[test]
+fn a_present_optional_function_is_lent_as_it_is() -> TestResult {
+    verified_program("present_optional_callbacks", &[]).map(drop)
+}
+
+/// Behaviour, against Node: `Object.keys` of a type parameter's value, which a
+/// type guard found to be an object, whatever it is called with.
+#[test]
+fn the_keys_of_a_generic_optional_are_read() -> TestResult {
+    verified_program("keys_of_a_generic_optional", &[]).map(drop)
+}
+
+/// A known defect, not a decision: Node's output is the right one. Where a value
+/// can be one of several functions, or is inside a list or an object, untyped
+/// code gets the generic function at the instance it was read at, which turns a
+/// text into `NaN`.
+///
+/// What would fix it: each instance linked to its declared value when it is
+/// made, and looked up where a function is erased. No library in the corpora has
+/// such a place, so nothing pays for that yet.
+#[test]
+fn a_generic_instance_that_is_not_one_known_function_is_not_its_declaration() -> TestResult {
+    verify_decided_difference("late_erased_differences")
 }
 
 /// Behaviour, against Node: a callback a generic call leaves out, or passes

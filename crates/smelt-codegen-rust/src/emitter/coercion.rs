@@ -144,6 +144,9 @@ impl FunctionEmitter<'_> {
         if let Some(method) = self.typed_method_value(operand, target, scope)? {
             return Ok(method);
         }
+        if let Some(present) = self.declared_present_value(operand, target, scope)? {
+            return Ok(present);
+        }
         let source_ty = self.operand_ty(operand)?;
         if let Some(empty) = self.written_null_at(operand, target, scope)? {
             return Ok(empty);
