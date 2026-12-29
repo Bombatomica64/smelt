@@ -61,6 +61,10 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use serde::{Deserialize, Serialize};
@@ -268,12 +272,90 @@ pub(crate) struct Worsening {
     pub(crate) detail: String,
 }
 
+/// Stack size for each worker thread measuring an input in parallel.
+///
+/// Matches the main CLI thread's generous stack budget for deeply nested
+/// lowering/emission recursion; untouched virtual pages consume no RAM.
+const WORKER_STACK_BYTES: usize = 128 * 1024 * 1024;
+
+/// Maximum worker threads used when measuring multiple input paths in parallel.
+const MAX_PARALLEL_WORKERS: usize = 8;
+
+/// Measures every path in `paths`, running in parallel when multiple paths are
+/// given while preserving input order for deterministic merging and errors.
+fn measure_inputs(
+    paths: &[PathBuf],
+    defines: &[(String, String)],
+) -> CliResult<Vec<TypednessReport>> {
+    if paths.len() <= 1 {
+        return paths
+            .iter()
+            .map(|path| measure_input(path, defines))
+            .collect();
+    }
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .clamp(1, MAX_PARALLEL_WORKERS)
+        .min(paths.len());
+    if workers <= 1 {
+        return paths
+            .iter()
+            .map(|path| measure_input(path, defines))
+            .collect();
+    }
+    let next = AtomicUsize::new(0);
+    let results: Vec<Mutex<Option<Result<TypednessReport, String>>>> =
+        (0..paths.len()).map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| -> CliResult<()> {
+        let mut handles = Vec::with_capacity(workers);
+        for worker in 0..workers {
+            let next_ref = &next;
+            let results_ref = &results;
+            let handle = std::thread::Builder::new()
+                .name(format!("typedness-{worker}"))
+                .stack_size(WORKER_STACK_BYTES)
+                .spawn_scoped(scope, move || {
+                    loop {
+                        let index = next_ref.fetch_add(1, Ordering::Relaxed);
+                        let Some(path) = paths.get(index) else {
+                            break;
+                        };
+                        let outcome =
+                            measure_input(path, defines).map_err(|error| error.to_string());
+                        if let Some(slot) = results_ref.get(index)
+                            && let Ok(mut guard) = slot.lock()
+                        {
+                            *guard = Some(outcome);
+                        }
+                    }
+                })
+                .map_err(|error| format!("failed to spawn typedness worker: {error}"))?;
+            handles.push(handle);
+        }
+        for handle in handles {
+            handle
+                .join()
+                .map_err(|panic| format!("typedness worker panicked: {panic:?}"))?;
+        }
+        Ok(())
+    })?;
+
+    let mut ordered = Vec::with_capacity(paths.len());
+    for slot in results {
+        let outcome = slot
+            .into_inner()
+            .map_err(|poisoned| format!("typedness result lock poisoned: {poisoned}"))?
+            .ok_or_else(|| "typedness worker dropped an input".to_owned())?;
+        ordered.push(outcome?);
+    }
+    Ok(ordered)
+}
+
 /// Run a report: measure, compare, optionally update the baseline, render.
 pub(crate) fn typedness_report(options: &TypednessReportOptions<'_>) -> CliResult<GatedOutcome> {
     let mut programs = Programs::new();
     let mut test_files = Some(BTreeSet::new());
-    for path in options.paths {
-        let input = measure_input(path, options.defines)?;
+    for input in measure_inputs(options.paths, options.defines)? {
         merge_programs(&mut programs, input.programs)?;
         // One input that does not say which files are tests leaves it unknown.
         test_files = test_files.zip(input.test_files).map(|(mut all, added)| {

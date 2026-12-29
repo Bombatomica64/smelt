@@ -13,14 +13,46 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use common::{
-    PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest, cargo_run_manifest_release, ensure,
-    ensure_eq, ensure_python_agrees, output_within, program_run_limit, python_runs_corpus,
-    smelt_in, workspace_root,
+    CachedCrateCheck, PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest,
+    cargo_run_manifest_release, ensure, ensure_python_agrees, output_within, parity_cache,
+    program_run_limit, python_runs_corpus, smelt_in, verify_generated_crate_stdout, workspace_root,
 };
 use smelt_specialize::prereq::missing_prerequisite;
 
-/// Builds a generated crate from its manifest, runs it and answers its stdout.
-type BuildAndRun = fn(&std::path::Path) -> TestResult<String>;
+/// Cargo profile used to compile and execute a generated Python parity crate.
+#[derive(Clone, Copy)]
+enum BuildProfile {
+    /// Default unoptimized profile.
+    Dev,
+    /// Optimized profile for runtime-complexity parity fixtures.
+    Release,
+}
+
+impl BuildProfile {
+    /// Profile name mixed into the parity cache key.
+    const fn profile_name(self) -> &'static str {
+        match self {
+            Self::Dev => "dev",
+            Self::Release => "release",
+        }
+    }
+
+    /// Comparison mode mixed into the parity cache key.
+    const fn comparison_mode(self) -> &'static str {
+        match self {
+            Self::Dev => "python-parity-dev",
+            Self::Release => "python-parity-release",
+        }
+    }
+
+    /// Compiles and runs the generated crate at `manifest`.
+    fn run(self, manifest: &std::path::Path) -> TestResult<String> {
+        match self {
+            Self::Dev => cargo_run_manifest(manifest),
+            Self::Release => cargo_run_manifest_release(manifest),
+        }
+    }
+}
 
 /// Build fixture `name` and check its stdout against the golden and `CPython`.
 fn verify_python_parity(name: &str) -> TestResult {
@@ -32,13 +64,13 @@ fn verify_python_parity(name: &str) -> TestResult {
 /// million calls): an unoptimized build measures the debug profile, not the
 /// generated code's algorithm.
 fn verify_python_parity_release(name: &str) -> TestResult {
-    verified_program_built(name, cargo_run_manifest_release).map(drop)
+    verified_program_built(name, BuildProfile::Release).map(drop)
 }
 
 /// [`verify_python_parity`], returning the generated sources for a check of
 /// the emitted types.
 fn verified_program(name: &str) -> TestResult<String> {
-    verified_program_built(name, cargo_run_manifest)
+    verified_program_built(name, BuildProfile::Dev)
 }
 
 /// Build fixture `name`, which prints something else than `CPython` where the
@@ -52,7 +84,7 @@ fn verified_difference(name: &str) -> TestResult<String> {
         format!("{name}: prints what `CPython` prints, so it is no recorded difference"),
     )?;
     ensure_python_prints(name, &cpython)?;
-    verified_build(name, cargo_run_manifest)
+    verified_build(name, BuildProfile::Dev)
 }
 
 /// The directory of the fixtures.
@@ -67,18 +99,34 @@ fn python_golden(name: &str) -> TestResult<String> {
     )?)
 }
 
-/// Build fixture `name`, run it through `run` (a debug or release build of the
-/// generated crate), check its stdout against the golden and `CPython`, and
+/// Build fixture `name`, run it through `profile` (a debug or release build of
+/// the generated crate), check its stdout against the golden and `CPython`, and
 /// return the generated sources.
-fn verified_program_built(name: &str, run: BuildAndRun) -> TestResult<String> {
+fn verified_program_built(name: &str, profile: BuildProfile) -> TestResult<String> {
     ensure_python_prints(name, &python_golden(name)?)?;
-    verified_build(name, run)
+    verified_build(name, profile)
 }
 
 /// Check that `python3` prints `expected` for fixture `name`.
 fn ensure_python_prints(name: &str, expected: &str) -> TestResult {
     let script = python_fixtures()?.join(format!("{name}.py"));
     if python_runs_corpus() {
+        let source = fs::read_to_string(&script)?;
+        let file_name = format!("{name}.py");
+        let cache_key = parity_cache::oracle_cache_key(&parity_cache::OracleKeyInput {
+            tool: "python3",
+            zone: "",
+            entry: &file_name,
+            files: &[(&file_name, &source)],
+            expected_stdout: expected,
+        });
+        if let Some(key) = &cache_key {
+            if parity_cache::lookup_oracle(key) {
+                return Ok(());
+            }
+        } else {
+            parity_cache::record_uncacheable_oracle();
+        }
         let output = output_within(
             Command::new("python3").arg("-I").arg(&script),
             program_run_limit(),
@@ -91,17 +139,20 @@ fn ensure_python_prints(name: &str, expected: &str) -> TestResult {
                 "{name}: the golden stdout is not what `python3` prints for the same source\n--- python3\n{python_stdout}--- golden\n{expected}"
             ),
         )?;
+        if let Some(key) = &cache_key {
+            parity_cache::store_oracle_pass(key);
+        }
     } else {
         missing_prerequisite::<Box<dyn std::error::Error>>(name, PYTHON_ORACLE)?;
     }
     Ok(())
 }
 
-/// Build fixture `name`, run it through `run`, check that it prints
+/// Build fixture `name`, run it through `profile`, check that it prints
 /// `<name>.stdout`, and return the generated sources.
-fn verified_build(name: &str, run: BuildAndRun) -> TestResult<String> {
+fn verified_build(name: &str, profile: BuildProfile) -> TestResult<String> {
     let source = fs::read_to_string(python_fixtures()?.join(format!("{name}.py")))?;
-    built_source(name, &source, &python_golden(name)?, run)
+    built_source(name, &source, &python_golden(name)?, profile)
 }
 
 /// Build the program `source`, check that it prints `expected`, as `CPython`
@@ -112,20 +163,32 @@ fn verified_build(name: &str, run: BuildAndRun) -> TestResult<String> {
 /// compiler.
 fn verified_source(name: &str, source: &str, expected: &str) -> TestResult<String> {
     ensure_python_agrees(source, expected, name)?;
-    built_source(name, source, expected, cargo_run_manifest)
+    built_source(name, source, expected, BuildProfile::Dev)
 }
 
-/// Build the program `source`, run it through `run`, check that it prints
+/// Build the program `source`, run it through `profile`, check that it prints
 /// `expected`, and return the generated sources.
-fn built_source(name: &str, source: &str, expected: &str, run: BuildAndRun) -> TestResult<String> {
+fn built_source(
+    name: &str,
+    source: &str,
+    expected: &str,
+    profile: BuildProfile,
+) -> TestResult<String> {
     let project = TempProject::new()?;
     let root = project.path();
     build_python_source(source, root)?;
-    let stdout = run(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout.as_str(),
-        &expected,
-        format!("{name}: generated Rust stdout"),
+    let mismatch_label = format!("{name}: generated Rust stdout");
+    verify_generated_crate_stdout(
+        &CachedCrateCheck {
+            project_root: root,
+            profile: profile.profile_name(),
+            comparison_mode: profile.comparison_mode(),
+            env: &[],
+            unset: &[],
+            expected,
+            mismatch_label: &mismatch_label,
+        },
+        |manifest| profile.run(manifest),
     )?;
     Ok(fs::read_dir(root.join("dist/src"))?
         .map(|entry| fs::read_to_string(entry?.path()))
