@@ -1,0 +1,101 @@
+//! Python calendar dates, day intervals and IANA time zones.
+use super::PyLibraryKind::{ClassMethod, Constructor, Method, Property};
+use super::PyLibraryRow;
+
+/// A value derived from its arguments, without calling user code.
+const fn checked(
+    kind: super::PyLibraryKind,
+    name: &'static str,
+    signature: &'static str,
+    rust: &'static str,
+) -> PyLibraryRow {
+    PyLibraryRow::new(kind, name, signature, rust).only_answers()
+}
+
+/// Operations on calendar values.
+pub(super) const ROWS: &[PyLibraryRow] = &[
+    checked(
+        Constructor,
+        "zoneinfo.ZoneInfo",
+        "(key: str) -> ZoneInfo",
+        "SmeltPyZoneInfo::new",
+    ),
+    checked(
+        Property,
+        "zoneinfo.ZoneInfo.key",
+        "(self) -> str",
+        "SmeltPyZoneInfo::key",
+    )
+    .never_raises(),
+    checked(
+        Constructor,
+        "datetime.date",
+        "(year: int, month: int, day: int) -> date",
+        "SmeltPyDate::new",
+    ),
+    checked(
+        ClassMethod,
+        "datetime.date.fromisoformat",
+        "(object: str, /) -> date",
+        "SmeltPyDate::parse",
+    ),
+    checked(
+        Method,
+        "datetime.date.isoformat",
+        "(self, /) -> str",
+        "SmeltPyDate::iso",
+    )
+    .never_raises(),
+    checked(
+        Property,
+        "datetime.date.year",
+        "(self) -> int",
+        "SmeltPyDate::year",
+    )
+    .never_raises(),
+    checked(
+        Property,
+        "datetime.date.month",
+        "(self) -> int",
+        "SmeltPyDate::month",
+    )
+    .never_raises(),
+    checked(
+        Property,
+        "datetime.date.day",
+        "(self) -> int",
+        "SmeltPyDate::day",
+    )
+    .never_raises(),
+    checked(
+        Constructor,
+        "datetime.timedelta",
+        "(days: int = 0, *, weeks: int = 0) -> timedelta",
+        "SmeltPyTimeDelta::new",
+    ),
+    checked(
+        Property,
+        "datetime.timedelta.days",
+        "(self) -> int",
+        "SmeltPyTimeDelta::days",
+    )
+    .never_raises(),
+    checked(
+        Method,
+        "datetime.date.__add__",
+        "(self, value: timedelta, /) -> date",
+        "SmeltPyDate::add",
+    ),
+    checked(
+        Method,
+        "datetime.date.__radd__",
+        "(self, value: timedelta, /) -> date",
+        "SmeltPyDate::add",
+    ),
+    checked(
+        Method,
+        "datetime.date.__sub__",
+        "(self, value: timedelta, /) -> date",
+        "SmeltPyDate::subtract",
+    ),
+];

@@ -50,6 +50,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyTuple"),
     Entry::Item("SmeltPyEncoding"),
     Entry::Item("SmeltPyBytes"),
+    Entry::Item("SmeltPyCalendar"),
     Entry::Item("SmeltPyPath"),
     Entry::Item("SmeltPyFile"),
     Entry::Item("SmeltPyDeque"),

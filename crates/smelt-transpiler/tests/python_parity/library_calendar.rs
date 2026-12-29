@@ -1,0 +1,11 @@
+//! Python calendar operations against `CPython`.
+
+use crate::common::TestResult;
+use crate::verified_program;
+
+/// Calendar arithmetic across leap day, ISO weeks and exceptions from
+/// invalid dates and missing IANA time zones.
+#[test]
+fn library_calendar() -> TestResult {
+    verified_program("library_calendar").map(|_| ())
+}

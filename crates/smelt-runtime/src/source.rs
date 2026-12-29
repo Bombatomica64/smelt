@@ -371,6 +371,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_bytes.rs"),
     },
     RuntimeModule {
+        name: "py_calendar",
+        source: include_str!("runtime/py_calendar.rs"),
+    },
+    RuntimeModule {
         name: "py_path",
         source: include_str!("runtime/py_path.rs"),
     },

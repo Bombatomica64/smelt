@@ -10,6 +10,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import dataclasses
+import datetime
 import enum
 import functools
 import hashlib
@@ -27,6 +28,7 @@ import time
 import traceback
 import types
 import typing
+import zoneinfo
 
 
 class SpecializationRejected(RuntimeError):
@@ -990,6 +992,11 @@ def should_materialize(
 ) -> bool:
     """Return whether a public module binding belongs in the static snapshot."""
     if name.startswith("_") or isinstance(value, types.ModuleType) or is_type_form(value):
+        return False
+    # Native calendar values have no Python instance fields to snapshot.
+    # Their constructors run in the generated program. Subclasses can carry
+    # their own state, so leave those to the ordinary serializer.
+    if type(value) in (datetime.date, datetime.timedelta, zoneinfo.ZoneInfo):
         return False
     owner = getattr(value, "__module__", module_name)
     if inspect.isclass(value) or callable(value):

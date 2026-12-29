@@ -83,12 +83,11 @@
         "import-not-found": 1
       },
       "lowering": {
-        "type-constraint: function 'X' must have an explicit return type annotation": 9,
-        "type-constraint: parameter 'X' must have an explicit type annotation": 13,
-        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 6,
+        "type-constraint: function 'X' must have an explicit return type annotation": 5,
+        "type-constraint: parameter 'X' must have an explicit type annotation": 11,
+        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 5,
         "type-constraint: parameter 'X' in 'X' must have a type annotation": 4,
         "unsupported-lowering: class 'X': multiple inheritance needs every base to be a class of this module; 'X' is not": 1,
-        "unsupported-lowering: generator function 'X' needs an `X` or `X` return annotation": 1,
         "unsupported-lowering: unresolved name 'X'": 1
       }
     },
@@ -97,7 +96,6 @@
       "lowering": {
         "type-constraint: function 'X' must have an explicit return type annotation": 4,
         "type-constraint: parameter 'X' must have an explicit type annotation": 2,
-        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 1,
         "unsupported-lowering: generator function 'X' needs an `X` or `X` return annotation": 1
       }
     }

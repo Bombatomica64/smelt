@@ -16,6 +16,7 @@
 //! `scripts/check_py_library.py` compares every signature with `CPython`'s.
 
 mod bytes;
+mod calendar;
 mod files;
 mod pathlib;
 
@@ -171,6 +172,12 @@ pub enum PyLibraryClass {
     BinaryFile,
     /// `os.stat_result`.
     Stat,
+    /// `zoneinfo.ZoneInfo`.
+    ZoneInfo,
+    /// `datetime.date`.
+    Date,
+    /// `datetime.timedelta`.
+    TimeDelta,
 }
 
 /// The row of `pathlib.Path`.
@@ -228,8 +235,39 @@ const STAT: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// The row of `zoneinfo.ZoneInfo`.
+const ZONE: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::ZoneInfo,
+    name: "zoneinfo.ZoneInfo",
+    symbol: "__SmeltPyZoneInfo",
+    rust: "SmeltPyZoneInfo",
+    is_ordered: false,
+    aliases: &[],
+};
+
+/// The row of `datetime.date`.
+const DATE: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Date,
+    name: "datetime.date",
+    symbol: "__SmeltPyDate",
+    rust: "SmeltPyDate",
+    is_ordered: true,
+    aliases: &[],
+};
+
+/// The row of `datetime.timedelta`.
+const DELTA: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::TimeDelta,
+    name: "datetime.timedelta",
+    symbol: "__SmeltPyTimeDelta",
+    rust: "SmeltPyTimeDelta",
+    is_ordered: true,
+    aliases: &[],
+};
+
 /// Every library class.
-pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[PATH, BYTES, TEXT_FILE, BINARY_FILE, STAT];
+pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] =
+    &[PATH, BYTES, TEXT_FILE, BINARY_FILE, STAT, ZONE, DATE, DELTA];
 
 /// The names of the classes an exception class is one of, itself first.
 type ExceptionChain = &'static [&'static str];
@@ -243,6 +281,16 @@ const EXCEPTIONS: &[(&str, ExceptionChain)] = &[
     (
         "asyncio.TimeoutError",
         &["TimeoutError", "OSError", "Exception", "BaseException"],
+    ),
+    (
+        "zoneinfo.ZoneInfoNotFoundError",
+        &[
+            "ZoneInfoNotFoundError",
+            "KeyError",
+            "LookupError",
+            "Exception",
+            "BaseException",
+        ],
     ),
     (
         "io.UnsupportedOperation",
@@ -267,7 +315,7 @@ pub fn py_library_exception_chain(name: &str) -> Option<&'static [&'static str]>
 }
 
 /// Every table of functions, one for each module.
-const TABLES: &[&[PyLibraryRow]] = &[pathlib::ROWS, files::ROWS, bytes::ROWS];
+const TABLES: &[&[PyLibraryRow]] = &[pathlib::ROWS, files::ROWS, bytes::ROWS, calendar::ROWS];
 
 /// A function of the library, by its place in the tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -361,6 +409,9 @@ impl PyLibraryClass {
             Self::TextFile => &TEXT_FILE,
             Self::BinaryFile => &BINARY_FILE,
             Self::Stat => &STAT,
+            Self::ZoneInfo => &ZONE,
+            Self::Date => &DATE,
+            Self::TimeDelta => &DELTA,
         }
     }
 }

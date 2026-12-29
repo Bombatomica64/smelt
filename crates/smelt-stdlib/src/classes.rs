@@ -443,6 +443,9 @@ impl StdlibClass {
             }
             Self::PyRange => ClassRuntime::PyRange,
             Self::PyLibrary(class) => match class {
+                PyLibraryClass::ZoneInfo | PyLibraryClass::Date | PyLibraryClass::TimeDelta => {
+                    ClassRuntime::PyCalendar
+                }
                 PyLibraryClass::Path | PyLibraryClass::Stat => ClassRuntime::PyPath,
                 PyLibraryClass::Bytes => ClassRuntime::PyBytes,
                 PyLibraryClass::TextFile => ClassRuntime::PyFile,
@@ -829,6 +832,8 @@ pub enum ClassRuntime {
     PyBytes,
     /// Python's `pathlib.Path`.
     PyPath,
+    /// Calendar dates, intervals and named time zones.
+    PyCalendar,
     /// The text files Python's `open` answers.
     PyFile,
     /// The binary files Python's `open` answers, which read `bytes`.

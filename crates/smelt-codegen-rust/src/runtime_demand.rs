@@ -384,6 +384,8 @@ declare_needs! {
     PyBytes,
     /// Python's `pathlib.Path` (`py_path.rs`).
     PyPath,
+    /// Calendar dates, intervals and named time zones.
+    PyCalendar,
     /// The files Python's `open` answers (`py_file.rs`).
     PyFile,
     /// What an `OSError` of a failed system call tells (`py_exception.rs`).
@@ -832,6 +834,15 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::PyRepr,
             Need::PythonDictRead,
             Need::SmeltList,
+        ],
+    ),
+    (
+        Need::PyCalendar,
+        &[
+            Need::PyText,
+            Need::PyInt,
+            Need::DepChrono,
+            Need::DepChronoTz,
         ],
     ),
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
@@ -2302,6 +2313,7 @@ impl RuntimeDemand {
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
             ClassRuntime::PyRange => self.add(Need::PyRange),
             ClassRuntime::PyBytes => self.add(Need::PyBytes),
+            ClassRuntime::PyCalendar => self.add(Need::PyCalendar),
             ClassRuntime::PyPath => self.add(Need::PyPath),
             ClassRuntime::PyFile => self.add(Need::PyFile),
             ClassRuntime::PyBinaryFile => {

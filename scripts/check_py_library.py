@@ -18,12 +18,15 @@ as one positional argument.
 from __future__ import annotations
 
 import ast
+import datetime
 import importlib
 import inspect
 import json
 import os
 import sys
 import tempfile
+import types
+import zoneinfo
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from inspect import Parameter
@@ -35,6 +38,9 @@ MISSING = object()
 # CPython gives these a text signature that leaves out what they take, or none.
 # The parameters are typeshed's (`stdlib/builtins.pyi`, `stdlib/typing.pyi`).
 TYPESHED = {
+    "zoneinfo.ZoneInfo": "(key)",
+    "datetime.date": "(year, month, day)",
+    "datetime.timedelta": "(days=0, seconds=0, microseconds=0, milliseconds=0, minutes=0, hours=0, weeks=0)",
     "builtins.bytes.startswith": "(self, prefix, start=None, end=None, /)",
     "builtins.bytes.endswith": "(self, suffix, start=None, end=None, /)",
     "builtins.bytes.hex": "(self, sep=None, bytes_per_sep=1)",
@@ -83,6 +89,9 @@ def samples() -> dict[str, object]:
     folder = Path(tempfile.gettempdir())
     failure = FileNotFoundError(2, "No such file", "one", None, "two")
     return {
+        "zoneinfo.ZoneInfo": zoneinfo.ZoneInfo("UTC"),
+        "datetime.date": datetime.date.today(),
+        "datetime.timedelta": datetime.timedelta(),
         "pathlib.Path": folder,
         "io.TextIOWrapper": open(os.devnull),
         "io.BufferedIOBase": open(os.devnull, "rb"),
@@ -138,7 +147,7 @@ def library_parameters(row: Row, value: object) -> list[Parameter] | None:
         found = list(inspect.signature(told).parameters.values())
     except (TypeError, ValueError):
         return None
-    return found[1:] if isinstance(value, classmethod) else found
+    return found[1:] if isinstance(value, (classmethod, types.ClassMethodDescriptorType)) else found
 
 
 def is_other_default(own: Parameter, library: Parameter) -> bool:
