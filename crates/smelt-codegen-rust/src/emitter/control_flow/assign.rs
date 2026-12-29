@@ -113,7 +113,7 @@ impl FunctionEmitter<'_> {
         }
         let (rendered, value_mut_borrows) = self.binding_uses.mut_borrows_while(|| {
             if let Place::Local(local) = place {
-                self.local_value_expr(*local, value, dest_ty)
+                self.bound_value(*local, value)
             } else {
                 self.rvalue_expr_for_dest(value, dest_ty)
             }

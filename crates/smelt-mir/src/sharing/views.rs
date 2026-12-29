@@ -294,11 +294,7 @@ impl Flow {
     }
 
     /// `found`, by point instead of by block and statement.
-    fn placed(
-        &self,
-        body: MirBody<'_>,
-        found: Vec<((BlockId, Option<usize>), LocalId)>,
-    ) -> Vec<(usize, LocalId)> {
+    fn placed(&self, body: MirBody<'_>, found: Vec<(parts::At, LocalId)>) -> Vec<(usize, LocalId)> {
         let positions = positions(body);
         let at = |(block, statement): (BlockId, Option<usize>)| {
             let wanted = (*positions.get(&block)?, statement);
@@ -383,9 +379,11 @@ impl Ranges<'_> {
             };
             open.remove(&local);
             let within = held.iter().filter(|(inner, _)| self.is_in(**inner, local));
-            let inner = within.map(|(_, points)| points.as_slice()).collect();
+            let inner = within
+                .map(|(_, points)| points.as_slice())
+                .collect::<Vec<_>>();
             if let Some(roots) = self.references.get(&local) {
-                match self.referred(local, roots, inner) {
+                match self.referred(local, roots, &inner) {
                     Some(points) => {
                         held.insert(local, points);
                     }
@@ -393,7 +391,7 @@ impl Ranges<'_> {
                 }
                 continue;
             }
-            let Some(range) = self.range(local, inner) else {
+            let Some(range) = self.range(local, &inner) else {
                 refused.push(local);
                 continue;
             };
@@ -427,7 +425,7 @@ impl Ranges<'_> {
         &self,
         local: LocalId,
         roots: &BTreeSet<LocalId>,
-        inner: Vec<&[bool]>,
+        inner: &[&[bool]],
     ) -> Option<Vec<bool>> {
         let live = loan::live(&self.points(local, inner)?);
         let is_moved =
@@ -465,7 +463,7 @@ impl Ranges<'_> {
 
     /// The body's points with what each does to `local`, which is also used wherever
     /// one of `inner` is held.
-    fn points(&self, local: LocalId, inner: Vec<&[bool]>) -> Option<Vec<Point>> {
+    fn points(&self, local: LocalId, inner: &[&[bool]]) -> Option<Vec<Point>> {
         let names = self.named_through(local);
         let mut points = self.flow.points.clone();
         for (index, (point, (block, statement))) in
@@ -485,7 +483,7 @@ impl Ranges<'_> {
     }
 
     /// The view `local`, which is also used wherever one of `inner` is held.
-    fn range(&self, local: LocalId, inner: Vec<&[bool]>) -> Option<Range<'_>> {
+    fn range(&self, local: LocalId, inner: &[&[bool]]) -> Option<Range<'_>> {
         let points = self.points(local, inner)?;
         let assigns: Vec<bool> = points.iter().map(|point| point.reads).collect();
         let mut written = vec![false; points.len()];

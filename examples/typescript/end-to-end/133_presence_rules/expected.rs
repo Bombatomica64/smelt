@@ -7439,7 +7439,7 @@ pub(crate) fn buckets() -> JsString {
     let mut item: JsString;
     let mut __smelt_logical_4: SmeltList<JsString>;
     let mut __smelt_logical_value_5: SmeltList<JsString>;
-    let mut target: SmeltList<JsString>;
+    let mut target: &SmeltList<JsString>;
     let mut _smelt_tmp_13: usize;
     let mut _smelt_tmp_14: bool;
     let mut _smelt_tmp_17: Option<SmeltList<JsString>>;
@@ -7470,7 +7470,7 @@ pub(crate) fn buckets() -> JsString {
     } else {
     __smelt_logical_4 = queue.borrow().get({ let smelt_normalized = { let smelt_key: f64 = count; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new()));
     }
-    target = __smelt_logical_4;
+    target = &__smelt_logical_4;
     _smelt_tmp_21 = { let smelt_push_item = item; target.borrow_mut().push(smelt_push_item); target.len() as f64 };
     _smelt_tmp_12 = _smelt_tmp_12 + 1;
     continue;

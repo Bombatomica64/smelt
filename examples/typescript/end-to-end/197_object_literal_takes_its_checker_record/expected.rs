@@ -7750,7 +7750,7 @@ fn main() {
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_13: f64;
     let _smelt_tmp_14: f64;
-    let _smelt_tmp_15: SmeltList<JsString>;
+    let _smelt_tmp_15: &SmeltList<JsString>;
     let _smelt_tmp_17: JsString;
     let _smelt_tmp_19: f64;
     let _smelt_tmp_20: f64;
@@ -7767,7 +7767,7 @@ fn main() {
     _smelt_tmp_12 = person.name.to_upper_case();
     _smelt_tmp_13 = person.age + 1.0;
     _smelt_tmp_14 = person.tags.len() as f64;
-    _smelt_tmp_15 = person.tags.clone();
+    _smelt_tmp_15 = &person.tags;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_12), SmeltFormatArg::Number(_smelt_tmp_13), SmeltFormatArg::Number(_smelt_tmp_14), SmeltFormatArg::Text(&_smelt_tmp_15.borrow().get(1).cloned().unwrap_or_else(|| JsString::new()))]); };
     _smelt_tmp_17 = JsString::from(smelt_json_text(&person).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };

@@ -7442,8 +7442,8 @@ pub(crate) fn make_record(keys: &SmeltList<JsString>) -> SmeltRecord<JsString, J
 }
 
 pub(crate) fn starts_with_slash(parts: &SmeltList<JsString>) -> bool {
-    let _smelt_tmp_1: JsString = parts.borrow().get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
-    let _smelt_tmp_2: bool = _smelt_tmp_1.char_at(0).unwrap_or_default() == "/";
+    let _smelt_tmp_1: ::std::cell::Ref<'_, JsString> = ::std::cell::Ref::map(parts.borrow(), |smelt_list| smelt_list.get(0).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')")));
+    let _smelt_tmp_2: bool = (*_smelt_tmp_1).char_at(0).unwrap_or_default() == "/";
     return _smelt_tmp_2;
 }
 

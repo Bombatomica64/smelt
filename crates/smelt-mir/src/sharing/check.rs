@@ -193,13 +193,16 @@ pub(super) struct Notes {
     reach: Vec<Reach>,
 }
 
+/// What is used later, name by name.
+pub(super) type Used = Vec<(Name, Region)>;
+
 /// What some path uses. No answer changes it.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Uses {
     /// From the start of each block on.
     pub starts: Vec<Later>,
     /// After each step, by block.
-    pub later: Vec<Vec<Vec<(Name, Region)>>>,
+    pub later: Vec<Vec<Used>>,
 }
 
 /// What is known right after a step.
@@ -437,16 +440,20 @@ impl Uses {
     /// What the paths of `body` use.
     pub(super) fn of(body: &Body) -> Self {
         let starts = Self::starts(body);
-        let after = |block| {
-            let steps = lives(block, &starts).1.into_iter();
-            steps
-                .map(|later| {
-                    let regions = later.iter();
+        let after = |block: &Block| {
+            let mut later = onward(block, &starts);
+            let mut used: Vec<Used> = Vec::with_capacity(block.steps.len());
+            for step in block.steps.iter().rev() {
+                let regions = later.iter();
+                used.push(
                     regions
                         .map(|(name, region)| (name, region.clone()))
-                        .collect()
-                })
-                .collect()
+                        .collect(),
+                );
+                later.step_back(step);
+            }
+            used.reverse();
+            used
         };
         Self {
             later: body.blocks.iter().map(after).collect(),

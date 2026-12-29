@@ -6125,18 +6125,18 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     _smelt_tmp_24 = SmeltRecord::from([(JsString::from("content-type"), JsString::from("text/plain"))]);
     _smelt_tmp_25 = globalThis_ResponseInit { status: Some(202.0), status_text: None::<JsString>, headers: Some(SmeltUnion9::M1(_smelt_tmp_24)) };
-    let _smelt_tmp_26: JsString = status_of(&_smelt_tmp_25);
+    let _smelt_tmp_26: JsString = status_of(_smelt_tmp_25);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
     _smelt_tmp_28 = (JsString::from("content-type"), JsString::from("text/html"));
     pairs = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_28]; smelt_list_items });
     _smelt_tmp_30 = globalThis_ResponseInit { status: Some(203.0), status_text: None::<JsString>, headers: Some(SmeltUnion9::M0(pairs)) };
-    let _smelt_tmp_31: JsString = status_of(&_smelt_tmp_30);
+    let _smelt_tmp_31: JsString = status_of(_smelt_tmp_30);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
     _smelt_tmp_33 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("content-type"), JsString::from("application/json")]; smelt_list_items });
     _smelt_tmp_34 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_33]; smelt_list_items });
     _smelt_tmp_35 = SmeltHeaders::from_pairs(_smelt_tmp_34.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     _smelt_tmp_36 = globalThis_ResponseInit { status: Some(206.0), status_text: None::<JsString>, headers: Some(SmeltUnion9::M2(_smelt_tmp_35)) };
-    let _smelt_tmp_37: JsString = status_of(&_smelt_tmp_36);
+    let _smelt_tmp_37: JsString = status_of(_smelt_tmp_36);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     _smelt_tmp_39 = SmeltRecord::from([(JsString::from("x-b"), JsString::from("2"))]);
     request = SmeltRequest::from_parts_with_init(&JsString::from("http://example.test/x"), (JsString::from("POST")).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_39.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(&JsString::from("payload")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
@@ -6156,8 +6156,8 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn status_of(init: &globalThis_ResponseInit) -> JsString {
-    let response: SmeltResponse = SmeltResponse::from_parts(init.status.unwrap_or_else(|| 200.0), init.status_text.clone().unwrap_or_else(|| JsString::new()), match init.headers.clone() { Some(smelt_init_headers) => match smelt_init_headers { SmeltUnion9::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion9::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion9::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) }, None => SmeltHeaders::new() }, SmeltBody::from_text(&JsString::from("body")));
+pub(crate) fn status_of(init: globalThis_ResponseInit) -> JsString {
+    let response: SmeltResponse = SmeltResponse::from_parts(init.status.unwrap_or_else(|| 200.0), init.status_text.unwrap_or_else(|| JsString::new()), match init.headers { Some(smelt_init_headers) => match smelt_init_headers { SmeltUnion9::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion9::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion9::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) }, None => SmeltHeaders::new() }, SmeltBody::from_text(&JsString::from("body")));
     let _smelt_tmp_3: f64 = response.status();
     let _smelt_tmp_4: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_3));
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from(" ");

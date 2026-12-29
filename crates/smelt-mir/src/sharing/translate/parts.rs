@@ -15,6 +15,9 @@ use crate::{BodyOwner, Constant, LocalId, Mir, Operand, Place, Rvalue, Statement
 /// A part of what a name holds.
 pub(super) type Part = (Name, Path);
 
+/// A read of an item of a tuple: the operand, the item, and its type.
+type ItemRead<'mir> = (&'mir Operand, usize, TypeId);
+
 /// An operation that only reads a part of a variable.
 pub(super) struct PartRead<'mir> {
     /// The operand it reads it from.
@@ -80,7 +83,7 @@ impl Translation<'_, '_> {
 
     /// The operand that `value` reads an item of a tuple out of, the item, and its
     /// type.
-    fn item_of<'v>(&self, value: &'v Rvalue) -> Option<(&'v Operand, usize, TypeId)> {
+    fn item_of<'v>(&self, value: &'v Rvalue) -> Option<ItemRead<'v>> {
         let Rvalue::TupleIndex {
             tuple: operand,
             index,
@@ -154,19 +157,16 @@ impl Translation<'_, '_> {
         let mut others: HashSet<LocalId> = self.body.params.iter().copied().collect();
         for block in self.body.blocks {
             for statement in &block.statements {
-                match statement {
-                    Statement::Assign { dest, value }
-                        if named_element(self.source, self.body, *dest, value).is_some() =>
+                match statement.assigned_local().zip(statement.value()) {
+                    Some((dest, value))
+                        if named_element(self.source, self.body, dest, value).is_some() =>
                     {
-                        elements.insert(*dest);
+                        elements.insert(dest);
                     }
-                    Statement::Assign { dest, value } if self.names_part(*dest, value) => {
-                        parts.insert(*dest);
+                    Some((dest, value)) if self.names_part(dest, value) => {
+                        parts.insert(dest);
                     }
-                    Statement::Assign { .. }
-                    | Statement::AssignPlace { .. }
-                    | Statement::DictEntryUpdate { .. }
-                    | Statement::StorageLive(_) => others.extend(statement.defs()),
+                    _ => others.extend(statement.defs()),
                 }
                 others.extend(yield_edges(statement).iter().filter_map(|it| it.defines));
             }

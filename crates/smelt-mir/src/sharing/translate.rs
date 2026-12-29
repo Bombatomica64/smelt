@@ -757,7 +757,11 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     fn statement(&mut self, statement: &Statement) {
         match statement {
             Statement::StorageLive(_) => {}
-            Statement::Assign { dest, value } => {
+            Statement::Assign { dest, value }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                value,
+            } => {
                 if !self.names_again(*dest, value) && !self.names_element(*dest, value) {
                     self.operation(value, Vec::new());
                     if let Some(name) = self.named(*dest) {
@@ -864,14 +868,6 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         if let Some((part, spot)) = given_back {
             self.spot = spot;
             self.keep(part);
-        }
-        if let Statement::AssignPlace {
-            place: Place::Local(dest),
-            ..
-        } = statement
-            && let Some(name) = self.named(*dest)
-        {
-            self.fresh(name);
         }
     }
 

@@ -65,9 +65,12 @@ fn number(value: &Value) -> Result<usize, String> {
         .ok_or_else(|| format!("{value} is no number"))
 }
 
-/// A part of the value of a name: the name and the fields, with a point before
-/// each. A field is written as its number.
-fn part(entry: &Value, names: &mut Numbers) -> Result<(Name, Path), String> {
+/// A part of the value of a name: the name and the fields.
+type Part = (Name, Path);
+
+/// The part that `entry` says: the fields have a point before each. A field is
+/// written as its number.
+fn part(entry: &Value, names: &mut Numbers) -> Result<Part, String> {
     let text = entry
         .as_str()
         .ok_or_else(|| format!("{entry} is no name"))?;

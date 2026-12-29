@@ -174,7 +174,9 @@ impl Step {
                 Region::around(path).for_each(|around| each(*name, around));
             }
             Self::Call { args, .. } => {
-                args.iter().for_each(|name| each(*name, Region::whole()));
+                for name in args {
+                    each(*name, Region::whole());
+                }
             }
         }
     }

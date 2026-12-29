@@ -7030,7 +7030,7 @@ impl TrieNode {
     return this;
     }
     fn insert(&self, tokens: SmeltList<JsString>) -> Result<(), Box<dyn std::error::Error>> {
-    let mut token: JsString;
+    let mut token: ::std::cell::Ref<'_, JsString>;
     let mut next: Option<TrieNode>;
     let mut key: JsString;
     let mut _smelt_tmp_7: usize;
@@ -7052,8 +7052,8 @@ impl TrieNode {
     _smelt_tmp_7 = tokens.len();
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    token = tokens.borrow()[_smelt_tmp_6].clone();
-    next = node.0.borrow().children.clone().get(&token);
+    token = ::std::cell::Ref::map(tokens.borrow(), |smelt_list| &smelt_list[_smelt_tmp_6]);
+    next = node.0.borrow().children.clone().get(&(*token));
     _smelt_tmp_10 = !(next.is_some());
     if _smelt_tmp_10 {
     _smelt_tmp_13 = Into::<Vec<_>>::into(smelt_for_in_record_keys(&node.0.borrow().children.clone()));
@@ -7066,7 +7066,7 @@ impl TrieNode {
     _smelt_tmp_19 = JsString::from(":");
     _smelt_tmp_20 = key.starts_with(&_smelt_tmp_19);
     _smelt_tmp_22 = JsString::from(":");
-    _smelt_tmp_23 = token.starts_with(&_smelt_tmp_22);
+    _smelt_tmp_23 = (*token).starts_with(&_smelt_tmp_22);
     _smelt_tmp_24 = _smelt_tmp_20 != _smelt_tmp_23;
     if _smelt_tmp_24 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltSymbol::from_spelling("Symbol()@237").into_smelt_unknown()));
@@ -7077,7 +7077,7 @@ impl TrieNode {
     }
     _smelt_tmp_25 = node.0.borrow().children.clone();
     let _smelt_tmp_26: TrieNode = TrieNode::new();
-    _smelt_tmp_25.insert(token, _smelt_tmp_26.clone());
+    _smelt_tmp_25.insert((*token).clone(), _smelt_tmp_26.clone());
     next = Some(_smelt_tmp_26);
     } else {
     }

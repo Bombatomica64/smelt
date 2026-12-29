@@ -19,7 +19,7 @@ use crate::{BlockId, LocalId, MirBody, Operand, Place, Read};
 pub(super) type References = BTreeMap<LocalId, BTreeSet<LocalId>>;
 
 /// A block and a statement in it, or its terminator.
-type At = (BlockId, Option<usize>);
+pub(super) type At = (BlockId, Option<usize>);
 
 impl Decided<'_> {
     /// The locals of the body at `row` that refer to a variable. `lent` has the

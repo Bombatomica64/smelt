@@ -6569,7 +6569,7 @@ fn main() {
     _smelt_tmp_16 = JsString::join(words.get(1).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'join')")).borrow().iter(), &JsString::from("+"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_15), SmeltFormatArg::Text(&_smelt_tmp_16)]); };
     _smelt_tmp_18 = (7.0, JsString::from("seven"));
-    let _smelt_tmp_19: (JsString, f64) = swap(&_smelt_tmp_18);
+    let _smelt_tmp_19: (JsString, f64) = swap(_smelt_tmp_18);
     label = _smelt_tmp_19.0;
     count = _smelt_tmp_19.1;
     _smelt_tmp_22 = label.to_upper_case();
@@ -6673,32 +6673,23 @@ pub(crate) fn chunk<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
     return SmeltList::from(out);
 }
 
-pub(crate) fn swap<A: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, B: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(pair: &(A, B)) -> (B, A) {
-    let _smelt_tmp_1: B = pair.1.clone();
-    let _smelt_tmp_2: A = pair.0.clone();
+pub(crate) fn swap<A: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, B: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(pair: (A, B)) -> (B, A) {
+    let _smelt_tmp_1: B = pair.1;
+    let _smelt_tmp_2: A = pair.0;
     let _smelt_tmp_3: (B, A) = (_smelt_tmp_1, _smelt_tmp_2);
     return _smelt_tmp_3;
 }
 
 pub(crate) fn keep<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> bool + ?Sized>(items: &SmeltList<T>, pred: &F0) -> SmeltList<T> {
-    let mut item: T;
-    let mut _smelt_tmp_6: usize;
-    let mut _smelt_tmp_7: bool;
     let mut _smelt_tmp_8: bool;
     let mut _smelt_tmp_9: f64;
     let mut kept: Vec<T> = Vec::new();
-    let mut _smelt_tmp_5: usize = 0;
-    loop {
-    _smelt_tmp_6 = items.len();
-    _smelt_tmp_7 = _smelt_tmp_5 < _smelt_tmp_6;
-    if !(_smelt_tmp_7) { break; }
-    item = items.borrow()[_smelt_tmp_5].clone();
-    _smelt_tmp_8 = pred(&item);
+    for (_smelt_tmp_5, item) in items.borrow().iter().enumerate() {
+    _smelt_tmp_8 = pred(&(*item));
     if _smelt_tmp_8 {
-    _smelt_tmp_9 = { let smelt_push_item = item; kept.push(smelt_push_item); kept.len() as f64 };
+    _smelt_tmp_9 = { let smelt_push_item = (*item).clone(); kept.push(smelt_push_item); kept.len() as f64 };
     } else {
     }
-    _smelt_tmp_5 = _smelt_tmp_5 + 1;
     continue;
     }
     return SmeltList::from(kept);

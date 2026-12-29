@@ -214,3 +214,57 @@ fn an_element_of_an_element_keeps_both_lists() {
     let written = nested("rows.pop(); return item.name.length;");
     assert_eq!(holds(&written, "f", "item"), Holds::Copy);
 }
+
+/// Whether the variable `local` of `f` refers to a part of another variable.
+fn refers(body: &str, local: &str) -> bool {
+    let source = format!(
+        "type Home = {{ street: string; no: string }};\n\
+         type User = {{ name: string; home: Home }};\n\
+         export function f(into: User[], u: User, v: User, first: boolean): number {{\n\
+         {body}\n}}\n"
+    );
+    let mir = optimized(&source);
+    let none: HashSet<smelt_hir::Symbol> = HashSet::new();
+    let found = References::of(&mir, &none, false).unwrap_or_else(|| fail("no answer".to_owned()));
+    let is_wanted = |kind: &LocalKind| matches!(kind, LocalKind::UserBinding(symbol) if mir.symbols.get(*symbol) == Some(local));
+    let mut bodies = mir.bodies().filter(|it| {
+        let mut kinds = it.locals.iter().map(|decl| &decl.kind);
+        kinds.any(is_wanted)
+    });
+    let Some(body) = bodies.next() else {
+        fail(format!("no local `{local}`"))
+    };
+    let references = found.views.get(&body.owner).map(|it| &it.references);
+    let mut ids = body.locals.iter().zip(0..);
+    ids.any(|(decl, index)| {
+        is_wanted(&decl.kind) && references.is_some_and(|all| all.contains(&crate::LocalId(index)))
+    })
+}
+
+#[test]
+fn a_field_that_is_only_looked_at_is_read_in_place() {
+    let looked =
+        "const name = u.name; into.push(v); return name.length + name.length + u.name.length;";
+    assert!(refers(looked, "name"));
+}
+
+/// The program moves `u` into the list: it is its last use.
+#[test]
+fn a_field_of_a_variable_that_is_given_away_is_no_reference() {
+    let given = "const name = u.name; into.push(u); return name.length + name.length;";
+    assert!(!refers(given, "name"));
+    let through =
+        "const street = u.home.street; into.push(u); return street.length + street.length;";
+    assert!(!refers(through, "street"));
+}
+
+/// A reference holds no copy, so a local that is given one somewhere owns.
+#[test]
+fn a_local_that_is_given_a_copy_on_one_way_is_no_reference() {
+    let kept = "let name = u.name; if (first) name = v.name; return name.length + name.length + u.name.length + v.name.length;";
+    assert!(refers(kept, "name"));
+    let rebound = "let w = v; let name = u.name; if (first) name = w.name;\n\
+         w = { name: \"w\", home: u.home };\n\
+         into.push(w); return name.length + name.length + u.name.length + v.name.length;";
+    assert!(!refers(rebound, "name"));
+}

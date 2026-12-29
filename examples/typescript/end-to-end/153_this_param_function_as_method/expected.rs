@@ -7959,7 +7959,7 @@ impl TableRouter {
     fn count(&self, pairs: SmeltList<(JsString, JsString)>) -> f64 {
     let mut __smelt_for_item: (JsString, JsString);
     let mut lookup: JsString;
-    let mut p: JsString;
+    let mut p: &JsString;
     let mut _smelt_tmp_7: usize;
     let mut _smelt_tmp_8: bool;
     let mut _smelt_tmp_11: JsString;
@@ -7972,8 +7972,8 @@ impl TableRouter {
     if !(_smelt_tmp_8) { break; }
     __smelt_for_item = pairs.borrow()[_smelt_tmp_6].clone();
     lookup = __smelt_for_item.0;
-    p = __smelt_for_item.1;
-    _smelt_tmp_11 = lookup + &p;
+    p = &__smelt_for_item.1;
+    _smelt_tmp_11 = lookup + p;
     _smelt_tmp_12 = _smelt_tmp_11.len() as f64;
     n = n + _smelt_tmp_12;
     _smelt_tmp_6 = _smelt_tmp_6 + 1;
