@@ -6640,7 +6640,7 @@ impl Ctx {
     move |closure_arg_0: JsString, closure_arg_1: SmeltUnion2| {
     let args: (JsString, SmeltUnion2) = (closure_arg_0, closure_arg_1);
     let __smelt_spread: (JsString, SmeltUnion2) = args;
-    let _smelt_tmp_6: JsString = smelt_self._respond(__smelt_spread.0.clone(), __smelt_spread.1.clone());
+    let _smelt_tmp_6: JsString = smelt_self._respond(__smelt_spread.0, __smelt_spread.1);
     _smelt_tmp_6
     }
 });

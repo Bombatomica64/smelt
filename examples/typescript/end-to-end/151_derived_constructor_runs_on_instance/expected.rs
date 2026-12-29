@@ -1673,14 +1673,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(tally.0.borrow().total), tally.0.borrow().history.clone(), tally.0.borrow().doubled)); };
     let _smelt_tmp_34: Point4 = Point4::new(JsString::from("p"));
     p4 = _smelt_tmp_34;
-    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_console_number(p4.x), smelt_console_number(p4.y), smelt_console_number(p4.z), smelt_console_number(p4.w), p4.tag.clone())); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_console_number(p4.x), smelt_console_number(p4.y), smelt_console_number(p4.z), smelt_console_number(p4.w), p4.tag)); };
     let _smelt_tmp_36: FromThree = FromThree::new();
     counter = _smelt_tmp_36;
     let _smelt_tmp_37: f64 = counter.next();
     let _smelt_tmp_38: f64 = counter.next();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_37), smelt_console_number(_smelt_tmp_38))); };
     let _smelt_tmp_40: Named = Named::new(JsString::from("forwarded"));
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_40.label.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_40.label)); };
     let _smelt_tmp_42: RoutedApp = RoutedApp::new();
     routed = _smelt_tmp_42;
     let _smelt_tmp_43: RoutedApp = routed.on_error(JsString::from("custom"));

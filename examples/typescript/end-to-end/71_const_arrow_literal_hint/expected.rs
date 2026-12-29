@@ -851,7 +851,7 @@ fn main() {
     });
     let show_optional = _smelt_tmp_3;
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: Opts| {
-    let _smelt_tmp_1: f64 = closure_arg_0.status.clone().unwrap_or(0.0);
+    let _smelt_tmp_1: f64 = closure_arg_0.status.unwrap_or(0.0);
     let _smelt_tmp_2: JsString = JsString::from("required ") + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(" ");
     let _smelt_tmp_4: JsString = closure_arg_0.label.clone().unwrap_or(JsString::from("-"));
@@ -885,7 +885,7 @@ fn main() {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
     item = closure_arg_0.element_ref(_smelt_tmp_3, || Default::default());
-    _smelt_tmp_6 = ((*item).status).clone().unwrap_or(0.0);
+    _smelt_tmp_6 = (*item).status.unwrap_or(0.0);
     sum = sum + _smelt_tmp_6;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
     }
@@ -908,7 +908,7 @@ fn main() {
 use super::*;
 
 pub(crate) fn show_fn(opts: &Opts) -> JsString {
-    let _smelt_tmp_1: f64 = opts.status.clone().unwrap_or(0.0);
+    let _smelt_tmp_1: f64 = opts.status.unwrap_or(0.0);
     let _smelt_tmp_2: JsString = JsString::from("fn ") + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(" ");
     let _smelt_tmp_4: JsString = opts.label.clone().unwrap_or(JsString::from("-"));

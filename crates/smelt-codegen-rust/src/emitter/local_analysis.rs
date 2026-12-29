@@ -287,7 +287,7 @@ impl FunctionEmitter<'_> {
 
     /// The locals a call of the function value `callee` passes to its `&mut`
     /// parameters (`FunctionType::mutable_params`).
-    fn locals_lent_mutably(&self, callee: &Operand, args: &[Operand]) -> Vec<LocalId> {
+    pub(super) fn locals_lent_mutably(&self, callee: &Operand, args: &[Operand]) -> Vec<LocalId> {
         let callee_ty = self.operand_ty(callee).ok();
         let Some(Type::Function(function)) = callee_ty.and_then(|ty| self.mir.types.get(ty)) else {
             return Vec::new();

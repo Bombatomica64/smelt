@@ -1531,16 +1531,35 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_callable = ::std::clone::Clone::clone(&{callee_text}); (smelt_callable)({rendered_args}){suffix} }}", callee_text = callee_text.tight()
             )).into());
         }
+        let called = self.called_in_place(indirect_callee, args, callee_text);
         Ok(RenderedCall::propagating_if(
             self.with_member_call_receiver(
                 indirect_callee,
                 RustExpr::atom(format!(
-                    "({callee_text})({rendered_args})",
-                    callee_text = callee_text.delimited()
+                    "({called})({rendered_args})",
+                    called = called.delimited()
                 )),
             )?,
             self.function_value_call_is_fallible(function),
         ))
+    }
+
+    /// The function `callee`, which reads as `text`, for a call that passes
+    /// `args`: where it stands in the variable that holds it, unless the call
+    /// writes to that variable through one of its arguments.
+    pub(super) fn called_in_place(
+        &self,
+        callee: &Operand,
+        args: &[Operand],
+        text: RustExpr,
+    ) -> RustExpr {
+        let is_lent = match callee.place() {
+            Some(Place::Field { base, .. }) => {
+                self.locals_lent_mutably(callee, args).contains(base)
+            }
+            _ => false,
+        };
+        if is_lent { text } else { text.read_in_place() }
     }
 }
 

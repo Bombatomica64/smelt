@@ -139,6 +139,10 @@ impl FunctionEmitter<'_> {
                     || self.place_type_is_copy_scalar(place)?
                 {
                     self.place_expr(place)
+                } else if let Place::Field { .. } = place
+                    && self.is_copy_type(self.place_ty(place)?)
+                {
+                    Ok(self.place_expr(place)?.inspected().owned())
                 } else {
                     Ok(self.place_expr(place)?.cloned_value())
                 }
@@ -157,6 +161,18 @@ impl FunctionEmitter<'_> {
                 // closure parameter, a `&mut` collection parameter, a weak
                 // emitter capture) cannot be moved out of either, so its move
                 // copies the referent out (`name.clone()` is a `T`).
+                if let Place::Field { base, field } = place {
+                    let name = self.context.names().field_text(self.mir, *field);
+                    let read = (self.place_expr(place)?, self.place_ty(place)?);
+                    return self.taken_apart(operand, (*base, name), read);
+                }
+                if let Place::Index { base, index, .. } = place
+                    && let Some(Type::Tuple(items)) = self.mir.types.get(self.local_decl(*base)?.ty)
+                {
+                    let item = self.tuple_index(index, items.len())?;
+                    let read = (self.place_expr(place)?, self.place_ty(place)?);
+                    return self.taken_apart(operand, (*base, item), read);
+                }
                 let is_reference = self.move_reads_through_reference(place)?;
                 let is_scalar = self.place_type_is_copy_scalar(place)?;
                 let is_function = matches!(
@@ -185,6 +201,34 @@ impl FunctionEmitter<'_> {
             || self.place_reads_named_field(place)
             || self.place_reads_through_binding(place)?
             || self.local_binding_is_borrowed(place)?)
+    }
+
+    /// The value that `operand` reads out of the variable `base`: its field or
+    /// tuple item `name`, which reads as `read`, of type `ty`. A move takes it out and leaves
+    /// the variable the rest, if the variable holds its parts itself. One behind a
+    /// handle, a guard or a reference keeps the part and gives a copy, and so does
+    /// a read that is more than the place.
+    pub(super) fn taken_apart(
+        &self,
+        operand: &Operand,
+        (base, name): (LocalId, impl std::fmt::Display),
+        (read, ty): (RustExpr, TypeId),
+    ) -> Result<RustExpr, EmitError> {
+        // Reading a number leaves it where it is.
+        if self.is_copy_type(ty) {
+            return Ok(read.inspected().owned());
+        }
+        let variable = self.local_value(base)?;
+        let is_place = read.inspected().as_str() == variable.part(&name).as_str();
+        let gives_up = is_place
+            && matches!(operand, Operand::Move(_))
+            && !self.is_reference_class_type(self.local_decl(base)?.ty)
+            && !self.move_reads_through_reference(&Place::Local(base))?;
+        Ok(if gives_up {
+            variable.given_up().part(&name)
+        } else {
+            read.cloned_value()
+        })
     }
 
     /// What an operation that changes `target` in place answers: `target` itself,

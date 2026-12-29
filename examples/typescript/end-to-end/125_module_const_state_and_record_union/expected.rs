@@ -6354,8 +6354,8 @@ fn main() {
     let _smelt_tmp_6: (JsString, JsString, bool) = get_pattern(&JsString::from(":id"));
     b = _smelt_tmp_6;
     let _smelt_tmp_7: (JsString, JsString, bool) = get_pattern(&JsString::from(":name"));
-    _smelt_tmp_8 = a.1.clone();
-    _smelt_tmp_9 = b.0.clone();
+    _smelt_tmp_8 = a.1;
+    _smelt_tmp_9 = b.0;
     _smelt_tmp_10 = SMELT_GLOBAL_SEEN_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from("|"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_8), SmeltFormatArg::Text(&_smelt_tmp_9), SmeltFormatArg::Text(&_smelt_tmp_11)]); };

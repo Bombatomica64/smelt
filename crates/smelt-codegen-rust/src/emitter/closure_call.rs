@@ -682,7 +682,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
         callee_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let callee_text = self.operand_expr(callee)?;
+        let callee_text = self.called_in_place(callee, args, self.operand_expr(callee)?);
         if callee_text.is_unit() {
             return self.default_value(dest_ty);
         }
@@ -1018,7 +1018,7 @@ impl FunctionEmitter<'_> {
         args_text: &RustExpr,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let callee_text = self.operand_expr(callee)?;
+        let callee_text = self.called_in_place(callee, &[], self.operand_expr(callee)?);
         let unknown_ty = self.type_id(Type::Unknown)?;
         if let Some(Type::Function(function)) = self.mir.types.get(self.operand_ty(callee)?) {
             let callee_is_erased_rest =
@@ -1141,8 +1141,8 @@ impl FunctionEmitter<'_> {
     /// consumes the handle it is given.
     pub(super) fn await_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         match operand {
-            Operand::Move(place) => self.place_expr(place),
-            Operand::Copy(_) | Operand::Const(_) => self.operand_expr(operand),
+            Operand::Move(place @ Place::Local(_)) => self.place_expr(place),
+            Operand::Move(_) | Operand::Copy(_) | Operand::Const(_) => self.operand_expr(operand),
         }
     }
 
