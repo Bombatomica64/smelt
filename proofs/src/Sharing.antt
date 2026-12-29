@@ -122,8 +122,8 @@ starts (k ∷ p) (j ∷ q) = eqb k j && starts p q
 -- what a step uses of what a name holds: the end of every path that it reads
 pub data Uses : Step → ℕ → Path → Type 0 where
   changes : {x : ℕ} {p q : Path} → starts p q ≡ true → Uses (change x p) x q
-  -- Rust refuses to fill a field of a variable that is gone
-  fills_in : {x : ℕ} {p q : Path} → starts p q ≡ false → Uses (store x p) x q
+  -- Rust refuses to fill a field of what is gone (E0382), but asks nothing of the fields beside it
+  fills_in : {x : ℕ} {p q : Path} → starts q p ≡ true → starts p q ≡ false → Uses (store x p) x q
   looks : {x : ℕ} {p q : Path} → starts p q ≡ true → Uses (look x p) x q
   hands : {s y x : ℕ} {p q : Path} → starts p q ≡ true → Uses (site s y x p) x q
   passes : {g i x : ℕ} {args : List ℕ} {q : Path} → At 0 i args x → Uses (call g args) x q

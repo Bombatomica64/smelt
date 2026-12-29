@@ -855,14 +855,17 @@ With the paths of fields (2026-12-29):
 | a note of one cell taken for one of all inside it | `noted_by` | 0: the notes of the cases are the least ones |
 | the site of a guard ignored between two notes | `stood` | 0: the same |
 | the notes keep no name | `noted_only` | 0: the same |
-| a reference needs only what is around its cell, not what is inside | `resting_noted` | 3 |
+| a reference needs only what is around its cell, not what is inside | `resting_noted` | 4 |
 | a part that is used is found only from above | `hits_by` | 2 |
-| what is left out of a use asked at the wrong path | `hits_by` | 0 |
-| the use of what is around a stored part left out | `used_now`, `covers_turned` | 1 |
-| a store into a part ends the use of the whole | `used_later`, `covers_turned` | 0: what is around the part is used by the store itself |
+| what is left out of a use asked at the wrong path | `hits_by` | 0: no path left out is around the region, so the two paths ask the same |
+| the use of what is around a stored part left out | `used_now` | 2 |
+| what is around a stored part used with all that is in it | `around_has` | 8 |
+| a note of a path alone taken for one of all further in | `noted_in` | 0: the notes of the cases are the least ones |
+| `Sharing`: a store uses what lies beside the part too | `used_now`, `stored_in_moved` | not counted |
+| a store into a part ends the use of the whole | `used_later` | 1 |
 | a store into a part not checked | `stores_apart` | 2 |
 | a store through a reference | `alters_own` | 1 |
-| a move of a part asked of the whole variable | `moves_apart` | 8 |
+| a move of a part asked of the whole variable | `moves_apart` | 12 |
 | `Sharing`: a guard does not need what is inside the cell it was taken from | `guarded`, `rests_covers` | 1 |
 | `Sharing`: a store into a part ends the use of every part | `not_store`, `used_later` | not counted |
 | `Sharing`: everything inside a cell is inside every other | `covered_at` | 5 |

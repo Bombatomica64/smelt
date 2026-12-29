@@ -8,10 +8,11 @@
 -- A clash that is new with the paths is there for a reason: without it a program that reads a wrong value would pass.
 -- `lent_part_changed` and the theorems after it each give such a program, for any two paths that overlap. The use of
 -- what is around a part that is stored (`fills_in`) is the one rule that no wrong value asks for: rustc does (E0382).
+-- It clashes with a move of what the part lies in (`stored_in_moved`) and with no other (`stored_beside`).
 from Prim.Native.Nat use ℕ
-from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.Bool use eqb, eqb-eq-false_iff
 from native.Int use linear, ℤ, 𝟘, 𝟙
-from smelt.Calls use At, here, there
+from smelt.Calls use At
 from smelt.Sharing use
     Answer, Arrives, Block, Cell, Clash, Copying, Fills, Filled, Live, Path, Pointers, Program, Rerun, Step, Store,
     Turn, Uses, Valid, Value, Values, at, call, change, covers, ends, entry, fresh, held, inner, inside, kept, look,
@@ -184,7 +185,7 @@ whole_arrived own copies b _ _ π w (Sharing.follows {next = next} {k = k} {bloc
 whole_uses : (step : Step) (z : ℕ) (q : Path) → whole_step step ≡ true → Uses step z q → Uses step z []
 unfolding whole_step starts
 whole_uses _ z q w (Sharing.changes {p = p} e) = Sharing.changes (subst (λ i. starts i [] ≡ true) (sym (is_empty p w)) refl)
-whole_uses _ z q w (Sharing.fills_in e) = absurd (grind_qf w)
+whole_uses _ z q w (Sharing.fills_in e h) = absurd (grind_qf w)
 whole_uses _ z q w (Sharing.looks {p = p} e) = Sharing.looks (subst (λ i. starts i [] ≡ true) (sym (is_empty p w)) refl)
 whole_uses _ z q w (Sharing.hands {p = p} e) = Sharing.hands (subst (λ i. starts i [] ≡ true) (sym (is_empty p w)) refl)
 whole_uses _ z q w (Sharing.passes t) = Sharing.passes t
@@ -421,24 +422,48 @@ store_kind (part s y x p) = false
 store_kind (ends ss) = false
 
 -- a store uses only what is around the part
-around_only : (step : Step) (z x : ℕ) (p q : Path) → Uses step z q → step ≡ store x p → starts p q ≡ true → ⊥
+around_only : (step : Step) (z x : ℕ) (p q : Path) → Uses step z q → step ≡ store x p
+    → (starts q p ≡ true) × (starts p q ≡ false)
 unfolding stored_part store_kind
-around_only _ z x p q (Sharing.fills_in {p = c} g) i e = contrary (starts p q) e (ap (λ j. starts j q) (sym (part_of i)) ∙ g)
-  where
-    part_of : Step.store z c ≡ Step.store x p → c ≡ p
-    part_of i = ap stored_part i
-around_only _ z x p q (Sharing.changes g) i e = absurd (grind_qf (ap store_kind i))
-around_only _ z x p q (Sharing.looks g) i e = absurd (grind_qf (ap store_kind i))
-around_only _ z x p q (Sharing.hands g) i e = absurd (grind_qf (ap store_kind i))
-around_only _ z x p q (Sharing.passes g) i e = absurd (grind_qf (ap store_kind i))
-around_only _ z x p q (Sharing.opens g) i e = absurd (grind_qf (ap store_kind i))
+around_only _ z x p q (Sharing.fills_in {p = c} h g) i =
+    (subst (λ j. starts q j ≡ true) (ap stored_part i) h, subst (λ j. starts j q ≡ false) (ap stored_part i) g)
+around_only _ z x p q (Sharing.changes g) i = absurd (grind_qf (ap store_kind i))
+around_only _ z x p q (Sharing.looks g) i = absurd (grind_qf (ap store_kind i))
+around_only _ z x p q (Sharing.hands g) i = absurd (grind_qf (ap store_kind i))
+around_only _ z x p q (Sharing.passes g) i = absurd (grind_qf (ap store_kind i))
+around_only _ z x p q (Sharing.opens g) i = absurd (grind_qf (ap store_kind i))
 
 -- after a store into a part nothing uses what was there: a part that was moved out is there again
 pub stored_unused : (b : List Block) (rest : List Step) (next : List ℕ) (x z : ℕ) (p q : Path)
     → z ≡ x → starts p q ≡ true → Live b (store x p ∷ rest) next z q → ⊥
-stored_unused b rest next x z p q h e (Sharing.now u) = around_only (store x p) z x p q u refl e
+stored_unused b rest next x z p q h e (Sharing.now u) =
+    contrary (starts p q) e (around_only (store x p) z x p q u refl).1
 stored_unused b rest next x z p q h e (Sharing.later n l) =
     n (subst (λ i. Fills (store x p) i q) (sym h) (Sharing.replaces e))
+
+-- A store into a part asks nothing of what lies beside it: the part at c may be gone, unless p lies in it.
+pub stored_beside : (own : ℕ → Bool) (π : Pointers) (x : ℕ) (c p q : Path) → own x ≡ true
+    → (starts c p && not (starts p c)) ≡ false → Uses (store x p) x q
+    → needs own π x q (inner (slot x) c) ≡ false
+stored_beside own π x c p q o n u =
+    let w = around_only (store x p) x x p q u refl in
+    beside_owned own π x c q o (must_not (starts c q) (λ e. inside_it e w.0 w.1))
+  where
+    inside_it : starts c q ≡ true → starts q p ≡ true → starts p q ≡ false → ⊥
+    inside_it e h g =
+        contrary (starts c p && not (starts p c))
+          (rw (Settled.starts_then c q p e h)
+            (ap not (must_not (starts p c) (λ i. contrary (starts p q) (Settled.starts_then p c q i e) g)))) n
+
+-- A store into a part of what was moved out has a clash there (E0382).
+pub stored_in_moved : (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (rest : List Step) (next : List ℕ)
+    (s y x : ℕ) (c p : Path) → a.copies s ≡ false → a.own f y ≡ true → a.own f x ≡ true → x ≢ y
+    → starts c p ≡ true → starts p c ≡ false → Clash a f b π (store x p ∷ rest) next (site s y x c)
+unfolding needs
+stored_in_moved a f b π rest next s y x c p k h o n e g =
+    Sharing.moved_used k h o n (Sharing.now (Sharing.fills_in e g))
+      (rw o (Sharing.rests_covers (inner (slot x) c) (inner (slot x) c)
+        (Sharing.covers_itself (inner (slot x) c) (inner (slot x) c) refl)))
 
 -- WHAT A MISSING CLASH WOULD LET THROUGH
 

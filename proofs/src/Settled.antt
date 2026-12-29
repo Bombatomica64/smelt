@@ -28,9 +28,11 @@ pub record Spot : Type 0 where
 abbrev pub Reach : Type 0
 Reach = List Spot
 
--- what a name holds at the path and further in, but for what is at the other paths and further in
+-- What a name holds at the path and further in, but for what is at the other paths and further in. If `single`, only
+-- that it is still there at the path itself.
 pub record Region : Type 0 where
   pub name : ℕ
+  pub single : Bool
   pub path : Path
   pub but : List Path
 
@@ -78,13 +80,17 @@ spared (h ∷ hs) q = not (starts h q) && spared hs q
 unfoldable pub deepest : Path → Path → Path
 deepest p q = cond (starts p q) q p
 
+-- does the region say that the path is used?
+unfoldable pub held_in : Region → Path → Bool
+held_in e q = cond e.single (starts e.path q && starts q e.path) (starts e.path q && spared e.but q)
+
 -- is something at p used, or further in, of what the region says?
-unfoldable pub hits : Path → List Path → Path → Bool
-hits path but p = (starts p path || starts path p) && spared but (deepest p path)
+unfoldable pub hits : Region → Path → Bool
+hits e p = cond e.single (starts p e.path) ((starts p e.path || starts e.path p) && spared e.but (deepest p e.path))
 
 unfoldable pub has : ℕ → Path → Later → Bool
 has z q [] = false
-has z q (e ∷ l) = (eqb z e.name && (starts e.path q && spared e.but q)) || has z q l
+has z q (e ∷ l) = (eqb z e.name && held_in e q) || has z q l
 
 -- is all that the second spot says in the notes?
 unfoldable pub noted_spot : Reach → Spot → Bool
@@ -93,20 +99,25 @@ noted_spot (d ∷ m) e =
     (eqb d.name e.name && ((d.deep || not e.deep) && stands d.deep d.cell e.cell)) || noted_spot m e
 
 abbrev pub whole : ℕ → Region
-whole x = record { name = x; path = []; but = [] }
+whole x = record { name = x; single = false; path = []; but = [] }
 
 abbrev pub at_path : ℕ → Path → Region
-at_path x p = record { name = x; path = p; but = [] }
+at_path x p = record { name = x; single = false; path = p; but = [] }
 
 unfoldable pub each_whole : List ℕ → Later
 each_whole [] = []
 each_whole (x ∷ xs) = whole x ∷ each_whole xs
 
+-- the parts around the one at the path, from the one at `done` on
+unfoldable pub around : ℕ → Path → Path → Later
+around x done [] = []
+around x done (k ∷ p) = record { name = x; single = true; path = done; but = [] } ∷ around x (done ++ [ k ]) p
+
 -- what is used from here on
 unfoldable pub used : Step → Later
 used (fresh s x) = []
 used (change x p) = [ at_path x p ]
-used (store x p) = [ record { name = x; path = []; but = [ p ] } ]
+used (store x p) = around x [] p
 used (look x p) = [ at_path x p ]
 used (site s y x p) = [ at_path x p ]
 used (call g args) = each_whole args
@@ -118,7 +129,8 @@ unfoldable pub drop : ℕ → Path → Later → Later
 drop x p [] = []
 drop x p (e ∷ l) =
     cond (eqb e.name x)
-      (cond (starts p e.path) (drop x p l) (record { name = e.name; path = e.path; but = p ∷ e.but } ∷ drop x p l))
+      (cond (starts p e.path) (drop x p l)
+        (record { name = e.name; single = e.single; path = e.path; but = p ∷ e.but } ∷ drop x p l))
       (e ∷ drop x p l)
 
 unfoldable pub before : Step → Later → Later
@@ -195,7 +207,7 @@ resting [] z c = false
 resting (e ∷ m) z c = (eqb z e.name && meets e.cell c) || resting m z c
 
 unfoldable pub holding : Region → Mark → Bool
-holding e (variable x p) = eqb e.name x && hits e.path e.but p
+holding e (variable x p) = eqb e.name x && hits e p
 holding e (temporary s) = false
 
 unfoldable pub reads : (ℕ → Bool) → Reach → Region → Mark → Bool
@@ -278,11 +290,16 @@ walks a n f m (step ∷ rest) next =
 -- is nothing at these paths, or further in, used of what the region says?
 unfoldable pub unused : Region → List Path → Bool
 unused e [] = true
-unused e (h ∷ hs) = not (hits e.path e.but h) && unused e hs
+unused e (h ∷ hs) = not (hits e h) && unused e hs
+
+-- is all that the second region says of its name said by the first?
+unfoldable pub implied : Region → Region → Bool
+implied d e =
+    cond d.single (e.single && (starts d.path e.path && starts e.path d.path)) (starts d.path e.path && unused e d.but)
 
 unfoldable pub noted : Later → Region → Bool
 noted [] e = false
-noted (d ∷ l) e = (eqb d.name e.name && (starts d.path e.path && unused e d.but)) || noted l e
+noted (d ∷ l) e = (eqb d.name e.name && implied d e) || noted l e
 
 unfoldable pub includes : Later → Later → Bool
 includes l [] = true
@@ -329,7 +346,7 @@ itself : (z : ℕ) → eqb z z ≡ true
 itself z = (eqb-eq-true_iff z z).1 refl
 
 -- paths
-starts_then : (p q r : Path) → starts p q ≡ true → starts q r ≡ true → starts p r ≡ true
+pub starts_then : (p q r : Path) → starts p q ≡ true → starts q r ≡ true → starts p r ≡ true
 unfolding starts
 starts_then [] q r e h = refl
 starts_then (k ∷ p) [] r e h = absurd (grind_qf e)
@@ -379,23 +396,37 @@ spared_start (i ∷ hs) p q e h =
         absurd (not_true (starts i q) (both (not (starts i q)) (spared hs q) h).0 (starts_then i p q j e))
 
 -- what is used at some path is found
-hits_by : (path : Path) (but : List Path) (p q : Path) → starts path q ≡ true → spared but q ≡ true
-    → starts p q ≡ true → hits path but p ≡ true
-unfolding hits
-hits_by path but p q e s h =
-    rw (either_way (starts_either p path q h e))
-      (spared_start but (deepest p path) q (deepest_starts p path q h e) s)
+hits_by : (e : Region) (p q : Path) → held_in e q ≡ true → starts p q ≡ true → hits e p ≡ true
+unfolding hits held_in
+hits_by e p q i h = go e.single i
   where
-    either_way : (starts p path ≡ true) ⊎ (starts path p ≡ true) → (starts p path || starts path p) ≡ true
-    either_way (inl g) = or_left (starts p path) (starts path p) g
-    either_way (inr g) = or_right (starts p path) (starts path p) g
+    either_way : (starts p e.path ≡ true) ⊎ (starts e.path p ≡ true) → (starts p e.path || starts e.path p) ≡ true
+    either_way (inl g) = or_left (starts p e.path) (starts e.path p) g
+    either_way (inr g) = or_right (starts p e.path) (starts e.path p) g
+    go : (t : Bool) → cond t (starts e.path q && starts q e.path) (starts e.path q && spared e.but q) ≡ true
+        → cond t (starts p e.path) ((starts p e.path || starts e.path p) && spared e.but (deepest p e.path)) ≡ true
+    go true g = starts_then p q e.path h (both (starts e.path q) (starts q e.path) g).1
+    go false g =
+        let u = both (starts e.path q) (spared e.but q) g in
+        rw (either_way (starts_either p e.path q h u.0))
+          (spared_start e.but (deepest p e.path) q (deepest_starts p e.path q h u.0) u.1)
+
+-- what a region says is used is at its path or further in
+held_from : (e : Region) (q : Path) → held_in e q ≡ true → starts e.path q ≡ true
+unfolding held_in
+held_from e q i = go e.single i
+  where
+    go : (t : Bool) → cond t (starts e.path q && starts q e.path) (starts e.path q && spared e.but q) ≡ true
+        → starts e.path q ≡ true
+    go true g = (both (starts e.path q) (starts q e.path) g).0
+    go false g = (both (starts e.path q) (spared e.but q) g).0
 
 -- what is used, as a list of regions
 has_left : (z : ℕ) (q : Path) (xs ys : Later) → has z q xs ≡ true → has z q (xs ++ ys) ≡ true
 unfolding has
 has_left z q [] ys e = absurd (grind_qf e)
 has_left z q (x ∷ xs) ys e =
-    go (eqb z x.name && (starts x.path q && spared x.but q)) e (has_left z q xs ys)
+    go (eqb z x.name && held_in x q) e (has_left z q xs ys)
   where
     go : (t : Bool) → (t || has z q xs) ≡ true → (has z q xs ≡ true → has z q (xs ++ ys) ≡ true)
         → (t || has z q (xs ++ ys)) ≡ true
@@ -406,87 +437,105 @@ has_right : (z : ℕ) (q : Path) (xs ys : Later) → has z q ys ≡ true → has
 unfolding has
 has_right z q [] ys e = e
 has_right z q (x ∷ xs) ys e =
-    or_right (eqb z x.name && (starts x.path q && spared x.but q)) (has z q (xs ++ ys)) (has_right z q xs ys e)
+    or_right (eqb z x.name && held_in x q) (has z q (xs ++ ys)) (has_right z q xs ys e)
 
-has_here : (z : ℕ) (q : Path) (e : Region) (l : Later) → z ≡ e.name → starts e.path q ≡ true
-    → spared e.but q ≡ true → has z q (e ∷ l) ≡ true
+has_here : (z : ℕ) (q : Path) (e : Region) (l : Later) → z ≡ e.name → held_in e q ≡ true
+    → has z q (e ∷ l) ≡ true
 unfolding has
-has_here z q e l n p s =
-    or_left (eqb z e.name && (starts e.path q && spared e.but q)) (has z q l)
-      (rw ((eqb-eq-true_iff z e.name).1 n) (rw p s))
+has_here z q e l n h =
+    or_left (eqb z e.name && held_in e q) (has z q l)
+      (rw ((eqb-eq-true_iff z e.name).1 n) h)
 
 has_at : (n i z : ℕ) (q : Path) (xs : List ℕ) → At n i xs z → has z q (each_whole xs) ≡ true
-unfolding each_whole starts spared
+unfolding each_whole held_in starts spared
 has_at n i z q [] t = elim t [ ]
-has_at n i z q (x ∷ xs) here = has_here z q (whole z) (each_whole xs) refl refl refl
+has_at n i z q (x ∷ xs) here = has_here z q (whole z) (each_whole xs) refl refl
 has_at n i z q (x ∷ xs) (there t) = has_right z q [ whole x ] (each_whole xs) (has_at (suc n) i z q xs t)
 
 -- what a name and a path are found in
 abbrev Found : ℕ → Path → Region → Type 0
-Found z q e = (z ≡ e.name) × (starts e.path q ≡ true) × (spared e.but q ≡ true)
+Found z q e = (z ≡ e.name) × (held_in e q ≡ true)
 
 found : (z : ℕ) (q : Path) (e : Region) (l : Later) → has z q (e ∷ l) ≡ true
     → Found z q e ⊎ (has z q l ≡ true)
 unfolding has
-found z q e l h = go (either (eqb z e.name && (starts e.path q && spared e.but q)) (has z q l) h)
+found z q e l h = go (either (eqb z e.name && held_in e q) (has z q l) h)
   where
-    go : ((eqb z e.name && (starts e.path q && spared e.but q)) ≡ true) ⊎ (has z q l ≡ true)
+    go : ((eqb z e.name && held_in e q) ≡ true) ⊎ (has z q l ≡ true)
         → Found z q e ⊎ (has z q l ≡ true)
     go (inr g) = inr g
     go (inl g) =
-        let u = both (eqb z e.name) (starts e.path q && spared e.but q) g in
-        let w = both (starts e.path q) (spared e.but q) u.1 in
-        inl ((eqb-eq-true_iff z e.name).0 u.0, w.0, w.1)
+        let u = both (eqb z e.name) (held_in e q) g in
+        inl ((eqb-eq-true_iff z e.name).0 u.0, u.1)
 
 has_drop : (x : ℕ) (p : Path) (z : ℕ) (q : Path) (l : Later) → (z ≡ x → starts p q ≡ true → ⊥)
     → has z q l ≡ true → has z q (drop x p l) ≡ true
-unfolding drop spared
+unfolding drop held_in spared
 has_drop x p z q [] n h = h
 has_drop x p z q (e ∷ l) n h =
     go (eqb e.name x) refl (starts p e.path) refl (found z q e l h) (has_drop x p z q l n)
   where
     punched : Region
-    punched = record { name = e.name; path = e.path; but = p ∷ e.but }
+    punched = record { name = e.name; single = e.single; path = e.path; but = p ∷ e.but }
     go : (t : Bool) → eqb e.name x ≡ t → (s : Bool) → starts p e.path ≡ s → Found z q e ⊎ (has z q l ≡ true)
         → (has z q l ≡ true → has z q (drop x p l) ≡ true)
         → has z q (cond t (cond s (drop x p l) (punched ∷ drop x p l)) (e ∷ drop x p l)) ≡ true
-    go false i s j (inl g) more = has_here z q e (drop x p l) g.0 g.1 g.2
+    go false i s j (inl g) more = has_here z q e (drop x p l) g.0 g.1
     go false i s j (inr g) more = has_right z q [ e ] (drop x p l) (more g)
     go true i true j (inr g) more = more g
     go true i false j (inr g) more = has_right z q [ punched ] (drop x p l) (more g)
     go true i true j (inl g) more =
-        absurd (n (g.0 ∙ (eqb-eq-true_iff e.name x).0 i) (starts_then p e.path q j g.1))
-    go true i false j (inl g) more = has_here z q punched (drop x p l) g.0 g.1 (left (starts p q) refl)
+        absurd (n (g.0 ∙ (eqb-eq-true_iff e.name x).0 i) (starts_then p e.path q j (held_from e q g.1)))
+    go true i false j (inl g) more = has_here z q punched (drop x p l) g.0 (still e.single g.1)
       where
-        left : (t : Bool) → starts p q ≡ t → spared (p ∷ e.but) q ≡ true
-        left true k = absurd (n (g.0 ∙ (eqb-eq-true_iff e.name x).0 i) k)
-        left false k = rw k g.2
+        left : (t : Bool) → starts p q ≡ t → spared e.but q ≡ true → (not t && spared e.but q) ≡ true
+        left true k b = absurd (n (g.0 ∙ (eqb-eq-true_iff e.name x).0 i) k)
+        left false k b = b
+        still : (t : Bool) → cond t (starts e.path q && starts q e.path) (starts e.path q && spared e.but q) ≡ true
+            → cond t (starts e.path q && starts q e.path) (starts e.path q && spared (p ∷ e.but) q) ≡ true
+        still true b = b
+        still false b =
+            let u = both (starts e.path q) (spared e.but q) b in rw u.0 (left (starts p q) refl u.1)
 
 noted_in : (l : Later) (e : Region) (z : ℕ) (q : Path) → noted l e ≡ true → Found z q e → has z q l ≡ true
-unfolding noted unused spared
+unfolding noted implied unused held_in spared
 noted_in [] e z q n h = absurd (grind_qf n)
 noted_in (d ∷ l) e z q n h =
-    go (either (eqb d.name e.name && (starts d.path e.path && unused e d.but)) (noted l e) n)
+    go (either (eqb d.name e.name && implied d e) (noted l e) n)
       (λ g. noted_in l e z q g h)
   where
     outside : (hs : List Path) → unused e hs ≡ true → spared hs q ≡ true
     outside [] u = refl
     outside (i ∷ hs) u =
-        let w = both (not (hits e.path e.but i)) (unused e hs) u in
+        let w = both (not (hits e i)) (unused e hs) u in
         no (starts i q) refl w.0 (outside hs w.1)
       where
-        no : (t : Bool) → starts i q ≡ t → not (hits e.path e.but i) ≡ true → spared hs q ≡ true
+        no : (t : Bool) → starts i q ≡ t → not (hits e i) ≡ true → spared hs q ≡ true
             → (not t && spared hs q) ≡ true
         no false k m more = more
-        no true k m more = absurd (not_true (hits e.path e.but i) m (hits_by e.path e.but i q h.1 h.2 k))
-    go : ((eqb d.name e.name && (starts d.path e.path && unused e d.but)) ≡ true) ⊎ (noted l e ≡ true)
+        no true k m more = absurd (not_true (hits e i) m (hits_by e i q h.1 k))
+    go : ((eqb d.name e.name && implied d e) ≡ true) ⊎ (noted l e ≡ true)
         → (noted l e ≡ true → has z q l ≡ true) → has z q (d ∷ l) ≡ true
     go (inr g) more = has_right z q [ d ] l (more g)
     go (inl g) more =
-        let u = both (eqb d.name e.name) (starts d.path e.path && unused e d.but) g in
-        let w = both (starts d.path e.path) (unused e d.but) u.1 in
-        has_here z q d l (h.0 ∙ sym ((eqb-eq-true_iff d.name e.name).0 u.0))
-          (starts_then d.path e.path q w.0 h.1) (outside d.but w.1)
+        let u = both (eqb d.name e.name) (implied d e) g in
+        has_here z q d l (h.0 ∙ sym ((eqb-eq-true_iff d.name e.name).0 u.0)) (said d.single u.1)
+      where
+        same_end : (t : Bool) → cond t (starts e.path q && starts q e.path) (starts e.path q && spared e.but q) ≡ true
+            → t ≡ true → starts q e.path ≡ true
+        same_end true b i = (both (starts e.path q) (starts q e.path) b).1
+        same_end false b i = absurd (grind_qf i)
+        said : (t : Bool)
+            → cond t (e.single && (starts d.path e.path && starts e.path d.path)) (starts d.path e.path && unused e d.but) ≡ true
+            → cond t (starts d.path q && starts q d.path) (starts d.path q && spared d.but q) ≡ true
+        said true b =
+            let u = both e.single (starts d.path e.path && starts e.path d.path) b in
+            let w = both (starts d.path e.path) (starts e.path d.path) u.1 in
+            rw (starts_then d.path e.path q w.0 (held_from e q h.1))
+              (starts_then q e.path d.path (same_end e.single h.1 u.0) w.1)
+        said false b =
+            let w = both (starts d.path e.path) (unused e d.but) b in
+            rw (starts_then d.path e.path q w.0 (held_from e q h.1)) (outside d.but w.1)
 
 has_included : (l es : Later) (z : ℕ) (q : Path) → includes l es ≡ true → has z q es ≡ true
     → has z q l ≡ true
@@ -513,14 +562,41 @@ next_used n m i k z q (x ∷ next) here h = has_left z q (n k) (live_next n next
 next_used n m i k z q (x ∷ next) (there t) h =
     has_right z q (n x) (live_next n next) (next_used n (suc m) i k z q next t h)
 
+starts_itself : (p : Path) → starts p p ≡ true
+unfolding starts
+starts_itself [] = refl
+starts_itself (k ∷ p) = rw (itself k) (starts_itself p)
+
+one_more : (p : Path) (k : ℕ) (r : Path) → (p ++ [ k ]) ++ r ≡ p ++ (k ∷ r)
+one_more [] k r = refl
+one_more (i ∷ p) k r = ap (λ j. i ∷ j) (one_more p k r)
+
+around_has : (x : ℕ) (done p r : Path) → starts r p ≡ true → starts p r ≡ false
+    → has x (done ++ r) (around x done p) ≡ true
+unfolding around starts held_in
+around_has x done [] r e h = absurd (grind_qf h)
+around_has x done (k ∷ p) [] e h =
+    has_here x (done ++ []) (record { name = x; single = true; path = done; but = [] }) (around x (done ++ [ k ]) p) refl
+      (subst (λ i. (starts done i && starts i done) ≡ true) (sym (Sharing.no_end done))
+        (rw (starts_itself done) refl))
+around_has x done (k ∷ p) (j ∷ r) e h =
+    let u = both (eqb j k) (starts r p) e in
+    let i : j ≡ k = (eqb-eq-true_iff j k).0 u.0 in
+    has_right x (done ++ (j ∷ r)) [ record { name = x; single = true; path = done; but = [] } ] (around x (done ++ [ k ]) p)
+      (subst (λ t. has x t (around x (done ++ [ k ]) p) ≡ true) (one_more done k r ∙ ap (λ t. done ++ (t ∷ r)) (sym i))
+        (around_has x (done ++ [ k ]) p r u.1 (beside (eqb k j) ((eqb-eq-true_iff k j).1 (sym i)) h)))
+  where
+    beside : (t : Bool) → t ≡ true → (t && starts p r) ≡ false → starts p r ≡ false
+    beside true b g = g
+    beside false b g = absurd (grind_qf b)
+
 used_now : (step : Step) (z : ℕ) (q : Path) → Uses step z q → has z q (used step) ≡ true
-unfolding used starts spared
-used_now _ z q (Sharing.changes {p = p} e) = has_here z q (at_path z p) [] refl e refl
-used_now _ z q (Sharing.looks {p = p} e) = has_here z q (at_path z p) [] refl e refl
-used_now _ z q (Sharing.hands {p = p} e) = has_here z q (at_path z p) [] refl e refl
-used_now _ z q (Sharing.opens {p = p} e) = has_here z q (at_path z p) [] refl e refl
-used_now _ z q (Sharing.fills_in {p = p} e) =
-    has_here z q (record { name = z; path = []; but = [ p ] }) [] refl refl (rw e refl)
+unfolding used held_in starts spared
+used_now _ z q (Sharing.changes {p = p} e) = has_here z q (at_path z p) [] refl (rw e refl)
+used_now _ z q (Sharing.looks {p = p} e) = has_here z q (at_path z p) [] refl (rw e refl)
+used_now _ z q (Sharing.hands {p = p} e) = has_here z q (at_path z p) [] refl (rw e refl)
+used_now _ z q (Sharing.opens {p = p} e) = has_here z q (at_path z p) [] refl (rw e refl)
+used_now _ z q (Sharing.fills_in {p = p} e h) = around_has z [] p q e h
 used_now _ z q (Sharing.passes {i = i} {args = args} t) = has_at 0 i z q args t
 
 used_later : (step : Step) (z : ℕ) (q : Path) (l : Later) → (Fills step z q → ⊥) → has z q l ≡ true
@@ -766,63 +842,32 @@ unfolding named
 named_right z [] ys e = e
 named_right z (x ∷ xs) ys e = or_right (eqb z x.name) (named z (xs ++ ys)) (named_right z xs ys e)
 
-named_drop : (x : ℕ) (z : ℕ) (l : Later) → z ≢ x → named z l ≡ true → named z (drop x [] l) ≡ true
+named_drop : (x : ℕ) (p : Path) (z : ℕ) (l : Later) → z ≢ x → named z l ≡ true → named z (drop x p l) ≡ true
 unfolding named drop
-named_drop x z [] q e = e
-named_drop x z (y ∷ l) q e =
-    go (eqb y.name x) refl (starts [] y.path) (either (eqb z y.name) (named z l) e) (named_drop x z l q)
+named_drop x p z [] q e = e
+named_drop x p z (y ∷ l) q e =
+    go (eqb y.name x) refl (starts p y.path) (either (eqb z y.name) (named z l) e) (named_drop x p z l q)
   where
     go : (t : Bool) → eqb y.name x ≡ t → (s : Bool) → (eqb z y.name ≡ true) ⊎ (named z l ≡ true)
-        → (named z l ≡ true → named z (drop x [] l) ≡ true)
-        → named z (cond t (cond s (drop x [] l)
-            (record { name = y.name; path = y.path; but = [] ∷ y.but } ∷ drop x [] l)) (y ∷ drop x [] l)) ≡ true
+        → (named z l ≡ true → named z (drop x p l) ≡ true)
+        → named z (cond t (cond s (drop x p l)
+            (record { name = y.name; single = y.single; path = y.path; but = p ∷ y.but } ∷ drop x p l)) (y ∷ drop x p l)) ≡ true
     go true h s (inl g) more = absurd (q ((eqb-eq-true_iff z y.name).0 g ∙ (eqb-eq-true_iff y.name x).0 h))
     go true h true (inr g) more = more g
-    go true h false (inr g) more = or_right (eqb z y.name) (named z (drop x [] l)) (more g)
-    go false h s (inl g) more = or_left (eqb z y.name) (named z (drop x [] l)) g
-    go false h s (inr g) more = or_right (eqb z y.name) (named z (drop x [] l)) (more g)
-
--- a store into a part leaves the name in use: what is around the part is used
-kept_or_gone : (x : ℕ) (p : Path) (z : ℕ) (l : Later) → named z l ≡ true
-    → (z ≡ x) ⊎ (named z (drop x p l) ≡ true)
-unfolding named drop
-kept_or_gone x p z [] h = absurd (grind_qf h)
-kept_or_gone x p z (y ∷ k) h =
-    part (eqb y.name x) refl (starts p y.path) (either (eqb z y.name) (named z k) h) (kept_or_gone x p z k)
-  where
-    wider : (z ≡ x) ⊎ (named z (drop x p k) ≡ true) → (z ≡ x) ⊎ ((eqb z y.name || named z (drop x p k)) ≡ true)
-    wider (inl u) = inl u
-    wider (inr u) = inr (or_right (eqb z y.name) (named z (drop x p k)) u)
-    part : (t : Bool) → eqb y.name x ≡ t → (s : Bool) → (eqb z y.name ≡ true) ⊎ (named z k ≡ true)
-        → (named z k ≡ true → (z ≡ x) ⊎ (named z (drop x p k) ≡ true))
-        → (z ≡ x) ⊎ (named z (cond t (cond s (drop x p k)
-            (record { name = y.name; path = y.path; but = p ∷ y.but } ∷ drop x p k)) (y ∷ drop x p k)) ≡ true)
-    part true i s (inl g) more = inl ((eqb-eq-true_iff z y.name).0 g ∙ (eqb-eq-true_iff y.name x).0 i)
-    part true i true (inr g) more = more g
-    part true i false (inr g) more = wider (more g)
-    part false i s (inl g) more = inr (or_left (eqb z y.name) (named z (drop x p k)) g)
-    part false i s (inr g) more = wider (more g)
-
--- a store into a part leaves the name in use: what is around the part is used
-named_stored : (x : ℕ) (p : Path) (z : ℕ) (l : Later) → named z l ≡ true
-    → named z (record { name = x; path = []; but = [ p ] } ∷ drop x p l) ≡ true
-unfolding named
-named_stored x p z l e = go (kept_or_gone x p z l e)
-  where
-    go : (z ≡ x) ⊎ (named z (drop x p l) ≡ true) → (eqb z x || named z (drop x p l)) ≡ true
-    go (inl q) = or_left (eqb z x) (named z (drop x p l)) ((eqb-eq-true_iff z x).1 q)
-    go (inr h) = or_right (eqb z x) (named z (drop x p l)) h
+    go true h false (inr g) more = or_right (eqb z y.name) (named z (drop x p l)) (more g)
+    go false h s (inl g) more = or_left (eqb z y.name) (named z (drop x p l)) g
+    go false h s (inr g) more = or_right (eqb z y.name) (named z (drop x p l)) (more g)
 
 named_has : (z : ℕ) (q : Path) (l : Later) → has z q l ≡ true → named z l ≡ true
 unfolding has named
 named_has z q [] e = e
 named_has z q (y ∷ l) e =
-    go (either (eqb z y.name && (starts y.path q && spared y.but q)) (has z q l) e) (named_has z q l)
+    go (either (eqb z y.name && held_in y q) (has z q l) e) (named_has z q l)
   where
-    go : ((eqb z y.name && (starts y.path q && spared y.but q)) ≡ true) ⊎ (has z q l ≡ true)
+    go : ((eqb z y.name && held_in y q) ≡ true) ⊎ (has z q l ≡ true)
         → (has z q l ≡ true → named z l ≡ true) → (eqb z y.name || named z l) ≡ true
     go (inl g) more =
-        or_left (eqb z y.name) (named z l) (both (eqb z y.name) (starts y.path q && spared y.but q) g).0
+        or_left (eqb z y.name) (named z l) (both (eqb z y.name) (held_in y q) g).0
     go (inr g) more = or_right (eqb z y.name) (named z l) (more g)
 
 -- what is used from a step on names all that is used after it, but for the name it fills
@@ -831,7 +876,7 @@ Named_on step l z = named z (used step ++ before step l) ≡ true
 
 named_filled : (x y z : ℕ) (w : Path) (l : Later) → z ≢ y → named z l ≡ true
     → named z ([ at_path x w ] ++ drop y [] l) ≡ true
-named_filled x y z w l q h = named_right z [ at_path x w ] (drop y [] l) (named_drop y z l q h)
+named_filled x y z w l q h = named_right z [ at_path x w ] (drop y [] l) (named_drop y [] z l q h)
 
 -- the name that a step reads is used from the step on
 named_read : (x : ℕ) (w : Path) (l : Later) → named x ([ at_path x w ] ++ l) ≡ true
@@ -862,33 +907,35 @@ covers_filled own π y c new m l h k z e u = go (same_or_not z y)
         still (inr g) = inr (noted_right new (clear y m) z (π z) (noted_clear y z m (π z) q g))
 
 covers_turned : (own copies : ℕ → Bool) (step : Step) (π ρ : Pointers) (m : Reach) (l : Later)
-    → Turn own copies step π ρ → Covers own π m (used step ++ before step l)
-    → Covers own ρ (moved_on own copies step m) l
+    → Turn own copies step π ρ → ((x : ℕ) → Sharing.Alters step x → own x ≡ true)
+    → Covers own π m (used step ++ before step l) → Covers own ρ (moved_on own copies step m) l
 unfolding moved_on used before
-covers_turned own copies _ π ρ m l (Sharing.changed {x = x} {p = p}) k =
+covers_turned own copies _ π ρ m l (Sharing.changed {x = x} {p = p}) o k =
     λ z e u. k z e (named_right z [ at_path x p ] l u)
-covers_turned own copies _ π ρ m l (Sharing.put_in {x = x} {p = p}) k = λ z e u. k z e (named_stored x p z l u)
-covers_turned own copies _ π ρ m l (Sharing.looked {x = x} {p = p}) k =
+covers_turned own copies _ π ρ m l (Sharing.put_in {x = x} {p = p}) o k =
+    λ z e u. k z e (named_right z (around x [] p) (drop x p l)
+      (named_drop x p z l (other_kind own x z (o x Sharing.alters_store) e) u))
+covers_turned own copies _ π ρ m l (Sharing.looked {x = x} {p = p}) o k =
     λ z e u. k z e (named_right z [ at_path x p ] l u)
-covers_turned own copies _ π ρ m l (Sharing.called {args = args}) k =
+covers_turned own copies _ π ρ m l (Sharing.called {args = args}) o k =
     λ z e u. k z e (named_right z (each_whole args) l u)
-covers_turned own copies _ π ρ m l Sharing.ended k = k
-covers_turned own copies _ π ρ m l (Sharing.part_owned {y = y} {x = x} {p = p} h) k =
+covers_turned own copies _ π ρ m l Sharing.ended o k = k
+covers_turned own copies _ π ρ m l (Sharing.part_owned {y = y} {x = x} {p = p} h) o k =
     rw h (λ z e u. k z e (named_filled x y z p l (other_kind own y z h e) u))
-covers_turned own copies _ π ρ m l (Sharing.fresh_owned {x = x} h) k =
-    rw h (λ z e u. k z e (named_drop x z l (other_kind own x z h e) u))
-covers_turned own copies _ π ρ m l (Sharing.owned {y = y} {x = x} {p = p} h) k =
+covers_turned own copies _ π ρ m l (Sharing.fresh_owned {x = x} h) o k =
+    rw h (λ z e u. k z e (named_drop x [] z l (other_kind own x z h e) u))
+covers_turned own copies _ π ρ m l (Sharing.owned {y = y} {x = x} {p = p} h) o k =
     rw h (λ z e u. k z e (named_filled x y z p l (other_kind own y z h e) u))
-covers_turned own copies _ π ρ m l (Sharing.fresh_lent {s = s} {x = x} e) k =
+covers_turned own copies _ π ρ m l (Sharing.fresh_lent {s = s} {x = x} e) o k =
     rw e (covers_filled own π x (temp s) [ spot x (temp s) ] m l (inr (spotted temporary_too))
-      (λ z q o u. k z o (named_drop x z l q u)))
-covers_turned own copies _ π ρ m l (Sharing.copied {s = s} {y = y} {x = x} {p = p} e c) k =
+      (λ z q o u. k z o (named_drop x [] z l q u)))
+covers_turned own copies _ π ρ m l (Sharing.copied {s = s} {y = y} {x = x} {p = p} e c) o k =
     rw e (rw c (covers_filled own π y (temp s) [ spot y (temp s) ] m l (inr (spotted temporary_too))
       (λ z q o u. k z o (named_filled x y z p l q u))))
-covers_turned own copies _ π ρ m l (Sharing.part_copied {s = s} {y = y} {x = x} {p = p} e c) k =
+covers_turned own copies _ π ρ m l (Sharing.part_copied {s = s} {y = y} {x = x} {p = p} e c) o k =
     rw e (rw c (covers_filled own π y (temp s) [ spot y (temp s) ] m l (inr (spotted temporary_too))
       (λ z q o u. k z o (named_filled x y z p l q u))))
-covers_turned own copies _ π ρ m l (Sharing.part_kept {s = s} {y = y} {x = x} {p = w} e c) k =
+covers_turned own copies _ π ρ m l (Sharing.part_kept {s = s} {y = y} {x = x} {p = w} e c) o k =
     rw e (rw c (covers_filled own π y (kept y s (inner (at own π x) w))
       (cond (own x) [ spot y (kept y s (inner (slot x) w)) ] (spot y (kept y s (outer zero)) ∷ deeper y s x w m)) m l
       (inr (go (own x) refl)) (λ z q o u. k z o (named_filled x y z w l q u))))
@@ -903,7 +950,7 @@ covers_turned own copies _ π ρ m l (Sharing.part_kept {s = s} {y = y} {x = x} 
             → Noted (spot y (kept y s (outer zero)) ∷ deeper y s x w m) y (kept y s (inner (π x) w))
         more (inl g) = spotted (by_guard (stands_further (outer zero) (π x) w g))
         more (inr g) = among_more (noted_deeper y s x w m (π x) g)
-covers_turned own copies _ π ρ m l (Sharing.borrowed {s = s} {y = y} {x = x} {p = w} e c) k =
+covers_turned own copies _ π ρ m l (Sharing.borrowed {s = s} {y = y} {x = x} {p = w} e c) o k =
     rw e (rw c (covers_filled own π y (inner (at own π x) w)
       (cond (own x) [ spot y (inner (slot x) w) ] (also y x w m)) m l
       (go (own x) refl) (λ z q o u. k z o (named_filled x y z w l q u))))
@@ -1114,7 +1161,7 @@ held_noted z q e (variable x p) h r =
         ap pred (sym (root_inner (slot z) q) ∙ ap root u.1 ∙ root_inner (inner (slot x) p) u.0
           ∙ root_inner (slot x) p) in
     rw ((eqb-eq-true_iff e.name x).1 (sym h.0 ∙ same))
-      (hits_by e.path e.but p q h.1 h.2
+      (hits_by e p q h.1
         (Sharing.covers_starts x p q (subst (λ i. covers (inner (slot x) p) (inner (slot i) q) ≡ true) same g)))
 
 read_noted : (own : ℕ → Bool) (π : Pointers) (m : Reach) (l : Later) (z : ℕ) (q : Path) (e : Region) (c : Mark)
@@ -1338,25 +1385,21 @@ ended_past : (a : Answer) (f : ℕ) (m : Reach) (ss : List ℕ) (l : Later) → 
 unfolding fine
 ended_past a f m ss l e = e
 
-starts_itself : (p : Path) → starts p p ≡ true
-unfolding starts
-starts_itself [] = refl
-starts_itself (k ∷ p) = rw (itself k) (starts_itself p)
-
 -- a name used after a step that writes another one is used from the step on
 stored_later : (step : Step) (x z : ℕ) (p : Path) (l : Later) → Sharing.Stores step x p → z ≢ x
     → named z l ≡ true → Named_on step l z
 unfolding used before
-stored_later _ x z _ l (Sharing.by_fresh {s = s}) q h = named_drop x z l q h
+stored_later _ x z _ l (Sharing.by_fresh {s = s}) q h = named_drop x [] z l q h
 stored_later _ x z p l Sharing.by_change q h = named_right z [ at_path x p ] l h
-stored_later _ x z p l Sharing.by_store q h = named_stored x p z l h
+stored_later _ x z p l Sharing.by_store q h =
+    named_right z (around x [] p) (drop x p l) (named_drop x p z l q h)
 stored_later _ y z _ l (Sharing.by_site {s = s} {x = x} {p = p}) q h = named_filled x y z p l q h
 stored_later _ y z _ l (Sharing.by_part {s = s} {x = x} {p = p}) q h = named_filled x y z p l q h
 
 held_later : (copies : ℕ → Bool) (step : Step) (s x z : ℕ) (l : Later) → Sharing.Holds copies step s x
     → z ≢ x → named z l ≡ true → Named_on step l z
 unfolding used before
-held_later copies _ s x z l Sharing.held_fresh q h = named_drop x z l q h
+held_later copies _ s x z l Sharing.held_fresh q h = named_drop x [] z l q h
 held_later copies _ s y z l (Sharing.held_copy {x = x} {p = p} c) q h = named_filled x y z p l q h
 held_later copies _ s y z l (Sharing.held_part {x = x} {p = p} c) q h = named_filled x y z p l q h
 
@@ -1364,7 +1407,7 @@ no_clash : (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (m : Reach) (
     (next : List ℕ) (l : Later) → Covers (a.own f) π m (used step ++ before step l)
     → ((z : ℕ) (q : Path) → Live b rest next z q → has z q l ≡ true)
     → fine a f m step l ≡ true → Clash a f b π rest next step → ⊥
-unfolding inner starts spared used before
+unfolding inner held_in starts spared used before
 no_clash a f b π m step rest next l k n e (Sharing.overwritten {x = x} {z = z} {p = p} {q = q} s h v r) =
     apart_from (a.own f) m (variable x p) x z q l (stores_apart a f m step l x p e s) (n z q v) h
       (λ i d. read_noted (a.own f) π m (used step ++ before step l) z q i (variable x p) k
@@ -1389,13 +1432,13 @@ no_clash a f b π m step rest next l k n e
     (Sharing.given_twice {g = g} {i = i} {j = j} {x = x} {z = z} {args = args} t u h g₁ w r) =
     alone_among (a.own f) m (variable x []) i 0 j z args (calls_give a f m g i x args l e t g₁).2 u h
       (read_noted (a.own f) π m (used step ++ before step l) z [] (whole z) (variable x []) k
-        (named_left z (each_whole args) l (named_has z [] (each_whole args) (has_at 0 j z [] args u))) (refl, refl, refl) r)
+        (named_left z (each_whole args) l (named_has z [] (each_whole args) (has_at 0 j z [] args u))) (refl, refl) r)
 no_clash a f b π m step rest next l k n e (Sharing.part_moved {s = s} {y = y} {x = x} {p = p} c h) =
     not_true (a.own f y) (guards_take a f m s y x p l e c).0 h
 no_clash a f b π m step rest next l k n e (Sharing.held_itself {s = s} {y = y} {x = x} {p = p} c r) =
     not_true (reads (a.own f) m (at_path x p) (variable y [])) (guards_take a f m s y x p l e c).1
       (read_noted (a.own f) π m (used step ++ before step l) x p (at_path x p) (variable y []) k
-        (named_read x p (drop y [] l)) (refl, starts_itself p, refl) r)
+        (named_read x p (drop y [] l)) (refl, rw (starts_itself p) refl) r)
 no_clash a f b π m step rest next l k n e (Sharing.part_ended {ss = ss} {z = z} {q = q} v r) =
     past_by (a.own f) π m ss z q l l k (named_has z q l (n z q v)) (ended_past a f m ss l e) (n z q v) r
 
@@ -1429,14 +1472,14 @@ noted_name : (l : Later) (e : Region) → noted l e ≡ true → named e.name l 
 unfolding noted named
 noted_name [] e h = h
 noted_name (d ∷ l) e h =
-    go (either (eqb d.name e.name && (starts d.path e.path && unused e d.but)) (noted l e) h) (noted_name l e)
+    go (either (eqb d.name e.name && implied d e) (noted l e) h) (noted_name l e)
   where
-    go : ((eqb d.name e.name && (starts d.path e.path && unused e d.but)) ≡ true) ⊎ (noted l e ≡ true)
+    go : ((eqb d.name e.name && implied d e) ≡ true) ⊎ (noted l e ≡ true)
         → (noted l e ≡ true → named e.name l ≡ true) → (eqb e.name d.name || named e.name l) ≡ true
     go (inl g) more =
         or_left (eqb e.name d.name) (named e.name l)
           ((eqb-eq-true_iff e.name d.name).1
-            (sym ((eqb-eq-true_iff d.name e.name).0 (both (eqb d.name e.name) (starts d.path e.path && unused e d.but) g).0)))
+            (sym ((eqb-eq-true_iff d.name e.name).0 (both (eqb d.name e.name) (implied d e) g).0)))
     go (inr g) more = or_right (eqb e.name d.name) (named e.name l) (more g)
 
 named_included : (l es : Later) (z : ℕ) → includes l es ≡ true → named z es ≡ true → named z l ≡ true
@@ -1463,7 +1506,10 @@ arrived a n f b k rest next ρ (Sharing.steps {step = step} {π = π} r t) =
     (moved_on (a.own f) a.copies step u.0,
       (both (fine a f u.0 step (live_at (n.live f) rest next))
         (walks a n f (moved_on (a.own f) a.copies step u.0) rest next) u.1).1,
-      covers_turned (a.own f) a.copies step π ρ u.0 (live_at (n.live f) rest next) t u.2)
+      covers_turned (a.own f) a.copies step π ρ u.0 (live_at (n.live f) rest next) t
+        (λ x s. alters_own a f u.0 step x (live_at (n.live f) rest next)
+          (both (fine a f u.0 step (live_at (n.live f) rest next))
+            (walks a n f (moved_on (a.own f) a.copies step u.0) rest next) u.1).0 s) u.2)
 arrived a n f b k _ _ π (Sharing.follows {next = next} {i = i} {k = j} {block = block} r t h) =
     let u = arrived a n f b k [] next π r in
     (n.may f j, (k j block h).1,
@@ -1528,8 +1574,8 @@ notes live may = record { live = λ f k. nth [] (nth [] live f) k; may = λ f k.
 
 -- to unfold this is to unfold the operations
 unfoldable pub runs : Unit {0}
-unfolding stands spared deepest hits noted_spot each_whole used drop before live_next live_at clear also deeper
-    moved_on resting holding reads passing past apart unread alone gives fine unused noted includes within named only leads
+unfolding stands spared deepest held_in hits noted_spot each_whole around used drop before live_next live_at clear also deeper
+    moved_on resting holding reads passing past apart unread alone gives fine unused implied noted includes within named only leads
     walks blocks functions settled nth Sharing.starts Sharing.inner Sharing.same_cell Sharing.covers
     Sharing.rests Sharing.meets Sharing.among Sharing.through
 runs = tt

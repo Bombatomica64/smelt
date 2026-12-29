@@ -67,21 +67,21 @@ class Body:
 
     @staticmethod
     def before(entry, later):
-        """What is used from a step on, as regions: a name, a path, and the paths left out."""
+        """What is used from a step on, as regions: a name, a path, the paths left out, and whether it is only the path itself."""
         kind, _, filled, parts, _ = entry
         if kind == "store":
             [(name, path)] = parts
             parts, gone = [], (name, path)
-            used = {(name, (), frozenset([path]))}
+            used = {(name, path[:length], frozenset(), True) for length in range(len(path))}
         else:
             gone = None if filled is None else (filled, ())
-            used = {(name, path, frozenset()) for name, path in parts}
+            used = {(name, path, frozenset(), False) for name, path in parts}
         left = set()
-        for name, path, but in later:
+        for name, path, but, single in later:
             if gone is None or gone[0] != name:
-                left.add((name, path, but))
+                left.add((name, path, but, single))
             elif path[:len(gone[1])] != gone[1]:
-                left.add((name, path, but | {gone[1]}))
+                left.add((name, path, but | {gone[1]}, single))
         return left | used
 
     def live(self):
@@ -170,9 +170,10 @@ class Body:
     @staticmethod
     def region(entry):
         """What is used of a name, as AnTT writes it."""
-        name, path, but = entry
+        name, path, but, single = entry
         left_out = listed([listed(list(map(str, out))) for out in sorted(but)])
-        return f"record {{ name = {name}; path = {listed(list(map(str, path)))}; but = {left_out} }}"
+        return (f"record {{ name = {name}; single = {str(single).lower()}; path = {listed(list(map(str, path)))};"
+                f" but = {left_out} }}")
 
     def render(self):
         """The body as an AnTT list of blocks."""
