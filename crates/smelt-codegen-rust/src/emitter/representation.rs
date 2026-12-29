@@ -348,7 +348,7 @@ impl<'emit> FunctionEmitter<'emit> {
     }
 
     /// What stores a dictionary with keys of type `key`.
-    fn dict_storage(&self, key: TypeId) -> DictStorage {
+    pub(in crate::emitter) fn dict_storage(&self, key: TypeId) -> DictStorage {
         if self.dict_uses_smelt_record(key) {
             DictStorage::Record
         } else if self.is_prop_key_record_key(key) {

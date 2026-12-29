@@ -178,10 +178,11 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("internal: an upcast between no two classes"))?;
         let target_type = self.type_rust_name(to)?;
         let method = crate::class_polymorphism::upcast_method_name(&target_type);
+        let held = crate::structural_views::cases::held_by(self.mir, self.context, from, value);
         let direct = if self.context.is_polymorphic_class(from) {
-            format!("{}.0.clone().{method}()", value.read_in_place().tight())
+            format!("{}.{method}()", held.tight())
         } else {
-            format!("{}.0.clone()", value.read_in_place().tight())
+            held.into_string()
         };
         Ok(
             if crate::class_widening::handle_may_be_view(self.mir, self.context, source) {

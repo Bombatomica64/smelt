@@ -127,3 +127,15 @@ except FileExistsError as error:
 print([path.name for path in root.iterdir()])
 (root / "b").rmdir()
 root.rmdir()
+# What a full disk does not take still waits: `close` raises again, and closes.
+full = open("/dev/full", "w")
+full.write("x")
+for is_closing in [False, True, True]:
+    try:
+        if is_closing:
+            full.close()
+        else:
+            full.flush()
+        print("done", full.closed)
+    except OSError as error:
+        print(error.errno, error.args, full.closed)

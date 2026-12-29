@@ -162,13 +162,13 @@ fn smelt_set_non_object_property(target: &mut SmeltUnknown, key: impl Into<JsStr
         return;
     }
     // @smelt:end
-    smelt_check_property_write(target, key.clone());
+    smelt_check_property_write(target, &key);
     *target = SmeltUnknown::Object(SmeltObject::new(Vec::from([(key, value)])));
 }
 
 /// Throw what writing `key` on `target` throws, if it does.
-fn smelt_check_property_write(target: &SmeltUnknown, key: impl Into<JsString>) {
-    if let Some(message) = smelt_property_write_error(target, &key.into()) { smelt_throw_builtin_error("TypeError", message); }
+fn smelt_check_property_write(target: &SmeltUnknown, key: &JsString) {
+    if let Some(message) = smelt_property_write_error(target, key) { smelt_throw_builtin_error("TypeError", message); }
 }
 
 /// Throw JavaScript's `TypeError` for an operation that needs an object and
@@ -317,9 +317,9 @@ fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: Smelt
 // @smelt:if guarded_write
 /// Whether a write of the property `key` of `target` may run code of the program: a
 /// setter, or the storage of an instance or a class behind the value.
-fn smelt_write_may_run_code(target: &SmeltUnknown, key: impl Into<JsString>) -> bool {
+fn smelt_write_may_run_code(target: &SmeltUnknown, key: &JsString) -> bool {
     match target {
-        SmeltUnknown::Object(object) => SmeltRecord::<JsString, SmeltUnknown> { id: object.id, store: object.store.clone() }.smelt_is_view() || object.store.borrow().has_internal_keys() || smelt_written_accessor(object, &key.into()).is_some(),
+        SmeltUnknown::Object(object) => SmeltRecord::<JsString, SmeltUnknown> { id: object.id, store: object.store.clone() }.smelt_is_view() || object.store.borrow().has_internal_keys() || smelt_written_accessor(object, key).is_some(),
         SmeltUnknown::Function(_) => true,
         _ => false,
     }
@@ -932,10 +932,17 @@ fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Siz
 //~ `smelt_get_object_field`), `Symbol.iterator` is on `Array.prototype`
 //~ and `String.prototype`, and every object -- array and string wrapper
 //~ included -- inherits `Object.prototype`'s members.
+// @smelt:if own_names
+/// Throw JavaScript's `TypeError` for `key in value` when `value` is no object.
+fn smelt_check_in_operand(value: &SmeltUnknown, key: &str) {
+    if !matches!(value, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) { smelt_throw_builtin_error("TypeError", format!("Cannot use 'in' operator to search for '{key}' in {}", smelt_erased_to_js_string(value))); }
+}
+
+// @smelt:end
 /// Whether `value` has `key` as an own OR inherited property (JS `key in value`).
 fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized)) -> bool { let key = key.host_text(); let key: &str = &key;
 // @smelt:if own_names
-    if smelt_unknown_is_nullish(value) { smelt_throw_builtin_error("TypeError", format!("Cannot use 'in' operator to search for '{key}' in {}", if matches!(value, SmeltUnknown::Null) { "null" } else { "undefined" })); }
+    smelt_check_in_operand(value, key);
 // @smelt:end
     /*@if construct*/if let Some(answer) = smelt_proxy_has(value, key) { return answer; }/*@end*/
     if smelt_has_own_property(value, key) { return true; }

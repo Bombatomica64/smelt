@@ -517,6 +517,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ErasedArrayLike { .. }
             | Rvalue::ErasedFunctionMethodCall { .. }
             | Rvalue::ErasedIterableTake { .. }
+            | Rvalue::ErasedIterate { .. }
             | Rvalue::ErasedPatternCall { .. }
             | Rvalue::EventEmitterNew
             | Rvalue::EventEmitterOp { .. }
@@ -595,6 +596,11 @@ impl FunctionEmitter<'_> {
             | Rvalue::OptionalMethod { .. }
             | Rvalue::ParseIntRadix { .. }
             | Rvalue::ProcessArgv
+            | Rvalue::PyArgv
+            | Rvalue::PyParseArgs { .. }
+            | Rvalue::PyProcessRun { .. }
+            | Rvalue::PyStdinRead
+            | Rvalue::PyEnviron
             | Rvalue::ProcessEnv
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessStream { .. }

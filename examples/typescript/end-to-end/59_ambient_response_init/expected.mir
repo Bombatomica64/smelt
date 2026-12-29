@@ -13,7 +13,7 @@ fn status_of (FuncId(0)) -> String
     %8 temp: String
     %9 temp: String
   bb0:
-    %1 = response_new body="body" status=copy %0.field1 status_text=copy %0.field2 headers=copy %0.field4
+    %1 = response_new body="body" status=move %0.field1 status_text=move %0.field2 headers=move %0.field4
     %3 = response_status copy %1
     %4 = "" + move %3
     %5 = move %4 + " "

@@ -480,7 +480,7 @@ fn the_declared_value_of_a_generic_function_is_not_counted() {
     ));
     let mut mir = smelt_mir::lower_hir(&program.krate).expect("MIR");
     smelt_mir::opt::optimize(&mut mir);
-    crate::settle_declared_values(&mut mir);
+    settle_declared_values(&mut mir);
     assert!(
         mir.closures
             .iter()

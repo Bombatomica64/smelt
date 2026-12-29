@@ -38,6 +38,27 @@ local read exactly once in its statement.
   parameter spelled `name: &T` or `name: &mut T`). An owned parameter (`name: T`) moves at
   its last read like a local.
 
+## A part of a variable
+
+`const words = card.words` takes the list out of `card` when nothing reads `card.words` again, although
+`card.title` is still to be read (`crates/smelt-mir/src/opt/part_on_last_use.rs`). A field of a record and an
+item of a tuple have an entry of their own in the liveness (`flow_graph/parts.rs`). A read of the whole
+variable, a call of a function found in it included, is a read of each part.
+
+| Where the part is read | What the Rust does |
+| --- | --- |
+| in a loop, from a variable each turn makes or writes again | moves it out |
+| in a loop, and the next turn reads the same variable | copies it |
+| in a `try` whose `catch` or `finally` reads it | copies it |
+| a closure holds the variable, or the body is the closure's | copies it: the closure reads it whenever it runs |
+| in an object behind a handle (`Rc`), so in every one with a `Drop` | copies it: the object keeps its field |
+| through a getter, or a name that a getter has anywhere in the program | runs the getter |
+| a list pushed to and put back (`store_back`) | copies the handle: the emitter leaves the write out |
+
+Rust takes no part out of a type with a `Drop`. Smelt writes one only for the object behind a handle, never for
+a record or a tuple held by value. A mistake in the rule is a use of a moved value, so the program does not
+compile; `proofs/src/Parts.antt` proves the rule itself.
+
 ## Requirements
 
 *Behaviour.* JavaScript values are either immutable (strings, numbers) or shared handles
@@ -67,6 +88,7 @@ compared, never borrowed twice.
   own argument inside `try`, a generator resumed into `catch`, `await`, short-circuit,
   switch fallthrough, aliasing through a field and an element, `this`, narrowed
   optionals — compiled and diffed line by line against Node.
+* Node parity fixture `given_up_parts`: each row of the table above, with the text of the Rust.
 
 ## Not covered yet
 

@@ -77,6 +77,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::ErasedIterate { .. }
             | Rvalue::PresentValue { .. }
             | Rvalue::PyValueRead { .. }
             | Rvalue::BoundValue { .. }
@@ -148,6 +149,8 @@ impl<'mir> Held<'mir> {
             Rvalue::ListSlice { list, .. } | Rvalue::ListCopy { list } => {
                 Self::These([list].into())
             }
+            // The item of a step that is not read again is taken out of it.
+            Rvalue::GeneratorValue { result } => Self::These([result].into()),
             Rvalue::ListWith { list, value, .. } => Self::These([list, value].into()),
             Rvalue::SetProjection {
                 op: SetProjectionOp::Values,
@@ -188,6 +191,10 @@ impl<'mir> Held<'mir> {
                 Self::These(entries.iter().map(|(_, held)| held).collect())
             }
             Rvalue::VitestMockLastResolvedWith { expected, .. } => Self::These([expected].into()),
+            // A default comes back as the field it is for; the words are read.
+            Rvalue::PyParseArgs { values, error, .. } => {
+                Self::These(values.iter().chain(error).collect())
+            }
 
             // It is given none.
             Rvalue::GlobalGet { .. }
@@ -202,6 +209,9 @@ impl<'mir> Held<'mir> {
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessEnv
             | Rvalue::ProcessArgv
+            | Rvalue::PyArgv
+            | Rvalue::PyEnviron
+            | Rvalue::PyStdinRead
             | Rvalue::ConsoleValue
             | Rvalue::ProcessStream { .. }
             | Rvalue::DateNow
@@ -223,6 +233,7 @@ impl<'mir> Held<'mir> {
 
             // It looks: the result is made by it, or read out of one of them.
             Rvalue::Binary { .. }
+            | Rvalue::PyProcessRun { .. }
             | Rvalue::Unary { .. }
             | Rvalue::BoundField { .. }
             | Rvalue::GlobalTextPush { .. }
@@ -230,7 +241,6 @@ impl<'mir> Held<'mir> {
             | Rvalue::GeneratorTake { .. }
             | Rvalue::GeneratorDone { .. }
             | Rvalue::GeneratorStarted { .. }
-            | Rvalue::GeneratorValue { .. }
             | Rvalue::OptionalField { .. }
             | Rvalue::OptionalIndex { .. }
             | Rvalue::Len { .. }

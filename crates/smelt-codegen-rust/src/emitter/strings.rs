@@ -1524,9 +1524,12 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         match self.mir.types.get(self.mir.types.stored(self.operand_ty(operand)?)) {
             Some(Type::String | Type::PyStr) => match operand {
-                Operand::Move(place) if !self.local_binding_is_borrowed(place)? => {
+                Operand::Move(place @ Place::Local(_))
+                    if !self.local_binding_is_borrowed(place)? =>
+                {
                     self.place_expr(place)
                 }
+                Operand::Move(Place::Field { .. }) => self.operand_expr(operand),
                 Operand::Copy(place) | Operand::Move(place) => {
                     Ok(self.place_expr(place)?.cloned_value())
                 }
@@ -1668,7 +1671,7 @@ impl FunctionEmitter<'_> {
                         self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
                     )
                 } else {
-                    self.erased_to_inspect(&RustExpr::path("smelt_value"), *inner)?
+                    self.erased_to_inspect(&RustExpr::bound("smelt_value"), *inner)?
                 };
                 // The absent arm carries no runtime tag, so it takes the
                 // language's absent word; the present arms still distinguish

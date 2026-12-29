@@ -471,14 +471,20 @@ impl RuntimeDemand {
             Rvalue::SetPrototypeOf { .. } => {
                 self.add(Need::SetPrototypeOf);
             }
-            Rvalue::PresentValue { .. }
-            | Rvalue::DictEntryPush {
+            Rvalue::PresentValue { message, .. } => {
+                self.add(Need::AbsentRead);
+                if message.searched.is_some() {
+                    self.add(Need::OwnNames);
+                }
+            }
+            Rvalue::DictEntryPush {
                 absent: Some(_), ..
             } => {
                 self.add(Need::AbsentRead);
             }
             Rvalue::UnknownCast { .. }
             | Rvalue::ErasedIterableTake { .. }
+            | Rvalue::ErasedIterate { .. }
             | Rvalue::ErasedArrayLike { .. } => {
                 self.add(Need::Unknown);
             }
@@ -517,6 +523,16 @@ impl RuntimeDemand {
             }
             Rvalue::ConsoleValue => self.add(Need::ConsoleObject),
             Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
+            Rvalue::PyArgv => self.add(Need::PyArgv),
+            Rvalue::PyParseArgs { parser, .. } => {
+                self.add(Need::PyParseArgs);
+                if parser.arguments.iter().any(|arg| arg.kind == smelt_hir::PyArgumentKind::Path) {
+                    self.add(Need::PyPath);
+                }
+            }
+            Rvalue::PyProcessRun { .. } => self.add(Need::PyProcessRun),
+            Rvalue::PyStdinRead => self.add(Need::PyStdinRead),
+            Rvalue::PyEnviron => self.add(Need::PyEnviron),
             Rvalue::ProcessEnv => self.add(Need::ProcessEnv),
             Rvalue::StreamWrite { .. } => self.add(Need::StreamWrite),
             Rvalue::PyWrite { .. } => self.add(Need::PyPrint),

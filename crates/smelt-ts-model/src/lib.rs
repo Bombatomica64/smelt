@@ -11,10 +11,12 @@
 //! spans oxc reports) to the type the checker resolved for the node there.
 //! [`model`] describes those types.
 
+mod asked_by;
 pub mod model;
 
 use std::collections::{HashMap, HashSet};
 
+pub use asked_by::AskedBy;
 pub use model::{TsType, TsTypeId, TsTypeKind, TsTypeTable};
 
 /// Byte span `(start, end)` of a node's tokens.

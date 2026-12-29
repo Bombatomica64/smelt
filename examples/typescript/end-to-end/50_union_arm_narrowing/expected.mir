@@ -48,7 +48,7 @@ fn label (FuncId(2)) -> String
     return move %3
   bb2:
     %4 = unknown_cast move %0 as t1
-    %5 = "doc:" + copy %4.field1
+    %5 = "doc:" + move %4.field1
     return move %5
 
 fn new (FuncId(3)) -> Doc

@@ -174,11 +174,7 @@ impl ModuleBuilder<'_> {
     /// Bind `value` to a fresh immutable local of `block`, so a template and
     /// the call it guards both read it, evaluated once.
     fn spill_template_value(&mut self, name: &str, value: smelt_hir::ExprId, body: &mut Body, block: smelt_hir::BlockId) -> smelt_hir::LocalId {
-        let ty = Self::expr_ty(body, value);
         let span = body.exprs.get(usize::try_from(value.0).unwrap_or(usize::MAX)).map_or_else(|| Span::new(self.file_id, 0, 0), |expr| expr.span);
-        let local = body.push_local(self.synthetic_local(name, ty, false, span));
-        let pat = body.push_pattern(HirPattern::Binding(local));
-        body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
-        local
+        self.hold_operand(value, (name, span), body, block)
     }
 }

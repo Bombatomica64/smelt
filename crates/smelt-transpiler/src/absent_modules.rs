@@ -1,8 +1,9 @@
-//! The modules an `import(..)` asks for that Node would not find either.
+//! The modules an `import(..)` or a `require(..)` asks for that Node would not
+//! find either.
 //!
 //! `try { await import("./optional") } catch {}` is ordinary code: Node rejects
-//! the promise, and so does the generated program, with Node's code and
-//! message. That holds only where nothing is there to find. A module that
+//! the promise, or throws from the `require`, and so does the generated program,
+//! with Node's code and message. That holds only where nothing is there to find. A module that
 //! exists and that Smelt cannot read stays an error of the build, because
 //! running on without it would be silently wrong.
 //!
@@ -12,12 +13,12 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use smelt_frontend_ts::AbsentModule;
+use smelt_frontend_ts::{AbsentError, AbsentModule};
 
 use crate::sound::{bare_package_name, installed_package_dir};
 
-/// What Node rejects `import(specifier)` in the module at `importer` with, when
-/// it finds nothing by that name. `root` is the manifest's directory.
+/// What Node says of `specifier` in the module at `importer`, when it finds
+/// nothing by that name. `root` is the manifest's directory.
 pub(crate) fn absent_module(importer: &Path, root: &Path, specifier: &str) -> Option<AbsentModule> {
     let from = importer.parent().unwrap_or(importer);
     let shown = |path: &Path| {
@@ -26,26 +27,43 @@ pub(crate) fn absent_module(importer: &Path, root: &Path, specifier: &str) -> Op
             .display()
             .to_string()
     };
-    let not_found = |what: &str, name: &str| AbsentModule {
+    let of_import = |what: &str, name: &str| AbsentError {
         code: "ERR_MODULE_NOT_FOUND",
         message: format!(
             "Cannot find {what} '{name}' imported from {}",
             shown(importer)
         ),
+        required_by: None,
+    };
+    let required = || AbsentError {
+        code: "MODULE_NOT_FOUND",
+        message: format!(
+            "Cannot find module '{specifier}'\nRequire stack:\n- {}",
+            shown(importer)
+        ),
+        required_by: Some(shown(importer)),
     };
     if specifier.starts_with('/') || is_relative(specifier) {
-        // A query or an escape is no part of the file's name.
         let path = plain_path(&from.join(specifier));
-        return (!specifier.contains(['?', '#', '%']) && !path.exists())
-            .then(|| not_found("module", &shown(&path)));
+        // A query or an escape is no part of the file's name in a URL.
+        let is_url = specifier.contains(['?', '#', '%']);
+        return (!path.exists()).then(|| AbsentModule {
+            imported: (!is_url).then(|| of_import("module", &shown(&path))),
+            required: (!is_completed(&path)).then(required),
+        });
     }
     if smelt_stdlib::is_node_module(specifier) {
         return None;
     }
     if specifier.starts_with("node:") {
-        return Some(AbsentModule {
+        let unknown = AbsentError {
             code: "ERR_UNKNOWN_BUILTIN_MODULE",
             message: format!("No such built-in module: {specifier}"),
+            required_by: None,
+        };
+        return Some(AbsentModule {
+            imported: Some(unknown.clone()),
+            required: Some(unknown),
         });
     }
     // Another scheme, an import map of the package, or no name at all.
@@ -55,7 +73,20 @@ pub(crate) fn absent_module(importer: &Path, root: &Path, specifier: &str) -> Op
     let package = bare_package_name(specifier);
     installed_package_dir(from, &package)
         .is_none()
-        .then(|| not_found("package", &package))
+        .then(|| AbsentModule {
+            imported: Some(of_import("package", &package)),
+            required: Some(required()),
+        })
+}
+
+/// Whether `path` names a file once `require` adds an extension.
+fn is_completed(path: &Path) -> bool {
+    ["js", "json", "node"].iter().any(|extension| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".");
+        name.push(extension);
+        Path::new(&name).exists()
+    })
 }
 
 /// Whether `specifier` starts at the importer's directory.
@@ -93,7 +124,11 @@ mod tests {
 
     impl Project {
         fn new() -> std::io::Result<Self> {
-            let root = std::env::temp_dir().join(format!("smelt-absent-{}", std::process::id()));
+            let root = std::env::temp_dir().join(format!(
+                "smelt-absent-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
             fs::create_dir_all(root.join("src/part"))?;
             fs::create_dir_all(root.join("node_modules/@scope/here"))?;
             fs::write(root.join("src/data.json"), "{}")?;
@@ -101,12 +136,25 @@ mod tests {
             Ok(Self(root))
         }
 
+        /// Check the error `require(specifier)` in `src/main.ts` throws.
+        fn expect_required(&self, specifier: &str, code: Option<&str>) -> std::io::Result<()> {
+            let absent = absent_module(&self.0.join("src/main.ts"), &self.0, specifier);
+            let found = absent.and_then(|module| module.required);
+            if found.as_ref().map(|error| error.code) == code {
+                return Ok(());
+            }
+            Err(std::io::Error::other(format!(
+                "{specifier}: {found:?} in place of {code:?}"
+            )))
+        }
+
         /// Check the error `import(specifier)` in `src/main.ts` is rejected with.
         fn expect(&self, specifier: &str, rejected: Option<(&str, &str)>) -> std::io::Result<()> {
             let absent = absent_module(&self.0.join("src/main.ts"), &self.0, specifier);
             let found = absent
                 .as_ref()
-                .map(|module| (module.code, module.message.as_str()));
+                .and_then(|module| module.imported.as_ref())
+                .map(|error| (error.code, error.message.as_str()));
             if found == rejected {
                 return Ok(());
             }
@@ -160,5 +208,23 @@ mod tests {
             project.expect(specifier, None)?;
         }
         Ok(())
+    }
+
+    #[test]
+    fn a_require_adds_an_extension_and_an_import_does_not() -> std::io::Result<()> {
+        let project = Project::new()?;
+        project.expect_required("./gone", Some("MODULE_NOT_FOUND"))?;
+        project.expect_required("@scope/gone", Some("MODULE_NOT_FOUND"))?;
+        project.expect_required("node:gone", Some("ERR_UNKNOWN_BUILTIN_MODULE"))?;
+        for found in ["./data", "./data.json", "@scope/here", "fs"] {
+            project.expect_required(found, None)?;
+        }
+        project.expect(
+            "./data",
+            Some((
+                "ERR_MODULE_NOT_FOUND",
+                "Cannot find module 'src/data' imported from src/main.ts",
+            )),
+        )
     }
 }

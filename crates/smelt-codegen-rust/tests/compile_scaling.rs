@@ -460,6 +460,20 @@ fn generic_call_chain(n: usize) -> String {
     format!("function id<T>(x: T): T {{ return x; }}\nconst v = {call};\nconsole.log(v);\n")
 }
 
+/// One function that lends a list of its own to each of `n` calls.
+fn calls_with_lent_lists(n: usize) -> String {
+    let calls: String = (0..n)
+        .map(|i| {
+            format!("const items{i}: Item[] = [{{ name: \"n{i}\" }}];\nout += first(items{i});\n")
+        })
+        .collect();
+    format!(
+        "type Item = {{ name: string }};\n\
+         function first(items: Item[]): string {{\n  return items[0]!.name;\n}}\n\
+         let out = \"\";\n{calls}console.log(out);\n"
+    )
+}
+
 /// One function body of `n` dependent statements.
 fn long_function(n: usize) -> String {
     let mut body = String::from("  let a0 = 0;\n");
@@ -609,4 +623,12 @@ fn long_function_scales_linearly() {
 #[test]
 fn function_call_ladder_scales_linearly() {
     assert_linear("functions calling each other", 16, function_call_ladder);
+}
+
+/// Each call is a block of its own, and its argument a reference that no later
+/// block uses: the sharing analysis carried them all from block to block, which
+/// made it quadratic.
+#[test]
+fn calls_with_lent_lists_scale_linearly() {
+    assert_linear("calls with lent lists", 32, calls_with_lent_lists);
 }

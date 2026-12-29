@@ -745,6 +745,11 @@ pub struct HirCtx {
     /// for the level, and a keyed write through an assertion have a guard
     /// (`ExprKind::ObjectIntegrityGuard`).
     pub sets_integrity_levels: bool,
+    /// Whether any source of the crate makes an iterator of its own (a
+    /// generator, a `[Symbol.iterator]()`); see `scan_makes_iterators`. Without
+    /// one, every value that can be iterated holds its items, so a `for...of`
+    /// over an untyped value walks a list.
+    pub makes_iterators: bool,
     /// Those of the members `stdout`, `stderr`, `env` and `argv` that some source of
     /// the crate names: only these does `process` read as a value carry, which a
     /// program that asks it for its version does not pay for.
@@ -1075,6 +1080,7 @@ impl HirCtx {
             callable_object_aliases: Published::default(),
             written_host_globals: HashSet::new(),
             sets_integrity_levels: false,
+            makes_iterators: false,
             named_process_members: HashSet::new(),
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),

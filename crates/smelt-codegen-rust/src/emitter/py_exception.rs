@@ -218,14 +218,6 @@ impl FunctionEmitter<'_> {
         )
     }
 
-    /// The modeled stdlib class a class type `ty` names, if any.
-    fn py_stdlib_class_of(&self, ty: TypeId) -> Option<smelt_stdlib::StdlibClass> {
-        let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
-            return None;
-        };
-        crate::stdlib::stdlib_class_of_class_symbol(self.mir, *name)
-    }
-
     /// The `&'static [&'static str]` literal of the tags of `classes`
     /// ([`crate::class_identity::class_tag`]).
     pub(in crate::emitter) fn py_class_tags_literal(&self, classes: &[Symbol]) -> String {
@@ -259,6 +251,26 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
     ) -> Result<RustExpr, EmitError> {
         let chain = self.py_class_tags_literal(classes);
+        if let [arg] = args
+            && classes
+                .first()
+                .and_then(|class| self.mir.symbols.get(*class))
+                == Some("SystemExit")
+        {
+            let status_expr = match self.mir.types.get(self.operand_ty(arg)?) {
+                Some(Type::PyInt) => Some("smelt_exit_code.to_i64_saturating().to_le_bytes()[0]"),
+                Some(Type::Bool) => Some("u8::from(smelt_exit_code)"),
+                Some(ty) if ty.is_bare_absent() => Some("0"),
+                _ => None,
+            };
+            if let Some(status) = status_expr {
+                let value = self.operand_expr(arg)?;
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_exit_code = {}; SmeltPyException::new({chain}, vec![SmeltPyException::arg(&smelt_exit_code)]).with_status({status}) }}",
+                    value.delimited()
+                )));
+            }
+        }
         let arg_texts = args
             .iter()
             .map(|arg| self.py_exception_arg_text(arg, &self.operand_expr(arg)?))
@@ -282,17 +294,24 @@ impl FunctionEmitter<'_> {
     }
 
     /// `SmeltPyExceptionArgs::new(..)`: the `args` `BaseException.__init__`
-    /// stores, each argument kept as its `str` and `repr`.
+    /// stores, each argument kept as its `str` and `repr`; `of_os_error(..)` where
+    /// `OSError.__init__` reads what a system call told in them.
     pub(super) fn py_exception_args_new_expr(
         &self,
         args: &[Operand],
+        of_os_error: bool,
     ) -> Result<RustExpr, EmitError> {
         let arg_texts = args
             .iter()
             .map(|arg| self.py_exception_arg_text(arg, &self.operand_borrow_expr(arg)?))
             .collect::<Result<Vec<_>, EmitError>>()?;
+        let constructor = if of_os_error && args.len() > 1 {
+            "of_os_error"
+        } else {
+            "new"
+        };
         Ok(RustExpr::atom(format!(
-            "SmeltPyExceptionArgs::new(vec![{}])",
+            "SmeltPyExceptionArgs::{constructor}(vec![{}])",
             arg_texts.join(", ")
         )))
     }

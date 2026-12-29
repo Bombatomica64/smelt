@@ -1431,6 +1431,46 @@ macro_rules! op_group_transcribed {
                 name: [String],
             }
                 => (format!("process_env_read {name:?}"));
+            /// Parse a command line into fields of statically known types.
+            PyParseArgs {
+                /// Statically declared options and positional arguments.
+                parser: [$crate::PyParser],
+                /// Description, help strings and defaults in evaluation order.
+                values: many,
+                /// An explicit parser.error message instead of a parse.
+                error: opt,
+                /// Explicit words, or the shared Python command line.
+                argv: opt,
+            }
+                side_effect(true)
+                fallible(true)
+                call("@py_parse_args".to_owned())
+                => (format!("py_parse_args {parser:?} {values:?} {error:?} {argv:?}"));
+            /// Run a Python command without shell interpretation.
+            PyProcessRun {
+                /// Program followed by its arguments.
+                argv: many,
+                /// Raise on a nonzero exit.
+                check: [bool],
+                /// Which stream the caller reads.
+                output: [$crate::PyProcessOutput],
+            }
+                side_effect(true)
+                fallible(true)
+                call("@py_process_run".to_owned())
+                => (format!("py_process_run {output:?} check={check} [{}]", argv.join(", ")));
+            /// Python's shared argument list, with one program name.
+            PyArgv
+                => ("py_argv".to_owned());
+            /// Read the remaining text from standard input.
+            PyStdinRead
+                side_effect(true)
+                fallible(true)
+                call("@py_stdin_read".to_owned())
+                => ("py_stdin_read".to_owned());
+            /// Python's shared environment mapping, typed `dict[str, str]`.
+            PyEnviron
+                => ("py_environ".to_owned());
             /// `process.env` read as a value: one dictionary for the whole run, which
             /// `ProcessEnvRead` reads too in a program that has it. Typed
             /// `Dict<String, Optional<String>>`.
@@ -3118,6 +3158,15 @@ macro_rules! op_group_transcribed {
                 count: [Option<usize>],
             }
                 => (format!("erased_iterable_take {value}, {count:?}"));
+            /// The iterator a `for...of` over an erased value steps, of the
+            /// expression's generator type: the one the value's own
+            /// `[Symbol.iterator]()` gives, else a walk over its items. A value
+            /// that is not iterable throws.
+            ErasedIterate {
+                /// Erased iterable to step through.
+                value: one @ERASED,
+            }
+                => (format!("erased_iterate {value}"));
             /// The elements `Array.from` reads of a value whose type does not
             /// say how: what it iterates, or what lies under the indices below
             /// its `length`. The list is new; `null` and `undefined` throw.
@@ -3669,8 +3718,11 @@ macro_rules! op_group_transcribed {
             PyExceptionArgsNew {
                 /// The arguments.
                 args: many @READ,
+                /// Whether `OSError.__init__` takes them, which reads the number,
+                /// the text and the files of a failed system call in them.
+                of_os_error: [bool],
             }
-                => (format!("py_exception_args_new [{}]", args.join(", ")));
+                => (format!("py_exception_args_new{} [{}]", if *of_os_error { " (OSError)" } else { "" }, args.join(", ")));
             /// A new Python `collections` container (`deque`, `Counter`,
             /// `defaultdict`, `OrderedDict`): the runtime type's constructor,
             /// with the operands [`crate::PyCollectionCtor`] documents.

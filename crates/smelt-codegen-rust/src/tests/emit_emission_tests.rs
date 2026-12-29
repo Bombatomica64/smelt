@@ -34,9 +34,9 @@ export function pick(
     assert_eq!(
         rust_items(&source, &["fn pick"]),
         r"fn pick(__param0: SmeltRecord9a3342c2e62c0051) -> SmeltUnknown {
-let leading: bool = __param0.leading.clone().unwrap_or(false);
-let trailing: bool = __param0.trailing.clone().unwrap_or(true);
-let max_wait: Option<f64> = __param0.max_wait.clone();
+let leading: bool = __param0.leading.unwrap_or(false);
+let trailing: bool = __param0.trailing.unwrap_or(true);
+let max_wait: Option<f64> = __param0.max_wait;
 let _smelt_tmp_6: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Bool(leading), SmeltUnknown::Bool(trailing), max_wait.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))].into());
 return _smelt_tmp_6;
 }"
@@ -383,7 +383,7 @@ out.insert(value, _smelt_tmp_12);
 _smelt_tmp_5 = _smelt_tmp_5 + 1;
 continue;
 }
-_smelt_tmp_14 = out.into_iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value)).collect::<SmeltRecord<JsString, f64>>();
+_smelt_tmp_14 = out.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value)).collect::<SmeltRecord<JsString, f64>>();
 return _smelt_tmp_14;
 }"#
     );
@@ -484,10 +484,7 @@ function addBusinessDays<DateType>(date: DateType, options?: AddBusinessDaysOpti
     );
 
     assert!(source.contains("IsWeekendOptions {"), "{source}");
-    assert!(
-        source.contains("in_: smelt_struct_value.in_.clone()"),
-        "{source}"
-    );
+    assert!(source.contains("in_: smelt_struct_value.in_"), "{source}");
     assert!(
         !source.contains("map_or(SmeltUnknown::Null, |value| value)"),
         "{source}"

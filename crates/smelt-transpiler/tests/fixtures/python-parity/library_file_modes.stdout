@@ -30,3 +30,6 @@ two False
 2 No such file or directory smelt-probe-two/gone
 [Errno 17] File exists: 'smelt-probe-two/a'
 ['b']
+28 (28, 'No space left on device') False
+28 (28, 'No space left on device') True
+done True

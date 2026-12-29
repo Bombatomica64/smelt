@@ -315,15 +315,29 @@ impl RustExpr {
         Self::with_precedence(text, base.precedence())
     }
 
-    /// Element `index` of the tuple `base`. It re-reads a place only when `base`
-    /// is one. Of a tuple that is [given up](Self::given_up) it is given up too.
+    /// The field `name` of this value, whose type has no `Drop`. A value that
+    /// nothing else holds is taken apart, so the field is given up with it. A
+    /// field of a place is a place: a read that only looks at it takes no copy.
+    #[must_use]
+    pub fn part(&self, name: impl std::fmt::Display) -> Self {
+        let mut part = if self.precedence == Precedence::Path {
+            Self::field_on(self, format!("{}.{name}", self.text))
+        } else {
+            self.postfix(format!(".{name}"))
+        };
+        part.ownership = match self.ownership {
+            Ownership::Held => Ownership::Held,
+            Ownership::GivenUp => Ownership::GivenUp,
+            Ownership::Copied { .. } | Ownership::Answered => Ownership::Answered,
+        };
+        part
+    }
+
+    /// Element `index` of the tuple `base`, as a [part](Self::part) of it. It
+    /// re-reads a place only when `base` is one.
     #[must_use]
     pub fn tuple_field(base: &Self, index: usize) -> Self {
-        let mut element = base.postfix(format!(".{index}"));
-        element.ownership = match base.ownership {
-            Ownership::GivenUp => Ownership::GivenUp,
-            Ownership::Held | Ownership::Copied { .. } | Ownership::Answered => Ownership::Held,
-        };
+        let element = base.part(index);
         if base.is_trivial_place() {
             element.indexed_place()
         } else {

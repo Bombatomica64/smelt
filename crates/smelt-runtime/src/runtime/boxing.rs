@@ -41,12 +41,16 @@ fn smelt_object_items(object: &SmeltObject, limit: usize) -> Vec<SmeltUnknown> {
     if let Some(elements) = smelt_arguments_elements(object) { return elements; }
     /*@if live_containers*/smelt_live_container_refresh(object);/*@end*/
     for marker in ["__smelt_map", "__smelt_set"] { if let Some(SmeltUnknown::Array(items)) = object.get(marker) { return items.into_vec(); } }
-    let SmeltUnknown::Function(iterator) = smelt_get_object_field(object, "__smelt_symbol_iterator") else { smelt_throw_not_iterable("object") };
-    let iterator = {
-        /*@if this_channel*/let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));/*@end*/
-        smelt_erased_invoke(&iterator, Vec::new())
-    };
+    /*@if boxed_primitives*/if let Some(SmeltUnknown::String(text)) = smelt_boxed_primitive(object) { return text.code_point_strings().into_iter().map(SmeltUnknown::String).collect(); }/*@end*/
+    let Some(iterator) = smelt_object_iterator(object) else { smelt_throw_not_iterable("object") };
     smelt_unknown_iterator_items(iterator, limit)
+}
+
+/// What the `[Symbol.iterator]()` of an erased object answers, when it has one.
+fn smelt_object_iterator(object: &SmeltObject) -> Option<SmeltUnknown> {
+    let SmeltUnknown::Function(iterator) = smelt_get_object_field(object, "__smelt_symbol_iterator") else { return None };
+    /*@if this_channel*/let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));/*@end*/
+    Some(smelt_erased_invoke(&iterator, Vec::new()))
 }
 
 /// Throw JavaScript's `TypeError: <value> is not iterable`.
@@ -217,15 +221,8 @@ fn smelt_value_of_method(receiver: SmeltUnknown) -> SmeltUnknown {
 //~ `new Number(..)` / `new Boolean(..)` / `new String(..)` build, so the
 //~ `Object.prototype.toString` tag arms and `smelt_unbox_primitive` treat
 //~ both spellings identically.
-//~ Strings are deliberately NOT boxed, mirroring `new String(x)`, which
-//~ lowers to the plain string: a
-//~ string wrapper would have to re-expose the whole `String.prototype`
-//~ surface — `length`, character indexing, and every string method — on a
-//~ marker object, and Smelt models a JS string as a Rust `String`. Keeping
-//~ both spellings unboxed keeps the two consistent. The visible cost is
-//~ that `new String(x) === x` reads as `true` here and `false` in JS.
-/// Box a primitive the way `Object(value)` does; objects and strings pass through.
-fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = match value { SmeltUnknown::Number(_) => ("__smelt_number", value), SmeltUnknown::Bool(_) => ("__smelt_boolean", value), SmeltUnknown::Symbol(_) => ("__smelt_symbol", value), SmeltUnknown::Null | SmeltUnknown::Undefined => return SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), other => return other }; let fields = Vec::from([(marker.to_owned(), SmeltUnknown::Bool(true)), ("value".to_owned(), boxed)]); SmeltUnknown::Object(SmeltObject::new(fields)) }
+/// Box a primitive the way `Object(value)` does; objects pass through.
+fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = match value { SmeltUnknown::Number(_) => ("__smelt_number", value), SmeltUnknown::Bool(_) => ("__smelt_boolean", value), SmeltUnknown::Symbol(_) => ("__smelt_symbol", value), SmeltUnknown::String(_) => ("__smelt_string", value), SmeltUnknown::Null | SmeltUnknown::Undefined => return SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), other => return other }; let fields = Vec::from([(marker.to_owned(), SmeltUnknown::Bool(true)), ("value".to_owned(), boxed)]); SmeltUnknown::Object(SmeltObject::new(fields)) }
 
 // @smelt:item-end
 
@@ -297,4 +294,22 @@ impl<K: SmeltJsMember + SmeltJsKeyEq + Clone + 'static, V: Clone + 'static> Smel
         })
     }
 }
+// @smelt:item-end
+
+// @smelt:item smelt_own_iterator when unknown & generator
+/// The iterator an erased value makes itself, to be stepped one item at a time.
+/// `None` for a value that holds its items (see [`smelt_object_items`]) and for
+/// one that is not iterable.
+#[allow(dead_code)]
+fn smelt_own_iterator(value: &SmeltUnknown) -> Option<SmeltUnknown> {
+    let SmeltUnknown::Object(object) = value else { return None };
+    let holds_items = ["__smelt_map", "__smelt_set"].into_iter().any(|marker| object.contains_key(marker)) || smelt_host_buffer_elements(value).is_some() || smelt_arguments_elements(object).is_some();
+    if holds_items { return None; }
+    match smelt_object_iterator(object)? {
+        //~ An iterator that crossed the boundary as the items it gives.
+        SmeltUnknown::Array(items) => { let mut items = items.into_vec().into_iter(); Some(smelt_live_iterator(move |at| items.next().map(|item| (at, item))).into_smelt_unknown()) }
+        iterator => Some(iterator),
+    }
+}
+
 // @smelt:item-end

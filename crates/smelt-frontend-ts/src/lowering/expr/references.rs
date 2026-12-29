@@ -727,7 +727,8 @@ impl ModuleBuilder<'_> {
     /// narrowed type would hand either the `Option`. Only an arm of a real
     /// union is projected, whose payload has a concrete Rust type; an erased
     /// payload already has an erased reader for every member, and projecting
-    /// it would only add a temporary holding the erased value. A plain read of
+    /// it would only add a temporary holding the erased value. A `Set` and a
+    /// `Map` have none: their methods take the collection. A plain read of
     /// the same local is left alone: whatever consumes it unwraps the payload
     /// at its own type.
     pub(in crate::lowering) fn narrowed_receiver(
@@ -748,7 +749,11 @@ impl ModuleBuilder<'_> {
         if inner != local_ty
             && ty != inner
             && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(arms)) if arms.contains(&ty))
-            && self.union_payload_is_concrete(inner)
+            && (self.union_payload_is_concrete(inner)
+                || matches!(
+                    self.ctx.krate.types.get(ty),
+                    Some(Type::Set(_) | Type::JsMap(..))
+                ))
         {
             return Self::projected_optional_arm(local, inner, ty, span, body);
         }
@@ -829,8 +834,10 @@ impl ModuleBuilder<'_> {
     /// projected arm is a concrete value. This is the structural half of the
     /// backend's `union_member_is_concrete`, for which a type parameter is an
     /// arm of a generic enum: a part that is `unknown`, a mapped or
-    /// indexed-access type, `never` or nullish answers `false` here (the
-    /// projection is then left out and the read keeps its erased reader).
+    /// indexed-access type or `never` answers `false` here (the projection is
+    /// then left out and the read keeps its erased reader), and so does a
+    /// nullish arm. An item of a list, set, map or record may be absent
+    /// (`Set<number | null> | number`).
     fn union_payload_is_concrete(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(
@@ -842,9 +849,17 @@ impl ModuleBuilder<'_> {
                 | Type::Optional(..),
             )
             | None => false,
+            Some(container @ (Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::JsMap(..))) => {
+                container.children().all(|part| {
+                    let (present, _, _) =
+                        smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, part);
+                    matches!(self.ctx.krate.types.get(present), Some(Type::None(_)))
+                        || self.union_payload_is_concrete(present)
+                })
+            }
             Some(other) => other
                 .children()
-                .all(|child| self.union_payload_is_concrete(child)),
+                .all(|part| self.union_payload_is_concrete(part)),
         }
     }
 

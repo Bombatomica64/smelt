@@ -41,6 +41,7 @@ use crate::EmitError;
 use crate::emitter::{EmitContext, FunctionEmitter};
 use crate::generic_bindings::{CalleeTypeParamBindings, substituted_type_id_interning};
 use crate::runtime_demand::Need;
+use crate::rust::RustExpr;
 
 /// How an object of the first type of `pair` answers the properties of the second,
 /// `None` when it is no such record.
@@ -373,7 +374,13 @@ pub(super) fn view_text(
         .find('<')
         .and_then(|start| target.get(start..))
         .unwrap_or_default();
-    super::upcast_handle_expr(context, *name, *seen, args, value)
+    super::upcast_handle_expr(
+        mir,
+        context,
+        (*name, *seen),
+        args,
+        &RustExpr::chain(value).owned(),
+    )
 }
 
 /// `value`, an owned view of the type `wanted`, as a `Result`: the record of type

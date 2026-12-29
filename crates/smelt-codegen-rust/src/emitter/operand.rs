@@ -139,6 +139,10 @@ impl FunctionEmitter<'_> {
                     || self.place_type_is_copy_scalar(place)?
                 {
                     self.place_expr(place)
+                } else if let Place::Field { base, .. } = place
+                    && self.is_copy_type(self.place_ty(place)?)
+                {
+                    self.number_left_in_place(*base, &self.place_expr(place)?)
                 } else {
                     Ok(self.place_expr(place)?.cloned_value())
                 }
@@ -157,6 +161,18 @@ impl FunctionEmitter<'_> {
                 // closure parameter, a `&mut` collection parameter, a weak
                 // emitter capture) cannot be moved out of either, so its move
                 // copies the referent out (`name.clone()` is a `T`).
+                if let Place::Field { base, field } = place {
+                    let name = self.context.names().field_text(self.mir, *field);
+                    let read = (self.place_expr(place)?, self.place_ty(place)?);
+                    return self.taken_apart(operand, (*base, name), read);
+                }
+                if let Place::Index { base, index, .. } = place
+                    && let Some(Type::Tuple(items)) = self.mir.types.get(self.local_decl(*base)?.ty)
+                {
+                    let item = self.tuple_index(index, items.len())?;
+                    let read = (self.place_expr(place)?, self.place_ty(place)?);
+                    return self.taken_apart(operand, (*base, item), read);
+                }
                 let is_reference = self.move_reads_through_reference(place)?;
                 let is_scalar = self.place_type_is_copy_scalar(place)?;
                 let is_function = matches!(
@@ -185,6 +201,45 @@ impl FunctionEmitter<'_> {
             || self.place_reads_named_field(place)
             || self.place_reads_through_binding(place)?
             || self.local_binding_is_borrowed(place)?)
+    }
+
+    /// The value that `operand` reads out of the variable `base`: its field or
+    /// tuple item `name`, which reads as `read`, of type `ty`. A move takes it out and leaves
+    /// the variable the rest, if the variable holds its parts itself. One behind a
+    /// handle, a guard or a reference keeps the part and gives a copy, and so does
+    /// a read that is more than the place.
+    pub(super) fn taken_apart(
+        &self,
+        operand: &Operand,
+        (base, name): (LocalId, impl std::fmt::Display),
+        (read, ty): (RustExpr, TypeId),
+    ) -> Result<RustExpr, EmitError> {
+        if self.is_copy_type(ty) {
+            return self.number_left_in_place(base, &read);
+        }
+        let variable = self.local_value(base)?;
+        let is_place = read.inspected().as_str() == variable.part(&name).as_str();
+        let gives_up = is_place
+            && matches!(operand, Operand::Move(_))
+            && !self.is_reference_class_type(self.local_decl(base)?.ty)
+            && !self.move_reads_through_reference(&Place::Local(base))?;
+        Ok(if gives_up {
+            variable.given_up().part(&name)
+        } else {
+            read.cloned_value()
+        })
+    }
+
+    /// A number read out of the variable `base` as `read`, which leaves it where it
+    /// is. The accessor of a handle that may be a view answers a guard, and the
+    /// copy is what looks through it.
+    fn number_left_in_place(&self, base: LocalId, read: &RustExpr) -> Result<RustExpr, EmitError> {
+        let is_guard = self.field_goes_through_accessors(base, self.local_decl(base)?.ty);
+        Ok(if is_guard {
+            read.cloned_value()
+        } else {
+            read.inspected().owned()
+        })
     }
 
     /// What an operation that changes `target` in place answers: `target` itself,
@@ -520,6 +575,20 @@ impl FunctionEmitter<'_> {
             ))
             .owned()),
         }
+    }
+
+    /// The property key `key` for an argument position spelled `&JsString`: a
+    /// string where it is, any other key by the string made of it.
+    pub(super) fn property_key_reference_expr(&self, key: &Operand) -> Result<RustExpr, EmitError> {
+        let key_ty = self.operand_ty(key)?;
+        if self.indexes_utf16() && self.mir.types.get(key_ty) == Some(&Type::String) {
+            return self.shared_reference_argument_expr(key, key_ty);
+        }
+        let mut text = self.property_key_to_string_expr(&self.operand_expr(key)?, key_ty)?;
+        if !self.indexes_utf16() {
+            text = RustExpr::chain(format!("JsString::from({})", text.delimited())).owned();
+        }
+        Ok(text.lent())
     }
 
     /// [`Self::property_key_to_string_expr`] as a Rust `String`, the key type

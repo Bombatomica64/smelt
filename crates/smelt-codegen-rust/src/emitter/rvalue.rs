@@ -433,7 +433,9 @@ impl FunctionEmitter<'_> {
                 classes,
                 catches_unclassified,
             } => self.py_exception_caught_by_expr(exception, classes, *catches_unclassified),
-            Rvalue::PyExceptionArgsNew { args } => self.py_exception_args_new_expr(args),
+            Rvalue::PyExceptionArgsNew { args, of_os_error } => {
+                self.py_exception_args_new_expr(args, *of_os_error)
+            }
             Rvalue::PyExceptionFromInstance { instance } => {
                 self.py_exception_from_instance_expr(instance)
             }
@@ -504,6 +506,9 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyListStoreAt { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
+            | Rvalue::PyParseArgs { .. }
+            | Rvalue::PyProcessRun { .. }
+            | Rvalue::PyStdinRead
             | Rvalue::JsonParse { .. } => Err(EmitError::new(
                 "internal: a fallible operation reached the assignment path",
             )),
@@ -533,6 +538,8 @@ impl FunctionEmitter<'_> {
             Rvalue::ProcessEnvRead { name } => {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
+            Rvalue::PyArgv => Ok(RustExpr::atom("smelt_py_argv()")),
+            Rvalue::PyEnviron => Ok(RustExpr::atom("smelt_py_environ()")),
             Rvalue::ProcessEnv => Ok(RustExpr::atom("smelt_process_env()")),
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
             Rvalue::ConsoleValue => {
@@ -1086,8 +1093,16 @@ impl FunctionEmitter<'_> {
                 value: source,
                 count,
             } => {
+                let present = RustExpr::chain(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "smelt_not_null({}, \"array\")",
+                        self.operand_expr(source)?.cloned_value().delimited()
+                    ),
+                ))
+                .owned();
                 let list = coercion::erased_to_bounded_list_expr(
-                    &self.operand_expr(source)?,
+                    &present,
                     None,
                     &self.carrier_expr(
                         self.carrier()?,
@@ -1107,6 +1122,7 @@ impl FunctionEmitter<'_> {
                 }
                 Ok(list)
             }
+            Rvalue::ErasedIterate { value: source } => self.erased_iterate_expr(source, dest_ty),
             Rvalue::ErasedArrayLike { value: source } => {
                 let items = RustExpr::atom(self.carrier_format(
                     self.carrier()?,

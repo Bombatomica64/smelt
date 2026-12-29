@@ -175,7 +175,7 @@ impl ModuleBuilder<'_> {
                     let ty = match annotation {
                         Some(annotation) => this.ts_type_to_hir(&annotation.type_annotation)?,
                         None => this
-                            .checker_binding_type(binding.span.start, binding.span.end)
+                            .unwritten_binding_type(binding.span)
                             .ok_or_else(|| {
                                 SmeltError::unsupported(
                                     this.span(rest.span.start, rest.span.end),

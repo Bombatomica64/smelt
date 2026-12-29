@@ -422,6 +422,11 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::FormDataOp { .. }
             | Rvalue::ResponseNew { .. }
             | Rvalue::EventEmitterNew
+            | Rvalue::PyArgv
+            | Rvalue::PyParseArgs { .. }
+            | Rvalue::PyProcessRun { .. }
+            | Rvalue::PyStdinRead
+            | Rvalue::PyEnviron
             | Rvalue::ProcessEnv
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessArgv
@@ -502,6 +507,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::ErasedIterate { .. }
             | Rvalue::UriTranscode { .. }
             | Rvalue::HostModuleCall { .. }
             | Rvalue::UrlOp { .. }

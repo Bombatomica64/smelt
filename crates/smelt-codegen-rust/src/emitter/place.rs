@@ -1405,7 +1405,8 @@ impl<'mir> FunctionEmitter<'mir> {
                 }
                 let base_text = self.local_value(*base)?;
                 let key_text = self.dict_key_reference_expr(index, key_ty)?;
-                let erased_value = self.erase_rendered(&RustExpr::path("smelt_value"), value_ty)?;
+                let erased_value =
+                    self.erase_rendered(&RustExpr::bound("smelt_value"), value_ty)?;
                 Ok(Some(base_text.postfix(self.carrier_format(self.carrier()?, format_args!(
                     ".get({key_text}).map(|smelt_value| {erased_value}).unwrap_or(SmeltUnknown::Undefined)", key_text = key_text.delimited(), erased_value = erased_value.delimited()
                 )))))
@@ -2055,10 +2056,8 @@ impl FunctionEmitter<'_> {
             {
                 self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?
             } else {
-                self.local_value(base)?.postfix(format!(
-                    ".{}",
-                    self.context.names().field_text(self.mir, field)
-                ))
+                self.local_value(base)?
+                    .part(self.context.names().field_text(self.mir, field))
             };
             // An accessor field answers the function its getter returns.
             if self.reads_accessor(base_ty, field) {
@@ -2123,13 +2122,9 @@ impl FunctionEmitter<'_> {
                 format!(".{}", self.context.names().field_text(self.mir, field)),
             )));
         }
-        let field_text = {
-            let receiver = self.local_value(base)?;
-            receiver.postfix(format!(
-                ".{}",
-                self.context.names().field_text(self.mir, field)
-            ))
-        };
+        let field_text = self
+            .local_value(base)?
+            .part(self.context.names().field_text(self.mir, field));
         // An accessor field runs its getter on every read; see
         // `crate::accessor_prelude`.
         if self.reads_accessor(base_ty, field) {

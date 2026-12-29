@@ -60,3 +60,23 @@ fn an_asserted_absence_is_stored_in_a_union() -> TestResult {
         format!("nothing absent reaches this union:\n{plain}"),
     )
 }
+
+/// `Set<number | null> | number | null` and its like for maps and lists, narrowed
+/// to the container: its size, its members and what is added to it.
+#[test]
+fn unions_of_nullable_containers() -> TestResult {
+    verified_program("unions_of_nullable_containers", &[]).map(drop)
+}
+
+/// The same unions held by parameters, class fields and record values.
+#[test]
+fn unions_of_nullable_containers_held() -> TestResult {
+    verified_program("unions_of_nullable_containers_held", &[]).map(drop)
+}
+
+/// The same unions as the result of a generic call (`Set<T> | T`), and with
+/// `any` members.
+#[test]
+fn generic_unions_of_nullable_containers() -> TestResult {
+    verified_program("generic_unions_of_nullable_containers", &[]).map(drop)
+}

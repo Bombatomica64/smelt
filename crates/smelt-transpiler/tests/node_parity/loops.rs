@@ -88,3 +88,31 @@ fn for_in_skips_deleted_keys() -> TestResult {
     }
     Ok(())
 }
+
+/// A `for...of` over an untyped iterable steps its own iterator: an endless
+/// generator ends with the `break`, and items are made one at a time.
+#[test]
+fn untyped_iterables_step_by_step() -> TestResult {
+    verified_program("untyped_iterables_step_by_step", &[]).map(drop)
+}
+
+/// Leaving such a loop by `break`, `return`, `throw` or an outer `continue` calls
+/// the iterator's `return()` once; running out of items does not.
+#[test]
+fn early_exits_close_untyped_iterators() -> TestResult {
+    verified_program("early_exits_close_untyped_iterators", &[]).map(drop)
+}
+
+/// `for...of`, a spread and an array pattern over an untyped value throw a
+/// `TypeError` for one that is not iterable, `undefined` and `null` included.
+#[test]
+fn untyped_values_that_do_not_iterate() -> TestResult {
+    verified_program("untyped_values_that_do_not_iterate", &[]).map(drop)
+}
+
+/// When the body of a loop and the iterator's `return()` both throw, the body's
+/// error is the one reported; after `break` or `return` it is `return()`'s.
+#[test]
+fn errors_while_a_loop_closes() -> TestResult {
+    verified_program("errors_while_a_loop_closes", &[]).map(drop)
+}

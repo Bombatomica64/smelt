@@ -2,7 +2,7 @@
 //! hold one.
 
 use crate::common::TestResult;
-use crate::verify_node_parity;
+use crate::{verified_program, verify_node_parity};
 
 /// A class extending `Map` or `Set`: inherited, added and overridden members,
 /// constructor entries, a generic subclass and a subclass of a subclass.
@@ -80,4 +80,11 @@ fn an_object_joins_the_set_it_holds() -> TestResult {
 #[test]
 fn a_container_class_is_used_untyped() -> TestResult {
     verify_node_parity("container_classes_as_any")
+}
+
+/// A collection made with a declared `any` element type, or for a slot of one,
+/// holds any value, whatever its first items are.
+#[test]
+fn declared_any_collections() -> TestResult {
+    verified_program("declared_any_collections", &[]).map(drop)
 }

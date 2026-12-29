@@ -6,6 +6,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::checker_types::MemberRead;
 use crate::lowering::compound_operators::PlaceOperator;
+use crate::lowering::private_in::PrivateUse;
 use crate::lowering::specialization::StaticWriteTarget;
 use crate::lowering::stmt::destructured_pattern::DestructuringPattern;
 use oxc::ast::ast::{AssignmentTarget, Expression, SimpleAssignmentTarget};
@@ -72,20 +73,8 @@ impl ModuleBuilder<'_> {
             // The setter returns nothing: a static accessor write used as a
             // value (`a = (C.x = v)`) reads `undefined`.
             StaticWriteTarget::Accessor { setter, .. } => {
-                let callee = body.push_expr(Expr {
-                    kind: ExprKind::Item(setter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
-                    ty: self.item_expr_type(setter, span)?,
-                    span,
-                });
                 let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                body.push_expr(Expr {
-                    kind: ExprKind::Call {
-                        callee,
-                        args: vec![value],
-                    },
-                    ty: none_ty,
-                    span,
-                })
+                self.static_accessor_call(setter, vec![value], none_ty, span, body)?
             }
             StaticWriteTarget::Inherited {
                 access,
@@ -138,20 +127,8 @@ impl ModuleBuilder<'_> {
                         "a static accessor without a getter is read here",
                     ));
                 };
-                let callee = body.push_expr(Expr {
-                    kind: ExprKind::Item(getter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
-                    ty: self.item_expr_type(getter, span)?,
-                    span,
-                });
                 (
-                    body.push_expr(Expr {
-                        kind: ExprKind::Call {
-                            callee,
-                            args: Vec::new(),
-                        },
-                        ty,
-                        span,
-                    }),
+                    self.static_accessor_call(getter, Vec::new(), ty, span, body)?,
                     ty,
                 )
             }
@@ -205,6 +182,18 @@ impl ModuleBuilder<'_> {
         if let Some(write) = self.try_url_assignment_expression(assign, body)? {
             return Ok(Some(write));
         }
+        if let AssignmentTarget::PrivateFieldExpression(member) = &assign.left {
+            let private_use = PrivateUse::of_assignment(assign.operator);
+            let stored = self.on_private_class(
+                &member.object,
+                (member.field.name.as_str(), private_use),
+                body,
+                |this, tested| this.try_global_assignment_expression(assign, tested),
+            )?;
+            if stored.is_some() {
+                return Ok(stored);
+            }
+        }
         let Some(target) = self.assignment_target_mutable_global(&assign.left) else {
             return Ok(None);
         };
@@ -253,6 +242,17 @@ impl ModuleBuilder<'_> {
                 target
             }
             SimpleAssignmentTarget::PrivateFieldExpression(member) => {
+                let counted = self.on_private_class(
+                    &member.object,
+                    (member.field.name.as_str(), PrivateUse::Read),
+                    body,
+                    |this, tested| {
+                        this.try_global_update_expression(update, tested, keep_old_value)
+                    },
+                )?;
+                if counted.is_some() {
+                    return Ok(counted);
+                }
                 let Some(target) = self
                     .static_member_write_target(&member.object, &format!("#{}", member.field.name))
                 else {
@@ -332,7 +332,8 @@ impl ModuleBuilder<'_> {
         assign: &oxc::ast::ast::AssignmentExpression<'_>,
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
-        let target = self.assignment_target_expr(&assign.left, body)?;
+        let private_use = PrivateUse::of_assignment(assign.operator);
+        let target = self.assignment_target_expr(&assign.left, private_use, body)?;
         let value = self.assignment_value(assign, target, body)?;
         Ok((target, value))
     }
@@ -876,7 +877,7 @@ impl ModuleBuilder<'_> {
             let span = self.span(place.span().start, place.span().end);
             Stmt::Expr(self.static_target_store(storage, value, ty, span, body)?)
         } else {
-            let target = self.assignment_target_expr(place, body)?;
+            let target = self.assignment_target_expr(place, PrivateUse::Write, body)?;
             self.keep_missing_element(value, Self::expr_ty(body, target), body);
             self.store_statement(target, value, body)
         };
@@ -1358,7 +1359,7 @@ impl ModuleBuilder<'_> {
         want_value: bool,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let span = self.span(assign.span.start, assign.span.end);
-        let target = self.assignment_target_expr(&assign.left, body)?;
+        let target = self.assignment_target_expr(&assign.left, PrivateUse::Read, body)?;
         let target_ty = Self::expr_ty(body, target);
         let current = self.logical_assignment_current_read(target, body);
         let current_ty = Self::expr_ty(body, current);
@@ -1603,6 +1604,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn assignment_target_expr(
         &mut self,
         target: &AssignmentTarget<'_>,
+        private_use: PrivateUse,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         match target {
@@ -1617,7 +1619,7 @@ impl ModuleBuilder<'_> {
             }
             AssignmentTarget::PrivateFieldExpression(member) => self.private_field_member(
                 &member.object,
-                member.field.name.as_str(),
+                (member.field.name.as_str(), private_use),
                 member.span,
                 body,
             ),
@@ -1648,7 +1650,7 @@ impl ModuleBuilder<'_> {
             }
             SimpleAssignmentTarget::PrivateFieldExpression(member) => self.private_field_member(
                 &member.object,
-                member.field.name.as_str(),
+                (member.field.name.as_str(), PrivateUse::Read),
                 member.span,
                 body,
             ),
@@ -1669,10 +1671,18 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn private_field_member(
         &mut self,
         object: &Expression<'_>,
-        field_name: &str,
+        (field_name, private_use): (&str, PrivateUse),
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(read) =
+            self.on_private_class(object, (field_name, private_use), body, |this, tested| {
+                this.private_field_member(object, (field_name, private_use), span, tested)
+                    .map(Some)
+            })?
+        {
+            return Ok(read);
+        }
         // `C.#n` (or `this.#n` in a static initializer or method) names a
         // private STATIC of the class, read like its public statics.
         if let Some(read) =
@@ -1681,6 +1691,7 @@ impl ModuleBuilder<'_> {
             return Ok(read);
         }
         let receiver = self.expression(object, body)?;
+        let receiver = self.private_receiver(receiver, field_name, private_use, body);
         let receiver_ty = Self::expr_ty(body, receiver);
         // A private name is not the property of the same spelling; see
         // `intern_private_name`.

@@ -78,3 +78,19 @@ fn library_directories() -> TestResult {
 fn library_values_without_a_type() -> TestResult {
     verified_program("library_values_without_a_type").map(drop)
 }
+
+/// Behaviour, against `CPython`: an `OSError` the program makes, itself or by a
+/// class of its own, tells the number, the text and the files among its arguments
+/// and is of the class its number has.
+#[test]
+fn os_errors_of_the_program() -> TestResult {
+    verified_program("os_errors_of_the_program").map(drop)
+}
+
+/// Behaviour, against `CPython`: one program that exits with a status and raises
+/// for its files, whose command line and commands take paths, and whose
+/// conditions name their value.
+#[test]
+fn exits_and_failed_files() -> TestResult {
+    verified_program("exits_and_failed_files").map(drop)
+}

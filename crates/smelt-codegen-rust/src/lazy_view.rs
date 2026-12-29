@@ -47,19 +47,20 @@
 
 use crate::rust::RustExpr;
 
-/// The erased object for a reference record whose snapshot waits for first use.
+/// The statement that names the reference record `smelt_object_value` as the
+/// whole its markers and methods are read from.
+pub(crate) const WHOLE_BY_REFERENCE: &str = "let smelt_struct_value = &smelt_object_value; ";
+
+/// The erased object for the reference record `smelt_object_value` whose snapshot
+/// waits for first use.
 ///
-/// `id_text` is the record's stable identity, `build_body` the statements that
+/// `id_text` is the record's stable identity and `build_body` the statements that
 /// fill `smelt_object_entries` from `smelt_object_value`/`smelt_struct_value`
-/// (the same text the eager view runs), and `handle` the live handle, which is
-/// both captured by the builder and stamped as the origin.
-pub(crate) fn lazy_reference_object_expr(
-    id_text: &RustExpr,
-    build_body: &str,
-    handle: &str,
-) -> RustExpr {
+/// (the same text the eager view runs). The builder captures a count of the
+/// handle, and the handle itself is stamped as the origin.
+pub(crate) fn lazy_reference_object_expr(id_text: &RustExpr, build_body: &str) -> RustExpr {
     RustExpr::atom(format!(
-        "SmeltObject::lazy_with_id({id_text}, {{ let smelt_lazy_handle = {handle}.clone(); move || {{ let smelt_object_value = smelt_lazy_handle; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::new(); {build_body}smelt_object_entries }} }}).smelt_with_origin({handle}.clone())",
+        "SmeltObject::lazy_with_id({id_text}, {{ let smelt_object_value = smelt_object_value.clone(); move || {{ {WHOLE_BY_REFERENCE}let mut smelt_object_entries = Vec::new(); {build_body}smelt_object_entries }} }}).smelt_with_origin(smelt_object_value)",
         id_text = id_text.delimited()
     ))
 }

@@ -31,7 +31,7 @@ impl ModuleBuilder<'_> {
 
     /// The diagnostic for a use of an imported name Smelt has no mapping for:
     /// `Fraction(1, 3)` after `from fractions import Fraction`, `fractions.Fraction`,
-    /// `sys.argv`. It names the API, where the generic fallback would only say
+    /// `sys.version_info`. It names the API, where the generic fallback would only say
     /// that the call or name is not understood. `None` when `callee` does not
     /// reach through an import, or reaches a module of this program.
     pub(super) fn unmapped_import_use(&self, callee: &Expr, span: Span) -> Option<SmeltError> {
@@ -286,6 +286,16 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         match member {
+            "escape" if call.arguments.keywords.is_empty() && call.arguments.args.len() == 1 => {
+                let text = self.expression(&call.arguments.args[0], body)?;
+                self.require_string_exprs(&[text], body, call.range())?;
+                let ty = self.intern_type(Type::PyStr);
+                Ok(Some(body.push_expr(HirExpr {
+                    kind: ExprKind::PyStrCall { op: smelt_hir::PyStrOp::RegexEscape, args: vec![text] },
+                    ty,
+                    span: self.span(call.range()),
+                })))
+            }
             "sub" => {
                 if call.arguments.args.len() != 3 || !call.arguments.keywords.is_empty() {
                     return Err(SmeltError::unsupported(
@@ -479,7 +489,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Ensure HIR expressions have string type.
-    fn require_string_exprs(
+    pub(super) fn require_string_exprs(
         &self,
         exprs: &[smelt_hir::ExprId],
         body: &Body,

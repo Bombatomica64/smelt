@@ -195,7 +195,7 @@ impl ModuleBuilder<'_> {
             ty: self.ctx.krate.types.intern(Type::UNDEFINED),
             span: self.span(span.start, span.end),
         });
-        let is_absent = self.comparison_expr(smelt_hir::BinOp::Eq, receiver, none, span, body);
+        let is_absent = self.absence_test(smelt_hir::BinOp::Eq, receiver, none, span, body);
         let present = self.unary_bool_expr(smelt_hir::UnaryOp::Not, is_absent, span, body);
         body.push_expr(Expr {
             kind: ExprKind::Conditional {
@@ -1214,8 +1214,11 @@ impl ModuleBuilder<'_> {
         // With no Set-shaped hint, the set TypeScript resolved for this `new`
         // decides the element type (`new Set(['a', 2])` is a `Set<string |
         // number>`), never the first element alone.
+        let hinted_set = type_hint
+            .and_then(|hint| self.set_type_from_hint(hint))
+            .filter(|set| Some(*set) == type_hint || !self.type_mentions_type_param(*set));
         let type_hint = match type_hint {
-            Some(hint) if matches!(self.ctx.krate.types.get(hint), Some(Type::Set(_))) => Some(hint),
+            _ if hinted_set.is_some() => hinted_set,
             other => self
                 .checker_call_type(new_expr.span.start, new_expr.span.end)
                 .filter(|checked| {
@@ -1292,17 +1295,13 @@ impl ModuleBuilder<'_> {
                 // from the surrounding expression (spread, argument slot) and
                 // must not reject the constructor.
                 // An explicit `new Set<T>([..])` states the element type; the
-                // first item's type is only the fallback inference. An `any`
-                // argument opts out of checking rather than declaring a
-                // boundary, so the items still refine it (an `unknown` one must
-                // hold any value and is kept).
+                // first item's type is only the fallback inference.
                 let ty = if let Some(hint) = type_hint
                     && matches!(self.ctx.krate.types.get(hint), Some(Type::Set(_)))
                 {
                     hint
                 } else if let Some(type_args) = &new_expr.type_arguments
                     && let [item] = type_args.params.as_slice()
-                    && !matches!(item, oxc::ast::ast::TSType::TSAnyKeyword(_))
                 {
                     let item_ty = self.ts_type_to_hir(item)?;
                     self.ctx.krate.types.intern(Type::Set(item_ty))

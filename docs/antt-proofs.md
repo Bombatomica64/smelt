@@ -52,6 +52,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
 | `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means. `walk_checks.rs` asks the same summary, counting writes to maps, sets, records and dicts, whether a loop leaves what it walks alone: it then steps over the storage itself, and a Python one drops its size check. Counting only the writes that can take a property away, it asks whether a `for...in` may skip the test that its key is still there |
 | `Captures` | `reassigned_after` in `capture_paths.rs`: may a closure copy the variable it captures? | `copied_sound`: after `copied`, whatever the body runs next leaves the captured variable as it was. `older_kept`: a variable that has started anew leaves the older one alone |
+| `Parts` | `part_on_last_use.rs` with `flow_graph/parts.rs`: may a field or a tuple item be moved out of a variable that is read later? | `reads_find`: where the notes follow from each other, every read of a part finds it in the variable, whatever ran before: another turn of a loop, a branch or a handler. `noted_there`: so does every part noted at a place. `taken_gone`: a part that is not noted is gone after its read, so the notes are needed |
 | `Compared` | `lists_only_compared` in `compared_lists.rs`: may a list read out of an erased array, or the lists of a dictionary read out of an erased object, hold copies of their elements? | `compared_sound`: where every statement between the conversion and the operation that reads the list only builds a value, the operation reads what the array held at the conversion. `dictionary_sound`: the same for the array at every key of a dictionary. `acting_differs`: one other statement is enough for the two to differ. That the statements the Rust lists as building write no list is tested, not proved |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
 | `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
@@ -113,7 +114,7 @@ There is no axiom and no hole. Notes on the edges:
 - A parameter needs no rule of its own. A call is an edge from the arguments to the parameters, and
   `Flow.invariant` holds for any graph.
 | `Sharing` | the model of `sharing.rs` in `smelt-mir`: which values are handed on without a copy ([`sharing.md`](sharing.md)) | `shares_as_copies`, `reads_same`: a program whose answer has no clash on any path reads at every look what it reads when every site copies |
-| `Settled` | `settled` in `sharing/check.rs`: the check of a whole answer | `settled_valid`: what it accepts has no clash on any path, whatever notes it is given |
+| `Settled` | `settled` in `sharing/check.rs`: the check of a whole answer | `settled_valid`: what it accepts has no clash on any path, whatever notes it is given. The notes of a block may leave out a reference that nothing uses from there on (`only`) |
 | `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
 
 ## What stays trusted
@@ -153,6 +154,9 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `Installed`: that `module_references.rs` lists every function a statement or a body names, that a function is
   called only by code that was given it, and that a member with one assignment is never deleted (`prototype_members.rs`
   leaves the others to the prototype object). A mistake there calls a member that Node says is not there;
+- for `Parts`: that the liveness of `flow_graph` gives notes that follow from each other, along the edges of a call that
+  throws too, and that it counts every read of the whole variable as one of each part. A mistake there is a use of a
+  moved value, which rustc refuses: never a wrong value;
 - for `Captures`: which statement assigns a variable or starts it anew, that the closure itself does not write it
   (that is another reason to share the cell);
 - for `Copies`: that a `number` local which no closure captures changes only where a statement or a call defines it,
@@ -814,6 +818,7 @@ fail too.
 | a temporary filled again while it is read | `stores_apart`, `holds_apart`, `moves_apart` | 1 |
 | a reference to a reference points to its variable | `covers_turned` | 2 |
 | the notes of the next block need not follow | `arrived` | 0: the notes of the cases are the least ones |
+| they may leave out the references that are used, not the others | `points_only` | 0: the same |
 | `Sharing`: a reference is read at its own variable | `read_noted`, `at_lent`, `covers_turned` | not counted |
 
 And in the Rust of `check.rs`: the first six fail the shared cases, and all but the temporary fail the random programs
