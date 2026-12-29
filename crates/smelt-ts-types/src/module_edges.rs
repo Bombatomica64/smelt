@@ -73,10 +73,10 @@ pub(crate) fn resolver_of(
                 program_path(&edge.target),
             );
     }
-    let edges = Arc::new(by_importer);
+    let named = Arc::new(by_importer);
     Arc::new(move |options| {
         Box::new(EdgeResolver {
-            edges: Arc::clone(&edges),
+            edges: Arc::clone(&named),
             installed: Box::new(tsrs_module::new_resolver(options)),
         })
     })

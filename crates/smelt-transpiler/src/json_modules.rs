@@ -44,11 +44,11 @@ fn expression(json: &str) -> serde_json::Result<String> {
             .into_iter()
             .map(|(key, value)| {
                 let name = serde_json::to_string(&key)?;
-                let value = expression(value.get())?;
+                let meant = expression(value.get())?;
                 Ok(if key == "__proto__" {
-                    format!("[{name}]: {value}")
+                    format!("[{name}]: {meant}")
                 } else {
-                    format!("{name}: {value}")
+                    format!("{name}: {meant}")
                 })
             })
             .collect::<serde_json::Result<Vec<_>>>()?;
