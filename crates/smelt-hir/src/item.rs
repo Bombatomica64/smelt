@@ -256,6 +256,42 @@ pub enum PyEnumData {
     Str,
 }
 
+/// The names of the class made for a Python `TypedDict` that no key's field takes.
+const TYPED_DICT_MEMBERS: [&str; 10] = [
+    "self",
+    "smelt_order",
+    "smelt_rest",
+    "ordered_keys",
+    "add_key",
+    "as_dict",
+    "take_entries",
+    "joined_keys",
+    "key_at",
+    "item_at",
+];
+
+/// How the members of one key, or of one class, start.
+const TYPED_DICT_PREFIXES: [&str; 8] = [
+    "get_",
+    "set_",
+    "remove_",
+    "has_",
+    "item_of_",
+    "set_item_of_",
+    "remove_item_of_",
+    "copy_of_",
+];
+
+/// Whether `name` is that of a member Smelt adds to the class of a Python
+/// `TypedDict`. The field of a key never has such a name.
+#[must_use]
+pub fn is_typed_dict_member(name: &str) -> bool {
+    TYPED_DICT_MEMBERS.contains(&name)
+        || TYPED_DICT_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+}
+
 /// The methods of a Python `TypedDict` that code without its type calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TypedDictMethods<Id> {
