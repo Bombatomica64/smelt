@@ -1,0 +1,312 @@
+-- Which slots of a type like `"open" | "closed"` may be a Rust enum. TypeScript's types do not decide it: a cast,
+-- a write through a wider type, or a default that Smelt makes up can put another text there.
+--
+-- A slot is a local, a field of a record type or the elements of a list type. A cell is a piece of storage: it is
+-- made at one slot, its home, and seen at more slots when the object it is in is handed on at another type. A write
+-- at any slot a cell is seen at changes the cell. Only which text it is matters, so a text is a number.
+--
+-- `sure` holds the homes whose cells only ever hold the texts `texts` gives them, and `reach` says at which slots
+-- a cell of a home may be seen. How the two were found needs no trust: `closed` checks them. The theorem holds for
+-- every order in which the statements run, any number of times.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Default use In
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌≡◌
+
+unfoldable pub mem : ℕ → List ℕ → Bool
+mem t [] = false
+mem t (u ∷ us) = eqb u t || mem t us
+
+unfoldable pub within : List ℕ → List ℕ → Bool
+within [] us = true
+within (t ∷ ts) us = mem t us && within ts us
+
+pub data Made : Type 0 where
+  text : ℕ → Made  -- one written in the program, or a default that Smelt makes up
+  read : ℕ → Made  -- what a cell seen at that slot holds
+  other : Made     -- a text from elsewhere
+
+-- the slot that is written, and what is written to it
+abbrev pub Def : Type 0
+Def = ℕ × Made
+
+unfoldable pub put : {A : Type 0} → (ℕ → A) → ℕ → A → ℕ → A
+put σ x a y = cond (eqb y x) a (σ y)
+
+-- the texts such a definition can give, where `σ` is what the cells hold and `at` where they are seen
+pub data Value (σ : ℕ → ℕ) (at : ℕ → ℕ → Bool) : Made → ℕ → Type 0 where
+  written : {t : ℕ} → Value σ at (text t) t
+  held : {c k : ℕ} → at c k ≡ true → Value σ at (read k) (σ c)
+  given : {t : ℕ} → Value σ at other t
+
+-- every state the program can be in. `born` is the definition each cell was made by: the program does not have
+-- it, the proof reads it.
+pub data Run (births writes : List Def) (casts : List (ℕ × ℕ))
+    : (ℕ → ℕ) → (ℕ → ℕ → Bool) → (ℕ → Def) → Type 0 where
+  start : Run births writes casts (λ c. 0) (λ c. λ k. false) (λ c. (0, other))
+  make : {σ : ℕ → ℕ} {at : ℕ → ℕ → Bool} {born : ℕ → Def} {d : Def} {t : ℕ} (c : ℕ)
+    → Run births writes casts σ at born → ((k : ℕ) → at c k ≡ false) → In d births → Value σ at d.1 t
+    → Run births writes casts (put σ c t) (put at c (λ k. eqb k d.0)) (put born c d)
+  write : {σ : ℕ → ℕ} {at : ℕ → ℕ → Bool} {born : ℕ → Def} {d : Def} {t : ℕ} (c : ℕ)
+    → Run births writes casts σ at born → at c d.0 ≡ true → In d writes → Value σ at d.1 t
+    → Run births writes casts (put σ c t) at born
+  hand : {σ : ℕ → ℕ} {at : ℕ → ℕ → Bool} {born : ℕ → Def} {e : ℕ × ℕ} (c : ℕ)
+    → Run births writes casts σ at born → at c e.0 ≡ true → In e casts
+    → Run births writes casts σ (put at c (λ k. eqb k e.1 || at c k)) born
+
+-- does every cell seen at k hold one of `us`? Its home has to be sure, and of no other text.
+unfoldable pub fits : List Def → (ℕ → Bool) → (ℕ → List ℕ) → (ℕ → ℕ → Bool) → ℕ → List ℕ → Bool
+fits [] sure texts reach k us = true
+fits (d ∷ ds) sure texts reach k us =
+    (not (reach d.0 k) || (sure d.0 && within (texts d.0) us)) && fits ds sure texts reach k us
+
+-- is what a definition gives one of `us`?
+unfoldable pub gives : List Def → (ℕ → Bool) → (ℕ → List ℕ) → (ℕ → ℕ → Bool) → Made → List ℕ → Bool
+gives bs sure texts reach (text t) us = mem t us
+gives bs sure texts reach (read k) us = fits bs sure texts reach k us
+gives bs sure texts reach other us = false
+
+unfoldable pub all : {A : Type 0} → (A → Bool) → List A → Bool
+all p [] = true
+all p (x ∷ xs) = p x && all p xs
+
+-- a cell is seen where it is made; it starts with one of its texts
+unfoldable pub starts : List Def → (ℕ → Bool) → (ℕ → List ℕ) → (ℕ → ℕ → Bool) → Def → Bool
+starts bs sure texts reach d = reach d.0 d.0 && (not (sure d.0) || gives bs sure texts reach d.1 (texts d.0))
+
+-- for the home h of a cell: a write where it may be seen gives one of its texts
+unfoldable pub keeps : List Def → (ℕ → Bool) → (ℕ → List ℕ) → (ℕ → ℕ → Bool) → Def → Def → Bool
+keeps bs sure texts reach h w =
+    not (reach h.0 w.0 && sure h.0) || gives bs sure texts reach w.1 (texts h.0)
+
+-- and where it is handed on, it is known to be seen
+unfoldable pub follows : (ℕ → ℕ → Bool) → Def → ℕ × ℕ → Bool
+follows reach h e = not (reach h.0 e.0) || reach h.0 e.1
+
+unfoldable pub closed : List Def → List Def → List (ℕ × ℕ) → (ℕ → Bool) → (ℕ → List ℕ) → (ℕ → ℕ → Bool) → Bool
+closed bs ws cs sure texts reach =
+    all (starts bs sure texts reach) bs
+      && (all (λ h. all (keeps bs sure texts reach h) ws) bs && all (λ h. all (follows reach h) cs) bs)
+
+pub data Answer : Type 0 where
+  variants : Answer    -- the slot is an enum of the texts of its type
+  stays_text : Answer  -- it stays a string
+
+-- may the slot k be an enum of the texts `us`?
+unfoldable pub plan : List Def → List Def → List (ℕ × ℕ) → (ℕ → Bool) → (ℕ → List ℕ) → (ℕ → ℕ → Bool)
+    → ℕ → List ℕ → Answer
+plan bs ws cs sure texts reach k us =
+    cond (closed bs ws cs sure texts reach && fits bs sure texts reach k us) variants stays_text
+
+split : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+split true b e = (refl, e)
+split false b e = absurd (grind_qf e)
+
+implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+implied true b e h = e
+implied false b e h = absurd (grind_qf h)
+
+same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same a b = (eqb-eq-true_iff a b).0
+
+all_at : {A : Type 0} (p : A → Bool) (xs : List A) (x : A) → all p xs ≡ true → In x xs → p x ≡ true
+unfolding all
+all_at p [] x e i = absurd i
+all_at p (y ∷ ys) x e (inl q) = subst (λ z. p z ≡ true) q (split (p y) (all p ys) e).0
+all_at p (y ∷ ys) x e (inr i) = all_at p ys x (split (p y) (all p ys) e).1 i
+
+within_mem : (ts us : List ℕ) (t : ℕ) → within ts us ≡ true → mem t ts ≡ true → mem t us ≡ true
+unfolding mem within
+within_mem [] us t w m = absurd (grind_qf m)
+within_mem (v ∷ ts) us t w m =
+    let q = split (mem v us) (within ts us) w in
+    go (eqb v t) refl q.0 (within_mem ts us t q.1)
+  where
+    go : (b : Bool) → eqb v t ≡ b → mem v us ≡ true → (mem t ts ≡ true → mem t us ≡ true) → mem t us ≡ true
+    go true e h rest = subst (λ z. mem z us ≡ true) (same v t e) h
+    go false e h rest = rest (grind_qf (e, m))
+
+fits_at : (bs : List Def) (sure : ℕ → Bool) (texts : ℕ → List ℕ) (reach : ℕ → ℕ → Bool) (k : ℕ) (us : List ℕ)
+    (d : Def) → fits bs sure texts reach k us ≡ true → In d bs → reach d.0 k ≡ true
+    → (sure d.0 && within (texts d.0) us) ≡ true
+unfolding fits
+fits_at [] sure texts reach k us d f i r = absurd i
+fits_at (e ∷ es) sure texts reach k us d f (inl q) r =
+    subst (λ z. (sure z.0 && within (texts z.0) us) ≡ true) q
+      (implied (reach e.0 k) (sure e.0 && within (texts e.0) us)
+        (split (not (reach e.0 k) || (sure e.0 && within (texts e.0) us)) (fits es sure texts reach k us) f).0
+        (subst (λ z. reach z.0 k ≡ true) (sym q) r))
+fits_at (e ∷ es) sure texts reach k us d f (inr i) r =
+    fits_at es sure texts reach k us d
+      (split (not (reach e.0 k) || (sure e.0 && within (texts e.0) us)) (fits es sure texts reach k us) f).1 i r
+
+-- what is true of a cell: where it is seen it is known to be, and if its home is sure it holds one of its texts
+abbrev Fine : List Def → (ℕ → Bool) → (ℕ → List ℕ) → (ℕ → ℕ → Bool) → (ℕ → Bool) → ℕ → Def → Type 0
+Fine bs sure texts reach seen t d = (k : ℕ) → seen k ≡ true
+    → (reach d.0 k ≡ true) × (In d bs × (sure d.0 ≡ true → mem t (texts d.0) ≡ true))
+
+gives_sound : (bs : List Def) (sure : ℕ → Bool) (texts : ℕ → List ℕ) (reach : ℕ → ℕ → Bool)
+    (σ : ℕ → ℕ) (at : ℕ → ℕ → Bool) (born : ℕ → Def)
+    → ((c : ℕ) → Fine bs sure texts reach (at c) (σ c) (born c))
+    → (m : Made) (t : ℕ) (us : List ℕ) → gives bs sure texts reach m us ≡ true → Value σ at m t → mem t us ≡ true
+unfolding gives
+gives_sound bs sure texts reach σ at born good m t us g written = g
+gives_sound bs sure texts reach σ at born good m t us g (held {c = c} {k = k} h) =
+    let f = good c k h in
+    let q = split (sure (born c).0) (within (texts (born c).0) us)
+              (fits_at bs sure texts reach k us (born c) g f.1.0 f.0) in
+    within_mem (texts (born c).0) us (σ c) q.1 (f.1.1 q.0)
+gives_sound bs sure texts reach σ at born good m t us g given = absurd (grind_qf g)
+
+-- the three statements keep that true of every cell
+made_fine : (bs ws : List Def) (cs : List (ℕ × ℕ)) (sure : ℕ → Bool) (texts : ℕ → List ℕ) (reach : ℕ → ℕ → Bool)
+    → closed bs ws cs sure texts reach ≡ true
+    → (σ : ℕ → ℕ) (at : ℕ → ℕ → Bool) (born : ℕ → Def)
+    → ((y : ℕ) → Fine bs sure texts reach (at y) (σ y) (born y))
+    → (c : ℕ) (d : Def) (t : ℕ) → In d bs → Value σ at d.1 t
+    → (x : ℕ) → Fine bs sure texts reach (put at c (λ k. eqb k d.0) x) (put σ c t x) (put born c d x)
+unfolding closed starts put
+made_fine bs ws cs sure texts reach e σ at born good c d t i v x = go (eqb x c) (good x)
+  where
+    s : (reach d.0 d.0 && (not (sure d.0) || gives bs sure texts reach d.1 (texts d.0))) ≡ true
+    s = all_at (starts bs sure texts reach) bs d
+          (split (all (starts bs sure texts reach) bs)
+            (all (λ h. all (keeps bs sure texts reach h) ws) bs && all (λ h. all (follows reach h) cs) bs) e).0 i
+    new : Fine bs sure texts reach (λ k. eqb k d.0) t d
+    new k h =
+        let q = split (reach d.0 d.0) (not (sure d.0) || gives bs sure texts reach d.1 (texts d.0)) s in
+        (subst (λ z. reach d.0 z ≡ true) (sym (same k d.0 h)) q.0,
+          (i, λ y. gives_sound bs sure texts reach σ at born good d.1 t (texts d.0)
+                (implied (sure d.0) (gives bs sure texts reach d.1 (texts d.0)) q.1 y) v))
+    go : (b : Bool) → Fine bs sure texts reach (at x) (σ x) (born x)
+        → Fine bs sure texts reach (cond b (λ k. eqb k d.0) (at x)) (cond b t (σ x)) (cond b d (born x))
+    go true old = new
+    go false old = old
+
+written_fine : (bs ws : List Def) (cs : List (ℕ × ℕ)) (sure : ℕ → Bool) (texts : ℕ → List ℕ) (reach : ℕ → ℕ → Bool)
+    → closed bs ws cs sure texts reach ≡ true
+    → (σ : ℕ → ℕ) (at : ℕ → ℕ → Bool) (born : ℕ → Def)
+    → ((y : ℕ) → Fine bs sure texts reach (at y) (σ y) (born y))
+    → (c : ℕ) (d : Def) (t : ℕ) → at c d.0 ≡ true → In d ws → Value σ at d.1 t
+    → (x : ℕ) → Fine bs sure texts reach (at x) (put σ c t x) (born x)
+unfolding closed keeps put
+written_fine bs ws cs sure texts reach e σ at born good c d t w i v x = go (eqb x c) refl (good x)
+  where
+    parts : (all (λ h. all (keeps bs sure texts reach h) ws) bs ≡ true) × (all (λ h. all (follows reach h) cs) bs ≡ true)
+    parts = split (all (λ h. all (keeps bs sure texts reach h) ws) bs) (all (λ h. all (follows reach h) cs) bs)
+        (split (all (starts bs sure texts reach) bs)
+          (all (λ h. all (keeps bs sure texts reach h) ws) bs && all (λ h. all (follows reach h) cs) bs) e).1
+    stored : Fine bs sure texts reach (at c) t (born c)
+    stored k h =
+        let here = good c d.0 w in
+        let there = good c k h in
+        (there.0, (there.1.0, λ y.
+          gives_sound bs sure texts reach σ at born good d.1 t (texts (born c).0)
+            (implied (reach (born c).0 d.0 && sure (born c).0) (gives bs sure texts reach d.1 (texts (born c).0))
+              (all_at (keeps bs sure texts reach (born c)) ws d
+                (all_at (λ h. all (keeps bs sure texts reach h) ws) bs (born c) parts.0 here.1.0) i)
+              (grind_qf (here.0, y))) v))
+    go : (b : Bool) → eqb x c ≡ b → Fine bs sure texts reach (at x) (σ x) (born x)
+        → Fine bs sure texts reach (at x) (cond b t (σ x)) (born x)
+    go true q old = subst (λ y. Fine bs sure texts reach (at y) t (born y)) (sym (same x c q)) stored
+    go false q old = old
+
+handed_fine : (bs ws : List Def) (cs : List (ℕ × ℕ)) (sure : ℕ → Bool) (texts : ℕ → List ℕ) (reach : ℕ → ℕ → Bool)
+    → closed bs ws cs sure texts reach ≡ true
+    → (σ : ℕ → ℕ) (at : ℕ → ℕ → Bool) (born : ℕ → Def)
+    → ((y : ℕ) → Fine bs sure texts reach (at y) (σ y) (born y))
+    → (c : ℕ) (p : ℕ × ℕ) → at c p.0 ≡ true → In p cs
+    → (x : ℕ) → Fine bs sure texts reach (put at c (λ k. eqb k p.1 || at c k) x) (σ x) (born x)
+unfolding closed follows put
+handed_fine bs ws cs sure texts reach e σ at born good c p w i x = go (eqb x c) refl (good x)
+  where
+    parts : (all (λ h. all (keeps bs sure texts reach h) ws) bs ≡ true) × (all (λ h. all (follows reach h) cs) bs ≡ true)
+    parts = split (all (λ h. all (keeps bs sure texts reach h) ws) bs) (all (λ h. all (follows reach h) cs) bs)
+        (split (all (starts bs sure texts reach) bs)
+          (all (λ h. all (keeps bs sure texts reach h) ws) bs && all (λ h. all (follows reach h) cs) bs) e).1
+    more : Fine bs sure texts reach (λ k. eqb k p.1 || at c k) (σ c) (born c)
+    more k h = pick (eqb k p.1) refl h
+      where
+        was : (reach (born c).0 p.0 ≡ true) × (In (born c) bs × (sure (born c).0 ≡ true → mem (σ c) (texts (born c).0) ≡ true))
+        was = good c p.0 w
+        pick : (b : Bool) → eqb k p.1 ≡ b → (b || at c k) ≡ true
+            → (reach (born c).0 k ≡ true) × (In (born c) bs × (sure (born c).0 ≡ true → mem (σ c) (texts (born c).0) ≡ true))
+        pick true q j =
+            (subst (λ z. reach (born c).0 z ≡ true) (sym (same k p.1 q))
+              (implied (reach (born c).0 p.0) (reach (born c).0 p.1)
+                (all_at (follows reach (born c)) cs p
+                  (all_at (λ h. all (follows reach h) cs) bs (born c) parts.1 was.1.0) i) was.0), was.1)
+        pick false q j = good c k j
+    go : (b : Bool) → eqb x c ≡ b → Fine bs sure texts reach (at x) (σ x) (born x)
+        → Fine bs sure texts reach (cond b (λ k. eqb k p.1 || at c k) (at x)) (σ x) (born x)
+    go true q old = subst (λ y. Fine bs sure texts reach (λ k. eqb k p.1 || at c k) (σ y) (born y)) (sym (same x c q)) more
+    go false q old = old
+
+invariant : (bs ws : List Def) (cs : List (ℕ × ℕ)) (sure : ℕ → Bool) (texts : ℕ → List ℕ) (reach : ℕ → ℕ → Bool)
+    → closed bs ws cs sure texts reach ≡ true
+    → (σ : ℕ → ℕ) (at : ℕ → ℕ → Bool) (born : ℕ → Def) → Run bs ws cs σ at born
+    → (c : ℕ) → Fine bs sure texts reach (at c) (σ c) (born c)
+invariant bs ws cs sure texts reach e σ at born start = λ x. λ k. λ h. absurd (grind_qf h)
+invariant bs ws cs sure texts reach e σ at born
+    (make {σ = ρ} {at = seen} {born = from} {d = d} {t = t} c r fresh i v) =
+    made_fine bs ws cs sure texts reach e ρ seen from
+      (invariant bs ws cs sure texts reach e ρ seen from r) c d t i v
+invariant bs ws cs sure texts reach e σ at born (write {σ = ρ} {d = d} {t = t} c r w i v) =
+    written_fine bs ws cs sure texts reach e ρ at born
+      (invariant bs ws cs sure texts reach e ρ at born r) c d t w i v
+invariant bs ws cs sure texts reach e σ at born (hand {at = seen} {e = p} c r w i) =
+    handed_fine bs ws cs sure texts reach e σ seen born
+      (invariant bs ws cs sure texts reach e σ seen born r) c p w i
+
+-- where the plan answers `variants`, whatever is stored at the slot, under any other name it has, is one of the
+-- texts of its type, at every point of every run
+pub variants_sound : (bs ws : List Def) (cs : List (ℕ × ℕ)) (sure : ℕ → Bool) (texts : ℕ → List ℕ)
+    (reach : ℕ → ℕ → Bool) (k : ℕ) (us : List ℕ) → plan bs ws cs sure texts reach k us ≡ variants
+    → (σ : ℕ → ℕ) (at : ℕ → ℕ → Bool) (born : ℕ → Def) → Run bs ws cs σ at born
+    → (c : ℕ) → at c k ≡ true → mem (σ c) us ≡ true
+unfolding plan gives
+variants_sound bs ws cs sure texts reach k us e σ at born r c h =
+    go (closed bs ws cs sure texts reach && fits bs sure texts reach k us) refl e
+  where
+    go : (b : Bool) → (closed bs ws cs sure texts reach && fits bs sure texts reach k us) ≡ b
+        → cond b variants stays_text ≡ variants → mem (σ c) us ≡ true
+    go false q w = absurd (grind_qf w)
+    go true q w =
+        let p = split (closed bs ws cs sure texts reach) (fits bs sure texts reach k us) q in
+        gives_sound bs sure texts reach σ at born (invariant bs ws cs sure texts reach p.0 σ at born r)
+          (read k) (σ c) us p.1 (held h)
+
+-- the enum value of a text is its place in the union
+unfoldable pub variant : List ℕ → ℕ → ℕ
+variant [] t = 0
+variant (u ∷ us) t = cond (eqb u t) 0 (suc (variant us t))
+
+unfoldable pub spelled : List ℕ → ℕ → ℕ
+spelled [] n = 0
+spelled (u ∷ us) zero = u
+spelled (u ∷ us) (suc n) = spelled us n
+
+-- the enum value gives its text back
+pub spelled_back : (us : List ℕ) (t : ℕ) → mem t us ≡ true → spelled us (variant us t) ≡ t
+unfolding mem variant spelled
+spelled_back [] t m = absurd (grind_qf m)
+spelled_back (u ∷ us) t m = go (eqb u t) refl (spelled_back us t)
+  where
+    go : (b : Bool) → eqb u t ≡ b → (mem t us ≡ true → spelled us (variant us t) ≡ t)
+        → spelled (u ∷ us) (cond b 0 (suc (variant us t))) ≡ t
+    go true e rest = same u t e
+    go false e rest = rest (grind_qf (e, m))
+
+-- so two of them are the same exactly where the texts are: `===`, `switch` and keys may use the enum
+pub same_variant : (us : List ℕ) (t u : ℕ) → mem t us ≡ true → mem u us ≡ true
+    → variant us t ≡ variant us u → t ≡ u
+same_variant us t u m n e =
+    subst (λ z. z ≡ u) (spelled_back us t m) (subst (λ z. spelled us z ≡ u) (sym e) (spelled_back us u n))
+
+-- to unfold this is to unfold the functions that a case runs
+unfoldable pub runs : Unit {0}
+unfolding mem within fits gives all starts keeps follows closed plan
+runs = tt
