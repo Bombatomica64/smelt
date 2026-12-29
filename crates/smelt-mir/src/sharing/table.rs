@@ -16,6 +16,7 @@ use super::decide::{Decision, Search, decide};
 use super::runs::{Prices, copied_today, estimate, second_choice};
 use super::search::Method;
 use super::signatures::{Exports, Signatures};
+use super::size::sizes;
 use super::translate::{Model, Outside, Source, Spot};
 use super::views::{self, Views};
 use super::{Body, Name, Site};
@@ -187,6 +188,8 @@ pub(super) struct Program {
     writes: ListWrites,
     /// The temporaries that only name a field.
     fields: FieldNames,
+    /// How much a copy at each site copies.
+    pub sizes: Vec<u64>,
 }
 
 impl Program {
@@ -211,6 +214,7 @@ impl Program {
             stored: &StoredFields::of(&mir.classes, &mir.interfaces, &mir.accessor_fields),
         });
         Self {
+            sizes: sizes(mir, handles, &model),
             model,
             signatures,
             writes,
@@ -224,6 +228,7 @@ impl Program {
         let second = second_choice(&self.model, &copied_today(&self.model));
         let prices = Prices {
             runs,
+            size: &self.sizes,
             second: &second,
         };
         let weight = match least {

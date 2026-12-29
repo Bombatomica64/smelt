@@ -129,7 +129,10 @@ pub struct Measured {
 #[must_use]
 pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: bool) -> Measured {
     let Program {
-        model, signatures, ..
+        model,
+        signatures,
+        sizes,
+        ..
     } = Program::of(mir, shared, library);
     let mut outside: BTreeMap<String, usize> = BTreeMap::new();
     for (_, reason) in &model.outside {
@@ -144,6 +147,7 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
     let today = copied_today(&model);
     let prices = Prices {
         runs: &runs,
+        size: &sizes,
         second: &second_choice(&model, &today),
     };
     for (least, weight) in [

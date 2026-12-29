@@ -61,26 +61,31 @@ fn blocks(body: &Body) -> Vec<u64> {
 pub(super) struct Prices<'a> {
     /// How often the site runs.
     pub runs: &'a [u64],
+    /// How much a copy there copies ([`super::size`]).
+    pub size: &'a [u64],
     /// Whether a copy there is the second choice of two that run as often
     /// ([`second_choice`]).
     pub second: &'a [bool],
 }
 
 impl Prices<'_> {
-    /// What a copy at each site costs where the runs are to be the fewest. One
-    /// more run costs more than a copy at every site that is a second choice,
-    /// which decides between answers with as many runs.
+    /// What a copy at each site costs where the runs are to be the fewest. Between
+    /// answers with as many runs, the one that copies less is the cheaper, and
+    /// between two of those the one with fewer copies at a second choice.
     pub(super) fn runs_first(self) -> Vec<Cost> {
-        let run = self
-            .runs
+        // More than all second choices, and more than all that can be copied.
+        let part = self
+            .second
             .iter()
             .fold(1, |count: Cost, _| count.saturating_add(1));
-        let sites = self.runs.iter().zip(self.second);
+        let own = self.size.iter().zip(self.second).map(|(size, is_second)| {
+            let copied = Cost::from(*size).saturating_mul(part);
+            copied.saturating_add(Cost::from(*is_second))
+        });
+        let run = own.clone().sum::<Cost>().saturating_add(1);
+        let sites = self.runs.iter().zip(own);
         sites
-            .map(|(runs, is_second)| {
-                let turns = Cost::from(*runs).saturating_mul(run);
-                turns.saturating_add(Cost::from(*is_second))
-            })
+            .map(|(runs, least)| Cost::from(*runs).saturating_mul(run).saturating_add(least))
             .collect()
     }
 

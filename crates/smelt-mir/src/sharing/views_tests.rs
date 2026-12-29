@@ -255,9 +255,18 @@ fn a_field_of_a_variable_that_is_given_away_is_no_reference() {
     assert!(!refers(given, "name"));
     // `home` owns a copy then, and `street` refers to that.
     let through = "const home = u.home; const street = home.street; into.push(u);\n\
-         return street.length + street.length;";
+         return street.length + street.length + home.no.length;";
     assert!(!refers(through, "home"));
     assert!(refers(through, "street"));
+}
+
+/// Of two single copies, the one of the text and not of the record it is in.
+#[test]
+fn the_smaller_of_two_copies_is_made() {
+    let read = "const home = u.home; const street = home.street; into.push(u);\n\
+         return street.length + street.length;";
+    assert!(refers(read, "home"));
+    assert!(!refers(read, "street"));
 }
 
 /// A reference holds no copy, so a local that is given one somewhere owns.

@@ -367,7 +367,8 @@ fn literal_is_one_object_through_record_slots() -> TestResult {
                 ("point", "Point"),
                 ("opt", "Opt"),
                 ("outer", "Outer"),
-                ("view", "Outer"),
+                // It is only looked at while `outer` keeps the record.
+                ("view", "&Outer"),
                 ("counts", "SmeltRecord<JsString, f64>"),
             ],
             receivers_typed: false,

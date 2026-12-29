@@ -71,6 +71,8 @@ pub(super) struct Spot {
     pub operand: usize,
     /// The variable that has the value, or the one with the field or the element.
     pub local: Option<LocalId>,
+    /// The type of the value.
+    pub ty: Option<TypeId>,
     /// Whether the program copies there now: nothing has made it a move.
     pub copies: bool,
     /// Whether the place may only look at the value: an argument of a function
@@ -293,6 +295,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 statement: None,
                 operand: 0,
                 local: None,
+                ty: None,
                 copies: false,
                 asks: false,
             },
@@ -574,6 +577,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             Place::Field { base, .. } | Place::Index { base, .. } => Some(*base),
             Place::Global { .. } => None,
         });
+        self.spot.ty = operand
+            .place()
+            .and_then(|place| place_ty(self.source.mir, self.body, place));
         self.spot.copies = matches!(operand, Operand::Copy(_));
     }
 
@@ -801,6 +807,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             return false;
         };
         self.reads(read.operand);
+        self.spot.ty = Some(read.ty);
         let mut looks = Vec::new();
         self.reads_part(&read, &mut looks);
         self.look(looks);

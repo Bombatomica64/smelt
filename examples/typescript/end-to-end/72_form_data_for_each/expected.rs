@@ -6430,12 +6430,12 @@ impl Default for SmeltUnion6 {
 fn main() {
     let mut __for_each_entry: (JsString, SmeltUnion6);
     let mut value: SmeltUnion6;
-    let mut key: &JsString;
+    let mut key: JsString;
     let mut values: SmeltList<JsString>;
     let mut value_1: SmeltUnion6;
     let mut present: f64;
     let mut __for_each_entry_1: (JsString, SmeltUnion6);
-    let mut value_2: &SmeltUnion6;
+    let mut value_2: SmeltUnion6;
     let mut key_1: JsString;
     let mut map: SmeltJsMap<JsString, f64>;
     let mut pairs: SmeltList<JsString>;
@@ -6492,8 +6492,8 @@ fn main() {
     if !(_smelt_tmp_33) { break; }
     __for_each_entry = _smelt_tmp_30[_smelt_tmp_31].clone();
     value = __for_each_entry.1;
-    key = &__for_each_entry.0;
-    _smelt_tmp_36 = JsString::new() + key;
+    key = __for_each_entry.0;
+    _smelt_tmp_36 = JsString::new() + &key;
     _smelt_tmp_37 = _smelt_tmp_36 + &JsString::from("=");
     _smelt_tmp_38 = match value.into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
     _smelt_tmp_39 = _smelt_tmp_37 + &_smelt_tmp_38;
@@ -6528,7 +6528,7 @@ fn main() {
     _smelt_tmp_60 = _smelt_tmp_58 < _smelt_tmp_59;
     if !(_smelt_tmp_60) { break; }
     __for_each_entry_1 = _smelt_tmp_57[_smelt_tmp_58].clone();
-    value_2 = &__for_each_entry_1.1;
+    value_2 = __for_each_entry_1.1;
     key_1 = __for_each_entry_1.0;
     _smelt_tmp_63 = form.has(&key_1);
     if _smelt_tmp_63 {

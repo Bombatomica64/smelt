@@ -34,6 +34,7 @@ pub(super) fn open_model(program: Vec<Body>, names: &[usize], sites: usize) -> M
         statement: None,
         operand: 0,
         local: None,
+        ty: None,
         copies: false,
         asks: false,
     };
@@ -275,6 +276,7 @@ fn compare_programs(seed: u64) -> Result<(), String> {
 fn prices(runs: [u64; 3], today: [bool; 3]) -> Vec<Cost> {
     let prices = Prices {
         runs: &runs,
+        size: &[1; 3],
         second: &today.map(|copies| !copies),
     };
     prices.sites_first()
@@ -298,6 +300,21 @@ fn a_run_costs_more_than_every_new_place() -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("a new place costs as much as a run: {cost:?}"))
+    }
+}
+
+#[test]
+fn a_smaller_copy_comes_before_the_place_of_today() -> Result<(), String> {
+    let prices = Prices {
+        runs: &[4, 4, 3],
+        size: &[5, 1, 64],
+        second: &[false, true, true],
+    };
+    let cost = prices.sites_first();
+    if cost[1] < cost[0] && cost[2] < cost[1] {
+        Ok(())
+    } else {
+        Err(format!("runs come first, then size: {cost:?}"))
     }
 }
 
@@ -390,6 +407,7 @@ fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
     for today in [[true, false], [false, true]] {
         let prices = Prices {
             runs: &[1, 1],
+            size: &[1, 1],
             second: &today.map(|copies| !copies),
         };
         for weight in [prices.sites_first(), prices.runs_first()] {

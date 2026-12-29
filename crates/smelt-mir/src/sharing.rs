@@ -21,6 +21,7 @@ mod region;
 mod runs;
 mod search;
 mod signatures;
+mod size;
 mod table;
 mod translate;
 mod uses;
