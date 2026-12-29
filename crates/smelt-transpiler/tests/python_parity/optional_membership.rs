@@ -6,10 +6,10 @@ use crate::common::{TestResult, ensure};
 /// branch that uses it. The opposite branch always returns zero.
 #[test]
 fn literal_membership_proves_presence() -> TestResult {
-    let cases: serde_json::Value = serde_json::from_str(include_str!(
+    let document: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../proofs/cases/python_presence.json"
     ))?;
-    let cases = cases
+    let cases = document
         .get("cases")
         .and_then(serde_json::Value::as_array)
         .ok_or("missing cases")?;
