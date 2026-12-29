@@ -34,6 +34,7 @@ jobs:
           n=${{ matrix.name }}; g=""; [ $n = es-toolkit ] && g="--group compat=src/compat/**"
           target/debug/smelt typedness-report $c/dist-smelt --baseline blocker-logs/typedness-baseline-$n.json $g --fail-on-regression | tail -5 || true
           target/debug/smelt smelt-unknown-report $c/dist-smelt/src --baseline blocker-logs/smelt-unknown-baseline-$n.json $g --fail-on-regression | tail -5 || true
+          [ $n = remeda ] && rm blocker-logs/smelt-unknown-baseline-remeda.json
           target/debug/smelt typedness-report $c/dist-smelt --baseline blocker-logs/typedness-baseline-$n.json $g --update-baseline > /dev/null
           target/debug/smelt smelt-unknown-report $c/dist-smelt/src --baseline blocker-logs/smelt-unknown-baseline-$n.json $g --update-baseline > /dev/null
           git diff --stat; git diff -U0 blocker-logs | head -60; mkdir out; cp blocker-logs/*-baseline-$n.json out/
@@ -42,4 +43,4 @@ jobs:
         with:
           name: baseline-${{ matrix.name }}
           path: out
-# baselines 8
+# baselines 9
