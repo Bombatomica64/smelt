@@ -569,12 +569,7 @@ impl FunctionEmitter<'_> {
                     {
                         Self::absence_probe_placeholder().to_owned()
                     }
-                    // An element local bound as a view of its list's slot
-                    // (`emitter::element_ref`).
-                    _ => match self.element_view_definition(*dest, value)? {
-                        Some(view) => view.into_string(),
-                        None => self.local_value_expr(*dest, value, local.ty)?.into_string(),
-                    },
+                    _ => self.bound_value(*dest, value)?.into_string(),
                 };
                 if self.local_is_maybe_unbound(*dest)? {
                     // Declared up front as `SmeltBinding<T>`; an assignment fills it.

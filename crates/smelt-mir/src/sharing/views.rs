@@ -25,6 +25,15 @@ use crate::list_borrow::ListWrites;
 use crate::loan::{self, Point};
 use crate::{BodyOwner, LocalId, Mir, MirBody, Terminator};
 
+/// A statement, by the block's position and its own in it.
+type At = (usize, usize);
+/// A statement or, with `None`, the terminator of the block at a position.
+type PointAt = (usize, Option<usize>);
+/// Where one view is held, point by point, and where it is given back.
+type Holding = (Vec<bool>, Vec<LoanEnd>);
+/// Places where a view gives its list back, each with the view.
+type ViewEnds = Vec<(LocalId, LoanEnd)>;
+
 /// A place where a view gives its list back, by the block's position and the
 /// statement's in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,7 +52,7 @@ pub struct View {
     pub lists: BTreeSet<LocalId>,
     /// The statements that give it a copy instead, by the block's position and
     /// the statement's in it.
-    pub copied: BTreeSet<(usize, usize)>,
+    pub copied: BTreeSet<At>,
 }
 
 /// The views of one body.
@@ -54,7 +63,7 @@ pub struct BodyViews {
     /// Where they give their lists back, in the order to do it in where several
     /// do it at one place. A view that is not named keeps its list until the local
     /// is assigned again or the function ends: nothing writes the list until then.
-    pub ends: Vec<(LocalId, LoanEnd)>,
+    pub ends: ViewEnds,
 }
 
 /// The views of a program, by body.
@@ -88,26 +97,24 @@ impl Decided<'_> {
             if given.is_empty() {
                 continue;
             }
-            let locals = match Flow::of(body) {
-                Some(flow) => {
-                    let ranges = Ranges {
-                        body,
-                        flow: &flow,
-                        given: &given,
-                        writes: self.writes,
-                        fields: self.fields.of(body.owner),
-                    };
-                    ranges.ends()
-                }
-                None => Err(given.keys().copied().collect()),
-            };
+            let every = || Err(given.keys().copied().collect());
+            let locals = Flow::of(body).map_or_else(every, |flow| {
+                let ranges = Ranges {
+                    body,
+                    flow: &flow,
+                    given: &given,
+                    writes: self.writes,
+                    fields: self.fields.of(body.owner),
+                };
+                ranges.ends()
+            });
             match locals {
                 Ok(ends) => {
-                    let views = given.into_iter().map(|(local, it)| (local, it.view()));
-                    let views = views.collect();
+                    let each = given.into_iter();
+                    let views = each.map(|(local, it)| (local, it.view())).collect();
                     found.insert(body.owner, BodyViews { views, ends });
                 }
-                Err(locals) => refused.extend(locals.iter().filter_map(|local| {
+                Err(held_on) => refused.extend(held_on.iter().filter_map(|local| {
                     let name = self.model.names.get(row)?.get(local)?;
                     self.model.kind.get(row)?.get(*name).copied()
                 })),
@@ -166,9 +173,9 @@ impl Decided<'_> {
 #[derive(Default)]
 struct Given {
     /// An element where it is: its list.
-    viewed: BTreeMap<(usize, usize), LocalId>,
+    viewed: BTreeMap<At, LocalId>,
     /// A copy of one.
-    copied: BTreeSet<(usize, usize)>,
+    copied: BTreeSet<At>,
 }
 
 impl Given {
@@ -192,7 +199,7 @@ struct Flow {
     /// uses anything yet.
     points: Vec<Point>,
     /// Where each is: the block's position, and the statement's in it.
-    places: Vec<(usize, Option<usize>)>,
+    places: Vec<PointAt>,
     /// The points that lead to each.
     before: Vec<Vec<usize>>,
     /// The points that a throw which is caught leads to.
@@ -316,7 +323,7 @@ struct Range<'a> {
 
 impl Ranges<'_> {
     /// Where the views give their lists back, or those that cannot in time.
-    fn ends(&self) -> Result<Vec<(LocalId, LoanEnd)>, Vec<LocalId>> {
+    fn ends(&self) -> Result<ViewEnds, Vec<LocalId>> {
         let mut found = Vec::new();
         let mut refused = Vec::new();
         // Where each view is held. An inner view comes before the one it is in.
@@ -331,8 +338,8 @@ impl Ranges<'_> {
             };
             open.remove(&local);
             let within = held.iter().filter(|(inner, _)| self.is_in(**inner, local));
-            let inner = within.map(|(_, points)| points.as_slice()).collect();
-            let Some(range) = self.range(local, inner) else {
+            let inner: Vec<&[bool]> = within.map(|(_, points)| points.as_slice()).collect();
+            let Some(range) = self.range(local, &inner) else {
                 refused.push(local);
                 continue;
             };
@@ -387,14 +394,14 @@ impl Ranges<'_> {
     }
 
     /// The view `local`, which is also used wherever one of `inner` is held.
-    fn range(&self, local: LocalId, inner: Vec<&[bool]>) -> Option<Range<'_>> {
+    fn range(&self, local: LocalId, inner: &[&[bool]]) -> Option<Range<'_>> {
         let names = self.named_through(local);
         let mut points = self.flow.points.clone();
         let mut assigns = vec![false; points.len()];
-        for (index, (point, (block, statement))) in
+        for (index, (point, (row, statement))) in
             points.iter_mut().zip(&self.flow.places).enumerate()
         {
-            let block = self.body.blocks.get(*block)?;
+            let block = self.body.blocks.get(*row)?;
             let at = statement.and_then(|position| block.statements.get(position));
             let last = block.terminator.as_ref().filter(|_| statement.is_none());
             point.reads = at.is_some_and(|it| it.defs() == Some(local));
@@ -443,7 +450,7 @@ impl Range<'_> {
     /// Where the view is held, and where it is given back: nowhere, if nothing
     /// writes its list before the local is assigned again. `None` if a write comes
     /// while it is held.
-    fn ends(mut self) -> Option<(Vec<bool>, Vec<LoanEnd>)> {
+    fn ends(mut self) -> Option<Holding> {
         if !self.written.contains(&true) {
             return Some((self.kept, Vec::new()));
         }

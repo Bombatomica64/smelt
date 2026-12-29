@@ -217,6 +217,10 @@ enum Content {
     Copy(Outside),
 }
 
+/// A [`Step::Ends`], by its block and its position there, with the lists that are
+/// written.
+type Ended = (usize, usize, Vec<LocalId>);
+
 /// The translation of one body.
 struct Translation<'mir, 'model> {
     /// The program.
@@ -251,7 +255,7 @@ struct Translation<'mir, 'model> {
     /// The parts taken so far, each with the list.
     parts: Vec<(Site, LocalId)>,
     /// Every [`Step::Ends`], with the lists that are written there.
-    ended: Vec<(usize, usize, Vec<LocalId>)>,
+    ended: Vec<Ended>,
 }
 
 impl<'mir, 'model> Translation<'mir, 'model> {
