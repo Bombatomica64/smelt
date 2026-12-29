@@ -335,18 +335,9 @@ fn failed_definitions_do_not_cascade() -> TestResult {
     Ok(())
 }
 
-/// Definition-time code that cannot run (its dependency is not installed) ends
-/// the build before any file is lowered, but `probe` still enumerates the
-/// blockers, and attributes the abort to the host's error rather than to a
-/// file of the interpreter named in its traceback.
-#[test]
-fn probe_lists_blockers_when_definition_time_code_cannot_run() -> TestResult {
-    if common::tool_missing(
-        "probe_lists_blockers_when_definition_time_code_cannot_run",
-        &["python3"],
-    )? {
-        return Ok(());
-    }
+/// A missing decorator dependency in the entry module and an independent
+/// annotation error in the imported module.
+fn project_with_unavailable_decorator() -> TestResult<TempProject> {
     let project = TempProject::new()?;
     let project_path = project.path();
     fs::create_dir_all(project_path.join("src"))?;
@@ -374,7 +365,23 @@ build = false
         project_path.join("src/other.py"),
         "class Record:\n    def read(self, value) -> int:\n        return 1\n",
     )?;
-    let manifest = utf8_path(&project_path.join("Smelt.toml"))?;
+    Ok(project)
+}
+
+/// Definition-time code that cannot run (its dependency is not installed) ends
+/// the build before any file is lowered, but `probe` still enumerates the
+/// blockers, and attributes the abort to the host's error rather than to a
+/// file of the interpreter named in its traceback.
+#[test]
+fn probe_lists_blockers_when_definition_time_code_cannot_run() -> TestResult {
+    if common::tool_missing(
+        "probe_lists_blockers_when_definition_time_code_cannot_run",
+        &["python3"],
+    )? {
+        return Ok(());
+    }
+    let project = project_with_unavailable_decorator()?;
+    let manifest = utf8_path(&project.path().join("Smelt.toml"))?;
     let json = smelt(&[
         "--manifest-path",
         &manifest,
