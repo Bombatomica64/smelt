@@ -16,6 +16,7 @@ use std::{
 };
 
 use serde::Serialize;
+use smelt_codegen_rust::PlannedMir;
 use smelt_frontend_ts::{DeclaredTypeName, ModuleKey, ScannedTypeNames};
 use smelt_hir::{FileId, ModuleId};
 use smelt_stdlib::DiagnosticCategory;
@@ -714,13 +715,13 @@ impl Drop for QuietPanics {
 pub(crate) fn lower_to_optimized_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<smelt_mir::Mir, Box<dyn std::error::Error>> {
-    lower_to_emittable_mir(krate).map(|lowered| lowered.mir)
+    lower_to_emittable_mir(krate).map(|lowered| lowered.mir.into_mir())
 }
 
 /// The optimized MIR as crate emission reads it.
 pub(crate) struct EmittableMir {
     /// The optimized MIR, implicit generics settled.
-    pub(crate) mir: smelt_mir::Mir,
+    pub(crate) mir: PlannedMir,
     /// The `explicit-any` erasures of the implicit type parameters settled
     /// back to the erased carrier.
     pub(crate) settled: Vec<smelt_hir::ErasureRecord>,
@@ -742,18 +743,18 @@ pub(crate) struct EmittableMir {
 pub(crate) fn lower_to_emittable_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
-    let mut lowered = lower(krate)?;
+    let mut lowered = PlannedMir::from(lower(krate)?);
     let told = facts_of(krate, &lowered);
     let krate = told.as_ref().unwrap_or(krate);
     if told.is_some() {
-        lowered = lower(krate)?;
+        lowered = lower(krate)?.into();
     }
-    let settled = optimize_and_settle(lowered)?;
+    let settled = optimize_and_settle(lowered.into_mir())?;
     facts_of(krate, &settled.mir).map_or(Ok(settled), |asking| optimize_and_settle(lower(&asking)?))
 }
 
 /// [`smelt_codegen_rust::with_facts_of`], timed.
-fn facts_of(krate: &smelt_hir::Crate, mir: &smelt_mir::Mir) -> Option<smelt_hir::Crate> {
+fn facts_of(krate: &smelt_hir::Crate, mir: &PlannedMir) -> Option<smelt_hir::Crate> {
     let start = std::time::Instant::now();
     let told = smelt_codegen_rust::with_facts_of(krate, mir);
     timing::report("mir.facts", start.elapsed());
@@ -782,6 +783,7 @@ fn optimize_and_settle(
     smelt_codegen_rust::settle_destination_instances(&mut mir);
     smelt_codegen_rust::settle_declared_values(&mut mir);
     smelt_mir::drop_unused_records(&mut mir);
+    let mir = mir.into();
     Ok(EmittableMir { mir, settled })
 }
 
