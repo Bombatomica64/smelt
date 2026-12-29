@@ -24,7 +24,18 @@
 //! each directive is a comment.
 
 use std::collections::HashMap;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+
+/// Environment variable naming a runtime directory (`crates/smelt-runtime/src/runtime`)
+/// whose `<name>.rs` files override the embedded runtime text at transpile time.
+///
+/// When unset or empty, the embedded [`include_str!`] text is used. Intended for
+/// local runtime iteration without rebuilding `smelt`; release builds and CI leave
+/// it unset.
+pub const RUNTIME_DIR_ENV: &str = "SMELT_RUNTIME_DIR";
 
 /// Marker prefix that opens a named item region.
 const ITEM_START: &str = "// @smelt:item ";
@@ -71,9 +82,16 @@ pub struct RuntimeModule {
 
 /// Every runtime module whose source may contribute emitted items.
 ///
+/// Kept as a private `static` behind a non-`const`, `#[inline(never)]` accessor
+/// ([`modules`]) so `include_str!` bytes stay out of `libsmelt_runtime.rmeta`
+/// (allowing `.rmeta`-keyed builds such as `corgi` to avoid invalidating
+/// downstream crates when only runtime template text changes, while
+/// [`RUNTIME_DIR_ENV`] skips rebuilding `smelt` altogether during local
+/// runtime iteration).
+///
 /// Order is the order items are indexed in; it does not constrain emission
 /// order, which the emitter's gate manifest fixes.
-const MODULES: &[RuntimeModule] = &[
+static EMBEDDED_MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "abort",
         source: include_str!("runtime/abort.rs"),
@@ -548,10 +566,70 @@ const MODULES: &[RuntimeModule] = &[
     },
 ];
 
+/// Reads every listed runtime module from `dir/<name>.rs`, preserving
+/// [`EMBEDDED_MODULES`] order.
+///
+/// Fails loudly on any missing or unreadable file so a broken override never
+/// silently falls back to stale embedded text.
+fn read_runtime_dir(dir: &Path) -> Result<Vec<String>, String> {
+    let mut sources = Vec::with_capacity(EMBEDDED_MODULES.len());
+    for module in EMBEDDED_MODULES {
+        let path = dir.join(format!("{}.rs", module.name));
+        let text = fs::read_to_string(&path).map_err(|error| {
+            format!(
+                "{RUNTIME_DIR_ENV}={} failed to read `{}`: {error}",
+                dir.display(),
+                path.display()
+            )
+        })?;
+        sources.push(text);
+    }
+    Ok(sources)
+}
+
+/// Resolves the active runtime directory override from [`RUNTIME_DIR_ENV`], if
+/// set and non-empty.
+fn configured_runtime_dir() -> Option<PathBuf> {
+    env::var_os(RUNTIME_DIR_ENV)
+        .filter(|raw| !raw.is_empty())
+        .map(PathBuf::from)
+}
+
 /// Returns every runtime module whose source is indexed for emission.
+///
+/// When [`RUNTIME_DIR_ENV`] (`SMELT_RUNTIME_DIR`) is set to a non-empty path,
+/// reads each `<name>.rs` file from that directory once per process instead of
+/// returning the embedded [`include_str!`] sources.
+///
+/// # Panics
+///
+/// Panics if [`RUNTIME_DIR_ENV`] is set to a directory that does not exist or
+/// is missing any expected `<name>.rs` runtime file.
 #[must_use]
-pub const fn modules() -> &'static [RuntimeModule] {
-    MODULES
+#[inline(never)]
+pub fn modules() -> &'static [RuntimeModule] {
+    static LOADED_SOURCES: OnceLock<Vec<String>> = OnceLock::new();
+    static DISK_SLICE: OnceLock<Vec<RuntimeModule>> = OnceLock::new();
+    static LOADED_MODULES: OnceLock<&'static [RuntimeModule]> = OnceLock::new();
+    LOADED_MODULES.get_or_init(|| {
+        let Some(dir) = configured_runtime_dir() else {
+            return EMBEDDED_MODULES;
+        };
+        let sources = LOADED_SOURCES
+            .get_or_init(|| read_runtime_dir(&dir).unwrap_or_else(|message| panic!("{message}")));
+        DISK_SLICE
+            .get_or_init(|| {
+                EMBEDDED_MODULES
+                    .iter()
+                    .zip(sources.iter())
+                    .map(|(embedded, text)| RuntimeModule {
+                        name: embedded.name,
+                        source: text.as_str(),
+                    })
+                    .collect()
+            })
+            .as_slice()
+    })
 }
 
 /// One marked region of a family file.
@@ -567,7 +645,7 @@ struct Region {
 fn regions() -> &'static HashMap<&'static str, Region> {
     static REGIONS: OnceLock<HashMap<&'static str, Region>> = OnceLock::new();
     REGIONS.get_or_init(|| {
-        MODULES
+        modules()
             .iter()
             .flat_map(|module| module_regions(module.source))
             .collect()
@@ -620,7 +698,7 @@ pub fn item_source(name: &str) -> Option<&'static str> {
 /// Returns the names of every item region, in module then source order.
 #[must_use]
 pub fn item_names() -> Vec<&'static str> {
-    MODULES
+    modules()
         .iter()
         .flat_map(|module| module_regions(module.source))
         .map(|(name, _)| name)
@@ -855,7 +933,7 @@ pub fn check_markup() -> Result<(), MarkupError> {
     static CHECKED: OnceLock<Result<(), MarkupError>> = OnceLock::new();
     CHECKED
         .get_or_init(|| {
-            for module in MODULES {
+            for module in modules() {
                 check_module(module.name, module.source)?;
                 for (name, region) in module_regions(module.source) {
                     check_region(name, region.text)?;
@@ -1189,5 +1267,46 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Disk loading from `crates/smelt-runtime/src/runtime` returns the exact
+    /// same bytes in the exact same order as the embedded `include_str!` table.
+    #[test]
+    fn runtime_dir_matches_embedded_modules_byte_for_byte() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime");
+        let loaded = super::read_runtime_dir(&dir)
+            .expect("repository runtime directory must contain every declared module");
+        assert_eq!(
+            loaded.len(),
+            super::EMBEDDED_MODULES.len(),
+            "disk module count must match embedded module count"
+        );
+        for (embedded, on_disk) in super::EMBEDDED_MODULES.iter().zip(loaded.iter()) {
+            assert_eq!(
+                on_disk.as_str(),
+                embedded.source,
+                "disk source for runtime module `{}` must match embedded text",
+                embedded.name
+            );
+        }
+    }
+
+    /// A broken `SMELT_RUNTIME_DIR` override fails loudly instead of silently
+    /// falling back to stale embedded text.
+    #[test]
+    fn runtime_dir_errors_loudly_when_missing_dir_or_file() {
+        let missing = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/runtime-does-not-exist-for-test");
+        let error = super::read_runtime_dir(&missing)
+            .expect_err("nonexistent SMELT_RUNTIME_DIR must return an error");
+        assert!(
+            error.contains(super::RUNTIME_DIR_ENV),
+            "error should name {}: {error}",
+            super::RUNTIME_DIR_ENV
+        );
+        assert!(
+            error.contains("abort.rs"),
+            "error should identify the missing file: {error}"
+        );
     }
 }
