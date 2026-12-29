@@ -2003,8 +2003,17 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> smelt_hir::LocalId {
+        self.hold_operand(value, ("__smelt_operand", span), body, block)
+    }
+
+    /// Bind `value` to a fresh immutable local of `block` that is named after
+    /// `name`: to the one that holds it, for a value made for a call.
+    fn hold_operand(&mut self, value: smelt_hir::ExprId, (name, span): (&str, Span), body: &mut Body, block: smelt_hir::BlockId) -> smelt_hir::LocalId {
+        if let Some(held) = self.already_held(value, body, block) {
+            return held;
+        }
         let ty = Self::expr_ty(body, value);
-        let local = body.push_local(self.synthetic_local("__smelt_operand", ty, false, span));
+        let local = body.push_local(self.synthetic_local(name, ty, false, span));
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
         local

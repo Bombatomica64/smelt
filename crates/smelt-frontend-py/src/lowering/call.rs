@@ -1020,10 +1020,7 @@ impl ModuleBuilder<'_> {
         let block = body.push_block(span);
         for (index, value) in &effects {
             let (ty, value_span) = (Self::expr_ty(body, *value), Self::expr_span(body, *value));
-            let name = self.intern_synthesized_name("__smelt_argument");
-            let local = body.push_local(LocalDecl { name: Some(name), ty, mutable: false, span: value_span });
-            let pat = body.push_pattern(HirPattern::Binding(local));
-            body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(*value) });
+            let local = self.hold_operand(*value, ("__smelt_argument", value_span), body, block);
             let read = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span: value_span });
             if let Some(arg) = args.get_mut(*index) {
                 *arg = Some(read);
