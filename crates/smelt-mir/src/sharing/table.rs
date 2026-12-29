@@ -20,6 +20,7 @@ use super::views::{self, Views};
 use super::{Body, Name, Site};
 use crate::borrow_region::FieldNames;
 use crate::list_borrow::ListWrites;
+use crate::stored_fields::StoredFields;
 use crate::written_parameters::Parameter;
 use crate::{BlockId, BodyOwner, LocalId, Mir};
 
@@ -206,6 +207,7 @@ impl Program {
             signatures: &signatures,
             writes: &writes,
             fields: &fields,
+            stored: &StoredFields::of(&mir.classes, &mir.interfaces, &mir.accessor_fields),
         });
         Self {
             model,
