@@ -93,7 +93,7 @@ fn typed_dicts_of_modules() -> TestResult {
 fn typed_dict_keywords() -> TestResult {
     let program = verified_program("typed_dict_keywords")?;
     ensure(
-        program.contains("fn f(mut kw: Opts)"),
+        program.contains("fn f(kw: &Opts)"),
         "the keywords of a TypedDict are no struct",
     )
 }
