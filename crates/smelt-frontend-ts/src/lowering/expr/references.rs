@@ -2698,7 +2698,7 @@ impl ModuleBuilder<'_> {
     /// IDs into the target body while preserving crate-global references
     /// (items, types, symbols, closure bodies). The only shapes rejected here
     /// are the ones that genuinely point into the source body's local arenas —
-    /// `Local` variables and statement `Block`s — because those cannot move to
+    /// `Local` variables and `Block`s with statements — because those cannot move to
     /// another body by expression cloning alone.
     pub(in crate::lowering) fn clone_const_body_expr(
         source_body: &Body,
@@ -2713,6 +2713,34 @@ impl ModuleBuilder<'_> {
                 "const expression is missing",
             )
         })?;
+        // A block of expressions (the check in front of a read of a global)
+        // names nothing of the body it stands in.
+        if let ExprKind::Block(block) = expr.kind
+            && let Some(block) = source_body.block_at(block)
+            && let Some(tail) = block.tail
+            && let Some(steps) = block
+                .stmts
+                .iter()
+                .map(|stmt| match source_body.stmt_at(*stmt) {
+                    Some(Stmt::Expr(step)) => Some(*step),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            let copy = target_body.push_block(expr.span);
+            for step in steps {
+                let step = Self::clone_const_body_expr(source_body, step, target_body)?;
+                target_body.push_stmt_to_block(copy, Stmt::Expr(step));
+            }
+            let tail = Self::clone_const_body_expr(source_body, tail, target_body)?;
+            if let Some(copied) = target_body.block_at_mut(copy) {
+                copied.tail = Some(tail);
+            }
+            return Ok(target_body.push_expr(Expr {
+                kind: ExprKind::Block(copy),
+                ..expr
+            }));
+        }
         if matches!(expr.kind, ExprKind::Local(_) | ExprKind::Block(_)) {
             return Err(SmeltError::unsupported(
                 expr.span,
