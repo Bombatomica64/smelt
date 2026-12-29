@@ -853,7 +853,7 @@ fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswe
     }))
 }
 
-// @smelt:if python_unpack
+// @smelt:if python_unpack & iterator_result
 /// Whether Python can loop over `value`.
 #[allow(dead_code)]
 fn smelt_py_is_iterable(value: &SmeltPyValue) -> bool {

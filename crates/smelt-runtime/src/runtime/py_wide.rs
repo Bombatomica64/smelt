@@ -168,6 +168,8 @@ impl<T: SmeltPyTyped> SmeltList<T> {
     fn into_wide_list(self) -> SmeltList<SmeltPyValue> {
         let own: ::std::rc::Rc<dyn ::std::any::Any> = self.values.clone();
         if let Ok(same) = own.downcast() { return SmeltList::with_storage(self.id, same); }
+        //~ One that holds a stray is out of date itself.
+        if let Some(wide) = smelt_py_ahead(&self.values) { return SmeltList::with_storage(self.id, wide.values); }
         let typed = ::std::rc::Rc::clone(&self.values);
         let wide = self.linked_view(|item| Ok(item.into_py_value()), |value| smelt_py_list_item(&value), ::std::rc::Rc::new(|_, _, _, _, _| {}), |step| step());
         smelt_py_carry_across(&typed, &wide.values);

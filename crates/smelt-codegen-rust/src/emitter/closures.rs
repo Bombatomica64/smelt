@@ -673,6 +673,23 @@ impl FunctionEmitter<'_> {
             .iter()
             .filter_map(|capture| capture.target_local)
             .collect::<HashSet<_>>();
+        let function = Self::closure_function(self.mir, closure, return_override)?;
+        // The closure is emitted inline inside the enclosing function, so
+        // the enclosing function's in-scope type parameters (and an
+        // inherited copy's substitution, a base initializer's receiver)
+        // carry into its body: see `child_for_closure`.
+        let mut emitter = self.child_for_closure(&function, closure)?;
+        // So does a variable of its own that has the name of a capture: the list
+        // that `sum(len(word) for word in words)` makes, inside a function that
+        // captures the list another comprehension of the enclosing one made.
+        let own_variables = (0_u32..)
+            .map(LocalId)
+            .zip(&closure.locals)
+            .filter(|(local, _)| !targets.contains(local) && !closure.params.contains(local))
+            .filter(|(_, decl)| !matches!(decl.kind, LocalKind::Temp))
+            .filter_map(|(local, _)| emitter.bindings.get(&local))
+            .map(|binding| binding.text().into_owned())
+            .collect::<Vec<_>>();
         let own_temps = (0_u32..)
             .map(LocalId)
             .zip(&closure.locals)
@@ -684,15 +701,10 @@ impl FunctionEmitter<'_> {
             .iter()
             .cloned()
             .chain(own_temps)
+            .chain(own_variables)
             .collect();
         let capture_aliases = self.capture_aliases(closure, &own_names)?;
         let body = {
-            let function = Self::closure_function(self.mir, closure, return_override)?;
-            // The closure is emitted inline inside the enclosing function, so
-            // the enclosing function's in-scope type parameters (and an
-            // inherited copy's substitution, a base initializer's receiver)
-            // carry into its body: see `child_for_closure`.
-            let mut emitter = self.child_for_closure(&function, closure)?;
             emitter.list_body = Some(smelt_mir::BodyKey::Closure(id));
             for (index, param) in closure.params.iter().enumerate() {
                 emitter

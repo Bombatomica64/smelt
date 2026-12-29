@@ -672,7 +672,7 @@ const _: () = assert!(
 );
 
 /// The number of `u128` words [`RuntimeDemand`]'s bitset spans.
-const DEMAND_WORDS: usize = 2;
+const DEMAND_WORDS: usize = 3;
 
 /// The declared dependency graph: a family on the left is written against every
 /// family on the right, so demanding it demands them.
@@ -1230,6 +1230,19 @@ fn compares_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -
         matches!(value, Rvalue::PyCollectionOp { method, receiver, .. }
                 if method.compares_values() && holds_param(receiver))
     })
+}
+
+/// Whether a body changes or copies a container of a type parameter's values. In a
+/// program whose containers may hold a value of another type (`Need::PyWide`), it
+/// does so by those values as Python has them.
+fn copies_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
+    assigned_values(blocks)
+        .filter(|value| crate::emitter::wide_operation::copies_items(value))
+        .any(|value| {
+            let mut holds_param = false;
+            value.reads(|operand| holds_param |= reads_type_param(mir, locals, operand));
+            holds_param
+        })
 }
 
 /// Whether `operand` reads a value that is or holds one of a type parameter,
@@ -1799,18 +1812,23 @@ impl RuntimeDemand {
     /// Every need of `self` or of `other`.
     #[must_use]
     pub(crate) fn union(self, other: Self) -> Self {
-        let [low, high] = self.needs;
-        let [other_low, other_high] = other.needs;
+        let [low, middle, high] = self.needs;
+        let [other_low, other_middle, other_high] = other.needs;
         Self {
-            needs: [low | other_low, high | other_high],
+            needs: [low | other_low, middle | other_middle, high | other_high],
         }
     }
 
     /// Whether the program demands `need`.
     #[must_use]
     pub(crate) const fn has(&self, need: Need) -> bool {
-        let [low, high] = self.needs;
-        (if word(need) == 0 { low } else { high }) & bit(need) != 0
+        let [low, middle, high] = self.needs;
+        let held = match word(need) {
+            0 => low,
+            1 => middle,
+            _ => high,
+        };
+        held & bit(need) != 0
     }
 
     /// The proof that the program demands `need`, which the emitter needs to
@@ -1846,8 +1864,12 @@ impl RuntimeDemand {
     /// assertion at [`DEMAND_WORDS`] bounds [`Need::ALL`]), so the destructured
     /// pair needs no panicking index.
     const fn word_mut(&mut self, need: Need) -> &mut u128 {
-        let [low, high] = &mut self.needs;
-        if word(need) == 0 { low } else { high }
+        let [low, middle, high] = &mut self.needs;
+        match word(need) {
+            0 => low,
+            1 => middle,
+            _ => high,
+        }
     }
 
     /// Records `need` as demanded.
@@ -1872,6 +1894,7 @@ impl RuntimeDemand {
     ) {
         if asks_type_argument(mir, locals, blocks, return_ty)
             || (language == smelt_hir::Language::Python && compares_type_param(mir, locals, blocks))
+            || (self.has(Need::PyWide) && copies_type_param(mir, locals, blocks))
         {
             self.add(Need::PyTypedParams);
         }
