@@ -43,8 +43,17 @@ impl SmeltPyFile {
     }
 
     fn flush(&mut self) -> Result<(), Box<dyn ::std::error::Error>> {
-        let bytes = ::std::mem::take(&mut self.waiting);
-        ::std::io::Write::write_all(&mut self.file, &bytes).map_err(|error| smelt_py_os_error(&error, None, None))
+        while !self.waiting.is_empty() {
+            match ::std::io::Write::write(&mut self.file, &self.waiting) {
+                //~ No space left on the device.
+                Ok(0) => return Err(smelt_py_os_error(&::std::io::Error::from_raw_os_error(28), None, None)),
+                Ok(count) => { self.waiting.drain(..count); }
+                Err(error) if error.kind() == ::std::io::ErrorKind::Interrupted => {}
+                //~ What was not written still waits, so `close` raises too.
+                Err(error) => return Err(smelt_py_os_error(&error, None, None)),
+            }
+        }
+        Ok(())
     }
 
     //~ Reads up to `limit` bytes more onto `bytes`, all there are for `None`;
