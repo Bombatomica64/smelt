@@ -9,6 +9,7 @@ use smelt_hir::Symbol;
 
 use super::check::EXACT_FIELDS;
 use super::decide::{Decision, Search, decide};
+use super::facts::Facts;
 use super::runs::{Prices, copied_today, estimate, second_choice};
 use super::search::{Cost, Method};
 use super::signatures::Taken;
@@ -128,12 +129,13 @@ pub struct Measured {
 /// is called from outside.
 #[must_use]
 pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: bool) -> Measured {
+    let handles = &shared.iter().copied().collect();
     let Program {
         model,
         signatures,
         sizes,
         ..
-    } = Program::of(mir, shared, library);
+    } = Program::of(mir, handles, library, &Facts::of(mir, handles));
     let mut outside: BTreeMap<String, usize> = BTreeMap::new();
     for (_, reason) in &model.outside {
         count(&mut outside, reason.text());
@@ -161,7 +163,7 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
         (sites.saturating_add(1), all.saturating_add(*times))
     });
     let start = Instant::now();
-    let _references = References::of(mir, shared, library);
+    let _references = References::of(mir, handles, library, &Facts::of(mir, handles));
     Measured {
         build_milliseconds: start.elapsed().as_millis(),
         sites: model.sites.len(),

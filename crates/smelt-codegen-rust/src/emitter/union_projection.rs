@@ -34,12 +34,13 @@ impl FunctionEmitter<'_> {
     /// ([`smelt_mir::arm_fields`]), where the union is stored as an enum of
     /// records.
     fn collect_projections(&self) -> HashMap<LocalId, Projection> {
+        let moved = self.moved_narrowings();
         self.list_body
             .and_then(|body| self.context.arm_fields(self.mir).of(body.into()))
             .into_iter()
             .flatten()
             .filter(|(narrowed, read)| {
-                (self.is_borrowed(read.source) || !self.is_moved_into(**narrowed))
+                (self.is_borrowed(read.source) || !moved.contains(*narrowed))
                     && matches!(
                         self.local_may_be_used_before_assignment(**narrowed),
                         Ok(false)
@@ -55,19 +56,28 @@ impl FunctionEmitter<'_> {
         self.is_element_view(local) || self.by_reference_param_locals.contains(&local)
     }
 
-    /// Whether `narrowed` is given its source for good: the last use of an owned
-    /// enum moves the arm out of it.
-    fn is_moved_into(&self, narrowed: LocalId) -> bool {
+    /// The narrowed locals that are given their source for good: the last use of an
+    /// owned enum moves the arm out of it.
+    fn moved_narrowings(&self) -> HashSet<LocalId> {
         let blocks = self.function.blocks.iter();
-        blocks.flat_map(|block| &block.statements).any(|statement| {
-            matches!(
-                statement,
-                Statement::Assign {
+        blocks
+            .flat_map(|block| &block.statements)
+            .filter_map(|statement| {
+                if let Statement::Assign {
                     dest,
-                    value: Rvalue::UnknownCast { value: Operand::Move(_), .. },
-                } if *dest == narrowed
-            )
-        })
+                    value:
+                        Rvalue::UnknownCast {
+                            value: Operand::Move(_),
+                            ..
+                        },
+                } = statement
+                {
+                    Some(*dest)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// The variants that `read` admits, if each holds its record as it is.

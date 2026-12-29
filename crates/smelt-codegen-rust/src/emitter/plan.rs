@@ -21,7 +21,7 @@ use std::ops::Deref;
 use std::rc::Rc;
 
 use smelt_hir::Symbol;
-use smelt_mir::sharing::References;
+use smelt_mir::sharing::{Facts, References};
 use smelt_mir::{HirOrigin, Mir, MirFunction};
 
 use super::EmitContext;
@@ -70,8 +70,8 @@ pub(crate) struct RepresentationPlan {
 }
 
 impl RepresentationPlan {
-    /// Decide the plan of `mir`, a settled program with these `references`: once, in the order one
-    /// answer needs another.
+    /// Decide the plan of `mir`, a settled program that has these [`references`]: once, in the
+    /// order one answer needs another.
     ///
     /// 1. Which type parameters are Rust generics. The context they are decided
     ///    in is made from the types and operations of the program alone, so this
@@ -83,8 +83,12 @@ impl RepresentationPlan {
     ///    through it.
     /// 4. Everything that depends on whether the program carries it: the live
     ///    views, the linked lists, how an argument crosses a call.
-    pub(crate) fn decide(mir: &Mir, references: References) -> Result<Self, EmitError> {
+    pub(crate) fn decide(
+        mir: &Mir,
+        (references, facts): (References, Facts),
+    ) -> Result<Self, EmitError> {
         let mut undecided = EmitContext::new_with(mir, RuntimeDemand::default())?;
+        undecided.body_analyses = Rc::new(BodyAnalyses::with(facts));
         undecided.decide_generics(mir)?;
         let has_generics = runtime_demand::has_type_parameters(mir);
         if has_generics {
@@ -239,9 +243,14 @@ impl RepresentationPlan {
 /// What the cheapest answer refers to ([`smelt_mir::sharing`]). Of the parameters
 /// only those of the functions whose every call is written by
 /// [`super::FunctionEmitter::given_to`]: free ones and static methods.
-pub(crate) fn references(mir: &Mir, kind: CrateKind) -> References {
+///
+/// With it what it was found from, which rendering asks too. That a part of a
+/// variable is moved and not copied changes none of it.
+pub(crate) fn references(mir: &Mir, kind: CrateKind) -> (References, Facts) {
     let handles = crate::classify::reference_classes(mir);
-    let mut found = References::of(mir, &handles, kind == CrateKind::Library).unwrap_or_default();
+    let library = kind == CrateKind::Library;
+    let facts = Facts::of(mir, &handles);
+    let mut found = References::of(mir, &handles, library, &facts).unwrap_or_default();
     found.lent.retain(|(id, _)| {
         mir.function(*id).is_some_and(|function| {
             matches!(
@@ -250,7 +259,7 @@ pub(crate) fn references(mir: &Mir, kind: CrateKind) -> References {
             )
         })
     });
-    found
+    (found, facts)
 }
 
 /// With `SMELT_GENERIC_DECISION_TRACE` set, print one line per decision made.

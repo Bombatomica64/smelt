@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::{LoanEnd, References};
+use super::{Facts, LoanEnd, References};
 use crate::testing::{fail, optimized};
 use crate::{BodyOwner, LocalKind};
 
@@ -23,7 +23,8 @@ enum Holds {
 fn holds(source: &str, function: &str, local: &str) -> Holds {
     let mir = optimized(source);
     let none: HashSet<smelt_hir::Symbol> = HashSet::new();
-    let found = References::of(&mir, &none, false).unwrap_or_else(|| fail("no answer".to_owned()));
+    let found = References::of(&mir, &none, false, &Facts::of(&mir, &none))
+        .unwrap_or_else(|| fail("no answer".to_owned()));
     let is_wanted = |name| mir.symbols.get(name);
     let Some(body) = mir
         .functions

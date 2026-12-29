@@ -6,7 +6,7 @@
 //! while it runs: then the live length never passes the starting one. Only a
 //! loop whose body may write the list needs the starting length as well.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 
 use super::ListWrites;
 use crate::{
@@ -61,8 +61,7 @@ fn writes_in_loop(
     (header, inside): (BlockId, BlockId),
     list: LocalId,
 ) -> bool {
-    let positions: HashMap<BlockId, usize> =
-        body.blocks.iter().map(|block| block.id).zip(0..).collect();
+    let positions = body.positions();
     let mut seen = HashSet::from([header, inside]);
     let mut open = VecDeque::from([inside]);
     while let Some(id) = open.pop_front() {

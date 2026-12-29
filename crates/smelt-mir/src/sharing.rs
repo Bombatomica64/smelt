@@ -13,9 +13,12 @@
 //! passes it has a clash, and `Sharing.reads_same` that it then reads what the
 //! program with a copy at every site reads.
 
+use std::rc::Rc;
+
 mod check;
 mod clauses;
 mod decide;
+mod facts;
 mod measure;
 mod moves;
 mod region;
@@ -30,6 +33,7 @@ mod views;
 
 use region::Region;
 
+pub use facts::Facts;
 pub use measure::{Lender, Measured, Tried, measure};
 pub use table::{Class, Handed, Least, Obstacle, Position, References, Row, Table, Witness};
 pub use views::{BodyViews, LoanEnd, View, Views};
@@ -112,7 +116,7 @@ pub(crate) enum Step {
     ///
     /// The check takes this from the program and cannot find one left out:
     /// `docs/sharing.md`, "What is trusted".
-    Ends(Vec<Site>),
+    Ends(Rc<[Site]>),
     /// A call that hands over what the names hold, in the order of the
     /// parameters.
     Call {

@@ -9,7 +9,7 @@
 //! An element of a list is a part of what the list's variable holds, and reading
 //! one is a [`Step::Part`]: the local it goes to, or the parameter, can refer to
 //! the element where it is. What writes the list ends that ([`Step::Ends`],
-//! [`ListWrites`]).
+//! [`crate::list_borrow::ListWrites`]).
 //!
 //! The model knows a function's own variables. A value read from anywhere else is
 //! a copy the answer does not decide, and [`Outside`] says from where. So is one
@@ -19,21 +19,22 @@
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId, UnknownKind};
 
 use super::check::{Uses, onward, uses};
+use super::facts::Facts;
 use super::signatures::{Signatures, Taken, is_handle};
 use super::uses::{Held, converts_a_parameter, takes_contents};
 use super::{Block, Body, Name, Path, Site, Step};
 use crate::absent_locals::{Absent, absent_only_locals, operand_absence};
-use crate::arm_fields::{ArmFields, BodyArmFields};
-use crate::borrow_region::{BodyNames, FieldNames};
+use crate::arm_fields::BodyArmFields;
+use crate::borrow_region::BodyNames;
 use crate::definite_assignment::yield_edges;
 use crate::flow_graph::liveness::private_locals;
 use crate::int_bools::place_ty;
-use crate::list_borrow::ListWrites;
 use crate::stored_fields::StoredFields;
 use crate::{
     BlockId, BodyOwner, BuiltinFn, Callee, Edge, FuncId, LocalId, LocalInit, Mir, MirBody, Operand,
@@ -122,16 +123,10 @@ pub(super) struct Source<'mir> {
     pub shared: &'mir HashSet<Symbol>,
     /// How its parameters are taken.
     pub signatures: &'mir Signatures,
-    /// Which lists each statement may write.
-    pub writes: &'mir ListWrites,
-    /// The temporaries that only name a field: the generated code reads the field
-    /// where the temporary is used.
-    pub fields: &'mir FieldNames,
+    /// What other analyses say of it.
+    pub facts: &'mir Facts,
     /// The fields that are only places in the value that has them.
     pub stored: &'mir StoredFields,
-    /// The narrowings that only serve to read a field: the generated code takes
-    /// the field where the union is.
-    pub arms: &'mir ArmFields,
 }
 
 impl Model {
@@ -145,6 +140,7 @@ impl Model {
     pub(super) fn of(source: Source<'_>) -> Self {
         let mut model = Self::default();
         let bodies: Vec<_> = source.mir.bodies().collect();
+        let mut outside = Vec::with_capacity(bodies.len());
         for (row, body) in bodies.iter().enumerate() {
             let taken = source.signatures.parameters(row);
             let first = model.settled.len();
@@ -170,13 +166,14 @@ impl Model {
             model
                 .names
                 .push(body.params.iter().copied().zip(0..).collect());
+            outside.push(closed);
         }
         model.parameters = model.settled.len();
         let counts: Vec<usize> = bodies.iter().map(|body| body.params.len()).collect();
         let mut made = 0;
-        for (row, body) in bodies.into_iter().enumerate() {
+        for (row, (body, closed)) in bodies.into_iter().zip(outside).enumerate() {
             let (translated, places) =
-                Translation::of(source, &mut model, &mut made, row, body).run();
+                Translation::of(source, &mut model, &mut made, (row, body), closed).run();
             model.program.push(translated);
             model.places.push(places);
         }
@@ -261,7 +258,7 @@ enum Content {
 
 /// A [`Step::Ends`], by its block and its position there, with the lists that are
 /// written.
-type Ended = (usize, usize, Vec<LocalId>);
+type Ended<'mir> = (usize, usize, &'mir [LocalId]);
 
 /// The translation of one body.
 struct Translation<'mir, 'model> {
@@ -277,6 +274,10 @@ struct Translation<'mir, 'model> {
     body: MirBody<'mir>,
     /// What reading each local gives, where the body does not decide it.
     closed: Vec<Option<Outside>>,
+    /// The position of each block of the body.
+    positions: HashMap<BlockId, usize>,
+    /// The position of the one that is read.
+    position: usize,
     /// Its temporaries that stand for `null` or `undefined`.
     absent: HashMap<LocalId, Absent>,
     /// The blocks made so far.
@@ -301,28 +302,31 @@ struct Translation<'mir, 'model> {
     /// The parts taken so far, each with the list.
     parts: Vec<(Site, LocalId)>,
     /// Every [`Step::Ends`], with the lists that are written there.
-    ended: Vec<Ended>,
+    ended: Vec<Ended<'mir>>,
 }
 
 impl<'mir, 'model> Translation<'mir, 'model> {
-    /// The translation of `body`, the one at `row`.
+    /// The translation of `body`, the one at `row`. `closed` says why each of its
+    /// locals is outside the model, where it is.
     fn of(
         source: Source<'mir>,
         model: &'model mut Model,
         made: &'model mut usize,
-        row: usize,
-        body: MirBody<'mir>,
+        (row, body): (usize, MirBody<'mir>),
+        closed: Vec<Option<Outside>>,
     ) -> Self {
         let mut translation = Self {
             is_script: is_script(source.mir, body.owner),
             guards: HashSet::new(),
-            fields: source.fields.of(body.owner),
-            arms: source.arms.of(body.owner),
+            positions: body.positions(),
+            position: 0,
+            fields: source.facts.names.of(body.owner),
+            arms: source.facts.arms.of(body.owner),
             captured: HashMap::new(),
             parts: Vec::new(),
             ended: Vec::new(),
             absent: absent_only_locals(body.locals, body.blocks),
-            closed: closed_locals(source, row, body),
+            closed,
             blocks: vec![Block::default(); body.blocks.len().saturating_add(1)],
             places: Vec::new(),
             spot: Spot {
@@ -351,8 +355,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     fn run(mut self) -> (Body, Places) {
         let entry = self.block(self.body.entry);
         self.leads_to(entry);
-        for block in self.body.blocks {
-            self.at = self.block(block.id);
+        for (position, block) in self.body.blocks.iter().enumerate() {
+            self.position = position;
+            self.at = position.saturating_add(1);
             self.spot.block = block.id;
             for (index, statement) in block.statements.iter().enumerate() {
                 self.spot.statement = Some(index);
@@ -367,11 +372,17 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 self.terminator(terminator);
             }
         }
+        // Many statements write the same lists.
+        let mut taken: HashMap<&[LocalId], Rc<[Site]>> = HashMap::new();
         for (block, position, lists) in std::mem::take(&mut self.ended) {
             let found = self.blocks.get_mut(block);
             if let Some(Step::Ends(sites)) = found.and_then(|it| it.steps.get_mut(position)) {
-                let taken = self.parts.iter().filter(|(_, list)| lists.contains(list));
-                sites.extend(taken.map(|(site, _)| *site));
+                let of_lists = taken.entry(lists).or_insert_with(|| {
+                    let parts = self.parts.iter();
+                    let written = parts.filter(|(_, list)| lists.contains(list));
+                    written.map(|(site, _)| *site).collect()
+                });
+                *sites = Rc::clone(of_lists);
             }
         }
         self.places.resize_with(self.blocks.len(), Vec::new);
@@ -383,11 +394,8 @@ impl<'mir, 'model> Translation<'mir, 'model> {
 
     /// The model's block of a block.
     fn block(&self, id: BlockId) -> usize {
-        self.body
-            .blocks
-            .iter()
-            .position(|block| block.id == id)
-            .map_or(0, |index| index.saturating_add(1))
+        let position = self.positions.get(&id);
+        position.map_or(0, |index| index.saturating_add(1))
     }
 
     /// Adds a step to the block that is written.
@@ -508,9 +516,11 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             match self.closed.get(list.index()).copied().flatten() {
                 None => true,
                 // The variable holds the same list for as long as the closure runs.
-                Some(Outside::Captured) => !self.source.writes.is_rebound(self.body.owner, *list),
+                Some(Outside::Captured) => {
+                    !self.source.facts.writes.is_rebound(self.body.owner, *list)
+                }
                 // The caller's variable. What puts another list in it ends the use
-                // of the elements ([`ListWrites`]).
+                // of the elements ([`crate::list_borrow::ListWrites`]).
                 Some(Outside::Written) => true,
                 Some(Outside::Container | Outside::Global | Outside::Unbound) => false,
             }
@@ -548,13 +558,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     /// generated code can hold an operand while the statement writes, and before
     /// it looks at what it still needs after the write.
     fn ends(&mut self) {
-        let block = self
-            .body
-            .blocks
-            .iter()
-            .position(|block| block.id == self.spot.block)
-            .and_then(|position| u32::try_from(position).ok());
-        let Some(position) = block else {
+        let Ok(position) = u32::try_from(self.position) else {
             return;
         };
         let statement = self
@@ -562,11 +566,11 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             .statement
             .map_or(u32::MAX, |index| u32::try_from(index).unwrap_or(u32::MAX));
         let site = (position, statement);
-        let lists = self.source.writes.at(self.body.owner, site).to_vec();
+        let lists = self.source.facts.writes.at(self.body.owner, site);
         if lists.is_empty() {
             return;
         }
-        self.step(Step::Ends(Vec::new()));
+        self.step(Step::Ends(Rc::default()));
         let step = self.blocks.get(self.at).map_or(0, |it| it.steps.len());
         self.ended.push((self.at, step.saturating_sub(1), lists));
     }

@@ -1210,7 +1210,7 @@ impl EmitContext {
     /// Which list element reads may hold their list's borrow across their
     /// statement (see [`smelt_mir::list_borrow`]), analysed once per crate.
     pub(crate) fn list_borrow_facts(&self, mir: &Mir) -> &smelt_mir::list_borrow::ListBorrowFacts {
-        self.body_analyses.list_borrow_facts(mir)
+        &self.facts(mir).borrows
     }
 
     /// Whether the element locals of `body` are copies whatever the analysis
@@ -1233,13 +1233,18 @@ impl EmitContext {
     /// Which temporaries only name a field for the operation after them (see
     /// [`smelt_mir::borrow_region`]), analysed once per crate.
     pub(crate) fn field_names(&self, mir: &Mir) -> &smelt_mir::borrow_region::FieldNames {
-        self.body_analyses.field_names(mir)
+        &self.facts(mir).names
     }
 
     /// Which narrowings of a union only serve to read a field (see
     /// [`smelt_mir::arm_fields`]), analysed once per crate.
     pub(crate) fn arm_fields(&self, mir: &Mir) -> &smelt_mir::arm_fields::ArmFields {
-        self.body_analyses.arm_fields(mir, &self.reference_classes)
+        &self.facts(mir).arms
+    }
+
+    /// What the sharing model is made from, analysed once per crate.
+    fn facts(&self, mir: &Mir) -> &smelt_mir::sharing::Facts {
+        self.body_analyses.facts(mir, &self.reference_classes)
     }
 
     /// Whether some read of the optional `local` of `owner` at its payload type

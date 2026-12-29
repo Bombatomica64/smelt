@@ -68,6 +68,15 @@ fn elements_read_until_the_last_use() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: a list is written by a store through a name that does
+/// not say it is a list (`any`, a union, an interface, a rest parameter), and by the
+/// code an operation runs (a generator's step, a getter, a listener), while one of
+/// its elements is in use (`scripts/list_view_cases.py` writes the source).
+#[test]
+fn lists_written_by_any_name() -> TestResult {
+    verified_program("lists_written_by_any_name", &[]).map(drop)
+}
+
 /// Behaviour, against Node: every way to write a list, in every place where one of
 /// its elements is in use or no longer is, also on the way out of the loop and in
 /// a handler (`scripts/list_view_cases.py` writes the source). A write that the

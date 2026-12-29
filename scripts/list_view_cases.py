@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Writes the parity fixture `lists_written_while_viewed.ts`.
+"""Writes the parity fixtures `lists_written_while_viewed.ts` and
+`lists_written_by_any_name.ts`.
 
 Each way to write a list (`WRITERS`: one for each source of `Ends` in
 `crates/smelt-mir/src/list_borrow/list_writes.rs`) is put in each place where an
-element of the list is in use or no longer is (`SHAPES`). A source that the compiler
-leaves out stops the generated program with "already borrowed".
+element of the list is in use or no longer is (`SHAPES`). In the second file, each way to
+name the list that is written (`NAMES`) with each store that needs no typed list
+(`STORES`), and each operation that runs program code (`RUNS`). A source that the
+compiler leaves out stops the generated program with "already borrowed".
 
     python3 scripts/list_view_cases.py          # write it
     python3 scripts/list_view_cases.py --check  # fail if it is not up to date
@@ -13,9 +16,9 @@ leaves out stops the generated program with "already borrowed".
 import sys
 from pathlib import Path
 
-FIXTURE = (
+FIXTURES = (
     Path(__file__).resolve().parent.parent
-    / "crates/smelt-transpiler/tests/fixtures/node-parity/lists_written_while_viewed.ts"
+    / "crates/smelt-transpiler/tests/fixtures/node-parity"
 )
 
 # How the list `xs` is written at `i`: an expression that is a number.
@@ -58,13 +61,107 @@ REACHED = {
     "rows_emptied": ("emptyRows(rack)", "rack.rows[0][i]"),
 }
 
+# How the list that is written is named: the parameter, what `xs` is passed as, and
+# the statement around the store `STORE`, in which the list is called what is last.
+NAMES = {
+    "any": ("b: any", "xs", "STORE", "b"),
+    "unknown": ("b: unknown", "xs", "if (Array.isArray(b)) { STORE }", "b"),
+    "cast": ("b: Item[]", "xs", "STORE", "(b as any)"),
+    "union": ("b: Item[] | number", "xs", 'if (typeof b !== "number") { STORE }', "b"),
+    "optional": ("b: Item[] | undefined", "xs", "if (b) { STORE }", "b"),
+    "any_field": ("b: any", "{ list: xs }", "STORE", "b.list"),
+    "field_any": ("b: { list: any }", "{ list: xs }", "STORE", "b.list"),
+    "deep": ("b: any", "{ a: [{ list: xs }] }", "STORE", "b.a[0].list"),
+    "indexed": ("b: Like", "xs", "STORE", "b"),
+    "bounded": ("b: B", "xs", "STORE", "b"),
+    "rest": ("...b: any[]", "xs", "STORE", "b[0]"),
+    "local": ("b: Item[]", "xs", "const l: any = b;\n    STORE", "l"),
+    "global": ("b: Item[]", "xs", "STORE", "loose"),
+    "map_value": ("b: Map<string, any>", 'new Map([["k", xs]])', "STORE", 'b.get("k")'),
+}
+
+# The stores.
+STORES = {
+    "store": "LIST[i] = fresh(i);",
+    "length": "LIST.length = 3;",
+    "assign": "Object.assign(LIST, [fresh(i)]);",
+    "reflect": "Reflect.set(LIST, String(i), fresh(i));",
+    "define": "Object.defineProperty(LIST, String(i), "
+    "{ value: fresh(i), writable: true, enumerable: true, configurable: true });",
+    "swap": "[LIST[0], LIST[1]] = [LIST[1], LIST[0]];",
+    "given": "putLoose(LIST, i);",
+    "given_this": "putThis.call(LIST, i);",
+    "closure": "(() => { LIST[i] = fresh(i); })();",
+}
+
+# The stores that a name does not have: an interface says which members there are.
+NOT_STORED = {("indexed", "length")}
+
+# What runs `putShared`: the statement before the element is read, and the one that
+# runs it.
+RUNS = {
+    "next": ("const g = sharedSteps(i);", "n += Number(g.next().value);"),
+    "spread": ("const g = sharedSteps(i);", "n += [...g].length;"),
+    "array_from": ("const g = sharedSteps(i);", "n += Array.from(g).length;"),
+    "taken": (
+        "const g = [sharedSteps(i), sharedSteps(i)];",
+        "const [a, b] = g.pop()!;\n    n += a + b;",
+    ),
+    "stepped": ("const g = sharedSteps(i);", "for (const one of g) n += one;"),
+    "own_iterator": ("const g = new Walk(i);", "for (const one of g) n += one;"),
+    "replaced_text": (
+        "",
+        'n += "a1".replace(/[0-9]/, (d) => d + putShared(i)).length;',
+    ),
+    "replaced_word": ("", 'n += "a1".replace("1", (d) => d + putShared(i)).length;'),
+    "own_getter": ("const g = computed(i);", "n += g.at;"),
+    "spread_getter": ("const g = computed(i);", "n += { ...g }.at;"),
+    "assigned_getter": (
+        "const g = computed(i);",
+        "n += (Object.assign({}, g) as any).at;",
+    ),
+    "value_getter": ("const g = computed(i);", "n += Object.values(g).length;"),
+    "entry_getter": ("const g = computed(i);", "n += Object.entries(g).length;"),
+    "json_getter": ("const g = computed(i);", "n += JSON.stringify(g).length;"),
+    "cloned_getter": ("const g = computed(i);", "n += structuredClone(g).at;"),
+    "reflected_getter": (
+        "const g = computed(i);",
+        'n += Number(Reflect.get(g, "at"));',
+    ),
+    "json_replacer": (
+        "",
+        "n += JSON.stringify({ a: 1 }, (_, held) => { putShared(i); return held; }).length;",
+    ),
+    "key": ("const g: any = {};", "g[named(i)] = 1;\n    n += Object.keys(g).length;"),
+    "emitted": (
+        'const g = new EventEmitter();\n    g.on("go", () => { putShared(i); });',
+        'g.emit("go");',
+    ),
+    "aborted": (
+        (
+            "const g = new AbortController();\n"
+            '    g.signal.addEventListener("abort", () => { putShared(i); });'
+        ),
+        "g.abort();",
+    ),
+    "flat_map": ("", "n += [1, 2].flatMap(() => [putShared(i)]).length;"),
+    "made": ("", "n += Array.from({ length: 2 }, () => putShared(i)).length;"),
+    "map_each": ("", "new Map([[1, 2]]).forEach(() => { putShared(i); });"),
+    "applied": ("", "n += putShared.apply(undefined, [i]);"),
+    "reflect_applied": ("", "n += Number(Reflect.apply(putShared, undefined, [i]));"),
+    "sorted_by_text": (
+        "const g: any[] = [named(i), named(i)];",
+        "n += g.sort().length;",
+    ),
+}
+
 # Where that is. `W` is the write.
 SHAPES = {
     "before": "out += show(item) + show(item);\n    n += W;",
     "after": "out += show(item);\n    n += W;\n    out += show(item);",
     "argument": "out += both(item, W);",
-    "returned": 'out += show(item);\n    if (item.name.length > 2) {\n      n += W;\n      return out + n;\n    }',
-    "broken": 'out += show(item);\n    if (item.name.length > 2) {\n      n += W;\n      break;\n    }',
+    "returned": "out += show(item);\n    if (item.name.length > 2) {\n      n += W;\n      return out + n;\n    }",
+    "broken": "out += show(item);\n    if (item.name.length > 2) {\n      n += W;\n      break;\n    }",
     "caught": "try {\n      out += check(item);\n    } catch {\n      n += W;\n    }",
     "caught_after": "try {\n      out += check(item);\n    } catch {\n      n += W;\n      out += show(item);\n    }",
 }
@@ -219,6 +316,51 @@ function start(): Item[] {
 }
 """
 
+# What the second file adds.
+LOOSE_HEAD = """\
+let loose: any = shared;
+
+interface Like {
+  length: number;
+  [i: number]: Item;
+}
+
+function putLoose(b: any, i: number): void {
+  b[i] = fresh(i);
+}
+
+function putThis(this: any, i: number): void {
+  this[i] = fresh(i);
+}
+
+function* sharedSteps(i: number): Generator<number> {
+  yield putShared(i);
+  yield putShared(i);
+}
+
+class Walk {
+  i: number;
+  constructor(i: number) {
+    this.i = i;
+  }
+  *[Symbol.iterator](): Generator<number> {
+    yield putShared(this.i);
+  }
+}
+
+function computed(i: number): { readonly at: number } {
+  return {
+    get at(): number {
+      return putShared(i);
+    },
+  };
+}
+
+function named(i: number): any {
+  return { toString: (): string => "k" + putShared(i) };
+}
+"""
+
 TAIL = """
 async function later(list: Item[], i: number): Promise<number> {
   await Promise.resolve();
@@ -329,7 +471,9 @@ def function(writer: str, shape: str) -> str:
     write = WRITERS[writer]
     body = SHAPES[shape].replace("W", write)
     own = (
-        "  const own = (i: number): number => put(xs, i);\n" if writer == "closure" else ""
+        "  const own = (i: number): number => put(xs, i);\n"
+        if writer == "closure"
+        else ""
     )
     return f"""
 function {writer}_{shape}(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {{
@@ -348,6 +492,65 @@ function {writer}_{shape}(xs: Item[], ys: Item[], box: Box, given: (i: number) =
   const put_it = (i: number): number => put(xs, i);
   const out = {writer}_{shape}(xs, xs, new Box(xs), put_it, put_it);
   console.log("{writer} {shape}", out, xs.map((it) => it.name).join());
+}}
+"""
+
+
+# An element that is not used again when `STATEMENT` runs, and one that is.
+AROUND = """\
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    BEFORE
+    const first = xs[i];
+    out += show(first) + show(first);
+    STATEMENT
+    const second = xs[i];
+    out += show(second);
+    STATEMENT
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+"""
+
+
+def around(before: str, statement: str) -> str:
+    """The body of a case with `statement` in it twice."""
+    body = (
+        AROUND.replace("BEFORE", before)
+        if before
+        else AROUND.replace("    BEFORE\n", "")
+    )
+    return body.replace("STATEMENT", "{\n    " + statement + "\n    }")
+
+
+def stored(name: str, store: str) -> str:
+    """One store through one name."""
+    parameter, argument, statement, called = NAMES[name]
+    body = around("", statement.replace("STORE", STORES[store].replace("LIST", called)))
+    bound = "<B extends Item[]>" if name == "bounded" else ""
+    return f"""
+function by_{name}_{store}{bound}(xs: Item[], {parameter}): string {{
+{body}}}
+
+{{
+  const xs = start();
+  loose = xs;
+  console.log("by {name} {store}", by_{name}_{store}(xs, {argument}), xs.length);
+}}
+"""
+
+
+def run(name: str) -> str:
+    """One operation that runs program code."""
+    before, statement = RUNS[name]
+    return f"""
+function runs_{name}(xs: Item[]): string {{
+{around(before, statement)}}}
+
+{{
+  shared = start();
+  console.log("runs {name}", runs_{name}(shared), shared.length);
 }}
 """
 
@@ -376,15 +579,35 @@ function {writer}_{shape}(rack: Rack): string {{
 """
 
 
-def fixture() -> str:
-    """The whole program."""
+def fixtures() -> dict[str, str]:
+    """Each program, by the name of its file."""
     cases = [function(writer, shape) for writer in WRITERS for shape in SHAPES]
     cases += [reached(writer, shape) for writer in REACHED for shape in SHAPES]
-    return HEAD + "".join(cases) + TAIL
+    loose = [
+        stored(name, store)
+        for name in NAMES
+        for store in STORES
+        if (name, store) not in NOT_STORED
+    ]
+    loose += [run(name) for name in RUNS]
+    shared_head = HEAD[: HEAD.index("function* steps")].replace(
+        "\n\n", '\nimport { EventEmitter } from "node:events";\n\n', 1
+    )
+    start = HEAD[HEAD.index("function start()") :]
+    return {
+        "lists_written_while_viewed": HEAD + "".join(cases) + TAIL,
+        "lists_written_by_any_name": shared_head
+        + LOOSE_HEAD
+        + "\n"
+        + start
+        + "".join(loose),
+    }
 
 
 if __name__ == "__main__":
-    text = fixture()
-    if "--check" in sys.argv:
-        sys.exit(0 if FIXTURE.read_text() == text else f"{FIXTURE} is not up to date")
-    FIXTURE.write_text(text)
+    for name, text in fixtures().items():
+        path = FIXTURES / f"{name}.ts"
+        if "--check" not in sys.argv:
+            path.write_text(text)
+        elif path.read_text() != text:
+            sys.exit(f"{path} is not up to date")

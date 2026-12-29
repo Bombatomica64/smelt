@@ -18,12 +18,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
+use super::facts::Facts;
 use super::translate::{Kind, Model};
 use super::{Answer, Name, Step};
-use crate::borrow_region::{BodyNames, FieldNames};
-use crate::list_borrow::ListWrites;
-use crate::loan::{self, Point};
-use crate::{BlockId, BodyOwner, LocalId, Mir, MirBody, Terminator};
+use crate::loan::{self, Point, Ways};
+use crate::{BodyOwner, LocalId, Mir, MirBody, Terminator};
 
 mod parts;
 
@@ -88,10 +87,8 @@ pub(super) struct Decided<'a> {
     pub model: &'a Model,
     /// The answer for it.
     pub answer: &'a Answer,
-    /// Which lists each statement may write.
-    pub writes: &'a ListWrites,
-    /// The temporaries that only name a field.
-    pub fields: &'a FieldNames,
+    /// What other analyses say of the program.
+    pub facts: &'a Facts,
 }
 
 impl Decided<'_> {
@@ -141,18 +138,15 @@ impl Decided<'_> {
     ) -> Result<BodyViews, Vec<LocalId>> {
         let references = self.references(row, lent)?;
         let given = self.given(row, body, lent);
-        let Some(flow) = Flow::of(body) else {
+        let Some(flow) = Flow::of(body, self.facts) else {
             return Err(given.keys().chain(references.keys()).copied().collect());
         };
         let given_away = self.given_away(row, body);
         let ranges = Ranges {
-            body,
             flow: &flow,
             given: &given,
             references: &references,
             given_away: flow.placed(body, given_away),
-            writes: self.writes,
-            fields: self.fields.of(body.owner),
         };
         let ends = ranges.ends()?;
         let views = given.into_iter().map(|(local, it)| (local, it.view()));
@@ -175,7 +169,7 @@ impl Decided<'_> {
         let Some(steps) = self.model.program.get(row) else {
             return found;
         };
-        let positions = positions(body);
+        let positions = body.positions();
         for step in steps.blocks.iter().flat_map(|block| &block.steps) {
             let Step::Part { site, to, .. } = step else {
                 continue;
@@ -220,20 +214,23 @@ impl Given {
     }
 }
 
-/// The position of each block of `body`.
-fn positions(body: MirBody<'_>) -> HashMap<BlockId, usize> {
-    body.blocks.iter().map(|block| block.id).zip(0..).collect()
-}
-
 /// The statements and terminators of a body, as [`crate::loan`] sees them.
-struct Flow {
-    /// The points, block after block, each block's terminator last. None reads or
-    /// uses anything yet.
-    points: Vec<Point>,
-    /// Where each is: the block's position, and the statement's in it.
+struct Flow<'a> {
+    /// Which may run after each other.
+    ways: Ways,
+    /// Where each is, block after block, each block's terminator last: the
+    /// block's position, and the statement's in it.
     places: Vec<PointAt>,
-    /// The points that lead to each.
-    before: Vec<Vec<usize>>,
+    /// The first point of each block, by its position.
+    starts: Vec<usize>,
+    /// The points that read each local.
+    read: HashMap<LocalId, Vec<usize>>,
+    /// The statements that give each local a value.
+    filled: HashMap<LocalId, Vec<usize>>,
+    /// The lists that each point may write.
+    written: Vec<&'a [LocalId]>,
+    /// The temporaries that only name a field of each local.
+    names: HashMap<LocalId, Vec<LocalId>>,
     /// The points that a throw which is caught leads to.
     caught: HashSet<usize>,
     /// The terminators in front of which a view can be given back: calls that no
@@ -241,33 +238,50 @@ struct Flow {
     calls: HashSet<usize>,
 }
 
-impl Flow {
+impl<'a> Flow<'a> {
     /// The points of `body`. `None` for a body with a block that does not end, or
     /// an edge to none.
-    fn of(body: MirBody<'_>) -> Option<Self> {
-        let mut starts = HashMap::new();
+    fn of(body: MirBody<'_>, facts: &'a Facts) -> Option<Self> {
+        let positions = body.positions();
+        let mut starts = Vec::with_capacity(body.blocks.len());
         let mut count = 0_usize;
         for block in body.blocks {
-            starts.insert(block.id, count);
+            starts.push(count);
             count = count.checked_add(block.statements.len())?.checked_add(1)?;
         }
+        let start = |id| starts.get(*positions.get(&id)?).copied();
+        let mut next = Vec::with_capacity(count);
         let mut found = Self {
-            points: Vec::with_capacity(count),
+            ways: Ways::default(),
             places: Vec::with_capacity(count),
-            before: vec![Vec::new(); count],
+            starts: Vec::new(),
+            read: HashMap::new(),
+            filled: HashMap::new(),
+            written: Vec::with_capacity(count),
+            names: HashMap::new(),
             caught: HashSet::new(),
             calls: HashSet::new(),
         };
         for (position, block) in body.blocks.iter().enumerate() {
-            for statement in 0..block.statements.len() {
-                let following = found.points.len().checked_add(1)?;
-                found.push((position, Some(statement)), vec![following])?;
+            let row = u32::try_from(position).ok()?;
+            for (index, statement) in block.statements.iter().enumerate() {
+                let point = found.places.len();
+                statement.read_locals(&mut |local| found.reads(local, point));
+                if let Some(local) = statement.defs() {
+                    found.filled.entry(local).or_default().push(point);
+                }
+                let site = (row, u32::try_from(index).ok()?);
+                found.written.push(facts.writes.at(body.owner, site));
+                found.places.push((position, Some(index)));
+                next.push(vec![point.checked_add(1)?]);
             }
             let terminator = block.terminator.as_ref()?;
-            let mut next = Vec::new();
+            let point = found.places.len();
+            terminator.read_locals(&mut |local| found.reads(local, point));
+            let mut following = Vec::new();
             for edge in terminator.edges() {
-                let target = *starts.get(&edge.target)?;
-                next.push(target);
+                let target = start(edge.target)?;
+                following.push(target);
                 if let Terminator::Call { unwind, .. } | Terminator::Await { unwind, .. } =
                     terminator
                     && unwind.is_some_and(|handler| handler.catch_block == edge.target)
@@ -276,38 +290,39 @@ impl Flow {
                 }
             }
             if matches!(terminator, Terminator::Call { unwind: None, .. }) {
-                found.calls.insert(found.points.len());
+                found.calls.insert(point);
             }
-            found.push((position, None), next)?;
+            found
+                .written
+                .push(facts.writes.at(body.owner, (row, u32::MAX)));
+            found.places.push((position, None));
+            next.push(following);
         }
+        for (temp, (base, _)) in facts.names.of(body.owner).into_iter().flatten() {
+            found.names.entry(*base).or_default().push(*temp);
+        }
+        found.starts = starts;
+        found.ways = Ways::of(next);
         Some(found)
     }
 
-    /// Adds the next point.
-    fn push(&mut self, place: (usize, Option<usize>), next: Vec<usize>) -> Option<()> {
-        for following in &next {
-            self.before.get_mut(*following)?.push(self.points.len());
-        }
-        self.points.push(Point {
-            next,
-            ..Point::default()
-        });
-        self.places.push(place);
-        Some(())
+    /// Notes that the point reads `local`.
+    fn reads(&mut self, local: LocalId, point: usize) {
+        self.read.entry(local).or_default().push(point);
     }
 
     /// The point of the statement at `place`.
-    fn point(&self, place: (usize, usize)) -> Option<usize> {
-        let wanted = (place.0, Some(place.1));
-        self.places.iter().position(|known| *known == wanted)
+    fn point(&self, (block, statement): At) -> Option<usize> {
+        self.starts.get(block)?.checked_add(statement)
     }
 
     /// `found`, by point instead of by block and statement.
     fn placed(&self, body: MirBody<'_>, found: Vec<(parts::At, LocalId)>) -> Vec<(usize, LocalId)> {
-        let positions = positions(body);
-        let at = |(block, statement): (BlockId, Option<usize>)| {
-            let wanted = (*positions.get(&block)?, statement);
-            self.places.iter().position(|known| *known == wanted)
+        let positions = body.positions();
+        let at = |(block, statement): parts::At| {
+            let position = *positions.get(&block)?;
+            let last = body.blocks.get(position)?.statements.len();
+            self.point((position, statement.unwrap_or(last)))
         };
         found
             .into_iter()
@@ -318,10 +333,10 @@ impl Flow {
     /// The points that may run after `from` until one of `last` does, which is
     /// among them.
     fn reached(&self, from: usize, last: &[bool]) -> Vec<bool> {
-        let mut seen = vec![false; self.points.len()];
+        let mut seen = vec![false; self.places.len()];
         let mut open = VecDeque::from([from]);
         while let Some(index) = open.pop_front() {
-            for next in self.points.get(index).into_iter().flat_map(|it| &it.next) {
+            for next in self.ways.next.get(index).into_iter().flatten() {
                 if let Some(known) = seen.get_mut(*next)
                     && !std::mem::replace(known, true)
                     && !is_set(last, *next)
@@ -341,27 +356,21 @@ fn is_set(points: &[bool], index: usize) -> bool {
 
 /// The views of one body, and what says how long each can stay.
 struct Ranges<'a> {
-    /// The body.
-    body: MirBody<'a>,
-    /// Its points.
-    flow: &'a Flow,
+    /// The body's points.
+    flow: &'a Flow<'a>,
     /// Its views.
     given: &'a BTreeMap<LocalId, Given>,
     /// Its references to variables.
     references: &'a References,
     /// The points where a variable may be moved out of, though the answer copies.
     given_away: Vec<(usize, LocalId)>,
-    /// Which lists each statement may write.
-    writes: &'a ListWrites,
-    /// The temporaries that only name a field.
-    fields: Option<&'a BodyNames>,
 }
 
 /// One view, point by point.
 struct Range<'a> {
     /// The body's points.
-    flow: &'a Flow,
-    /// They again, with what each does to this view.
+    flow: &'a Flow<'a>,
+    /// What each does to this view.
     points: Vec<Point>,
     /// Whether a list it borrows may be written there while it refers to an
     /// element of that list.
@@ -436,7 +445,7 @@ impl Ranges<'_> {
         roots: &BTreeSet<LocalId>,
         inner: &[&[bool]],
     ) -> Option<Vec<bool>> {
-        let live = loan::live(&self.points(local, inner)?);
+        let live = loan::live(&self.points(local, inner)?, &self.flow.ways);
         let is_moved =
             |(point, root): &(usize, LocalId)| roots.contains(root) && is_set(&live, *point);
         (!self.given_away.iter().any(is_moved)).then_some(live)
@@ -461,8 +470,8 @@ impl Ranges<'_> {
         let mut found = HashSet::from([local]);
         let mut open = vec![local];
         while let Some(root) = open.pop() {
-            for (temp, (base, _)) in self.fields.into_iter().flatten() {
-                if *base == root && found.insert(*temp) {
+            for temp in self.flow.names.get(&root).into_iter().flatten() {
+                if found.insert(*temp) {
                     open.push(*temp);
                 }
             }
@@ -473,20 +482,19 @@ impl Ranges<'_> {
     /// The body's points with what each does to `local`, which is also used wherever
     /// one of `inner` is held.
     fn points(&self, local: LocalId, inner: &[&[bool]]) -> Option<Vec<Point>> {
-        let names = self.named_through(local);
-        let mut points = self.flow.points.clone();
-        for (index, (point, (row, statement))) in
-            points.iter_mut().zip(&self.flow.places).enumerate()
-        {
-            let block = self.body.blocks.get(*row)?;
-            let at = statement.and_then(|position| block.statements.get(position));
-            let last = block.terminator.as_ref().filter(|_| statement.is_none());
-            point.reads = at.is_some_and(|it| it.defs() == Some(local));
-            point.uses = inner.iter().any(|held| is_set(held, index))
-                || names.iter().any(|name| {
-                    at.is_some_and(|it| it.reads_local(*name))
-                        || last.is_some_and(|it| it.reads_local(*name))
-                });
+        let mut points = vec![Point::default(); self.flow.places.len()];
+        for name in self.named_through(local) {
+            for index in self.flow.read.get(&name).into_iter().flatten() {
+                points.get_mut(*index)?.uses = true;
+            }
+        }
+        for held in inner {
+            for (point, is_held) in points.iter_mut().zip(*held) {
+                point.uses |= *is_held;
+            }
+        }
+        for index in self.flow.filled.get(&local).into_iter().flatten() {
+            points.get_mut(*index)?.reads = true;
         }
         Some(points)
     }
@@ -501,22 +509,10 @@ impl Ranges<'_> {
             let from = self.flow.point(*place)?;
             let lists = self.borrowed(*list);
             *kept.get_mut(from)? = true;
-            let reached = self.flow.reached(from, &assigns);
-            for (index, _) in reached
-                .iter()
-                .enumerate()
-                .filter(|(_, is_there)| **is_there)
-            {
+            let reached = self.flow.reached(from, &assigns).into_iter().enumerate();
+            for (index, _) in reached.filter(|(_, is_there)| *is_there) {
                 *kept.get_mut(index)? = true;
-                let (block, statement) = *self.flow.places.get(index)?;
-                let site = (
-                    u32::try_from(block).ok()?,
-                    match statement {
-                        Some(position) => u32::try_from(position).ok()?,
-                        None => u32::MAX,
-                    },
-                );
-                let there = self.writes.at(self.body.owner, site);
+                let there = self.flow.written.get(index)?;
                 *written.get_mut(index)? |= there.iter().any(|it| lists.contains(it));
             }
         }
@@ -537,16 +533,17 @@ impl Range<'_> {
         if !self.written.contains(&true) {
             return Some((self.kept, Vec::new()));
         }
+        let ways = &self.flow.ways;
         let (live, ends) = loop {
-            let live = loan::live(&self.points);
+            let live = loan::live(&self.points, &self.flow.ways);
             let mut ends = Vec::new();
             let mut held_on = Vec::new();
-            for (index, point) in self.points.iter().enumerate() {
+            for (index, (point, next)) in self.points.iter().zip(&ways.next).enumerate() {
                 // The assignment takes the list, whether or not the view is used.
                 if !point.reads && !is_set(&live, index) {
                     continue;
                 }
-                for next in point.next.iter().filter(|next| !is_set(&live, **next)) {
+                for next in next.iter().filter(|next| !is_set(&live, **next)) {
                     match self.end_between(index, *next, &live) {
                         Some(end) if ends.contains(&end) => {}
                         Some(end) => ends.push(end),
@@ -560,7 +557,7 @@ impl Range<'_> {
             while let Some(index) = held_on.pop() {
                 let point = self.points.get_mut(index)?;
                 if !std::mem::replace(&mut point.uses, true) && !point.reads {
-                    held_on.extend(point.next.iter().copied());
+                    held_on.extend(ways.next.get(index).into_iter().flatten().copied());
                 }
             }
         };
@@ -586,7 +583,7 @@ impl Range<'_> {
         }
         let (block, statement) = *self.flow.places.get(to)?;
         let has_place = statement.is_some() || self.flow.calls.contains(&to);
-        let ways = self.flow.before.get(to)?;
+        let ways = self.flow.ways.before.get(to)?;
         (has_place && !self.flow.caught.contains(&to) && ways.iter().all(|way| is_set(live, *way)))
             .then_some(LoanEnd::Before(block))
     }

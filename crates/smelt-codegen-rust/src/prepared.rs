@@ -168,12 +168,12 @@ impl<'mir> SettledProgram<'mir> {
             "settling left invalid MIR: {:?}",
             smelt_mir::validate(&self.mir)
         );
-        let references = references(&self.mir, kind);
+        let found = references(&self.mir, kind);
         let mut mir = Cow::Borrowed(self.mir());
-        if references.moves_parts() {
-            references.give_up_parts(mir.to_mut());
+        if found.0.moves_parts() {
+            found.0.give_up_parts(mir.to_mut());
         }
-        let plan = RepresentationPlan::decide(&mir, references)?;
+        let plan = RepresentationPlan::decide(&mir, found)?;
         Ok(PreparedProgram { mir, plan })
     }
 }

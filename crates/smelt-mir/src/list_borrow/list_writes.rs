@@ -5,7 +5,8 @@
 //! checks it. An answer is "may be written" unless the analysis shows otherwise.
 //! A call the analysis cannot follow, a callback whose every binding is not
 //! known, a getter, a setter, a conversion that runs program code and an `await`
-//! write every list they could reach, and two lists may be one unless their
+//! write every list they could reach (`operation_code` names what each operation may
+//! run), a store writes one unless the type of its base rules a list out, and two lists may be one unless their
 //! origins say that they are not.
 
 use std::collections::{HashMap, HashSet};
@@ -40,6 +41,11 @@ impl ListWrites {
     pub(crate) fn compute(mir: &Mir) -> Self {
         let mut analysis = Analysis::new(mir);
         analysis.solve_effects();
+        Self::of(&analysis, mir)
+    }
+
+    /// The writes of every body of `mir`, which `analysis` solved the effects of.
+    pub(super) fn of(analysis: &Analysis<'_>, mir: &Mir) -> Self {
         let mut written: HashMap<BodySite, Vec<LocalId>> = HashMap::new();
         // What the callers must keep to for a list to stay as it is.
         let mut waiting: Vec<Waiting> = Vec::new();

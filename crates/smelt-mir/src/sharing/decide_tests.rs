@@ -216,7 +216,7 @@ fn body(
                         path: numbers.path(3),
                     }
                 }
-                5 if *sites > 0 => Step::Ends(vec![numbers.below(*sites)]),
+                5 if *sites > 0 => Step::Ends([numbers.below(*sites)].into()),
                 6 if numbers.below(2) == 0 => Step::Store(name, numbers.path(3)),
                 // No value holds one of its own type: as many fields lead from
                 // one name to another as there are between their types.
