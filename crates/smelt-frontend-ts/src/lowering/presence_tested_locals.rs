@@ -41,6 +41,10 @@
 //! therefore also records every expression whose own value a test looks at, and
 //! those lower to the value they really have ([`PresenceTests::observed`]).
 //!
+//! `let node: Node` without a value is one that may be absent where the source
+//! reads it as `node!`: TypeScript asks for the `!` where it finds a path that
+//! assigns nothing.
+//!
 //! A parameter is widened only where its own function asks whether it is there
 //! ([`Frame::guarded`]): it asks for the type it declares otherwise. Handing a
 //! value to a widened parameter (`takes(p)` with
@@ -98,6 +102,9 @@ pub(in crate::lowering) struct PresenceTests {
     /// The spans in `observed` of values such a test reads directly: no local of
     /// a declared type stands between them.
     pub(in crate::lowering) in_place: HashSet<(u32, u32)>,
+    /// The span of each call whose answer such a test looks at, directly or
+    /// through a local, with the strongest one.
+    pub(in crate::lowering) answers: HashMap<(u32, u32), PresenceTest>,
 }
 
 /// The strongest test the functions of each name put each parameter to.
@@ -110,6 +117,7 @@ pub(super) fn presence_tests(program: &Program<'_>) -> PresenceTests {
             frames: vec![Frame::default()],
             tests: PresenceTests::default(),
             function_name: None,
+            visits_items: false,
             known,
             found: TestedParams::new(),
         };
@@ -132,6 +140,12 @@ struct Frame {
     /// present, with the spans of those values (see [`value_spans`]). A name
     /// declared `let name!: T` has none.
     unproven: HashMap<String, Vec<(u32, u32)>>,
+    /// Names declared without a value.
+    unset: HashSet<String>,
+    /// Names read as `name!`.
+    claimed: HashSet<String>,
+    /// The calls each name is given the answer of.
+    answers: HashMap<String, Vec<(u32, u32)>>,
     /// How often each name is mentioned.
     mentions: HashMap<String, usize>,
     /// How often each name is mentioned to be tested, used as an object or
@@ -206,6 +220,9 @@ struct PresenceTestedLocalCollector {
     tests: PresenceTests,
     /// The name of the function expression visited next.
     function_name: Option<String>,
+    /// Whether the declaration visited next is the head of a `for (.. of ..)`,
+    /// which gives its variable a value.
+    visits_items: bool,
     /// The tested parameters the last scan found.
     known: TestedParams,
     /// Those this scan finds.
@@ -215,9 +232,20 @@ struct PresenceTestedLocalCollector {
 impl PresenceTestedLocalCollector {
     /// Close the innermost function and record its widened bindings.
     fn pop_frame(&mut self) {
-        let Some(frame) = self.frames.pop() else {
+        let Some(mut frame) = self.frames.pop() else {
             return;
         };
+        for name in frame.claimed.intersection(&frame.unset) {
+            frame.unproven.entry(name.clone()).or_default();
+        }
+        #[expect(clippy::iter_over_hash_type, reason = "`max` per span commutes")]
+        for (name, calls) in &frame.answers {
+            if let Some(test) = frame.tested.get(name) {
+                for call in calls {
+                    strengthen(&mut self.tests.answers, *call, *test);
+                }
+            }
+        }
         #[expect(clippy::iter_over_hash_type, reason = "`max` per span commutes")]
         for (name, (span, position)) in &frame.params {
             // A parameter the body tests for presence accepts an absent value
@@ -287,6 +315,9 @@ impl PresenceTestedLocalCollector {
                 *outer.handed.entry(name.clone()).or_default() += count;
             }
         }
+        outer
+            .claimed
+            .extend(frame.claimed.iter().filter(|name| captured(name)).cloned());
         outer.unasserted.extend(
             frame
                 .unasserted
@@ -351,6 +382,9 @@ impl PresenceTestedLocalCollector {
                 strengthen(&mut self.tests.observed, span, test);
                 self.tests.in_place.insert(span);
             }
+            if let Some(call) = answering_call(expression) {
+                strengthen(&mut self.tests.answers, call, test);
+            }
         }
     }
 
@@ -383,6 +417,9 @@ impl PresenceTestedLocalCollector {
         let Some(frame) = self.frame() else {
             return;
         };
+        if let Some(call) = answering_call(value) {
+            frame.answers.entry(name.to_owned()).or_default().push(call);
+        }
         if asserts_type_only(value) {
             // Whether this one may be absent is for the value's type to say.
             frame
@@ -443,6 +480,14 @@ fn value_spans(expression: &Expression<'_>) -> Vec<(u32, u32)> {
             Expression::TSSatisfiesExpression(inner) => &inner.expression,
             _ => return spans,
         };
+    }
+}
+
+/// The span of the call that `expression` is the answer of, whatever asserts it.
+fn answering_call(expression: &Expression<'_>) -> Option<(u32, u32)> {
+    match peel(expression, Wrappers::Transparent) {
+        Expression::CallExpression(call) => Some((call.span.start, call.span.end)),
+        _ => None,
     }
 }
 
@@ -598,8 +643,26 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
         self.pop_frame();
     }
 
+    /// Visits what a `for (.. of ..)` or `for (.. in ..)` gives each item to.
+    fn visit_for_statement_left(&mut self, left: &oxc::ast::ast::ForStatementLeft<'a>) {
+        self.visits_items = true;
+        oxc::ast_visit::walk::walk_for_statement_left(self, left);
+        self.visits_items = false;
+    }
+
+    /// Visits `value!`, which says that `value` is there.
+    fn visit_ts_non_null_expression(&mut self, asserted: &oxc::ast::ast::TSNonNullExpression<'a>) {
+        if let Expression::Identifier(identifier) = asserted.expression.without_parentheses()
+            && let Some(frame) = self.frame()
+        {
+            frame.claimed.insert(identifier.name.to_string());
+        }
+        oxc::ast_visit::walk::walk_ts_non_null_expression(self, asserted);
+    }
+
     /// Visits a variable declarator to collect presence-tested locals.
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
+        let visits_items = std::mem::take(&mut self.visits_items);
         if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
             let name = binding.name.to_string();
             if let Some(frame) = self.frame() {
@@ -610,6 +673,8 @@ impl<'a> Visit<'a> for PresenceTestedLocalCollector {
                     .push(binding.span.start);
                 if declarator.definite {
                     frame.unproven.entry(name).or_default();
+                } else if declarator.init.is_none() && !visits_items {
+                    frame.unset.insert(name);
                 }
             }
             if let Some(value) = &declarator.init {

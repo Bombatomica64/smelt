@@ -1,0 +1,16 @@
+true object true
+true object
+false object
+true
+[ true, false ]
+3 b abcd true false ABC "abc" true [ '0', '1', '2' ] abc abc [ 'a', 'b', 'c' ]
+a
+b
+c
+bc [object String] true
+[ '0', '1', '2' ] yz 1 true xyz! z x [ 'x', 'y', 'z' ] xyz _yz [ [ '0', 'x' ], [ '1', 'y' ], [ '2', 'z' ] ]
+0
+1
+2
+[] 3 object true 3 [ 'x', 'y', 'z' ]
+[ '0', '1', 'escaped' ] [ [ '0', 'h' ], [ '1', 'i' ], [ 'escaped', true ] ] true hi

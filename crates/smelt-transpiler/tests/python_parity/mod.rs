@@ -51,6 +51,8 @@ mod int_members;
 mod item_methods;
 mod joined_containers;
 mod known_containers;
+mod library_files;
+mod library_signatures;
 mod list_copies;
 mod literal_types;
 mod loops;

@@ -92,6 +92,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::ErasedIterate { .. }
             | Rvalue::PresentValue { .. }
             | Rvalue::PyValueRead { .. }
             | Rvalue::BoundValue { .. }
@@ -144,6 +145,10 @@ impl<'mir> Held<'mir> {
             | Rvalue::ObjectIntegrityGuard { args, .. }
             | Rvalue::PyValueMethod { args, .. }
             | Rvalue::PyCollectionOp { args, .. } => Self::These(args.iter().collect()),
+            Rvalue::ReflectGet { receiver, .. } => Self::These([receiver].into()),
+            Rvalue::ReflectSet {
+                value, receiver, ..
+            } => Self::These(receiver.iter().chain([value]).collect()),
             Rvalue::AccessorSet { value, .. }
             | Rvalue::KeyedAccessorSet { value, .. }
             | Rvalue::ListFill { value, .. } => Self::These([value].into()),
@@ -159,6 +164,8 @@ impl<'mir> Held<'mir> {
             Rvalue::ListSlice { list, .. } | Rvalue::ListCopy { list } => {
                 Self::These([list].into())
             }
+            // The item of a step that is not read again is taken out of it.
+            Rvalue::GeneratorValue { result } => Self::These([result].into()),
             Rvalue::ListWith { list, value, .. } => Self::These([list, value].into()),
             Rvalue::SetProjection {
                 op: SetProjectionOp::Values,
@@ -241,7 +248,6 @@ impl<'mir> Held<'mir> {
 
             // It looks: the result is made by it, or read out of one of them.
             Rvalue::Binary { .. }
-            | Rvalue::PyPath { .. }
             | Rvalue::PyProcessRun { .. }
             | Rvalue::Unary { .. }
             | Rvalue::BoundField { .. }
@@ -250,7 +256,6 @@ impl<'mir> Held<'mir> {
             | Rvalue::GeneratorTake { .. }
             | Rvalue::GeneratorDone { .. }
             | Rvalue::GeneratorStarted { .. }
-            | Rvalue::GeneratorValue { .. }
             | Rvalue::OptionalField { .. }
             | Rvalue::OptionalIndex { .. }
             | Rvalue::Len { .. }
@@ -389,8 +394,10 @@ impl<'mir> Held<'mir> {
             | Rvalue::DateSetTime { .. }
             | Rvalue::DateSetPart { .. }
             | Rvalue::UrlField { .. }
-            | Rvalue::FileReadText { .. }
-            | Rvalue::FileWriteText { .. }
+            | Rvalue::ReflectDefine { .. }
+            | Rvalue::PropertyDescriptor { .. }
+            | Rvalue::PyLibraryCall { .. }
+            | Rvalue::PyBytesLiteral { .. }
             | Rvalue::FunctionTableLookup { .. }
             | Rvalue::InstanceOf { .. }
             | Rvalue::InstanceOfValue { .. }

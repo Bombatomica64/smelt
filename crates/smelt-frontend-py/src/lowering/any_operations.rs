@@ -141,6 +141,9 @@ impl ModuleBuilder<'_> {
     /// no static type, or its class writes an `__iter__` that is or answers one.
     fn stepped(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let yield_ty = Self::expr_ty(body, value);
+        if let Some(steps) = self.library_special_method(value, "__iter__", body)? {
+            return Ok(steps);
+        }
         if self.iterator_method(yield_ty).is_some_and(|iterator| matches!(self.ctx.krate.types.get(iterator), Some(Type::Generator { .. }))) {
             return self.protocol_method_expr(ProtocolMethodCall { receiver: value, method: "__iter__".to_owned(), args: Vec::new() }, body);
         }
@@ -179,7 +182,8 @@ impl ModuleBuilder<'_> {
         const ANSWER: &str = "__smelt_next = __smelt_iterator.__next__()\n";
         const ANSWER_OR_DEFAULT: &str = "try:\n    __smelt_next = __smelt_iterator.__next__()\nexcept StopIteration:\n    __smelt_next = __smelt_default\n";
         let (span, ty) = (self.span(range), Self::expr_ty(body, iterator));
-        let Some(answer) = self.method_answer(ty, "__next__").or_else(|| self.is_python_value(ty).then_some(ty)) else {
+        let library = self.library_answer(ty, "__next__");
+        let Some(answer) = library.or_else(|| self.method_answer(ty, "__next__")).or_else(|| self.is_python_value(ty).then_some(ty)) else {
             return Err(SmeltError::unsupported(span, "next() takes an iterator: a generator, or an object with a `__next__`"));
         };
         let block = body.push_block(span);
@@ -208,7 +212,7 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `ty` is a generator, or has nothing but an `__iter__` to
     /// say what is in it.
     fn is_walked_once(&self, ty: TypeId) -> bool {
-        matches!(self.ctx.krate.types.get(ty), Some(Type::Generator { is_async: false, .. })) || self.iterator_method(ty).is_some()
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Generator { is_async: false, .. })) || self.iterator_method(ty).is_some() || self.has_library_method(ty, "__iter__")
     }
 
     /// `asked in searched` of what is walked: the items up to the first one that equals

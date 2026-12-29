@@ -355,30 +355,6 @@ fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> Smel
 }
 // @smelt:item-end
 
-// @smelt:item smelt_define_properties when define_properties
-/// Install a property-descriptor table on an erased object (`Object.defineProperties`).
-fn smelt_define_properties(target: SmeltUnknown, descriptors: SmeltUnknown) -> SmeltUnknown {
-    if let SmeltUnknown::Object(table) = &descriptors {
-        for (key, descriptor) in table.iter() {
-            let SmeltUnknown::Object(entry) = descriptor else { continue };
-// @smelt:if object_integrity
-            smelt_guard_define(&target, &key.to_string_lossy(), &entry);
-// @smelt:end
-            let SmeltUnknown::Object(map) = &target else { continue };
-            let enumerable = match entry.get("enumerable") { None | Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(value)) => value, Some(SmeltUnknown::Number(value)) => value != 0.0 && !value.is_nan(), Some(SmeltUnknown::String(value)) => !value.is_empty(), Some(_) => true };
-            //~ A property that is there already keeps what the descriptor leaves
-            //~ out: `{ value: 7 }` changes its value and it stays enumerable.
-            let known = map.contains_key(&key);
-            if !enumerable && !known { continue; }
-            let value = if let Some(value) = entry.get("value") { value } else if let Some(getter) = entry.get("get") { match getter { SmeltUnknown::Function(getter) => (getter)(Vec::new()).unwrap_or(SmeltUnknown::Undefined), other => other } } else if known { continue } else { SmeltUnknown::Undefined };
-            map.insert(key, value);
-        }
-    }
-    target
-}
-
-// @smelt:item-end
-
 // @smelt:item smelt_prototype_sentinel when unknown
 fn smelt_prototype_sentinel(value: &SmeltUnknown) -> SmeltUnknown { if let SmeltUnknown::Object(map) = value { if let Some(prototype) = smelt_recorded_object_prototype(map.id) { return prototype; } } match value { SmeltUnknown::Null => SmeltUnknown::Null, SmeltUnknown::Array(_) => SmeltUnknown::String("__smelt_proto:array".into()), SmeltUnknown::Promise(_) => SmeltUnknown::String("__smelt_proto:promise".into()), SmeltUnknown::Object(map) if let Some(SmeltUnknown::String(tag)) = map.get("__smelt_class") => { smelt_note_class_builder(map, &tag); smelt_class_prototype(&tag.to_string_lossy()) }, SmeltUnknown::Object(map) if map.contains_key("__smelt_class") => SmeltUnknown::String("__smelt_proto:class".into()), SmeltUnknown::Object(map) => match smelt_reflected_marker_class(map) { Some(class) => smelt_reflected_prototype(class), None => SmeltUnknown::String("__smelt_proto:object".into()) }, SmeltUnknown::String(marker) if *marker == "__smelt_proto:object" => SmeltUnknown::Null, SmeltUnknown::String(marker) if *marker == "__smelt_proto:array" || *marker == "__smelt_proto:promise" || *marker == "__smelt_proto:class" => SmeltUnknown::String("__smelt_proto:object".into()), _ => SmeltUnknown::String("__smelt_proto:object".into()) } }
 //~ `v.__proto__` is NOT `Object.getPrototypeOf(v)`. In JavaScript the

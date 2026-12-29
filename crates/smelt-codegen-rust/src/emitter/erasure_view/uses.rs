@@ -75,6 +75,15 @@ impl<'run> Inventory<'run> {
     pub(super) fn run(mut self) -> Result<ErasureView, EmitError> {
         let mut unions = HashSet::new();
         for body in self.mir.bodies() {
+            // What the typedness metric leaves out: see `for_each_body`.
+            if let BodyOwner::Closure(id) = body.owner
+                && self
+                    .mir
+                    .closure(id)
+                    .is_some_and(|closure| self.mir.is_declared_value(closure))
+            {
+                continue;
+            }
             let site = Site {
                 owner: body.owner,
                 body,

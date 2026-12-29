@@ -67,6 +67,8 @@ impl<'ctx> ModuleBuilder<'ctx> {
             ),
             types: TypeScope::new(type_alias_fields, callable_fields, callable_object_aliases),
             current_class: None,
+            private_scopes: Vec::new(),
+            tested_private_class: None,
             this_type: None,
             static_initializer_class: None,
             stage: super::super::Stage::Items,

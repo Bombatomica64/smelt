@@ -40,6 +40,66 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
 
 // @smelt:item-end
 
+// @smelt:item smelt_reflect_get when reflect_get
+/// `Reflect.get(target, key, receiver)`: the read `target[key]`, a getter with
+/// `receiver` as its `this`.
+fn smelt_reflect_get(target: &SmeltUnknown, key: &SmeltUnknown, receiver: SmeltUnknown) -> SmeltUnknown {
+    if let SmeltUnknown::Object(object) = target && let Some(accessor) = smelt_written_accessor(object, &JsString::from(smelt_property_key(key))) {
+        return smelt_resolve_accessor(SmeltUnknown::Object(accessor), || receiver);
+    }
+    smelt_index_key(target, key)
+}
+
+// @smelt:item-end
+
+// @smelt:item smelt_reflect_set when reflect_set
+/// `Reflect.set(target, key, value, receiver)`: the write `target[key] = value`, and
+/// whether it was made. A property that refuses it answers `false` where the
+/// assignment throws. A setter gets `receiver` as its `this`; a value is stored in
+/// it, which is the target unless the call names another object.
+fn smelt_reflect_set(target: &SmeltUnknown, key: &SmeltUnknown, value: SmeltUnknown, receiver: Option<SmeltUnknown>) -> bool {
+    let key = JsString::from(smelt_property_key(key));
+    let receiver = receiver.unwrap_or_else(|| target.clone());
+    if !matches!(target, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_)/*@if py_value*/ | SmeltUnknown::Python(_)/*@end*/) {
+        smelt_throw_builtin_error("TypeError", "Reflect.set called on non-object".to_owned());
+    }
+// @smelt:if construct
+    //~ A `set` trap answers for its proxy. A receiver that is one stores in its
+    //~ target: a trap that hands its own receiver on writes the object it traps.
+    if let Some((held, handler)) = smelt_proxy_parts(target) {
+        let Some(answer) = smelt_proxy_trap(&handler, "set", Vec::from([held.clone(), smelt_proxy_key(&key.to_string_lossy()), value.clone(), receiver])) else {
+            return smelt_reflect_set(&held, &SmeltUnknown::String(key), value, None);
+        };
+        if let SmeltUnknown::Object(proxy) = target { smelt_proxy_sync(proxy); }
+        return smelt_erased_truthy(&answer);
+    }
+    let mut holder = smelt_proxy_parts(&receiver).map_or_else(|| receiver.clone(), |(held, _)| held);
+// @smelt:else
+//=     let mut holder = receiver.clone();
+// @smelt:end
+// @smelt:if object_integrity
+    for object in [target, &holder] {
+        let level = smelt_unknown_integrity_id(object).map_or(0, |id| smelt_integrity_level(Some(id)));
+        if level > 0 && smelt_unknown_refused_change(level, object, 0, &key.to_string_lossy()).is_some() { return false; }
+    }
+// @smelt:end
+// @smelt:if define_properties
+    if [target, &holder].into_iter().any(|object| smelt_property_holder(object).is_some_and(|id| !smelt_property_attributes(id, key.as_js_str()).writable)) { return false; }
+// @smelt:end
+    if let SmeltUnknown::Object(object) = target && let Some(accessor) = smelt_written_accessor(object, &key) {
+        let Some(SmeltUnknown::Function(setter)) = accessor.get("__smelt_setter") else { return false };
+// @smelt:if this_channel
+        let _smelt_this_guard = smelt_push_this(receiver);
+// @smelt:end
+        (setter)(Vec::from([value])).unwrap_or_else(|error| smelt_panic_throw(error));
+        return true;
+    }
+    smelt_index_assign(&mut holder, key, value);
+    true
+}
+
+// @smelt:item-end
+
 // @smelt:item smelt_delete_item when unknown
 /// Delete the own property `key` of an array or a function (`delete value[key]`).
 /// `false` for the `length` of an array, which cannot be deleted.
@@ -67,6 +127,7 @@ fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
 /// The `TypeError` message for writing `key` on `target` in strict code, when
 /// `target` is a value that holds no property: an absent one, or a primitive.
 fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<String> {
+    /*@if define_properties*/if let SmeltUnknown::Object(object) = target { return smelt_read_only_write(object, key.as_js_str()); }/*@end*/
     let key = key.to_string_lossy();
     let name = match smelt_own_symbol_key_value(&key) { Some(SmeltUnknown::Symbol(symbol)) => smelt_symbol_to_string(&symbol), _ => key };
     let (kind, primitive) = match target {
@@ -101,13 +162,13 @@ fn smelt_set_non_object_property(target: &mut SmeltUnknown, key: impl Into<JsStr
         return;
     }
     // @smelt:end
-    smelt_check_property_write(target, key.clone());
+    smelt_check_property_write(target, &key);
     *target = SmeltUnknown::Object(SmeltObject::new(Vec::from([(key, value)])));
 }
 
 /// Throw what writing `key` on `target` throws, if it does.
-fn smelt_check_property_write(target: &SmeltUnknown, key: impl Into<JsString>) {
-    if let Some(message) = smelt_property_write_error(target, &key.into()) { smelt_throw_builtin_error("TypeError", message); }
+fn smelt_check_property_write(target: &SmeltUnknown, key: &JsString) {
+    if let Some(message) = smelt_property_write_error(target, key) { smelt_throw_builtin_error("TypeError", message); }
 }
 
 /// Throw JavaScript's `TypeError` for an operation that needs an object and
@@ -237,6 +298,9 @@ fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: Smelt
     let key: JsString = key.into();
     let installs = matches!(&value, SmeltUnknown::Object(new) if smelt_is_accessor(new));
     let Some(accessor) = (!installs).then(|| smelt_written_accessor(object, &key)).flatten() else {
+// @smelt:if define_properties
+        if let Some(refused) = smelt_read_only_write(object, key.as_js_str()) { smelt_throw_builtin_error("TypeError", refused); }
+// @smelt:end
         object.insert(key, value);
         return;
     };
@@ -253,9 +317,9 @@ fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: Smelt
 // @smelt:if guarded_write
 /// Whether a write of the property `key` of `target` may run code of the program: a
 /// setter, or the storage of an instance or a class behind the value.
-fn smelt_write_may_run_code(target: &SmeltUnknown, key: impl Into<JsString>) -> bool {
+fn smelt_write_may_run_code(target: &SmeltUnknown, key: &JsString) -> bool {
     match target {
-        SmeltUnknown::Object(object) => SmeltRecord::<JsString, SmeltUnknown> { id: object.id, store: object.store.clone() }.smelt_is_view() || object.store.borrow().has_internal_keys() || smelt_written_accessor(object, &key.into()).is_some(),
+        SmeltUnknown::Object(object) => SmeltRecord::<JsString, SmeltUnknown> { id: object.id, store: object.store.clone() }.smelt_is_view() || object.store.borrow().has_internal_keys() || smelt_written_accessor(object, key).is_some(),
         SmeltUnknown::Function(_) => true,
         _ => false,
     }
@@ -333,7 +397,7 @@ fn smelt_copied_entries(object: &SmeltObject) -> Vec<(JsString, SmeltUnknown)> {
 //=     let entries = object.iter();
 // @smelt:end
     entries
-        .filter(|(key, _)| smelt_is_for_in_shape_key(shape, key) || !shape.host && key.eq_str_prefix("__smelt_symbol"))
+        .filter(|(key, _)| smelt_is_for_in_shape_key(shape, key) || !shape.host && key.eq_str_prefix("__smelt_symbol")/*@if define_properties*/ && !smelt_is_hidden_property(object.id, key.as_js_str())/*@end*/)
         .map(|(key, value)| (key, smelt_resolve_accessor(value, || SmeltUnknown::Object(object.clone()))))
         .collect()
 }
@@ -609,13 +673,13 @@ thread_local! {
 }
 
 /// Apply one `Object.prototype` member to an explicit receiver.
-fn smelt_object_prototype_apply(key: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown {
+fn smelt_object_prototype_apply(member: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown {
     let mut args = args.into_iter();
     let receiver = args.next().unwrap_or(SmeltUnknown::Undefined);
-    match key {
+    match member {
         "Object.prototype.toString" | "Object.prototype.toLocaleString" => SmeltUnknown::String(smelt_object_to_string_tag(&receiver).into()),
         "Object.prototype.valueOf" => smelt_unbox_primitive(receiver),
-        "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(&args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)) }
+        "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(&args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)/*@if define_properties*/ && (member == "Object.prototype.hasOwnProperty" || smelt_lists_property(&receiver, &*key))/*@end*/) }
         //~ `isPrototypeOf` asks whether the receiver appears on the argument's
         //~ prototype CHAIN: walk `smelt_prototype_sentinel` from the argument,
         //~ comparing each link with the receiver by identity (an object) or by
@@ -868,10 +932,17 @@ fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Siz
 //~ `smelt_get_object_field`), `Symbol.iterator` is on `Array.prototype`
 //~ and `String.prototype`, and every object -- array and string wrapper
 //~ included -- inherits `Object.prototype`'s members.
+// @smelt:if own_names
+/// Throw JavaScript's `TypeError` for `key in value` when `value` is no object.
+fn smelt_check_in_operand(value: &SmeltUnknown, key: &str) {
+    if !matches!(value, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) { smelt_throw_builtin_error("TypeError", format!("Cannot use 'in' operator to search for '{key}' in {}", smelt_erased_to_js_string(value))); }
+}
+
+// @smelt:end
 /// Whether `value` has `key` as an own OR inherited property (JS `key in value`).
 fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized)) -> bool { let key = key.host_text(); let key: &str = &key;
 // @smelt:if own_names
-    if smelt_unknown_is_nullish(value) { smelt_throw_builtin_error("TypeError", format!("Cannot use 'in' operator to search for '{key}' in {}", if matches!(value, SmeltUnknown::Null) { "null" } else { "undefined" })); }
+    smelt_check_in_operand(value, key);
 // @smelt:end
     /*@if construct*/if let Some(answer) = smelt_proxy_has(value, key) { return answer; }/*@end*/
     if smelt_has_own_property(value, key) { return true; }

@@ -113,7 +113,7 @@ fn smelt_cloned_entries(object: &SmeltObject) -> Vec<(JsString, SmeltUnknown)> {
         if key.starts_with("__smelt") { return key != "__smelt_class" && !["__smelt_method:", "__smelt_proto:", "__smelt_symbol"].iter().any(|prefix| key.starts_with(prefix)); }
         !slots_only || regexp && matches!(key, "source" | "flags" | "lastIndex")
     };
-    object.iter().filter(|(key, _)| kept(&key.to_string_lossy())).map(|(key, field)| {
+    object.iter().filter(|(key, _)| kept(&key.to_string_lossy())/*@if define_properties*/ && !smelt_is_hidden_property(object.id, key.as_js_str())/*@end*/).map(|(key, field)| {
         //~ A regular expression's clone starts its search anew.
         let field = if regexp && key.eq_str("lastIndex") { SmeltUnknown::Number(0.0) } else { smelt_resolve_accessor(field, || SmeltUnknown::Object(object.clone())) };
         (key, field)

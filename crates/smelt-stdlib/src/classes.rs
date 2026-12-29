@@ -1,5 +1,7 @@
 //! Synthetic standard-library class recognition shared by frontends and codegen.
 
+use crate::py_library::{PyLibraryClass, py_library_class_of_symbol};
+
 /// Standard-library class modeled with dedicated runtime support instead of
 /// user-defined struct emission.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -68,15 +70,12 @@ pub enum StdlibClass {
     /// concrete `SmeltPyOrderedDict<K, V>` runtime type (a shared
     /// insertion-ordered map with `move_to_end` and two-ended `popitem`).
     PyOrderedDict,
-    /// Python's immutable binary string.
-    PyBytes,
-    /// An open Python text stream.
-    PyTextFile,
-    /// Python's `pathlib.Path`.
-    PyPath,
     /// Python's `range`, backed by the generated concrete `SmeltPyRange`
     /// runtime type: the immutable sequence a `for` loop over one walks.
     PyRange,
+    /// A class of the table of Python's standard library
+    /// ([`crate::py_library`]), as `pathlib.Path`.
+    PyLibrary(PyLibraryClass),
     /// A Python tuple whose length only the run tells (`*args`,
     /// `tuple[T, ...]`), backed by the generated concrete `SmeltPyTuple<T>`
     /// runtime type. The class's one type argument is the item type. A tuple
@@ -406,10 +405,8 @@ impl StdlibClass {
                     | Self::PyCounter
                     | Self::PyDefaultDict
                     | Self::PyOrderedDict
-                    | Self::PyBytes
-                    | Self::PyTextFile
-                    | Self::PyPath
                     | Self::PyRange
+                    | Self::PyLibrary(_)
                     | Self::PyTuple
             )
     }
@@ -444,8 +441,13 @@ impl StdlibClass {
             Self::PyDeque | Self::PyCounter | Self::PyDefaultDict | Self::PyOrderedDict => {
                 ClassRuntime::PyCollections
             }
-            Self::PyPath | Self::PyTextFile => ClassRuntime::PyPath,
             Self::PyRange => ClassRuntime::PyRange,
+            Self::PyLibrary(class) => match class {
+                PyLibraryClass::Path | PyLibraryClass::Stat => ClassRuntime::PyPath,
+                PyLibraryClass::Bytes => ClassRuntime::PyBytes,
+                PyLibraryClass::TextFile => ClassRuntime::PyFile,
+                PyLibraryClass::BinaryFile => ClassRuntime::PyBinaryFile,
+            },
             Self::PyTuple => ClassRuntime::PyTuple,
             Self::Response => ClassRuntime::Response,
             Self::Request => ClassRuntime::Request,
@@ -466,8 +468,7 @@ impl StdlibClass {
             Self::DataView => ClassRuntime::DataView,
             Self::NodeHash => ClassRuntime::NodeHash,
             Self::RegExp => ClassRuntime::RegExp,
-            Self::PyBytes
-            | Self::Map
+            Self::Map
             | Self::Match
             | Self::MatchGroups
             | Self::MatchFnResult
@@ -558,10 +559,6 @@ pub const PY_DEFAULT_DICT_CLASS_NAME: &str = "__SmeltPyDefaultDict";
 /// [`StdlibClass::PyOrderedDict`]).
 pub const PY_ORDERED_DICT_CLASS_NAME: &str = "__SmeltPyOrderedDict";
 
-/// Reserved name for Python text files.
-pub const PY_TEXT_FILE_CLASS_NAME: &str = "__SmeltPyTextFile";
-/// Reserved name of the Python path class.
-pub const PY_PATH_CLASS_NAME: &str = "__SmeltPyPath";
 /// Reserved synthetic class name of a Python `range` (see
 /// [`StdlibClass::PyRange`]).
 pub const PY_RANGE_CLASS_NAME: &str = "__SmeltPyRange";
@@ -639,9 +636,6 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         PY_COUNTER_CLASS_NAME => Some(StdlibClass::PyCounter),
         PY_DEFAULT_DICT_CLASS_NAME => Some(StdlibClass::PyDefaultDict),
         PY_ORDERED_DICT_CLASS_NAME => Some(StdlibClass::PyOrderedDict),
-        "builtins.bytes" => Some(StdlibClass::PyBytes),
-        PY_TEXT_FILE_CLASS_NAME => Some(StdlibClass::PyTextFile),
-        PY_PATH_CLASS_NAME => Some(StdlibClass::PyPath),
         PY_RANGE_CLASS_NAME => Some(StdlibClass::PyRange),
         PY_TUPLE_CLASS_NAME => Some(StdlibClass::PyTuple),
         "MatchFnResult" => Some(StdlibClass::MatchFnResult),
@@ -681,7 +675,7 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         "CryptoKey" => Some(StdlibClass::CryptoKey),
         "Blob" => Some(StdlibClass::Blob),
         "File" => Some(StdlibClass::File),
-        _ => None,
+        _ => py_library_class_of_symbol(name).map(|row| StdlibClass::PyLibrary(row.class)),
     }
 }
 
@@ -829,10 +823,16 @@ pub enum ClassRuntime {
     /// Python's `collections` containers (`deque`, `Counter`, `defaultdict`,
     /// `OrderedDict`).
     PyCollections,
-    /// Python filesystem paths.
-    PyPath,
     /// Python's `range`.
     PyRange,
+    /// Python's `bytes`.
+    PyBytes,
+    /// Python's `pathlib.Path`.
+    PyPath,
+    /// The text files Python's `open` answers.
+    PyFile,
+    /// The binary files Python's `open` answers, which read `bytes`.
+    PyBinaryFile,
     /// A Python tuple of any length (`*args`, `tuple[T, ...]`).
     PyTuple,
     /// WHATWG `Response`.

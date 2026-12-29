@@ -167,6 +167,9 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(count) = self.library_special_method(operand, "__len__", body)? {
+            return self.python_truth(count, span, body);
+        }
         for dunder in ["__bool__", "__len__"] {
             let Some(method) = self.instance_method_item(class_sym, dunder) else {
                 continue;

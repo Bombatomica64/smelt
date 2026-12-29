@@ -55,6 +55,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Unknown) => {
                 Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom(Self::absent_tag(absence))))
             }
+            Some(Type::Union(_)) if self.erased_parameter_arm(target).is_some() => self
+                .absence_in_an_arm(target, absence)?
+                .ok_or_else(|| EmitError::new("a union lost the arm of its type parameter")),
             _ => match self.absent_payload_at(target, absence)? {
                 Some(payload) => Ok(payload),
                 None if self.function.language != smelt_hir::Language::Python
@@ -84,6 +87,7 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
         let holds = self.is_carrier_payload(target, scope)
+            || self.erased_parameter_arm(target).is_some()
             || matches!(
                 self.mir.types.get(target),
                 Some(Type::Optional(..) | Type::None(_))
@@ -280,14 +284,16 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether a value of `ty` can be the absent value `absence`: its bare
-    /// type, an optional with a layer of it, or the erased carrier.
-    fn admits_absence(&self, ty: TypeId, absence: smelt_hir::Absence) -> bool {
+    /// type, an optional with a layer of it, the erased carrier, or a union with
+    /// an erased type parameter in an arm.
+    pub(super) fn admits_absence(&self, ty: TypeId, absence: smelt_hir::Absence) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::Unknown) => true,
             Some(Type::None(own)) => *own == absence,
             Some(&Type::Optional(inner, outer)) => {
                 outer == absence || self.admits_absence(inner, absence)
             }
+            Some(Type::Union(_)) => self.erased_parameter_arm(ty).is_some(),
             _ => false,
         }
     }

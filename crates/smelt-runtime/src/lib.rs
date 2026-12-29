@@ -162,12 +162,15 @@ mod runtime {
     include!("runtime/py_exception.rs");
     include!("runtime/py_task.rs");
     include!("runtime/py_int.rs");
-    include!("runtime/py_path.rs");
     include!("runtime/py_range.rs");
     include!("runtime/py_memo.rs");
     include!("runtime/module_state.rs");
     include!("runtime/py_call_binding.rs");
     include!("runtime/py_held_call.rs");
+    include!("runtime/py_text.rs");
+    include!("runtime/py_bytes.rs");
+    include!("runtime/py_path.rs");
+    include!("runtime/py_file.rs");
     include!("runtime/py_tuple.rs");
     include!("runtime/py_value.rs");
     include!("runtime/py_value_ops.rs");
@@ -194,6 +197,7 @@ mod runtime {
     include!("runtime/thrown.rs");
     include!("runtime/timers.rs");
     include!("runtime/integrity.rs");
+    include!("runtime/property_attributes.rs");
     include!("runtime/to_string_tag.rs");
     include!("runtime/typed_array.rs");
     include!("runtime/unknown.rs");

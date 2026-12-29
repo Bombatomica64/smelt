@@ -34,6 +34,17 @@ struct CaseProgram<'c> {
     facts: Vec<Vec<&'c str>>,
     /// The functions that count their arguments.
     counting: Vec<&'c str>,
+    /// What a closure captures, where the case asks about that.
+    taken: Option<String>,
+}
+
+/// The expression of the source `ask`, read in `run`.
+fn read_of(ask: &Value) -> Option<String> {
+    if let Some(inner) = ask.get("answer") {
+        return Some(format!("{}()", read_of(inner)?));
+    }
+    let slot = ask["slot"].as_str()?;
+    Some(format!("{slot}.{slot}"))
 }
 
 impl CaseProgram<'_> {
@@ -115,6 +126,11 @@ impl CaseProgram<'_> {
             format!("export function {name}(): Say {{ {body} }}")
         });
         parts.classes.extend(functions);
+        if let Some(read) = &self.taken {
+            let capture = format!("const taken = {read}; const later = () => taken('text');");
+            parts.stores.insert(0, capture);
+            parts.stores.push("later();".into());
+        }
         parts.text()
     }
 }
@@ -196,6 +212,14 @@ fn asked(mir: &Mir, ask: &Value) -> Option<HeldFunction> {
     if let Some(inner) = ask.get("answer") {
         return Some(HeldFunction::Answer(Box::new(asked(mir, inner)?)));
     }
+    if ask.get("taken").is_some() {
+        return mir.closures.iter().find_map(|closure| {
+            let mut captures = closure.captures.iter();
+            let taken =
+                captures.find(|capture| mir.symbols.get(capture.symbol) == Some("taken"))?;
+            Some(HeldFunction::Captured(closure.id, taken.target_local?))
+        });
+    }
     if let Some(name) = ask["body"].as_str() {
         let found = mir.functions.iter().find(|function| {
             mir.symbols.get(function.name) == Some(name)
@@ -255,6 +279,7 @@ fn a_called_value_is_one_of_those_its_proof_says() {
         let program = CaseProgram {
             facts: facts_of(case),
             counting: words(&case["counting"]),
+            taken: case["ask"].get("taken").and_then(read_of),
         }
         .text();
         let answer = answer_of(&program, &case["ask"]);

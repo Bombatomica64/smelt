@@ -692,7 +692,7 @@ impl FunctionEmitter<'_> {
             // the enclosing function's in-scope type parameters (and an
             // inherited copy's substitution, a base initializer's receiver)
             // carry into its body: see `child_for_closure`.
-            let mut emitter = self.child_for_closure(&function, &closure.captures)?;
+            let mut emitter = self.child_for_closure(&function, closure)?;
             emitter.list_body = Some(smelt_mir::BodyKey::Closure(id));
             for (index, param) in closure.params.iter().enumerate() {
                 emitter
@@ -1639,7 +1639,7 @@ impl FunctionEmitter<'_> {
         };
         let closure = self.mir_closure(id)?;
         let function = Self::closure_function(self.mir, closure, None)?;
-        let body = self.child_for_closure(&function, &closure.captures)?;
+        let body = self.child_for_closure(&function, closure)?;
         let is_scalar = |read: &Operand| -> Result<bool, EmitError> {
             Ok(match read.place() {
                 None => true,

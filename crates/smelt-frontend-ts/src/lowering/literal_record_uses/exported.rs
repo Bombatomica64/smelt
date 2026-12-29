@@ -40,6 +40,7 @@ use oxc::ast::AstKind;
 use oxc::ast::ast::{Argument, Expression, Program, Statement};
 use oxc::semantic::{Semantic, SemanticBuilder};
 use oxc::span::GetSpan;
+use smelt_ts_model::AskedBy;
 
 use super::{Analysis, Disqualifier, Shape, SlotFile, SlotUse, candidate, holds_object_literal};
 use crate::ModuleGraph;
@@ -442,7 +443,8 @@ impl<'ast> oxc::ast_visit::Visit<'ast> for LoadedModules<'_> {
         match &import.source {
             Expression::StringLiteral(specifier) => {
                 let specifier = js_str_text(specifier.value);
-                match self.graph.resolve_specifier(self.importer, &specifier) {
+                let by = crate::loaded_modules::asked_by(import);
+                match self.graph.resolve_specifier(self.importer, &specifier, by) {
                     Some(module) => self.loaded.push(module),
                     // A package, or a relative module the crate leaves out.
                     None => self.unknown |= specifier.starts_with('.'),
@@ -457,8 +459,11 @@ impl<'ast> oxc::ast_visit::Visit<'ast> for LoadedModules<'_> {
         for argument in &call.arguments {
             if let Argument::StringLiteral(specifier) = argument {
                 let specifier = js_str_text(specifier.value);
-                self.loaded
-                    .extend(self.graph.resolve_specifier(self.importer, &specifier));
+                self.loaded.extend(
+                    [AskedBy::Import, AskedBy::Require].iter().filter_map(|by| {
+                        self.graph.resolve_specifier(self.importer, &specifier, *by)
+                    }),
+                );
             }
         }
         oxc::ast_visit::walk::walk_call_expression(self, call);
@@ -472,8 +477,11 @@ impl<'ast> oxc::ast_visit::Visit<'ast> for LoadedModules<'_> {
             &import.module_reference
         {
             let specifier = js_str_text(module.expression.value);
-            self.loaded
-                .extend(self.graph.resolve_specifier(self.importer, &specifier));
+            self.loaded.extend(self.graph.resolve_specifier(
+                self.importer,
+                &specifier,
+                AskedBy::Require,
+            ));
         }
         oxc::ast_visit::walk::walk_ts_import_equals_declaration(self, import);
     }

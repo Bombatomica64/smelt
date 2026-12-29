@@ -1,10 +1,11 @@
 //! The checker program resolves what Smelt resolves: Node's host globals and
 //! `node:` modules from the vendored `@types/node`, bare specifiers through
-//! `module_paths`, and modules provided only as declarations.
+//! `module_edges`, and modules provided only as declarations.
 
-use std::collections::BTreeMap;
-
-use smelt_ts_types::{CheckProgram, SourceInput, Spellings, TsTypeFacts, analyze_program};
+use smelt_ts_model::AskedBy;
+use smelt_ts_types::{
+    CheckProgram, ModuleEdge, SourceInput, Spellings, TsTypeFacts, analyze_program,
+};
 
 /// The program's errors, as `TSnnnn: message`.
 fn errors(program: CheckProgram) -> Result<Vec<String>, String> {
@@ -38,7 +39,7 @@ new EventEmitter().emit("x");
     }
 }
 
-/// A bare specifier resolves to the file `module_paths` names, and a module
+/// A bare specifier resolves to the file `module_edges` name, and a module
 /// given only as a declaration is typed by it.
 #[test]
 fn bare_specifiers_and_declarations_resolve() -> Result<(), String> {
@@ -54,10 +55,12 @@ fn bare_specifiers_and_declarations_resolve() -> Result<(), String> {
         "app/src/math.d.ts",
         "export declare function add(a: number, b: number): number;\n",
     )])
-    .with_module_paths(BTreeMap::from([(
-        "utility".to_owned(),
-        "vendor/utility/src/index.ts".to_owned(),
-    )]));
+    .with_module_edges(vec![ModuleEdge::new(
+        "app/src/main.ts",
+        "utility",
+        AskedBy::Import,
+        "vendor/utility/src/index.ts",
+    )]);
     let found = errors(program)?;
     if found.is_empty() {
         Ok(())

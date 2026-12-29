@@ -203,7 +203,7 @@ fn unannotated_constructor_parameter_defaults_to_unknown() -> Result<(), String>
     // A synthesized constructor's own fields are all `unknown`, so the parameter
     // that flows into `this` is the same dynamic boundary and defaults to
     // `unknown` (es-toolkit's `merge` spec spells the identical shape
-    // `object: any`). Ordinary untyped functions still require an annotation.
+    // `object: any`).
     let mut ctx = HirCtx::new();
     lower_ok(
         ts!(r"
@@ -230,24 +230,28 @@ describe('nonplain', () => {
 }
 
 #[test]
-fn plain_unannotated_function_parameter_still_rejected() -> Result<(), String> {
-    // The unknown-parameter fallback is scoped to constructor functions. A plain
-    // function declaration that is never used as a `new` target keeps requiring
-    // explicit annotations, so this must still fail to lower.
-    let mut ctx = HirCtx::new();
-    let errors = lowering_errors(
-        ts!(r"
-export function plain(object) {
-  return object;
-}
-"),
-        &mut ctx,
-    )?;
+fn an_unannotated_parameter_is_any() -> Result<(), String> {
+    // Whether it may be left out is the type checker's to say, by the
+    // `noImplicitAny` of the project; what it is then, is `any`.
+    let signature = |source: &str| -> Result<Vec<Option<Type>>, String> {
+        let mut ctx = HirCtx::new();
+        lower_ok(source, &mut ctx)?;
+        let plain = ctx.krate.items.iter().find_map(|item| match item {
+            Item::Function(function) if ctx.krate.symbols.get(function.name) == Some("plain") => {
+                Some(function)
+            }
+            _ => None,
+        });
+        let types = plain.ok_or("no function `plain`")?.params.iter();
+        Ok(types
+            .map(|param| ctx.krate.types.get(param.ty).cloned())
+            .collect())
+    };
+    let unwritten = signature("export function plain(one, two = 2, ...rest) { return one; }")?;
+    let written = "export function plain(one: any, two = 2, ...rest: any[]) { return one; }";
     ensure!(
-        errors.iter().any(|error| error
-            .message
-            .contains("explicit type annotations or default initializers")),
-        "plain untyped function parameter should still be rejected: {errors:?}",
+        unwritten == signature(written)? && unwritten.first() == Some(&Some(Type::Unknown)),
+        "an unwritten type is not `any`: {unwritten:?}",
     );
     Ok(())
 }

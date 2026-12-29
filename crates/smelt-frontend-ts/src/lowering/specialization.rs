@@ -1,6 +1,7 @@
 //! TypeScript specialization-manifest lookup and class-member materialization.
 
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::support::source_spelling;
 use std::path::Path;
 
 use super::{
@@ -528,7 +529,9 @@ impl ModuleBuilder<'_> {
         // `this.x = v` in a static method writes the RECEIVER's `x`, which is
         // its own from then on whichever class declared it.
         if let Some((class_text, class)) = self.static_method_receiver(object) {
-            let (field, _own) = self.class_static_field_named(&class_text, name)?;
+            let Some((field, _own)) = self.class_static_field_named(&class_text, name) else {
+                return self.static_accessor_target(object, &class_text, name);
+            };
             return field.mutable.then_some(StaticWriteTarget::Receiver {
                 class,
                 field: field.name,
@@ -548,11 +551,7 @@ impl ModuleBuilder<'_> {
         }
         let class_name = self.static_class_receiver(object)?;
         let Some((field, own)) = self.class_static_field_named(&class_name, name) else {
-            let (setter, ty) = self.static_accessor(&class_name, name, "__smelt_set_")?;
-            let getter = self
-                .static_accessor(&class_name, name, "__smelt_get_")
-                .map(|(getter, _)| getter);
-            return Some(StaticWriteTarget::Accessor { getter, setter, ty });
+            return self.static_accessor_target(object, &class_name, name);
         };
         if !own || !field.mutable {
             return None;
@@ -570,6 +569,52 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// A write of the static accessor `name` of `object`, which names
+    /// `class_name`: its setter, and its getter for a write that reads first.
+    fn static_accessor_target(
+        &self,
+        object: &Expression<'_>,
+        class_name: &str,
+        name: &str,
+    ) -> Option<StaticWriteTarget> {
+        let (setter, ty) = self.static_accessor_of(object, class_name, name, "__smelt_set_")?;
+        let getter = self
+            .static_accessor_of(object, class_name, name, "__smelt_get_")
+            .map(|(getter, _)| getter);
+        Some(StaticWriteTarget::Accessor { getter, setter, ty })
+    }
+
+    /// [`Self::static_accessor`] as `object`, which names `class_name`, calls
+    /// it: `this` in a static method calls the half its receiver has.
+    fn static_accessor_of(
+        &self,
+        object: &Expression<'_>,
+        class_name: &str,
+        name: &str,
+        prefix: &str,
+    ) -> Option<(StaticAccessor, smelt_hir::TypeId)> {
+        let (accessor, ty) = self.static_accessor(class_name, name, prefix)?;
+        let Some((_, class)) = self.static_method_receiver(object) else {
+            return Some((accessor, ty));
+        };
+        let method = match accessor {
+            StaticAccessor::Item(item) => match self.item_ref(item) {
+                Item::Function(function) => function.name,
+                _ => return None,
+            },
+            StaticAccessor::Dispatch { method, .. } => method,
+        };
+        let receiver = None;
+        Some((
+            StaticAccessor::Dispatch {
+                receiver,
+                class,
+                method,
+            },
+            ty,
+        ))
+    }
+
     /// The static accessor half `prefix` (`__smelt_get_` or `__smelt_set_`)
     /// of `name` on the class `class_name` or a class it extends, with the
     /// accessor's value type (the getter's return, the setter's parameter).
@@ -580,14 +625,48 @@ impl ModuleBuilder<'_> {
     /// the read has the getter's declared return type. A static accessor of
     /// a base class read through a subclass runs with the declaring class as
     /// `this`, where JavaScript passes the subclass; a getter that reads
-    /// `this` sees the base's statics.
+    /// `this` sees the base's statics. A body of the class itself lowers
+    /// before the class has an item and names the half by the signature the
+    /// class published ([`StaticAccessor::Dispatch`]).
     pub(in crate::lowering) fn static_accessor(
         &self,
         class_name: &str,
         name: &str,
         prefix: &str,
-    ) -> Option<(smelt_hir::ItemId, smelt_hir::TypeId)> {
-        let class_item = self.classes.item(class_name)?;
+    ) -> Option<(StaticAccessor, smelt_hir::TypeId)> {
+        let Some(class_item) = self.classes.item(class_name) else {
+            let symbols = &self.ctx.krate.symbols;
+            let Some((class, sig)) =
+                self.classes
+                    .static_accessor_in_flight(class_name, prefix, |key| {
+                        symbols.get(key) == Some(name) || symbols.source(key) == Some(name)
+                    })
+            else {
+                // Only a class whose bodies are being lowered is known to
+                // declare no such accessor itself.
+                if !self.classes.is_in_flight(class_name) {
+                    return None;
+                }
+                let (base, _) = self.classes.base(class_name)?;
+                let base = source_spelling(&self.ctx.krate, *base)?;
+                return self.static_accessor(base, name, prefix);
+            };
+            let ty = if prefix == "__smelt_set_" {
+                sig.params.first()?.ty
+            } else {
+                sig.return_ty
+            };
+            let method = sig.name;
+            let receiver = Some(class);
+            return Some((
+                StaticAccessor::Dispatch {
+                    receiver,
+                    class,
+                    method,
+                },
+                ty,
+            ));
+        };
         let Item::Class(class) = self.item_ref(class_item) else {
             return None;
         };
@@ -603,7 +682,40 @@ impl ModuleBuilder<'_> {
         } else {
             function.return_ty
         };
-        Some((item, ty))
+        Some((StaticAccessor::Item(item), ty))
+    }
+
+    /// The call of a static accessor half with `args`, of type `ty`.
+    pub(in crate::lowering) fn static_accessor_call(
+        &mut self,
+        accessor: StaticAccessor,
+        args: Vec<smelt_hir::ExprId>,
+        ty: smelt_hir::TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let kind = match accessor {
+            StaticAccessor::Item(item) => {
+                let callee = body.push_expr(Expr {
+                    kind: ExprKind::Item(item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
+                    ty: self.item_expr_type(item, span)?,
+                    span,
+                });
+                ExprKind::Call { callee, args }
+            }
+            StaticAccessor::Dispatch {
+                receiver,
+                class,
+                method,
+            } => ExprKind::StaticDispatch {
+                receiver,
+                class,
+                member: smelt_hir::StaticMember::Call(method),
+                args,
+                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
+            },
+        };
+        Ok(body.push_expr(Expr { kind, ty, span }))
     }
 
     /// The read of `field`, a static of a class: its getter for an inherited
@@ -703,6 +815,9 @@ impl ModuleBuilder<'_> {
         &self,
         object: &Expression<'_>,
     ) -> Option<String> {
+        if let Some(class) = self.tested_private_class(object) {
+            return Some(class);
+        }
         match object {
             Expression::Identifier(class_name) => (!matches!(
                 self.resolve_value(class_name.name.as_str()),
@@ -743,7 +858,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         // `this.x` in a static method reads the RECEIVER's `x`.
-        if let Some((class_text, class)) = self.static_method_receiver(object)
+        let receiver = self.static_method_receiver(object);
+        if let Some((class_text, class)) = receiver.clone()
             && let Some((field, _own)) = self.class_static_field_named(&class_text, name)
         {
             let span = self.span(member_span.start, member_span.end);
@@ -756,28 +872,23 @@ impl ModuleBuilder<'_> {
                 body,
             )));
         }
-        let Some(class_name) = self.static_class_receiver(object) else {
+        let Some(class_name) = receiver
+            .map(|(class_text, _)| class_text)
+            .or_else(|| self.static_class_receiver(object))
+        else {
             return Ok(None);
         };
         let Some((field, _own)) = self.class_static_field_named(&class_name, name) else {
             // A static getter: the read calls it.
-            let Some((getter, ty)) = self.static_accessor(&class_name, name, "__smelt_get_") else {
+            let Some((getter, ty)) =
+                self.static_accessor_of(object, &class_name, name, "__smelt_get_")
+            else {
                 return Ok(None);
             };
             let span = self.span(member_span.start, member_span.end);
-            let callee = body.push_expr(Expr {
-                kind: ExprKind::Item(getter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
-                ty: self.item_expr_type(getter, span)?,
-                span,
-            });
-            return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::Call {
-                    callee,
-                    args: Vec::new(),
-                },
-                ty,
-                span,
-            })));
+            return self
+                .static_accessor_call(getter, Vec::new(), ty, span, body)
+                .map(Some);
         };
         let span = self.span(member_span.start, member_span.end);
         if let Some(read) = self.static_field_read(&field, span, body)? {
@@ -1126,6 +1237,23 @@ mod tests {
     }
 }
 
+/// How one half of a static accessor is called.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::lowering) enum StaticAccessor {
+    /// The static method's item.
+    Item(smelt_hir::ItemId),
+    /// The static method of the class `this` is in a static method, or of a
+    /// class whose bodies are being lowered.
+    Dispatch {
+        /// The class the call names; `None` for `this`.
+        receiver: Option<smelt_hir::Symbol>,
+        /// The class that has the method.
+        class: smelt_hir::Symbol,
+        /// The method's name.
+        method: smelt_hir::Symbol,
+    },
+}
+
 /// Where a static-member write (`Class.x = v`, `Class.x += v`, `Class.x++`)
 /// lands; see [`ModuleBuilder::static_field_write_storage`].
 #[derive(Debug, Clone, Copy)]
@@ -1152,9 +1280,9 @@ pub(in crate::lowering) enum StaticWriteTarget {
     /// [`ModuleBuilder::static_accessor`]).
     Accessor {
         /// The getter's static method, when the class declares one.
-        getter: Option<smelt_hir::ItemId>,
+        getter: Option<StaticAccessor>,
         /// The setter's static method.
-        setter: smelt_hir::ItemId,
+        setter: StaticAccessor,
         /// The accessor's value type.
         ty: smelt_hir::TypeId,
     },

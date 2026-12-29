@@ -1142,6 +1142,19 @@ fn scan_sets_integrity_levels(sources: &[&ManifestSource]) -> bool {
         })
 }
 
+/// Whether any TypeScript source makes an iterator of its own.
+fn scan_makes_iterators(sources: &[&ManifestSource]) -> bool {
+    sources
+        .iter()
+        .filter(|source| source.lang.is_typescript())
+        .any(|source| {
+            smelt_frontend_ts::scan_makes_iterators(
+                &source.source,
+                &source.path.display().to_string(),
+            )
+        })
+}
+
 /// Crate-unique module identity for each source path.
 ///
 /// Pairs each source with the collision-free module name
