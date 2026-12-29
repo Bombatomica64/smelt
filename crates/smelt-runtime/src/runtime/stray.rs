@@ -84,6 +84,14 @@ fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
 }
 // @smelt:item-end
 
+// @smelt:item smelt_refuse_claim when claimed_read
+/// Throw for `held`, what a call answered where its declared type says `expected`.
+#[cold]
+fn smelt_refuse_claim(expected: &str, held: &SmeltUnknown) -> ! {
+    smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {}", smelt_held_text(Some(held))))
+}
+// @smelt:item-end
+
 // @smelt:item smelt_stray_check when strays
 /// Throw when the property `key` of the object at `address` holds a value its
 /// field cannot; `required` when it cannot be missing either.

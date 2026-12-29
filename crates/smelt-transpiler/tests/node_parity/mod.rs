@@ -32,6 +32,7 @@ mod callable_interfaces;
 mod callback_fallbacks;
 mod captured_variables;
 mod changed_lists;
+mod claimed_results;
 mod closure_bodies;
 mod coalesced_fallbacks;
 mod collection_walks;

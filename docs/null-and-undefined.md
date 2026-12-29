@@ -69,6 +69,20 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   `xs[9] is undefined where a value is required`. Decided by the project owner on 2026-12-24. The declared type stays
   as written: only a parameter its own function asks the presence of (`!x`, `x === undefined`, `x?.y`, `x ?? y`,
   `typeof x === "undefined"`) takes the absent value.
+- A generic function can answer something else than the checker says: `get(user, "name")` of a
+  `get<T, K extends keyof T>(o: T, k: K): T[K]` is typed `string`, and the key may be missing. Where the checker types
+  the call as a primitive (or a union of them), the generated code keeps what the function answered, and the use decides:
+  - One that takes any value reads what is there, as in JavaScript: printing, a test, `===`, `??`, `typeof`, a template,
+    or a place whose type has room for it (`string | undefined`, `unknown`, a `T`).
+  - One that converts to a number converts: `undefined + 1` is `NaN`, `null + 1` is 1, `"21" * 2` is 42. A text or an
+    object in a `+` between two numbers throws, because JavaScript answers a text there.
+  - A place that requires the value throws the `TypeError` of the rule above, by the same decision:
+    `get(user, "name") is undefined where a value is required`. So `[get(user, "name")].length` throws, where JavaScript
+    answers 1: it never looks at the element.
+  - A place that requires a `boolean` reads a missing one as `false`, as it reads a `null` (below).
+
+  The passes are `crates/smelt-frontend-ts/src/lowering/claimed_results.rs` and
+  `crates/smelt-mir/src/lower/passes/wide_reads.rs`.
 - Apart from these, an absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
 - A type assertion can hide that a value lacks something its type requires; decided by the project owner on 2026-12-24

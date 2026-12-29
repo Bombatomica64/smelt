@@ -379,6 +379,9 @@ impl ModuleBuilder<'_> {
                     return self.nullish_coalesce_expression(logical, body, type_hint);
                 }
                 let lhs = self.expression(&logical.left, body)?;
+                if let Some(expr) = self.selection_from_claim(logical, lhs, body)? {
+                    return Ok(expr);
+                }
                 let rhs_narrowing = if logical.operator == LogicalOperator::And {
                     self.guard_narrowing(&logical.left, body)
                 } else {
@@ -678,6 +681,6 @@ impl ModuleBuilder<'_> {
             // conditional/generic call result without changing the call.
             contextual_expr.ty = hint;
         }
-        Ok(value)
+        Ok(self.claimed_call_result(call, value, body))
     }
 }

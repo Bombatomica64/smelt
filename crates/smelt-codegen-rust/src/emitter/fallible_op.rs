@@ -796,6 +796,20 @@ impl FunctionEmitter<'_> {
                 ))),
                 self.none_ty,
             ),
+            Rvalue::ClaimedRead {
+                value,
+                target,
+                missing,
+                adds,
+            } => (
+                RenderedCall::plain(self.claimed_read(
+                    value,
+                    *target,
+                    missing.as_deref(),
+                    *adds,
+                )?),
+                *target,
+            ),
             Rvalue::PropertyReadAt {
                 read,
                 field,

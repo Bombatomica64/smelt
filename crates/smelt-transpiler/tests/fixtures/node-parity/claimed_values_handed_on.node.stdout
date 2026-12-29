@@ -1,0 +1,6 @@
+1
+{ age: undefined }
+TypeError Cannot read properties of undefined (reading 'length')
+[ undefined, 1 ]
+[ undefined ]
+[ undefined ]

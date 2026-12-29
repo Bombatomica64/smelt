@@ -2,6 +2,7 @@
 //! type, and the record and call-argument conversions that needs.
 
 use super::*;
+use smelt_hir::type_normalize::peel_optional;
 
 impl FunctionEmitter<'_> {
     /// The erased-record-to-class conversion of `text`, spelled inline.
@@ -519,6 +520,68 @@ impl FunctionEmitter<'_> {
             held.delimited(),
             target,
             taken.as_str(),
+        )))
+    }
+
+    /// `value`, what a call answered, at the type `target` the checker claims for it
+    /// ([`smelt_mir::Rvalue::ClaimedRead`]): an arm for each kind of value the type
+    /// has, and a `TypeError` for the others. What `adds` to a number converts too.
+    pub(in crate::emitter) fn claimed_read(
+        &self,
+        value: &Operand,
+        target: TypeId,
+        missing: Option<&str>,
+        adds: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let types = &self.mir.types;
+        let (present, undefined, null) = peel_optional(types, target);
+        let members = match types.get(present) {
+            Some(Type::Union(members)) => members.as_slice(),
+            _ => &[present],
+        };
+        let scope = self.render_scope();
+        let mut arms = String::new();
+        for member in members {
+            let (kind, held) = match types.get(*member) {
+                Some(Type::Float) => ("Number", "*smelt_value"),
+                Some(Type::Bool) => ("Bool", "*smelt_value"),
+                Some(Type::String) => ("String", "smelt_value.clone()"),
+                Some(Type::BigInt) => ("BigInt", "smelt_value.clone()"),
+                _ => return Err(EmitError::new("a claimed type is made of primitives")),
+            };
+            let read = RustExpr::atom(held);
+            let taken = self.rendered_at_type(&read, *member, target, &scope)?;
+            arms.push_str(&format!(
+                "SmeltUnknown::{kind}(smelt_value) => {}, ",
+                taken.delimited()
+            ));
+        }
+        for (admitted, absence) in [
+            (undefined, smelt_hir::Absence::Undefined),
+            (null, smelt_hir::Absence::Null),
+        ] {
+            if admitted {
+                let absent = self.absent_value_at(target, absence)?;
+                arms.push_str(&format!(
+                    "SmeltUnknown::{absence:?} => {}, ",
+                    absent.delimited()
+                ));
+            }
+        }
+        if types.get(target) == Some(&Type::Bool) {
+            // Most places that ask for a boolean only test it: `filter((o) => get(o, k))`.
+            arms.push_str("SmeltUnknown::Null | SmeltUnknown::Undefined => false, ");
+        } else if adds {
+            arms.push_str("SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined => f64::NAN, SmeltUnknown::Bool(smelt_value) => f64::from(u8::from(*smelt_value)), ");
+        } else if let Some(message) = missing.filter(|_| !undefined) {
+            arms.push_str(&format!(
+                "SmeltUnknown::Undefined => smelt_throw_builtin_error(\"TypeError\", {message:?}.to_owned()), "
+            ));
+        }
+        Ok(RustExpr::atom(format!(
+            "match {} {{ {arms}smelt_other => smelt_refuse_claim({:?}, smelt_other) }}",
+            self.operand_expr(value)?.looked_at().delimited(),
+            self.js_type_name(target),
         )))
     }
 

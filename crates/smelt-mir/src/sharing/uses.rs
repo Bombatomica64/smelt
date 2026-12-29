@@ -73,6 +73,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::HostGlobalWrite { .. }
             | Rvalue::BoxPrimitive { .. }
             | Rvalue::UnknownCast { .. }
+            | Rvalue::ClaimedRead { .. }
             | Rvalue::PropertyReadAt { .. }
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::SetPrototypeOf { .. }

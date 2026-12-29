@@ -255,6 +255,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let element = &chain.expression;
+        self.note_optional_receivers(element);
         if let Some(expr) = self.chain_after_optional_call(element, body, &mut |this, arena| {
             this.chain_element(element, arena)
         })? {

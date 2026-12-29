@@ -736,6 +736,15 @@ impl FunctionEmitter<'_> {
                 }
             }
             Rvalue::PropertyKept { object, field } => self.property_kept(object, *field),
+            Rvalue::ClaimedRead {
+                value: answer,
+                target,
+                missing,
+                adds,
+            } => {
+                let taken = self.claimed_read(answer, *target, missing.as_deref(), *adds)?;
+                self.rendered_at_type(&taken, *target, dest_ty, &self.render_scope())
+            }
             Rvalue::PropertyReadAt {
                 read,
                 field,

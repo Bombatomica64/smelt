@@ -34,8 +34,8 @@ use crate::{
 
 use super::checked_reads::push_temp;
 use super::wide_reads::{
-    ABSENCES, Arms, DeclaredTypes, KeptProperties, Records, Slot, Uses, accepted_reads, body_mut,
-    result_type,
+    ABSENCES, Arms, Asks, DeclaredTypes, HandedTo, KeptProperties, Records, Slot, Uses,
+    accepted_reads, body_mut, result_type,
 };
 
 /// How a use takes what a property holds.
@@ -164,6 +164,7 @@ fn uses_of<'mir>(
         result: result_type(mir, body.owner)?,
         reads: DeclaredTypes::new(),
         kept,
+        asks: Asks::Value,
     })
 }
 
@@ -262,6 +263,7 @@ fn answer_taken(
                     [one] => answers(*one),
                     _ => None,
                 },
+                Slot::Number | Slot::Addend => None,
             };
             if at.is_none() || at != *taken.get_or_insert(at) {
                 return false;
@@ -291,6 +293,7 @@ fn answer_taken(
     taken.flatten().filter(|wide| match uses.slot(*wide, None) {
         Slot::Any => true,
         Slot::Arms(arms) => uses.is_wider(&arms, own),
+        Slot::Number | Slot::Addend => false,
     })
 }
 
@@ -360,7 +363,12 @@ fn carry_held_values(mir: &mut Mir, kept: KeptProperties<'_>, erased: TypeId) {
                 let Some(uses) = uses_of(program, &records, body, kept) else {
                     continue;
                 };
-                for carrier in carriers(&uses, body.blocks) {
+                let carriers = carriers(&uses, body.blocks);
+                if carriers.is_empty() {
+                    continue;
+                }
+                let handed = HandedTo::of(&uses, body.blocks);
+                for carrier in carriers {
                     if uses
                         .locals
                         .get(carrier.index())
@@ -369,7 +377,7 @@ fn carry_held_values(mir: &mut Mir, kept: KeptProperties<'_>, erased: TypeId) {
                         continue;
                     }
                     let taken = std::iter::once(erased)
-                        .chain(slot_types(&uses, body.blocks, carrier))
+                        .chain(handed.wider_types(carrier))
                         .map(|wide| {
                             let reads = DeclaredTypes::from([(carrier, wide)]);
                             accepted_reads(program, &records, body.owner, reads, kept)
@@ -542,6 +550,7 @@ fn optional_chains(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<OptionalChain>
                 let declared = uses.property_type(receiver, *field)?;
                 uses.is_wider(&arms, declared).then_some(Taken::At(ty))
             }
+            Slot::Number | Slot::Addend => None,
         }
     };
     let mut found = Vec::new();
@@ -765,55 +774,6 @@ fn carriers(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<LocalId> {
     }
 }
 
-/// The types of the slots the temporary `carrier` is handed to, by itself or by the
-/// temporaries it is copied to, that take more than it does: the last ones first.
-fn slot_types(uses: &Uses<'_>, blocks: &[BasicBlock], carrier: LocalId) -> Vec<TypeId> {
-    let Some(own) = uses.locals.get(carrier.index()) else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    let mut held = vec![carrier];
-    let mut at = 0_usize;
-    while let Some(source) = held.get(at).copied() {
-        at = at.saturating_add(1);
-        let mut note = |slots: Vec<(&Operand, Slot)>| {
-            for (operand, slot) in slots {
-                if operand.local() == Some(source)
-                    && let Slot::Arms(arms) = &slot
-                    && uses.is_wider(arms, own.ty)
-                    && let Some(ty) = arms.ty
-                    && !found.contains(&ty)
-                {
-                    found.push(ty);
-                }
-            }
-        };
-        for block in blocks {
-            for statement in &block.statements {
-                note(uses.statement_slots(statement));
-                if let Statement::Assign {
-                    dest,
-                    value: Rvalue::Use(operand),
-                } = statement
-                    && operand.local() == Some(source)
-                    && !held.contains(dest)
-                    && uses
-                        .locals
-                        .get(dest.index())
-                        .is_some_and(|decl| uses.is_made_up(decl))
-                {
-                    held.push(*dest);
-                }
-            }
-            if let Some(terminator) = &block.terminator {
-                note(uses.terminator_slots(terminator));
-            }
-        }
-    }
-    found.reverse();
-    found
-}
-
 /// The reads of `blocks` that [`read_kept_values`] moves.
 fn kept_reads(uses: &Uses<'_>, blocks: &[BasicBlock]) -> KeptReads {
     let mut found = KeptReads::new();
@@ -864,7 +824,7 @@ fn taken_whole(
             Slot::Arms(arms @ Arms { ty: Some(ty), .. }) => declared
                 .filter(|own| uses.is_wider(arms, *own))
                 .map(|_| Taken::At(*ty)),
-            Slot::Arms(_) => None,
+            Slot::Arms(_) | Slot::Number | Slot::Addend => None,
         };
         let mut taken = slots
             .iter()
