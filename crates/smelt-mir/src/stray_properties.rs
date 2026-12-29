@@ -285,8 +285,10 @@ fn untyped_writes(mir: &Mir) -> HashSet<UntypedWrite<'_>> {
                         }
                     }
                     Some(Rvalue::Use(operand)) => {
-                        let value = known_type(mir, body, operand);
-                        writes.insert(UntypedWrite { key, value });
+                        writes.insert(UntypedWrite {
+                            key,
+                            value: known_type(mir, body, operand),
+                        });
                     }
                     Some(_) | None => {
                         writes.insert(UntypedWrite { key, value: None });
