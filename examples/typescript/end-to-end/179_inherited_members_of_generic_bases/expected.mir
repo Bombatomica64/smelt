@@ -40,12 +40,10 @@ fn check (FuncId(1)) -> Bool
   locals
     %0 param this: Base<T>
     %1 param box: Box1<T>
-    %2 temp: T
-    %3 temp: Bool
+    %2 temp: Bool
   bb0:
-    %2 = undefined
-    %3 = copy %1.field6 != move %2
-    return move %3
+    %2 = copy %1.field6 != undefined
+    return move %2
 
 fn map (FuncId(2)) -> List<String>
   locals
