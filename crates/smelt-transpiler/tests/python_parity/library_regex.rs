@@ -34,6 +34,13 @@ fn library_regex_syntax() -> TestResult {
     verified_program("library_regex_syntax").map(drop)
 }
 
+/// Behaviour, against `CPython`: a reference to a group in capital or small letters,
+/// told by a flag, for the whole pattern or for a part of it.
+#[test]
+fn library_regex_repeats_in_either_case() -> TestResult {
+    verified_program("library_regex_repeats_in_either_case").map(drop)
+}
+
 /// Behaviour, against `CPython`: a scanner asks one long text for a match from many
 /// places, in characters, and a text that changed is not the one searched before.
 #[test]

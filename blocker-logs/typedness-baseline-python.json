@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 96152,
+      "concrete": 96255,
       "generic": 2825,
       "erased": 5436
     },
     "reads": {
-      "concrete": 6935,
+      "concrete": 6937,
       "generic": 452,
       "erased": 161
     },
     "calls": {
-      "concrete": 24026,
+      "concrete": 24062,
       "generic": 440,
       "erased": 1263
     }
@@ -9909,6 +9909,23 @@
       },
       "calls": {
         "concrete": 30,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/library_regex_repeats_in_either_case.py": {
+      "values": {
+        "concrete": 103,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 2,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 36,
         "generic": 0,
         "erased": 0
       }
