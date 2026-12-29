@@ -36,3 +36,13 @@ class ApplicationRegressions(unittest.TestCase):
         ]:
             with self.subTest(change=change, errors=errors), self.assertRaises(ValueError):
                 measure(report | change, errors)
+
+    def test_command_controls_have_reproducible_outputs_and_reject_a_noop(self):
+        import sys
+        from application_regressions import check_command
+
+        for entry in TARGETS["smelt"]["entries"]:
+            with self.subTest(entry=entry):
+                check_command(ROOT / entry, [sys.executable, ROOT / entry])
+                with self.assertRaises((ValueError, FileNotFoundError)):
+                    check_command(ROOT / entry, [sys.executable, "-c", "pass"])

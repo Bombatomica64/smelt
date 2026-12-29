@@ -20,7 +20,7 @@ The selection is sound only if every file a test reads outside its own crate
 is covered: through a Cargo dependency edge (no test does `include_str!` or
 `fs::read` of a sibling crate, and `corgi.toml` lists only in-crate
 compile-time inputs) or through `PATH_RULES` for a non-crate path such as
-`examples/`. `test_ci_gates.py` scans every crate's sources for reads of
+`examples/`. `check_ci_gates.py` scans every crate's sources for reads of
 `../../<dir>` and fails when `PATH_RULES` does not map `<dir>` to that crate.
 A test that starts reading another crate's files must add the edge.
 
@@ -36,10 +36,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 #: Paths no `cargo test` of the workspace reads. Changing only these runs no
 #: tests in the PR `test` job (the jobs that do read them, such as the library
@@ -71,57 +71,21 @@ IGNORED = (
 
 #: Non-crate paths read by a specific member's tests. Directory entries end
 #: with `/`.
-PATH_RULES = {
+PATH_RULES: dict[str, tuple[str, ...]] = {
     "examples/": ("smelt-transpiler", "smelt-codegen-rust"),
     # The shared cases in proofs/cases, which the tests of these crates' provers answer too.
     "proofs/": ("smelt-hir", "smelt-mir", "smelt-frontend-ts", "smelt-codegen-rust", "smelt-ts-types"),
 }
 
 
-def uncovered_reads(root: Path) -> list[str]:
-    """Reads of a repository-root directory by a crate `PATH_RULES` does not select.
-
-    Scans every workspace crate's Rust sources (`crates/<crate>/**/*.rs`, test
-    fixtures aside) for a string literal naming a top-level directory outside
-    `crates/`: `"../../examples"` (relative to the crate) or `"examples/..."`
-    (relative to the workspace root). Each hit must be covered by a
-    `PATH_RULES` entry for that directory listing the crate, or a change
-    confined to the directory would skip the crate's tests. Returns one message
-    per uncovered (directory, crate) pair.
-    """
-    tops = sorted(
-        entry.name for entry in root.iterdir()
-        if entry.is_dir() and not entry.name.startswith(".") and entry.name not in ("crates", "target")
-    )
-    if not tops:
-        return []
-    alternatives = "|".join(re.escape(name) for name in tops)
-    literal = re.compile(rf'"(?:(?:\.\./)+({alternatives})(?:/|")|({alternatives})/)')
-    found: set[tuple[str, str]] = set()
-    for path in sorted((root / "crates").glob("*/**/*.rs")):
-        relative = path.relative_to(root).as_posix()
-        if "/fixtures/" in relative:
-            continue
-        crate = relative.split("/")[1]
-        for match in literal.finditer(path.read_text(encoding="utf-8", errors="replace")):
-            directory = match.group(1) or match.group(2)
-            if crate not in PATH_RULES.get(f"{directory}/", ()):
-                found.add((directory, crate))
-    return [
-        f"crates/{crate} reads `{directory}/`, but PATH_RULES does not select it for a "
-        f"change there (scripts/ci_affected_packages.py)"
-        for directory, crate in sorted(found)
-    ]
-
-
-def workspace_graph(metadata: dict) -> tuple[dict[str, Path], dict[str, set[str]]]:
+def workspace_graph(metadata: dict[str, Any]) -> tuple[dict[str, Path], dict[str, set[str]]]:
     """Return each member's directory (relative to the workspace root) and the
     members that depend on it (its direct reverse dependencies)."""
     root = Path(metadata["workspace_root"])
     member_ids = set(metadata["workspace_members"])
     members = [package for package in metadata["packages"] if package["id"] in member_ids]
-    names = {package["name"] for package in members}
-    directories = {
+    names: set[str] = {package["name"] for package in members}
+    directories: dict[str, Path] = {
         package["name"]: Path(package["manifest_path"]).parent.relative_to(root)
         for package in members
     }
@@ -148,7 +112,9 @@ def matches(path: str, entry: str) -> bool:
     return path.startswith(entry) if entry.endswith("/") else path == entry
 
 
-def select(changed: list[str], directories: dict[str, Path], dependents: dict[str, set[str]]):
+def select(
+    changed: list[str], directories: dict[str, Path], dependents: dict[str, set[str]],
+) -> tuple[str, list[str], list[str]]:
     """Return (mode, packages, reasons) for the changed files."""
     seeds: set[str] = set()
     reasons: list[str] = []

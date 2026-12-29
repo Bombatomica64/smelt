@@ -2,10 +2,12 @@
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,8 +67,49 @@ def probe(smelt, directory, root, entry):
     document = json.loads(report.read_text())
     measurement = measure(document, result.stderr)
     if document["transpiled"]:
-        subprocess.run(["cargo", "build"], cwd=directory / "generated", check=True)
+        target = directory / "rust-target"
+        subprocess.run(["cargo", "build", "--target-dir", target], cwd=directory / "generated", check=True)
+        if entry in TARGETS["smelt"]["entries"]:
+            check_command(directory / entry, [target / "debug/application"])
     return measurement
+
+
+def check_command(script, executable):
+    """Compare complete CLI runs, including their output files, in isolated directories."""
+    def run(command, work, args, stdin, output):
+        result = subprocess.run([*command, *args], cwd=work, input=stdin, capture_output=True,
+                                env=os.environ | {"GITHUB_OUTPUT": str(work / "outputs")}, timeout=60)
+        if result.returncode:
+            raise ValueError(f"{command} exited {result.returncode}: {result.stderr!r}")
+        return result.stdout, result.stderr, (work / output).read_bytes()
+
+    def compare(args, files, output, stdin=b""):
+        results = []
+        for command in ([sys.executable, script], executable):
+            with tempfile.TemporaryDirectory() as scratch:
+                work = Path(scratch)
+                for name, contents in files.items():
+                    (work / name).parent.mkdir(parents=True, exist_ok=True)
+                    (work / name).write_text(contents)
+                results.append(run(command, work, args, stdin, output))
+        for label, expected, actual in zip(("stdout", "stderr", output), *results, strict=True):
+            if actual != expected:
+                raise ValueError(f"{script.name} {args} differs on {label}: {expected!r} vs {actual!r}")
+
+    if script.name == "ci_affected_packages.py":
+        metadata = subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"],
+                                           cwd=ROOT, text=True)
+        for changes in ("crates/smelt-hir/src/lib.rs\nexamples/example.ts\n", "docs/zero-avoidable-erasure.md\n", "site/index.html\n"):
+            compare(["-", "--metadata", "metadata.json"], {"metadata.json": metadata, "outputs": "prior=1\n"},
+                    "outputs", changes.encode())
+    elif script.name == "erasure_ranking.py":
+        from test_erasure_ranking import TRACE
+
+        previous = TRACE | {"origins": TRACE["origins"][1:], "uses": []}
+        compare(["--out", "out", "--against", "old", "--no-trace", "remeda"],
+                {"out/remeda.json": json.dumps(TRACE), "old/remeda.json": json.dumps(previous)}, "out/ranking.md")
+    else:
+        raise ValueError(f"No command comparison for {script}")
 
 
 def prepare(name, target, directory, dashboard):

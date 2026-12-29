@@ -216,14 +216,6 @@ impl FunctionEmitter<'_> {
         )
     }
 
-    /// The modeled stdlib class a class type `ty` names, if any.
-    fn py_stdlib_class_of(&self, ty: TypeId) -> Option<smelt_stdlib::StdlibClass> {
-        let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
-            return None;
-        };
-        crate::stdlib::stdlib_class_of_class_symbol(self.mir, *name)
-    }
-
     /// The `&'static [&'static str]` literal of the tags of `classes`
     /// ([`crate::class_identity::class_tag`]).
     pub(in crate::emitter) fn py_class_tags_literal(&self, classes: &[Symbol]) -> String {
@@ -257,6 +249,26 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
     ) -> Result<RustExpr, EmitError> {
         let chain = self.py_class_tags_literal(classes);
+        if let [arg] = args
+            && classes
+                .first()
+                .and_then(|class| self.mir.symbols.get(*class))
+                == Some("SystemExit")
+        {
+            let status_expr = match self.mir.types.get(self.operand_ty(arg)?) {
+                Some(Type::PyInt) => Some("smelt_exit_code.to_i64_saturating().to_le_bytes()[0]"),
+                Some(Type::Bool) => Some("u8::from(smelt_exit_code)"),
+                Some(ty) if ty.is_bare_absent() => Some("0"),
+                _ => None,
+            };
+            if let Some(status) = status_expr {
+                let value = self.operand_expr(arg)?;
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_exit_code = {}; SmeltPyException::new({chain}, vec![SmeltPyException::arg(&smelt_exit_code)]).with_status({status}) }}",
+                    value.delimited()
+                )));
+            }
+        }
         let arg_texts = args
             .iter()
             .map(|arg| self.py_exception_arg_text(arg, &self.operand_expr(arg)?))

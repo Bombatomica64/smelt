@@ -364,6 +364,20 @@ impl ModuleBuilder<'_> {
         self.note_operand_names(expr, body);
         self.note_none_use(expr);
         self.note_place_uses(expr, type_hint);
+        if self.qualified_reference(expr).as_deref() == Some("sys.argv") {
+            let text = self.intern_type(Type::PyStr);
+            let ty = self.intern_type(Type::List(text));
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyArgv, ty, span: self.span(expr.range()) }));
+        }
+        if self.qualified_reference(expr).as_deref() == Some("os.environ") {
+            let text = self.intern_type(Type::PyStr);
+            let ty = self.intern_type(Type::Dict(text, text));
+            return Ok(body.push_expr(HirExpr {
+                kind: ExprKind::PyEnviron,
+                ty,
+                span: self.span(expr.range()),
+            }));
+        }
         if let Some(slot) = type_hint
             && let Some(wrapper) = self.polymorphic_wrapper(expr, slot, body)
         {
@@ -498,6 +512,19 @@ impl ModuleBuilder<'_> {
 
             // --- Attribute access: `obj.field` ---
             Expr::Attribute(attr) => {
+                if let Some(key) = self.parser_field(attr) {
+                    return self.identifier_expression(&key, attr.range, body);
+                }
+                if let Expr::Call(call) = attr.value.as_ref()
+                    && let Some(output) = (match attr.attr.as_str() {
+                        "stdout" => Some(smelt_hir::PyProcessOutput::Stdout),
+                        "stderr" => Some(smelt_hir::PyProcessOutput::Stderr),
+                        _ => None,
+                    })
+                    && let Some(read) = self.subprocess_run(call, output, body)?
+                {
+                    return Ok(read);
+                }
                 if Self::super_attribute(attr).is_some() {
                     return self.super_property_read(attr, body);
                 }
@@ -523,7 +550,7 @@ impl ModuleBuilder<'_> {
                     return Ok(url_expr);
                 }
                 // A read through an imported module no rule above maps
-                // (`sys.argv`) names the API rather than the module name.
+                // (`sys.version_info`) names the API rather than the module name.
                 if let Some(error) = self.unmapped_import_use(expr, self.span(attr.range)) {
                     return Err(error);
                 }
@@ -534,6 +561,16 @@ impl ModuleBuilder<'_> {
                     return Ok(read);
                 }
                 let receiver = self.expression(&attr.value, body)?;
+                if self.is_path(Self::expr_ty(body, receiver)) {
+                    let op = match attr.attr.as_str() {
+                        "parent" => Some(PyPathOp::Parent),
+                        "name" => Some(PyPathOp::Name),
+                        _ => None,
+                    };
+                    if let Some(operation) = op {
+                        return Ok(self.path_operation(operation, vec![receiver], self.span(attr.range), body));
+                    }
+                }
                 // A property is a method the program writes.
                 self.special_methods_ran(&[receiver], &[attr.attr.as_str()], body);
                 self.attribute_expression(receiver, attr, body)
@@ -864,12 +901,15 @@ impl ModuleBuilder<'_> {
             item,
             Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
         ) || self.empty_container(item).is_some();
+        let empty_tuple = matches!(item, Expr::Call(call)
+            if call.arguments.args.is_empty() && call.arguments.keywords.is_empty()
+                && expr_simple_name(&call.func) == Some("tuple") && !self.program_binds_name("tuple"));
         let calls = slot.is_some_and(|wanted| self.takes_functions(wanted));
         self.note_item_use(item, slot);
         let value = if displays {
             self.callable_operand(item, body, slot)?
         } else {
-            self.expression_with_hint(item, body, slot.filter(|_| calls))?
+            self.expression_with_hint(item, body, slot.filter(|_| calls || empty_tuple))?
         };
         match slot {
             Some(slot) if !self.holds_free_type_param(slot) => {
@@ -1255,7 +1295,7 @@ impl ModuleBuilder<'_> {
                 self.ctx.krate.types.get(expr_ty),
                 Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)
             ) && !formats_itself
-                && (self.has_python_text(expr_ty)
+                && (self.is_path(expr_ty) || self.has_python_text(expr_ty)
                 || self.class_text_method(expr_ty, false).is_some())
         {
             self.python_text_expr(interpolated, false, interp_span, body)?
@@ -1515,6 +1555,11 @@ impl ModuleBuilder<'_> {
         let right = self.expression(&b.right, body)?;
         let is_set_operator = matches!(b.op, Operator::BitOr | Operator::BitAnd | Operator::BitXor | Operator::Sub);
         let (lhs, rhs) = if is_set_operator { (self.view_as_set(&b.left, left, body), self.view_as_set(&b.right, right, body)) } else { (left, right) };
+        if b.op == Operator::Div && (self.is_path(Self::expr_ty(body, lhs)) || self.is_path(Self::expr_ty(body, rhs))) {
+            let base = self.path_part(lhs, span, body)?;
+            let part = self.path_part(rhs, span, body)?;
+            return Ok(self.path_operation(PyPathOp::Join, vec![base, part], span, body));
+        }
         if let Some(expr) = self.set_operator_expression(b.op, lhs, rhs, span, body)? {
             return Ok(expr);
         }
