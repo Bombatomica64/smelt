@@ -159,3 +159,22 @@ fn a_part_another_reference_needs_stays() {
         &["copy", "copy"],
     );
 }
+
+/// The generated code reads the list where the program does, not again through the
+/// record where the program reads the element.
+#[test]
+fn a_part_whose_element_is_read_moves() {
+    assert_parts(
+        "export function f(): number { const r = line(); return r.tags[0]!.length; }\n",
+        &["move"],
+    );
+}
+
+/// `+` grows the text on its left.
+#[test]
+fn a_text_that_grows_moves() {
+    assert_parts(
+        "export function f(): string { const r = line(); return r.name + r.tags[0]!; }\n",
+        &["copy", "move"],
+    );
+}
