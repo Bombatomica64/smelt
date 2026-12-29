@@ -26,6 +26,7 @@ use crate::class_polymorphism::{concrete_classes, descendant_handles, upcast_han
 use crate::classes::{effective_class_fields, find_class};
 use crate::emitter::EmitContext;
 use crate::emitter::py_text_protocol::protocol_method_call;
+use crate::rust::RustExpr;
 
 /// The fields `==` compares of two instances of exactly `class`
 /// ([`declared_compared_fields`]).
@@ -126,7 +127,7 @@ pub(crate) fn method_equality(
     let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin else {
         return Err(EmitError::new("a Python `==` is not an instance method"));
     };
-    let held = |value: &str| held_as(context, (class, owner), value);
+    let held = |value: &str| held_as(mir, context, (class, owner), value);
     let call = protocol_method_call(mir, context, method, ("smelt_left", &held("other")?))?;
     Ok(Some(format!(
         "if ::std::ptr::addr_eq(::std::rc::Rc::as_ptr(&self.0), ::std::rc::Rc::as_ptr(&other.0)) {{ return true; }} let smelt_left = {}; {call}",
@@ -136,6 +137,7 @@ pub(crate) fn method_equality(
 
 /// `value`, a handle of class `class`, as one of the class `owner` above it.
 fn held_as(
+    mir: &Mir,
     context: &EmitContext,
     (class, owner): (Symbol, Symbol),
     value: &str,
@@ -143,7 +145,7 @@ fn held_as(
     if owner == class {
         Ok(format!("{value}.clone()"))
     } else {
-        upcast_handle_expr(context, class, owner, value)
+        upcast_handle_expr(mir, context, class, owner, &RustExpr::chain(value))
     }
 }
 
@@ -180,8 +182,8 @@ pub(crate) fn field_equality(
             if let Some(method) = equality_method(mir, *name)
                 && let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin
             {
-                let one = held_as(context, (*name, owner), &left)?;
-                let other = held_as(context, (*name, owner), &right)?;
+                let one = held_as(mir, context, (*name, owner), &left)?;
+                let other = held_as(mir, context, (*name, owner), &right)?;
                 let call = protocol_method_call(mir, context, method, ("smelt_field", &other))?;
                 return Ok(format!("({{ let smelt_field = {one}; {call} }})"));
             }
@@ -284,7 +286,7 @@ pub(crate) fn object_equality(
         ("smelt_value.clone()".to_owned(), own_type.to_owned())
     } else {
         (
-            upcast_handle_expr(context, class, owner, "smelt_value")?,
+            upcast_handle_expr(mir, context, class, owner, &RustExpr::path("smelt_value"))?,
             context.names().type_name(owner)?.as_str().to_owned(),
         )
     };

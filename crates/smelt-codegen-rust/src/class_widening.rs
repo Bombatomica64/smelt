@@ -71,6 +71,7 @@ use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClass};
 
 use crate::classes::find_class;
+use crate::rust::RustExpr;
 
 /// The companion name of a widened class's converting view type.
 pub(crate) fn view_type_name(type_name: &str) -> String {
@@ -722,11 +723,11 @@ pub(crate) fn widened_fields(
         } else {
             crate::emitter::record_coercion::record_field_unknown_expr(
                 mir,
-                &crate::rust::RustExpr::path("smelt_value").cloned_value(),
+                &RustExpr::path("smelt_value").cloned_value(),
                 stored_ty,
             )
             .ok()
-            .map(crate::rust::RustExpr::into_string)
+            .map(RustExpr::into_string)
         };
         let mentions = |ty: TypeId| {
             let mut found = HashSet::new();
@@ -763,7 +764,7 @@ pub(crate) fn widened_fields(
                 } else {
                     crate::emitter::record_coercion::record_field_unknown_expr(
                         mir,
-                        &crate::rust::RustExpr::path("smelt_value").cloned_value(),
+                        &RustExpr::path("smelt_value").cloned_value(),
                         *item,
                     )?
                     .into_string()
@@ -1290,7 +1291,13 @@ pub(crate) fn instantiation_origins(
         let viewed = if *name == class.name {
             binder.to_owned()
         } else {
-            crate::class_polymorphism::upcast_handle_expr(context, *name, class.name, binder)?
+            crate::class_polymorphism::upcast_handle_expr(
+                mir,
+                context,
+                *name,
+                class.name,
+                &RustExpr::bound(binder),
+            )?
         };
         origins.push(crate::class_polymorphism::SubclassOrigin {
             handle,

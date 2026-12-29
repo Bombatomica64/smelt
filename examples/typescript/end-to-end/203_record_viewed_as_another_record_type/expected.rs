@@ -6946,7 +6946,7 @@ impl SmeltLiveObject for Named {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Named {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Named {
     #[allow(dead_code)]
@@ -6961,7 +6961,7 @@ impl SmeltFromUnknown for Named {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Named", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Point>() { return Named(NamedSmeltView::Point(smelt_subclass_origin.0.clone())); }
+        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Point>() { return Named(NamedSmeltView::Point(smelt_subclass_origin.0)); }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { (*smelt_result.0.label_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Named", "label"); }
         smelt_object.smelt_adopt(&smelt_result);
@@ -7041,7 +7041,7 @@ impl SmeltLiveObject for Spot {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Spot {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Spot {
     #[allow(dead_code)]
@@ -7056,7 +7056,7 @@ impl SmeltFromUnknown for Spot {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Spot", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Point>() { return Spot(SpotSmeltView::Point(smelt_subclass_origin.0.clone())); }
+        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Point>() { return Spot(SpotSmeltView::Point(smelt_subclass_origin.0)); }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "x") { (*smelt_result.0.x_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Spot", "x"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { (*smelt_result.0.label_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Spot", "label"); }
@@ -7141,7 +7141,7 @@ impl SmeltLiveObject for Marker {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Marker {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Marker {
     #[allow(dead_code)]
@@ -7156,7 +7156,7 @@ impl SmeltFromUnknown for Marker {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Marker", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Point>() { return Marker(MarkerSmeltView::Point(smelt_subclass_origin.0.clone())); }
+        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Point>() { return Marker(MarkerSmeltView::Point(smelt_subclass_origin.0)); }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "tags") { (*smelt_result.0.tags_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string[]", "Marker", "tags"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { (*smelt_result.0.label_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Marker", "label"); }
@@ -7234,7 +7234,7 @@ impl SmeltLiveObject for Titled {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Titled {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Titled {
     #[allow(dead_code)]
@@ -7249,8 +7249,8 @@ impl SmeltFromUnknown for Titled {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Titled", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Point>() { return Titled(TitledSmeltView::Point(smelt_subclass_origin.0.clone())); }
-        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Named>() { return Titled(smelt_subclass_origin.0.clone().smelt_as_Titled()); }
+        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Point>() { return Titled(TitledSmeltView::Point(smelt_subclass_origin.0)); }
+        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Named>() { return Titled(smelt_subclass_origin.0.smelt_as_Titled()); }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { (*smelt_result.0.label_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Titled", "label"); }
         smelt_object.smelt_adopt(&smelt_result);
@@ -7331,7 +7331,7 @@ impl SmeltLiveObject for Reading {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Reading {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Reading {
     #[allow(dead_code)]
@@ -7346,7 +7346,7 @@ impl SmeltFromUnknown for Reading {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Reading", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Sample>() { return Reading(smelt_subclass_origin.0.clone().smelt_as_Reading()); }
+        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Sample>() { return Reading(smelt_subclass_origin.0.smelt_as_Reading()); }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "value") { (*smelt_result.0.value_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Reading", "value"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "unit") { (*smelt_result.0.unit_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Reading", "unit"); }
@@ -7428,7 +7428,7 @@ impl SmeltLiveObject for Sample {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Sample {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Sample {
     #[allow(dead_code)]
@@ -7443,7 +7443,7 @@ impl SmeltFromUnknown for Sample {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Sample", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Reading>() { return Sample(smelt_subclass_origin.0.clone().smelt_as_Sample()); }
+        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Reading>() { return Sample(smelt_subclass_origin.0.smelt_as_Sample()); }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "unit") { (*smelt_result.0.unit_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Sample", "unit"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "value") { (*smelt_result.0.value_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Sample", "value"); }
@@ -7616,7 +7616,7 @@ impl SmeltLiveObject for Annotated {
     fn smelt_live_handle(&self) -> &dyn ::std::any::Any { self }
 }
 impl IntoSmeltUnknown for Annotated {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Annotated {
     #[allow(dead_code)]
@@ -7631,7 +7631,7 @@ impl SmeltFromUnknown for Annotated {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Annotated", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Draft>() { return Annotated(AnnotatedSmeltView::Draft(smelt_subclass_origin.0.clone())); }
+        if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<Draft>() { return Annotated(AnnotatedSmeltView::Draft(smelt_subclass_origin.0)); }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { (*smelt_result.0.label_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Annotated", "label"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "note") { (*smelt_result.0.note_mut()) = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
@@ -7879,12 +7879,12 @@ pub(crate) fn main__10() -> () {
     _smelt_tmp_57 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_58 = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 2.0, label: JsString::from("q"), tags: _smelt_tmp_57 })));
     points = SmeltList::from({ let smelt_list_items: Vec<Point> = vec![_smelt_tmp_56, _smelt_tmp_58]; smelt_list_items });
-    let _ = shout(&{ let smelt_l: SmeltList<_> = points.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| Named(NamedSmeltView::Point(smelt_value.0.clone()))).collect::<Vec<_>>()) });
+    let _ = shout(&{ let smelt_l: SmeltList<_> = points.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| Named(NamedSmeltView::Point(smelt_value.0))).collect::<Vec<_>>()) });
     _smelt_tmp_61 = points.borrow().get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')"));
     _smelt_tmp_62 = points.borrow().get(1).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_61.0.borrow().label.clone()), SmeltFormatArg::Text(&_smelt_tmp_62.0.borrow().label.clone())]); };
     let _smelt_tmp_64: f64 = enroll(Named(NamedSmeltView::Point(point.0.clone())));
-    let _smelt_tmp_65: f64 = enroll(Named(NamedSmeltView::Point(points.borrow().get(0).cloned().unwrap_or_else(|| Default::default()).0.clone())));
+    let _smelt_tmp_65: f64 = enroll(Named(NamedSmeltView::Point(points.borrow().get(0).cloned().unwrap_or_else(|| Default::default()).0)));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_64), smelt_console_number(_smelt_tmp_65))); };
     _smelt_tmp_67 = SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone());
     first = _smelt_tmp_67.borrow().get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot set properties of undefined (setting 'label')"));
@@ -7892,7 +7892,7 @@ pub(crate) fn main__10() -> () {
     _smelt_tmp_70 = SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_71 = (usize::try_from(1_i64).ok()).and_then(|smelt_index| _smelt_tmp_70.borrow().get(smelt_index).cloned());
     _smelt_tmp_72 = (usize::try_from(0_i64).ok()).and_then(|smelt_index| points.borrow().get(smelt_index).cloned());
-    _smelt_tmp_73 = _smelt_tmp_72.map(|smelt_value| Named(NamedSmeltView::Point(smelt_value.0.clone())));
+    _smelt_tmp_73 = _smelt_tmp_72.map(|smelt_value| Named(NamedSmeltView::Point(smelt_value.0)));
     _smelt_tmp_74 = _smelt_tmp_71 == _smelt_tmp_73;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&point.0.borrow().label.clone()), SmeltFormatArg::Bool(_smelt_tmp_74)]); };
     reading = Reading(ReadingSmeltView::Reading(::std::rc::Rc::new(::std::cell::RefCell::new(ReadingInner { value: 20.0, unit: JsString::from("C") }))));

@@ -1378,7 +1378,10 @@ function emptyish(data: object | string | undefined): boolean {
         "emptyish",
         "emptyish(data: Unknown | String | None) -> Bool",
     )?;
-    ensure_exprs!(&ctx, TypeAssert, Conditional, BinOp);
+    ensure_exprs!(&ctx, Conditional, BinOp);
+    // The absent literal is not converted to the type of `data`: a value of that type
+    // is compared, and `null` is not the value `undefined`.
+    ensure_no_exprs!(&ctx, TypeAssert);
     Ok(())
 }
 

@@ -180,7 +180,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("yield* emitted outside generator body"));
         };
-        let value = RustExpr::path("smelt_value");
+        let value = RustExpr::bound("smelt_value");
         let scope = self.render_scope();
         let sent = self.rendered_at_type(&value, outer_next_ty, next_ty, &scope)?;
         let returned_command = self.rendered_at_type(&value, outer_return_ty, return_ty, &scope)?;
@@ -426,7 +426,7 @@ impl FunctionEmitter<'_> {
             ));
         };
         let yielded = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             *yield_ty,
             dest_ty,
             &self.render_scope(),
@@ -435,7 +435,7 @@ impl FunctionEmitter<'_> {
         // return read at a tuple holding a generator, which has no default to
         // stand in for it) is the unreachable arm below.
         let returned_render = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             *return_ty,
             dest_ty,
             &self.render_scope(),
@@ -659,7 +659,7 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom("{ let _ = smelt_value; }"));
         }
         let returned = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             return_ty,
             outer_return_ty,
             &self.render_scope(),
@@ -1106,7 +1106,7 @@ impl FunctionEmitter<'_> {
         let scope = self.render_scope();
         let crossing = |from: TypeId, to: TypeId| {
             let converted =
-                self.rendered_at_type(&RustExpr::path("smelt_value"), from, to, &scope)?;
+                self.rendered_at_type(&RustExpr::bound("smelt_value"), from, to, &scope)?;
             Ok::<_, EmitError>(format!(
                 "|smelt_value: {}| {}",
                 self.collected_container_type(from, &scope)?,

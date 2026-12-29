@@ -3,8 +3,8 @@
   "total": {
     "values": {
       "concrete": 14705,
-      "generic": 648,
-      "erased": 5965
+      "generic": 645,
+      "erased": 5952
     },
     "reads": {
       "concrete": 401,
@@ -3404,7 +3404,7 @@
     "src/compat/_internal/getTag.ts": {
       "values": {
         "concrete": 4,
-        "generic": 2,
+        "generic": 1,
         "erased": 0
       },
       "reads": {
@@ -4051,7 +4051,7 @@
       "values": {
         "concrete": 4,
         "generic": 0,
-        "erased": 17
+        "erased": 16
       },
       "reads": {
         "concrete": 0,
@@ -4068,7 +4068,7 @@
       "values": {
         "concrete": 26,
         "generic": 0,
-        "erased": 13
+        "erased": 12
       },
       "reads": {
         "concrete": 0,
@@ -4187,7 +4187,7 @@
       "values": {
         "concrete": 36,
         "generic": 0,
-        "erased": 15
+        "erased": 14
       },
       "reads": {
         "concrete": 1,
@@ -4408,7 +4408,7 @@
       "values": {
         "concrete": 59,
         "generic": 0,
-        "erased": 68
+        "erased": 67
       },
       "reads": {
         "concrete": 5,
@@ -5819,7 +5819,7 @@
       "values": {
         "concrete": 10,
         "generic": 0,
-        "erased": 8
+        "erased": 7
       },
       "reads": {
         "concrete": 0,
@@ -5887,7 +5887,7 @@
       "values": {
         "concrete": 10,
         "generic": 0,
-        "erased": 8
+        "erased": 7
       },
       "reads": {
         "concrete": 0,
@@ -6057,7 +6057,7 @@
       "values": {
         "concrete": 10,
         "generic": 0,
-        "erased": 13
+        "erased": 12
       },
       "reads": {
         "concrete": 0,
@@ -6499,7 +6499,7 @@
       "values": {
         "concrete": 30,
         "generic": 0,
-        "erased": 9
+        "erased": 7
       },
       "reads": {
         "concrete": 0,
@@ -6669,7 +6669,7 @@
       "values": {
         "concrete": 14,
         "generic": 0,
-        "erased": 18
+        "erased": 17
       },
       "reads": {
         "concrete": 3,
@@ -6703,7 +6703,7 @@
       "values": {
         "concrete": 21,
         "generic": 0,
-        "erased": 20
+        "erased": 19
       },
       "reads": {
         "concrete": 3,
@@ -6906,7 +6906,7 @@
     "src/compat/object/updateWith.ts": {
       "values": {
         "concrete": 29,
-        "generic": 2,
+        "generic": 1,
         "erased": 14
       },
       "reads": {
@@ -6975,7 +6975,7 @@
       "values": {
         "concrete": 14,
         "generic": 0,
-        "erased": 8
+        "erased": 7
       },
       "reads": {
         "concrete": 1,
@@ -7620,7 +7620,7 @@
     "src/compat/predicate/matchesProperty.ts": {
       "values": {
         "concrete": 18,
-        "generic": 5,
+        "generic": 4,
         "erased": 5
       },
       "reads": {
@@ -8165,7 +8165,7 @@
       "values": {
         "concrete": 27,
         "generic": 0,
-        "erased": 8
+        "erased": 7
       },
       "reads": {
         "concrete": 1,

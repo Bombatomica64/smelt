@@ -1,0 +1,12 @@
+none-- none-- none-- none- nonetruefalse none nonetruefalse nonetruefalse nonetruefalseundefined nonetruefalse
+none-- none-- none-- none- nonefalsetrue none nonefalsetrue nonefalsetrue nonefalsetrueundefined nonefalsetrue
+some++ some++ some++ some+ some+ somefalsefalse function object numberfalsefalse numberfalsefalse 0falsefalse 0falsefalse 1falsefalsetrue 2falsefalse
+true true [ true, true, false ] true true true false false
+true false true
+[ true, true, false ] [ 2 ]
+2
+empty empty empty empty a
+[] [] [ 'b' ]
+2
+true true false true true true true
+true true false

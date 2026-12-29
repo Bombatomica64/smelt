@@ -1609,7 +1609,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_27: f64 = _smelt_tmp_26.run(JsString::from("1999"))?;
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_27))); };
     let _smelt_tmp_29: StrictYear = StrictYear::new();
-    parser = Parser::<f64>(_smelt_tmp_29.0.clone());
+    parser = Parser::<f64>(_smelt_tmp_29.0);
     let _smelt_tmp_30: f64 = parser.run(JsString::from("2001"))?;
     let _smelt_tmp_31: f64 = parser.run(JsString::from("1950"))?;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_30), smelt_console_number(_smelt_tmp_31))); };

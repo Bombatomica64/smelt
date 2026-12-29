@@ -6304,7 +6304,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltLi
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> IntoSmeltUnknown for Base<T> {
-    fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Base<T> {
     fn __smelt_project_into_smelt_unknown(self) -> SmeltUnknown {
@@ -6401,7 +6401,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltLi
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> IntoSmeltUnknown for Middle<T> {
-    fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<T> {
     fn __smelt_project_into_smelt_unknown(self) -> SmeltUnknown {
@@ -6650,7 +6650,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltLi
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> IntoSmeltUnknown for Parser<T> {
-    fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Parser<T> {
     fn __smelt_project_into_smelt_unknown(self) -> SmeltUnknown {
@@ -6811,7 +6811,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_20 = JsString::join(_smelt_tmp_19.borrow().iter(), &JsString::from(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     let _smelt_tmp_22: YearParser = YearParser::new();
-    parser = Parser::<f64>(_smelt_tmp_22.0.clone());
+    parser = Parser::<f64>(_smelt_tmp_22.0);
     let _smelt_tmp_23: f64 = parser.run(JsString::from("2016"))?;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_23))); };
     return Ok(());
@@ -6834,9 +6834,8 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Base<T>
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<T>) -> bool {
-    let _smelt_tmp_2: T = Default::default();
-    let _smelt_tmp_3: bool = !box_.value.smelt_is_undefined_tag();
-    return _smelt_tmp_3;
+    let _smelt_tmp_2: bool = !box_.value.smelt_is_undefined_tag();
+    return _smelt_tmp_2;
     }
     fn map(&self, fn_: &dyn Fn(&T) -> JsString) -> SmeltList<JsString> {
     let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
@@ -6885,8 +6884,8 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<SmeltList<T>>) -> bool {
-    let _smelt_tmp_3: bool = !(false);
-    return _smelt_tmp_3;
+    let _smelt_tmp_2: bool = !(false);
+    return _smelt_tmp_2;
     }
     fn map(&self, fn_: &dyn Fn(&SmeltList<T>) -> JsString) -> SmeltList<JsString> {
     let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<T>, _arg0: f64, _arg1: &SmeltList<SmeltList<T>>| {
@@ -6946,8 +6945,8 @@ impl Leaf {
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<SmeltList<JsString>>) -> bool {
-    let _smelt_tmp_3: bool = !(false);
-    return _smelt_tmp_3;
+    let _smelt_tmp_2: bool = !(false);
+    return _smelt_tmp_2;
     }
     fn map(&self, fn_: &dyn Fn(&SmeltList<JsString>) -> JsString) -> SmeltList<JsString> {
     let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: f64, _arg1: &SmeltList<SmeltList<JsString>>| {
@@ -7001,8 +7000,8 @@ impl Nums {
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<f64>) -> bool {
-    let _smelt_tmp_3: bool = !(smelt_is_number_hole(box_.value));
-    return _smelt_tmp_3;
+    let _smelt_tmp_2: bool = !(smelt_is_number_hole(box_.value));
+    return _smelt_tmp_2;
     }
     fn map(&self, fn_: &dyn Fn(f64) -> JsString) -> SmeltList<JsString> {
     let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
