@@ -3755,3 +3755,1123 @@ function runs_sorted_by_text(xs: Item[]): string {
   shared = start();
   console.log("runs sorted_by_text", runs_sorted_by_text(shared), shared.length);
 }
+
+function own_read_second_store(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws[i] = fresh(i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws[i] = fresh(i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own read_second store", own_read_second_store());
+
+function own_read_second_push(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += ws.push(fresh(i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += ws.push(fresh(i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own read_second push", own_read_second_push());
+
+function own_read_second_swap(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own read_second swap", own_read_second_swap());
+
+function own_read_second_sort(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own read_second sort", own_read_second_sort());
+
+function own_read_second_given(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += put(ws, i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += put(ws, i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own read_second given", own_read_second_given());
+
+function own_read_second_closure(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own read_second closure", own_read_second_closure());
+
+function own_read_second_beside(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own read_second beside", own_read_second_beside());
+
+function own_read_second_seed(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own read_second seed", own_read_second_seed());
+
+function own_written_second_store(): string {
+  const xs: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const ws = xs;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws[i] = fresh(i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws[i] = fresh(i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own written_second store", own_written_second_store());
+
+function own_written_second_push(): string {
+  const xs: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const ws = xs;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += ws.push(fresh(i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += ws.push(fresh(i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own written_second push", own_written_second_push());
+
+function own_written_second_swap(): string {
+  const xs: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const ws = xs;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own written_second swap", own_written_second_swap());
+
+function own_written_second_sort(): string {
+  const xs: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const ws = xs;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own written_second sort", own_written_second_sort());
+
+function own_written_second_given(): string {
+  const xs: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const ws = xs;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += put(ws, i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += put(ws, i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own written_second given", own_written_second_given());
+
+function own_written_second_closure(): string {
+  const xs: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const ws = xs;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own written_second closure", own_written_second_closure());
+
+function own_written_second_beside(): string {
+  const xs: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const ws = xs;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own written_second beside", own_written_second_beside());
+
+function own_written_second_seed(): string {
+  const xs: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const ws = xs;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own written_second seed", own_written_second_seed());
+
+function own_both_second_store(): string {
+  const made: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = made;
+  const ws = made;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws[i] = fresh(i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws[i] = fresh(i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own both_second store", own_both_second_store());
+
+function own_both_second_push(): string {
+  const made: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = made;
+  const ws = made;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += ws.push(fresh(i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += ws.push(fresh(i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own both_second push", own_both_second_push());
+
+function own_both_second_swap(): string {
+  const made: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = made;
+  const ws = made;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own both_second swap", own_both_second_swap());
+
+function own_both_second_sort(): string {
+  const made: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = made;
+  const ws = made;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own both_second sort", own_both_second_sort());
+
+function own_both_second_given(): string {
+  const made: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = made;
+  const ws = made;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += put(ws, i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += put(ws, i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own both_second given", own_both_second_given());
+
+function own_both_second_closure(): string {
+  const made: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = made;
+  const ws = made;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own both_second closure", own_both_second_closure());
+
+function own_both_second_beside(): string {
+  const made: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = made;
+  const ws = made;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own both_second beside", own_both_second_beside());
+
+function own_both_second_seed(): string {
+  const made: Item[] = [fresh(10), fresh(200), fresh(3)];
+  const xs = made;
+  const ws = made;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own both_second seed", own_both_second_seed());
+
+function own_tuple_store(): string {
+  const ws: [Item, Item, Item] = [fresh(10), fresh(200), fresh(3)];
+  const xs: Item[] = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws[i] = fresh(i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws[i] = fresh(i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own tuple store", own_tuple_store());
+
+function own_tuple_push(): string {
+  const ws: [Item, Item, Item] = [fresh(10), fresh(200), fresh(3)];
+  const xs: Item[] = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += ws.push(fresh(i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += ws.push(fresh(i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own tuple push", own_tuple_push());
+
+function own_tuple_swap(): string {
+  const ws: [Item, Item, Item] = [fresh(10), fresh(200), fresh(3)];
+  const xs: Item[] = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own tuple swap", own_tuple_swap());
+
+function own_tuple_sort(): string {
+  const ws: [Item, Item, Item] = [fresh(10), fresh(200), fresh(3)];
+  const xs: Item[] = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own tuple sort", own_tuple_sort());
+
+function own_tuple_given(): string {
+  const ws: [Item, Item, Item] = [fresh(10), fresh(200), fresh(3)];
+  const xs: Item[] = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += put(ws, i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += put(ws, i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own tuple given", own_tuple_given());
+
+function own_tuple_closure(): string {
+  const ws: [Item, Item, Item] = [fresh(10), fresh(200), fresh(3)];
+  const xs: Item[] = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own tuple closure", own_tuple_closure());
+
+function own_tuple_beside(): string {
+  const ws: [Item, Item, Item] = [fresh(10), fresh(200), fresh(3)];
+  const xs: Item[] = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own tuple beside", own_tuple_beside());
+
+function own_tuple_seed(): string {
+  const ws: [Item, Item, Item] = [fresh(10), fresh(200), fresh(3)];
+  const xs: Item[] = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own tuple seed", own_tuple_seed());
+
+function own_assigned_store(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  let xs: Item[] = [fresh(4)];
+  xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws[i] = fresh(i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws[i] = fresh(i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own assigned store", own_assigned_store());
+
+function own_assigned_push(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  let xs: Item[] = [fresh(4)];
+  xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += ws.push(fresh(i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += ws.push(fresh(i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own assigned push", own_assigned_push());
+
+function own_assigned_swap(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  let xs: Item[] = [fresh(4)];
+  xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own assigned swap", own_assigned_swap());
+
+function own_assigned_sort(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  let xs: Item[] = [fresh(4)];
+  xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own assigned sort", own_assigned_sort());
+
+function own_assigned_given(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  let xs: Item[] = [fresh(4)];
+  xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += put(ws, i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += put(ws, i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own assigned given", own_assigned_given());
+
+function own_assigned_closure(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  let xs: Item[] = [fresh(4)];
+  xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own assigned closure", own_assigned_closure());
+
+function own_assigned_beside(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  let xs: Item[] = [fresh(4)];
+  xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own assigned beside", own_assigned_beside());
+
+function own_assigned_seed(): string {
+  const ws: Item[] = [fresh(10), fresh(200), fresh(3)];
+  let xs: Item[] = [fresh(4)];
+  xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own assigned seed", own_assigned_seed());
+
+function own_mapped_store(): string {
+  const ws = [fresh(10), fresh(200), fresh(3)].map((it) => it);
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws[i] = fresh(i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws[i] = fresh(i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own mapped store", own_mapped_store());
+
+function own_mapped_push(): string {
+  const ws = [fresh(10), fresh(200), fresh(3)].map((it) => it);
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += ws.push(fresh(i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += ws.push(fresh(i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own mapped push", own_mapped_push());
+
+function own_mapped_swap(): string {
+  const ws = [fresh(10), fresh(200), fresh(3)].map((it) => it);
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    [ws[0], ws[1]] = [ws[1], ws[0]];
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own mapped swap", own_mapped_swap());
+
+function own_mapped_sort(): string {
+  const ws = [fresh(10), fresh(200), fresh(3)].map((it) => it);
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    ws.sort((a, b) => b.name.length - a.name.length);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own mapped sort", own_mapped_sort());
+
+function own_mapped_given(): string {
+  const ws = [fresh(10), fresh(200), fresh(3)].map((it) => it);
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += put(ws, i);
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += put(ws, i);
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own mapped given", own_mapped_given());
+
+function own_mapped_closure(): string {
+  const ws = [fresh(10), fresh(200), fresh(3)].map((it) => it);
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    (() => { ws[i] = fresh(i); })();
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own mapped closure", own_mapped_closure());
+
+function own_mapped_beside(): string {
+  const ws = [fresh(10), fresh(200), fresh(3)].map((it) => it);
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    out += both(xs[i], put(ws, i));
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own mapped beside", own_mapped_beside());
+
+function own_mapped_seed(): string {
+  const ws = [fresh(10), fresh(200), fresh(3)].map((it) => it);
+  const xs = ws;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const first = xs[i];
+    out += show(first) + show(first);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    const second = xs[i];
+    out += show(second);
+    {
+    n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;
+    }
+    out += show(second) + show(xs[i]);
+  }
+  return out + n;
+}
+
+console.log("own mapped seed", own_mapped_seed());
