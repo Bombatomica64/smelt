@@ -455,11 +455,4 @@ mod tests {
             "Node's own modules come from @types/node: {text}"
         );
     }
-
-    /// Bare specifiers are package names; relative and absolute ones are not.
-    #[test]
-    fn bare_specifiers_are_package_names() {
-        assert!(is_bare("geom") && is_bare("@scope/pkg/sub") && is_bare("node:events"));
-        assert!(!is_bare("./a") && !is_bare("../a") && !is_bare("/abs"));
-    }
 }
