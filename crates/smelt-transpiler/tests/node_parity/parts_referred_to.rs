@@ -41,3 +41,17 @@ fn parts_are_referred_to() -> TestResult {
 fn what_a_loop_read_last_stays() -> TestResult {
     verified_program("last_of_a_walked_list", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a part compared with what may be absent, by `===` and by
+/// `Object.is`, from either side.
+///
+/// On the same source: the part is compared where it is.
+#[test]
+fn a_part_is_compared_with_an_optional_in_place() -> TestResult {
+    let program = verified_program("parts_compared_with_optionals", &[])?;
+    let same = generated_fn(&program, "same")?;
+    ensure(
+        same.contains(".as_ref() == Some(value)") && !same.contains("value.clone()"),
+        format!("`same` must compare the part in place:\n{same}"),
+    )
+}
