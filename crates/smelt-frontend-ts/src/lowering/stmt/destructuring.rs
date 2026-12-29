@@ -361,10 +361,20 @@ impl ModuleBuilder<'_> {
         let receiver_ty = Self::expr_ty(body, receiver);
         // A key holding a lone surrogate has no field spelling, so it reads by
         // its exact runtime key, as a computed key does.
+        // A number names an item, except where the type declares such a member.
+        let names_item = matches!(key, PropertyKey::NumericLiteral(_))
+            && !matches!(
+                self.ctx.krate.types.get(receiver_ty),
+                Some(Type::Class { .. })
+            );
         if computed
+            || names_item
             || matches!(key, PropertyKey::StringLiteral(literal) if has_lone_surrogate(literal.value))
         {
             let index = self.property_key_index_expression(key, body)?;
+            if let Some(item) = self.tuple_item(receiver, index, read_span, body) {
+                return Ok((item, index));
+            }
             let ty = self.computed_item_type(receiver_ty, Self::expr_ty(body, index))?;
             let read = body.push_expr(Expr {
                 kind: ExprKind::Index { receiver, index },
@@ -377,6 +387,36 @@ impl ModuleBuilder<'_> {
         let omitted_key = self.object_destructuring_static_key_expr(key, body)?;
         let read = self.pattern_field(receiver, field, read_span, body)?;
         Ok((read, omitted_key))
+    }
+
+    /// The item of the tuple `receiver` that the number `index` names, where the
+    /// tuple has one there.
+    fn tuple_item(
+        &self,
+        receiver: smelt_hir::ExprId,
+        index: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let Some(Type::Tuple(items)) = self.ctx.krate.types.get(Self::expr_ty(body, receiver))
+        else {
+            return None;
+        };
+        let ExprKind::Literal(Literal::Float(position)) = body.expr_at(index)?.kind else {
+            return None;
+        };
+        let (at, ty) = items
+            .iter()
+            .enumerate()
+            .find(|(at, _)| Self::numeric_property_key_name(position) == at.to_string())?;
+        Some(body.push_expr(Expr {
+            kind: ExprKind::TupleIndex {
+                tuple: receiver,
+                index: at,
+            },
+            ty: *ty,
+            span,
+        }))
     }
 
     /// The type of what a pattern reads from a value of type `receiver` by a
@@ -1074,6 +1114,11 @@ impl ModuleBuilder<'_> {
                     span: self.span(literal.span.start, literal.span.end),
                 }));
             }
+            PropertyKey::NumericLiteral(literal) => (
+                Self::numeric_property_key_name(literal.value),
+                literal.span.start,
+                literal.span.end,
+            ),
             _ => {
                 return Err(SmeltError::unsupported(
                     self.span(key.span().start, key.span().end),

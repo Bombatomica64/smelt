@@ -666,6 +666,21 @@ fn a_destructured_item_past_the_end_is_what_an_indexed_one_is() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: a number is a key of an object pattern (`{ 0: x }`)
+/// for a list, a tuple, a dictionary, a string and a type that declares it, with
+/// a default, beside a rest element, in a parameter and in an assignment.
+///
+/// Type preservation: the items a function reads so keep their types.
+#[test]
+fn a_number_is_a_key_of_a_pattern() -> TestResult {
+    let program = verified_program("numeric_pattern_keys", &[])?;
+    let inner = generated_fn(&program, "inner")?;
+    ensure(
+        !inner.contains("SmeltUnknown"),
+        format!("`inner` erases an item in:\n{inner}"),
+    )
+}
+
 /// Behaviour, against Node: a value of a type parameter is a key, an index, a
 /// separator, and an object whose keys, values and properties are read.
 ///
