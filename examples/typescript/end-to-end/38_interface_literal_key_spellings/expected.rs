@@ -783,13 +783,13 @@ fn main() {
     let partial: Shape = Shape { plain: None::<f64>, camel_case: Some(JsString::from("only")), snake_case: None::<JsString>, a_very_long_camel_name: None::<f64> };
     let _smelt_tmp_6: Shape = Shape { plain: Some(2.0), camel_case: Some(JsString::from("deep")), snake_case: None::<JsString>, a_very_long_camel_name: None::<f64> };
     let nested: Wrapper = Wrapper { inner_shape: Some(_smelt_tmp_6) };
-    let _smelt_tmp_8: JsString = number_of(full.plain.clone());
+    let _smelt_tmp_8: JsString = number_of(full.plain);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     let _smelt_tmp_10: JsString = text_of(full.camel_case.clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     let _smelt_tmp_12: JsString = text_of(full.snake_case.clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
-    let _smelt_tmp_14: JsString = number_of(full.a_very_long_camel_name.clone());
+    let _smelt_tmp_14: JsString = number_of(full.a_very_long_camel_name);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     let _smelt_tmp_16: JsString = text_of(partial.camel_case.clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
@@ -810,7 +810,7 @@ fn main() {
     _smelt_tmp_26 = JsString::from("no inner");
     } else {
     _smelt_tmp_27 = inner.expect("optional value was absent after narrowing");
-    let _smelt_tmp_28: JsString = number_of(_smelt_tmp_27.plain.clone());
+    let _smelt_tmp_28: JsString = number_of(_smelt_tmp_27.plain);
     _smelt_tmp_26 = _smelt_tmp_28;
     }
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };

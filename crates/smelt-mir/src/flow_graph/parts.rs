@@ -9,7 +9,9 @@ use std::collections::HashMap;
 
 use smelt_hir::Symbol;
 
-use crate::{BasicBlock, Callee, LocalId, Operand, Place, Read, Rvalue, Statement, Terminator};
+use crate::{
+    BasicBlock, Callee, Constant, LocalId, Operand, Place, Read, Rvalue, Statement, Terminator,
+};
 
 /// What of a variable a read takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +66,7 @@ impl Parts {
         };
         for block in blocks {
             for statement in &block.statements {
-                note(written_field(statement));
+                note(assigned(statement));
                 visit_statement(statement, |operand, role| {
                     note(operand.place().and_then(|place| named(place, role)));
                 });
@@ -124,7 +126,7 @@ impl Parts {
     pub(crate) fn read_by_statement(&self, statement: &Statement, visit: &mut dyn FnMut(LocalId)) {
         visit_statement(statement, |operand, role| self.read(operand, role, visit));
         // A write of a part reads nothing of the others.
-        let is_part = written_field(statement).is_some_and(|part| self.entry(part).is_some());
+        let is_part = assigned(statement).is_some_and(|part| self.entry(part).is_some());
         statement.target_reads(|read| match read {
             Read::Base(local) if is_part => visit(local),
             Read::Base(local) => self.whole(local, visit),
@@ -145,29 +147,31 @@ impl Parts {
     pub(super) fn written(&self, statement: &Statement, visit: &mut dyn FnMut(LocalId)) {
         if let Some(local) = statement.defs() {
             self.whole(local, visit);
-        } else if let Some(entry) = written_field(statement).and_then(|part| self.entry(part)) {
+        } else if let Some(entry) = assigned(statement).and_then(|part| self.entry(part)) {
             visit(entry);
         }
     }
 }
 
 /// The part that `place` names where it is read as `role`.
-const fn named(place: &Place, role: Role) -> Option<(LocalId, Part)> {
+fn named(place: &Place, role: Role) -> Option<(LocalId, Part)> {
     match (place, role) {
         (Place::Field { base, field }, Role::Value) => Some((*base, Part::Field(*field))),
+        (Place::Index { base, index, .. }, Role::Value) => match index.as_ref() {
+            Operand::Const(Constant::Int(item)) => {
+                Some((*base, Part::Item(usize::try_from(*item).ok()?)))
+            }
+            Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => None,
+        },
         (Place::Local(tuple), Role::Item(index)) => Some((*tuple, Part::Item(index))),
         _ => None,
     }
 }
 
-/// The field that `statement` assigns.
-const fn written_field(statement: &Statement) -> Option<(LocalId, Part)> {
-    if let Statement::AssignPlace {
-        place: Place::Field { base, field },
-        ..
-    } = statement
-    {
-        Some((*base, Part::Field(*field)))
+/// The part that `statement` assigns.
+fn assigned(statement: &Statement) -> Option<(LocalId, Part)> {
+    if let Statement::AssignPlace { place, .. } = statement {
+        named(place, Role::Value)
     } else {
         None
     }

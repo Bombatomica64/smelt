@@ -873,7 +873,7 @@ pub(crate) fn escape_html(str: &JsString) -> JsString {
     _smelt_tmp_20 = i as f64;
     _smelt_tmp_9 = { let smelt_text = str; let smelt_len = smelt_text.len() as f64; let smelt_from = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).min({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)); let smelt_count = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).max({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)) - smelt_from; { let smelt_start = smelt_from as usize; smelt_text.slice(smelt_start, smelt_start.saturating_add(smelt_count as usize)) } };
     _smelt_tmp_10 = _smelt_tmp_9 + &replacement;
-    out = out + &_smelt_tmp_10;
+    out.push_str(&_smelt_tmp_10);
     last_index = i + 1;
         }
         38.0 => {
@@ -882,7 +882,7 @@ pub(crate) fn escape_html(str: &JsString) -> JsString {
     _smelt_tmp_20 = i as f64;
     _smelt_tmp_9 = { let smelt_text = str; let smelt_len = smelt_text.len() as f64; let smelt_from = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).min({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)); let smelt_count = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).max({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)) - smelt_from; { let smelt_start = smelt_from as usize; smelt_text.slice(smelt_start, smelt_start.saturating_add(smelt_count as usize)) } };
     _smelt_tmp_10 = _smelt_tmp_9 + &replacement;
-    out = out + &_smelt_tmp_10;
+    out.push_str(&_smelt_tmp_10);
     last_index = i + 1;
         }
         60.0 => {
@@ -891,7 +891,7 @@ pub(crate) fn escape_html(str: &JsString) -> JsString {
     _smelt_tmp_20 = i as f64;
     _smelt_tmp_9 = { let smelt_text = str; let smelt_len = smelt_text.len() as f64; let smelt_from = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).min({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)); let smelt_count = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).max({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)) - smelt_from; { let smelt_start = smelt_from as usize; smelt_text.slice(smelt_start, smelt_start.saturating_add(smelt_count as usize)) } };
     _smelt_tmp_10 = _smelt_tmp_9 + &replacement;
-    out = out + &_smelt_tmp_10;
+    out.push_str(&_smelt_tmp_10);
     last_index = i + 1;
         }
         62.0 => {
@@ -900,7 +900,7 @@ pub(crate) fn escape_html(str: &JsString) -> JsString {
     _smelt_tmp_20 = i as f64;
     _smelt_tmp_9 = { let smelt_text = str; let smelt_len = smelt_text.len() as f64; let smelt_from = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).min({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)); let smelt_count = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).max({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)) - smelt_from; { let smelt_start = smelt_from as usize; smelt_text.slice(smelt_start, smelt_start.saturating_add(smelt_count as usize)) } };
     _smelt_tmp_10 = _smelt_tmp_9 + &replacement;
-    out = out + &_smelt_tmp_10;
+    out.push_str(&_smelt_tmp_10);
     last_index = i + 1;
         }
         _ => {
@@ -955,14 +955,14 @@ pub(crate) fn classify(values: &SmeltList<f64>) -> JsString {
     value = values.borrow()[_smelt_tmp_3];
     match value {
         1.0 => {
-    seen = seen + &JsString::from("one");
-    seen = seen + &JsString::from(".");
+    seen.push_str(&JsString::from("one"));
+    seen.push_str(&JsString::from("."));
         }
         2.0 => {
         }
         _ => {
-    seen = seen + &JsString::from("?");
-    seen = seen + &JsString::from(".");
+    seen.push_str(&JsString::from("?"));
+    seen.push_str(&JsString::from("."));
         }
     }
     _smelt_tmp_3 = _smelt_tmp_3 + 1;

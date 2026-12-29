@@ -176,7 +176,7 @@ impl FunctionEmitter<'_> {
         // whatever the record is instantiated at.
         let read = self.operand_borrow_expr(tuple)?.part(index);
         let item = match tuple.local() {
-            Some(local) => self.taken_apart(tuple, (local, index), &read)?,
+            Some(local) => self.taken_apart(tuple, (local, index), (read, *item_ty))?,
             None => read.cloned_value(),
         };
         self.rendered_at_type(&item, *item_ty, dest_ty, &self.render_scope())

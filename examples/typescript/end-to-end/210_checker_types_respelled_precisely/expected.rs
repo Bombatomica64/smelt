@@ -6622,18 +6622,9 @@ pub(crate) fn shout(text: &JsString) -> JsString {
 }
 
 pub(crate) fn tally(words: &SmeltList<JsString>) -> SmeltRecord<JsString, f64> {
-    let mut word: JsString;
-    let mut _smelt_tmp_5: usize;
-    let mut _smelt_tmp_6: bool;
     let counts: SmeltRecord<JsString, f64> = SmeltRecord::from([]);
-    let mut _smelt_tmp_4: usize = 0;
-    loop {
-    _smelt_tmp_5 = words.len();
-    _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
-    if !(_smelt_tmp_6) { break; }
-    word = words.borrow()[_smelt_tmp_4].clone();
-    { let mut smelt_slot = counts.entry_or_insert(word, || 0.0); let _smelt_tmp_7: f64 = (*smelt_slot).clone(); *smelt_slot = _smelt_tmp_7 + 1.0; }
-    _smelt_tmp_4 = _smelt_tmp_4 + 1;
+    for (_smelt_tmp_4, word) in words.borrow().iter().enumerate() {
+    { let mut smelt_slot = counts.entry_or_insert((*word).clone(), || 0.0); let _smelt_tmp_7: f64 = (*smelt_slot).clone(); *smelt_slot = _smelt_tmp_7 + 1.0; }
     }
     return counts;
 }

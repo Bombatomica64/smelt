@@ -6420,7 +6420,7 @@ impl Request {
     return _smelt_tmp_2;
     }
     fn names(&self) -> SmeltList<JsString> {
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.headers.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol")).collect::<Vec<_>>());
+    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.headers.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol")).collect::<Vec<_>>());
     return _smelt_tmp_1;
     }
     fn has(&self, name: JsString) -> bool {

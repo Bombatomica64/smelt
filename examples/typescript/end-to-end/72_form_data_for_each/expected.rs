@@ -6491,8 +6491,8 @@ fn main() {
     _smelt_tmp_33 = _smelt_tmp_31 < _smelt_tmp_32;
     if !(_smelt_tmp_33) { break; }
     __for_each_entry = _smelt_tmp_30[_smelt_tmp_31].clone();
-    value = __for_each_entry.1.clone();
-    key = __for_each_entry.0.clone();
+    value = __for_each_entry.1;
+    key = __for_each_entry.0;
     _smelt_tmp_36 = JsString::new() + &key;
     _smelt_tmp_37 = _smelt_tmp_36 + &JsString::from("=");
     _smelt_tmp_38 = match value.into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
@@ -6528,8 +6528,8 @@ fn main() {
     _smelt_tmp_60 = _smelt_tmp_58 < _smelt_tmp_59;
     if !(_smelt_tmp_60) { break; }
     __for_each_entry_1 = _smelt_tmp_57[_smelt_tmp_58].clone();
-    value_2 = __for_each_entry_1.1.clone();
-    key_1 = __for_each_entry_1.0.clone();
+    value_2 = __for_each_entry_1.1;
+    key_1 = __for_each_entry_1.0;
     _smelt_tmp_63 = form.has(&key_1);
     if _smelt_tmp_63 {
     present = present + 1.0;
@@ -6546,8 +6546,8 @@ fn main() {
     _smelt_tmp_69 = _smelt_tmp_68 != usize::MAX;
     if !(_smelt_tmp_69) { break; }
     __for_each_entry_2 = map.smelt_entry_in(_smelt_tmp_68).expect("a loop reads a position that holds an entry");
-    value_3 = __for_each_entry_2.1.clone();
-    key_2 = __for_each_entry_2.0.clone();
+    value_3 = __for_each_entry_2.1;
+    key_2 = __for_each_entry_2.0;
     _smelt_tmp_72 = JsString::new() + &key_2;
     _smelt_tmp_73 = _smelt_tmp_72 + &JsString::from(":");
     _smelt_tmp_74 = _smelt_tmp_73 + &JsString::from(smelt_number_to_string(value_3));
@@ -6562,8 +6562,8 @@ fn main() {
     _smelt_tmp_79 = _smelt_tmp_78 != usize::MAX;
     if !(_smelt_tmp_79) { break; }
     __for_each_entry_3 = map.smelt_entry_in(_smelt_tmp_78).expect("a loop reads a position that holds an entry");
-    value_4 = __for_each_entry_3.1.clone();
-    key_3 = __for_each_entry_3.0.clone();
+    value_4 = __for_each_entry_3.1;
+    key_3 = __for_each_entry_3.0;
     map_size = map.len() as f64;
     _smelt_tmp_78 = map.smelt_next_slot(_smelt_tmp_78 + 1);
     }

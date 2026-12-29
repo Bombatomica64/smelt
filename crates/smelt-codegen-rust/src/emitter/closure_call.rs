@@ -1141,8 +1141,8 @@ impl FunctionEmitter<'_> {
     /// consumes the handle it is given.
     pub(super) fn await_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         match operand {
-            Operand::Move(place) => self.place_expr(place),
-            Operand::Copy(_) | Operand::Const(_) => self.operand_expr(operand),
+            Operand::Move(place @ Place::Local(_)) => self.place_expr(place),
+            Operand::Move(_) | Operand::Copy(_) | Operand::Const(_) => self.operand_expr(operand),
         }
     }
 

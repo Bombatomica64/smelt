@@ -869,7 +869,7 @@ fn main() {
     _smelt_tmp_22 = p.x as f64;
     _smelt_tmp_23 = p.y as f64;
     _smelt_tmp_24 = _smelt_tmp_22 + _smelt_tmp_23;
-    _smelt_tmp_25 = p.alpha.clone().map(f64::from);
+    _smelt_tmp_25 = p.alpha.map(f64::from);
     _smelt_tmp_26 = _smelt_tmp_25.is_none();
     _smelt_tmp_27 = p.x as f64;
     _smelt_tmp_28 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_27));
@@ -881,8 +881,8 @@ fn main() {
     _smelt_tmp_34 = 2.0 as i32;
     _smelt_tmp_35 = 255.0 as i32;
     q = Pixel { x: _smelt_tmp_33, y: _smelt_tmp_34, alpha: Some(_smelt_tmp_35) };
-    _smelt_tmp_37 = q.alpha.clone().map(f64::from);
-    _smelt_tmp_38 = q.alpha.clone().map(f64::from);
+    _smelt_tmp_37 = q.alpha.map(f64::from);
+    _smelt_tmp_38 = q.alpha.map(f64::from);
     _smelt_tmp_39 = _smelt_tmp_38.unwrap_or(0.0);
     _smelt_tmp_40 = _smelt_tmp_39 + 1.0;
     let _ = { smelt_console_log(format_args!("{} {}", match &_smelt_tmp_37 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_40))); };

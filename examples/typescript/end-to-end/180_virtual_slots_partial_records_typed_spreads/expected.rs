@@ -1614,8 +1614,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_31: f64 = parser.run(JsString::from("1950"))?;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_30), smelt_console_number(_smelt_tmp_31))); };
     let _smelt_tmp_33: Pair<f64> = make_pair(1.0, 2.0);
-    swapped = (_smelt_tmp_33.swap.clone())();
-    _smelt_tmp_35 = (swapped.swap.clone())();
+    swapped = (_smelt_tmp_33.swap)();
+    _smelt_tmp_35 = (swapped.swap)();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(swapped.left), smelt_console_number(swapped.right), smelt_console_number(_smelt_tmp_35.left))); };
     _smelt_tmp_37 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = JsString::join(closure_arg_0.borrow().iter(), &JsString::from("-"));
@@ -1634,14 +1634,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_45 = PartialOptions { origin: None::<JsString>, credentials: SmeltPresence::Present(Some(true)), max_age: SmeltPresence::Absent };
     let _smelt_tmp_46: Options = merge(&_smelt_tmp_45);
     merged = _smelt_tmp_46;
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&merged.origin.clone()), match &((*merged.credentials.value())).clone() { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }, match &((*merged.max_age.value())).clone() { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }]); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&merged.origin), match &(*merged.credentials.value()) { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }, match &(*merged.max_age.value()) { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }]); };
     _smelt_tmp_48 = PartialOptions { origin: Some(JsString::from("a")), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(9.0)) };
     let _smelt_tmp_49: Options = merge(&_smelt_tmp_48);
     replaced = _smelt_tmp_49;
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&replaced.origin.clone()), match &((*replaced.credentials.value())).clone() { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }, match &((*replaced.max_age.value())).clone() { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }]); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&replaced.origin), match &(*replaced.credentials.value()) { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }, match &(*replaced.max_age.value()) { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }]); };
     __smelt_spread_value = JsString::from("b");
     copy = Options { origin: __smelt_spread_value, credentials: defaults.credentials.clone().or(SmeltPresence::Absent), max_age: defaults.max_age.clone().or(SmeltPresence::Absent) };
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&copy.origin.clone()), match &((*copy.max_age.value())).clone() { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }, match &((*copy.credentials.value())).clone() { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }]); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&copy.origin), match &(*copy.max_age.value()) { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }, match &(*copy.credentials.value()) { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }]); };
     return Ok(());
 }
 
@@ -1904,7 +1904,7 @@ impl Lists {
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: f64, _arg1: &SmeltList<SmeltList<JsString>>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
-    }); let smelt_array = self.items.clone(); let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = &self.items; let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
     }
 }

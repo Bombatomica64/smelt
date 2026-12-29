@@ -6570,8 +6570,8 @@ fn main() {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_15), SmeltFormatArg::Text(&_smelt_tmp_16)]); };
     _smelt_tmp_18 = (7.0, JsString::from("seven"));
     let _smelt_tmp_19: (JsString, f64) = swap(&_smelt_tmp_18);
-    label = _smelt_tmp_19.0.clone();
-    count = _smelt_tmp_19.1.clone();
+    label = _smelt_tmp_19.0;
+    count = _smelt_tmp_19.1;
     _smelt_tmp_22 = label.to_upper_case();
     _smelt_tmp_23 = count + 1.0;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_22), SmeltFormatArg::Number(_smelt_tmp_23)]); };

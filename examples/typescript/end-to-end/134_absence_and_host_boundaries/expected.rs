@@ -7347,10 +7347,10 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_20: SmeltRecord<JsString, JsString> = make_record(&_smelt_tmp_19);
     _smelt_tmp_21 = (JsString::from("y"), _smelt_tmp_20);
     pairs = vec![_smelt_tmp_18, _smelt_tmp_21];
-    _smelt_tmp_23 = pairs[0].clone().1.clone();
+    _smelt_tmp_23 = pairs[0].clone().1;
     _smelt_tmp_24 = _smelt_tmp_23.get(&JsString::from("id"));
     _smelt_tmp_25 = _smelt_tmp_24.is_none();
-    _smelt_tmp_26 = pairs[1].clone().1.clone();
+    _smelt_tmp_26 = pairs[1].clone().1;
     _smelt_tmp_27 = _smelt_tmp_26.get(&JsString::from("id"));
     _smelt_tmp_28 = _smelt_tmp_27.is_none();
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_25, _smelt_tmp_28)); };
@@ -7423,27 +7423,18 @@ impl SmeltUnion31 {
 use super::*;
 
 pub(crate) fn make_record(keys: &SmeltList<JsString>) -> SmeltRecord<JsString, JsString> {
-    let mut key: JsString;
-    let mut _smelt_tmp_5: usize;
-    let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: JsString;
     let rec: SmeltRecord<JsString, JsString> = SmeltRecord::from([]);
-    let mut _smelt_tmp_4: usize = 0;
-    loop {
-    _smelt_tmp_5 = keys.len();
-    _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
-    if !(_smelt_tmp_6) { break; }
-    key = keys.borrow()[_smelt_tmp_4].clone();
-    _smelt_tmp_7 = key.clone() + &JsString::from("!");
-    rec.insert(key, _smelt_tmp_7);
-    _smelt_tmp_4 = _smelt_tmp_4 + 1;
+    for (_smelt_tmp_4, key) in keys.borrow().iter().enumerate() {
+    _smelt_tmp_7 = (*key).clone() + &JsString::from("!");
+    rec.insert((*key).clone(), _smelt_tmp_7);
     }
     return rec;
 }
 
 pub(crate) fn starts_with_slash(parts: &SmeltList<JsString>) -> bool {
-    let _smelt_tmp_1: JsString = parts.borrow().get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
-    let _smelt_tmp_2: bool = _smelt_tmp_1.char_at(0).unwrap_or_default() == "/";
+    let _smelt_tmp_1: ::std::cell::Ref<'_, JsString> = ::std::cell::Ref::map(parts.borrow(), |smelt_list| smelt_list.get(0).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')")));
+    let _smelt_tmp_2: bool = (*_smelt_tmp_1).char_at(0).unwrap_or_default() == "/";
     return _smelt_tmp_2;
 }
 

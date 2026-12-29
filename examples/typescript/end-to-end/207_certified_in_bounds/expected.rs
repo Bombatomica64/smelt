@@ -916,7 +916,7 @@ pub(crate) fn reversed(xs: &SmeltList<JsString>) -> JsString {
     loop {
     _smelt_tmp_5 = i >= 0;
     if !(_smelt_tmp_5) { break; }
-    out = out + &xs.borrow()[i as usize];
+    { let smelt_piece = xs.borrow()[i as usize].clone(); out.push_str(&smelt_piece); }
     i = i - 1;
     }
     return out;

@@ -1257,12 +1257,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_3: App<JsString> = a.clone_();
     b = _smelt_tmp_3;
     _smelt_tmp_4 = b.router.clone();
-    _smelt_tmp_5 = (_smelt_tmp_4.add.clone())(JsString::from("GET"), JsString::from("/x"), &JsString::from("h"));
-    _smelt_tmp_6 = b.router.clone();
-    _smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_6.match_.clone())(JsString::from("GET"), JsString::from("/x")));
+    _smelt_tmp_5 = (_smelt_tmp_4.add)(JsString::from("GET"), JsString::from("/x"), &JsString::from("h"));
+    _smelt_tmp_6 = b.router;
+    _smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_6.match_)(JsString::from("GET"), JsString::from("/x")));
     _smelt_tmp_8 = JsString::join(_smelt_tmp_7.borrow().iter(), &JsString::from(","));
-    _smelt_tmp_9 = a.router.clone();
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into((_smelt_tmp_9.match_.clone())(JsString::from("GET"), JsString::from("/x")));
+    _smelt_tmp_9 = a.router;
+    _smelt_tmp_10 = Into::<SmeltList<_>>::into((_smelt_tmp_9.match_)(JsString::from("GET"), JsString::from("/x")));
     _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_8), SmeltFormatArg::Text(&_smelt_tmp_11)]); };
     return Ok(());
