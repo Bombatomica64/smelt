@@ -133,6 +133,23 @@ impl FunctionEmitter<'_> {
                     self.borrowed_function_argument_expr(arg, target_ty, None)?
                         .into_string(),
                 );
+            } else if let Some(instance) = &pinned
+                && let Some(substituted_target_ty) =
+                    self.instantiated_callback_slot(target_ty, &callee_generics, &instance.bindings)
+            {
+                // Callbacks behind an absence or in a list, given the parameters
+                // the declaration borrows, as a call without the adapter does.
+                let kind = StaticArgumentKind::OwnedGenericCallback {
+                    declared_target_ty: target_ty,
+                    substituted_target_ty,
+                };
+                let held = self.render_static_call_argument(
+                    &kind,
+                    function,
+                    arg,
+                    Some(&instance.bindings),
+                )?;
+                rendered_args.extend(held.map(RustExpr::into_string));
             } else if self.type_mentions_any(target_ty, &callee_generics) {
                 // A position spelling the callee's generics takes the type the
                 // call pins them to, or the erased value.
@@ -148,7 +165,11 @@ impl FunctionEmitter<'_> {
                     match (bound, self.mir.types.get(target_ty)) {
                         (Some(ty), _) => self.value_at_type(arg, ty)?,
                         (None, Some(Type::TypeParam { name }))
-                            if !self.argument_binds_alone(function, index, *name)? =>
+                            if !self.argument_binds_itself(
+                                function,
+                                (index, *name),
+                                self.operand_ty(arg)?,
+                            )? =>
                         {
                             self.erase(arg)?
                         }
@@ -162,6 +183,7 @@ impl FunctionEmitter<'_> {
             }
         }
         let arg_values = rendered_args.join(", ");
+        let turbofish = self.call_turbofish(call, self.call_monomorphization(call)?.as_ref())?;
         // The callee's returned value converts to the destination as the result
         // of any other call does.
         let return_ty = self
@@ -189,7 +211,7 @@ impl FunctionEmitter<'_> {
             None => self.call_result_at(&result, callee, args, dest_ty)?,
         };
         Ok(Some(conversions.around(
-            &format!("{rust_function_name}({arg_values})"),
+            &format!("{rust_function_name}{turbofish}({arg_values})"),
             &result_expr,
         )))
     }

@@ -1,0 +1,39 @@
+3 ada! 1 1 t! w! w! 2 2
+true 29 2024 false
+true 29 true 2024
+29 1 1 1 1 1
+true true
+[ 1, 2 ] [ 1, 2 ] [ 'a', 'b' ]
+3 true
+Rome true 9 null
+1 6 true
+2 [ 1, 3 ] [ 1, 2, 3 ] []
+[ 'Rome', 'Oslo', 'Rome' ] true [ 1, 2 ]
+true false true
+[ 'Oslo', 'Rome' ] true true undefined [ 'q' ]
+1 2 Bari
+RangeError at 2
+2 3 3 [
+  'n3',     'late 3',
+  'n4',     'late 4',
+  'late 4', 'n4',
+  'late 4', 'late 4'
+]
+2 true w [ 1, 2 ] s 2 true null undefined
+3 true [ 1, 'b' ]
+3 w! w! 3
+4 2 ada! 6 { name: 'w!', n: [ 1, 2 ] } 10
+2 true 2 [ null ] [ undefined ]
+3 2 none 5 true 2
+2 true { v: null, tag: 'c' } true 2
+true true 5 true
+true [ 'bb' ]
+none none none 4 nonex
+end end 4 5
+-1 undefined 7 1 1 { id: 1 }
+[ 0, 0 ] [ 1, 2 ] [ '#1', '#2' ]
+true 2
+2 2 [ '1', '3' ] [ { id: 1 }, { id: 3 } ]
+[ 2, 1 ] [ [ 3 ] ] 2
+none+none 1+3 4.0
+[ 5 ] true [ 'a' ]

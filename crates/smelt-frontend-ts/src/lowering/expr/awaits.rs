@@ -307,7 +307,8 @@ impl ModuleBuilder<'_> {
         match resolved.as_slice() {
             [] => None,
             [single] => Some(*single),
-            _ => Some(self.ctx.krate.types.intern(Type::Union(resolved))),
+            // An arm may be a union itself: `A | Promise<A | B>` gives `A | B`.
+            _ => Some(self.union_with_lists_kept(&resolved)),
         }
     }
 }

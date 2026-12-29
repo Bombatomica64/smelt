@@ -92,10 +92,6 @@ fn collection_shapes_without_types_are_refused() -> TestResult {
             "annotate the target",
         ),
         (
-            "from collections import deque\nqueue: deque = deque([1])\n",
-            "type arguments",
-        ),
-        (
             "from collections import Counter\nc: Counter[str] = Counter(\"ab\")\nn: int = c[1]\n",
             "declared type",
         ),

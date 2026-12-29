@@ -378,7 +378,7 @@ impl ModuleBuilder<'_> {
             }
             return Some(reference);
         };
-        let is_fixed = given.iter().all(|packed| matches!(packed.kind, PackedKind::Required | PackedKind::Defaulted));
+        let is_fixed = given.iter().all(|packed| matches!(packed.kind, ParameterKind::Required | ParameterKind::Defaulted));
         let count = given.len().checked_sub(leading.len()).filter(|count| is_fixed && known.as_ref().is_none_or(|items| items.len() == *count))?;
         let types = given.iter().map(|packed| packed.ty).collect::<Vec<_>>();
         let (first, rest) = types.split_at(leading.len());

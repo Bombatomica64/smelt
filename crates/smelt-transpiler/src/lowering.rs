@@ -755,6 +755,7 @@ fn lower_and_settle(krate: &smelt_hir::Crate) -> Result<EmittableMir, Box<dyn st
     smelt_codegen_rust::settle_function_arguments(&mut mir);
     smelt_codegen_rust::settle_class_getter_slots(&mut mir);
     smelt_codegen_rust::settle_destination_instances(&mut mir);
+    smelt_codegen_rust::settle_declared_values(&mut mir);
     smelt_mir::drop_unused_records(&mut mir);
     Ok(EmittableMir { mir, settled })
 }

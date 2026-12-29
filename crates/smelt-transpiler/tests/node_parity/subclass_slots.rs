@@ -113,3 +113,24 @@ fn overridden_methods_throw_to_the_catch() -> TestResult {
 fn redeclared_members() -> TestResult {
     verified_program("redeclared_members", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a method only the subclass has is found on its
+/// instance by code that reads the value without a type, whichever slot of the
+/// base class the instance went through; and it runs on that instance.
+///
+/// Type preservation: the slots stay typed at the base class, and a hierarchy
+/// no such code reads stays by value.
+///
+/// Planted defect (2026-12-27, restored after): the methods of the subclass
+/// ignored.
+#[test]
+fn a_subclass_keeps_its_methods_in_a_base_slot() -> TestResult {
+    let program = verified_program("subclass_method_in_a_base_slot", &[])?;
+    for expected in ["SmeltList<Item>", "struct ItemInner", "struct Marked {"] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

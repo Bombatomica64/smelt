@@ -73,12 +73,16 @@ impl ModuleBuilder<'_> {
         // also gives way to an earlier class of the same spelling anywhere in
         // the crate (`function a() { class Box {} }` beside
         // `function b() { return class Box {} }`): one symbol for both would
-        // be one Rust type for two classes.
+        // be one Rust type for two classes. The other may be lowered later: a
+        // class at the top of its module, whichever module that is, or bound
+        // there by a `const`.
         let span = self.span(class.span.start, class.span.end);
         let plain = self.intern_type_name(class_source_name);
         let taken = self.ctx.krate.items.iter().any(|item| {
             matches!(item, Item::Class(lowered) if lowered.name == plain && lowered.span != span)
-        });
+        }) || (self.classes.in_body()
+            && (self.classes.declared_in_module(class_source_name)
+                || self.ctx.top_level_type_names.contains(class_source_name)));
         if !taken {
             smelt_stdlib::typescript_stdlib_class(class_source_name)?;
         }

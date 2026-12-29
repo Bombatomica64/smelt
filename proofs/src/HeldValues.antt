@@ -1,0 +1,167 @@
+-- Which variables hold a value of the type they are declared at, wherever they are read?
+--
+-- A list read past its end gives `undefined`, which no element type has as a value. So a test of a variable is
+-- answered by its type (`TypeTests`) only where no such value can have reached it.
+--
+-- A program is read as definitions: a variable takes a value of its type, one that may be missing, or what others
+-- hold. `typed_locals` in held_values.rs starts with every variable and takes out, round by round, those with a
+-- definition that may give a missing value as far as the others are known. The theorem is about any set that is
+-- closed under the definitions, so the number of rounds needs no trust. `MissingFlow::reached_from` in missing_flow.rs
+-- goes the other way, from the missing values to all they reach: what it does not reach is such a set too. It holds
+-- for every order in which the assignments run, any number of times.
+--
+-- `read` stands for every source the Rust does not know, so one it cannot follow is one that may be missing: what is read
+-- out of a property, a list or a `Map`, an item a loop visits, what a function answers, one that captured the value and is
+-- called later included. `given` is the assumption: an argument is of the type of its parameter, and what a function
+-- given as one answers is of the type of its result. The Rust backend makes only the first half of it.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Default use In
+from smelt.TypeTests use Facts, Holds, Known, Sound, Test, Value, any, known, known_sound, run, truth_of, truth_sound, truthy, typed
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- what a definition takes its value from
+pub data Source : Type 0 where
+  given : Source                      -- a value of the declared type: an argument, a list the program builds
+  read : Source                       -- an element or a key that may not be there
+  name : ℕ → Source                   -- what a variable holds
+  either : Source → Source → Source   -- one of the two
+
+abbrev pub Program : Type 0
+Program = List (ℕ × Source)
+
+-- what a variable holds; `none` before it is assigned
+abbrev pub State : Type 0
+State = ℕ → Option Value
+
+-- the values such a definition can give at the type ty, while the variables hold σ. `D x` is the type of x.
+pub data Gives (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (σ : State) (ty : ℕ) : Source → Option Value → Type 0 where
+  argument : {v : Value} → Has ty v → Gives Has D σ ty given (some v)
+  element : {v : Value} → Gives Has D σ ty read (some v)
+  held : {x : ℕ} → D x ≡ ty → Gives Has D σ ty (name x) (σ x)
+  first : {a b : Source} {o : Option Value} → Gives Has D σ ty a o → Gives Has D σ ty (either a b) o
+  second : {a b : Source} {o : Option Value} → Gives Has D σ ty b o → Gives Has D σ ty (either a b) o
+
+unfoldable pub put : State → ℕ → Option Value → State
+put σ x o y = cond (eqb y x) o (σ y)
+
+-- what the variables can hold after some of the assignments ran, in any order
+pub data Runs (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (p : Program) : State → Type 0 where
+  start : Runs Has D p (λ x. none)
+  assign : {σ : State} {x : ℕ} {m : Source} {o : Option Value}
+    → Runs Has D p σ → In (x, m) p → Gives Has D σ (D x) m o → Runs Has D p (put σ x o)
+
+-- does the definition give a value of the type, if the variables of s hold one?
+unfoldable pub gives_typed : (ℕ → Bool) → Source → Bool
+gives_typed s given = true
+gives_typed s read = false
+gives_typed s (name x) = s x
+gives_typed s (either a b) = gives_typed s a && gives_typed s b
+
+unfoldable pub closed : (ℕ → Bool) → Program → Bool
+closed s [] = true
+closed s (d ∷ ds) = (not (s d.0) || gives_typed s d.1) && closed s ds
+
+unfoldable pub kept : (ℕ → Bool) → Program → ℕ → Bool
+kept s [] x = true
+kept s (d ∷ ds) x = (not (eqb d.0 x) || gives_typed s d.1) && kept s ds x
+
+-- the variables that are left after so many rounds
+unfoldable pub left : ℕ → Program → ℕ → Bool
+left zero p x = true
+left (suc n) p x = left n p x && kept (left n p) p x
+
+unfoldable pub holds_typed : ℕ → Program → ℕ → Bool
+holds_typed n p x = left n p x && closed (left n p) p
+
+-- what a test of the variable x starts from
+unfoldable pub start_of : ℕ → Program → (ℕ → ℕ) → ℕ → Known
+start_of n p D x = cond (holds_typed n p x) (typed (D x)) any
+
+-- the answer of a test of x, `none` where it is not the same for every value x can hold
+unfoldable pub decide_held : Facts → Test → ℕ → Program → (ℕ → ℕ) → ℕ → Option Bool
+decide_held f t n p D x = truth_of f (known f t (start_of n p D x))
+
+split : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+split true b e = (refl, e)
+split false b e = absurd (grind_qf e)
+
+implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+implied true b e h = e
+implied false b e h = absurd (grind_qf h)
+
+same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same a b = (eqb-eq-true_iff a b).0
+
+member : (s : ℕ → Bool) (p : Program) (d : ℕ × Source)
+    → closed s p ≡ true → In d p → s d.0 ≡ true → gives_typed s d.1 ≡ true
+unfolding closed
+member s [] d c i h = absurd i
+member s (e ∷ es) d c (inl q) h =
+    subst (λ y. gives_typed s y.1 ≡ true) q
+      (implied (s e.0) (gives_typed s e.1) (split (not (s e.0) || gives_typed s e.1) (closed s es) c).0
+        (subst (λ y. s y.0 ≡ true) (sym q) h))
+member s (e ∷ es) d c (inr i) h =
+    member s es d (split (not (s e.0) || gives_typed s e.1) (closed s es) c).1 i h
+
+-- nothing yet, or a value of the type
+unfoldable pub Fine : (ℕ → Value → Type 0) → ℕ → Option Value → Type 0
+Fine Has ty none = Unit
+Fine Has ty (some v) = Has ty v
+
+gives_sound : (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (s : ℕ → Bool) (σ : State) (ty : ℕ)
+    → ((x : ℕ) → s x ≡ true → Fine Has (D x) (σ x))
+    → (m : Source) (o : Option Value) → gives_typed s m ≡ true → Gives Has D σ ty m o → Fine Has ty o
+unfolding gives_typed Fine
+gives_sound Has D s σ ty i m o f (argument h) = h
+gives_sound Has D s σ ty i m o f element = absurd (grind_qf f)
+gives_sound Has D s σ ty i m o f (held {x = x} e) = subst (λ t. Fine Has t (σ x)) e (i x f)
+gives_sound Has D s σ ty i m o f (first {a = a} {b = b} g) =
+    gives_sound Has D s σ ty i a o (split (gives_typed s a) (gives_typed s b) f).0 g
+gives_sound Has D s σ ty i m o f (second {a = a} {b = b} g) =
+    gives_sound Has D s σ ty i b o (split (gives_typed s a) (gives_typed s b) f).1 g
+
+invariant : (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (s : ℕ → Bool) (p : Program) → closed s p ≡ true
+    → (σ : State) → Runs Has D p σ → (x : ℕ) → s x ≡ true → Fine Has (D x) (σ x)
+unfolding Fine put
+invariant Has D s p c σ start x h = tt
+invariant Has D s p c σ (assign {σ = τ} {x = y} {m = m} {o = o} r i g) x h =
+    go (eqb x y) refl (invariant Has D s p c τ r)
+  where
+    go : (b : Bool) → eqb x y ≡ b → ((z : ℕ) → s z ≡ true → Fine Has (D z) (τ z))
+        → Fine Has (D x) (cond b o (τ x))
+    go false e old = old x h
+    go true e old =
+        subst (λ z. Fine Has (D z) o) (sym (same x y e))
+          (gives_sound Has D s τ (D y) old m o
+            (member s p (y, m) c i (subst (λ z. s z ≡ true) (same x y e) h)) g)
+
+-- where the answer is yes, whatever the variable holds at any point of any run is of its type
+pub held_sound : (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (n : ℕ) (p : Program) (x : ℕ)
+    → holds_typed n p x ≡ true → (σ : State) → Runs Has D p σ → (v : Value) → σ x ≡ some v → Has (D x) v
+unfolding holds_typed Fine
+held_sound Has D n p x h σ r v e =
+    let q = split (left n p x) (closed (left n p) p) h in
+    subst (λ o. Fine Has (D x) o) e (invariant Has D (left n p) p q.1 σ r x q.0)
+
+-- so a decided test of a variable gives that answer for whatever the variable holds, a missing element included
+pub decide_held_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
+    → (t : Test) (D : ℕ → ℕ) (n : ℕ) (p : Program) (x : ℕ) (b : Bool) → decide_held f t n p D x ≡ some b
+    → (σ : State) → Runs Has D p σ → (v : Value) → σ x ≡ some v → truthy (run t v) ≡ b
+unfolding decide_held start_of Holds
+decide_held_sound Has f s t D n p x b e σ r v q =
+    truth_sound Has f s (known f t (start_of n p D x)) (run t v) b
+      (known_sound Has f s t (start_of n p D x) v (go (holds_typed n p x) refl)) e
+  where
+    go : (c : Bool) → holds_typed n p x ≡ c → Holds Has (cond c (typed (D x)) any) v
+    go false h = tt
+    go true h = held_sound Has D n p x h σ r v q
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding gives_typed closed kept left holds_typed start_of decide_held
+runs = tt

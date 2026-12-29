@@ -438,7 +438,7 @@ impl FunctionEmitter<'_> {
 const fn absent_arg(absence: Absence) -> &'static str {
     match absence {
         Absence::Undefined => "SmeltFormatArg::Undefined",
-        Absence::Null => "SmeltFormatArg::Null",
+        Absence::Null | Absence::Declined => "SmeltFormatArg::Null",
     }
 }
 

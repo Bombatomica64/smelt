@@ -314,16 +314,23 @@ impl ModuleBuilder<'_> {
         let mut fn_body = std::mem::replace(slot, Body::new(None, span));
         let enclosing_params = std::mem::replace(&mut self.function_type_params, job.type_params);
         let enclosing_bounds = std::mem::replace(&mut self.param_bounds, job.bounds);
-        let enclosing_scope = std::mem::replace(&mut self.scope, job.scope);
+        let enclosing_scope = std::mem::replace(&mut self.scope, job.scope.clone());
+        let enclosing_diagnosis = self.diagnosis.take();
         let enclosing_type = self.type_aliases.get("Self").cloned();
         self.set_own_type(job.own_type);
         let key = self.instance_key(&job.definition, job.func.name.as_str());
         self.own_bodies.insert(key.clone(), job.body);
         let enclosing_body = self.lowering_body.replace(key.clone());
-        let result = match &job.written_beside {
-            Some((giver, class)) => self.with_names_of(giver, class, |this| this.lower_function_statements(&job.func, &mut fn_body)),
-            None => self.lower_function_statements(&job.func, &mut fn_body),
+        let mut lower = |this: &mut Self| match &job.written_beside {
+            Some((giver, class)) => this.with_names_of(giver, class, |named| named.lower_function_statements(&job.func, &mut fn_body)),
+            None => this.lower_function_statements(&job.func, &mut fn_body),
         };
+        let failed = lower(self).err().filter(|err| !self.lowers_per_call(&key, err));
+        let errors = failed.map(|first| {
+            self.scope = job.scope;
+            self.every_error(first, lower)
+        });
+        self.diagnosis = enclosing_diagnosis;
         self.lowering_body = enclosing_body;
         self.set_own_type(enclosing_type);
         self.scope = enclosing_scope;
@@ -332,13 +339,9 @@ impl ModuleBuilder<'_> {
         if let Some(lowered) = self.ctx.krate.bodies.get_mut(index) {
             *lowered = fn_body;
         }
-        if let Err(err) = result
-            && !self.lowers_per_call(&key, &err)
-        {
+        if let Some(found) = errors {
             self.failed_definitions.insert(job.definition);
-            if !err.is_cascade() {
-                self.body_errors.push(err);
-            }
+            self.body_errors.extend(found);
         }
     }
 

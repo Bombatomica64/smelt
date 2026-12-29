@@ -1,0 +1,7 @@
+Child(level=<Level.LOW: 1>, name=<Color.RED: 'red'>, size=2) <Level.LOW: 1> True 2 True True
+Child(level=3, name='b', size=0.5) 3 Base(level=<Level.HIGH: 2>) True
+True Color 2 RED
+True str 4 ROBOT
+True str 2 TOY
+False Color 6 RED
+Point(x=<Level.LOW: 1>, y=2.0) 2 True 1 True

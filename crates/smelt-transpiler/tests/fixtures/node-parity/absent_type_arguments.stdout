@@ -103,3 +103,10 @@ true
 3
 null null
 {"k":7}
+d 7 true 9
+undefined undefined true undefined
+undefined undefined true undefined
+undefined undefined true
+4 k 1
+undefined true
+undefined true

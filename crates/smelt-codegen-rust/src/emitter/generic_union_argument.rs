@@ -21,8 +21,9 @@ use crate::union_instances::UnionInstance;
 struct UnionArgument {
     /// The union the parameter declares.
     union_ty: TypeId,
-    /// Whether the parameter is that union or absent.
-    optional: bool,
+    /// The absent values the parameter also takes, outermost first: a
+    /// `v?: T[] | T | null` is an `Option<Option<SmeltUnionN<T>>>`.
+    absences: Vec<smelt_hir::Absence>,
     /// Its arms at the call's bindings, in order.
     arms: Vec<TypeId>,
     /// Whether the call binds nothing: each of the callee's parameters in an
@@ -40,6 +41,15 @@ impl crate::generic_bindings::UnionStorage for FunctionEmitter<'_> {
     }
 }
 
+/// Which of the `Option`s of `absences` keeps the value `absent`: the outermost,
+/// if none is its own.
+fn layer_of(absences: &[smelt_hir::Absence], absent: smelt_hir::Absence) -> usize {
+    absences
+        .iter()
+        .position(|own| *own == absent)
+        .unwrap_or_default()
+}
+
 impl FunctionEmitter<'_> {
     /// Whether an argument of type `actual` enters the parameter `declared`, a
     /// generic union of the callee at `bindings`, as the object it is.
@@ -51,6 +61,56 @@ impl FunctionEmitter<'_> {
     ) -> bool {
         self.union_parameter(declared, bindings)
             .is_some_and(|parameter| self.argument_enters(&parameter, actual))
+    }
+
+    /// What the type parameters of a callee are in the generic union `declared`
+    /// its callback slot answers, when what the callback answers, of type
+    /// `actual`, enters it: `bindings`, or erased where the call gives none.
+    ///
+    /// The program's own union at those types is another enum, so the answer is
+    /// wrapped arm by arm as an argument is.
+    pub(super) fn callback_union_bindings(
+        &self,
+        actual: TypeId,
+        declared: TypeId,
+        bindings: Option<&CalleeTypeParamBindings>,
+    ) -> Option<CalleeTypeParamBindings> {
+        if actual == declared || !self.is_generic_union(declared) {
+            return None;
+        }
+        let known = bindings.cloned().or_else(|| {
+            let mut names = HashSet::new();
+            crate::generic_bindings::collect_type_param_occurrences(self.mir, declared, &mut names);
+            names.retain(|name| !self.current_function_has_type_param(*name));
+            (!names.is_empty()).then(|| CalleeTypeParamBindings::all_erased(names))
+        })?;
+        self.enters_generic_union(declared, actual, &known)
+            .then_some(known)
+    }
+
+    /// Whether the callback `actual` answers the generic union its slot
+    /// `declared` does, each arm at its type under `bindings`, and takes what
+    /// the slot gives it. It is then evidence for the type parameters.
+    pub(super) fn callback_answers_union(
+        &self,
+        declared: TypeId,
+        actual: TypeId,
+        bindings: &CalleeTypeParamBindings,
+    ) -> bool {
+        let (Some(Type::Function(slot)), Some(Type::Function(callback))) =
+            (self.mir.types.get(declared), self.mir.types.get(actual))
+        else {
+            return false;
+        };
+        let (Some(parameter), Some(answered)) = (
+            self.union_parameter(slot.return_ty, bindings),
+            self.concrete_union_members(callback.return_ty),
+        ) else {
+            return false;
+        };
+        parameter.absences.is_empty()
+            && parameter.arms == answered
+            && crate::generic_bindings::callback_takes_slot(self.mir, slot, callback, bindings)
     }
 
     /// Whether `declared`, a type of the callee, is at `bindings` the Rust type
@@ -164,38 +224,51 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        if !parameter.optional {
-            return self
-                .wrapped_in_arm(value, actual, &parameter, bindings)
-                .map(Some);
+        self.in_absences(value, actual, (&parameter, &parameter.absences), bindings)
+            .map(Some)
+    }
+
+    /// `value`, of type `actual`, in the `Option`s of `absences` around the enum
+    /// of `parameter`: an absent value in the one it is the absence of.
+    fn in_absences(
+        &self,
+        value: &RustExpr,
+        actual: TypeId,
+        (parameter, absences): (&UnionArgument, &[smelt_hir::Absence]),
+        bindings: &CalleeTypeParamBindings,
+    ) -> Result<RustExpr, EmitError> {
+        let Some((_, inner)) = absences.split_first() else {
+            return self.wrapped_in_arm(value, actual, parameter, bindings);
+        };
+        let within = (parameter, inner);
+        let held = self.mir.types.get(actual);
+        if let Some(Type::None(absent) | Type::Optional(_, absent)) = held
+            && layer_of(absences, *absent) == 0
+        {
+            let Some(Type::Optional(present, _)) = held else {
+                return Ok(RustExpr::path("None"));
+            };
+            let present_value = RustExpr::path("smelt_present");
+            let converted = self.in_absences(&present_value, *present, within, bindings)?;
+            return Ok(value.postfix(format!(".map(|smelt_present| {})", converted.delimited())));
         }
-        Ok(Some(match self.mir.types.get(actual) {
-            Some(Type::None(_)) => RustExpr::path("None"),
-            Some(Type::Optional(present, _)) => {
-                let held = RustExpr::path("smelt_present");
-                let wrapped = self.wrapped_in_arm(&held, *present, &parameter, bindings)?;
-                value.postfix(format!(".map(|smelt_present| {})", wrapped.delimited()))
-            }
-            _ => {
-                let wrapped = self.wrapped_in_arm(value, actual, &parameter, bindings)?;
-                RustExpr::opaque(format!("Some({})", wrapped.delimited()))
-            }
-        }))
+        let converted = self.in_absences(value, actual, within, bindings)?;
+        Ok(RustExpr::opaque(format!("Some({})", converted.delimited())))
     }
 
     /// The parameter `declared` at `bindings`, when it is a generic union of its
-    /// callee, or one or `undefined`.
+    /// callee, or one that may be absent.
     fn union_parameter(
         &self,
         declared: TypeId,
         bindings: &CalleeTypeParamBindings,
     ) -> Option<UnionArgument> {
-        let (union_ty, optional) =
-            if let Type::Optional(present, _) = self.mir.types.get(declared)? {
-                (*present, true)
-            } else {
-                (declared, false)
-            };
+        let mut union_ty = declared;
+        let mut absences = Vec::new();
+        while let Type::Optional(present, absence) = self.mir.types.get(union_ty)? {
+            union_ty = *present;
+            absences.push(*absence);
+        }
         if !self.is_generic_union(union_ty) {
             return None;
         }
@@ -209,19 +282,31 @@ impl FunctionEmitter<'_> {
             .collect::<Option<Vec<_>>>()?;
         Some(UnionArgument {
             union_ty,
-            optional,
+            absences,
             arms,
             erased,
         })
     }
 
-    /// Whether every value of type `actual` enters one arm of `parameter`.
+    /// Whether every value of type `actual` enters one arm of `parameter`, or
+    /// is an absent value it takes.
     fn argument_enters(&self, parameter: &UnionArgument, actual: TypeId) -> bool {
+        self.enters_within(parameter, &parameter.absences, actual)
+    }
+
+    /// [`Self::argument_enters`] with the `Option`s of `absences` left.
+    fn enters_within(
+        &self,
+        parameter: &UnionArgument,
+        absences: &[smelt_hir::Absence],
+        actual: TypeId,
+    ) -> bool {
         match self.mir.types.get(actual) {
-            Some(Type::None(_)) => parameter.optional,
-            Some(Type::Optional(present, _)) => {
-                parameter.optional && self.present_enters(parameter, *present)
-            }
+            Some(Type::None(_)) => !absences.is_empty(),
+            Some(Type::Optional(present, absent)) => absences
+                .get(layer_of(absences, *absent)..)
+                .and_then(<[_]>::split_first)
+                .is_some_and(|(_, inner)| self.enters_within(parameter, inner, *present)),
             _ => self.present_enters(parameter, actual),
         }
     }
@@ -237,10 +322,18 @@ impl FunctionEmitter<'_> {
     }
 
     /// The one arm of `parameter` a value of type `source` enters: the arm of its
-    /// own type, or the only one it is wrapped or seen in place as.
+    /// own type (at the erased arguments of an erased call), the only one it is wrapped or seen in place as, or, when there is
+    /// none, the arm that stores any value (`Partial<T>` at an erased `T`).
     fn arm_entered(&self, parameter: &UnionArgument, source: TypeId) -> Option<(usize, TypeId)> {
         let arms = || parameter.arms.iter().copied().enumerate();
         if let Some(own) = arms().find(|(_, arm)| *arm == source) {
+            return Some(own);
+        }
+        // The arm of its own record at other arguments, whatever other arm it
+        // has the properties of.
+        if parameter.erased
+            && let Some(own) = self.union_member_same_nominal(source, &parameter.arms)
+        {
             return Some(own);
         }
         let mut entered = arms().filter(|(_, arm)| {
@@ -248,7 +341,16 @@ impl FunctionEmitter<'_> {
                 || self.record_fits(source, *arm)
                 || parameter.erased && self.union_member_shape_matches_source(source, *arm)
         });
-        entered.next().filter(|_| entered.next().is_none())
+        let first = entered.next();
+        if first.is_some() {
+            return first.filter(|_| entered.next().is_none());
+        }
+        let types = &self.mir.types;
+        let is_erased = |ty: TypeId| types.get(types.stored(ty)) == Some(&Type::Unknown);
+        // An erased value is routed by its tag, not by its type.
+        (!is_erased(source))
+            .then(|| arms().find(|(_, arm)| is_erased(*arm)))
+            .flatten()
     }
 
     /// `value`, of type `source`, in the arm of `parameter` it enters.

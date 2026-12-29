@@ -339,13 +339,16 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(loop_block, HirStmt::Let { pat: parts, ty: Self::expr_ty(body, items), value: Some(items) });
         }
         let mut current = loop_block;
+        let mut facts = Vec::new();
         for condition in &clause.ifs {
-            let test = self.python_condition(condition, body)?;
+            let test = self.with_narrowings(&facts, |this| this.python_condition(condition, body))?;
+            let proved = self.with_narrowings(&facts, |this| this.narrowing_facts(condition, body).then_facts);
+            facts.extend(proved);
             let passed = body.push_block(span);
             body.push_stmt_to_block(current, smelt_hir::Stmt::If { cond: test, then_block: passed, else_block: None });
             current = passed;
         }
-        let element = self.python_condition(&generator.elt, body)?;
+        let element = self.with_narrowings(&facts, |this| this.python_condition(&generator.elt, body))?;
         let decides = if seed {
             body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: smelt_hir::UnaryOp::Not, operand: element }, ty: bool_ty, span })
         } else {
