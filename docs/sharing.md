@@ -54,8 +54,13 @@ copy and changes no result.
 - **any other value** is held in the variable itself (a plain record, a tuple). Its holder alone may see
   the write, so it is a *change*: no reference to it may be used afterwards, and no reference may write.
 
-This row must be right: a change that is taken for a look gives a **wrong value**. So a type is a
-handle only if `is_handle` in `sharing/signatures.rs` lists it, and that match names every type too.
+A type is a handle only if `is_handle` in `sharing/signatures.rs` lists it, and that match names every type
+too. A change that is taken for a look does not give a wrong value today: the pass lends and moves whole
+variables, and rustc refuses to write one that is lent or gone. The row will matter once a pass moves
+or lends **inside a field**, behind a handle, where rustc sees no more than the handle.
+
+Which parameters a function writes into is found once, in `written_parameters.rs`. The emitter writes `&mut` by
+it and the pass takes its signatures from it. It follows calls, callbacks and the operations that can throw.
 
 ## What is settled beforehand
 
@@ -103,6 +108,8 @@ The report counts the first four by reason.
 2. Look for clashes. Each needs some choices to be as they are, and so gives a clause: one of them has to be
    different. The path of a clash does not depend on the answer, so a clause holds for every answer.
 3. Find the cheapest choices that satisfy the clauses, for each group of choices that have clauses in common.
+   A group that takes too many steps is **cut**: it keeps the best answer found so far, or else the first one
+   found after that. The other groups are not touched, and `smelt sharing-report` says how many were cut.
 4. Look at the functions that changed again, until no clash is left.
 
 Step 3 is a branch and bound. The tests look for the same answers with A* and by trying every answer, on the
@@ -118,8 +125,8 @@ The best answer is, in this order (decided 28 December 2026):
 
 Nothing depends on a hash order or a clock, so the answer does not change from one run to the next.
 
-The clauses are only part of what a right answer must satisfy, so no right answer costs less than the last
-one found. **Nothing relies on this search for soundness**: `settled` checks the final answer, and
+The clauses are only part of what a right answer must satisfy, so where no group is cut no right answer costs
+less than the last one found. **Nothing relies on this search for soundness**: `settled` checks the final answer, and
 `Settled.settled_valid` is about that check. That the answer is the *cheapest* rests on the search,
 except in groups with as many conflicts that have no site in common as the answer has copies:
 `Fewest.at_least` proves those.

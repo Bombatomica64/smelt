@@ -17,9 +17,10 @@ use super::search::Method;
 use super::signatures::{Exports, Signatures};
 use super::translate::{Model, Outside, Source, Spot};
 use super::{Body, Name, Site, Step};
+use crate::written_parameters::Parameter;
 use crate::{BlockId, BodyOwner, LocalId, Mir};
 
-/// How many partial answers may be looked at in one group.
+/// How many partial answers may be looked at in one group before it is cut.
 pub(super) const MOST: usize = 200_000;
 
 /// What the answer makes least.
@@ -131,11 +132,49 @@ pub struct Table {
     runs: u64,
 }
 
+/// The parameters of functions that `mir` is to take by reference, whose `shared`
+/// classes have handles for instances. A `library` is called from outside.
+///
+/// It is [`Table::of`] without what only a report reads: what is in the way of each
+/// copy, and what shows the answer to be the cheapest.
+///
+/// `None` if no answer is right: then every parameter is taken by value.
+#[must_use]
+pub fn lent_parameters(
+    mir: &Mir,
+    shared: &HashSet<Symbol, impl BuildHasher>,
+    library: bool,
+) -> Option<HashSet<Parameter>> {
+    let (model, _) = model_of(mir, shared, library);
+    let (runs, today) = (estimate(&model), copied_today(&model));
+    let prices = Prices {
+        runs: &runs,
+        today: &today,
+    };
+    let search = Search {
+        method: Method::BranchAndBound,
+        most: MOST,
+        weight: &prices.sites_first(),
+        certify: false,
+    };
+    let answer = decide(&model, search)?.answer;
+    let bodies = mir.functions.iter().zip(&model.names).enumerate();
+    let mut lent = HashSet::new();
+    for (row, (function, names)) in bodies {
+        let params = function.params.iter().filter(|param| {
+            let name = names.get(*param);
+            name.is_some_and(|it| !answer.owns(row, *it))
+        });
+        lent.extend(params.map(|param| (function.id, *param)));
+    }
+    Some(lent)
+}
+
 impl Table {
     /// The table of `mir`, whose `shared` classes have handles for instances. A
     /// `library` is called from outside.
     ///
-    /// `None` if no answer is found: then the program copies where it says so.
+    /// `None` if no answer is right: then the program copies where it says so.
     #[must_use]
     pub fn of(
         mir: &Mir,
@@ -157,6 +196,7 @@ impl Table {
             method: Method::BranchAndBound,
             most: MOST,
             weight: &weight,
+            certify: false,
         };
         let decision = decide(&model, search)?;
         let copies = decision.answer.copies.iter().zip(&runs);

@@ -93,6 +93,7 @@ mod unused_records;
 mod validate;
 /// Whether a Python container can be given a value of another type.
 pub mod wide_stores;
+pub mod written_parameters;
 
 pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,

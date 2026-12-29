@@ -17,9 +17,11 @@ use crate::type_substitution::TypeSubstitution;
 use crate::union_instances::UnionInstance;
 use crate::{EmitError, compact_index, id_index};
 use call_decision::StaticCall;
-use literals::operand_mutation_root;
 use render_scope::RenderScope;
 use smelt_hir::{FileId, PropertyLookup, Span, Symbol, Type, TypeId};
+use smelt_mir::written_parameters::{
+    WrittenParameters, changed_binding, names_of, written_binding,
+};
 use smelt_mir::{
     AbsentSpelling, BasicBlock, BodyOwner, BuiltinFn, Callee, ConsoleArgs, Constant, FuncId,
     HirOrigin, LocalDecl, LocalId, LocalKind, Mir, MirClass, MirClosure, MirDescriptor, MirField,
@@ -1171,6 +1173,12 @@ impl EmitContext {
     /// Whether `function` takes `param` as a `&T`.
     pub(crate) fn is_lent(&self, function: FuncId, param: LocalId) -> bool {
         self.lent_parameters.contains(&(function, param))
+    }
+
+    /// The parameters taken as a `&mut T`, worked out once per crate.
+    pub(crate) fn written_parameters(&self, mir: &Mir) -> &WrittenParameters {
+        self.body_analyses
+            .written_parameters(mir, &self.reference_classes)
     }
 
     /// Which call arguments each callee only reads (see

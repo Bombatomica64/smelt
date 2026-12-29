@@ -21,9 +21,9 @@ use std::collections::HashSet;
 use crate::shared_storage::dict_renders_as_index_map;
 use smelt_hir::{StaticMember, Symbol, Type, TypeId};
 
+use crate::written_parameters::WrittenParameters;
 use crate::{
-    Body, FuncId, HirOrigin, LocalId, Mir, MirClass, MirClassProtocol, MirFunction, Operand, Place,
-    Rvalue, Statement, Terminator,
+    FuncId, HirOrigin, LocalId, Mir, MirClass, MirClassProtocol, MirFunction, Rvalue, Terminator,
 };
 
 /// How a parameter is taken.
@@ -60,6 +60,7 @@ impl Signatures {
     /// handles.
     pub(super) fn of(mir: &Mir, shared: &HashSet<Symbol>, exports: Exports) -> Self {
         let agreed = agreed_methods(mir);
+        let written = WrittenParameters::of(mir, shared);
         let functions = mir.functions.iter().map(|function| {
             let is_settled = function.is_async
                 || function.is_generator
@@ -67,7 +68,7 @@ impl Signatures {
                 || (exports == Exports::Outside && !mir.private_functions.contains(&function.id));
             let has_receiver = matches!(function.origin, HirOrigin::ClassMethod { .. });
             let take = |(index, local): (usize, &LocalId)| {
-                if is_written(mir, shared, function, *local) {
+                if written.contains(mir, function, *local) {
                     Taken::Written
                 } else if index == 0 && has_receiver {
                     Taken::Lent
@@ -135,43 +136,6 @@ pub(super) fn is_handle(mir: &Mir, shared: &HashSet<Symbol>, ty: TypeId) -> bool
         )
         | None => false,
     }
-}
-
-/// Whether `function` writes into what `local` holds, where that is no handle.
-fn is_written(mir: &Mir, shared: &HashSet<Symbol>, function: &MirFunction, local: LocalId) -> bool {
-    let body = Body {
-        locals: &function.locals,
-        blocks: &function.blocks,
-    };
-    let Some(decl) = body.local_decl(local) else {
-        return false;
-    };
-    if is_handle(mir, shared, decl.ty)
-        || !matches!(mir.types.get(decl.ty), Some(Type::Class { .. }))
-    {
-        return false;
-    }
-    function
-        .blocks
-        .iter()
-        .flat_map(|block| &block.statements)
-        .any(|statement| {
-            let through = match statement {
-                Statement::AssignPlace {
-                    place: Place::Field { base, .. } | Place::Index { base, .. },
-                    ..
-                } => Some(*base),
-                Statement::Assign { .. }
-                | Statement::AssignPlace { .. }
-                | Statement::DictEntryUpdate { .. }
-                | Statement::StorageLive(_) => None,
-            };
-            let inside = statement
-                .value()
-                .and_then(Rvalue::mutated_receiver)
-                .and_then(Operand::local);
-            through == Some(local) || inside == Some(local)
-        })
 }
 
 /// The methods whose signature something other than their calls settles.

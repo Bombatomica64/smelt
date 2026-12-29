@@ -59,6 +59,19 @@ pub(super) struct Found {
     pub looked: usize,
     /// The most partial answers held at once.
     pub held: usize,
+    /// Whether looking stopped before every answer was compared. This one is right,
+    /// and another may cost less.
+    pub is_cut: bool,
+}
+
+/// How far to look.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Reach {
+    /// How many partial answers may be looked at once there is a whole one.
+    pub most: usize,
+    /// Whether to look for the conflicts that show the cost to be the least, where
+    /// the bound of the search does not. Only a report reads them.
+    pub certify: bool,
 }
 
 /// What is known of a partial answer.
@@ -318,9 +331,11 @@ impl<'a> State<'a> {
     }
 }
 
-/// A cheapest answer of `problem` by `method`, unless it takes looking at more
-/// than `most` partial ones. `None` too if there is none.
-pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option<Found> {
+/// A cheapest answer of `problem` by `method`. Where that takes looking at more
+/// partial ones than `reach` allows, the best that was found by then, or else the
+/// first one after that. `None` if there is none.
+pub(super) fn cheapest(problem: &Problem, method: Method, reach: Reach) -> Option<Found> {
+    let most = reach.most;
     let mut state = State::new(problem);
     if !state.start() {
         return None;
@@ -335,15 +350,20 @@ pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option
                 looked: 0,
                 held: 0,
                 most,
+                is_strict: false,
             };
             search.descend(&mut state, 0);
-            (search.looked <= most).then_some((search.best?, search.looked, search.held))
+            let is_cut = search.looked > most;
+            (search.best?, search.looked, search.held, is_cut)
         }
         #[cfg(test)]
-        Method::AStar => best_first(&mut state, most),
+        Method::AStar => {
+            let (best, looked, held) = best_first(&mut state, most)?;
+            (best, looked, held, false)
+        }
     };
-    let ((cost, values), looked, held) = found?;
-    let certain = if bound < cost {
+    let ((cost, values), looked, held, is_cut) = found;
+    let certain = if reach.certify && !is_cut && bound < cost {
         let sure = conflicts(problem, most).unwrap_or_default();
         bound.max(sure.iter().map(|(_, amount)| *amount).sum())
     } else {
@@ -355,6 +375,7 @@ pub(super) fn cheapest(problem: &Problem, method: Method, most: usize) -> Option
         bound: certain,
         looked,
         held,
+        is_cut,
     })
 }
 
@@ -414,6 +435,7 @@ fn can_go_unpaid(problem: &Problem, choices: &[usize], most: usize) -> Option<bo
         looked: 0,
         held: 0,
         most,
+        is_strict: true,
     };
     search.descend(&mut state, 0);
     match search.best {
@@ -435,14 +457,21 @@ struct DepthFirst {
     held: usize,
     /// How many it may look at.
     most: usize,
+    /// Whether that holds before there is an answer too.
+    is_strict: bool,
 }
 
 impl DepthFirst {
+    /// Whether to stop here. A strict limit holds without an answer too.
+    const fn is_over(&self) -> bool {
+        self.looked > self.most && (self.best.is_some() || self.is_strict)
+    }
+
     /// Looks at every answer with the values of `state`.
     fn descend(&mut self, state: &mut State<'_>, depth: usize) {
         self.looked = self.looked.saturating_add(1);
         self.held = self.held.max(depth);
-        if self.looked > self.most {
+        if self.is_over() {
             return;
         }
         let is_worse =

@@ -21,8 +21,7 @@ use std::ops::Deref;
 use std::rc::Rc;
 
 use smelt_hir::Symbol;
-use smelt_mir::sharing::{Least, Table};
-use smelt_mir::{BodyOwner, FuncId, HirOrigin, LocalId, Mir, MirFunction};
+use smelt_mir::{FuncId, HirOrigin, LocalId, Mir, MirFunction, sharing};
 
 use super::EmitContext;
 use super::absence_policy::AbsencePolicies;
@@ -238,28 +237,16 @@ impl RepresentationPlan {
 /// ones and static methods.
 fn lent_parameters(mir: &Mir, kind: CrateKind) -> HashSet<(FuncId, LocalId)> {
     let handles = crate::classify::reference_classes(mir);
-    let shared: HashSet<Symbol> = handles.into_iter().collect();
-    let Some(table) = Table::of(mir, &shared, kind == CrateKind::Library, Least::Sites) else {
-        return HashSet::new();
-    };
-    let mut lent = HashSet::new();
-    for function in &mir.functions {
-        if !matches!(
-            function.origin,
-            HirOrigin::Body(_) | HirOrigin::ClassStaticMethod { .. }
-        ) {
-            continue;
-        }
-        let Some(row) = table.row(BodyOwner::Function(function.id)) else {
-            continue;
-        };
-        let params = function.params.iter().copied();
-        lent.extend(
-            params
-                .filter(|param| row.lent.contains(param))
-                .map(|param| (function.id, param)),
-        );
-    }
+    let mut lent =
+        sharing::lent_parameters(mir, &handles, kind == CrateKind::Library).unwrap_or_default();
+    lent.retain(|(id, _)| {
+        mir.function(*id).is_some_and(|function| {
+            matches!(
+                function.origin,
+                HirOrigin::Body(_) | HirOrigin::ClassStaticMethod { .. }
+            )
+        })
+    });
     lent
 }
 

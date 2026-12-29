@@ -25,7 +25,7 @@ mod translate;
 mod uses;
 
 pub use measure::{Lender, Measured, Tried, measure};
-pub use table::{Class, Handed, Least, Obstacle, Position, Row, Table, Witness};
+pub use table::{Class, Handed, Least, Obstacle, Position, Row, Table, Witness, lent_parameters};
 
 #[cfg(test)]
 mod decide_tests;

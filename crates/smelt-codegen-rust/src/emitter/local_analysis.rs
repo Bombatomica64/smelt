@@ -141,7 +141,7 @@ impl FunctionEmitter<'_> {
                 callee: Callee::Op(op, None),
                 ..
             }) = &block.terminator
-                && let Some(root) = mutated_binding_root(op)
+                && let Some(root) = written_binding(op)
                 && let Ok(decl) = self.local_decl(root)
                 && matches!(self.mir.types.get(decl.ty), Some(Type::Dict(..)))
                 && !self.is_written_through(root)
@@ -209,11 +209,11 @@ impl FunctionEmitter<'_> {
     /// into a closure that needs shared access to them.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "single-shape recogniser: beyond `mutated_binding_root`, only a mutable-borrowing callback and a closure capture need a local mutable"
+        reason = "single-shape recogniser: beyond `written_binding`, only a mutable-borrowing callback and a closure capture need a local mutable"
     )]
     fn rvalue_mutable_locals(&self, value: &Rvalue) -> Vec<LocalId> {
         let mut locals = Vec::new();
-        if let Some(root) = mutated_binding_root(value)
+        if let Some(root) = written_binding(value)
             && !self.is_written_through(root)
         {
             locals.push(root);
@@ -676,7 +676,7 @@ impl FunctionEmitter<'_> {
     /// produces): that mutates the CONTAINER in place, so the container is the
     /// local whose binding must be mutable.
     pub(super) fn rvalue_mutates_local(&self, value: &Rvalue, local: LocalId) -> bool {
-        mutated_binding_root(value) == Some(local)
+        written_binding(value) == Some(local)
     }
 }
 
@@ -696,21 +696,6 @@ pub(super) fn temp_assigned_value(statement: &Statement, temp: LocalId) -> Optio
         | Statement::DictEntryUpdate { .. }
         | Statement::StorageLive(_) => None,
     }
-}
-
-/// The local whose Rust binding an in-place mutation makes `mut`: the root of
-/// [`Rvalue::mutated_receiver`], except where the receiver's representation
-/// decides. `DictAssign` is settled per representation by
-/// `rvalue_borrows_local_mutably`, and `ListUnshift` writes through the list's
-/// shared `borrow_mut` handle, so the binding itself stays immutable.
-fn mutated_binding_root(value: &Rvalue) -> Option<LocalId> {
-    if matches!(
-        value,
-        Rvalue::DictAssign { .. } | Rvalue::ListUnshift { .. }
-    ) {
-        return None;
-    }
-    value.mutated_receiver().and_then(operand_mutation_root)
 }
 
 impl FunctionEmitter<'_> {

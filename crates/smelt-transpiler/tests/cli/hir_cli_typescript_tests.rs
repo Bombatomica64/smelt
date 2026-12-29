@@ -2450,8 +2450,9 @@ fn build_shares_a_date_between_aliases_and_compares_it_by_identity() -> TestResu
     //
     // Old requirement: `bump(mut d: SmeltDate)`, because a setter re-bound its
     // receiver local to the date it answered. New requirement: `bump(d:
-    // SmeltDate)`: a setter writes the shared cell in place and answers the
-    // time value (a number), so nothing re-binds `d` (and `obj.at.setTime(t)`,
+    // &SmeltDate)`: a setter writes the shared cell in place and answers the
+    // time value (a number), so nothing re-binds `d`, and `d` is
+    // only lent (and `obj.at.setTime(t)`,
     // which had no local to re-bind, is no longer dropped; see the
     // `date_setters_in_place` Node-parity fixture). The printed values, which
     // pin the shared-handle behaviour, are unchanged.
@@ -2480,7 +2481,7 @@ console.log(isNaN(bad.getTime()), String(bad), bad === bad)
     ensure_emitted_signature(
         &generated,
         "bump",
-        "pub(crate) fn bump(d: SmeltDate) -> () {",
+        "pub(crate) fn bump(d: &SmeltDate) -> () {",
     )?;
     let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
     ensure_eq(

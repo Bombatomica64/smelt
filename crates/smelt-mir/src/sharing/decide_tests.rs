@@ -82,6 +82,7 @@ pub(super) fn compare(model: &Model, weight: &[Cost]) -> Result<Option<Cost>, St
         let search = Search {
             method,
             most: 100_000,
+            certify: true,
             weight,
         };
         let decided = decide(model, search);
@@ -106,6 +107,33 @@ pub(super) fn compare(model: &Model, weight: &[Cost]) -> Result<Option<Cost>, St
         }
     }
     Ok(expected)
+}
+
+/// Asks that an answer found by looking at few partial ones is right and costs no
+/// less than `least`. How many of its groups were cut short.
+fn cut_short(model: &Model, weight: &[Cost], least: Cost) -> Result<usize, String> {
+    let mut cut = 0;
+    for most in [0, 1, 3] {
+        let search = Search {
+            method: Method::BranchAndBound,
+            most,
+            weight,
+            certify: false,
+        };
+        let decision = decide(model, search).ok_or_else(|| format!("no answer with {most}"))?;
+        let copies = decision.answer.copies.iter().zip(weight);
+        let cost: Cost = copies
+            .filter_map(|(is_copy, price)| is_copy.then_some(*price))
+            .sum();
+        let short = decision.groups.iter().filter(|it| it.found.is_cut).count();
+        if cost < least || (short == 0 && cost != least) {
+            return Err(format!(
+                "{cost} with {most} and {short} groups cut, the least is {least}"
+            ));
+        }
+        cut += short;
+    }
+    Ok(cut)
 }
 
 /// Asks that every copy of a cheapest answer has something in its way.
@@ -192,6 +220,7 @@ fn body(
 fn compare_programs(seed: u64) -> Result<(), String> {
     let mut numbers = Numbers(seed);
     let mut costly = 0;
+    let mut cut = 0;
     for run in 0..200_u32 {
         let mut sites = 0;
         let program = vec![
@@ -204,11 +233,16 @@ fn compare_programs(seed: u64) -> Result<(), String> {
             format!("program {run}: {problem}\n{:#?}\n{weight:?}", model.program)
         })?;
         costly += usize::from(least.is_some_and(|cost| cost > 0));
+        if let Some(cost) = least {
+            cut += cut_short(&model, &weight, cost)?;
+        }
     }
-    if costly > 20 {
+    if costly > 20 && cut > 20 {
         Ok(())
     } else {
-        Err(format!("only {costly} programs need a copy"))
+        Err(format!(
+            "only {costly} programs need a copy, {cut} groups were cut"
+        ))
     }
 }
 
@@ -242,21 +276,21 @@ fn a_run_costs_more_than_every_new_place() -> Result<(), String> {
     }
 }
 
-#[test]
-fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
-    // The value goes from 0 to 1 to 2, and 0 and 2 are both changed after.
+/// A value goes from 0 to 1 to 2, and 0 and 2 are both changed after. One of the two
+/// sites has to copy, and either will do. The first site has the number `first`.
+fn either_copies(first: usize) -> Body {
     let steps = vec![
         Step::Fresh {
-            place: FIRST_PLACE,
+            place: FIRST_PLACE + first,
             name: 0,
         },
         Step::Site {
-            site: 0,
+            site: first,
             to: 1,
             from: 0,
         },
         Step::Site {
-            site: 1,
+            site: first + 1,
             to: 2,
             from: 1,
         },
@@ -266,10 +300,64 @@ fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
         Step::Look(0),
     ];
     let next = Vec::new();
-    let body = Body {
+    Body {
         blocks: vec![Block { steps, next }],
-    };
-    let model = open_model(vec![body], &[3], 2);
+    }
+}
+
+/// A value goes from 0 to 1 at `site`, and both are changed after: it has to copy.
+fn has_to_copy(site: usize) -> Body {
+    let steps = vec![
+        Step::Fresh {
+            place: FIRST_PLACE + site,
+            name: 0,
+        },
+        Step::Site {
+            site,
+            to: 1,
+            from: 0,
+        },
+        Step::Change(1),
+        Step::Change(0),
+        Step::Look(1),
+        Step::Look(0),
+    ];
+    let next = Vec::new();
+    Body {
+        blocks: vec![Block { steps, next }],
+    }
+}
+
+/// A group that takes too long keeps an answer that is right, and the others keep
+/// the cheapest.
+#[test]
+fn a_group_that_takes_too_long_is_cut_alone() -> Result<(), String> {
+    let program = vec![either_copies(0), has_to_copy(2)];
+    let model = open_model(program, &[3, 2], 3);
+    let mut answers = Vec::new();
+    for most in [3, 1000] {
+        let search = Search {
+            method: Method::BranchAndBound,
+            most,
+            weight: &[1, 1, 1],
+            certify: false,
+        };
+        let decision = decide(&model, search).ok_or("no answer")?;
+        let cut = decision.groups.iter().map(|group| group.found.is_cut);
+        let short = cut.filter(|is_cut| *is_cut).count();
+        let copied = decision.answer.copies.iter().filter(|copies| **copies);
+        answers.push((short, copied.count(), decision.answer.copies[2]));
+    }
+    if answers == [(1, 2, true), (0, 2, true)] {
+        Ok(())
+    } else {
+        Err(format!("groups cut, copies: {answers:?}"))
+    }
+}
+
+#[test]
+fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
+    let model = open_model(vec![either_copies(0)], &[3], 2);
     for today in [[true, false], [false, true]] {
         let prices = Prices {
             runs: &[1, 1],
@@ -280,6 +368,7 @@ fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
             let search = Search {
                 method: Method::BranchAndBound,
                 most: 1000,
+                certify: false,
                 weight: &weight,
             };
             let found = decide(&model, search).ok_or("no answer")?;

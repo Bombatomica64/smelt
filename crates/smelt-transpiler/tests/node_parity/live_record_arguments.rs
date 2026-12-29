@@ -74,10 +74,12 @@ fn a_generic_record_and_its_dictionary_are_one_object() -> TestResult {
             format!("`{name}` keeps its type parameter"),
         )?;
     }
+    let join = program.lines().find(|line| line.contains("fn join<T: "));
     ensure(
-        program.contains("fn join<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(left: SmeltList<SmeltRecord")
-            && !program.contains("(left: SmeltList<SmeltRecord<JsString, T>>")
-            && !program.contains("(left: &SmeltList<SmeltRecord<JsString, T>>"),
+        join.is_some_and(|line| {
+            line.contains("(left: SmeltList<SmeltRecord")
+                && !line.contains("(left: SmeltList<SmeltRecord<")
+        }),
         "`join` takes its records as structs",
     )?;
     ensure(

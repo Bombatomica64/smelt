@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::check::settled;
 use super::clauses::{Choice, Clause, Judged};
-use super::search::{Cost, Found, Method, Problem, cheapest};
+use super::search::{Cost, Found, Method, Problem, Reach, cheapest};
 use super::translate::{Kind, Model};
 use super::{Answer, Step};
 
@@ -24,8 +24,10 @@ use super::{Answer, Step};
 pub(super) struct Search<'a> {
     /// The method.
     pub method: Method,
-    /// How many partial answers it may look at in one group.
+    /// How many partial answers it may look at in one group, over all rounds.
     pub most: usize,
+    /// Whether to look for what shows the costs to be the least.
+    pub certify: bool,
     /// What a copy costs, by site.
     pub weight: &'a [Cost],
 }
@@ -212,6 +214,9 @@ struct Groups {
     clauses: BTreeMap<usize, Vec<Clause>>,
     /// The group of each choice.
     group: BTreeMap<Choice, usize>,
+    /// How many partial answers were looked at in each group, and in those it was
+    /// joined from.
+    looked: BTreeMap<usize, usize>,
     /// Every clause.
     known: HashSet<Clause>,
     /// How many groups were made.
@@ -231,9 +236,12 @@ impl Groups {
         let group = near.first().copied().unwrap_or(self.made);
         self.made = self.made.saturating_add(1);
         let mut joined = vec![clause];
+        let mut looked = 0_usize;
         for other in near {
             joined.extend(self.clauses.remove(&other).unwrap_or_default());
+            looked = looked.saturating_add(self.looked.remove(&other).unwrap_or(0));
         }
+        self.looked.insert(group, looked);
         for (choice, _) in joined.iter().flatten() {
             self.group.insert(*choice, group);
         }
@@ -242,8 +250,9 @@ impl Groups {
     }
 }
 
-/// The cheapest answer for `model`. `None` if it takes too long to find, or none
-/// is right: then every site copies, as the source says.
+/// The cheapest answer for `model`. A group of choices that takes too long keeps
+/// the best answer found for it ([`Found::is_cut`]), and the others are not touched.
+/// `None` if no answer is right: then every site copies, as the source says.
 pub(super) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
     let mut standing = Standing::new(model);
     let mut groups = Groups::default();
@@ -262,7 +271,13 @@ pub(super) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
             let Some(clauses) = groups.clauses.get(&number) else {
                 continue;
             };
-            let group = solve(&standing, clauses, search)?;
+            let spent = groups.looked.entry(number).or_default();
+            let left = Search {
+                most: search.most.saturating_sub(*spent),
+                ..search
+            };
+            let group = solve(&standing, clauses, left)?;
+            *spent = spent.saturating_add(group.found.looked);
             for (choice, value) in group.choices.iter().zip(&group.found.values) {
                 open.extend(standing.choose(*choice, *value));
             }
@@ -312,6 +327,10 @@ fn solve(standing: &Standing<'_>, clauses: &[Clause], search: Search<'_>) -> Opt
             .collect(),
         clauses: sorted.iter().map(literals).collect(),
     };
-    let found = cheapest(&problem, search.method, search.most)?;
+    let reach = Reach {
+        most: search.most,
+        certify: search.certify,
+    };
+    let found = cheapest(&problem, search.method, reach)?;
     Some(Group { choices, found })
 }

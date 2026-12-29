@@ -12,7 +12,7 @@ use super::decide::{Decision, Search, decide};
 use super::runs::{Prices, copied_today, estimate};
 use super::search::{Cost, Method};
 use super::signatures::Taken;
-use super::table::{Handed, MOST, Position, Witness, model_of, rows};
+use super::table::{Handed, MOST, Position, Witness, lent_parameters, model_of, rows};
 use super::translate::{Model, Outside, Spot};
 use crate::format::{statement_text, terminator_text};
 use crate::{LocalKind, Mir};
@@ -55,6 +55,9 @@ pub struct Tried {
     pub lent_locals: usize,
     /// How many partial answers were looked at, in all and in one group.
     pub looked: (usize, usize),
+    /// How many groups took too long, and have the best answer that was found by
+    /// then.
+    pub cut: usize,
     /// The most partial answers held at once.
     pub held: usize,
     /// How often changed functions were looked at again.
@@ -112,6 +115,9 @@ pub struct Measured {
     pub parameters: BTreeMap<String, usize>,
     /// Each way the answer was looked for.
     pub tried: Vec<Tried>,
+    /// How long the answer takes that a build asks for ([`lent_parameters`]), in
+    /// milliseconds.
+    pub build_milliseconds: u128,
 }
 
 /// Measures `mir`, whose `shared` classes have handles for instances. A `library`
@@ -144,7 +150,10 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
     let now = copied.fold((0_usize, 0_u64), |(sites, all), (times, _)| {
         (sites.saturating_add(1), all.saturating_add(*times))
     });
+    let start = Instant::now();
+    let _lent = lent_parameters(mir, shared, library);
     Measured {
+        build_milliseconds: start.elapsed().as_millis(),
         sites: model.sites.len(),
         copies_now: now,
         outside,
@@ -173,6 +182,7 @@ fn attempt(
             method: Method::BranchAndBound,
             most: MOST,
             weight,
+            certify: true,
         },
     );
     let milliseconds = start.elapsed().as_millis();
@@ -226,6 +236,7 @@ fn attempt(
                 .max()
                 .unwrap_or(0),
         ),
+        cut: groups.iter().filter(|group| group.found.is_cut).count(),
         held: groups
             .iter()
             .map(|group| group.found.held)
