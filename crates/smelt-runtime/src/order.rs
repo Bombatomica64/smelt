@@ -188,6 +188,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltGeneratorResult"),
     Entry::Item("smelt_py_collection_iterator"),
     Entry::Item("smelt_unknown_iterator_items"),
+    Entry::Item("smelt_own_iterator"),
     Entry::Item("smelt_set_from_unknown_with"),
     Entry::Item("smelt_map_from_unknown_with"),
     Entry::Item("into_live_smelt_unknown_through"),

@@ -19,6 +19,10 @@ mod type_only_brands;
 
 pub use abstract_members::{AbstractMembers, analyze_abstract_members};
 pub use class_statics::{ClassObjects, analyze_class_objects};
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the lowering reads it; `pub` here would be an unreachable_pub"
+)]
 pub(crate) use classes::private_names as declared_private_names;
 pub use own_method_fields::{OwnMethodFields, analyze_own_method_fields};
 pub use private_names::{PrivateNames, analyze_private_names};

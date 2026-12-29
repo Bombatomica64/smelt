@@ -269,11 +269,11 @@ impl ModuleBuilder<'_> {
             let present = this.checked_present(receiver, &absent, body);
             let held = this.stored_in_local("__smelt_private_receiver", present, span, body);
             let ty = Self::local_ty(body, held);
-            let mut push = |kind, ty| body.push_expr(Expr { kind, ty, span });
-            let value = push(ExprKind::Local(held), ty);
+            let mut push = |kind, of| body.push_expr(Expr { kind, ty: of, span });
+            let tested = push(ExprKind::Local(held), ty);
             let is_instance = push(
                 ExprKind::InstanceOf {
-                    value,
+                    value: tested,
                     class: declarer.symbol,
                     rebound: false,
                 },

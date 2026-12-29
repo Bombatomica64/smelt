@@ -5,10 +5,11 @@ use crate::lowering::js_text::js_str_literal;
 use crate::lowering::stmt::destructured_pattern::DestructuringPattern;
 use oxc::span::GetSpan;
 
+use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::{
     BindingPattern, Body, DictProjectionOp, Expr, ExprKind, Expression, ForStatementInit,
     ForStatementLeft, Literal, LocalDecl, ModuleBuilder, Pattern, SetProjectionOp, SmeltError,
-    Statement, Stmt, Type,
+    Span, Statement, Stmt, Type,
 };
 use smelt_hir::ErasureReason;
 
@@ -964,7 +965,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         op: DictProjectionOp,
         collection: smelt_hir::ExprId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let types = &mut self.ctx.krate.types;
@@ -1001,7 +1002,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         name: &'static str,
         value: smelt_hir::ExprId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> smelt_hir::LocalId {
@@ -1045,7 +1046,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         generator_local: smelt_hir::LocalId,
         generator_ty: smelt_hir::TypeId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let result_ty = match self.ctx.krate.types.get(generator_ty) {
@@ -1086,7 +1087,7 @@ impl ModuleBuilder<'_> {
         generator: smelt_hir::ExprId,
         kind: smelt_hir::GeneratorResumeKind,
         result_ty: smelt_hir::TypeId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let is_async = matches!(
@@ -1215,12 +1216,7 @@ impl ModuleBuilder<'_> {
                     ErasureReason::ByName,
                     "for-of iterable",
                 );
-                let ty = self.ctx.krate.types.intern(Type::List(item_ty));
-                body.push_expr(Expr {
-                    kind: ExprKind::TypeAssert { value: iter },
-                    ty,
-                    span: self.expression_span(source),
-                })
+                self.untyped_items(iter, item_ty, span, body)
             }
             // A union with an arm no typed iterator steps
             // (`ModuleBuilder::union_iterator`) and one that has no index is
@@ -1234,15 +1230,45 @@ impl ModuleBuilder<'_> {
                 }) =>
             {
                 let item_ty = self.erase_with(ErasureReason::ByName, "for-of iterable");
-                let ty = self.ctx.krate.types.intern(Type::List(item_ty));
-                body.push_expr(Expr {
-                    kind: ExprKind::TypeAssert { value: iter },
-                    ty,
-                    span: self.expression_span(source),
-                })
+                self.untyped_items(iter, item_ty, span, body)
             }
             _ => iter,
         }
+    }
+
+    /// What a `for...of` over the untyped `value` walks: the list of its items,
+    /// or, in a program that makes iterators of its own, the iterator it gives.
+    ///
+    /// Such an iterator is stepped once per pass and closed when the loop is
+    /// left early, so an endless one ends with its `break`.
+    fn untyped_items(
+        &mut self,
+        value: smelt_hir::ExprId,
+        item_ty: smelt_hir::TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let assert = |asserted, ty, into: &mut Body| {
+            into.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: asserted },
+                ty,
+                span,
+            })
+        };
+        if !self.ctx.makes_iterators {
+            let items_ty = self.ctx.krate.types.intern(Type::List(item_ty));
+            return assert(value, items_ty, body);
+        }
+        let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
+        let untyped = if Self::expr_ty(body, value) == unknown {
+            value
+        } else {
+            assert(value, unknown, body)
+        };
+        let iterable_ty = self.iterable_thunk_type(item_ty);
+        let iterable = assert(untyped, iterable_ty, body);
+        self.iterable_thunk_call(iterable, span, body)
+            .unwrap_or(iterable)
     }
 
     /// Lower a TypeScript `for...in` object into an iterable list of keys.
@@ -1502,5 +1528,5 @@ struct PerIterationCopy {
     /// The binding's type, shared by both locals.
     ty: smelt_hir::TypeId,
     /// The head declarator's span.
-    span: smelt_hir::Span,
+    span: Span,
 }

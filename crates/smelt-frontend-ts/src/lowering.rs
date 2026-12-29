@@ -1480,6 +1480,56 @@ impl<'a> oxc::ast_visit::Visit<'a> for IntegrityLevelCollector {
     }
 }
 
+/// Scan one TypeScript source for code that makes an iterator of its own: a
+/// `yield`, or the name `iterator` (`[Symbol.iterator]`, `const { iterator } =
+/// Symbol`).
+///
+/// The per-file half of the crate-level pre-pass behind
+/// `HirCtx::makes_iterators`. Parse failures answer `false`, so scanning never
+/// blocks a build.
+#[must_use]
+pub fn scan_makes_iterators(source: &str, path: &str) -> bool {
+    let named = source.contains("yield") || source.contains("iterator");
+    if !named || is_generated_declaration_file(path, source) || is_typescript_declaration_path(path)
+    {
+        return false;
+    }
+    let allocator = Allocator::default();
+    let parsed = Parser::new(
+        &allocator,
+        source,
+        SourceType::default().with_typescript(true),
+    )
+    .with_options(ParseOptions::default())
+    .parse();
+    if !parsed.diagnostics.is_empty() {
+        return false;
+    }
+    let mut collector = IteratorCollector { found: false };
+    oxc::ast_visit::Visit::visit_program(&mut collector, &parsed.program);
+    collector.found
+}
+
+/// Finds a `yield`, or the name `iterator` read, declared or written as a key.
+struct IteratorCollector {
+    /// Whether one was found.
+    found: bool,
+}
+
+impl<'a> oxc::ast_visit::Visit<'a> for IteratorCollector {
+    fn visit_yield_expression(&mut self, _: &oxc::ast::ast::YieldExpression<'a>) {
+        self.found = true;
+    }
+
+    fn visit_identifier_name(&mut self, name: &oxc::ast::ast::IdentifierName<'a>) {
+        self.found |= name.name == "iterator";
+    }
+
+    fn visit_string_literal(&mut self, literal: &oxc::ast::ast::StringLiteral<'a>) {
+        self.found |= js_str_text(literal.value) == "iterator";
+    }
+}
+
 /// Return whether an assignment-target member names a reassigned modeled host
 /// global (`globalThis.<Name>` / `global.<Name>` / `self.<Name>`, static or a
 /// string-literal computed key), yielding the modeled host constructor name.

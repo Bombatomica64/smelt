@@ -1,0 +1,62 @@
+make 0
+got 0
+make 1
+got 1
+make 2
+got 2
+closed
+make 0
+any 0
+make 1
+any 1
+closed
+make 0
+make 1
+closed
+10
+step 3
+any 3
+step 2
+any 2
+step 1
+any 1
+step 2
+step 1
+-1
+any 1
+returned
+any 1
+returned
+-1
+any 1
+any 1
+any [ 1, 2 ]
+any a
+any b
+any 7
+any 1
+true
+true
+true
+26 4
+make 0
+make 1
+closed
+stop 1
+bare 0
+bare 1
+bare 0
+any 0
+bare 1
+any 1
+make 0
+either 0
+make 1
+either 1
+closed
+either 0
+either 1
+either 1
+end
+end
+end

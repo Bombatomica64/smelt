@@ -237,6 +237,10 @@ fn class_facts(class: &Class<'_>, path: &str, facts: &TsTypeFacts, top_level: bo
 }
 
 /// The private names `class` declares, without their `#`.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the lowering reads it; `pub` here would be an unreachable_pub"
+)]
 pub(crate) fn private_names(class: &Class<'_>) -> HashSet<String> {
     class
         .body

@@ -46,10 +46,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let receiver = self.expression(object, body)?;
-        let receiver = match property_name.strip_prefix('#') {
-            Some(name) => self.private_receiver(receiver, name, PrivateUse::Read, body),
-            None => receiver,
-        };
+        let receiver = property_name.strip_prefix('#').map_or(receiver, |name| {
+            self.private_receiver(receiver, name, PrivateUse::Read, body)
+        });
         let method = self.intern_source_name(property_name);
         let receiver_ty = Self::expr_ty(body, receiver);
         let optional_access = call.optional

@@ -1001,11 +1001,27 @@ impl ModuleBuilder<'_> {
             || self.is_nullish_record(body, value)
             || self.lacks_a_declared_property(body, value)
             || self.holds_an_unchecked_absence(body, value)
+            || self.is_untyped_iterable(body, value, object_use)
         {
             self.checked_present(value, object_use, body)
         } else {
             value
         }
+    }
+
+    /// Whether `value` is untyped and iterated: read as a list, an `undefined`
+    /// would be one of no items.
+    fn is_untyped_iterable(
+        &self,
+        body: &Body,
+        value: smelt_hir::ExprId,
+        object_use: &ObjectUse,
+    ) -> bool {
+        matches!(object_use, ObjectUse::Iterate)
+            && matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, value)),
+                Some(Type::Unknown)
+            )
     }
 
     /// Whether `value` is a record its type tells `null` from `undefined` for.

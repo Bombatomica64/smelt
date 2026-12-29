@@ -482,6 +482,7 @@ impl ModuleBuilder<'_> {
                         Some(iterator) => iterator,
                         None => this.iterated_value(iter, right_span, body)?,
                     };
+                    let iter = this.for_of_iterable(iter, &for_stmt.right, body);
                     // A generator receiver has no indexable Rust
                     // representation, so it cannot flow through the index-based
                     // `Stmt::For` lowering. Drain it through the resume protocol
@@ -499,7 +500,6 @@ impl ModuleBuilder<'_> {
                         )?;
                         return Ok(None);
                     }
-                    let iter = this.for_of_iterable(iter, &for_stmt.right, body);
                     let (pat, loop_body) = this.for_binding_and_body(
                         &for_stmt.left,
                         for_stmt.r#await,

@@ -1056,8 +1056,16 @@ impl FunctionEmitter<'_> {
                 value: source,
                 count,
             } => {
+                let present = RustExpr::chain(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "smelt_not_null({}, \"array\")",
+                        self.operand_expr(source)?.cloned_value().delimited()
+                    ),
+                ))
+                .owned();
                 let list = coercion::erased_to_bounded_list_expr(
-                    &self.operand_expr(source)?,
+                    &present,
                     None,
                     &self.carrier_expr(
                         self.carrier()?,
