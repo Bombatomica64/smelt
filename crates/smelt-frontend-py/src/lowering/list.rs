@@ -177,10 +177,13 @@ impl ModuleBuilder<'_> {
                 "container constructors do not support keyword arguments yet",
             ));
         }
+        if constructor == "frozenset" {
+            return self.frozen_set_constructor(call, expected, span, body).map(Some);
+        }
         // `list()` is `[]`: in a slot of no static type its items have none.
         let type_hint = match (expected.and_then(|hint| self.dynamic_slot(hint)), constructor) {
             (Some(slot), "list") => Some(self.intern_type(Type::List(slot))),
-            (Some(slot), "set" | "frozenset") => Some(self.intern_type(Type::Set(slot))),
+            (Some(slot), "set") => Some(self.intern_type(Type::Set(slot))),
             (Some(slot), "dict") => Some(self.intern_type(Type::Dict(slot, slot))),
             (Some(_), _) => None,
             (None, _) => expected.map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0),
@@ -205,7 +208,7 @@ impl ModuleBuilder<'_> {
                     span,
                 })))
             }
-            ("set" | "frozenset", []) => {
+            ("set", []) => {
                 let Some(ty) = type_hint else {
                     return Err(SmeltError::unsupported(
                         span,
@@ -263,7 +266,7 @@ impl ModuleBuilder<'_> {
                 })))
             }
             ("list", [arg]) => self.list_constructor_from_arg(arg, body, span),
-            ("set" | "frozenset", [arg]) => self.set_constructor_from_arg(arg, body, span),
+            ("set", [arg]) => self.set_constructor_from_arg(arg, body, span),
             ("dict", [arg]) => self.dict_constructor_from_arg(arg, body, span),
             ("tuple", [arg]) => self.tuple_constructor_from_arg(arg, body, span, type_hint),
             _ => Err(SmeltError::unsupported(
@@ -1171,8 +1174,8 @@ may_throw: function.may_throw,
                     self.intern_type(Type::Set(item_ty)),
                 )
             }
-            Some(Type::Tuple(items)) if !items.is_empty() && Self::homogeneous_tuple_item_ty(items, span).is_err() => {
-                let every = (0..items.len()).collect();
+            Some(Type::Tuple(members)) if !members.is_empty() && Self::homogeneous_tuple_item_ty(members, span).is_err() => {
+                let every = (0..members.len()).collect();
                 let display = |elts| Expr::Set(ruff_python_ast::ExprSet { node_index: ruff_python_ast::AtomicNodeIndex::NONE, range: arg.range(), elts });
                 return self.tuple_reads(source, every, display, body).map(Some);
             }

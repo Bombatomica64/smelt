@@ -276,6 +276,33 @@ pub(crate) fn print_end(context: &EmitContext) -> &'static str {
     }
 }
 
+/// The opening of `main`, which can end with an error when `throws`. Python's
+/// `SystemExit` says which status the program ends with, so where the program
+/// names it `main` answers that status.
+pub(crate) fn main_opening(context: &EmitContext, visibility: &str, throws: bool) -> String {
+    let answer = if throws {
+        format!(" -> Result<(), {}>", crate::thrown::ERROR_BOX)
+    } else {
+        String::new()
+    };
+    if !ends_with_status(context) {
+        return format!("{visibility}fn main(){answer} {{\n");
+    }
+    let program = if throws {
+        "smelt_main"
+    } else {
+        "|| { smelt_main(); Ok(()) }"
+    };
+    format!(
+        "{visibility}fn main() -> ::std::process::ExitCode {{\nsmelt_py_exit({program})\n}}\n\nfn smelt_main(){answer} {{\n"
+    )
+}
+
+/// Whether the program can say the status it ends with (`SystemExit`).
+fn ends_with_status(context: &EmitContext) -> bool {
+    context.demand().has(crate::runtime_demand::Need::PyExit)
+}
+
 /// What comes before a write to standard error in such a program, so that both
 /// streams keep the program's order.
 pub(crate) fn print_flush(context: &EmitContext) -> &'static str {
@@ -310,8 +337,13 @@ pub(crate) fn startup_calls(
         if caller_throws {
             format!("{evaluation}?;\n")
         } else {
+            let report = if ends_with_status(context) {
+                "::std::process::exit(smelt_py_exit_status(&*smelt_error).into());"
+            } else {
+                "eprintln!(\"Uncaught {smelt_error}\"); ::std::process::exit(1);"
+            };
             format!(
-                "if let Err(smelt_error) = {evaluation} {{ {}eprintln!(\"Uncaught {{smelt_error}}\"); ::std::process::exit(1); }}\n",
+                "if let Err(smelt_error) = {evaluation} {{ {}{report} }}\n",
                 print_flush(context)
             )
         }
@@ -406,20 +438,4 @@ fn startup_function_name(
         .function(function.id)
         .map(|name| name.as_str().to_owned())
         .ok_or_else(|| EmitError::new("module body has no planned Rust name"))
-}
-
-/// Catch an uncaught Python exit only after all of the program's cleanup
-/// (including its print guard) has run.
-pub(crate) fn fallible_main(context: &EmitContext, visibility: &str) -> String {
-    let error = crate::thrown::ERROR_BOX;
-    if context
-        .demand()
-        .has(crate::runtime_demand::Need::PySystemExit)
-    {
-        format!(
-            "{visibility}fn main() -> Result<::std::process::ExitCode, {error}> {{\n    SmeltPyException::finish(smelt_run_program())\n}}\nfn smelt_run_program() -> Result<(), {error}> {{\n"
-        )
-    } else {
-        format!("{visibility}fn main() -> Result<(), {error}> {{\n")
-    }
 }

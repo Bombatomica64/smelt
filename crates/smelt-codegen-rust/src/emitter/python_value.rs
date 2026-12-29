@@ -514,6 +514,7 @@ impl FunctionEmitter<'_> {
                 PyInstanceTarget::List => "List",
                 PyInstanceTarget::Dict => "Dict",
                 PyInstanceTarget::Set => "Set",
+                PyInstanceTarget::FrozenSet => "FrozenSet",
                 PyInstanceTarget::Tuple => "Tuple",
                 PyInstanceTarget::Class(_) => "",
             };
@@ -581,7 +582,20 @@ impl FunctionEmitter<'_> {
         Ok(left_ty == right_ty && self.is_lifted_type_param(left_ty))
     }
 
-    /// Renders `len(value)`, `abs(value)` or a unary operator of a value that a type parameter or
+    /// Renders the call that `opening` opens, whose last argument is the dynamic `value`.
+    fn python_opened_call(
+        &self,
+        opening: &str,
+        value: &Operand,
+    ) -> Result<RenderedCall, EmitError> {
+        let operand = self.python_operand(value)?;
+        Ok(RenderedCall::propagating(RustExpr::chain(format!(
+            "{opening}{})",
+            operand.looked_at().delimited()
+        ))))
+    }
+
+    /// Renders `len(value)`, `abs(value)`, a conversion or a unary operator of a value that a type parameter or
     /// a dynamic slot holds (`Rvalue::PyValueMeasured`).
     pub(in crate::emitter) fn python_measure_call(
         &self,
@@ -591,12 +605,11 @@ impl FunctionEmitter<'_> {
         let (method, function) = match measure {
             PyValueMeasure::Len => ("smelt_len", "smelt_py_len"),
             PyValueMeasure::Abs => ("smelt_abs", "smelt_py_abs"),
+            PyValueMeasure::Int => return self.python_opened_call("smelt_py_to_int(", value),
+            PyValueMeasure::Float => return self.python_opened_call("smelt_py_to_float(", value),
             PyValueMeasure::Neg | PyValueMeasure::Pos | PyValueMeasure::Invert => {
-                let operand = self.python_operand(value)?;
-                return Ok(RenderedCall::propagating(RustExpr::chain(format!(
-                    "smelt_py_unary(SmeltPyMeasure::{measure:?}, {operand})",
-                    operand = operand.looked_at().delimited()
-                ))));
+                let function = format!("smelt_py_unary(SmeltPyMeasure::{measure:?}, ");
+                return self.python_opened_call(&function, value);
             }
         };
         let call = if self.is_lifted_type_param(self.operand_ty(value)?) {

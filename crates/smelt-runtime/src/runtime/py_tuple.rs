@@ -117,6 +117,6 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyTuple<T> {
     }
 }
 
-impl<T: SmeltPyJson> SmeltPyJson for SmeltPyTuple<T> { fn py_json(&self, out: &mut String) { self.items.py_json(out); } }
+impl<T: SmeltPyJson> SmeltPyJson for SmeltPyTuple<T> { fn py_json(&self, out: &mut SmeltPyJsonText) { self.items.py_json(out); } }
 
 // @smelt:item-end

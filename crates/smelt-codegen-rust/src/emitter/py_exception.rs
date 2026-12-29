@@ -100,12 +100,19 @@ impl FunctionEmitter<'_> {
     /// `json.dumps(value)`: the runtime's `SmeltPyJson` encoding of the value
     /// at its own static type (`runtime/py_repr.rs`), never through the
     /// erased carrier, which cannot tell an `int` from a `float`. With an
-    /// `indent`, the one-line text is laid out by `smelt_py_json_indent`.
+    /// `indent`, the one-line text is laid out by `smelt_py_json_indent`. A
+    /// `refusable` value gives a `Result`.
     pub(super) fn py_json_dumps_expr(
         &self,
         value: &Operand,
         indent: Option<&Operand>,
+        refusable: bool,
     ) -> Result<RustExpr, EmitError> {
+        let encoder = if refusable {
+            "smelt_py_json_try_dumps"
+        } else {
+            "smelt_py_json_dumps"
+        };
         let ty = self.operand_ty(value)?;
         if !self.type_has_py_json(ty) {
             return Err(EmitError::new(format!(
@@ -114,19 +121,21 @@ impl FunctionEmitter<'_> {
             )));
         }
         let text = self.operand_borrow_expr(value)?;
-        let dumped = format!(
-            "smelt_py_json_dumps({text})",
-            text = text.looked_at().delimited()
-        );
-        Ok(RustExpr::atom(match indent {
-            Some(indent_operand) => format!(
+        let dumped = format!("{encoder}({text})", text = text.looked_at().delimited());
+        let Some(indent_operand) = indent else {
+            return Ok(RustExpr::atom(dumped));
+        };
+        let levels = self.operand_borrow_expr(indent_operand)?;
+        Ok(RustExpr::atom(if refusable {
+            format!(
+                "{dumped}.map(|smelt_text| smelt_py_json_indent(&smelt_text, {indent}))",
+                indent = levels.looked_at().delimited()
+            )
+        } else {
+            format!(
                 "smelt_py_json_indent(&{dumped}, {indent})",
-                indent = self
-                    .operand_borrow_expr(indent_operand)?
-                    .looked_at()
-                    .delimited()
-            ),
-            None => dumped,
+                indent = levels.looked_at().delimited()
+            )
         }))
     }
 
@@ -251,26 +260,6 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
     ) -> Result<RustExpr, EmitError> {
         let chain = self.py_class_tags_literal(classes);
-        if let [arg] = args
-            && classes
-                .first()
-                .and_then(|class| self.mir.symbols.get(*class))
-                == Some("SystemExit")
-        {
-            let status_expr = match self.mir.types.get(self.operand_ty(arg)?) {
-                Some(Type::PyInt) => Some("smelt_exit_code.to_i64_saturating().to_le_bytes()[0]"),
-                Some(Type::Bool) => Some("u8::from(smelt_exit_code)"),
-                Some(ty) if ty.is_bare_absent() => Some("0"),
-                _ => None,
-            };
-            if let Some(status) = status_expr {
-                let value = self.operand_expr(arg)?;
-                return Ok(RustExpr::atom(format!(
-                    "{{ let smelt_exit_code = {}; SmeltPyException::new({chain}, vec![SmeltPyException::arg(&smelt_exit_code)]).with_status({status}) }}",
-                    value.delimited()
-                )));
-            }
-        }
         let arg_texts = args
             .iter()
             .map(|arg| self.py_exception_arg_text(arg, &self.operand_expr(arg)?))

@@ -11,8 +11,8 @@ use oxc::ast::ast::{Argument, CallExpression, Expression};
 use oxc::regular_expression::{LiteralParser, Options};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ErasedPatternMethod, Expr, ExprKind, FunctionType, GlobalPatternMethod, Literal,
-    RegexMatchOp, Span, StringReplaceOp, Type,
+    Body, ErasedPatternMethod, Expr, ExprKind, FunctionType, GlobalPatternMethod, Literal, Span,
+    StringReplaceOp, Type,
 };
 use smelt_stdlib::RuleId;
 
@@ -530,11 +530,7 @@ impl ModuleBuilder<'_> {
             };
             let ty = self.ctx.krate.types.intern(Type::Bool);
             return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::RegexIsMatch {
-                    op: RegexMatchOp::Search,
-                    pattern,
-                    haystack,
-                },
+                kind: ExprKind::RegexIsMatch { pattern, haystack },
                 ty,
                 span: self.span(call.span.start, call.span.end),
             })));
@@ -579,11 +575,7 @@ impl ModuleBuilder<'_> {
         };
         let ty = self.ctx.krate.types.intern(Type::Bool);
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::RegexIsMatch {
-                op: RegexMatchOp::Search,
-                pattern,
-                haystack,
-            },
+            kind: ExprKind::RegexIsMatch { pattern, haystack },
             ty,
             span: self.span(call.span.start, call.span.end),
         })))

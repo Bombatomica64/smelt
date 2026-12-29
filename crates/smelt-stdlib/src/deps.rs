@@ -10,8 +10,6 @@ pub enum BackendDependency {
     SerdeJson,
     /// `regex` and `fancy-regex` for Python `re` matching.
     Regex,
-    /// Command line parsing for Python argparse.
-    Clap,
     /// `regress` for JavaScript `RegExp`: ECMAScript syntax and semantics,
     /// matched over UTF-16 code units (`utf16` feature).
     Regress,
@@ -216,11 +214,10 @@ pub const GENAWAITER: CrateRequirement = CrateRequirement::plain("genawaiter", "
 
 impl BackendDependency {
     /// Every backend dependency, in the order a generated manifest lists them.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 22] = [
         Self::Reqwest,
         Self::SerdeJson,
         Self::Regex,
-        Self::Clap,
         Self::Regress,
         Self::Rand,
         Self::Chrono,
@@ -268,10 +265,6 @@ impl BackendDependency {
                     CrateRequirement::with("serde", "1", &["derive"]),
                     CrateRequirement::with("serde_json", "1", &["preserve_order"]),
                 ];
-                CRATES
-            }
-            Self::Clap => {
-                const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("clap", "4")];
                 CRATES
             }
             Self::Regex => {

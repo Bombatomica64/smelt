@@ -94,16 +94,10 @@ impl RuntimeDemand {
                     self.add(Need::DepRegress);
                 }
             }
-            Rvalue::RegexIsMatch { .. } => {
-                self.add(Need::RegexOps);
-            }
-            Rvalue::RegexReplace { .. } => {
-                self.add(Need::RegexOps);
-            }
-            Rvalue::RegexSplit { .. } => {
-                self.add(Need::RegexOps);
-            }
-            Rvalue::RegexFind { .. } => {
+            Rvalue::RegexIsMatch { .. }
+            | Rvalue::RegexReplace { .. }
+            | Rvalue::RegexSplit { .. }
+            | Rvalue::RegexFind { .. } => {
                 self.add(Need::DepRegress);
             }
             Rvalue::StringRepeat { count_checked, .. } => {
@@ -295,7 +289,7 @@ impl RuntimeDemand {
                 self.add(Need::SmeltList);
             }
             Rvalue::StringSplit { .. } => {
-                self.add(Need::RegexOps);
+                self.add(Need::TextSplit);
             }
             Rvalue::JsonStringify { replacer, .. } => {
                 self.add(Need::Unknown);
@@ -526,16 +520,6 @@ impl RuntimeDemand {
             }
             Rvalue::ConsoleValue => self.add(Need::ConsoleObject),
             Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
-            Rvalue::PyArgv => self.add(Need::PyArgv),
-            Rvalue::PyParseArgs { parser, .. } => {
-                self.add(Need::PyParseArgs);
-                if parser.arguments.iter().any(|arg| arg.kind == smelt_hir::PyArgumentKind::Path) {
-                    self.add(Need::PyPath);
-                }
-            }
-            Rvalue::PyProcessRun { .. } => self.add(Need::PyProcessRun),
-            Rvalue::PyStdinRead => self.add(Need::PyStdinRead),
-            Rvalue::PyEnviron => self.add(Need::PyEnviron),
             Rvalue::ProcessEnv => self.add(Need::ProcessEnv),
             Rvalue::StreamWrite { .. } => self.add(Need::StreamWrite),
             Rvalue::PyWrite { .. } => self.add(Need::PyPrint),
@@ -661,9 +645,18 @@ impl RuntimeDemand {
                 ));
             }
             Rvalue::PyLibraryCall { function, .. } => {
-                let owner = function.row().rust.split("::").next().unwrap_or_default();
+                let row = function.row();
+                let owner = row.rust.split("::").next().unwrap_or_default();
+                if row.name.starts_with("sys.std") {
+                    self.add(Need::PyStandardFiles);
+                }
+                if row.name.starts_with("subprocess.") {
+                    self.add(Need::PyProcess);
+                }
                 match smelt_stdlib::PY_LIBRARY_CLASSES.iter().find(|class| class.rust == owner) {
                     Some(class) => self.add_stdlib_class(smelt_stdlib::StdlibClass::PyLibrary(class.class)),
+                    None if owner == "SmeltPyOs" => self.add(Need::PySystem),
+                    None if owner == "SmeltPyShutil" => self.add(Need::PyShutil),
                     None => self.add(Need::PyOsError),
                 }
             }

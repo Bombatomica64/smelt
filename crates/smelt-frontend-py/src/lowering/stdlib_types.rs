@@ -82,7 +82,13 @@ impl ModuleBuilder<'_> {
         }
         // `int(text, base)`: the base form only reads a string.
         if let ([text_arg, base_arg], PrimitiveCastOp::ToInt) = (call.arguments.args.as_ref(), op) {
-            let text = self.expression(text_arg, body)?;
+            let given = self.expression(text_arg, body)?;
+            let text = if self.is_python_value(Self::expr_ty(body, given)) {
+                let ty = self.intern_type(Type::PyStr);
+                body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: given }, ty, span })
+            } else {
+                given
+            };
             let base = self.expression(base_arg, body)?;
             if !matches!(self.ctx.krate.types.get(Self::expr_ty(body, text)), Some(Type::PyStr))
                 || !matches!(self.ctx.krate.types.get(Self::expr_ty(body, base)), Some(Type::PyInt))
@@ -125,6 +131,13 @@ impl ModuleBuilder<'_> {
         // `bool(x)` is `x`'s truth test, whatever its type.
         if op == PrimitiveCastOp::ToBool {
             return self.python_truth(operand, span, body).map(Some);
+        }
+        if self.is_python_value(Self::expr_ty(body, operand)) {
+            // What it holds answers, by a method the program may write.
+            self.program_code_ran();
+            let measure = if op == PrimitiveCastOp::ToInt { smelt_hir::PyValueMeasure::Int } else { smelt_hir::PyValueMeasure::Float };
+            let ty = self.intern_type(result_ty);
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::PyValueMeasured { measure, value: operand }, ty, span })));
         }
         if !matches!(operand_kind, Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)) {
             return Err(SmeltError::unsupported(

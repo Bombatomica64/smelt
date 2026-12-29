@@ -103,14 +103,11 @@ impl FunctionEmitter<'_> {
                 self.emit_body(out)?;
                 out.push_str("}\n\n");
             }
-            if self.function.can_throw {
-                out.push_str(&crate::startup::fallible_main(
-                    self.context,
-                    visibility_text,
-                ));
-            } else {
-                out.push_str(&format!("{visibility_text}fn main() {{\n"));
-            }
+            out.push_str(&crate::startup::main_opening(
+                self.context,
+                visibility_text,
+                self.function.can_throw,
+            ));
             out.push_str(crate::startup::print_scope(self.context));
             if self.function.is_async {
                 out.push_str(&Self::async_main_runtime_prologue(self.function.can_throw));

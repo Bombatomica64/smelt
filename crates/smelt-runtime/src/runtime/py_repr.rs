@@ -136,27 +136,56 @@ impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltJsMap<K, V> {
 // form, so an `int` and a `float` stay distinct where an erased number could
 // not tell them apart.
 
+/// The JSON text written so far, and what it could not write.
+#[allow(dead_code)]
+#[derive(Default)]
+struct SmeltPyJsonText {
+    text: String,
+    //~ `CPython`'s message for the first value or key that has no JSON form.
+    refused: Option<String>,
+}
+impl ::std::ops::Deref for SmeltPyJsonText {
+    type Target = String;
+    fn deref(&self) -> &String { &self.text }
+}
+impl ::std::ops::DerefMut for SmeltPyJsonText {
+    fn deref_mut(&mut self) -> &mut String { &mut self.text }
+}
+
 /// Python's `json.dumps` encoding of a value.
 #[allow(dead_code)]
 trait SmeltPyJson {
     //~ Append the JSON text of `self` to `out`.
-    fn py_json(&self, out: &mut String);
+    fn py_json(&self, out: &mut SmeltPyJsonText);
 }
 
 /// A dict key `json.dumps` accepts: its JSON object key text, quoted.
 #[allow(dead_code)]
 trait SmeltPyJsonKey {
     //~ Append the quoted key `json.dumps` writes for `self`.
-    fn py_json_key(&self, out: &mut String);
+    fn py_json_key(&self, out: &mut SmeltPyJsonText);
 }
 
 /// `json.dumps(value)` with the default arguments.
 #[allow(dead_code)]
 fn smelt_py_json_dumps<T: SmeltPyJson + ?Sized>(value: &T) -> String {
-    let mut out = String::new();
+    let mut out = SmeltPyJsonText::default();
     value.py_json(&mut out);
-    out
+    out.text
 }
+
+// @smelt:if py_value
+/// The same of a value that may hold one JSON has no form for: a `TypeError`.
+#[allow(dead_code)]
+fn smelt_py_json_try_dumps<T: SmeltPyJson + ?Sized>(value: &T) -> Result<String, Box<dyn ::std::error::Error>> {
+    let mut out = SmeltPyJsonText::default();
+    value.py_json(&mut out);
+    match out.refused {
+        None => Ok(out.text),
+        Some(message) => Err(SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&message)]).into_error()),
+    }
+}
+// @smelt:end
 
 /// Append `text` as a JSON string the way `CPython`'s `ensure_ascii` encoder
 /// writes it.
@@ -186,7 +215,7 @@ fn smelt_py_json_string(text: &str, out: &mut String) {
 
 /// Append the items of a sequence as `[a, b]`.
 #[allow(dead_code)]
-fn smelt_py_json_items<'a, T: SmeltPyJson + 'a>(items: impl IntoIterator<Item = &'a T>, out: &mut String) {
+fn smelt_py_json_items<'a, T: SmeltPyJson + 'a>(items: impl IntoIterator<Item = &'a T>, out: &mut SmeltPyJsonText) {
     out.push('[');
     for (index, item) in items.into_iter().enumerate() {
         if index > 0 { out.push_str(", "); }
@@ -197,7 +226,7 @@ fn smelt_py_json_items<'a, T: SmeltPyJson + 'a>(items: impl IntoIterator<Item = 
 
 /// Append the entries of a dict as `{"k": v}`.
 #[allow(dead_code)]
-fn smelt_py_json_entries<'a, K: SmeltPyJsonKey + 'a, V: SmeltPyJson + 'a>(entries: impl IntoIterator<Item = (&'a K, &'a V)>, out: &mut String) {
+fn smelt_py_json_entries<'a, K: SmeltPyJsonKey + 'a, V: SmeltPyJson + 'a>(entries: impl IntoIterator<Item = (&'a K, &'a V)>, out: &mut SmeltPyJsonText) {
     out.push('{');
     for (index, (key, value)) in entries.into_iter().enumerate() {
         if index > 0 { out.push_str(", "); }
@@ -218,44 +247,44 @@ fn smelt_py_json_float(value: f64) -> String {
 }
 
 //~ A parameter that its function changes is a `&mut`.
-impl<T: SmeltPyJson + ?Sized> SmeltPyJson for &mut T { fn py_json(&self, out: &mut String) { (**self).py_json(out); } }
-impl SmeltPyJson for i64 { fn py_json(&self, out: &mut String) { out.push_str(&self.to_string()); } }
-impl SmeltPyJson for f64 { fn py_json(&self, out: &mut String) { out.push_str(&smelt_py_json_float(*self)); } }
-impl SmeltPyJson for bool { fn py_json(&self, out: &mut String) { out.push_str(if *self { "true" } else { "false" }); } }
-impl SmeltPyJson for () { fn py_json(&self, out: &mut String) { out.push_str("null"); } }
-impl SmeltPyJson for [(); 0] { fn py_json(&self, out: &mut String) { out.push_str("[]"); } }
-impl SmeltPyJson for String { fn py_json(&self, out: &mut String) { smelt_py_json_string(self, out); } }
-impl<T: SmeltPyJson> SmeltPyJson for Option<T> { fn py_json(&self, out: &mut String) { match self { Some(value) => value.py_json(out), None => out.push_str("null") } } }
-impl<T: SmeltPyJson + ?Sized> SmeltPyJson for ::std::rc::Rc<T> { fn py_json(&self, out: &mut String) { (**self).py_json(out); } }
-impl<T: SmeltPyJson> SmeltPyJson for Vec<T> { fn py_json(&self, out: &mut String) { smelt_py_json_items(self, out); } }
+impl<T: SmeltPyJson + ?Sized> SmeltPyJson for &mut T { fn py_json(&self, out: &mut SmeltPyJsonText) { (**self).py_json(out); } }
+impl SmeltPyJson for i64 { fn py_json(&self, out: &mut SmeltPyJsonText) { out.push_str(&self.to_string()); } }
+impl SmeltPyJson for f64 { fn py_json(&self, out: &mut SmeltPyJsonText) { out.push_str(&smelt_py_json_float(*self)); } }
+impl SmeltPyJson for bool { fn py_json(&self, out: &mut SmeltPyJsonText) { out.push_str(if *self { "true" } else { "false" }); } }
+impl SmeltPyJson for () { fn py_json(&self, out: &mut SmeltPyJsonText) { out.push_str("null"); } }
+impl SmeltPyJson for [(); 0] { fn py_json(&self, out: &mut SmeltPyJsonText) { out.push_str("[]"); } }
+impl SmeltPyJson for String { fn py_json(&self, out: &mut SmeltPyJsonText) { smelt_py_json_string(self, out); } }
+impl<T: SmeltPyJson> SmeltPyJson for Option<T> { fn py_json(&self, out: &mut SmeltPyJsonText) { match self { Some(value) => value.py_json(out), None => out.push_str("null") } } }
+impl<T: SmeltPyJson + ?Sized> SmeltPyJson for ::std::rc::Rc<T> { fn py_json(&self, out: &mut SmeltPyJsonText) { (**self).py_json(out); } }
+impl<T: SmeltPyJson> SmeltPyJson for Vec<T> { fn py_json(&self, out: &mut SmeltPyJsonText) { smelt_py_json_items(self, out); } }
 
-impl SmeltPyJsonKey for String { fn py_json_key(&self, out: &mut String) { smelt_py_json_string(self, out); } }
-impl SmeltPyJsonKey for i64 { fn py_json_key(&self, out: &mut String) { out.push('"'); out.push_str(&self.to_string()); out.push('"'); } }
-impl SmeltPyJsonKey for f64 { fn py_json_key(&self, out: &mut String) { out.push('"'); out.push_str(&smelt_py_json_float(*self)); out.push('"'); } }
-impl SmeltPyJsonKey for bool { fn py_json_key(&self, out: &mut String) { out.push_str(if *self { "\"true\"" } else { "\"false\"" }); } }
+impl SmeltPyJsonKey for String { fn py_json_key(&self, out: &mut SmeltPyJsonText) { smelt_py_json_string(self, out); } }
+impl SmeltPyJsonKey for i64 { fn py_json_key(&self, out: &mut SmeltPyJsonText) { out.push('"'); out.push_str(&self.to_string()); out.push('"'); } }
+impl SmeltPyJsonKey for f64 { fn py_json_key(&self, out: &mut SmeltPyJsonText) { out.push('"'); out.push_str(&smelt_py_json_float(*self)); out.push('"'); } }
+impl SmeltPyJsonKey for bool { fn py_json_key(&self, out: &mut SmeltPyJsonText) { out.push_str(if *self { "\"true\"" } else { "\"false\"" }); } }
 
 // @smelt:if record
 impl<K: SmeltPyJsonKey + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: SmeltPyJson + Clone> SmeltPyJson for SmeltRecord<K, V> {
-    fn py_json(&self, out: &mut String) {
+    fn py_json(&self, out: &mut SmeltPyJsonText) {
         let store = self.store.borrow();
         smelt_py_json_entries(store.entries().map(|entry| (&entry.key, &entry.value)), out);
     }
 }
 // @smelt:end
 // @smelt:if dep_indexmap
-impl<K: SmeltPyJsonKey, V: SmeltPyJson> SmeltPyJson for ::indexmap::IndexMap<K, V> { fn py_json(&self, out: &mut String) { smelt_py_json_entries(self.iter(), out); } }
+impl<K: SmeltPyJsonKey, V: SmeltPyJson> SmeltPyJson for ::indexmap::IndexMap<K, V> { fn py_json(&self, out: &mut SmeltPyJsonText) { smelt_py_json_entries(self.iter(), out); } }
 // @smelt:end
 
 // @smelt:if js_keyed
 impl<K: SmeltPyJsonKey, V: SmeltPyJson> SmeltPyJson for SmeltJsMap<K, V> {
-    fn py_json(&self, out: &mut String) { smelt_py_json_entries(self.store.borrow().entries.iter().map(|(key, value)| (key, value)), out); }
+    fn py_json(&self, out: &mut SmeltPyJsonText) { smelt_py_json_entries(self.store.borrow().entries.iter().map(|(key, value)| (key, value)), out); }
 }
 // @smelt:end
 
 // @smelt:if py_value
 //~ What the value holds decides; a type JSON has no form for raises.
 impl SmeltPyJson for SmeltPyValue {
-    fn py_json(&self, out: &mut String) {
+    fn py_json(&self, out: &mut SmeltPyJsonText) {
         match (self, self.parts()) {
             (Self::None, _) => ().py_json(out),
             (Self::Bool(flag), _) => flag.py_json(out),
@@ -267,25 +296,26 @@ impl SmeltPyJson for SmeltPyValue {
             _ => match (smelt_py_member_number(self), smelt_py_member_text(self)) {
                 (Some(number), _) => number.py_json(out),
                 (_, Some(text)) => text.py_json(out),
-                (None, None) => smelt_py_json_refused(&format!("Object of type {} is not JSON serializable", self.type_name())),
+                (None, None) => out.refuse(format!("Object of type {} is not JSON serializable", self.type_name())),
             },
         }
     }
 }
 impl SmeltPyJsonKey for SmeltPyValue {
-    fn py_json_key(&self, out: &mut String) {
+    fn py_json_key(&self, out: &mut SmeltPyJsonText) {
         match self {
             Self::None => out.push_str("\"null\""),
             Self::Bool(flag) => flag.py_json_key(out),
             Self::Int(int) => int.py_json_key(out),
             Self::Float(float) => float.py_json_key(out),
             Self::Str(text) => text.py_json_key(out),
-            Self::Object(_) | Self::Callable(_) => smelt_py_json_refused(&format!("keys must be str, int, float, bool or None, not {}", self.type_name())),
+            Self::Object(_) | Self::Callable(_) => out.refuse(format!("keys must be str, int, float, bool or None, not {}", self.type_name())),
         }
     }
 }
-fn smelt_py_json_refused(message: &str) -> ! {
-    smelt_panic_throw(SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&message.to_owned())]).into_error())
+impl SmeltPyJsonText {
+    /// Remember why the value cannot be written: the first reason is the one raised.
+    fn refuse(&mut self, message: String) { self.refused.get_or_insert(message); }
 }
 // @smelt:end
 
@@ -294,7 +324,7 @@ fn smelt_py_json_refused(message: &str) -> ! {
 macro_rules! smelt_py_json_tuple {
     ($($name:ident $value:ident),+) => {
         impl<$($name: SmeltPyJson),+> SmeltPyJson for ($($name,)+) {
-            fn py_json(&self, out: &mut String) {
+            fn py_json(&self, out: &mut SmeltPyJsonText) {
                 let ($($value,)+) = self;
                 out.push('[');
                 let mut first = true;
@@ -317,7 +347,7 @@ smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e);
 smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f);
 
 // @smelt:if smelt_list
-impl<T: SmeltPyJson> SmeltPyJson for SmeltList<T> { fn py_json(&self, out: &mut String) { smelt_py_json_items(self.borrow().iter(), out); } }
+impl<T: SmeltPyJson> SmeltPyJson for SmeltList<T> { fn py_json(&self, out: &mut SmeltPyJsonText) { smelt_py_json_items(self.borrow().iter(), out); } }
 // @smelt:end
 
 // @smelt:item-end

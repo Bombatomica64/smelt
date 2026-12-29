@@ -164,64 +164,6 @@ fn smelt_stream_chunk_error(chunk: &SmeltUnknown) -> Box<dyn ::std::error::Error
 
 // @smelt:item-end
 
-// @smelt:item smelt_py_argv when py_argv
-/// Reads and imports of sys.argv share one mutable list.
-fn smelt_py_argv() -> SmeltList<String> {
-    thread_local! {
-        static ARGV: SmeltList<String> = ::std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>().into();
-    }
-    ARGV.with(Clone::clone)
-}
-
-// @smelt:item-end
-
-// @smelt:item smelt_py_process_run when py_process_run
-/// Direct argv execution. Capturing output leaves the child's stdin inherited.
-fn smelt_py_process_run(argv: &[&str], check: bool, stderr: Option<bool>) -> Result<String, Box<dyn ::std::error::Error>> {
-    use ::std::process::{Command, Stdio};
-    let (program, arguments) = argv.split_first().ok_or("empty command")?;
-    let mut command = Command::new(program);
-    command.args(arguments);
-    let (status, text) = if let Some(errors) = stderr {
-        let captured = command.stdin(Stdio::inherit()).output()?;
-        let decode = |bytes| String::from_utf8(bytes).map(|s| s.replace("\r\n", "\n").replace('\r', "\n"));
-        let stdout = decode(captured.stdout)?;
-        let stderr = decode(captured.stderr)?;
-        (captured.status, if errors { stderr } else { stdout })
-    } else {
-        (command.status()?, String::new())
-    };
-    if check && !status.success() {
-        return Err(format!("Command {argv:?} failed with {status}").into());
-    }
-    Ok(text)
-}
-
-// @smelt:item-end
-
-// @smelt:item smelt_py_stdin_read when py_stdin_read
-/// A second unbounded read resumes at EOF.
-fn smelt_py_stdin_read() -> Result<String, Box<dyn ::std::error::Error>> {
-    let text = ::std::io::read_to_string(::std::io::stdin().lock())?;
-    Ok(text.replace("\r\n", "\n").replace('\r', "\n"))
-}
-
-// @smelt:item-end
-
-// @smelt:item smelt_py_environ when py_environ
-/// Python's module mapping keeps writes visible through aliases. Never mutate
-/// the host environment, which other threads may be reading.
-fn smelt_py_environ() -> SmeltRecord<String, String> {
-    thread_local! {
-        static ENVIRON: SmeltRecord<String, String> = ::std::env::vars_os()
-            .map(|(key, value)| (key.to_string_lossy().into_owned(), value.to_string_lossy().into_owned()))
-            .collect();
-    }
-    ENVIRON.with(Clone::clone)
-}
-
-// @smelt:item-end
-
 // @smelt:item smelt_process_env when process_env
 /// `process.env` as a value: the variables the program was started with, and what it wrote since.
 //~ The date runtime computes in the zone of the profile whatever the host's `TZ` says.

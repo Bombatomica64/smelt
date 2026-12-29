@@ -191,10 +191,6 @@ impl<'mir> Held<'mir> {
                 Self::These(entries.iter().map(|(_, held)| held).collect())
             }
             Rvalue::VitestMockLastResolvedWith { expected, .. } => Self::These([expected].into()),
-            // A default comes back as the field it is for; the words are read.
-            Rvalue::PyParseArgs { values, error, .. } => {
-                Self::These(values.iter().chain(error).collect())
-            }
 
             // It is given none.
             Rvalue::GlobalGet { .. }
@@ -209,9 +205,6 @@ impl<'mir> Held<'mir> {
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessEnv
             | Rvalue::ProcessArgv
-            | Rvalue::PyArgv
-            | Rvalue::PyEnviron
-            | Rvalue::PyStdinRead
             | Rvalue::ConsoleValue
             | Rvalue::ProcessStream { .. }
             | Rvalue::DateNow
@@ -233,7 +226,6 @@ impl<'mir> Held<'mir> {
 
             // It looks: the result is made by it, or read out of one of them.
             Rvalue::Binary { .. }
-            | Rvalue::PyProcessRun { .. }
             | Rvalue::Unary { .. }
             | Rvalue::BoundField { .. }
             | Rvalue::GlobalTextPush { .. }

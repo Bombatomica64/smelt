@@ -67,3 +67,40 @@ fn module_tables_of_instances() -> TestResult {
         "the values of a module's dictionary lost their class",
     )
 }
+
+/// Behaviour, against `CPython`: `dict.get` with a default of another type than the
+/// values answers one of the two; the module's `__doc__` is its cleaned docstring.
+#[test]
+fn dict_get_other_default() -> TestResult {
+    verified_program("dict_get_other_default").map(drop)
+}
+
+/// A display that holds something holds what is put in it later too.
+#[test]
+fn displays_filled_later() -> TestResult {
+    verified_program("displays_filled_later").map(drop)
+}
+
+/// A variable without an annotation holds every value it is given.
+#[test]
+fn variables_bound_again() -> TestResult {
+    verified_program("variables_bound_again").map(drop)
+}
+
+/// An empty container is of the type of the place it goes to.
+#[test]
+fn containers_put_in_typed_places() -> TestResult {
+    verified_program("containers_put_in_typed_places").map(drop)
+}
+
+/// A nested function's comprehension reads what the outer one's made.
+#[test]
+fn comprehensions_in_nested_functions() -> TestResult {
+    verified_program("comprehensions_in_nested_functions").map(drop)
+}
+
+/// A `lambda` in `*args` takes its types from the parameter.
+#[test]
+fn lambdas_in_star_args() -> TestResult {
+    verified_program("lambdas_in_star_args").map(drop)
+}
