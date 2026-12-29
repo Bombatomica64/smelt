@@ -985,6 +985,13 @@ fn console_inspect_layout() -> TestResult {
     verify_node_parity("console_inspect_layout")
 }
 
+/// `console.log` breaks a value over lines at the width at which `util.inspect`
+/// does, and not one character before.
+#[test]
+fn console_line_width() -> TestResult {
+    verify_node_parity("console_line_width")
+}
+
 /// A class stored in a value keeps its identity for `instanceof` and `new`.
 #[test]
 fn class_values() -> TestResult {
