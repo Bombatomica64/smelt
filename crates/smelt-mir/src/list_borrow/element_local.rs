@@ -19,13 +19,15 @@
 //!    copy. Inspecting it, reading a field of it and handing it to a call
 //!    only look at it. A final transfer into a dictionary can copy directly
 //!    from the view at insertion, skipping the copy on paths that skip it.
-//! 2. **May the list be written while the view lives?** The binding's guard
-//!    lives until the local is assigned again or the frame ends, so every
-//!    statement reachable from the definition before it runs again is
-//!    checked: the code it runs, by the same [`Effect`] and caller
+//! 2. **May the list be written while the view lives?** Left alone, the
+//!    binding's guard lives until the local is assigned again or the frame
+//!    ends, so every statement reachable from the definition before it runs
+//!    again is checked: the code it runs, by the same [`Effect`] and caller
 //!    requirements as an element read, must not write the list; and the
 //!    list local itself must not be rebound or moved (the binding borrows
-//!    it). Unsure answers release, as everywhere in this module.
+//!    it). Where one of them does, the guard can be given back after the last
+//!    use ([`LoanEnd`]), and only the statements up to there are checked
+//!    ([`crate::loan`]). Unsure answers release, as everywhere in this module.
 //!
 //! A local passing both is [`ElementLocalVerdict::View`]. Others keep the copy.
 
@@ -35,8 +37,9 @@ use super::{
     Analysis, BodyFacts, Effect, Frame, HazardRoute, LocalTarget, ReqKey, Site, local_index,
 };
 use crate::list_escape::{EscapeReason, ValueUse, rvalue_value_uses};
+use crate::loan::{self, Point};
 use crate::{
-    BodyKey, Callee, LocalId, LocalInit, Operand, Place, Read, Rvalue, Statement, Terminator,
+    BodyKey, BodyOwner, Callee, LocalId, LocalInit, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
 /// A use of an element local that needs an owned value.
@@ -111,7 +114,7 @@ pub enum ElementLocalVerdict {
 }
 
 /// A local bound to a list element read, and its verdict.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElementLocal {
     /// The body holding the local.
     pub body: BodyKey,
@@ -121,7 +124,25 @@ pub struct ElementLocal {
     pub list: LocalId,
     /// The verdict.
     pub verdict: ElementLocalVerdict,
+    /// Where a view must give its guard back. None: it may keep it until the
+    /// local is assigned again or the frame ends.
+    pub ends: Vec<LoanEnd>,
 }
+
+/// A place where the guard of a view is given back, by the block's position
+/// and the statement's in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LoanEnd {
+    /// Right after a statement: the last that uses the value on this way.
+    After(usize, usize),
+    /// Before the first statement of a block that no longer uses it, or before
+    /// the call the block consists of.
+    Before(usize),
+}
+
+/// What the range of a view rests on: the requirements on callers, and where
+/// its guard is given back.
+pub(super) type Range = (Vec<ReqKey>, Vec<LoanEnd>);
 
 /// An element local whose verdict waits on caller requirements.
 pub(super) struct PendingLocal {
@@ -129,6 +150,8 @@ pub(super) struct PendingLocal {
     pub(super) position: usize,
     /// The requirements its range rests on.
     pub(super) requirements: Vec<ReqKey>,
+    /// The range up to the last use, for when one of those fails.
+    pub(super) shorter: Option<Range>,
 }
 
 /// One walk over a view's range: the list at stake, the body's cached site
@@ -150,6 +173,117 @@ struct Candidate {
     list: LocalId,
     /// The defining statement.
     site: Site,
+}
+
+/// The statements and terminators of a body as [`crate::loan`] sees them, for
+/// one candidate.
+struct BodyPoints {
+    /// The points, block after block, each block's terminator last.
+    points: Vec<Point>,
+    /// Where each is.
+    sites: Vec<Site>,
+    /// The points that lead to each.
+    before: Vec<Vec<usize>>,
+    /// The points a throw or a caught exception leads to.
+    caught: HashSet<usize>,
+    /// The terminators in front of which the guard can be given back: calls
+    /// that no handler of the body catches.
+    calls: HashSet<usize>,
+}
+
+impl BodyPoints {
+    /// The points of `body`, where a read of one of `names` uses the value.
+    /// `None` for a body with a block that does not end, or an edge to none.
+    fn of(body: &BodyFacts<'_>, candidate: &Candidate, names: &HashSet<LocalId>) -> Option<Self> {
+        let mut starts = HashMap::new();
+        let mut count = 0usize;
+        for block in body.blocks {
+            starts.insert(block.id, count);
+            count = count.checked_add(block.statements.len())?.checked_add(1)?;
+        }
+        let mut found = Self {
+            points: Vec::with_capacity(count),
+            sites: Vec::with_capacity(count),
+            before: vec![Vec::new(); count],
+            caught: HashSet::new(),
+            calls: HashSet::new(),
+        };
+        for (position, block) in body.blocks.iter().enumerate() {
+            let block_index = u32::try_from(position).ok()?;
+            for (statement_position, statement) in block.statements.iter().enumerate() {
+                let site = (block_index, u32::try_from(statement_position).ok()?);
+                let following = found.points.len().checked_add(1)?;
+                found.push(
+                    site,
+                    Point {
+                        reads: site == candidate.site,
+                        uses: names.iter().any(|name| statement.reads_local(*name)),
+                        ends: false,
+                        next: vec![following],
+                    },
+                )?;
+            }
+            let terminator = block.terminator.as_ref()?;
+            let mut next = Vec::new();
+            for edge in terminator.edges() {
+                let target = *starts.get(&edge.target)?;
+                next.push(target);
+                if let Terminator::Call { unwind, .. } | Terminator::Await { unwind, .. } =
+                    terminator
+                    && unwind.is_some_and(|handler| handler.catch_block == edge.target)
+                {
+                    found.caught.insert(target);
+                }
+            }
+            if matches!(terminator, Terminator::Call { unwind: None, .. }) {
+                found.calls.insert(found.points.len());
+            }
+            found.push(
+                (block_index, u32::MAX),
+                Point {
+                    reads: false,
+                    uses: names.iter().any(|name| terminator.reads_local(*name)),
+                    ends: false,
+                    next,
+                },
+            )?;
+        }
+        Some(found)
+    }
+
+    /// Add the next point.
+    fn push(&mut self, site: Site, point: Point) -> Option<()> {
+        for next in &point.next {
+            self.before.get_mut(*next)?.push(self.points.len());
+        }
+        self.points.push(point);
+        self.sites.push(site);
+        Some(())
+    }
+
+    /// Where the guard is given back on the way from the point `from`, where
+    /// the value is live, to `to`, where it is not. `None` where it cannot be:
+    /// some other way to `to` does not hold it, `to` is reached by a throw,
+    /// or no statement stands there. An assignment of the local gives the old
+    /// guard back by itself, but only once the new value is read.
+    fn end_between(&self, from: usize, to: usize, live: &[bool]) -> Option<LoanEnd> {
+        if self.points.get(to)?.reads {
+            return None;
+        }
+        let (block, statement) = *self.sites.get(from)?;
+        if statement != u32::MAX {
+            return Some(LoanEnd::After(
+                usize::try_from(block).ok()?,
+                usize::try_from(statement).ok()?,
+            ));
+        }
+        let (target, first) = *self.sites.get(to)?;
+        let held = |point: &usize| live.get(*point).copied().unwrap_or_default();
+        ((first != u32::MAX || self.calls.contains(&to))
+            && !self.caught.contains(&to)
+            && self.before.get(to)?.iter().all(held))
+        .then_some(LoanEnd::Before(usize::try_from(target).ok()?))
+    }
 }
 
 /// Every element local found, and those whose verdict waits on caller
@@ -180,16 +314,26 @@ impl Analysis<'_> {
                     None if self.body_suspends(body.key) => {
                         Err(ElementLocalVerdict::Released(RangeHazard::Suspends))
                     }
-                    None => self
-                        .range_requirements(body, &candidate, &mut effects)
-                        .map_err(ElementLocalVerdict::Released),
+                    None => match self.range_requirements(body, &candidate, &mut effects) {
+                        Ok(requirements) => Ok((requirements, Vec::new())),
+                        Err(hazard) => self
+                            .range_to_last_use(body, &candidate, &mut effects)
+                            .ok_or(ElementLocalVerdict::Released(hazard)),
+                    },
                 };
+                let mut ends = Vec::new();
                 let verdict = match outcome {
-                    Ok(requirements) => {
+                    Ok((requirements, given_back)) => {
+                        ends = given_back;
                         if !requirements.is_empty() {
+                            let shorter = ends
+                                .is_empty()
+                                .then(|| self.range_to_last_use(body, &candidate, &mut effects))
+                                .flatten();
                             pending.push(PendingLocal {
                                 position: locals.len(),
                                 requirements,
+                                shorter,
                             });
                         }
                         ElementLocalVerdict::View
@@ -201,6 +345,7 @@ impl Analysis<'_> {
                     local: candidate.local,
                     list: candidate.list,
                     verdict,
+                    ends,
                 });
             }
         }
@@ -370,6 +515,90 @@ impl Analysis<'_> {
             until: candidate.site,
         };
         self.writes_between(body, candidate.list, stretch, effects)
+    }
+
+    /// The range of the candidate when its guard is given back after the last
+    /// use, or `None` where a statement up to there may write or rebind the
+    /// list ([`crate::loan`]).
+    ///
+    /// The guard can only be given back where every way there holds it, and
+    /// where a statement stands to do it at. Past any other end of the value's
+    /// life the guard counts as held until the local is assigned again.
+    fn range_to_last_use(
+        &self,
+        body: &BodyFacts<'_>,
+        candidate: &Candidate,
+        effects: &mut HashMap<Site, Effect>,
+    ) -> Option<Range> {
+        let flow = BodyPoints::of(body, candidate, &self.named_through(body, candidate.local))?;
+        let mut points = flow.points.clone();
+        let (live, ends) = loop {
+            let live = loan::live(&points);
+            let mut ends = Vec::new();
+            let mut held_on = Vec::new();
+            for (index, point) in flow.points.iter().enumerate() {
+                // The read itself takes the guard, whether or not it is used.
+                if !point.reads && !live.get(index).copied().unwrap_or_default() {
+                    continue;
+                }
+                for next in &point.next {
+                    if live.get(*next).copied().unwrap_or_default() {
+                        continue;
+                    }
+                    match flow.end_between(index, *next, &live) {
+                        Some(end) if ends.contains(&end) => {}
+                        Some(end) => ends.push(end),
+                        None => held_on.push(*next),
+                    }
+                }
+            }
+            if held_on.is_empty() {
+                break (live, ends);
+            }
+            while let Some(index) = held_on.pop() {
+                let point = points.get_mut(index)?;
+                if !std::mem::replace(&mut point.uses, true) && !point.reads {
+                    held_on.extend(point.next.iter().copied());
+                }
+            }
+        };
+        let mut walk = RangeWalk {
+            list: candidate.list,
+            effects,
+            requirements: HashSet::new(),
+        };
+        for ((point, site), held) in points.iter_mut().zip(&flow.sites).zip(&live) {
+            point.ends = *held && self.check_range_site(body, *site, &mut walk).is_err();
+        }
+        loan::ended_at(&points, &live)
+            .is_none()
+            .then(|| (walk.requirements.into_iter().collect(), ends))
+    }
+
+    /// `local`, and the temporaries that only name a field reached from it:
+    /// where one is used, the generated code reads `local`.
+    fn named_through(&self, body: &BodyFacts<'_>, local: LocalId) -> HashSet<LocalId> {
+        let mut found = HashSet::from([local]);
+        let owner = match body.key {
+            BodyKey::Function(id) => BodyOwner::Function(id),
+            BodyKey::Closure(id) => BodyOwner::Closure(id),
+        };
+        let Some(names) = self.field_names().of(owner) else {
+            return found;
+        };
+        loop {
+            let before = found.len();
+            found.extend(
+                names
+                    .iter()
+                    .filter(|(_, (root, _))| found.contains(root))
+                    .map(|(temp, _)| *temp)
+                    .collect::<Vec<_>>(),
+            );
+            if found.len() == before {
+                return found;
+            }
+        }
     }
 
     /// The caller requirements under which no statement of `stretch` in `body`

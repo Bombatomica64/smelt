@@ -416,7 +416,9 @@ impl FunctionEmitter<'_> {
         statement: &Statement,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        self.give_back_before(statement, out)?;
         self.write_statement(statement, out)?;
+        self.give_back_after(statement, out)?;
         self.flow.walk_item(None);
         Ok(())
     }

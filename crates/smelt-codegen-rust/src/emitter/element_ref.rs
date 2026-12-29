@@ -48,6 +48,10 @@
 //! every read of it is the place `(*item)`: a borrow use lends `&(*item)`, a
 //! use needing a `T` copies out of it (`(*item).clone()`, never a move).
 //!
+//! Where the list is written later on, the analysis says after which statement
+//! the view is no longer used ([`smelt_mir::list_borrow::LoanEnd`]), and
+//! [`FunctionEmitter::give_back_after`] writes `drop(item);` there.
+//!
 //! Requirements, checked by the `list_element_local_view` node-parity fixture
 //! (and its planted defect: forcing a view over a released local panics
 //! "already borrowed") and the analysis tests:
@@ -62,7 +66,18 @@
 use super::*;
 use crate::runtime_demand::Need;
 use crate::rust::{RustExpr, RustType};
-use smelt_mir::list_borrow::ElementBorrow;
+use smelt_mir::list_borrow::{ElementBorrow, LoanEnd};
+
+/// The views given back at one statement.
+#[derive(Default)]
+pub(super) struct GivenBack {
+    /// Those no longer used when it starts.
+    before: Vec<LocalId>,
+    /// Those it is the last to use.
+    after: Vec<LocalId>,
+    /// Whether it has been written.
+    written: std::cell::Cell<bool>,
+}
 
 /// What an emitter is rendering.
 #[derive(Clone, Copy, Default)]
@@ -271,6 +286,92 @@ impl FunctionEmitter<'_> {
             | Place::Index { base: local, .. } => self.is_element_view(*local),
             Place::Global { .. } => false,
         }
+    }
+
+    /// Whether the view `local` gives its guard back before the local is
+    /// assigned again or the frame ends.
+    pub(super) fn is_given_back(&self, local: LocalId) -> bool {
+        self.given_back()
+            .values()
+            .any(|at| at.before.contains(&local) || at.after.contains(&local))
+    }
+
+    /// Writes the end of the views that are no longer used when `at` starts: a
+    /// statement, or the callee of the call its block consists of.
+    pub(super) fn give_back_before<T>(&self, at: &T, out: &mut String) -> Result<(), EmitError> {
+        let Some(at) = self.given_back().get(&std::ptr::from_ref(at).cast()) else {
+            return Ok(());
+        };
+        at.written.set(true);
+        self.give_back(&at.before, out)
+    }
+
+    /// Writes the end of the views that `statement`, just written, is the last
+    /// to use.
+    pub(super) fn give_back_after(
+        &self,
+        statement: &Statement,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        match self.given_back().get(&std::ptr::from_ref(statement).cast()) {
+            Some(at) => self.give_back(&at.after, out),
+            None => Ok(()),
+        }
+    }
+
+    /// Writes `drop(view);` for each of `views`.
+    fn give_back(&self, views: &[LocalId], out: &mut String) -> Result<(), EmitError> {
+        for view in views {
+            out.push_str(&format!("    drop({});\n", self.local_name(*view)?));
+        }
+        Ok(())
+    }
+
+    /// Refuses a body in which some view was to be given back at a statement
+    /// that was folded into another: its guard would meet a write of the list.
+    pub(super) fn check_given_back(&self) -> Result<(), EmitError> {
+        if self.given_back().values().all(|at| at.written.get()) {
+            Ok(())
+        } else {
+            Err(EmitError::new(
+                "a view of a list element is not given back before the list may be written",
+            ))
+        }
+    }
+
+    /// Where the views of this body are given back.
+    fn given_back(&self) -> &HashMap<*const (), GivenBack> {
+        self.given_back.get_or_init(|| {
+            let mut found: HashMap<*const (), GivenBack> = HashMap::new();
+            let Some(body) = self.list_body.filter(|_| !self.element_views().is_empty()) else {
+                return found;
+            };
+            for (local, end) in self.context.list_borrow_facts(self.mir).loan_ends(body) {
+                let (block, statement) = match end {
+                    LoanEnd::After(block, statement) => (block, statement),
+                    LoanEnd::Before(block) => (block, 0),
+                };
+                if !self.is_element_view(local) {
+                    continue;
+                }
+                let Some(ending) = self.function.blocks.get(block) else {
+                    continue;
+                };
+                let at = match (ending.statements.get(statement), &ending.terminator) {
+                    (Some(at), _) => std::ptr::from_ref(at).cast(),
+                    (None, Some(Terminator::Call { callee, .. })) => {
+                        std::ptr::from_ref(callee).cast()
+                    }
+                    _ => continue,
+                };
+                let ends = found.entry(at).or_default();
+                match end {
+                    LoanEnd::After(..) => ends.after.push(local),
+                    LoanEnd::Before(_) => ends.before.push(local),
+                }
+            }
+            found
+        })
     }
 
     /// The declared type of an element view binding,
