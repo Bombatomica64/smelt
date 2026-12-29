@@ -1,7 +1,7 @@
 //! Unions of string literals.
 
 use crate::common::{TestResult, ensure};
-use crate::verified_program;
+use crate::{verified_program, verify_decided_difference};
 
 /// Behaviour, against Node: variables of a union of string literals, with texts from
 /// inside and outside the union, beside an absent value, and given to other unions.
@@ -10,7 +10,16 @@ use crate::verified_program;
 /// enum of that union, and one that any text can get into is a string.
 #[test]
 fn literal_unions() -> TestResult {
-    let modules = ["absences.ts", "conversions.ts", "texts.ts", "variables.ts"];
+    let modules = [
+        "absences.ts",
+        "classes.ts",
+        "conversions.ts",
+        "records.ts",
+        "shapes.ts",
+        "texts.ts",
+        "variables.ts",
+        "wrong_text.ts",
+    ];
     let program = verified_program("literal_unions", &modules)?;
     for line in [
         "fn next(mode: Gear) -> Gear {",
@@ -26,6 +35,10 @@ fn literal_unions() -> TestResult {
         "(m: Option<Option<Mode>>) -> JsString {",
         // The body of the generic function brings in any text.
         "let mut b: JsString;",
+        // Properties a constructor stores.
+        "fn new(mode: Mode, speed: Option<Mode>) -> Self {",
+        // What tells the records of a union apart.
+        "kind: CircleOrRectOrSquare,",
     ] {
         ensure(
             program.contains(line),
@@ -33,4 +46,11 @@ fn literal_unions() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// Which text tells a record of a union apart is checked where it is parsed, also when
+/// the property is an enum with the texts of all of them.
+#[test]
+fn literal_union_from_json() -> TestResult {
+    verify_decided_difference("literal_union_from_json")
 }

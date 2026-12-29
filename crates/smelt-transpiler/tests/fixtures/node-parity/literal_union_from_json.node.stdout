@@ -1,0 +1,4 @@
+dot dot
+line line
+other other
+line dot { kind: 'line', from: { kind: 'dot', x: 1 }, length: 2 }
