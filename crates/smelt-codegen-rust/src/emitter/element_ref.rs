@@ -574,6 +574,8 @@ impl FunctionEmitter<'_> {
             || !self.copy_costs(*item_ty)
             || self.local_uses_shared_capture_storage(local)
             || self.local_uses_shared_capture_storage(list)
+            // Read out of a cell, the list is a borrow that ends with the statement.
+            || self.local_binding(list)?.shared_cell().is_some()
             || self.local_is_maybe_unbound(local)?
             || self.local_is_maybe_unbound(list)?
             || self.local_may_be_used_before_assignment(local)?
