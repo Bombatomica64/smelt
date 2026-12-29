@@ -4110,8 +4110,8 @@ fn generic_union_return_erased_arg() -> TestResult {
         "fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T, d: JsString) -> SmeltUnion",
         "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T, raw: &JsString)",
         "fn id<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T) -> T",
-        "pick(5.0, JsString::from(\"dflt\"))",
-        "or_text(&5.0, &JsString::from(\"0\"))",
+        "pick(5.0, smelt_text!(\"dflt\").clone())",
+        "or_text(&5.0, smelt_text!(\"0\"))",
     ] {
         ensure(
             program.contains(typed),

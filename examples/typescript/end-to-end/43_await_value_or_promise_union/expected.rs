@@ -5266,6 +5266,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5888,8 +5901,8 @@ pub(crate) async fn run() -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_14: SmeltFuture<f64> = match _smelt_tmp_13 { SmeltUnion7::M0(value) => SmeltFuture::<f64>::resolved(value), SmeltUnion7::M1(value) => value };
     deferred_number = _smelt_tmp_14.await?;
     _smelt_tmp_16 = direct.value + deferred.value;
-    _smelt_tmp_17 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_16));
-    _smelt_tmp_18 = _smelt_tmp_17 + &JsString::from("/");
+    _smelt_tmp_17 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_16));
+    _smelt_tmp_18 = _smelt_tmp_17 + smelt_text!("/");
     _smelt_tmp_19 = direct_number + deferred_number;
     _smelt_tmp_20 = _smelt_tmp_18 + &JsString::from(smelt_number_to_string(_smelt_tmp_19));
     return Ok(_smelt_tmp_20);

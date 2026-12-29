@@ -5263,6 +5263,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6240,7 +6253,7 @@ fn main() {
     let _smelt_tmp_6: f64;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: f64;
-    let _smelt_tmp_2: SmeltRecordb0f9eed1febccdc3 = SmeltRecordb0f9eed1febccdc3 { user_id: 7.0, first_name: JsString::from("Ada") };
+    let _smelt_tmp_2: SmeltRecordb0f9eed1febccdc3 = SmeltRecordb0f9eed1febccdc3 { user_id: 7.0, first_name: smelt_text!("Ada").clone() };
     let _smelt_tmp_3: SmeltRecordeb2c9e7c403ea014 = snake(&_smelt_tmp_2);
     out = _smelt_tmp_3;
     _smelt_tmp_4 = JsString::from(smelt_json_text(&out).expect("JSON serialization failed"));

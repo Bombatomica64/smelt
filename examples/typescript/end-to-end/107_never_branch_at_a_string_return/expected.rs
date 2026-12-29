@@ -5169,6 +5169,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5902,7 +5915,7 @@ fn main() {
     let _smelt_tmp_1: bool = !closure_arg_0.clone().is_shared();
     if _smelt_tmp_1 {
     _smelt_tmp_2 = closure_arg_0.byte_length();
-    _smelt_tmp_3 = JsString::from("bytes:") + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
+    _smelt_tmp_3 = smelt_text!("bytes:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
     return _smelt_tmp_3;
     } else {
     return match smelt_not_null(closure_arg_0.into_smelt_unknown(), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
@@ -5931,7 +5944,7 @@ pub(crate) fn describe_block(buffer: SmeltArrayBuffer) -> JsString {
     let _smelt_tmp_1: bool = !buffer.clone().is_shared();
     if _smelt_tmp_1 {
     _smelt_tmp_2 = buffer.byte_length();
-    _smelt_tmp_3 = JsString::from("block:") + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
+    _smelt_tmp_3 = smelt_text!("block:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
     return _smelt_tmp_3;
     } else {
     return match smelt_not_null(buffer.into_smelt_unknown(), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };

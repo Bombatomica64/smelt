@@ -5180,6 +5180,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5983,17 +5996,17 @@ pub(crate) fn describe(maker: SmeltUnion4) -> JsString {
     _smelt_tmp_3 = (match maker { SmeltUnion4::M1(value) => value, SmeltUnion4::M0(_) => smelt_throw_union_arm("function", "boolean") }).clone();
     buffer = (_smelt_tmp_3)(4.0);
     _smelt_tmp_5 = buffer.byte_length();
-    _smelt_tmp_6 = JsString::from("bytes=") + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
+    _smelt_tmp_6 = smelt_text!("bytes=").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
     return _smelt_tmp_6;
     } else {
     _smelt_tmp_7 = match maker { SmeltUnion4::M0(value) => value, SmeltUnion4::M1(_) => smelt_throw_union_arm("boolean", "function") };
-    _smelt_tmp_8 = JsString::from("flag=") + &JsString::from(_smelt_tmp_7.to_string());
+    _smelt_tmp_8 = smelt_text!("flag=").clone() + &JsString::from(_smelt_tmp_7.to_string());
     return _smelt_tmp_8;
     }
 }
 
 pub(crate) fn label(maker: &SmeltUnion4) -> JsString {
     let _smelt_tmp_1: JsString = JsString::from(match maker { SmeltUnion4::M0(_) => "boolean", SmeltUnion4::M1(_) => "function" });
-    let _smelt_tmp_2: JsString = JsString::new() + &_smelt_tmp_1;
+    let _smelt_tmp_2: JsString = smelt_text!("").clone() + &_smelt_tmp_1;
     return _smelt_tmp_2;
 }

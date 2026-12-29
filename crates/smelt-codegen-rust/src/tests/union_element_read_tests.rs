@@ -36,7 +36,7 @@ fn tuple_and_list_element_reads_project_each_arm() {
     assert!(body.contains("(smelt_union_arm).borrow().get("), "{body}");
     assert!(body.contains("(smelt_union_arm.len() as f64)"), "{body}");
     // `head[1]['id']`: each record arm is read by key.
-    assert!(body.contains("smelt_union_arm.get(&"), "{body}");
+    assert!(body.contains("smelt_union_arm.get(smelt_text!("), "{body}");
     // None of these reads goes through the erased carrier.
     assert!(
         !body.contains("into_smelt_unknown()"),

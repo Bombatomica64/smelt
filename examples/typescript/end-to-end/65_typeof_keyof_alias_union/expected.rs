@@ -5251,6 +5251,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5785,25 +5798,25 @@ fn main() {
     let _smelt_tmp_14: SmeltList<SmeltList<JsString>>;
     let _smelt_tmp_15: SmeltHeaders;
     let _smelt_tmp_18: SmeltRecord<JsString, JsString>;
-    let mimes: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("json"), JsString::from("application/json")), (JsString::from("text"), JsString::from("text/plain"))]);
-    let declared: JsString = mimes.get(&JsString::from("json")).expect("missing field").clone();
-    let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("Content-Type"), declared)]);
-    let _smelt_tmp_4: JsString = header_of(&(SmeltUnion6::M1(_smelt_tmp_3)), JsString::from("content-type"));
+    let mimes: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("json").clone(), smelt_text!("application/json").clone()), (smelt_text!("text").clone(), smelt_text!("text/plain").clone())]);
+    let declared: JsString = mimes.get(smelt_text!("json")).expect("missing field").clone();
+    let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("Content-Type").clone(), declared)]);
+    let _smelt_tmp_4: JsString = header_of(&(SmeltUnion6::M1(_smelt_tmp_3)), smelt_text!("content-type").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
-    _smelt_tmp_6 = (JsString::from("x-kind"), JsString::from("pairs"));
+    _smelt_tmp_6 = (smelt_text!("x-kind").clone(), smelt_text!("pairs").clone());
     _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_6]; smelt_list_items });
-    let _smelt_tmp_8: JsString = header_of(&(SmeltUnion6::M0(_smelt_tmp_7)), JsString::from("x-kind"));
+    let _smelt_tmp_8: JsString = header_of(&(SmeltUnion6::M0(_smelt_tmp_7)), smelt_text!("x-kind").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
-    _smelt_tmp_10 = SmeltRecord::from([(JsString::from("x-kind"), JsString::from("record"))]);
-    let _smelt_tmp_11: JsString = header_of(&(SmeltUnion6::M1(_smelt_tmp_10)), JsString::from("x-kind"));
+    _smelt_tmp_10 = SmeltRecord::from([(smelt_text!("x-kind").clone(), smelt_text!("record").clone())]);
+    let _smelt_tmp_11: JsString = header_of(&(SmeltUnion6::M1(_smelt_tmp_10)), smelt_text!("x-kind").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
-    _smelt_tmp_13 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-kind"), JsString::from("headers")]; smelt_list_items });
+    _smelt_tmp_13 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("x-kind").clone(), smelt_text!("headers").clone()]; smelt_list_items });
     _smelt_tmp_14 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_13]; smelt_list_items });
     _smelt_tmp_15 = SmeltHeaders::from_pairs(_smelt_tmp_14.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
-    let _smelt_tmp_16: JsString = header_of(&(SmeltUnion6::M2(_smelt_tmp_15)), JsString::from("x-kind"));
+    let _smelt_tmp_16: JsString = header_of(&(SmeltUnion6::M2(_smelt_tmp_15)), smelt_text!("x-kind").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
-    _smelt_tmp_18 = SmeltRecord::from([(JsString::from("Content-Type"), mimes.get(&JsString::from("text")).expect("missing field").clone())]);
-    let _smelt_tmp_19: JsString = header_of(&(SmeltUnion6::M1(_smelt_tmp_18)), JsString::from("x-missing"));
+    _smelt_tmp_18 = SmeltRecord::from([(smelt_text!("Content-Type").clone(), mimes.get(smelt_text!("text")).expect("missing field").clone())]);
+    let _smelt_tmp_19: JsString = header_of(&(SmeltUnion6::M1(_smelt_tmp_18)), smelt_text!("x-missing").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_19)); };
     return;
 }
@@ -5818,6 +5831,6 @@ use super::*;
 pub(crate) fn header_of(init: &SmeltUnion6, name: JsString) -> JsString {
     let copied: SmeltHeaders = match init.clone() { SmeltUnion6::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion6::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion6::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) };
     let _smelt_tmp_4: Option<JsString> = (copied.get(&name)).map(JsString::from);
-    let _smelt_tmp_5: JsString = _smelt_tmp_4.unwrap_or(JsString::from("none"));
+    let _smelt_tmp_5: JsString = _smelt_tmp_4.unwrap_or(smelt_text!("none").clone());
     return _smelt_tmp_5;
 }

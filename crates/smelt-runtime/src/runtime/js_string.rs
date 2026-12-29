@@ -786,6 +786,27 @@ impl SmeltHostText for JsString {
 
 // @smelt:item-end
 
+// @smelt:item smelt_text when js_string
+/// The text of a string literal: built once, and lent to each evaluation.
+//~
+//~ A `JsString` never changes under another handle (`push_str` copies a shared
+//~ buffer first), and JavaScript strings have no identity, so one text serves
+//~ every evaluation. It is never freed, so a destructor that runs at thread exit
+//~ can still evaluate a literal.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
+// @smelt:item-end
+
 // @smelt:item impl_serde_for_JsString when dep_serde_json & js_string
 //~ JSON text is UTF-8 in serde's data model, so a string crosses it as its
 //~ UTF-8 text; a lone surrogate becomes U+FFFD there. `JSON.stringify` does

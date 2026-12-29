@@ -5265,6 +5265,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5705,7 +5718,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_21: f64;
     let _smelt_tmp_25: JsString;
     let _smelt_tmp_34: ();
-    let mut outcome: JsString = JsString::from("not run");
+    let mut outcome: JsString = smelt_text!("not run").clone();
     'smelt_catch_3: {
     'smelt_try_3: {
     let _smelt_tmp_6 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(false))))); smelt_panic_catch_leave(); smelt_caught } {
@@ -5719,7 +5732,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     outcome = _smelt_tmp_7;
     break 'smelt_catch_3;
     }
-    outcome = JsString::from("caught");
+    outcome = smelt_text!("caught").clone();
     }
     let _ = { smelt_console_log(format_args!("{}", outcome)); };
     let _smelt_tmp_9 = SmeltFuture::from_future_primed(Box::pin(work(false)));
@@ -5729,7 +5742,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_13 = outcome.len() as f64;
     _smelt_tmp_14 = _smelt_tmp_12 + _smelt_tmp_13;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_14))); };
-    thrown = JsString::from("not run");
+    thrown = smelt_text!("not run").clone();
     'smelt_catch_12: {
     'smelt_try_12: {
     let _smelt_tmp_16 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(true))))); smelt_panic_catch_leave(); smelt_caught } {
@@ -5743,14 +5756,14 @@ smelt_local.block_on(&smelt_runtime, async move {
     thrown = _smelt_tmp_17;
     break 'smelt_catch_12;
     }
-    thrown = JsString::from("caught");
+    thrown = smelt_text!("caught").clone();
     }
     let _ = { smelt_console_log(format_args!("{}", thrown)); };
     let _smelt_tmp_19 = SmeltFuture::from_future_primed(Box::pin(work(false)));
     last = _smelt_tmp_19.await?;
     _smelt_tmp_21 = thrown.len() as f64;
     let _ = { smelt_console_log(format_args!("{} {}", last, smelt_console_number(_smelt_tmp_21))); };
-    nested = JsString::from("not run");
+    nested = smelt_text!("not run").clone();
     'smelt_catch_23: {
     'smelt_try_23: {
     let _smelt_tmp_23 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(true))))); smelt_panic_catch_leave(); smelt_caught } {
@@ -5764,9 +5777,9 @@ smelt_local.block_on(&smelt_runtime, async move {
     nested = _smelt_tmp_24;
     break 'smelt_catch_23;
     }
-    nested = JsString::from("inner");
+    nested = smelt_text!("inner").clone();
     }
-    _smelt_tmp_25 = nested + &JsString::from("|");
+    _smelt_tmp_25 = nested + smelt_text!("|");
     'smelt_catch_20: {
     'smelt_try_20: {
     let _smelt_tmp_26 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(false))))); smelt_panic_catch_leave(); smelt_caught } {
@@ -5780,10 +5793,10 @@ smelt_local.block_on(&smelt_runtime, async move {
     nested = _smelt_tmp_25 + &_smelt_tmp_27;
     break 'smelt_catch_20;
     }
-    nested = JsString::from("outer");
+    nested = smelt_text!("outer").clone();
     }
     let _ = { smelt_console_log(format_args!("{}", nested)); };
-    final_ = JsString::from("not run");
+    final_ = smelt_text!("not run").clone();
     'smelt_catch_31: {
     'smelt_try_31: {
     let _smelt_tmp_30 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(true))))); smelt_panic_catch_leave(); smelt_caught } {
@@ -5797,7 +5810,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     final_ = _smelt_tmp_31;
     break 'smelt_catch_31;
     }
-    final_ = JsString::from("last caught");
+    final_ = smelt_text!("last caught").clone();
     }
     let _ = { smelt_console_log(format_args!("{}", final_)); };
     let _smelt_tmp_33: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
@@ -5815,7 +5828,7 @@ use super::*;
 
 pub(crate) async fn work(flag: bool) -> Result<JsString, Box<dyn std::error::Error>> {
     if flag {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("rejected".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])))));
+    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("rejected").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
     }
-    return Ok(JsString::from("resolved"));
+    return Ok(smelt_text!("resolved").clone());
 }
