@@ -68,3 +68,17 @@ fn captured_dictionaries_assigned() -> TestResult {
 fn shared_dictionary_writes() -> TestResult {
     verified_program("shared_dictionary_writes", &[]).map(drop)
 }
+
+/// Behaviour, against Node: `==`, `===` and `Object.is` of parameters of every kind,
+/// which a function that only compares them borrows.
+///
+/// Types: each side of the Rust `==` is the value and not the borrow of it; mixed, the
+/// program does not compile.
+#[test]
+fn borrowed_values_compared() -> TestResult {
+    let program = verified_program("borrowed_values_compared", &[])?;
+    ensure(
+        program.contains("fn erased(a: &SmeltUnknown, b: &SmeltUnknown)"),
+        "`erased` borrows what it compares",
+    )
+}
