@@ -609,6 +609,7 @@ impl FunctionEmitter<'_> {
                     out.push_str(&format!(
                         "    fn {name}{generics}({rendered_params}) -> SmeltFuture<{inner_ret}> {{\n"
                     ));
+                    out.push_str(&self.own_method_prologue(method)?);
                     out.push_str(&self.override_dispatch_prologue()?);
                     return self.emit_async_method_owned_self_body(&inner_ret, out);
                 }
@@ -623,6 +624,7 @@ impl FunctionEmitter<'_> {
                 out.push_str(&format!(
                     "    fn {name}{generics}({rendered_params}) -> {return_text} {{\n"
                 ));
+                out.push_str(&self.own_method_prologue(method)?);
                 // A method a subclass overrides forwards to the override
                 // first (`crate::class_polymorphism`).
                 // A method of a widened class answers a call on a converting
@@ -686,6 +688,22 @@ impl FunctionEmitter<'_> {
         }
         out.push_str("    }\n");
         Ok(())
+    }
+
+    /// The statement by which the method `method` throws when its receiver stands in
+    /// for an object of another type (`crate::stray_storage::records`), which lacks the
+    /// method. Empty for a class none of whose instances may.
+    fn own_method_prologue(&self, method: Symbol) -> Result<String, EmitError> {
+        let HirOrigin::ClassMethod { class, .. } = self.function.origin else {
+            return Ok(String::new());
+        };
+        if !self.context.strays().stands_in(class) {
+            return Ok(String::new());
+        }
+        Ok(format!(
+            "    smelt_own_method(&self.0, {:?});\n",
+            self.symbol_source_name(method)?
+        ))
     }
 
     /// Whether this method declares Rust generics of its own: its own

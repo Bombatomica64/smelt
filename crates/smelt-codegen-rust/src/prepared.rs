@@ -105,12 +105,13 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let settled = crate::record_storage::settled(Self::with_kept_reads(declared)?);
-        let keyed = crate::structural_views::presence_of_sources(&settled);
+        let kept = crate::record_storage::settled(Self::with_kept_reads(declared)?);
+        let complete = Self::with_untyped_builds(kept);
+        let keyed = crate::structural_views::presence_of_sources(&complete);
         if keyed.is_empty() {
-            return Ok(Self { mir: settled });
+            return Ok(Self { mir: complete });
         }
-        let mut copy = settled.into_owned();
+        let mut copy = complete.into_owned();
         copy.presence_fields.extend(keyed);
         copy.presence_fields
             .sort_unstable_by_key(|(record, field)| (record.0, field.0));
@@ -139,6 +140,22 @@ impl<'mir> SettledProgram<'mir> {
         })
         .map_err(EmitError::new)?;
         Ok(Cow::Owned(copy))
+    }
+
+    /// `settled` with the records built from an object without a static type among
+    /// those whose copies take the properties the type does not declare
+    /// (`untyped_builds`).
+    fn with_untyped_builds(settled: Cow<'mir, Mir>) -> Cow<'mir, Mir> {
+        let mut keeping = crate::untyped_builds::records(&settled);
+        keeping.retain(|name| !crate::json_extras::keeps_extras(&settled, *name));
+        if keeping.is_empty() {
+            return settled;
+        }
+        let mut copy = settled.into_owned();
+        copy.json_extras_records.extend(keeping);
+        copy.json_extras_records
+            .sort_unstable_by_key(|record| record.0);
+        Cow::Owned(copy)
     }
 
     /// The settled program.

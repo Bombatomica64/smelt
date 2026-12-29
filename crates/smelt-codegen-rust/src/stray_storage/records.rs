@@ -16,7 +16,12 @@
 //! A read at the record's own type, `a.next`, answers a `Cell` with the values of
 //! `plain` at that moment, made for that read, that *stands in* for it: it has
 //! `plain`'s identity, so `a.next === plain`. A property a `Cell` requires and `plain`
-//! lacks throws, as it does for any object converted to a `Cell`.
+//! lacks throws, as it does for any object converted to a `Cell`. So does a call of a
+//! method of `Cell`, which `plain` has not (`smelt_own_method`).
+//!
+//! A property that holds a union of records takes an instance of any arm, and a read of
+//! another object at the union's type answers a stand-in of the arm the object is
+//! converted to.
 //!
 //! What it does not do is pass a write on: `a.next.id = 5` changes the stand-in. The
 //! handle's type says that its cell is a `Cell`'s, and `plain`'s is not.
@@ -31,56 +36,67 @@ use crate::EmitError;
 use crate::emitter::EmitContext;
 use crate::structural_views::{self, StructuralViews};
 
-/// The record a present value of a type is: the type, its name and its Rust type.
-pub(super) struct Held<'text> {
-    /// The record's type, without its absences.
+/// A record a value of some type may be: its type, its name and its Rust type.
+struct HeldRecord {
+    /// The record's type.
     ty: TypeId,
     /// Its name.
     name: Symbol,
     /// It as Rust.
-    pub(super) text: &'text str,
+    text: String,
     /// The `Rc` of the object `smelt_record`.
     cell: String,
 }
 
-impl<'text> Held<'text> {
-    /// The record the type `ty`, `text` as Rust, holds; `None` when it holds something
-    /// else, or a record that is copied and has no identity.
-    pub(super) fn of(
-        mir: &Mir,
-        context: &EmitContext,
-        (ty, text): (TypeId, &'text str),
-    ) -> Option<Self> {
-        match mir.types.get(ty) {
-            Some(Type::Optional(inner, _)) => {
-                let payload = text.strip_prefix("Option<")?.strip_suffix('>')?;
-                Self::of(mir, context, (*inner, payload))
-            }
-            Some(Type::Class { name, .. }) if context.is_reference_class(*name) => {
-                let callable = mir.interfaces.iter().any(|interface| {
-                    interface.name == *name && crate::classify::is_callable_shape(mir, interface)
-                });
-                (!callable).then_some(Self {
-                    ty,
-                    name: *name,
-                    text,
-                    cell: if context.structural_views().is_closed(*name) {
-                        "smelt_record.0.clone().smelt_any()".to_owned()
-                    } else {
-                        "::std::rc::Rc::clone(&smelt_record.0)".to_owned()
-                    },
-                })
-            }
-            _ => None,
-        }
-    }
+/// The records a present value of a type may be: the one it names, or those of a
+/// union's arms.
+pub(super) struct Held<'text> {
+    /// The type, without its absences.
+    ty: TypeId,
+    /// It as Rust.
+    pub(super) text: &'text str,
+    /// The records.
+    records: Shape,
+}
 
-    /// `value`, a kept object, as this record: itself when it is one, else a stand-in.
-    pub(super) fn taken(&self, value: &str) -> String {
-        format!(
-            "smelt_stand_in({value}, |smelt_record: &{}| {})",
-            self.text, self.cell
-        )
+/// Where [`Held`] has its records.
+enum Shape {
+    /// The value is this one.
+    Record(HeldRecord),
+    /// The value is of this Rust enum, whose arms of these indices are records, and
+    /// a test of [`ERASED`] tells the other arms.
+    Union {
+        /// The enum.
+        name: String,
+        /// The records, each with its arm.
+        records: Vec<(usize, HeldRecord)>,
+        /// The tests of the arms that are no record.
+        others: Vec<String>,
+    },
+}
+
+impl HeldRecord {
+    /// The record the type `ty`, `text` as Rust, is; `None` when it is something else,
+    /// or a record that is copied and has no identity.
+    fn of(mir: &Mir, context: &EmitContext, ty: TypeId, text: &str) -> Option<Self> {
+        let Some(Type::Class { name, .. }) = mir.types.get(ty) else {
+            return None;
+        };
+        let callable = || {
+            mir.interfaces.iter().any(|interface| {
+                interface.name == *name && crate::classify::is_callable_shape(mir, interface)
+            })
+        };
+        (context.is_reference_class(*name) && !callable()).then(|| Self {
+            ty,
+            name: *name,
+            text: text.to_owned(),
+            cell: if context.structural_views().is_closed(*name) {
+                "smelt_record.0.clone().smelt_any()".to_owned()
+            } else {
+                "::std::rc::Rc::clone(&smelt_record.0)".to_owned()
+            },
+        })
     }
 
     /// The Rust types whose handles are this record: its own, and those of the records
@@ -101,38 +117,136 @@ impl<'text> Held<'text> {
         } else {
             Vec::new()
         };
-        Ok(std::iter::once(self.text.to_owned())
+        Ok(std::iter::once(self.text.clone())
             .chain(further.into_iter().map(|origin| origin.handle))
             .collect())
+    }
+
+    /// A test that [`ERASED`] is an instance of this record.
+    fn instance_test(&self, mir: &Mir, context: &EmitContext) -> Result<String, EmitError> {
+        let instance = self
+            .handles(mir, context)?
+            .into_iter()
+            .map(|handle| format!("smelt_object.smelt_origin::<{handle}>().is_some()"))
+            .collect::<Vec<_>>()
+            .join(" || ");
+        Ok(format!(
+            "matches!(&{ERASED}, SmeltUnknown::Object(smelt_object) if {instance})"
+        ))
+    }
+}
+
+impl<'text> Held<'text> {
+    /// The records the type `ty`, `text` as Rust, holds; `None` when it holds something
+    /// else.
+    pub(super) fn of(
+        mir: &Mir,
+        context: &EmitContext,
+        (ty, text): (TypeId, &'text str),
+    ) -> Result<Option<Self>, EmitError> {
+        let records = match mir.types.get(ty) {
+            Some(Type::Optional(inner, _)) => {
+                let payload = text
+                    .strip_prefix("Option<")
+                    .and_then(|rest| rest.strip_suffix('>'));
+                return payload.map_or(Ok(None), |present| {
+                    Self::of(mir, context, (*inner, present))
+                });
+            }
+            Some(Type::Union(_)) => Self::arms(mir, context, ty)?,
+            _ => HeldRecord::of(mir, context, ty, text).map(Shape::Record),
+        };
+        Ok(records.map(|shape| Self {
+            ty,
+            text,
+            records: shape,
+        }))
+    }
+
+    /// The records among the arms of the union `ty`. `None` when it has none, and when
+    /// no test tells one of its other arms, which an object in the property's place may
+    /// then be.
+    fn arms(mir: &Mir, context: &EmitContext, ty: TypeId) -> Result<Option<Shape>, EmitError> {
+        let Some(arms) = structural_views::stored_arms(mir, &ty) else {
+            return Ok(None);
+        };
+        let scope = structural_views::params_of(mir, ty);
+        let (mut records, mut others) = (Vec::new(), Vec::new());
+        for (index, arm) in context.arms_as_stored(mir, ty, arms).iter().enumerate() {
+            let text = structural_views::scoped_type_text(mir, context, *arm, &scope)?;
+            if let Some(record) = HeldRecord::of(mir, context, *arm, &text) {
+                records.push((index, record));
+            } else if let Some(test) = super::admitted_text(mir, ERASED, *arm) {
+                others.push(test);
+            } else {
+                return Ok(None);
+            }
+        }
+        Ok((!records.is_empty()).then(|| Shape::Union {
+            name: context.union_name(mir, ty),
+            records,
+            others,
+        }))
+    }
+
+    /// `value`, a kept object, at this type: itself when it is one of the records, else
+    /// a stand-in.
+    pub(super) fn taken(&self, value: &str) -> String {
+        match &self.records {
+            Shape::Record(record) => format!(
+                "smelt_stand_in({value}, |smelt_record: &{}| {})",
+                self.text, record.cell
+            ),
+            Shape::Union { name, records, .. } => {
+                let arms: Vec<_> = records
+                    .iter()
+                    .map(|(index, record)| {
+                        format!(
+                            "{name}::M{index}(smelt_record) => smelt_stands_for(&{}, smelt_id), ",
+                            record.cell
+                        )
+                    })
+                    .collect();
+                format!(
+                    "smelt_stand_in_arm({value}, |smelt_held: &{}, smelt_id| match smelt_held {{ {}#[allow(unreachable_patterns)] _ => {{}} }})",
+                    self.text,
+                    arms.concat()
+                )
+            }
+        }
     }
 }
 
 /// A test that the erased value a store method was given is one its field, of the type
-/// `held`, takes as it is: an absence of the type, or an instance of its record. `None`
-/// when the field holds no record.
+/// `held`, takes as it is: an absence of the type, an instance of a record it holds, or
+/// a value of another arm of its union. `None` when the field holds no record.
 pub(crate) fn instance_test(
     mir: &Mir,
     context: &EmitContext,
     held: (TypeId, &str),
 ) -> Result<Option<String>, EmitError> {
-    let Some(record) = Held::of(mir, context, held) else {
+    let Some(present) = Held::of(mir, context, held)? else {
         return Ok(None);
     };
     let mut tests = Vec::new();
     let mut ty = held.0;
-    while let Some(Type::Optional(inner, absence)) = mir.types.get(ty) {
+    while ty != present.ty
+        && let Some(Type::Optional(inner, absence)) = mir.types.get(ty)
+    {
         tests.push(format!("matches!({ERASED}, {})", absent_text(*absence)));
         ty = *inner;
     }
-    let instance = record
-        .handles(mir, context)?
-        .into_iter()
-        .map(|handle| format!("smelt_object.smelt_origin::<{handle}>().is_some()"))
-        .collect::<Vec<_>>()
-        .join(" || ");
-    tests.push(format!(
-        "matches!(&{ERASED}, SmeltUnknown::Object(smelt_object) if {instance})"
-    ));
+    match &present.records {
+        Shape::Record(record) => tests.push(record.instance_test(mir, context)?),
+        Shape::Union {
+            records, others, ..
+        } => {
+            for (_, record) in records {
+                tests.push(record.instance_test(mir, context)?);
+            }
+            tests.extend(others.iter().cloned());
+        }
+    }
     Ok(Some(format!("({})", tests.join(" || "))))
 }
 
@@ -157,7 +271,7 @@ pub(crate) fn typed_read(
     owner: &Owner<'_>,
     (field, text): (&MirField, &str),
 ) -> Result<Option<String>, EmitError> {
-    if Held::of(mir, context, (field.ty, text)).is_none() {
+    if Held::of(mir, context, (field.ty, text))?.is_none() {
         return Ok(None);
     }
     let crossing = Crossing {
@@ -208,12 +322,18 @@ impl StrayPlan {
         let mut found = BTreeSet::new();
         for ty in types {
             let held = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
-            let Some(Type::Class { name: record, .. }) = mir.types.get(held) else {
-                continue;
+            let arms = match mir.types.get(held) {
+                Some(Type::Union(arms)) => arms.as_slice(),
+                _ => &[held],
             };
-            for kin in hierarchy(mir, *record).into_iter().chain([*record]) {
-                found.insert(kin.0);
-                found.extend(views.targets(kin).iter().map(|target| target.0));
+            for arm in arms {
+                let Some(Type::Class { name: record, .. }) = mir.types.get(*arm) else {
+                    continue;
+                };
+                for kin in hierarchy(mir, *record).into_iter().chain([*record]) {
+                    found.insert(kin.0);
+                    found.extend(views.targets(kin).iter().map(|target| target.0));
+                }
             }
         }
         self.records = found;

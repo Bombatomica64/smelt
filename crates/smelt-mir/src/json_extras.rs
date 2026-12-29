@@ -101,13 +101,20 @@ pub fn decode_targets(mir: &Mir) -> Vec<TypeId> {
 /// by symbol id.
 #[must_use]
 pub fn extras_records(mir: &Mir) -> Vec<Symbol> {
-    let targets = decode_targets(mir);
+    records_built_as(mir, &decode_targets(mir))
+}
+
+/// The records an object read at one of the types `targets` is built as, closed
+/// under the copies that keep an object's own keys (see the module docs), sorted
+/// by symbol id.
+#[must_use]
+pub fn records_built_as(mir: &Mir, targets: &[TypeId]) -> Vec<Symbol> {
     if targets.is_empty() {
         return Vec::new();
     }
     let mut found = BTreeSet::new();
     for target in targets {
-        collect_built(mir, target, &mut found, 0);
+        collect_built(mir, *target, &mut found, 0);
     }
     // Close the set under record-to-record copies; each round only adds.
     loop {

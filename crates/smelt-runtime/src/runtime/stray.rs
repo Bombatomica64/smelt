@@ -137,17 +137,42 @@ thread_local! { static SMELT_KEEPS_RECORDS: ::std::cell::Cell<bool> = const { ::
 /// one with its identity. `cell` answers a `T`'s cell.
 #[allow(dead_code)]
 fn smelt_stand_in<T: SmeltFromUnknown, C: ?Sized + 'static>(value: SmeltUnknown, cell: impl FnOnce(&T) -> ::std::rc::Rc<C>) -> T {
+    smelt_stand_in_arm(value, |record, id| smelt_stands_for(&cell(record), id))
+}
+/// [`smelt_stand_in`] at a union `T`: `mark` calls [`smelt_stands_for`] with the cell of
+/// the arm, when that is a record.
+#[allow(dead_code)]
+fn smelt_stand_in_arm<T: SmeltFromUnknown>(value: SmeltUnknown, mark: impl FnOnce(&T, usize)) -> T {
     let id = match &value { SmeltUnknown::Object(object) => Some(object.id), _ => None };
     let record = T::smelt_from_unknown(value);
-    if let Some(id) = id {
-        SMELT_KEEPS_RECORDS.with(|keeps| keeps.set(true));
-        let cell = cell(&record);
-        SMELT_REFERENCE_OBJECT_IDENTITIES.with(|identities| {
-            if identities.borrow().wants_sweep(&cell) { smelt_sweep_address_table(identities); }
-            identities.borrow_mut().slot(&cell, || id);
-        });
-    }
+    if let Some(id) = id { mark(&record, id); }
     record
+}
+/// Give the record of `cell` the identity `id` of the object it was made from.
+fn smelt_stands_for<C: ?Sized + 'static>(cell: &::std::rc::Rc<C>, id: usize) {
+    SMELT_KEEPS_RECORDS.with(|keeps| keeps.set(true));
+    SMELT_REFERENCE_OBJECT_IDENTITIES.with(|identities| {
+        if identities.borrow().wants_sweep(cell) { smelt_sweep_address_table(identities); }
+        let mut is_new = false;
+        identities.borrow_mut().slot(cell, || { is_new = true; id });
+        if is_new { smelt_note_stand_in(cell); }
+    });
+}
+//~ The records that stand in for an object of another type.
+thread_local! { static SMELT_STAND_INS: ::std::cell::RefCell<SmeltAddressTable<()>> = ::std::cell::RefCell::new(SmeltAddressTable::new()); }
+fn smelt_note_stand_in<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>) {
+    SMELT_STAND_INS.with(|known| {
+        if known.borrow().wants_sweep(cell) { smelt_sweep_address_table(known); }
+        known.borrow_mut().slot(cell, || ());
+    });
+}
+/// Throw where the method `name` is called on a record that stands in for an object of
+/// another type: that object has no such method.
+#[allow(dead_code)]
+fn smelt_own_method<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>, name: &str) {
+    if SMELT_STAND_INS.with(|known| known.borrow().get(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize).is_some()) {
+        smelt_throw_builtin_error("TypeError", format!("(intermediate value).{name} is not a function"))
+    }
 }
 /// What tells the object of a record's cell from any other: its address, until some
 /// record may stand in for another.

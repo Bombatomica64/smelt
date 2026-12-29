@@ -150,9 +150,10 @@ pub(crate) fn extras_of(value: &RustExpr, storage: ExtrasStorage) -> RustExpr {
         ExtrasStorage::Field => {
             RustExpr::chain(format!("{}.{EXTRAS_FIELD}.clone()", value.tight()))
         }
-        ExtrasStorage::OpenShape => {
-            RustExpr::atom(format!("{EXTRAS_TYPE}::of_live(&{})", value.tight()))
-        }
+        ExtrasStorage::OpenShape => RustExpr::atom(format!(
+            "{EXTRAS_TYPE}::of_live({})",
+            value.lent().delimited()
+        )),
     }
 }
 
