@@ -2227,7 +2227,7 @@ impl FunctionEmitter<'_> {
         let copied = format!("{stored}.clone()");
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
-            if self.union_arm_stored_read(*member, *field)? != copied {
+            if self.union_arm_stored_read(*member, *field)?.as_str() != copied {
                 return Ok(None);
             }
             arms.push(format!(
