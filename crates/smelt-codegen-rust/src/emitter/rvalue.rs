@@ -365,7 +365,8 @@ impl FunctionEmitter<'_> {
             Rvalue::PyJsonDumps {
                 value: json_value,
                 indent,
-            } => self.py_json_dumps_expr(json_value, indent.as_ref()),
+                refusable: _,
+            } => self.py_json_dumps_expr(json_value, indent.as_ref(), false),
             Rvalue::PyExceptionArgs { exception } => {
                 let exception_text = self.operand_expr(exception)?;
                 Ok(exception_text.postfix(".args()"))
@@ -910,7 +911,6 @@ impl FunctionEmitter<'_> {
                 self.regex_is_match_expr(pattern, haystack)
             }
             Rvalue::RegexReplace {
-                op,
                 pattern,
                 haystack,
                 replacement,

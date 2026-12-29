@@ -1066,6 +1066,7 @@ impl ModuleBuilder<'_> {
                  (annotate the assignment target or call parameter)",
             ));
         };
+        let hint = if self.is_python_value(hint) { self.any_lambda_type(lambda) } else { hint };
         let Some(function) = self.callable_type(hint).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),

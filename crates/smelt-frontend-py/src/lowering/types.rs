@@ -201,6 +201,12 @@ impl ModuleBuilder<'_> {
         self.resolved_spelling_to_hir(&spelling)
     }
 
+    /// The type of a parameter without an annotation: what `ty` resolves for it,
+    /// else any value.
+    fn unannotated_param_ty(&mut self, p: &ruff_python_ast::Parameter) -> TypeId {
+        self.resolved_param_ty(p).unwrap_or_else(|| self.python_value(smelt_hir::ErasureReason::MissingAnnotation, self.span(p.range), p.name.as_str()))
+    }
+
     /// Lower a `ty`-resolved type *spelling* (a canonical Python type string
     /// such as `"int"`, `"list[int]"`, or `"str | None"`) to a HIR [`TypeId`].
     ///

@@ -127,7 +127,6 @@ holds_no_types!(
     crate::PythonDivisionOp,
     crate::NumericFormatMethod,
     crate::RecordMerge,
-    crate::RegexMatchOp,
     crate::ErasedPatternMethod,
     crate::GlobalPatternMethod,
     crate::RegexReplaceArg,

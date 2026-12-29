@@ -992,6 +992,10 @@ impl FunctionEmitter<'_> {
                 )?),
                 self.type_id(Type::UNDEFINED)?,
             ),
+            Rvalue::PyJsonDumps { value, indent, .. } => (
+                RenderedCall::propagating(self.py_json_dumps_expr(value, indent.as_ref(), true)?),
+                self.type_id(Type::PyStr)?,
+            ),
             Rvalue::PyJsonLoads { text } => {
                 // The destination's own static type picks the decoder
                 // (`SmeltPyJsonDecode`), so an `int` stays exact.

@@ -551,6 +551,40 @@ impl ModuleBuilder<'_> {
         self.float_at_slot(value, target, body)
     }
 
+    /// `value`, a container, in a slot of a container of any values: the `rows` of
+    /// `def add(rows: list[dict])` is the caller's own list, of whatever type its dicts
+    /// are, and the caller sees what is put in it. Both names are then of one
+    /// container, as where it is held as `Any`. `None` where it is a value of the
+    /// slot's type already, or none that the slot takes.
+    fn shared_container(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Option<smelt_hir::ExprId> {
+        let given = Self::expr_ty(body, value);
+        if self.is_python_value(given) || self.is_python_value(slot) || self.is_value_of(given, slot) || !self.is_shared_at(given, slot) {
+            return None;
+        }
+        let any = self.intern_type(Type::PyValue);
+        let span = Self::expr_span(body, value);
+        let held = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: any, span });
+        let kind = ExprKind::PyValueRead { value: held, target: slot, can_fail: self.holds_python_value(given) };
+        Some(body.push_expr(HirExpr { kind, ty: slot, span }))
+    }
+
+    /// Whether a container of type `given` is one of type `slot` but for the parts that
+    /// either says nothing of.
+    fn is_shared_at(&self, given: TypeId, slot: TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        given == slot
+            || match (types.get(given), types.get(slot)) {
+                (Some(Type::PyValue), _) | (_, Some(Type::PyValue)) => true,
+                (Some(Type::List(item)), Some(Type::List(wanted))) | (Some(Type::Set(item)), Some(Type::Set(wanted))) => self.is_shared_at(*item, *wanted),
+                (Some(Type::Dict(key, item)), Some(Type::Dict(wanted_key, wanted))) => self.is_shared_at(*key, *wanted_key) && self.is_shared_at(*item, *wanted),
+                (Some(Type::Union(arms)), _) => arms.iter().all(|arm| self.is_shared_at(*arm, slot)),
+                (_, Some(Type::Union(arms))) => arms.iter().any(|arm| self.is_shared_at(given, *arm)),
+                (Some(Type::Optional(item, _)), Some(Type::Optional(wanted, _))) => self.is_shared_at(*item, *wanted),
+                (_, Some(Type::Optional(wanted, _))) => self.is_shared_at(given, *wanted),
+                _ => false,
+            }
+    }
+
     /// `value` at the type `target` it is a value of, or whose items its items are;
     /// `None` when it is neither. A container is one the caller only reads.
     fn read_at_type(&mut self, value: smelt_hir::ExprId, target: TypeId, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {

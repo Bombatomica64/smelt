@@ -185,10 +185,11 @@ impl ModuleBuilder<'_> {
         Ok(variadics)
     }
 
-    /// Lower the arguments `given` to a `*args` parameter.
-    fn packed_arguments(&mut self, given: &[Expr], item_hint: Option<TypeId>, body: &mut Body) -> Result<PackedArguments, SmeltError> {
+    /// Lower the arguments `given` to a `*args` parameter. `callable` is the type of
+    /// each where it is one that a `lambda` takes its own types from.
+    fn packed_arguments(&mut self, given: &[Expr], callable: Option<TypeId>, body: &mut Body) -> Result<PackedArguments, SmeltError> {
         if !given.iter().any(Expr::is_starred_expr) {
-            return given.iter().map(|arg| self.expression_with_hint(arg, body, item_hint)).collect::<Result<_, _>>().map(PackedArguments::Items);
+            return given.iter().map(|arg| self.expression_with_hint(arg, body, callable)).collect::<Result<_, _>>().map(PackedArguments::Items);
         }
         let display = Expr::List(ruff_python_ast::ExprList {
             node_index: ruff_python_ast::AtomicNodeIndex::default(),
@@ -196,8 +197,8 @@ impl ModuleBuilder<'_> {
             elts: given.to_vec(),
             ctx: ruff_python_ast::ExprContext::Load,
         });
-        let hint = item_hint.map(|ty| self.intern_type(Type::List(ty)));
-        Ok(PackedArguments::Spread(self.expression_with_hint(&display, body, hint)?, display))
+        let list = callable.map(|item| self.intern_type(Type::List(item)));
+        Ok(PackedArguments::Spread(self.expression_with_hint(&display, body, list)?, display))
     }
 
     /// The type of each item `packed` passes.

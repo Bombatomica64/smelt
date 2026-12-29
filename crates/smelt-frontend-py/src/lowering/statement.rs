@@ -105,10 +105,12 @@ impl ModuleBuilder<'_> {
                     && !self.scope.locals.contains_key(target_name.id.as_str())
                 {
                     let puts = self.scope.puts.get(target_name.id.as_str()).cloned();
-                    let filled = self.empty_container_type(&s.value, puts.as_ref());
+                    let placed = self.placed_container_type(&s.value, puts.as_ref(), body);
+                    let filled = placed.or_else(|| self.empty_container_type(&s.value, puts.as_ref())).or_else(|| self.refilled_display_type(&s.value, puts.as_ref()));
                     let given = self.expression_with_hint(&s.value, body, filled)?;
                     let value = self.whole_tuple(given, body);
-                    let value_ty = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;
+                    let kept = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;
+                    let value_ty = self.rebound_type((&s.value, kept), puts.as_ref());
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(
@@ -1029,7 +1031,7 @@ impl ModuleBuilder<'_> {
                 item.range,
                 body,
                 catch_body,
-            );
+            )?;
         }
         body.push_stmt_to_block(
             block,

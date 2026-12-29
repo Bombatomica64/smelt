@@ -132,6 +132,7 @@ fn smelt_py_call_method(value: &SmeltPyValue, method: &str, values: &[SmeltPyVal
             None if value.is_builtin(SmeltPyBuiltin::Dict) => smelt_py_dict_view(value, &call)?,
             answer => answer,
         },
+        SmeltPyValue::Callable(function) if method == "__call__" => Some((function.call)(values.to_vec())?),
         _ => None,
     };
     if answer.is_none() && method == "__reversed__" && !matches!(value.parts(), Some(SmeltPyParts::Set(_))) && let Ok(items) = smelt_py_iterated(value) {
@@ -148,6 +149,7 @@ fn smelt_py_no_method(value: &SmeltPyValue, method: &str) -> Box<dyn ::std::erro
         "__setitem__" => smelt_py_type_error(&format!("'{name}' object does not support item assignment")),
         "__delitem__" => smelt_py_type_error(&if matches!(value, SmeltPyValue::Str(_)) || name == "tuple" { format!("'{name}' object doesn't support item deletion") } else { format!("'{name}' object does not support item deletion") }),
         "__reversed__" => smelt_py_type_error(&format!("'{name}' object is not reversible")),
+        "__call__" => smelt_py_type_error(&format!("'{name}' object is not callable")),
         "__contains__" => smelt_py_type_error(&format!("argument of type '{name}' is not a container or iterable")),
         _ => SmeltPyException::new(&["AttributeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("'{name}' object has no attribute '{method}'"))]).into_error(),
     }

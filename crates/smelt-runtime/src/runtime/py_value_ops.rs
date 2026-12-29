@@ -222,7 +222,7 @@ fn smelt_py_is_set_view(value: &SmeltPyValue) -> bool {
 
 /// The set of the items of `value`.
 fn smelt_py_members_of(value: &SmeltPyValue) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
-    if let Some(SmeltPyParts::Set(_)) = value.parts() { return Ok(value.clone()); }
+    if value.is_set() { return Ok(value.clone()); }
     let items = smelt_py_iterated(value)?;
     for item in &items { item.check_hash("a set element"); }
     Ok(items.into_iter().collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value())

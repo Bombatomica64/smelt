@@ -1189,6 +1189,13 @@ smelt_py_library_value!(SmeltPyBytes, |_: &SmeltPyBytes| "bytes", |_: &SmeltPyBy
 smelt_py_library_value!(SmeltPyTextFile, |_: &SmeltPyTextFile| "TextIOWrapper", |file: &SmeltPyTextFile| Some(::std::rc::Rc::as_ptr(&file.0).addr()), {});
 smelt_py_library_value!(SmeltPyBinaryFile, |file: &SmeltPyBinaryFile| file.0.class_name, |file: &SmeltPyBinaryFile| Some(::std::rc::Rc::as_ptr(&file.0).addr()), {});
 // @smelt:end
+// @smelt:if py_temporary
+smelt_py_library_value!(SmeltPyTemporaryDirectory, |_: &SmeltPyTemporaryDirectory| "TemporaryDirectory", |folder: &SmeltPyTemporaryDirectory| Some(::std::rc::Rc::as_ptr(&folder.0).addr()), {});
+// @smelt:end
+// @smelt:if py_re
+smelt_py_library_value!(SmeltPyPattern, |_: &SmeltPyPattern| "Pattern", |pattern: &SmeltPyPattern| Some(::std::rc::Rc::as_ptr(&pattern.0).addr()), {});
+smelt_py_library_value!(SmeltPyMatch, |_: &SmeltPyMatch| "Match", |found: &SmeltPyMatch| Some(::std::rc::Rc::as_ptr(&found.0).addr()), {});
+// @smelt:end
 // @smelt:if iterator_result
 // @smelt:if py_value_methods
 impl<Y: SmeltPyTyped, R: Clone + Default + 'static, N: 'static> SmeltPyObject for SmeltGenerator<Y, R, N> {

@@ -276,6 +276,10 @@ impl ModuleBuilder<'_> {
             }));
         }
 
+        if name == "__doc__" && self.module_doc.is_none() {
+            let ty = self.intern_type(Type::UNDEFINED);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty, span }));
+        }
         if let Some(value) = self.module_dunder_value(name) {
             let ty = self.intern_type(Type::PyStr);
             return Ok(body.push_expr(HirExpr {

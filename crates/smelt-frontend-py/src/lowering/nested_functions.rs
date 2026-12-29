@@ -296,9 +296,7 @@ impl ModuleBuilder<'_> {
     fn nested_param_ty(&mut self, param: &ruff_python_ast::Parameter) -> Result<TypeId, SmeltError> {
         match param.annotation.as_deref() {
             Some(annotation) => self.annotation_to_hir(annotation),
-            None => self.resolved_param_ty(param).ok_or_else(|| {
-                SmeltError::type_constraint(self.span(param.range), "nested closure parameters must have explicit type annotations")
-            }),
+            None => Ok(self.unannotated_param_ty(param)),
         }
     }
 
@@ -353,6 +351,7 @@ impl ModuleBuilder<'_> {
             this.scope.locals = locals;
             this.scope.narrowed = narrowed;
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
+            this.scope.named_values = Self::named_values(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
             this.scope.local_callbacks = callbacks;

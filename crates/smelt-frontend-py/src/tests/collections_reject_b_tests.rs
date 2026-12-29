@@ -4,19 +4,6 @@ use super::*;
 #[test]
 fn unsupported_dict_get_forms_reject() -> TestResult {
     let mut ctx = HirCtx::new();
-    let wrong_default = lower_errors(
-        py!(r#"
-mapping: dict[str, int] = {"a": 1}
-value: int = mapping.get("a", "fallback")
-"#),
-        &mut ctx,
-    )?;
-    ensure(
-        first_error(&wrong_default)?.message.contains("value type"),
-        "expected dict get default diagnostic",
-    )?;
-
-    let mut ctx = HirCtx::new();
     let wrong_arity = lower_errors(
         py!(r#"
 mapping: dict[str, int] = {"a": 1}

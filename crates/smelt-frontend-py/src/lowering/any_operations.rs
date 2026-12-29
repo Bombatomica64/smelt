@@ -30,30 +30,45 @@ impl ModuleBuilder<'_> {
         self.argument_type(&read, body) == Some(dynamic)
     }
 
-    /// `receiver.method(args)` of a receiver with no static type. `None` for
-    /// any other call.
-    fn dynamic_method_call(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Expr::Attribute(attribute) = call.func.as_ref() else {
-            return Ok(None);
-        };
-        if !self.is_dynamic(&attribute.value, body) {
-            return Ok(None);
+    /// Whether `called`, what a call names, has no static type. A name or an
+    /// attribute is one only as a variable or a field: any other is a function, a
+    /// class or a method.
+    fn is_dynamic_function(&mut self, called: &Expr, body: &mut Body) -> bool {
+        match called {
+            Expr::Name(_) | Expr::Attribute(_) => self.static_receiver_type(called, body).is_some_and(|ty| self.is_python_value(ty)),
+            _ => self.is_dynamic(called, body),
         }
-        let (method, span) = (attribute.attr.as_str(), self.span(call.range()));
+    }
+
+    /// `receiver.method(args)` of a receiver with no static type, or `value(args)`
+    /// of such a value, which Python defines as `value.__call__(args)`. `None` for any
+    /// other call.
+    fn dynamic_method_call(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let span = self.span(call.range());
+        let (receiver, method) = match call.func.as_ref() {
+            Expr::Attribute(attribute) if self.is_dynamic(&attribute.value, body) => (attribute.value.as_ref(), attribute.attr.as_str()),
+            called if self.is_dynamic_function(called, body) => {
+                if let Some(named) = call.arguments.keywords.first() {
+                    return Err(SmeltError::unsupported(self.span(named.range), "an argument by name in a call of a value of type `Any` is not supported: annotate the function's type"));
+                }
+                (called, "__call__")
+            }
+            _ => return Ok(None),
+        };
         // An attribute that a class may keep a function in is no method.
-        let is_method = self.program_classes.writes_method(method) || DYNAMIC_METHODS.contains(&method);
+        let is_method = method == "__call__" || self.program_classes.writes_method(method) || DYNAMIC_METHODS.contains(&method);
         if !is_method || self.class_fields.values().flatten().any(|field| self.ctx.krate.symbols.get(field.name) == Some(method) && self.may_be_called(field.ty)) {
             return Err(SmeltError::unsupported(span, format!("a value of type `Any` has no known method `{method}`: annotate it")));
         }
-        let mut callee = Expr::clone(&attribute.value);
+        let mut callee = Expr::clone(receiver);
         let block = body.push_block(span);
         let mut held = Vec::new();
         let arguments = call.arguments.args.iter().chain(call.arguments.keywords.iter().map(|keyword| &keyword.value));
-        if arguments.clone().any(|argument| !self.may_swap(argument, &attribute.value)) {
+        if arguments.clone().any(|argument| !self.may_swap(argument, receiver)) {
             self.hold_in_place(&mut callee, (&mut held, block), None, body)?;
         }
         let is_empty = held.is_empty();
-        let receiver = self.expression(&callee, body)?;
+        let object = self.expression(&callee, body)?;
         let mut names = Vec::new();
         let mut args = Vec::new();
         for argument in &call.arguments.args {
@@ -67,7 +82,7 @@ impl ModuleBuilder<'_> {
             args.push(self.dynamic_argument(&keyword.value, body)?);
         }
         let ty = self.intern_type(Type::PyValue);
-        let kind = ExprKind::PyValueMethod { receiver, method: method.to_owned(), names, args };
+        let kind = ExprKind::PyValueMethod { receiver: object, method: method.to_owned(), names, args };
         let answer = body.push_expr(HirExpr { kind, ty, span });
         Self::block_result((!is_empty).then_some(block), answer, body).map(Some)
     }
@@ -116,6 +131,13 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The type of `lambda` in a slot of any value: a function of such values.
+    fn any_lambda_type(&mut self, lambda: &ruff_python_ast::ExprLambda) -> TypeId {
+        let any = self.intern_type(Type::PyValue);
+        let params = vec![any; lambda.parameters.as_deref().map_or(0, |parameters| parameters.iter().count())];
+        self.intern_type(Type::Function(FunctionType { params, return_ty: any, is_async: false, may_throw: false, rest: None, required_params: None, mutable_params: Vec::new() }))
+    }
+
     /// `argument` for a slot that takes any value. A lambda is a function of
     /// such values.
     fn dynamic_argument(&mut self, argument: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
@@ -123,8 +145,7 @@ impl ModuleBuilder<'_> {
         let Expr::Lambda(lambda) = argument else {
             return self.expression_with_hint(argument, body, Some(any));
         };
-        let params = vec![any; lambda.parameters.as_deref().map_or(0, |parameters| parameters.iter().count())];
-        let ty = self.intern_type(Type::Function(FunctionType { params, return_ty: any, is_async: false, may_throw: false, rest: None, required_params: None, mutable_params: Vec::new() }));
+        let ty = self.any_lambda_type(lambda);
         self.expression_with_hint(argument, body, Some(ty))
     }
 

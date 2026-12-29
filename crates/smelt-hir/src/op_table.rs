@@ -3553,11 +3553,19 @@ macro_rules! op_group_transcribed {
                 /// `int` indent is already spelled as that many spaces), or
                 /// none for the one-line form.
                 indent: opt @READ,
+                /// Whether the value may hold one with no JSON form, which
+                /// raises `TypeError`: a part of no static type.
+                refusable: [bool],
             }
-                => (match indent {
-                    Some(indent) => format!("py_json_dumps {value}, indent {indent}"),
-                    None => format!("py_json_dumps {value}"),
-                });
+                fallible(*refusable)
+                call("@py_json_dumps".to_owned())
+                => (
+                    {
+                        let refusable = if *refusable { " (refusable)" } else { "" };
+                        let indent = indent.map_or_else(String::new, |text| format!(", indent {text}"));
+                        format!("py_json_dumps{refusable} {value}{indent}")
+                    }
+                );
             /// Python's `json.loads(text)` decoded into the expression's own
             /// static type (an `int` stays exact at any size); raises
             /// `json.JSONDecodeError` on a malformed document.

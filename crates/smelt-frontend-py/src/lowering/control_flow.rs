@@ -77,7 +77,7 @@ impl ModuleBuilder<'_> {
                 call.range(),
                 body,
                 catch_body,
-            );
+            )?;
         }
         body.push_stmt_to_block(
             block,
