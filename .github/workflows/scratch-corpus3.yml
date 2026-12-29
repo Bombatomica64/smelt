@@ -1,0 +1,40 @@
+name: Scratch corpus of three
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-corpus3.yml' ]
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  generate:
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [ remeda, es-toolkit, hono ]
+        bin: [ { v: main, run: 52428458078, a: bin-main }, { v: cr, run: 52427553662, a: bin-cr }, { v: bm, run: 52429753397, a: bin-bm } ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/borrow-move-copy
+      - run: |
+          gh run download ${{ matrix.bin.run }} -n ${{ matrix.bin.a }} -D target/debug && chmod +x target/debug/smelt
+          gh run download 52429753397 -n bin-bm -D bm && chmod +x bm/smelt
+      - uses: ./.github/actions/corpus-checkout
+        with:
+          name: ${{ matrix.name }}
+      - run: python3 scripts/ci_corpus.py generate ${{ matrix.name }}
+      - run: |
+          n=${{ matrix.name }}; c=target/compat-repos/$n
+          bm/smelt smelt-unknown-report $c/dist-smelt/src --baseline blocker-logs/smelt-unknown-baseline-$n.json --update-baseline > /dev/null
+          python3 -c "import json;print('RESULT $n ${{ matrix.bin.v }}', {k:v for k,v in json.load(open('blocker-logs/smelt-unknown-baseline-$n.json')).items() if not isinstance(v,list)})"
+          echo "WRITTEN $n ${{ matrix.bin.v }} $(cat $(find $c/dist-smelt/src -name '*.rs') | grep -o '\.clone()' | wc -l)"
+          mkdir out; cp blocker-logs/smelt-unknown-baseline-$n.json out/; tar czf out/src.tgz -C $c/dist-smelt src
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}-${{ matrix.bin.v }}
+          path: out
