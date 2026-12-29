@@ -58,18 +58,18 @@ return Ok(());
 }
 
 fn read_write(path: String, text: String) -> Result<String, Box<dyn std::error::Error>> {
-let __smelt_operand: SmeltPyTextFile;
-let __smelt_operand_1: SmeltPyInt;
+let __smelt_made: SmeltPyTextFile;
+let __smelt_operand: SmeltPyInt;
 let _smelt_tmp_11: ();
 let _smelt_tmp_13: Option<SmeltPyInt>;
 let _smelt_tmp_16: String;
 let replaced: String = smelt_py_regex_replace(&"\\s+".to_owned(), &text, &"-".to_owned(), true);
 let parts: SmeltList<String> = Into::<SmeltList<_>>::into(fancy_regex::Regex::new(&"\\s+".to_owned()).expect("regex compile failed").split(&text).filter_map(Result::ok).map(str::to_owned).collect::<Vec<_>>());
 let _smelt_tmp_9: SmeltPyTextFile = SmeltPyTextFile::open(&path, "w", "UTF-8")?;
-__smelt_operand = _smelt_tmp_9;
-let _smelt_tmp_10: SmeltPyInt = SmeltPyTextFile::write(&__smelt_operand, &replaced)?;
-__smelt_operand_1 = _smelt_tmp_10;
-_smelt_tmp_11 = SmeltPyTextFile::let_go(&__smelt_operand);
+__smelt_made = _smelt_tmp_9;
+let _smelt_tmp_10: SmeltPyInt = SmeltPyTextFile::write(&__smelt_made, &replaced)?;
+__smelt_operand = _smelt_tmp_10;
+_smelt_tmp_11 = SmeltPyTextFile::let_go(&__smelt_made);
 let _smelt_tmp_12: SmeltPyTextFile = SmeltPyTextFile::open(&path, "r", "UTF-8")?;
 _smelt_tmp_13 = Some(SmeltPyInt::Small(-1));
 let _smelt_tmp_14: String = SmeltPyTextFile::read(&_smelt_tmp_12, &_smelt_tmp_13)?;

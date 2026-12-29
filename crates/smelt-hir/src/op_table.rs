@@ -3678,8 +3678,11 @@ macro_rules! op_group_transcribed {
             PyExceptionArgsNew {
                 /// The arguments.
                 args: many @READ,
+                /// Whether `OSError.__init__` takes them, which reads the number,
+                /// the text and the files of a failed system call in them.
+                of_os_error: [bool],
             }
-                => (format!("py_exception_args_new [{}]", args.join(", ")));
+                => (format!("py_exception_args_new{} [{}]", if *of_os_error { " (OSError)" } else { "" }, args.join(", ")));
             /// A new Python `collections` container (`deque`, `Counter`,
             /// `defaultdict`, `OrderedDict`): the runtime type's constructor,
             /// with the operands [`crate::PyCollectionCtor`] documents.
