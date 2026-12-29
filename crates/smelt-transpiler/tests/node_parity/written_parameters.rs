@@ -1,6 +1,6 @@
 //! Values a function writes into for its caller.
 
-use crate::common::TestResult;
+use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
 /// Behaviour, against Node: the caller sees what a function writes into a value it
@@ -21,4 +21,18 @@ fn written_parameters() -> TestResult {
 #[test]
 fn generic_field_callbacks() -> TestResult {
     verified_program("generic_field_callbacks", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a list of callbacks and one that may be absent, beside a
+/// list the function writes, which its caller holds at another element type.
+///
+/// Types: the function borrows the list of callbacks, and the call that converts the
+/// written list lends it as every other call does; by value it does not compile.
+#[test]
+fn callbacks_beside_a_list() -> TestResult {
+    let program = verified_program("callbacks_beside_a_list", &[])?;
+    ensure(
+        program.contains("extra: T, tests: &SmeltList<"),
+        "`sift` borrows its tests",
+    )
 }
