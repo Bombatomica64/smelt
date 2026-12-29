@@ -14,3 +14,9 @@ fn library_lock() -> TestResult {
 fn library_event() -> TestResult {
     verified_program("library_event").map(|_| ())
 }
+
+/// A program's Event can coexist with both qualified and aliased imports.
+#[test]
+fn library_class_names() -> TestResult {
+    verified_program("library_class_names").map(|_| ())
+}

@@ -169,10 +169,16 @@ impl ModuleBuilder<'_> {
         if let Some(qualified) = self.qualified_reference(written) {
             return smelt_stdlib::py_library_class_named(&qualified);
         }
-        match written {
-            Expr::Name(name) if !self.program_binds_name(name.id.as_str()) => smelt_stdlib::py_library_class_spelled(name.id.as_str()),
-            _ => None,
+        let Expr::Name(identifier) = written else { return None };
+        let name = identifier.id.as_str();
+        // Module globals are typed before the item table has the program's
+        // classes. Their declarations already reserve those names.
+        if self.program_binds_name(name) || self.module_classes.contains_key(name)
+            || self.type_aliases.contains_key(name) || self.function_type_params.iter().any(|param| param == name)
+        {
+            return None;
         }
+        smelt_stdlib::py_library_class_spelled(name)
     }
 
     /// The type an annotation gives when it names a library class. What a
