@@ -4576,6 +4576,13 @@ fn smelt_bind_this(callee: SmeltUnknown, receiver: SmeltUnknown) -> SmeltUnknown
         other => other,
     }
 }
+/// The instance a method taken as a value is called on: the one the call names (`f.call(other)`), else the one it was read from.
+fn smelt_called_on<T: SmeltFromUnknown>(read_from: impl FnOnce() -> T) -> T {
+    match smelt_take_this() {
+        SmeltUnknown::Undefined | SmeltUnknown::Null => read_from(),
+        receiver => SmeltFromUnknown::smelt_from_unknown(receiver),
+    }
+}
 
 /// Forward a property write on an erased class view to the instance it stands for.
 fn smelt_object_write_through(map: &SmeltObject, key: &str, value: &SmeltUnknown) { if let Some(SmeltUnknown::Function(setter)) = map.get("__smelt_method:__smelt_set_field") { let _ = setter(vec![SmeltUnknown::String(key.into()), value.clone()]); } }
