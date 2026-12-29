@@ -21,7 +21,8 @@
 //! annotation has that of what it is given: `const picked = mode`. Where it is given
 //! values of several, it has the one that includes the others, and none when no one
 //! does. One that is only given texts written in the program declares no union, and
-//! is a string.
+//! is a string. A temporary of the compiler, which nobody could annotate, then has the
+//! union of what it is stored in.
 //!
 //! A union is its set of texts: two aliases of one set are one enum.
 
@@ -204,26 +205,23 @@ impl<T: Ord + Clone> Spread for BTreeSet<T> {
     }
 }
 
-/// The least `found` in which each variable also has what the variables that define it
-/// have. `reads` answers which variable a variable has something of by one source.
+/// The least `found` in which the second variable of each of `pairs` also has what the
+/// first has.
 fn spread<S: Spread>(
     mut found: HashMap<Slot, S>,
-    definitions: &Definitions<'_>,
-    reads: impl Fn(Slot, Source<'_>) -> Option<Slot>,
+    pairs: impl Iterator<Item = (Slot, Slot)>,
 ) -> HashMap<Slot, S> {
-    let mut readers = HashMap::<Slot, Vec<Slot>>::new();
-    for (slot, source) in sources(definitions) {
-        if let Some(read) = reads(slot, source) {
-            readers.entry(read).or_default().push(slot);
-        }
+    let mut takers = HashMap::<Slot, Vec<Slot>>::new();
+    for (from, to) in pairs {
+        takers.entry(from).or_default().push(to);
     }
     let mut open: Vec<Slot> = found.keys().copied().collect();
-    while let Some(read) = open.pop() {
-        let Some(given) = found.get(&read).cloned() else {
+    while let Some(from) = open.pop() {
+        let Some(given) = found.get(&from).cloned() else {
             continue;
         };
-        for reader in readers.get(&read).into_iter().flatten() {
-            let changed = match found.entry(*reader) {
+        for taker in takers.get(&from).into_iter().flatten() {
+            let changed = match found.entry(*taker) {
                 Entry::Occupied(mut own) => own.get_mut().add(&given),
                 Entry::Vacant(own) => {
                     own.insert(given.clone());
@@ -231,7 +229,7 @@ fn spread<S: Spread>(
                 }
             };
             if changed {
-                open.push(*reader);
+                open.push(*taker);
             }
         }
     }
@@ -251,29 +249,51 @@ fn sources<'all, 'mir>(
     })
 }
 
-/// `declared`, with the union of each text variable that declares none: of those its
-/// values are declared with, the one that includes the others.
+/// `declared`, with the union of each text variable that declares none: that of its
+/// values. A temporary whose values have none has that of the variables it goes to, as
+/// the one for the value of `n > 1 ? "fast" : "slow"` does.
 fn with_given_unions<'mir>(
     mir: &Mir,
     declared: HashMap<Slot, Texts<'mir>>,
     definitions: &Definitions<'mir>,
 ) -> HashMap<Slot, Texts<'mir>> {
-    let stated = declared
-        .iter()
-        .map(|(slot, texts)| (*slot, BTreeSet::from([*texts])))
-        .collect();
-    let given = spread(stated, definitions, |slot, source| match source {
-        Source::Slot(read) | Source::Tested(read) => {
-            (!declared.contains_key(&slot)).then_some(read)
-        }
-        Source::Text(_) | Source::Caller => None,
-    });
+    let pairs = || {
+        sources(definitions).filter_map(|(slot, source)| match source {
+            Source::Slot(read) | Source::Tested(read) => Some((read, slot)),
+            Source::Text(_) | Source::Caller => None,
+        })
+    };
+    let given = pairs().filter(|(_, slot)| !declared.contains_key(slot));
+    let given = joined_unions(mir, &declared, given);
+    let taken = pairs().filter(|(read, _)| !given.contains_key(read) && is_temporary(mir, *read));
+    joined_unions(mir, &given, taken.map(|(read, slot)| (slot, read)))
+}
+
+/// Whether `slot` is no variable of the source.
+fn is_temporary(mir: &Mir, slot: Slot) -> bool {
+    let Slot::Local(owner, local) = slot else {
+        return false;
+    };
+    let decl = mir.body(owner).and_then(|body| body.local_decl(local));
+    decl.is_some_and(|decl| decl.kind == LocalKind::Temp)
+}
+
+/// `unions` spread along `pairs`. A text variable that gets several has the one that
+/// includes the others.
+fn joined_unions<'mir>(
+    mir: &Mir,
+    unions: &HashMap<Slot, Texts<'mir>>,
+    pairs: impl Iterator<Item = (Slot, Slot)>,
+) -> HashMap<Slot, Texts<'mir>> {
+    let own = unions.iter();
+    let own = own.map(|(slot, texts)| (*slot, BTreeSet::from([*texts])));
+    let found = spread(own.collect(), pairs);
     let whole = |unions: &BTreeSet<Texts<'mir>>| {
         let largest = unions.iter().copied().max_by_key(|texts| texts.len())?;
         let includes = |part: &&[String]| part.iter().all(|text| has(largest, text));
         unions.iter().all(includes).then_some(largest)
     };
-    given
+    found
         .into_iter()
         .filter(|(slot, _)| slot_type(mir, *slot).is_some_and(|ty| is_text(mir, ty)))
         .filter_map(|(slot, unions)| Some((slot, whole(&unions)?)))
@@ -346,10 +366,11 @@ fn held_texts<'mir>(
     };
     let stated = definitions.0.iter();
     let stated = stated.map(|(slot, made)| (*slot, own(*slot, made)));
-    spread(stated.collect(), definitions, |_, source| match source {
-        Source::Slot(read) => Some(read),
+    let copies = sources(definitions).filter_map(|(slot, source)| match source {
+        Source::Slot(read) => Some((read, slot)),
         Source::Text(_) | Source::Tested(_) | Source::Caller => None,
-    })
+    });
+    spread(stated.collect(), copies)
 }
 
 #[cfg(test)]

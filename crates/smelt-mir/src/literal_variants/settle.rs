@@ -17,6 +17,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use smelt_hir::literal_texts::TextUnion;
+use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{BinOp, PrimitiveCastOp, Span, Type, TypeId, TypeInterner};
 
 use super::{LiteralVariants, has};
@@ -67,15 +68,18 @@ fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>) {
         variants: &mir.variants,
         params: &params,
     };
+    let mut given = HashMap::new();
     for (function, index) in mir.functions.iter_mut().zip(0..) {
         let answer = Slot::Answer(crate::FuncId(index));
         if let Some(union) = unions.get(&answer) {
             function.return_ty = with_union(&mut mir.types, function.return_ty, *union);
+            given.insert(answer, function.return_ty);
         }
     }
     for (global, index) in mir.globals.iter_mut().zip(0..) {
         if let Some(union) = unions.get(&Slot::Global(index)) {
             global.ty = with_union(&mut mir.types, global.ty, *union);
+            given.insert(Slot::Global(index), global.ty);
             if let crate::MirGlobalInit::Constant(constant) = &mut global.init {
                 program.name_text(constant, *union);
             }
@@ -107,6 +111,7 @@ fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>) {
         }
         Rewriter {
             program,
+            given: &given,
             owner: body.owner,
             types: &mut mir.types,
             locals: body.locals,
@@ -173,6 +178,8 @@ impl Program<'_> {
 struct Rewriter<'body> {
     /// The program.
     program: Program<'body>,
+    /// The type of each function's result and each module variable that is an enum.
+    given: &'body HashMap<Slot, TypeId>,
     /// The body.
     owner: BodyOwner,
     /// The type table.
@@ -239,7 +246,11 @@ impl Rewriter<'_> {
 
     /// The union of `local`, if it is an enum.
     fn union_of(&self, local: LocalId) -> Option<u32> {
-        let mut ty = self.locals.get(local.index())?.ty;
+        self.union_in(self.locals.get(local.index())?.ty)
+    }
+
+    /// The union a value of type `ty` is the enum of, if it is one.
+    fn union_in(&self, mut ty: TypeId) -> Option<u32> {
         while let Some(Type::Optional(inner, _)) = self.types.get(ty) {
             ty = *inner;
         }
@@ -259,22 +270,37 @@ impl Rewriter<'_> {
         }
     }
 
-    /// A temporary for a value of `local`: of its enum's type when `union` is one, as
-    /// text otherwise.
-    fn temporary(&mut self, local: LocalId, union: Option<u32>) -> LocalId {
+    /// A temporary for a value of `local`: of type `given`, or as text.
+    fn temporary(&mut self, local: LocalId, given: Option<TypeId>) -> LocalId {
         let text = self.texts.get(local.index()).copied();
         let text = text.unwrap_or(TypeId(u32::MAX));
-        let ty = union.map_or(text, |union| with_union(self.types, text, union));
         let span = self.locals.get(local.index()).map(|decl| decl.span);
         let made = LocalId(u32::try_from(self.locals.len()).unwrap_or(u32::MAX));
         self.locals.push(LocalDecl {
-            ty,
+            ty: given.unwrap_or(text),
             kind: LocalKind::Temp,
             span: span.unwrap_or_else(|| Span::new(smelt_hir::FileId(0), 0, 0)),
             init: LocalInit::Definite,
         });
         self.texts.push(text);
         made
+    }
+
+    /// Whether a value of type `given`, or a text when that is none, has to be
+    /// converted to be stored in `dest`. One that is stored in no text is dropped.
+    fn converts(&self, dest: LocalId, given: Option<TypeId>) -> bool {
+        let text = self.texts.get(dest.index());
+        let is_text = text.is_some_and(|ty| {
+            let held = peel_optional(self.types, *ty).0;
+            self.types.get(held).is_some_and(Type::is_text)
+        });
+        is_text && given.and_then(|ty| self.union_in(ty)) != self.union_of(dest)
+    }
+
+    /// The type of the value there is in `operand` when it is an enum.
+    fn present(&mut self, operand: &Operand) -> Option<TypeId> {
+        let union = self.operand_union(operand)?;
+        Some(self.types.intern(Type::Variants(union)))
     }
 
     /// `local` as text, if it is an enum.
@@ -329,27 +355,26 @@ impl Rewriter<'_> {
         }
     }
 
-    /// The operands of `value`, which is stored in a slot of `into`. Answers the union
-    /// of what it gives.
+    /// The operands of `value`, which is stored in `into`. Answers the type of what it
+    /// gives when that is an enum.
     fn operands(
         &mut self,
         value: &mut Rvalue,
-        into: Option<u32>,
+        into: Option<LocalId>,
         before: &mut Vec<Statement>,
-    ) -> Option<u32> {
+    ) -> Option<TypeId> {
         match value {
             Rvalue::Use(operand) | Rvalue::StoreBack(operand) => {
-                self.given(operand, into, before);
-                into
+                let union = into.and_then(|local| self.union_of(local));
+                self.given(operand, union, before);
+                Some(self.locals.get(into?.index())?.ty)
             }
-            Rvalue::PresentValue { value: operand, .. } => self.operand_union(operand),
-            Rvalue::GlobalGet { global } => {
-                self.program.unions.get(&Slot::Global(*global)).copied()
-            }
+            Rvalue::PresentValue { value: operand, .. } => self.present(operand),
+            Rvalue::GlobalGet { global } => self.given.get(&Slot::Global(*global)).copied(),
             Rvalue::GlobalSet { global, value } => {
                 let union = self.program.unions.get(&Slot::Global(*global)).copied();
                 self.given(value, union, before);
-                union
+                self.given.get(&Slot::Global(*global)).copied()
             }
             // Whether it is the empty text, or absent.
             Rvalue::PrimitiveCast {
@@ -413,9 +438,8 @@ impl Rewriter<'_> {
             }
             return;
         };
-        let into = self.union_of(*dest);
-        let gives = self.operands(value, into, before);
-        if gives != into {
+        let gives = self.operands(value, Some(*dest), before);
+        if self.converts(*dest, gives) {
             let held = self.temporary(*dest, gives);
             let stored = Rvalue::Use(Operand::Move(Place::Local(held)));
             let value = std::mem::replace(value, stored);
@@ -485,13 +509,13 @@ impl Rewriter<'_> {
             Terminator::Call { dest, callee, .. } => {
                 let gives = match callee {
                     Callee::Static(function, _) => {
-                        self.program.unions.get(&Slot::Answer(*function)).copied()
+                        self.given.get(&Slot::Answer(*function)).copied()
                     }
                     Callee::Op(value, _) => match &**value {
                         Rvalue::GlobalGet { global } | Rvalue::GlobalSet { global, .. } => {
-                            self.program.unions.get(&Slot::Global(*global)).copied()
+                            self.given.get(&Slot::Global(*global)).copied()
                         }
-                        Rvalue::PresentValue { value, .. } => self.operand_union(value),
+                        Rvalue::PresentValue { value, .. } => self.present(value),
                         _ => None,
                     },
                     Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => None,
@@ -501,7 +525,7 @@ impl Rewriter<'_> {
             Terminator::Await { dest, .. } => (dest, None),
             _ => return None,
         };
-        if gives == self.union_of(*dest) {
+        if !self.converts(*dest, gives) {
             return None;
         }
         let held = self.temporary(*dest, gives);

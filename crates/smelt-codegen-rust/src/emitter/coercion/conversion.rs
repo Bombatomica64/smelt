@@ -133,11 +133,11 @@ pub(in crate::emitter) enum TextStep {
     },
     /// A text the program proved to be of the union with this number, as its enum.
     ToVariant(u32),
-    /// The enum of a union as that of one that includes it.
-    Widened {
+    /// The enum of a union as that of another one, which has the text it is.
+    OfOther {
         /// The union it is of.
         from: u32,
-        /// The one that includes it.
+        /// The other one.
         into: u32,
     },
 }
@@ -656,7 +656,7 @@ impl FunctionEmitter<'_> {
                 Some(TextStep::ToVariant(*union))
             }
             (Type::Variants(from), Type::Variants(into)) if from != into => {
-                Some(TextStep::Widened {
+                Some(TextStep::OfOther {
                     from: *from,
                     into: *into,
                 })
@@ -787,11 +787,8 @@ impl FunctionEmitter<'_> {
                 names.variants(union)?.name,
                 value.looked_at().delimited()
             )),
-            TextStep::Widened { from, into } => {
-                let arms = names
-                    .variants(from)?
-                    .within(names.variants(into)?)
-                    .ok_or_else(|| EmitError::new("internal: a union without all the texts"))?;
+            TextStep::OfOther { from, into } => {
+                let arms = names.variants(from)?.as_other(names.variants(into)?);
                 RustExpr::atom(format!("match {} {{ {arms} }}", value.delimited()))
             }
         })

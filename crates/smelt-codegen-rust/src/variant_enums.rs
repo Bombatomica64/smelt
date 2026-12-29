@@ -61,13 +61,18 @@ impl VariantNames {
         Some(format!("{}::{arm}", self.name))
     }
 
-    /// Each arm of this enum as the arm of `wider` with the same text, if it has all.
-    pub(crate) fn within(&self, wider: &Self) -> Option<String> {
-        self.arms
-            .iter()
-            .map(|(text, _)| Some(format!("{} => {}", self.arm(text)?, wider.arm(text)?)))
-            .collect::<Option<Vec<_>>>()
-            .map(|arms| arms.join(", "))
+    /// The arms of a `match` from this enum to the arm of `other` with the same text.
+    /// A value of a text `other` lacks never gets there.
+    pub(crate) fn as_other(&self, other: &Self) -> String {
+        let shared = self.arms.iter().filter_map(|(text, _)| {
+            let (own, theirs) = (self.arm(text)?, other.arm(text)?);
+            Some(format!("{own} => {theirs}"))
+        });
+        let mut arms: Vec<_> = shared.collect();
+        if arms.len() < self.arms.len() {
+            arms.push("_ => unreachable!(\"a text outside the union\")".to_owned());
+        }
+        arms.join(", ")
     }
 }
 
