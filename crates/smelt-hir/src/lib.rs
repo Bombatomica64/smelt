@@ -57,6 +57,8 @@ pub mod instances;
 mod item;
 /// Crate/module metadata and imports.
 mod krate;
+/// The texts a declared union of string literals admits.
+pub mod literal_texts;
 /// Which calls may answer an element that is not there.
 pub mod missing_answers;
 /// Type positions inside carried op-table fields.

@@ -114,6 +114,9 @@ pub struct Mir {
     pub symbols: smelt_hir::SymbolInterner,
     /// Original source spellings for symbols that were normalized internally.
     pub names: smelt_hir::OriginalNameTable,
+    /// [`smelt_hir::Crate::literal_texts`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub literal_texts: smelt_hir::literal_texts::LiteralTextNotes,
     /// Record fields stored as accessors; see
     /// [`smelt_hir::Crate::accessor_fields`].
     #[serde(default)]

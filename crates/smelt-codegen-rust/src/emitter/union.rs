@@ -6,6 +6,7 @@
 
 use super::render_scope::UnionReturn;
 use super::*;
+use crate::enum_writer::{ArmValue, EnumArm, EnumDecl};
 use crate::rust::RustExpr;
 use crate::rust::RustType;
 use smelt_hir::{Absence, type_normalize::peel_optional};
@@ -3200,10 +3201,10 @@ pub(crate) fn emit_union_definitions(
             params.iter().copied().collect(),
         )?;
         let emitter = &scoped;
-        let declaration_generics = if params.is_empty() {
-            String::new()
+        let declared_params = if params.is_empty() {
+            Vec::new()
         } else {
-            format!("<{}>", emitter.union_listed_params(type_id)?.join(", "))
+            emitter.union_listed_params(type_id)?
         };
         let impl_generics = emitter.union_impl_generics(type_id)?;
         // `Default`'s body constructs the FIRST member's default, and a member
@@ -3223,7 +3224,7 @@ pub(crate) fn emit_union_definitions(
         // `enum SmeltUnion4<T> { M0(ResponseInit<SmeltUnknown>), M1(SmeltResponse) }`
         // -- `T` declared and used by nothing (E0392), the argument the MIR type
         // carried discarded, and `T` uninferable at any construction site
-        // (E0282). `declaration_generics` is derived from exactly these
+        // (E0282). `declared_params` is derived from exactly these
         // parameters, so spelling them here is what makes the declaration and its
         // members agree. Use sites pass one argument per parameter, resolved
         // in their own scope (`FunctionEmitter::union_type_text_in`).
@@ -3238,17 +3239,23 @@ pub(crate) fn emit_union_definitions(
             && members
                 .iter()
                 .any(|member| member_nests_type_param_in_nominal(mir, *member, false));
-        if !bounded_clone {
-            output.push_str("#[derive(Clone)]\n");
-        }
-        output.push_str(&format!("pub enum {name}{declaration_generics} {{\n"));
+        let mut arms = Vec::with_capacity(members.len());
         for (member_index, member) in members.iter().enumerate() {
-            let member_text = emitter
+            let ty = emitter
                 .rust_type(*member, false, &member_substitution)?
                 .into_string();
-            output.push_str(&format!("    M{member_index}({member_text}),\n"));
+            arms.push(EnumArm {
+                name: format!("M{member_index}"),
+                value: Some(ArmValue { ty, boxed: false }),
+            });
         }
-        output.push_str("}\n");
+        let declaration = EnumDecl {
+            name: &name,
+            params: &declared_params,
+            derives: if bounded_clone { &[] } else { &["Clone"] },
+            arms: &arms,
+        };
+        output.push_str(&declaration.text());
         if bounded_clone {
             output.push_str(&format!("impl{impl_generics} Clone for {target} {{\n    fn clone(&self) -> Self {{\n        match self {{\n"));
             for member_index in 0..members.len() {

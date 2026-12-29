@@ -100,6 +100,7 @@ mod derive_impls;
 pub(crate) mod destination_instances;
 pub(crate) mod dict_adoption;
 mod emitter;
+mod enum_writer;
 mod erased_list_alias;
 mod error;
 mod function_arguments;
