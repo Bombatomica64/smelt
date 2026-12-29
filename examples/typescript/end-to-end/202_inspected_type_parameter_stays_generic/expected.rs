@@ -5898,7 +5898,7 @@ pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnk
     let mut _smelt_tmp_6: bool;
     let mut count: f64 = 0.0;
     for (_smelt_tmp_3, item) in items.borrow().iter().enumerate() {
-    _smelt_tmp_6 = matches!(((*item).clone()).smelt_into_shared_unknown(), SmeltUnknown::String(_));
+    _smelt_tmp_6 = matches!((((*item)).clone()).smelt_into_shared_unknown(), SmeltUnknown::String(_));
     if _smelt_tmp_6 {
     count = count + 1.0;
     } else {
@@ -5926,7 +5926,7 @@ pub(crate) fn tally<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
     let mut _smelt_tmp_9: JsString;
     let mut kinds: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     for (_smelt_tmp_4, item) in items.borrow().iter().enumerate() {
-    _smelt_tmp_7 = JsString::from(smelt_typeof(&((*item).clone()).smelt_into_shared_unknown()));
+    _smelt_tmp_7 = JsString::from(smelt_typeof(&(((*item)).clone()).smelt_into_shared_unknown()));
     _smelt_tmp_8 = { let smelt_push_item = _smelt_tmp_7; kinds.borrow_mut().push(smelt_push_item); kinds.len() as f64 };
     }
     _smelt_tmp_9 = JsString::join(kinds.borrow().iter(), &JsString::from(","));

@@ -6419,11 +6419,20 @@ pub(crate) fn with_default(text: Option<JsString>) -> JsString {
 }
 
 pub(crate) fn counts(keys: &SmeltList<JsString>) -> SmeltPropKeyRecord<f64> {
+    let mut key: JsString;
+    let mut _smelt_tmp_5: usize;
+    let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: f64;
     let out: SmeltPropKeyRecord<f64> = SmeltPropKeyRecord::from([]);
-    for (_smelt_tmp_4, key) in keys.borrow().iter().enumerate() {
-    _smelt_tmp_7 = (*key).len() as f64;
-    out.insert(SmeltToPropKey::smelt_to_prop_key(&(*key)), _smelt_tmp_7);
+    let mut _smelt_tmp_4: usize = 0;
+    loop {
+    _smelt_tmp_5 = keys.len();
+    _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
+    if !(_smelt_tmp_6) { break; }
+    key = keys.borrow()[_smelt_tmp_4].clone();
+    _smelt_tmp_7 = key.len() as f64;
+    out.insert(SmeltToPropKey::smelt_to_prop_key(&key), _smelt_tmp_7);
+    _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }
     return out;
 }

@@ -94,6 +94,8 @@ impl FunctionEmitter<'_> {
             rhs: piece,
         } = value
             && lhs.place() == Some(place)
+            // A variable given up to the sum is written by it as a whole.
+            && !matches!(lhs, Operand::Move(Place::Local(_)))
             && self.mir.types.get(dest_ty).is_some_and(Type::is_text)
         {
             let target = self.assignment_place_target(place)?;

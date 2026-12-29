@@ -5,6 +5,11 @@
 //! its own has an entry in the sets of [`super::liveness`], beside the one of the
 //! variable, which stands for a read of any of it.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
+)]
+
 use std::collections::HashMap;
 
 use smelt_hir::Symbol;
@@ -33,12 +38,15 @@ pub(crate) enum Role {
     Called,
 }
 
+/// The parts of one variable, each with the entry it has in a
+/// [`super::LocalSet`]: the first past the body's variables, and on.
+type Entries = Vec<(Part, LocalId)>;
+
 /// The parts of a body that have an entry of their own.
 #[derive(Debug, Default)]
 pub(crate) struct Parts {
-    /// By variable, its parts, each with the entry it has in a
-    /// [`super::LocalSet`]: the first past the body's variables, and on.
-    entries: HashMap<LocalId, Vec<(Part, LocalId)>>,
+    /// By variable.
+    entries: HashMap<LocalId, Entries>,
 }
 
 impl Parts {
@@ -126,11 +134,19 @@ impl Parts {
     pub(crate) fn read_by_statement(&self, statement: &Statement, visit: &mut dyn FnMut(LocalId)) {
         visit_statement(statement, |operand, role| self.read(operand, role, visit));
         // A write of a part reads nothing of the others.
-        let is_part = assigned(statement).is_some_and(|part| self.entry(part).is_some());
-        statement.target_reads(|read| match read {
-            Read::Base(local) if is_part => visit(local),
-            Read::Base(local) => self.whole(local, visit),
-            Read::Operand(_) => {}
+        let written = assigned(statement).and_then(|part| self.entry(part));
+        // A handle put back is the one the place still holds, so the emitter may
+        // leave the statement out: the part has to be there.
+        let is_put_back = matches!(statement.value(), Some(Rvalue::StoreBack(_)));
+        statement.target_reads(|read| match (read, written) {
+            (Read::Base(local), Some(entry)) => {
+                visit(local);
+                if is_put_back {
+                    visit(entry);
+                }
+            }
+            (Read::Base(local), None) => self.whole(local, visit),
+            (Read::Operand(_), _) => {}
         });
     }
 

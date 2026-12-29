@@ -2,6 +2,8 @@
 
 STEPS = ("fresh", "change", "store", "look", "site", "call", "part", "ends")
 ANSWERS = {"valid": "true", "clash": "false"}
+# How many fields into a cell a note says exactly where a reference points. Further in it stands for all of it.
+EXACT_FIELDS = 3
 
 
 def listed(items):
@@ -96,7 +98,7 @@ class Body:
                 return found
 
     def may(self, copies):
-        """Where each reference may point at the start of each block, as (name, cell)."""
+        """Where each reference may point at the start of each block, as (name, cell, whether it may be further in)."""
         found = [set() for _ in self.blocks]
         while True:
             before = [set(entry) for entry in found]
@@ -115,26 +117,31 @@ class Body:
         if filled is None or filled in self.owns:
             return points
         if kind == "fresh" or place in copies:
-            cells = {("temp", place)}
+            spots = {(("temp", place), False)}
         else:
             [(name, path)] = parts
-            cells = {("slot", name)} if name in self.owns else {cell for other, cell in points if other == name}
+            spots = ({(("slot", name), False)} if name in self.owns
+                     else {(cell, deep) for other, cell, deep in points if other == name})
             # What the caller lent is one cell here, whichever it is. A guard that
             # would be reached through itself has a clash, and no further cell.
             if kind == "part":
-                cells |= set() if name in self.owns else {("outer", 0)}
-                cells = {cell for cell in cells if not self.rests(cell, filled)}
-            cells = {self.inner(cell, path) for cell in cells}
+                spots |= set() if name in self.owns else {(("outer", 0), True)}
+                spots = {spot for spot in spots if not self.rests(spot[0], filled)}
+            spots = {self.inner(*spot, path) for spot in spots}
             if kind == "part":
-                cells = {("kept", filled, place, cell) for cell in cells}
-        return {(name, cell) for name, cell in points if name != filled} | {(filled, cell) for cell in cells}
+                spots = {(("kept", filled, place, cell), False) for cell, _ in spots}
+        return {point for point in points if point[0] != filled} | {(filled, *spot) for spot in spots}
 
     @staticmethod
-    def inner(cell, path):
-        """The part of what is in the cell. Nothing is noted of a part of what the caller lent."""
-        for field in () if cell[0] == "outer" else path:
-            cell = ("inside", field, cell)
-        return cell
+    def inner(cell, deep, path):
+        """The part of what is in the cell, and whether it may be further in."""
+        for field in path:
+            around, fields = cell, 0
+            while around[0] == "inside":
+                around, fields = around[-1], fields + 1
+            deep = deep or fields == EXACT_FIELDS
+            cell = cell if deep else ("inside", field, cell)
+        return cell, deep
 
     @staticmethod
     def rests(cell, name):
@@ -153,6 +160,12 @@ class Body:
             *numbers, inner = numbers
             return f"(Sharing.{kind} {' '.join(map(str, numbers))} {Body.cell(inner)})"
         return f"(Sharing.{kind} {numbers[0]})"
+
+    @staticmethod
+    def spot(entry):
+        """Where a name may point, as AnTT writes it."""
+        name, cell, deep = entry
+        return f"record {{ name = {name}; deep = {str(deep).lower()}; cell = {Body.cell(cell)} }}"
 
     @staticmethod
     def region(entry):
@@ -185,7 +198,7 @@ def render(case):
     owners = listed([listed([str(name) for name in sorted(body.owns)]) for body in bodies])
     live = listed([listed([listed([Body.region(entry) for entry in sorted(later, key=repr)])
                            for later in body.live()]) for body in bodies])
-    may = listed([listed([listed([f"({name}, {Body.cell(cell)})" for name, cell in sorted(points, key=repr)])
+    may = listed([listed([listed([Body.spot(point) for point in sorted(points, key=repr)])
                           for points in body.may(copies)]) for body in bodies])
     answer = f"(Settled.answer {owners} {listed(list(map(str, sorted(copies))))})"
     checked = f"(Settled.settled {program} {answer} (Settled.notes {live} {may}) ≡ {ANSWERS[case['answer']]})"

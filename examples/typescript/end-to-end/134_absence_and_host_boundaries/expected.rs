@@ -7423,18 +7423,27 @@ impl SmeltUnion31 {
 use super::*;
 
 pub(crate) fn make_record(keys: &SmeltList<JsString>) -> SmeltRecord<JsString, JsString> {
+    let mut key: JsString;
+    let mut _smelt_tmp_5: usize;
+    let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: JsString;
     let rec: SmeltRecord<JsString, JsString> = SmeltRecord::from([]);
-    for (_smelt_tmp_4, key) in keys.borrow().iter().enumerate() {
-    _smelt_tmp_7 = (*key).clone() + &JsString::from("!");
-    rec.insert((*key).clone(), _smelt_tmp_7);
+    let mut _smelt_tmp_4: usize = 0;
+    loop {
+    _smelt_tmp_5 = keys.len();
+    _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
+    if !(_smelt_tmp_6) { break; }
+    key = keys.borrow()[_smelt_tmp_4].clone();
+    _smelt_tmp_7 = key.clone() + &JsString::from("!");
+    rec.insert(key, _smelt_tmp_7);
+    _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }
     return rec;
 }
 
 pub(crate) fn starts_with_slash(parts: &SmeltList<JsString>) -> bool {
-    let _smelt_tmp_1: ::std::cell::Ref<'_, JsString> = ::std::cell::Ref::map(parts.borrow(), |smelt_list| smelt_list.get(0).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')")));
-    let _smelt_tmp_2: bool = (*_smelt_tmp_1).char_at(0).unwrap_or_default() == "/";
+    let _smelt_tmp_1: JsString = parts.borrow().get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
+    let _smelt_tmp_2: bool = _smelt_tmp_1.char_at(0).unwrap_or_default() == "/";
     return _smelt_tmp_2;
 }
 

@@ -14,6 +14,21 @@ use smelt_hir::{BinOp, DictProjectionOp, PrimitiveCastOp, SetProjectionOp};
 
 use crate::{Operand, Rvalue};
 
+/// Whether `operation` makes its result of what a value it is given holds, and
+/// keeps no more of it: it can read that where another list keeps the value.
+pub(super) const fn takes_contents(operation: &Rvalue) -> bool {
+    matches!(
+        operation,
+        Rvalue::ListConcat { .. }
+            | Rvalue::ListSlice { .. }
+            | Rvalue::ListCopy { .. }
+            | Rvalue::SetProjection { .. }
+            | Rvalue::DictProjection { .. }
+            | Rvalue::Binary { .. }
+            | Rvalue::UnknownCast { .. }
+    )
+}
+
 /// The operands an operation holds on to.
 #[derive(Clone, Debug)]
 pub(super) enum Held<'mir> {
@@ -184,6 +199,10 @@ impl<'mir> Held<'mir> {
                 Self::These(entries.iter().map(|(_, held)| held).collect())
             }
             Rvalue::VitestMockLastResolvedWith { expected, .. } => Self::These([expected].into()),
+            // A default comes back as the field it is for; the words are read.
+            Rvalue::PyParseArgs { values, error, .. } => {
+                Self::These(values.iter().chain(error).collect())
+            }
 
             // It is given none.
             Rvalue::GlobalGet { .. }
@@ -198,6 +217,9 @@ impl<'mir> Held<'mir> {
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessEnv
             | Rvalue::ProcessArgv
+            | Rvalue::PyArgv
+            | Rvalue::PyEnviron
+            | Rvalue::PyStdinRead
             | Rvalue::ConsoleValue
             | Rvalue::ProcessStream { .. }
             | Rvalue::DateNow
@@ -219,6 +241,8 @@ impl<'mir> Held<'mir> {
 
             // It looks: the result is made by it, or read out of one of them.
             Rvalue::Binary { .. }
+            | Rvalue::PyPath { .. }
+            | Rvalue::PyProcessRun { .. }
             | Rvalue::Unary { .. }
             | Rvalue::BoundField { .. }
             | Rvalue::GlobalTextPush { .. }

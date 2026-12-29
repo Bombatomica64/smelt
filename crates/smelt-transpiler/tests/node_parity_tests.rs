@@ -4610,8 +4610,8 @@ fn receiver_channel_elision() -> TestResult {
 /// a list nothing writes while it lives, is a `Ref<'_, T>` view of
 /// the slot (`countBy`, `weightedTotal`: no element copy); a local whose list a
 /// callback pushes to (`labelAll`) or whose own slot is overwritten
-/// (`rotateNames`) while it lives, or that is kept (`keepPositive`), keeps its
-/// copy.
+/// (`rotateNames`) while it lives keeps its copy; one that is kept on some paths
+/// only (`keepPositive`) is copied where it is kept.
 #[test]
 fn list_element_local_view() -> TestResult {
     let name = "list_element_local_view";
@@ -4636,7 +4636,16 @@ fn list_element_local_view() -> TestResult {
             format!("`{viewed}` copies its element local instead of viewing it:\n{body}"),
         )?;
     }
-    for copied in ["label_all", "rotate_names", "keep_positive"] {
+    let kept = generated_fn_body(&program, "keep_positive")?;
+    ensure(
+        kept.contains("in items.borrow().iter().enumerate()")
+            && kept.matches(".clone()").count() == 1
+            && kept
+                .lines()
+                .any(|line| line.contains("push") && line.contains(".clone()")),
+        format!("only the push should copy an item:\n{kept}"),
+    )?;
+    for copied in ["label_all", "rotate_names"] {
         let body = generated_fn_body(&program, copied)?;
         ensure(
             !body.contains("SmeltElementRef")

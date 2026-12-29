@@ -444,20 +444,20 @@ let _smelt_tmp_8: f64;
 let _smelt_tmp_9: f64;
 let _smelt_tmp_10: f64;
 let mut _smelt_tmp_12: Option<JsString>;
-let p: JsString = parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
+let p: SmeltElementRef<'_, JsString> = parts.element_ref({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }, || JsString::new());
 let _smelt_tmp_4: f64 = index + 1.0;
 let next_p: Option<JsString> = parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_4; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
 let _smelt_tmp_5: bool = next_p.is_none();
-let _smelt_tmp_6: bool = if _smelt_tmp_5 { !p.is_empty() } else { false };
+let _smelt_tmp_6: bool = if _smelt_tmp_5 { !(*p).is_empty() } else { false };
 if _smelt_tmp_6 {
-_smelt_tmp_8 = p.index_of(&JsString::from("*"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
-_smelt_tmp_9 = p.len() as f64;
+_smelt_tmp_8 = (*p).index_of(&JsString::from("*"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
+_smelt_tmp_9 = (*p).len() as f64;
 _smelt_tmp_10 = _smelt_tmp_9 - 1.0;
 _smelt_tmp_7 = { let smelt_lhs: f64 = _smelt_tmp_8; let smelt_rhs: f64 = _smelt_tmp_10; (smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
 } else {
 _smelt_tmp_7 = false;
 }
-let _smelt_tmp_12: Option<JsString> = if _smelt_tmp_7 { Some(p) } else { None::<JsString> };
+let _smelt_tmp_12: Option<JsString> = if _smelt_tmp_7 { Some((*p).clone()) } else { None::<JsString> };
 return _smelt_tmp_12;
 }"#
     );

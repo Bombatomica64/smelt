@@ -108,6 +108,19 @@ fn smelt_py_str_capitalize(text: &str) -> String {
     out
 }
 
+/// `re.escape` also quotes whitespace, # and the set-operation characters.
+#[allow(dead_code)]
+fn smelt_py_re_escape(text: &str) -> String {
+    let mut pattern = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if "\t\n\x0b\x0c\r #$&()*+-.?[\\]^{|}~".contains(ch) {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern
+}
+
 /// `str.swapcase()`: upper case to lower and lower to upper; a title case
 /// or uncased character is unchanged.
 #[allow(dead_code)]

@@ -91,7 +91,7 @@ struct Standing<'a> {
 }
 
 impl<'a> Standing<'a> {
-    /// No copy, every parameter lent and every local owned.
+    /// No copy, and a reference wherever one is possible.
     fn new(model: &'a Model) -> Self {
         let mut named = vec![BTreeSet::new(); model.settled.len()];
         for (function, kinds) in model.kind.iter().enumerate() {
@@ -134,22 +134,25 @@ impl<'a> Standing<'a> {
         standing
     }
 
-    /// The value of a choice that nothing decides. A parameter is lent: the kinds
-    /// of the parameters come first, one for each. Any other name owns.
+    /// The value of a choice that nothing decides, and the one taken where two
+    /// answers cost the same: no copy, and a reference. A copy is then made where
+    /// a value is kept and not where it is read, so a way that keeps nothing makes
+    /// none.
     fn usual(&self, choice: Choice) -> bool {
         match choice {
             Choice::Copies(_) => false,
             Choice::Owns(kind) => {
                 let settled = self.model.settled.get(kind).copied().flatten();
-                settled.unwrap_or(kind >= self.model.parameters)
+                settled.unwrap_or(false)
             }
         }
     }
 
     /// The clauses of the clashes of one function.
     fn clauses(&self, function: usize) -> Vec<Clause> {
-        let (Some(body), Some(kind)) = (
+        let (Some(body), Some(uses), Some(kind)) = (
             self.model.program.get(function),
+            self.model.uses().get(function),
             self.model.kind.get(function),
         ) else {
             return Vec::new();
@@ -164,7 +167,7 @@ impl<'a> Standing<'a> {
             Choice::Owns(names) => self.model.settled.get(*names).is_some_and(Option::is_none),
             Choice::Copies(_) => true,
         };
-        let clauses = judged.clauses(body).into_iter();
+        let clauses = judged.clauses(body, uses).into_iter();
         clauses
             .map(|clause| clause.into_iter().filter(is_open).collect())
             .collect()
@@ -284,7 +287,7 @@ pub(super) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
     }
     solved.retain(|number, _| groups.clauses.contains_key(number));
     let answer = standing.answer();
-    settled(&model.program, &answer).then(|| Decision {
+    settled(&model.program, &answer, model.uses()).then(|| Decision {
         answer,
         groups: solved.into_values().collect(),
         rounds,

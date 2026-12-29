@@ -84,7 +84,7 @@ closure ClosureId(0) -> Float
     %3 = unknown_cast move %2 as t2
     goto bb7
   bb7:
-    %12 = move %0 + copy %3.field1
+    %12 = move %0 + move %3.field1
     return move %12
 
 closure ClosureId(1) -> Ex

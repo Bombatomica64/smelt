@@ -33,3 +33,35 @@ fn given_up_values() -> TestResult {
 fn values_converted_by_parts() -> TestResult {
     verified_program("values_converted_by_parts", &[]).map(drop)
 }
+
+/// A field or a tuple item leaves its variable at its last read, although the
+/// variable is read again. It stays where the next turn, a handler or a closure
+/// reads it, and in an object other names reach, one with a destructor included.
+///
+/// Layout, on the same source: each function with what it takes out and leaves.
+#[test]
+fn given_up_parts() -> TestResult {
+    let program = verified_program("given_up_parts", &[])?;
+    let layout = [
+        ("turns", "name = __smelt_for_item.0;"),
+        ("dealt", "words = one.words;"),
+        ("until", "kept = pair.0;"),
+        ("same_each_turn", "first = pair.0.clone();"),
+        ("dealt_again", "title = one.title.clone();"),
+        ("handled", "first = pair.0.clone();"),
+        ("captured", "first = pair.0.clone();"),
+        ("captured_card", "title = one.title.clone();"),
+        ("knotted", "parts = knot.0.borrow().parts.clone();"),
+    ];
+    for (name, expected) in layout {
+        let body = program
+            .split_once(&format!("fn {name}("))
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .map_or("", |(body, _)| body);
+        ensure(
+            body.contains(expected),
+            format!("`{name}` does not read as `{expected}`:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

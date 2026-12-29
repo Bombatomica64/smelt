@@ -50,13 +50,13 @@ fn main (FuncId(2)) -> None
     %4 = call fn0(404.0, move %3) -> bb1
   bb1:
     %0 = move %4
-    %5 = call @console_log(copy %0.field2, copy %0.field5, copy %0.field9) -> bb2
+    %5 = call @console_log(move %0.field2, move %0.field5, move %0.field9) -> bb2
   bb2:
     %6 = call fn0(500.0) -> bb3
   bb3:
     %1 = move %6
-    %7 = json_stringify copy %1.field5
-    %8 = call @console_log(copy %1.field2, move %7) -> bb4
+    %7 = json_stringify move %1.field5
+    %8 = call @console_log(move %1.field2, move %7) -> bb4
   bb4:
     %9 = call fn1() -> bb5
   bb5:

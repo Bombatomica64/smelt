@@ -16,7 +16,7 @@ fn __smelt_get_first (FuncId(0)) -> String throws
     %4 = unknown_cast move %3 as t9
     throw move %4
   bb2:
-    %5 = copy %0.field1
+    %5 = move %0.field1
     return copy %5[0.0]
 
 fn add (FuncId(1)) -> None
@@ -26,7 +26,7 @@ fn add (FuncId(1)) -> None
     %2 temp: List<String>
     %3 temp: Float
   bb0:
-    %2 = copy %0.field1
+    %2 = move %0.field1
     %3 = list_push move %2, move %1
     return undefined
 

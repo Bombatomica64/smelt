@@ -139,10 +139,10 @@ impl FunctionEmitter<'_> {
                     || self.place_type_is_copy_scalar(place)?
                 {
                     self.place_expr(place)
-                } else if let Place::Field { .. } = place
+                } else if let Place::Field { base, .. } = place
                     && self.is_copy_type(self.place_ty(place)?)
                 {
-                    Ok(self.place_expr(place)?.inspected().owned())
+                    self.number_left_in_place(*base, &self.place_expr(place)?)
                 } else {
                     Ok(self.place_expr(place)?.cloned_value())
                 }
@@ -214,9 +214,8 @@ impl FunctionEmitter<'_> {
         (base, name): (LocalId, impl std::fmt::Display),
         (read, ty): (RustExpr, TypeId),
     ) -> Result<RustExpr, EmitError> {
-        // Reading a number leaves it where it is.
         if self.is_copy_type(ty) {
-            return Ok(read.inspected().owned());
+            return self.number_left_in_place(base, &read);
         }
         let variable = self.local_value(base)?;
         let is_place = read.inspected().as_str() == variable.part(&name).as_str();
@@ -228,6 +227,18 @@ impl FunctionEmitter<'_> {
             variable.given_up().part(&name)
         } else {
             read.cloned_value()
+        })
+    }
+
+    /// A number read out of the variable `base` as `read`, which leaves it where it
+    /// is. The accessor of a handle that may be a view answers a guard, and the
+    /// copy is what looks through it.
+    fn number_left_in_place(&self, base: LocalId, read: &RustExpr) -> Result<RustExpr, EmitError> {
+        let is_guard = self.field_goes_through_accessors(base, self.local_decl(base)?.ty);
+        Ok(if is_guard {
+            read.cloned_value()
+        } else {
+            read.inspected().owned()
         })
     }
 

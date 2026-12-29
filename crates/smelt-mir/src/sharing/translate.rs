@@ -17,14 +17,16 @@
 //! variable a closure shares, a parameter taken by a reference that writes, one
 //! that may be read before it is assigned.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId, UnknownKind};
 
+use super::check::Uses;
 use super::signatures::{Signatures, Taken, is_handle};
-use super::uses::{Held, converts_a_parameter};
-use super::{Block, Body, Name, Site, Step};
+use super::uses::{Held, converts_a_parameter, takes_contents};
+use super::{Block, Body, Key, Name, Site, Step};
 use crate::absent_locals::{Absent, absent_only_locals, operand_absence};
 use crate::borrow_region::{BodyNames, FieldNames};
 use crate::definite_assignment::yield_edges;
@@ -66,6 +68,9 @@ pub(super) struct Spot {
     pub local: Option<LocalId>,
     /// Whether the program copies there now: nothing has made it a move.
     pub copies: bool,
+    /// Whether the place may only look at the value: an argument of a function
+    /// value, or an operation that makes its result of what the value holds.
+    pub asks: bool,
 }
 
 /// Where the steps of a body are: by block, as the steps are.
@@ -96,6 +101,8 @@ pub(super) struct Model {
     pub owners: Vec<BodyOwner>,
     /// The name of each local that has one, by body.
     pub names: Vec<HashMap<LocalId, Name>>,
+    /// See [`Self::uses`].
+    pub used: OnceCell<Vec<Uses>>,
 }
 
 /// The program that is translated.
@@ -115,6 +122,11 @@ pub(super) struct Source<'mir> {
 }
 
 impl Model {
+    /// The names that each body uses. Every answer that is tried asks for them.
+    pub(super) fn uses(&self) -> &[Uses] {
+        self.used.get_or_init(|| Uses::of_all(&self.program))
+    }
+
     /// The model of a program.
     pub(super) fn of(source: Source<'_>) -> Self {
         let mut model = Self::default();
@@ -268,6 +280,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 operand: 0,
                 local: None,
                 copies: false,
+                asks: false,
             },
             source,
             model,
@@ -425,12 +438,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     fn site(&mut self, to: Name, from: Name) {
         let site: Site = self.model.sites.len();
         self.model.sites.push(self.spot);
-        self.step(Step::Site {
-            site,
-            to,
-            from,
-            path: Vec::new(),
-        });
+        self.step(Step::Site { site, to, from });
     }
 
     /// Whether `place` is an element of a list that can be read where it is: its
@@ -441,9 +449,10 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 None => true,
                 // The variable holds the same list for as long as the closure runs.
                 Some(Outside::Captured) => !self.source.writes.is_rebound(self.body.owner, *list),
-                Some(
-                    Outside::Container | Outside::Global | Outside::Written | Outside::Unbound,
-                ) => false,
+                // The caller's variable. What puts another list in it ends the use
+                // of the elements ([`ListWrites`]).
+                Some(Outside::Written) => true,
+                Some(Outside::Container | Outside::Global | Outside::Unbound) => false,
             }
         })
     }
@@ -468,7 +477,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             site,
             to,
             from,
-            path: Vec::new(),
+            path: vec![Key::Behind],
         });
     }
 
@@ -578,6 +587,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         let written = Self::written(value).filter(|operand| operand.local().is_some());
         let mut given_back = None;
         let converts = converts_a_parameter(value) && !self.asks_absence(value);
+        self.spot.asks = matches!(value, Rvalue::ClosureCall { .. }) || takes_contents(value);
         value.reads(|operand| {
             let is_written = written.is_some_and(|other| std::ptr::eq(other, operand));
             if is_written
@@ -592,6 +602,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 self.operand(operand, takes, looks);
             }
         });
+        self.spot.asks = false;
         given_back
     }
 
@@ -875,9 +886,11 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 BuiltinFn::ErasedListWriteBack | BuiltinFn::AddPrototypeMember => true,
             },
         };
+        self.spot.asks = matches!(callee, Callee::Indirect(_));
         for arg in args {
             self.operand(arg, holds, looks);
         }
+        self.spot.asks = false;
     }
 
     /// Calls a function of the program. Each parameter has an argument, one that

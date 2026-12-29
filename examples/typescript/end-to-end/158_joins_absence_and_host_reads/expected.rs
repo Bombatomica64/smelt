@@ -6409,7 +6409,7 @@ pub(crate) fn pick(token: &JsString, next: &JsString, prev: &JsString) -> JsStri
 
 pub(crate) fn label_of(parts: &SmeltList<JsString>, index: usize) -> JsString {
     let mut _smelt_tmp_3: JsString;
-    let _smelt_tmp_2: bool = (*parts.element_ref(index, || JsString::new())) != "";
+    let _smelt_tmp_2: bool = parts.borrow().get(index).cloned().unwrap_or_else(|| JsString::new()) != "";
     let _smelt_tmp_3: JsString = if _smelt_tmp_2 { parts.borrow().get(index).cloned().unwrap_or_else(|| JsString::new()) } else { JsString::from("fallback") };
     return _smelt_tmp_3;
 }

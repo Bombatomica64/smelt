@@ -167,14 +167,14 @@ class AffectedPackages(unittest.TestCase):
             write(directory, "crates/b/tests/t.rs", 'smelt(&["build", "examples/x/Smelt.toml"]);\n'
                   'let s = scratch.join("docs");\n')
             write(directory, "crates/c/tests/fixtures/t.rs", '"../../docs"\n')
-            found = ci_affected_packages.uncovered_reads(root)
+            found = check_ci_gates.uncovered_reads(root)
         self.assertEqual(len(found), 2, found)
         self.assertIn("crates/a reads `docs/`", found[0])
         self.assertIn("crates/b reads `examples/`", found[1])
 
     def test_the_repository_maps_every_read_it_makes(self):
         root = Path(__file__).resolve().parent.parent
-        self.assertEqual(ci_affected_packages.uncovered_reads(root), [])
+        self.assertEqual(check_ci_gates.uncovered_reads(root), [])
 
 
 class ReadmeResults(unittest.TestCase):

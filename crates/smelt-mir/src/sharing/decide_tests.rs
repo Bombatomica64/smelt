@@ -12,7 +12,7 @@ use super::runs::Prices;
 use super::search::{Cost, Method};
 use super::table::witness_of;
 use super::translate::{Model, Spot};
-use super::{Answer, Block, Body, Path, Step};
+use super::{Answer, Block, Body, Key, Step};
 use crate::{BlockId, BodyOwner, FuncId};
 
 /// The first number of a place that makes a value.
@@ -34,6 +34,7 @@ pub(super) fn open_model(program: Vec<Body>, names: &[usize], sites: usize) -> M
         operand: 0,
         local: None,
         copies: false,
+        asks: false,
     };
     Model {
         program,
@@ -66,7 +67,7 @@ fn least(model: &Model, weight: &[Cost]) -> Option<Cost> {
                 owns: model.kind.iter().map(owns).collect(),
                 copies: (0..sites).map(|site| bit(copying, site)).collect(),
             };
-            settled(&model.program, &answer)
+            settled(&model.program, &answer, model.uses())
         });
         if is_right {
             found = Some(cost);
@@ -155,11 +156,6 @@ impl Numbers {
         [1, 2, 3][self.below(3)]
     }
 
-    /// Fewer than `end` fields, each one of two.
-    fn path(&mut self, end: usize) -> Path {
-        (0..self.below(end)).map(|_| self.below(2)).collect()
-    }
-
     /// The next number below `end`.
     fn below(&mut self, end: usize) -> usize {
         self.0 = self
@@ -196,8 +192,8 @@ fn body(
                     place: FIRST_PLACE + 100 * (index + 1) + block.steps.len(),
                     name,
                 },
-                1 => Step::Change(name, numbers.path(3)),
-                2 => Step::Look(name, numbers.path(3)),
+                1 => Step::Change(name, Vec::new()),
+                2 => Step::Look(name, Vec::new()),
                 3 if callee.is_some() => Step::Call {
                     function: callee.unwrap_or(0),
                     args: vec![name, other],
@@ -208,23 +204,19 @@ fn body(
                         site: *sites - 1,
                         to: name,
                         from: other,
-                        path: numbers.path(3),
+                        path: vec![Key::Behind],
                     }
                 }
                 5 if *sites > 0 => Step::Ends(vec![numbers.below(*sites)]),
-                6 if numbers.below(2) == 0 => Step::Store(name, numbers.path(3)),
-                // No value holds one of its own type: as many fields lead from
-                // one name to another as there are between their types.
-                _ if *sites < 5 && name != other && name % 3 >= other % 3 => {
+                _ if *sites < 5 && name != other => {
                     *sites += 1;
                     Step::Site {
                         site: *sites - 1,
                         to: name,
                         from: other,
-                        path: (other % 3..name % 3).map(|_| numbers.below(2)).collect(),
                     }
                 }
-                _ => Step::Look(name, numbers.path(3)),
+                _ => Step::Look(name, Vec::new()),
             });
         }
         block
@@ -271,7 +263,7 @@ fn compare_programs(seed: u64) -> Result<(), String> {
 fn prices(runs: [u64; 3], today: [bool; 3]) -> Vec<Cost> {
     let prices = Prices {
         runs: &runs,
-        today: &today,
+        second: &today.map(|copies| !copies),
     };
     prices.sites_first()
 }
@@ -309,13 +301,11 @@ fn either_copies(first: usize) -> Body {
             site: first,
             to: 1,
             from: 0,
-            path: Vec::new(),
         },
         Step::Site {
             site: first + 1,
             to: 2,
             from: 1,
-            path: Vec::new(),
         },
         Step::Change(2, Vec::new()),
         Step::Change(0, Vec::new()),
@@ -339,7 +329,6 @@ fn has_to_copy(site: usize) -> Body {
             site,
             to: 1,
             from: 0,
-            path: Vec::new(),
         },
         Step::Change(1, Vec::new()),
         Step::Change(0, Vec::new()),
@@ -385,7 +374,7 @@ fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
     for today in [[true, false], [false, true]] {
         let prices = Prices {
             runs: &[1, 1],
-            today: &today,
+            second: &today.map(|copies| !copies),
         };
         for weight in [prices.sites_first(), prices.runs_first()] {
             compare(&model, &weight)?;

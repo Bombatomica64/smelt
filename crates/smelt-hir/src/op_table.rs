@@ -1431,6 +1431,57 @@ macro_rules! op_group_transcribed {
                 name: [String],
             }
                 => (format!("process_env_read {name:?}"));
+            /// A native Python path operation, with the receiver first.
+            PyPath {
+                /// Operation to invoke.
+                op: [$crate::PyPathOp],
+                /// Operands in Python evaluation order.
+                args: many,
+            }
+                side_effect(true)
+                fallible(op.fallible())
+                call(format!("@py_path_{}", op.rust_name()))
+                => (format!("py_path_{} [{}]", op.rust_name(), args.join(", ")));
+            /// Parse a command line into fields of statically known types.
+            PyParseArgs {
+                /// Statically declared options and positional arguments.
+                parser: [$crate::PyParser],
+                /// Description, help strings and defaults in evaluation order.
+                values: many,
+                /// An explicit parser.error message instead of a parse.
+                error: opt,
+                /// Explicit words, or the shared Python command line.
+                argv: opt,
+            }
+                side_effect(true)
+                fallible(true)
+                call("@py_parse_args".to_owned())
+                => (format!("py_parse_args {parser:?} {values:?} {error:?} {argv:?}"));
+            /// Run a Python command without shell interpretation.
+            PyProcessRun {
+                /// Program followed by its arguments.
+                argv: many,
+                /// Raise on a nonzero exit.
+                check: [bool],
+                /// Which stream the caller reads.
+                output: [$crate::PyProcessOutput],
+            }
+                side_effect(true)
+                fallible(true)
+                call("@py_process_run".to_owned())
+                => (format!("py_process_run {output:?} check={check} [{}]", argv.join(", ")));
+            /// Python's shared argument list, with one program name.
+            PyArgv
+                => ("py_argv".to_owned());
+            /// Read the remaining text from standard input.
+            PyStdinRead
+                side_effect(true)
+                fallible(true)
+                call("@py_stdin_read".to_owned())
+                => ("py_stdin_read".to_owned());
+            /// Python's shared environment mapping, typed `dict[str, str]`.
+            PyEnviron
+                => ("py_environ".to_owned());
             /// `process.env` read as a value: one dictionary for the whole run, which
             /// `ProcessEnvRead` reads too in a program that has it. Typed
             /// `Dict<String, Optional<String>>`.

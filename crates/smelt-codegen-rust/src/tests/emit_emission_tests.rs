@@ -34,9 +34,9 @@ export function pick(
     assert_eq!(
         rust_items(&source, &["fn pick"]),
         r"fn pick(__param0: SmeltRecord9a3342c2e62c0051) -> SmeltUnknown {
-let leading: bool = __param0.leading.clone().unwrap_or(false);
-let trailing: bool = __param0.trailing.clone().unwrap_or(true);
-let max_wait: Option<f64> = __param0.max_wait.clone();
+let leading: bool = __param0.leading.unwrap_or(false);
+let trailing: bool = __param0.trailing.unwrap_or(true);
+let max_wait: Option<f64> = __param0.max_wait;
 let _smelt_tmp_6: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Bool(leading), SmeltUnknown::Bool(trailing), max_wait.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))].into());
 return _smelt_tmp_6;
 }"
@@ -1332,25 +1332,16 @@ export function joinTruthy(parts: (string | undefined)[]): string {
     assert_eq!(
         rust_items(&source, &["fn join_truthy"]),
         r#"fn join_truthy(parts: SmeltList<Option<JsString>>) -> JsString {
-let mut part: Option<JsString>;
-let mut _smelt_tmp_4: usize;
-let mut _smelt_tmp_5: bool;
 let mut _smelt_tmp_6: bool;
 let mut _smelt_tmp_7: JsString;
 let mut out: JsString = JsString::new();
-let mut _smelt_tmp_3: usize = 0;
-loop {
-_smelt_tmp_4 = parts.len();
-_smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-if !(_smelt_tmp_5) { break; }
-part = parts.borrow()[_smelt_tmp_3].clone();
-_smelt_tmp_6 = part.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
+for (_smelt_tmp_3, part) in parts.borrow().iter().enumerate() {
+_smelt_tmp_6 = (*part).as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
 if _smelt_tmp_6 {
-_smelt_tmp_7 = part.expect("optional value was absent after narrowing");
+_smelt_tmp_7 = (*part).clone().expect("optional value was absent after narrowing");
 out = out + &_smelt_tmp_7;
 } else {
 }
-_smelt_tmp_3 = _smelt_tmp_3 + 1;
 continue;
 }
 return out;

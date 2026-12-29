@@ -1,14 +1,15 @@
 //! The check of an [`Answer`]: `Settled.settled` of the proofs.
 //!
-//! [`Notes`] say, for the start of every block, what is used from there on and where each reference may point. [`Notes::of`] finds them; nothing
-//! relies on how. [`settled`] walks each block once from its notes, asks that
-//! they give the notes of the blocks after it, and that no step has a clash.
+//! [`Notes`] say, for the start of every block, which names are used from there
+//! on and where each of them that is a reference may point. [`Notes::of`] finds
+//! them; nothing relies on how. [`settled`] walks each block once from its notes,
+//! asks that they give the notes of the blocks after it, and that no step has a
+//! clash.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use super::region::{Later, Region};
-use super::{Answer, Block, Body, Function, Name, Path, Site, Step, WHOLE};
+use super::{Answer, Block, Body, Function, Name, Site, Step};
 
 #[cfg(test)]
 mod notes_tests;
@@ -23,120 +24,72 @@ pub(super) enum Cell {
     Temporary(usize),
     /// Somewhere with the caller. Which of its cells makes no difference.
     Lent,
-    /// A field of what is in another cell.
-    Inside {
-        /// The number of the field.
-        field: usize,
-        /// The cell around it.
-        around: Rc<Self>,
-    },
-    /// What a guard took from behind the handle in another cell.
+    /// The part that a guard took of what is in another cell.
     Kept {
         /// The guard.
         guard: Name,
         /// The site.
         site: Site,
-        /// The cell of the handle.
+        /// The cell it was reached through.
         within: Rc<Self>,
     },
 }
 
 impl Cell {
-    /// The part of what is here at `path`.
-    pub(super) fn at(self, path: &Path) -> Self {
-        path.iter().fold(self, |around, field| match around {
-            Self::Lent => Self::Lent,
-            Self::Variable(_) | Self::Temporary(_) | Self::Inside { .. } | Self::Kept { .. } => {
-                Self::Inside {
-                    field: *field,
-                    around: Rc::new(around),
-                }
+    /// Whether what is read in this cell needs `other` to stay as it is. A part
+    /// needs its guard, and whatever the guard was taken from.
+    pub(super) fn rests(&self, other: &Self) -> bool {
+        match self {
+            Self::Kept { guard, within, .. } => {
+                *other == Self::Variable(*guard) || within.rests(other)
             }
-        })
+            Self::Variable(_) | Self::Temporary(_) | Self::Lent => self == other,
+        }
     }
 
-    /// Whether `other` is this cell, or a part of what is in it.
-    fn covers(&self, other: &Self) -> bool {
-        self == other || matches!(other, Self::Inside { around, .. } if self.covers(around))
-    }
-
-    /// Whether what is read in this cell needs `other` to stay as it is. It is
-    /// part of whatever is around it. What is behind a handle needs its guard, and
-    /// the handle with everything that needs.
-    fn rests(&self, other: &Self) -> bool {
-        self == other
-            || match self {
-                Self::Inside { around, .. } => around.rests(other),
-                Self::Kept { guard, within, .. } => {
-                    *other == Self::Variable(*guard) || within.meets(other)
-                }
-                Self::Variable(_) | Self::Temporary(_) | Self::Lent => false,
-            }
-    }
-
-    /// Whether what a reference to this cell can read needs `other`.
-    pub(super) fn meets(&self, other: &Self) -> bool {
-        self.rests(other) || self.covers(other)
-    }
-
-    /// Whether it is reached through what one of `sites` took.
+    /// Whether it is a part that one of `sites` took, or is reached through one.
     pub(super) fn is_through(&self, sites: &[Site]) -> bool {
         match self {
             Self::Kept { site, within, .. } => sites.contains(site) || within.is_through(sites),
-            Self::Inside { around, .. } => around.is_through(sites),
             Self::Variable(_) | Self::Temporary(_) | Self::Lent => false,
         }
     }
 
-    /// What `guard` takes at `site` from behind the handle that is the part of
-    /// what is here at `path`. `None` where it is reached through `guard` itself:
-    /// that is a clash, and without an end in a loop.
-    pub(super) fn part(self, path: &Path, guard: Name, site: Site) -> Option<Self> {
-        (!self.meets(&Self::Variable(guard))).then(|| Self::Kept {
+    /// The part of what is here that `guard` takes at `site`. `None` where it is
+    /// reached through `guard` itself: that is a clash, and without an end in a
+    /// loop.
+    pub(super) fn part(self, guard: Name, site: Site) -> Option<Self> {
+        (!self.rests(&Self::Variable(guard))).then(|| Self::Kept {
             guard,
             site,
-            within: Rc::new(self.at(path)),
+            within: Rc::new(self),
         })
     }
 }
 
-/// What a step writes: a part of a variable, or the temporary of a place.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Mark<'a> {
-    /// What the name holds, at the path and further in.
-    Variable(Name, &'a Path),
-    /// The temporary.
-    Temporary(usize),
-}
+/// The names used later.
+pub(super) type Live = BTreeSet<Name>;
 
-impl Mark<'_> {
-    /// Its cell.
-    pub(super) fn cell(self) -> Cell {
-        match self {
-            Self::Variable(name, path) => Cell::Variable(name).at(path),
-            Self::Temporary(place) => Cell::Temporary(place),
-        }
-    }
-
-    /// Whether the owner of `region` holds some of it there.
-    pub(super) fn is_in(self, region: &Region) -> bool {
-        match self {
-            Self::Variable(name, path) => region.name == name && region.hits(path),
-            Self::Temporary(_) => false,
-        }
-    }
-}
-
-/// The references, each with a cell it may point to.
-type Reach = BTreeSet<(Name, Cell)>;
+/// The references, each with the cells it may point to.
+type Reach = BTreeMap<Name, BTreeSet<Cell>>;
 
 /// What is known at the start of each block of a function.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Notes {
-    /// What some path uses.
-    live: Vec<Later>,
-    /// Where the references may point.
+    /// The names whose value some path uses.
+    live: Vec<Live>,
+    /// Where the references may point that some path uses. Without the others
+    /// they stay small in a long function.
     reach: Vec<Reach>,
+}
+
+/// The names that some path uses. No answer changes them.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Uses {
+    /// From the start of each block on.
+    pub starts: Vec<Live>,
+    /// After each step, by block.
+    pub later: Vec<Vec<Vec<Name>>>,
 }
 
 /// What is known right after a step.
@@ -144,16 +97,13 @@ pub(super) struct Notes {
 struct Moment<'a> {
     /// Where the references may point.
     reach: &'a Reach,
-    /// What is used later.
-    later: &'a Later,
+    /// The names used later.
+    later: &'a Live,
 }
 
 /// The cells `name` may point to.
 fn cells(reach: &Reach, name: Name) -> impl Iterator<Item = &Cell> {
-    reach
-        .range((name, Cell::Variable(0))..)
-        .take_while(move |(other, _)| *other == name)
-        .map(|(_, cell)| cell)
+    reach.get(&name).into_iter().flatten()
 }
 
 /// One function under an answer.
@@ -171,27 +121,27 @@ impl Decided<'_> {
         self.answer.owns(self.function, name)
     }
 
-    /// Whether reading `region` may need what is written at `mark`.
-    fn reads(self, reach: &Reach, region: &Region, mark: Mark<'_>) -> bool {
-        if self.owns(region.name) {
-            return mark.is_in(region);
+    /// Whether what `name` reads may need `cell`.
+    fn reads(self, reach: &Reach, name: Name, cell: &Cell) -> bool {
+        if self.owns(name) {
+            Cell::Variable(name) == *cell
+        } else {
+            cells(reach, name).any(|read| read.rests(cell))
         }
-        let cell = mark.cell();
-        cells(reach, region.name).any(|read| read.meets(&cell))
     }
 
-    /// Whether nothing used later is reached through what one of `sites` took.
+    /// Whether no name used later reads a part that one of `sites` took.
     fn outlives(self, at: Moment<'_>, sites: &[Site]) -> bool {
-        at.later.iter().all(|Region { name, .. }| {
+        at.later.iter().all(|name| {
             self.owns(*name) || !cells(at.reach, *name).any(|read| read.is_through(sites))
         })
     }
 
-    /// Whether no name used later needs what is written at `mark`, `but` apart.
-    fn unread(self, at: Moment<'_>, mark: Mark<'_>, but: Option<Name>) -> bool {
+    /// Whether no name used later reads `cell`, `but` apart.
+    fn unread(self, at: Moment<'_>, cell: &Cell, but: Option<Name>) -> bool {
         at.later
             .iter()
-            .all(|region| Some(region.name) == but || !self.reads(at.reach, region, mark))
+            .all(|name| Some(*name) == but || !self.reads(at.reach, *name, cell))
     }
 
     /// Where the references may point after `step`.
@@ -199,23 +149,14 @@ impl Decided<'_> {
         let Some(filled) = step.fills().filter(|name| !self.owns(*name)) else {
             return;
         };
-        let cells: Vec<Cell> = match *step {
-            Step::Fresh { place, .. } => vec![Cell::Temporary(place)],
-            Step::Site { site, .. } if self.answer.copies(site) => vec![Cell::Temporary(site)],
-            Step::Site { from, ref path, .. } if self.owns(from) => {
-                vec![Cell::Variable(from).at(path)]
+        let cells: BTreeSet<Cell> = match *step {
+            Step::Fresh { place, .. } => BTreeSet::from([Cell::Temporary(place)]),
+            Step::Site { site, .. } | Step::Part { site, .. } if self.answer.copies(site) => {
+                BTreeSet::from([Cell::Temporary(site)])
             }
-            Step::Site { from, ref path, .. } => {
-                let around = cells(reach, from).cloned();
-                around.map(|cell| cell.at(path)).collect()
-            }
-            Step::Part { site, .. } if self.answer.copies(site) => vec![Cell::Temporary(site)],
-            Step::Part {
-                site,
-                to,
-                from,
-                ref path,
-            } => {
+            Step::Site { from, .. } if self.owns(from) => BTreeSet::from([Cell::Variable(from)]),
+            Step::Site { from, .. } => reach.get(&from).cloned().unwrap_or_default(),
+            Step::Part { site, to, from, .. } => {
                 let within: Vec<Cell> = if self.owns(from) {
                     vec![Cell::Variable(from)]
                 } else {
@@ -223,62 +164,42 @@ impl Decided<'_> {
                     lent.chain(cells(reach, from).cloned()).collect()
                 };
                 let parts = within.into_iter();
-                parts.filter_map(|cell| cell.part(path, to, site)).collect()
+                parts.filter_map(|cell| cell.part(to, site)).collect()
             }
-            Step::Change(..)
-            | Step::Store(..)
-            | Step::Look(..)
-            | Step::Ends(_)
-            | Step::Call { .. } => Vec::new(),
+            Step::Change(..) | Step::Look(..) | Step::Ends(_) | Step::Call { .. } => {
+                BTreeSet::new()
+            }
         };
-        reach.retain(|(name, _)| *name != filled);
-        reach.extend(cells.into_iter().map(|cell| (filled, cell)));
+        reach.insert(filled, cells);
     }
 
     /// Whether `step` has no clash, `at` which it is taken.
     fn fine(self, step: &Step, at: Moment<'_>) -> bool {
-        let apart = |mark, but| self.unread(at, mark, Some(but));
+        let apart = |cell: Cell, but| self.unread(at, &cell, Some(but));
         match step {
             Step::Fresh { place, name } => {
-                apart(Mark::Variable(*name, WHOLE), *name)
-                    && (self.owns(*name) || apart(Mark::Temporary(*place), *name))
+                apart(Cell::Variable(*name), *name)
+                    && (self.owns(*name) || apart(Cell::Temporary(*place), *name))
             }
-            Step::Change(name, path) | Step::Store(name, path) => {
-                self.owns(*name) && apart(Mark::Variable(*name, path), *name)
-            }
+            Step::Change(name, _) => self.owns(*name) && apart(Cell::Variable(*name), *name),
             Step::Look(..) => true,
             Step::Ends(sites) => self.outlives(at, sites),
-            Step::Site {
-                site,
-                to,
-                from,
-                path,
-            } => {
-                apart(Mark::Variable(*to, WHOLE), *to)
+            Step::Site { site, to, from } => {
+                apart(Cell::Variable(*to), *to)
                     && match (self.owns(*to), self.answer.copies(*site)) {
                         (true, true) | (false, false) => true,
-                        (true, false) => {
-                            self.owns(*from) && apart(Mark::Variable(*from, path), *to)
-                        }
-                        (false, true) => apart(Mark::Temporary(*site), *to),
+                        (true, false) => self.owns(*from) && apart(Cell::Variable(*from), *to),
+                        (false, true) => apart(Cell::Temporary(*site), *to),
                     }
             }
-            Step::Part {
-                site,
-                to,
-                from,
-                path,
-            } => {
-                apart(Mark::Variable(*to, WHOLE), *to)
+            Step::Part { site, to, from, .. } => {
+                apart(Cell::Variable(*to), *to)
                     && match (self.owns(*to), self.answer.copies(*site)) {
                         (true, true) => true,
-                        // Others hold it too: it is not moved out.
+                        // Others keep the part: it is not moved out.
                         (true, false) => false,
-                        (false, true) => apart(Mark::Temporary(*site), *to),
-                        (false, false) => {
-                            let handle = Region::at(*from, path.clone());
-                            !self.reads(at.reach, &handle, Mark::Variable(*to, WHOLE))
-                        }
+                        (false, true) => apart(Cell::Temporary(*site), *to),
+                        (false, false) => !self.reads(at.reach, *from, &Cell::Variable(*to)),
                     }
             }
             Step::Call { function, args } => args.iter().enumerate().all(|(index, _)| {
@@ -293,12 +214,13 @@ impl Decided<'_> {
         let Some(given) = args.get(index).copied() else {
             return false;
         };
-        let mark = Mark::Variable(given, WHOLE);
+        let cell = Cell::Variable(given);
         self.owns(given)
-            && self.unread(at, mark, None)
-            && args.iter().enumerate().all(|(other, name)| {
-                other == index || !self.reads(at.reach, &Region::whole(*name), mark)
-            })
+            && self.unread(at, &cell, None)
+            && args
+                .iter()
+                .enumerate()
+                .all(|(other, name)| other == index || !self.reads(at.reach, *name, &cell))
     }
 
     /// Whether the notes of `body` follow from each other, and none of its steps
@@ -322,64 +244,100 @@ impl Decided<'_> {
                 is_fine
             });
             is_fine
-                && live.includes(&first)
+                && first.is_subset(live)
                 && block.next.iter().all(|next| {
-                    notes
-                        .reach
-                        .get(*next)
-                        .is_some_and(|known| points.is_subset(known))
+                    let noted = notes.reach.get(*next).zip(notes.live.get(*next));
+                    noted.is_some_and(|(known, used)| has_all(known, used, &points))
                 })
         })
     }
 }
 
-/// What is used from the start of `block` on, and after each of its steps, from
-/// what is `known` of the blocks.
-fn lives(block: &Block, known: &[Later]) -> (Later, Vec<Later>) {
-    let mut later = Later::default();
-    for used in block.next.iter().filter_map(|next| known.get(*next)) {
-        later.extend(used);
-    }
+/// Whether `known` has every cell that `points` has for the names `used`.
+fn has_all(known: &Reach, used: &Live, points: &Reach) -> bool {
+    used.iter()
+        .filter_map(|name| Some((name, points.get(name)?)))
+        .all(|(name, cells)| {
+            let noted = known.get(name);
+            noted.map_or(cells.is_empty(), |all| cells.is_subset(all))
+        })
+}
+
+/// The names used from the start of `block` on, and those used after each of its
+/// steps, from what is `known` of the blocks.
+fn lives(block: &Block, known: &[Live]) -> (Live, Vec<Live>) {
+    let mut later = onward(block, known);
     let mut after = Vec::with_capacity(block.steps.len());
     for step in block.steps.iter().rev() {
         after.push(later.clone());
-        later.before(step);
+        step_back(step, &mut later);
     }
     after.reverse();
     (later, after)
 }
 
-/// What is used after each step of `body`, by block.
-pub(super) fn later_uses(body: &Body) -> Vec<Vec<Later>> {
-    let live = Notes::live(body);
-    let after = |block| lives(block, &live).1;
-    body.blocks.iter().map(after).collect()
+/// The names used from the end of `block` on.
+fn onward(block: &Block, known: &[Live]) -> Live {
+    let next = block.next.iter().filter_map(|next| known.get(*next));
+    next.flatten().copied().collect()
 }
 
-impl Notes {
-    /// What is used from the start of each block on.
-    fn live(body: &Body) -> Vec<Later> {
-        let mut live = vec![Later::default(); body.blocks.len()];
+/// Makes the names used after `step` those used from it on.
+fn step_back(step: &Step, later: &mut Live) {
+    if let Some(filled) = step.fills() {
+        later.remove(&filled);
+    }
+    later.extend(step.uses());
+}
+
+impl Uses {
+    /// The names that the paths of `body` use.
+    pub(super) fn of(body: &Body) -> Self {
+        let starts = Self::starts(body);
+        let after = |block| {
+            let steps = lives(block, &starts).1.into_iter();
+            steps.map(|names| names.into_iter().collect()).collect()
+        };
+        Self {
+            later: body.blocks.iter().map(after).collect(),
+            starts,
+        }
+    }
+
+    /// The names that each function of `program` uses.
+    pub(super) fn of_all(program: &[Body]) -> Vec<Self> {
+        program.iter().map(Self::of).collect()
+    }
+
+    /// The names used from the start of each block on.
+    fn starts(body: &Body) -> Vec<Live> {
+        let mut live = vec![Live::new(); body.blocks.len()];
         let mut changed = true;
         while changed {
             changed = false;
             for (index, block) in body.blocks.iter().enumerate().rev() {
-                let (first, _) = lives(block, &live);
+                let mut first = onward(block, &live);
+                for step in block.steps.iter().rev() {
+                    step_back(step, &mut first);
+                }
                 if let Some(known) = live.get_mut(index)
-                    && !known.includes(&first)
+                    && *known != first
                 {
-                    known.extend(&first);
+                    *known = first;
                     changed = true;
                 }
             }
         }
         live
     }
+}
 
-    /// The least notes of `body` under an answer.
-    pub(super) fn of(body: &Body, decided: Decided<'_>) -> Self {
+impl Notes {
+    /// The least notes of `body` under an answer, where the names `live` are used
+    /// from the start of each block on.
+    pub(super) fn of(body: &Body, decided: Decided<'_>, live: Vec<Live>) -> Self {
         let mut notes = Self {
-            live: Self::live(body),
+            live,
             reach: vec![Reach::new(); body.blocks.len()],
         };
         let mut changed = true;
@@ -391,10 +349,19 @@ impl Notes {
                     decided.advance(step, &mut points);
                 }
                 for next in &block.next {
-                    if let Some(known) = notes.reach.get_mut(*next) {
-                        let before = known.len();
-                        known.extend(points.iter().cloned());
-                        changed |= known.len() != before;
+                    let (Some(known), Some(used)) =
+                        (notes.reach.get_mut(*next), notes.live.get(*next))
+                    else {
+                        continue;
+                    };
+                    for (name, cells) in used
+                        .iter()
+                        .filter_map(|name| Some((name, points.get(name)?)))
+                    {
+                        let noted = known.entry(*name).or_default();
+                        let before = noted.len();
+                        noted.extend(cells.iter().cloned());
+                        changed |= noted.len() != before;
                     }
                 }
             }
@@ -403,10 +370,14 @@ impl Notes {
     }
 }
 
-/// Whether `answer` has no clash on any path of the program.
-pub(super) fn settled(program: &[Body], answer: &Answer) -> bool {
+/// Whether `answer` has no clash on any path of the program. `uses` are the names
+/// that each function uses: too few of them are refused, as any notes are.
+pub(super) fn settled(program: &[Body], answer: &Answer, uses: &[Uses]) -> bool {
     program.iter().enumerate().all(|(function, body)| {
         let decided = Decided { answer, function };
-        decided.settles(body, &Notes::of(body, decided))
+        uses.get(function).is_some_and(|known| {
+            let notes = Notes::of(body, decided, known.starts.clone());
+            decided.settles(body, &notes)
+        })
     })
 }

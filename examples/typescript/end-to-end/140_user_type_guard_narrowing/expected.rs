@@ -5725,7 +5725,7 @@ impl Checker {
     return this;
     }
     fn is_raw(&self, r: SmeltUnion3) -> bool {
-    let _smelt_tmp_2: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "raw";
+    let _smelt_tmp_2: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "raw";
     return _smelt_tmp_2;
     }
     fn label(&self, request: SmeltUnion3) -> JsString {
@@ -5770,7 +5770,7 @@ fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Req {
 use super::*;
 
 pub(crate) fn is_raw(r: &SmeltUnion3) -> bool {
-    let _smelt_tmp_1: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "raw";
+    let _smelt_tmp_1: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "raw";
     return _smelt_tmp_1;
 }
 
@@ -5893,7 +5893,7 @@ pub(crate) fn describe_local(request: SmeltUnion3) -> JsString {
     let _smelt_tmp_6: Req;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion3| {
-    let _smelt_tmp_1: bool = (*match &closure_arg_0 { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "raw";
+    let _smelt_tmp_1: bool = match &closure_arg_0 { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "raw";
     _smelt_tmp_1
     });
     let local_is_raw = _smelt_tmp_2;
@@ -5910,7 +5910,7 @@ pub(crate) fn describe_local(request: SmeltUnion3) -> JsString {
 }
 
 pub(crate) fn assert_raw(r: &SmeltUnion3) -> Result<(), Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) != "raw";
+    let _smelt_tmp_1: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } != "raw";
     if _smelt_tmp_1 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("not raw".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])))));
     }
@@ -5927,6 +5927,6 @@ pub(crate) fn asserted(request: SmeltUnion3) -> Result<f64, Box<dyn std::error::
 }
 
 pub(crate) fn is_req__module_main(r: &SmeltUnion3) -> bool {
-    let _smelt_tmp_1: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "req";
+    let _smelt_tmp_1: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "req";
     return _smelt_tmp_1;
 }

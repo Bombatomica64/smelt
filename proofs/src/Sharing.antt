@@ -500,7 +500,7 @@ covers_itself c (kept y s d) e = rw e (same_refl (kept y s d))
 covers_itself c (inside k d) e =
     or_left (same_cell c (inside k d)) (covers c d) (rw e (same_refl (inside k d)))
 
-covers_inner : (c d : Cell) (r : Path) → covers c d ≡ true → covers c (inner d r) ≡ true
+pub covers_inner : (c d : Cell) (r : Path) → covers c d ≡ true → covers c (inner d r) ≡ true
 unfolding covers inner
 covers_inner c d [] e = e
 covers_inner c d (k ∷ r) e =

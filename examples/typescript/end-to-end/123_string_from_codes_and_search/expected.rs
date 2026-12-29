@@ -1156,7 +1156,7 @@ fn main() {
     _smelt_tmp_6 = i < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
     _smelt_tmp_7 = [(codes[i] % 65536.0) as i64 as u16];
-    text.push_str(JsStr::from_units(&_smelt_tmp_7));
+    text = text + JsStr::from_units(&_smelt_tmp_7);
     i = i + 1;
     }
     let _ = { smelt_console_log(format_args!("{}", text)); };

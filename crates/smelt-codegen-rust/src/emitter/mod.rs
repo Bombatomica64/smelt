@@ -425,9 +425,10 @@ pub(crate) struct EmitContext {
     /// The analyses of the program's bodies, shared by every context that
     /// reads the same prepared program (see [`body_analyses`]).
     body_analyses: std::rc::Rc<body_analyses::BodyAnalyses>,
-    /// The parameters taken as a `&T`; empty until the representation plan is
-    /// made ([`smelt_mir::sharing`]).
-    lent_parameters: std::rc::Rc<HashSet<(FuncId, LocalId)>>,
+    /// The parameters taken as a `&T` and the locals that are views of an
+    /// element; empty until the representation plan is made
+    /// ([`smelt_mir::sharing`]).
+    references: std::rc::Rc<smelt_mir::sharing::References>,
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
     call_decisions: Option<std::rc::Rc<CallDecisions>>,
@@ -803,7 +804,7 @@ impl EmitContext {
             generic_candidates: std::rc::Rc::default(),
             map_key_bounds: map_key_bounds::plan(mir),
             body_analyses: std::rc::Rc::default(),
-            lent_parameters: std::rc::Rc::default(),
+            references: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
             weak_receivers,
@@ -1175,7 +1176,12 @@ impl EmitContext {
 
     /// Whether `function` takes `param` as a `&T`.
     pub(crate) fn is_lent(&self, function: FuncId, param: LocalId) -> bool {
-        self.lent_parameters.contains(&(function, param))
+        self.references.lent.contains(&(function, param))
+    }
+
+    /// The locals of `body` that may be views of a list element.
+    pub(crate) fn views(&self, body: BodyOwner) -> Option<&smelt_mir::sharing::BodyViews> {
+        self.references.views.get(&body)
     }
 
     /// The parameters taken as a `&mut T`, worked out once per crate.

@@ -68,6 +68,12 @@ pub enum StdlibClass {
     /// concrete `SmeltPyOrderedDict<K, V>` runtime type (a shared
     /// insertion-ordered map with `move_to_end` and two-ended `popitem`).
     PyOrderedDict,
+    /// Python's immutable binary string.
+    PyBytes,
+    /// An open Python text stream.
+    PyTextFile,
+    /// Python's `pathlib.Path`.
+    PyPath,
     /// Python's `range`, backed by the generated concrete `SmeltPyRange`
     /// runtime type: the immutable sequence a `for` loop over one walks.
     PyRange,
@@ -400,6 +406,9 @@ impl StdlibClass {
                     | Self::PyCounter
                     | Self::PyDefaultDict
                     | Self::PyOrderedDict
+                    | Self::PyBytes
+                    | Self::PyTextFile
+                    | Self::PyPath
                     | Self::PyRange
                     | Self::PyTuple
             )
@@ -435,6 +444,7 @@ impl StdlibClass {
             Self::PyDeque | Self::PyCounter | Self::PyDefaultDict | Self::PyOrderedDict => {
                 ClassRuntime::PyCollections
             }
+            Self::PyPath | Self::PyTextFile => ClassRuntime::PyPath,
             Self::PyRange => ClassRuntime::PyRange,
             Self::PyTuple => ClassRuntime::PyTuple,
             Self::Response => ClassRuntime::Response,
@@ -456,7 +466,8 @@ impl StdlibClass {
             Self::DataView => ClassRuntime::DataView,
             Self::NodeHash => ClassRuntime::NodeHash,
             Self::RegExp => ClassRuntime::RegExp,
-            Self::Map
+            Self::PyBytes
+            | Self::Map
             | Self::Match
             | Self::MatchGroups
             | Self::MatchFnResult
@@ -547,6 +558,10 @@ pub const PY_DEFAULT_DICT_CLASS_NAME: &str = "__SmeltPyDefaultDict";
 /// [`StdlibClass::PyOrderedDict`]).
 pub const PY_ORDERED_DICT_CLASS_NAME: &str = "__SmeltPyOrderedDict";
 
+/// Reserved name for Python text files.
+pub const PY_TEXT_FILE_CLASS_NAME: &str = "__SmeltPyTextFile";
+/// Reserved name of the Python path class.
+pub const PY_PATH_CLASS_NAME: &str = "__SmeltPyPath";
 /// Reserved synthetic class name of a Python `range` (see
 /// [`StdlibClass::PyRange`]).
 pub const PY_RANGE_CLASS_NAME: &str = "__SmeltPyRange";
@@ -624,6 +639,9 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         PY_COUNTER_CLASS_NAME => Some(StdlibClass::PyCounter),
         PY_DEFAULT_DICT_CLASS_NAME => Some(StdlibClass::PyDefaultDict),
         PY_ORDERED_DICT_CLASS_NAME => Some(StdlibClass::PyOrderedDict),
+        "builtins.bytes" => Some(StdlibClass::PyBytes),
+        PY_TEXT_FILE_CLASS_NAME => Some(StdlibClass::PyTextFile),
+        PY_PATH_CLASS_NAME => Some(StdlibClass::PyPath),
         PY_RANGE_CLASS_NAME => Some(StdlibClass::PyRange),
         PY_TUPLE_CLASS_NAME => Some(StdlibClass::PyTuple),
         "MatchFnResult" => Some(StdlibClass::MatchFnResult),
@@ -811,6 +829,8 @@ pub enum ClassRuntime {
     /// Python's `collections` containers (`deque`, `Counter`, `defaultdict`,
     /// `OrderedDict`).
     PyCollections,
+    /// Python filesystem paths.
+    PyPath,
     /// Python's `range`.
     PyRange,
     /// A Python tuple of any length (`*args`, `tuple[T, ...]`).

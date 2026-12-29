@@ -299,6 +299,42 @@ def examples_erasure_violations(baseline):
     return []
 
 
+def uncovered_reads(root: pathlib.Path) -> list[str]:
+    """Reads of a repository-root directory by a crate `PATH_RULES` does not select.
+
+    Scans every workspace crate's Rust sources (`crates/<crate>/**/*.rs`, test
+    fixtures aside) for a string literal naming a top-level directory outside
+    `crates/`: `"../../examples"` (relative to the crate) or `"examples/..."`
+    (relative to the workspace root). Each hit must be covered by a
+    `PATH_RULES` entry for that directory listing the crate, or a change
+    confined to the directory would skip the crate's tests. Returns one message
+    per uncovered (directory, crate) pair.
+    """
+    tops = sorted(
+        entry.name for entry in root.iterdir()
+        if entry.is_dir() and not entry.name.startswith(".") and entry.name not in ("crates", "target")
+    )
+    if not tops:
+        return []
+    alternatives = "|".join(re.escape(name) for name in tops)
+    literal = re.compile(rf'"(?:(?:\.\./)+({alternatives})(?:/|")|({alternatives})/)')
+    found: set[tuple[str, str]] = set()
+    for path in sorted((root / "crates").glob("*/**/*.rs")):
+        relative = path.relative_to(root).as_posix()
+        if "/fixtures/" in relative:
+            continue
+        crate = relative.split("/")[1]
+        for match in literal.finditer(path.read_text(encoding="utf-8", errors="replace")):
+            directory = match.group(1) or match.group(2)
+            if crate not in ci_affected_packages.PATH_RULES.get(f"{directory}/", ()):
+                found.add((directory, crate))
+    return [
+        f"crates/{crate} reads `{directory}/`, but PATH_RULES does not select it for a "
+        f"change there (scripts/ci_affected_packages.py)"
+        for directory, crate in sorted(found)
+    ]
+
+
 def main():
     """Check the repository the script lives in; return the exit status."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -334,7 +370,7 @@ def main():
     with open(os.path.join(root, "blocker-logs/smelt-unknown-baseline.json"),
               encoding="utf-8") as handle:
         violations += examples_erasure_violations(json.load(handle))
-    violations += ci_affected_packages.uncovered_reads(pathlib.Path(root))
+    violations += uncovered_reads(pathlib.Path(root))
     for name in readme_results.stale_tables(root):
         violations.append(f"README.md: the `{name}` results table differs from its pins and "
                           "baselines; run `python3 scripts/readme_results.py --write`")
