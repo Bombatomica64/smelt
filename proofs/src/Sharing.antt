@@ -592,7 +592,7 @@ shares_as_copies p a ok f b hf (call h args ∷ rest) next π σ v o r g
         → at (a.own f) π z ≡ at (a.own f) π x → (w : Bool) → a.own f x ≡ w → ⊥
     taken z l i x m w k false e = (ok f b hf (call h args) rest next π r).0 (lent_given m w e)
     taken z l i x m w k true e =
-        (ok f b hf (call h args) rest next π r).0 
+        (ok f b hf (call h args) rest next π r).0
           (given_used m w e l (rests_slot (at (a.own f) π z) x (k ∙ at_owned (a.own f) π x e)))
 shares_as_copies p a ok f b hf (part s y x w ∷ rest) next π σ v o r g (part_owned n c e t) =
     part n
