@@ -183,7 +183,8 @@ fn with_variants(settled: Cow<'_, Mir>) -> Cow<'_, Mir> {
         return settled;
     }
     let mut copy = settled.into_owned();
-    smelt_mir::literal_variants::settle_literal_variants(&mut copy);
+    let untyped = crate::untyped_records::of(&copy);
+    smelt_mir::literal_variants::settle_literal_variants(&mut copy, &untyped);
     Cow::Owned(copy)
 }
 

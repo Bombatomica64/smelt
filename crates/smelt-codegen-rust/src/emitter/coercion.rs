@@ -1164,8 +1164,8 @@ impl FunctionEmitter<'_> {
             // rebuilds its entries (and stable id) from the marker payload, and a
             // plain object falls back to string-keyed entries. This is the
             // inverse of the `SmeltJsMap` erasure adapter, so `unknown -> Map`
-            // extraction stays lossless.
-            Some(Type::JsMap(_, _)) => {
+            // extraction stays lossless. An enum of texts has its own impl too.
+            Some(Type::JsMap(_, _) | Type::Variants(_)) => {
                 let target_text = self.rendered_type(target)?;
                 Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
                     "<{target_text} as SmeltFromUnknown>::smelt_from_unknown(({text}).into_smelt_unknown())", text = text.delimited()

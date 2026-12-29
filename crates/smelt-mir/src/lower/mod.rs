@@ -806,6 +806,7 @@ fn lower_class_table_entry(
                 ty: field.ty,
                 visibility: field.visibility,
                 optional: false,
+                span: field.span,
             })
             .collect(),
         static_fields: class
@@ -958,6 +959,7 @@ fn lower_interface_table_entry(
                 ty: field.ty,
                 visibility: field.visibility,
                 optional: field.optional,
+                span: field.span,
             })
             .collect(),
         methods: interface.methods.clone(),

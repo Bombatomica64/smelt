@@ -93,6 +93,35 @@ impl<'mir> PropertyKey<'mir> {
             Self::Computed
         }
     }
+
+    /// Whether this may be the name of the property `name`.
+    pub(crate) fn names(self, mir: &Mir, name: Symbol) -> bool {
+        match self {
+            Self::Field(symbol) => symbol == name,
+            Self::Named(text) => {
+                mir.names.get(name).or_else(|| mir.symbols.get(name)) == Some(text)
+            }
+            Self::Computed => true,
+        }
+    }
+
+    /// The object that `place` is a part of, by its type, and which part. A whole
+    /// variable is none.
+    pub(crate) fn of_place(
+        mir: &Mir,
+        body: MirBody<'_>,
+        place: &'mir Place,
+    ) -> Option<(TypeId, Self)> {
+        let (object, key) = match place {
+            Place::Local(_) => return None,
+            Place::Field { base, field } => (body.local_decl(*base)?.ty, Self::Field(*field)),
+            Place::Index { base, index, .. } => {
+                (body.local_decl(*base)?.ty, Self::of_index(index))
+            }
+            Place::Global { base, projection } => (mir.global(*base)?.ty, projected_key(projection)),
+        };
+        Some((object, key))
+    }
 }
 
 /// The types an object reached through a value of type `ty` can have: `ty`
@@ -127,14 +156,11 @@ pub fn property_writes(mir: &Mir) -> HashSet<(TypeId, PropertyKey<'_>)> {
         for block in body.blocks {
             for statement in &block.statements {
                 let written = if let Statement::AssignPlace {
-                    place: Place::Global { base, projection },
+                    place: place @ Place::Global { .. },
                     ..
                 } = statement
                 {
-                    usize::try_from(*base)
-                        .ok()
-                        .and_then(|index| mir.globals.get(index))
-                        .map(|global| (global.ty, projected_key(projection)))
+                    PropertyKey::of_place(mir, body, place)
                 } else {
                     written_property(statement).and_then(of_local)
                 };
@@ -234,14 +260,7 @@ impl<'mir> OpenKeys<'mir> {
 
     /// Whether `key` may be the name of the property `name`.
     fn names(&self, key: PropertyKey<'_>, name: Symbol) -> bool {
-        match key {
-            PropertyKey::Field(symbol) => symbol == name,
-            PropertyKey::Named(text) => {
-                let names = &self.mir.names;
-                names.get(name).or_else(|| self.mir.symbols.get(name)) == Some(text)
-            }
-            PropertyKey::Computed => true,
-        }
+        key.names(self.mir, name)
     }
 }
 
@@ -547,9 +566,9 @@ const fn changed_property(value: &Rvalue) -> Option<(LocalId, PropertyKey<'_>)> 
 
 /// One property of a record.
 #[derive(Debug, Clone)]
-struct Property {
+pub(crate) struct Property {
     /// Its symbol.
-    symbol: Symbol,
+    pub(crate) symbol: Symbol,
     /// Its name in the source.
     name: String,
     /// Its type.
@@ -582,7 +601,7 @@ struct Record {
 
 /// What an object is seen as.
 #[derive(Debug, Clone)]
-enum Seen {
+pub(crate) enum Seen {
     /// A record, by name, with its properties at the type arguments seen.
     Record(Symbol, Vec<Property>),
     /// A dictionary with text keys and typed values.
@@ -1035,6 +1054,23 @@ impl StrayProperties {
                     .extend(wide);
             }
         }
+    }
+
+    /// What each record type and typed dictionary of the program is seen as.
+    pub(crate) fn views(&self) -> impl Iterator<Item = &Seen> {
+        self.seen.values()
+    }
+
+    /// Whether an object of the record `owner` with the properties `stored` can be
+    /// seen as `view`.
+    pub(crate) fn shows(&self, view: &Seen, owner: Symbol, stored: &[Property]) -> bool {
+        view.shows(&self.types, owner, stored, self.computed.get(&owner))
+    }
+
+    /// Whether an instance of `owner` answers `property` by a getter or a method.
+    pub(crate) fn answers(&self, owner: Symbol, property: Symbol) -> bool {
+        let answered = self.computed.get(&owner);
+        answered.is_some_and(|names| names.contains(&property))
     }
 
     /// Whether the property `property` of the record `owner` is one.

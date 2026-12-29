@@ -82,6 +82,8 @@ pub mod sharing;
 /// Properties that may hold a value their declared type does not have.
 pub mod stray_properties;
 pub mod strong_components;
+/// Which text properties of records are followed as variables.
+mod text_fields;
 /// Which frames must clear the `this` receiver channel at entry.
 pub mod this_channel;
 /// The IR's own read/define traversal.

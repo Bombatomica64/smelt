@@ -15,6 +15,9 @@
 //! What a test found to be one of some texts is one of those, whatever the variable that
 //! was tested holds.
 //!
+//! A property of a record is a variable too, one for all objects of the record
+//! ([`crate::text_fields`]).
+//!
 //! # Which union
 //!
 //! The one its declaration states ([`smelt_hir::literal_texts`]). A variable without an
@@ -37,6 +40,7 @@ mod settle;
 pub use settle::settle_literal_variants;
 
 use crate::definitions::{self, Definitions, Follow, Made, Slot, Source};
+use crate::text_fields::{Field, TextFields};
 use crate::{BodyOwner, FuncId, LocalId, LocalKind, Mir};
 
 /// The texts of a union, sorted.
@@ -54,13 +58,13 @@ pub struct LiteralVariants<'mir> {
 impl<'mir> LiteralVariants<'mir> {
     /// Those of `mir`. A program that declares no literal union is not read.
     #[must_use]
-    pub fn of(mir: &'mir Mir) -> Self {
+    pub(crate) fn of(mir: &'mir Mir, fields: &'mir TextFields) -> Self {
         if mir.literal_texts.is_empty() {
             return Self::default();
         }
         let names = union_names(mir);
-        let definitions = definitions::of_mir(mir, Follow::Whole);
-        let declared = declared_unions(mir);
+        let definitions = definitions::of_mir(mir, Follow::Whole(fields));
+        let declared = declared_unions(mir, fields);
         let held = held_texts(&declared, &definitions);
         let unions = with_given_unions(mir, declared, &definitions, &held);
         let enums = unions
@@ -89,6 +93,12 @@ impl<'mir> LiteralVariants<'mir> {
     #[must_use]
     pub fn of_global(&self, global: u32) -> Option<Texts<'mir>> {
         self.enums.get(&Slot::Global(global)).copied()
+    }
+
+    /// The texts of the enum that the property `field` can be.
+    #[must_use]
+    pub(crate) fn of_field(&self, (record, field): Field) -> Option<Texts<'mir>> {
+        self.enums.get(&Slot::Field(record, field)).copied()
     }
 
     /// The alias that names the union of `texts`: the first by spelling, if several do.
@@ -154,7 +164,10 @@ fn is_text(mir: &Mir, ty: TypeId) -> bool {
 }
 
 /// The union each variable is declared with.
-fn declared_unions(mir: &Mir) -> HashMap<Slot, Texts<'_>> {
+fn declared_unions<'mir>(
+    mir: &'mir Mir,
+    fields: &'mir TextFields,
+) -> HashMap<Slot, Texts<'mir>> {
     let noted: HashMap<Span, &TextUnion> = mir
         .literal_texts
         .iter()
@@ -173,7 +186,9 @@ fn declared_unions(mir: &Mir) -> HashMap<Slot, Texts<'_>> {
         let texts = noted.own.as_ref()?.texts();
         is_text(mir, mir.function(*function)?.return_ty).then_some((Slot::Answer(*function), texts))
     });
-    locals.chain(answers).collect()
+    let fields = fields.unions();
+    let fields = fields.map(|((record, field), union)| (Slot::Field(record, field), union.texts()));
+    locals.chain(answers).chain(fields).collect()
 }
 
 /// The type of the values of `slot`.
@@ -185,6 +200,8 @@ fn slot_type(mir: &Mir, slot: Slot) -> Option<TypeId> {
             .globals
             .get(usize::try_from(index).ok()?)
             .map(|global| global.ty),
+        // A property that is no text is not followed.
+        Slot::Field(..) => mir.types.lookup(&smelt_hir::Type::String),
     }
 }
 

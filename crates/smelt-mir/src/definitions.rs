@@ -7,24 +7,27 @@
 //!
 //! A read after a test for some texts gives one of those ([`tested_texts`]).
 //!
-//! A variable is a local, what a function returns, or a module's `let`. A property is
-//! none: whoever writes it is not followed.
+//! A variable is a local, what a function returns, a module's `let`, or a property of a
+//! record where [`crate::text_fields`] follows it ([`record_fields`]).
 
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
     Base64Op, CryptoOp, HashOp, HostModuleOp, Language, PathOp, PrimitiveCastOp,
-    StringNormalizeForm, Type, TypeId,
+    StringNormalizeForm, Symbol, Type, TypeId,
 };
 
 use crate::branch_facts::At;
 use crate::closure_sites::SiteLookup;
 use crate::opt::shared_locals::SharedLocals;
+use crate::text_fields::TextFields;
 use crate::{
-    BodyOwner, Callee, Constant, FuncId, HirOrigin, LocalId, Mir, MirBody, MirFunction,
+    BodyOwner, Callee, Constant, FuncId, GlobalProjection, HirOrigin, LocalId, Mir, MirBody, MirFunction,
     MirGlobalInit, Operand, Place, Rvalue, Statement, Terminator,
 };
 
+/// What the program puts in the properties of its records.
+mod record_fields;
 /// Which texts a test found a local to be one of.
 mod tested_texts;
 
@@ -43,6 +46,8 @@ pub(crate) enum Slot {
     Answer(FuncId),
     /// A module-level `let`, by its index.
     Global(u32),
+    /// A property of a record, by the names of both.
+    Field(Symbol, Symbol),
 }
 
 /// One thing the text of a value comes from.
@@ -85,13 +90,13 @@ impl Made<'_> {
 }
 
 /// How far a text is followed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Follow {
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Follow<'mir> {
     /// By its characters: a slice of a text comes from that text, and two texts put
     /// together come from both.
     Characters,
-    /// As a whole: what is made of a text is another text.
-    Whole,
+    /// As a whole, in these properties too: what is made of a text is another text.
+    Whole(&'mir TextFields),
 }
 
 /// Every definition of every variable. One without a definition is given its value
@@ -107,10 +112,10 @@ impl<'mir> Definitions<'mir> {
 }
 
 /// Every definition of the variables of `mir`, with texts followed as `follow` says.
-pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow) -> Definitions<'mir> {
+pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow<'mir>) -> Definitions<'mir> {
     let mut found = Definitions::default();
     // A test compares whole texts.
-    let shared = (follow == Follow::Whole).then(|| SharedLocals::of(mir));
+    let shared = matches!(follow, Follow::Whole(_)).then(|| SharedLocals::of(mir));
     let called: HashSet<FuncId> = mir
         .functions
         .iter()
@@ -153,6 +158,12 @@ pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow) -> Definitions<'mir> 
         }
     }
     define_captures(mir, &mut found);
+    if let Follow::Whole(fields) = follow {
+        // An object may come from code outside, with a value of the declared type.
+        for ((record, field), _) in fields.unions() {
+            found.add(Slot::Field(record, field), Made::Of(vec![Source::Caller]));
+        }
+    }
     found
 }
 
@@ -246,11 +257,16 @@ fn define_by_statement<'mir>(
         | Statement::AssignPlace {
             place: Place::Local(dest),
             value,
-        } => found.add(reader.slot(*dest), reader.value(value)),
-        Statement::DictEntryUpdate { current, .. } => {
-            found.add(reader.slot(*current), Made::Anything);
+        } => {
+            found.add(reader.slot(*dest), reader.value(value));
+            reader.make(value, reader.local_ty(*dest), found);
         }
-        Statement::AssignPlace { .. } | Statement::StorageLive(_) => {}
+        Statement::DictEntryUpdate { base, current, .. } => {
+            found.add(reader.slot(*current), Made::Anything);
+            reader.change(reader.local_ty(*base), found);
+        }
+        Statement::AssignPlace { place, value } => reader.write(place, value, found),
+        Statement::StorageLive(_) => {}
     }
     if let Some(value) = statement.value() {
         define_global(reader, value, found);
@@ -285,16 +301,19 @@ fn define_by_terminator<'mir>(
         } => {
             let made = match callee {
                 Callee::Static(function, _) => {
-                    if called.contains(function) {
-                        pass_arguments(reader, *function, args, found);
-                    }
+                    pass_arguments(reader, *function, args, called.contains(function), found);
                     answer(reader.mir, *function)
                 }
                 Callee::Op(value, _) => {
                     define_global(reader, value, found);
+                    reader.make(value, reader.local_ty(*dest), found);
                     reader.value(value)
                 }
-                Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => Made::Anything,
+                Callee::BaseInit(function) => {
+                    pass_arguments(reader, *function, args, false, found);
+                    Made::Anything
+                }
+                Callee::Indirect(_) | Callee::Builtin(_) => Made::Anything,
             };
             found.add(reader.slot(*dest), made);
             unwind
@@ -312,6 +331,7 @@ fn define_by_terminator<'mir>(
             if let BodyOwner::Function(function) = reader.body.owner {
                 found.add(Slot::Answer(function), reader.operand(value));
             }
+            reader.hand(value, reader.return_ty(), found);
             return;
         }
         Terminator::Goto(_)
@@ -325,17 +345,26 @@ fn define_by_terminator<'mir>(
 }
 
 /// A call of `function` with `args` gives its parameters their values. One the call
-/// leaves out is `undefined`.
+/// leaves out is `undefined`. Where it is not `followed`, the parameters have values from
+/// elsewhere, and only the properties of the objects it passes are defined.
 fn pass_arguments<'mir>(
     reader: &Reader<'mir>,
     function: FuncId,
     args: &'mir [Operand],
+    followed: bool,
     found: &mut Definitions<'mir>,
 ) {
     let Some(callee) = reader.mir.function(function) else {
         return;
     };
     for (position, param) in callee.params.iter().enumerate() {
+        if let Some(arg) = args.get(position) {
+            let declared = callee.locals.get(param.index()).map(|decl| decl.ty);
+            reader.hand(arg, declared, found);
+        }
+        if !followed {
+            continue;
+        }
         let made = args
             .get(position)
             .map_or(Made::NO_TEXT, |arg| reader.operand(arg));
@@ -345,11 +374,11 @@ fn pass_arguments<'mir>(
 
 /// Where the text of a constant comes from. One that UTF-8 cannot spell is only told
 /// by its characters.
-fn of_constant(constant: &Constant, follow: Follow) -> Made<'_> {
+fn of_constant<'mir>(constant: &'mir Constant, follow: Follow<'_>) -> Made<'mir> {
     match constant {
         Constant::String(text) | Constant::Variant(_, text) => Made::Of(vec![Source::Text(text)]),
         Constant::StringUnits(units)
-            if follow == Follow::Characters && !units.contains(&u16::from(b'%')) =>
+            if matches!(follow, Follow::Characters) && !units.contains(&u16::from(b'%')) =>
         {
             Made::NO_TEXT
         }
@@ -371,7 +400,9 @@ pub(crate) struct Reader<'mir> {
     /// The body.
     body: MirBody<'mir>,
     /// How far a text is followed.
-    follow: Follow,
+    follow: Follow<'mir>,
+    /// The properties that are followed.
+    fields: Option<&'mir TextFields>,
     /// What each temporary that is assigned once and read once is assigned.
     temps: HashMap<LocalId, &'mir Rvalue>,
     /// What tests found where the reader is.
@@ -380,7 +411,7 @@ pub(crate) struct Reader<'mir> {
 
 impl<'mir> Reader<'mir> {
     /// The reader of `body`.
-    pub(crate) fn new(mir: &'mir Mir, body: MirBody<'mir>, follow: Follow) -> Self {
+    pub(crate) fn new(mir: &'mir Mir, body: MirBody<'mir>, follow: Follow<'mir>) -> Self {
         let single = body.view().single_use_temps();
         let temps = body
             .blocks
@@ -398,8 +429,20 @@ impl<'mir> Reader<'mir> {
             mir,
             body,
             follow,
+            fields: match follow {
+                Follow::Characters => None,
+                Follow::Whole(fields) => Some(fields),
+            },
             temps,
             tested: TestedTexts::default(),
+        }
+    }
+
+    /// The type of what the body returns.
+    fn return_ty(&self) -> Option<TypeId> {
+        match self.body.owner {
+            BodyOwner::Function(id) => self.mir.function(id).map(|own| own.return_ty),
+            BodyOwner::Closure(id) => self.mir.closure(id).map(|own| own.return_ty),
         }
     }
 
@@ -442,7 +485,15 @@ impl<'mir> Reader<'mir> {
         match place {
             Place::Local(local) => self.local(*local),
             Place::Index { base, .. } => self.element(*base),
-            Place::Field { .. } | Place::Global { .. } => Made::Anything,
+            Place::Field { base, field } => self.property(self.local_ty(*base), *field),
+            Place::Global {
+                base,
+                projection: GlobalProjection::Field(field),
+            } => self.property(self.mir.global(*base).map(|global| global.ty), *field),
+            Place::Global {
+                projection: GlobalProjection::Index { .. },
+                ..
+            } => Made::Anything,
         }
     }
 
@@ -466,7 +517,7 @@ impl<'mir> Reader<'mir> {
             .map(|decl| smelt_hir::type_normalize::peel_optional(types, decl.ty).0)
             .and_then(|ty| types.get(ty));
         match held {
-            Some(ty) if ty.is_text() && self.follow == Follow::Characters => {
+            Some(ty) if ty.is_text() && matches!(self.follow, Follow::Characters) => {
                 of_slot(self.slot(base))
             }
             Some(Type::Class { name, .. })
@@ -512,7 +563,7 @@ impl<'mir> Reader<'mir> {
     fn part(&self, operand: &'mir Operand) -> Made<'mir> {
         match self.follow {
             Follow::Characters => self.operand(operand),
-            Follow::Whole => Made::Anything,
+            Follow::Whole(_) => Made::Anything,
         }
     }
 
@@ -535,7 +586,7 @@ impl<'mir> Reader<'mir> {
         }
         match self.follow {
             Follow::Characters => self.characters(value),
-            Follow::Whole => Made::Anything,
+            Follow::Whole(_) => Made::Anything,
         }
     }
 

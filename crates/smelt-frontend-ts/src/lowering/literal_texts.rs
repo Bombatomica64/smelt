@@ -73,6 +73,10 @@ impl<'a> Visit<'a> for Declared {
 
     fn visit_formal_parameter(&mut self, parameter: &FormalParameter<'a>) {
         self.add_binding(&parameter.pattern, parameter.type_annotation.as_deref());
+        // It declares a property of the class too.
+        if parameter.accessibility.is_some() || parameter.readonly {
+            self.add(parameter.span, parameter.type_annotation.as_deref());
+        }
         walk::walk_formal_parameter(self, parameter);
     }
 

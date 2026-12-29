@@ -321,7 +321,7 @@ pub(crate) fn place_ty(mir: &Mir, body: MirBody<'_>, place: &Place) -> Option<Ty
 
 /// The declared type of `field` on the class or record type `record`. A record
 /// held as a dictionary (`{ f: F }`) has the dictionary's values in its fields.
-fn field_ty(mir: &Mir, record: TypeId, field: Symbol) -> Option<TypeId> {
+pub(crate) fn field_ty(mir: &Mir, record: TypeId, field: Symbol) -> Option<TypeId> {
     let held = mir.types.get(record)?;
     if let Type::Dict(_, value) = held {
         return Some(*value);

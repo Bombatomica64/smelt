@@ -14,22 +14,26 @@
 //! argument and the result of a direct call. A copy between two types converts, as every
 //! copy does.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use smelt_hir::literal_texts::TextUnion;
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{BinOp, PrimitiveCastOp, Span, Type, TypeId, TypeInterner};
+use smelt_hir::{BinOp, PrimitiveCastOp, Span, Symbol, Type, TypeId, TypeInterner};
 
 use super::{LiteralVariants, has};
 use crate::definitions::Slot;
+use crate::stray_properties::receiver_types;
+use crate::text_fields::{Field, TextFields};
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, Constant, LocalDecl, LocalId, LocalInit, LocalKind,
+    BasicBlock, BlockId, BodyOwner, Callee, Constant, GlobalProjection, LocalDecl, LocalId, LocalInit, LocalKind,
     Mir, Operand, Place, ReadMut, Rvalue, Statement, Terminator,
 };
 
-/// Retypes the variables of `mir` that can be enums. Answers whether there is one.
-pub fn settle_literal_variants(mir: &mut Mir) -> bool {
-    let found = LiteralVariants::of(mir);
+/// Retypes the variables of `mir` that can be enums. Answers whether there is one. The
+/// objects of `untyped` records may be reached through a value of no type.
+pub fn settle_literal_variants(mir: &mut Mir, untyped: &HashSet<Symbol>) -> bool {
+    let fields = TextFields::of(mir, untyped);
+    let found = LiteralVariants::of(mir, &fields);
     if found.enums.is_empty() {
         return false;
     }
@@ -50,14 +54,26 @@ pub fn settle_literal_variants(mir: &mut Mir) -> bool {
         .iter()
         .filter_map(|(slot, texts)| Some((*slot, *numbers.get(texts)?)))
         .collect();
+    let properties = fields.all().filter_map(|(own, variable)| {
+        let union = numbers.get(found.of_field(variable)?)?;
+        Some((own, *union))
+    });
+    let properties = properties.collect();
     mir.variants = variants;
-    retype(mir, &unions);
+    retype(mir, &unions, properties);
     true
 }
 
-/// Gives each variable of `unions` the type of its enum, and every body the
-/// conversions that takes.
-fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>) {
+/// Gives each variable of `unions` and each of `properties` the type of its enum, and
+/// every body the conversions that takes.
+fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>, properties: HashMap<Field, u32>) {
+    let globals: Vec<TypeId> = mir.globals.iter().map(|global| global.ty).collect();
+    let properties = retype_properties(mir, &properties);
+    let spelled = properties.keys().filter_map(|(_, field)| {
+        let text = mir.names.get(*field).or_else(|| mir.symbols.get(*field))?;
+        Some((text.to_owned(), *field))
+    });
+    let spelled = spelled.collect();
     let params = mir
         .functions
         .iter()
@@ -67,6 +83,9 @@ fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>) {
         unions,
         variants: &mir.variants,
         params: &params,
+        properties: &properties,
+        globals: &globals,
+        spelled: &spelled,
     };
     let mut given = HashMap::new();
     for (function, index) in mir.functions.iter_mut().zip(0..) {
@@ -121,6 +140,58 @@ fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>) {
     }
 }
 
+/// A property that is an enum.
+#[derive(Debug, Clone, Copy)]
+struct Property {
+    /// Its union.
+    union: u32,
+    /// The type it had, with a string.
+    text: TypeId,
+    /// Its type.
+    ty: TypeId,
+}
+
+/// Gives each of `properties` the type of its enum where a record declares it.
+fn retype_properties(
+    mir: &mut Mir,
+    properties: &HashMap<Field, u32>,
+) -> HashMap<Field, Property> {
+    let mut found = HashMap::new();
+    let types = &mut mir.types;
+    let mut settle = |record: Symbol, fields: &mut Vec<crate::MirField>| {
+        for field in fields {
+            if let Some(union) = properties.get(&(record, field.name)) {
+                let text = field.ty;
+                field.ty = with_union(types, text, *union);
+                let own = Property {
+                    union: *union,
+                    text,
+                    ty: field.ty,
+                };
+                found.insert((record, field.name), own);
+            }
+        }
+    };
+    for class in &mut mir.classes {
+        settle(class.name, &mut class.fields);
+    }
+    for interface in &mut mir.interfaces {
+        settle(interface.name, &mut interface.fields);
+    }
+    // What a class inherits is declared by the class it extends.
+    for (own @ (record, field), _) in properties {
+        if !found.contains_key(own)
+            && let Some(declared) = mir
+                .class_mro(*record)
+                .into_iter()
+                .find_map(|ancestor| found.get(&(ancestor, *field)).copied())
+        {
+            found.insert(*own, declared);
+        }
+    }
+    found
+}
+
 /// `ty`, a string or that beside an absent value, with the enum of `union` for the string.
 fn with_union(types: &mut TypeInterner, ty: TypeId, union: u32) -> TypeId {
     match types.get(ty) {
@@ -142,6 +213,12 @@ struct Program<'mir> {
     variants: &'mir [TextUnion],
     /// The parameters of each function.
     params: &'mir [Vec<LocalId>],
+    /// The properties that are enums, by record and name.
+    properties: &'mir HashMap<Field, Property>,
+    /// The type of each module variable, with a string where there is an enum now.
+    globals: &'mir [TypeId],
+    /// The names of those properties, by their spelling in the source.
+    spelled: &'mir HashMap<String, Symbol>,
 }
 
 impl Program<'_> {
@@ -263,10 +340,77 @@ impl Rewriter<'_> {
     /// The union of the variable `operand` reads, if that is an enum.
     fn operand_union(&self, operand: &Operand) -> Option<u32> {
         match operand {
-            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                self.union_of(*local)
-            }
-            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
+            Operand::Copy(place) | Operand::Move(place) => match place {
+                Place::Local(local) => self.union_of(*local),
+                Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
+                    self.property(place).map(|own| own.union)
+                }
+            },
+            Operand::Const(_) => None,
+        }
+    }
+
+    /// The property at `place`, if that is an enum.
+    fn property(&self, place: &Place) -> Option<Property> {
+        let (object, field) = match place {
+            Place::Field { base, field } => (self.locals.get(base.index())?.ty, field),
+            Place::Global {
+                base,
+                projection: GlobalProjection::Field(field),
+            } => (*self.program.globals.get(usize::try_from(*base).ok()?)?, field),
+            Place::Local(_) | Place::Index { .. } | Place::Global { .. } => return None,
+        };
+        self.property_of(object, *field)
+    }
+
+    /// The property `field` of an object of type `ty`, if that is an enum: the same one
+    /// for each record of a union.
+    fn property_of(&self, ty: TypeId, field: Symbol) -> Option<Property> {
+        let records = receiver_types(self.types, ty).into_iter();
+        let mut found = records.filter_map(|held| match self.types.get(held) {
+            Some(Type::Class { name, .. }) => self.program.properties.get(&(*name, field)),
+            _ => None,
+        });
+        found.next().copied()
+    }
+
+    /// Whether an object of type `ty` can be one of a record.
+    fn is_record(&self, ty: TypeId) -> bool {
+        let mut held = receiver_types(self.types, ty).into_iter();
+        held.any(|one| matches!(self.types.get(one), Some(Type::Class { .. })))
+    }
+
+    /// `value` in a temporary of type `ty`.
+    fn hold(&mut self, value: Rvalue, ty: TypeId, before: &mut Vec<Statement>) -> Operand {
+        let dest = LocalId(u32::try_from(self.locals.len()).unwrap_or(u32::MAX));
+        self.locals.push(LocalDecl {
+            ty,
+            kind: LocalKind::Temp,
+            span: Span::new(smelt_hir::FileId(0), 0, 0),
+            init: LocalInit::Definite,
+        });
+        self.texts.push(ty);
+        before.push(Statement::Assign { dest, value });
+        Operand::Move(Place::Local(dest))
+    }
+
+    /// Reads `operand` into a temporary of type `ty`.
+    fn read_first(&mut self, operand: &mut Operand, ty: TypeId, before: &mut Vec<Statement>) {
+        let read = std::mem::replace(operand, Operand::Const(Constant::Undefined));
+        *operand = self.hold(Rvalue::Use(read), ty, before);
+    }
+
+    /// `value` for the property `field` of an object of type `ty`.
+    fn entry(
+        &mut self,
+        value: &mut Operand,
+        ty: Option<TypeId>,
+        field: Option<Symbol>,
+        before: &mut Vec<Statement>,
+    ) {
+        match ty.zip(field).and_then(|(ty, field)| self.property_of(ty, field)) {
+            Some(own) => self.fitted(value, own.union, before),
+            None => self.text(value, before),
         }
     }
 
@@ -335,7 +479,12 @@ impl Rewriter<'_> {
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
                 self.text_local(local, before);
             }
-            Operand::Copy(place) | Operand::Move(place) => self.place(place, before),
+            Operand::Copy(place) | Operand::Move(place) => {
+                self.place(place, before);
+                if let Some(own) = self.property(place) {
+                    self.read_first(operand, own.text, before);
+                }
+            }
             Operand::Const(_) => {}
         }
     }
@@ -355,19 +504,19 @@ impl Rewriter<'_> {
         }
     }
 
-    /// The operands of `value`, which is stored in `into`. Answers the type of what it
-    /// gives when that is an enum.
+    /// The operands of `value`, which is stored in something of type `into`. Answers the
+    /// type of what it gives when that is an enum.
     fn operands(
         &mut self,
         value: &mut Rvalue,
-        into: Option<LocalId>,
+        into: Option<TypeId>,
         before: &mut Vec<Statement>,
     ) -> Option<TypeId> {
         match value {
             Rvalue::Use(operand) | Rvalue::StoreBack(operand) => {
-                let union = into.and_then(|local| self.union_of(local));
+                let union = into.and_then(|ty| self.union_in(ty));
                 self.given(operand, union, before);
-                Some(self.locals.get(into?.index())?.ty)
+                into
             }
             Rvalue::PresentValue { value: operand, .. } => self.present(operand),
             Rvalue::GlobalGet { global } => self.given.get(&Slot::Global(*global)).copied(),
@@ -379,12 +528,11 @@ impl Rewriter<'_> {
             // One of the two values: both as the enum of the variable it goes to.
             Rvalue::OptionalCoalesce { optional, fallback }
             | Rvalue::OptionalDefault { optional, fallback }
-                if let Some(local) = into
-                    && let Some(union) = self.union_of(local) =>
+                if let Some(union) = into.and_then(|ty| self.union_in(ty)) =>
             {
                 self.fitted(optional, union, before);
                 self.fitted(fallback, union, before);
-                Some(self.locals.get(local.index())?.ty)
+                into
             }
             // Whether it is the empty text, or absent.
             Rvalue::PrimitiveCast {
@@ -392,6 +540,29 @@ impl Rewriter<'_> {
                 operand,
             } => {
                 self.given(operand, self.operand_union(operand), before);
+                None
+            }
+            // A spread takes the properties of a record, which is no text.
+            Rvalue::Struct { fields, .. }
+            | Rvalue::RecordSpread {
+                entries: fields, ..
+            } => {
+                for (field, value) in fields {
+                    self.entry(value, into, Some(*field), before);
+                }
+                None
+            }
+            Rvalue::Dict(entries) if into.is_some_and(|ty| self.is_record(ty)) => {
+                for (key, value) in entries {
+                    let field = match key {
+                        Operand::Const(Constant::String(text)) => {
+                            self.program.spelled.get(text).copied()
+                        }
+                        _ => None,
+                    };
+                    self.text(key, before);
+                    self.entry(value, into, field, before);
+                }
                 None
             }
             // A captured variable is the variable itself.
@@ -410,6 +581,11 @@ impl Rewriter<'_> {
     /// `operand`, whose texts are all of `union`, as that enum.
     fn fitted(&mut self, operand: &mut Operand, union: u32, before: &mut Vec<Statement>) {
         self.given(operand, Some(union), before);
+        if let Operand::Copy(place) | Operand::Move(place) = operand
+            && let Some(own) = self.property(place)
+        {
+            self.read_first(operand, own.ty, before);
+        }
         if let Some(local) = operand.local()
             && self.union_of(local) != Some(union)
             && let Some(text) = self.texts.get(local.index()).copied()
@@ -460,12 +636,11 @@ impl Rewriter<'_> {
             value,
         }) = statement
         else {
-            if let Some(value) = statement.value_mut() {
-                self.operands(value, None, before);
-            }
+            self.store(statement, before);
             return;
         };
-        let gives = self.operands(value, Some(*dest), before);
+        let into = self.locals.get(dest.index()).map(|decl| decl.ty);
+        let gives = self.operands(value, into, before);
         if self.converts(*dest, gives) {
             let held = self.temporary(*dest, gives);
             let stored = Rvalue::Use(Operand::Move(Place::Local(held)));
@@ -474,10 +649,31 @@ impl Rewriter<'_> {
         }
     }
 
+    /// Rewrites a store in a part of something, with what has to run first pushed to
+    /// `before`.
+    fn store(&mut self, statement: &mut Statement, before: &mut Vec<Statement>) {
+        let property = match &*statement {
+            Statement::AssignPlace { place, .. } => self.property(place),
+            _ => None,
+        };
+        let Some(value) = statement.value_mut() else {
+            return;
+        };
+        let gives = self.operands(value, property.map(|own| own.ty), before);
+        let Some(own) = property else { return };
+        let given = gives.unwrap_or(own.text);
+        if given != own.ty {
+            let made = std::mem::replace(value, Rvalue::Use(Operand::Const(Constant::Undefined)));
+            *value = Rvalue::Use(self.hold(made, given, before));
+        }
+    }
+
     /// Rewrites `terminator`, with what has to run first pushed to `before`.
     fn terminator(&mut self, terminator: &mut Terminator, before: &mut Vec<Statement>) {
         match terminator {
-            Terminator::Call { callee, args, .. } => {
+            Terminator::Call {
+                callee, args, dest, ..
+            } => {
                 for (position, arg) in args.iter_mut().enumerate() {
                     let union = match callee {
                         Callee::Static(function, _) => self.program.parameter(*function, position),
@@ -491,7 +687,8 @@ impl Rewriter<'_> {
                 match callee {
                     Callee::Indirect(operand) => self.text(operand, before),
                     Callee::Op(value, _) => {
-                        self.operands(value, None, before);
+                        let into = self.locals.get(dest.index()).map(|decl| decl.ty);
+                        self.operands(value, into.filter(|ty| self.is_record(*ty)), before);
                     }
                     Callee::Static(..) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
                 }

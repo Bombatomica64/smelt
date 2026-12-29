@@ -1,11 +1,14 @@
 //! Which variables of a program can be enums.
 
+use std::collections::HashSet;
+
 use smelt_frontend_ts::{FrontendOptions, HirCtx, to_hir_with_options};
 use smelt_hir::FileId;
 use smelt_ts_types::{SourceInput, analyze};
 
 use super::LiteralVariants;
 use crate::testing::fail;
+use crate::text_fields::TextFields;
 use crate::{LocalId, LocalKind, Mir, lower_hir, opt};
 
 /// What every program starts with.
@@ -32,7 +35,8 @@ fn program(source: &str) -> Mir {
 /// The enums of every variable named `name`, each its texts put together with a `|`,
 /// or `string`.
 fn answers(mir: &Mir, name: &str) -> Vec<String> {
-    let variants = LiteralVariants::of(mir);
+    let fields = TextFields::of(mir, &HashSet::new());
+    let variants = LiteralVariants::of(mir, &fields);
     let spelled = |texts: Option<&[String]>| {
         texts.map_or_else(|| "string".to_owned(), |texts| texts.join("|"))
     };
@@ -290,4 +294,68 @@ fn a_fallback_goes_into_the_enum() {
 ";
     check(source, "mode", "fast|slow");
     check(&source.replace("'slow'", "text as Mode"), "mode", "string");
+}
+
+/// The enum of the property `name` of each record that `source` declares it in, as
+/// [`answers`] spells one.
+fn property_enums(source: &str, name: &str) -> Vec<String> {
+    let mir = program(source);
+    let fields = TextFields::of(&mir, &HashSet::new());
+    let variants = LiteralVariants::of(&mir, &fields);
+    let classes = mir.classes.iter().map(|own| (own.name, &own.fields));
+    let interfaces = mir.interfaces.iter().map(|own| (own.name, &own.fields));
+    let mut found = Vec::new();
+    for (record, own) in classes.chain(interfaces) {
+        for field in own {
+            if mir.symbols.get(field.name) == Some(name) {
+                let texts = fields
+                    .variable(record, field.name)
+                    .and_then(|variable| variants.of_field(variable));
+                found.push(texts.map_or_else(|| "string".to_owned(), |texts| texts.join("|")));
+            }
+        }
+    }
+    found
+}
+
+/// A `mode` of a record, and what each way to write it makes of it.
+#[test]
+fn a_property_is_an_enum_when_every_write_fits() {
+    let car = "interface Car { mode: Mode; n: number }
+export function make(mode: Mode): Car { return { mode, n: 1 }; }
+export function turn(car: Car): Car { car.mode = 'slow'; return { ...car, mode: 'fast' }; }
+";
+    assert_eq!(property_enums(car, "mode"), ["fast|slow"]);
+    for write in [
+        "export function f(car: Car, v: string): void { car.mode = v as Mode; }",
+        "export function f(car: Car, v: string): void { Object.assign(car, { mode: v }); }",
+        "export function f(car: Car, k: 'mode', v: string): void { car[k] = v as Mode; }",
+        "export function f(v: string): Car { return { mode: v as Mode, n: 1 }; }",
+        "export function f(car: Car, v: string): Car { return { ...car, mode: v as Mode }; }",
+        // Through another record that the same object can be seen as.
+        "interface Any { mode: string }
+export function g(it: Any): void { it.mode = 'other'; }
+export function f(car: Car): void { g(car); }",
+    ] {
+        let source = format!("{car}{write}");
+        let found = property_enums(&source, "mode");
+        assert!(!found.is_empty(), "no `mode` in\n{source}");
+        assert!(found.iter().all(|own| own == "string"), "{found:?} in\n{source}");
+    }
+}
+
+/// Two records of one shape are two names of one object, and the arms of a union are
+/// told apart by one property: each has all the texts.
+#[test]
+fn properties_that_are_one_variable_are_one_enum() {
+    let shapes = "interface Circle { kind: 'circle'; r: number }
+interface Square { kind: 'square'; side: number }
+export function name(shape: Circle | Square): string { return shape.kind; }
+";
+    assert_eq!(property_enums(shapes, "kind"), ["circle|square"; 2]);
+    let twins = "interface A { mode: 'fast'; n: number }
+interface B { mode: Mode; n: number }
+export function f(a: A): B { return a; }
+";
+    assert_eq!(property_enums(twins, "mode"), ["fast|slow"; 2]);
 }
