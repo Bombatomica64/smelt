@@ -12,6 +12,7 @@ use crate::common::{
     NODE_ORACLE, TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq,
     node_runs_typescript, smelt_in, workspace_root,
 };
+use crate::verified_program;
 
 /// The manifest of each project here.
 const MANIFEST: &str = "[project]\nname = \"node-parity\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"node_parity\"\nbuild = false\n";
@@ -215,4 +216,93 @@ fn untyped_declarations() -> TestResult {
         r#"{ "compilerOptions": { "noImplicitAny": false, "noImplicitThis": false } }"#,
     )?;
     agrees_with_node(root, "untyped_declarations", &[])
+}
+
+/// Behaviour, against Node: the variables a program says the global object has,
+/// in a `declare global` block and in a declaration file, written in each way
+/// there is (an assignment, an update, a logical one, a pattern, the head of a
+/// loop) and read in a module that does not declare them. A `typeof` and an `in`
+/// before one is there say so, and a binding of the same name is the binding.
+///
+/// Type preservation, on the same source: a read in the other module has the
+/// type of the declaration, so `last ?? "none"` has a `string | undefined` on
+/// its left.
+#[test]
+fn declared_globals() -> TestResult {
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let project = TempProject::new()?;
+    let root = project.path();
+    copy_directory(&fixtures.join("declared_globals"), root)?;
+    fs::write(
+        root.join("Smelt.toml"),
+        MANIFEST.replace(
+            "[\"src/main.ts\"]",
+            "[\"src/globals.d.ts\", \"src/main.ts\"]",
+        ),
+    )?;
+    agrees_with_node(root, "declared_globals", &[])?;
+    let program = generated(root)?;
+    ensure(
+        [
+            "fn count() -> f64",
+            "fn label() -> JsString",
+            ".unwrap_or(JsString::from(\"none\"))",
+        ]
+        .iter()
+        .all(|typed| program.contains(typed)),
+        format!("a read of a global is not of its declared type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a bare read of a declared global throws a
+/// `ReferenceError` until something sets it, where the read is evaluated: not
+/// one behind a `false &&`, nor a `typeof` or an `in`.
+///
+/// Type preservation, on the same source: the read has the declared type.
+#[test]
+fn unset_declared_globals() -> TestResult {
+    let program = verified_program("unset_declared_globals", &[])?;
+    ensure(
+        program.contains("fn later() -> f64") || program.contains("Fn() -> f64"),
+        format!("a read of a global is not of its declared type:\n{program}"),
+    )
+}
+
+/// Rule (ECMA-262 16.2.1.6.5, module evaluation): a constant's initializer runs
+/// once, where the constant is declared. One that reads or calls a declared
+/// global keeps the value it had then, for every module that imports the
+/// constant, whatever the global is set to after.
+///
+/// Type preservation, on the same source: the constant has the declared type.
+#[test]
+fn constants_that_read_declared_globals() -> TestResult {
+    let program = verified_program("declared_globals_in_constants", &["setup.ts", "values.ts"])?;
+    ensure(
+        program.contains("fn total(more: f64) -> f64"),
+        format!("a constant read from a global is not of its declared type:\n{program}"),
+    )
+}
+
+/// A declared global is read, and called, wherever an expression can stand: in a
+/// parameter's default (after an earlier parameter too), a class field, a static
+/// field, a template string, an exported object and a default export. What is
+/// evaluated once keeps its value; what is evaluated at each call sees the
+/// latest one.
+///
+/// Type preservation, on the same source: each has the declared type.
+#[test]
+fn declared_globals_in_every_place() -> TestResult {
+    let program = verified_program("declared_global_uses", &["setup.ts", "uses.ts"])?;
+    ensure(
+        program.contains("width: f64") && program.contains("unit: JsString"),
+        format!("a field set from a global is not of its declared type:\n{program}"),
+    )
+}
+
+/// Rule (ECMA-262 13.2.5.5): an accessor of an object literal answers what its
+/// function returns. An exported object with one is no table of functions, so
+/// its getter is called at each read, in the module that imports it too.
+#[test]
+fn accessors_of_an_exported_object() -> TestResult {
+    verified_program("exported_object_accessors", &["lib.ts"]).map(drop)
 }

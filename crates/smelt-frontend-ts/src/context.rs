@@ -500,6 +500,9 @@ pub struct HirCtx {
     /// The function that throws what an early read throws, by the binding's
     /// marker and the message.
     pub(crate) early_read_checks: HashMap<(ItemId, String), ItemId>,
+    /// The function that throws unless the global object has the variable of
+    /// this name, once a read of a `declare`d one asked for it.
+    pub(crate) set_global_checks: HashMap<String, ItemId>,
     /// The per-evaluation statics of each class that needs them, by owner class
     /// (`lowering::decls::evaluation_statics`).
     pub(crate) evaluation_statics: HashMap<smelt_hir::Symbol, EvaluationStatics>,
@@ -1016,6 +1019,7 @@ impl HirCtx {
             assigned_elsewhere: HashSet::new(),
             evaluation_markers: HashMap::new(),
             early_read_checks: HashMap::new(),
+            set_global_checks: HashMap::new(),
             evaluation_statics: HashMap::new(),
             binding_cells: HashMap::new(),
             evaluation_frames: HashMap::new(),
@@ -1254,6 +1258,7 @@ impl HirCtx {
         self.evaluation_markers.retain(|_, item| kept(item));
         self.early_read_checks
             .retain(|(marker, _), check| kept(marker) && kept(check));
+        self.set_global_checks.retain(|_, check| kept(check));
         self.module_class_frames.retain(|_, (item, _)| kept(item));
         self.unchecked_generic_returns.retain(|item| kept(item));
         self.deferred_returns.retain(|item, _| kept(item));

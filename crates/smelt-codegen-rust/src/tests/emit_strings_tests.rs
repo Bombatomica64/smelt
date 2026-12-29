@@ -398,22 +398,27 @@ const flags = values.map(value => value.endsWith("x"));
         rust_fn(&source, "main"),
         r#"fn main() {
 smelt_reset_this();
-let _smelt_tmp_1: SmeltUnknown = smelt_global_object();
-let _smelt_tmp_2: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_src = smelt_not_null(smelt_get_unknown_field(&_smelt_tmp_1, "values"), "array").into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id(), smelt_values.storage()), SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| SmeltUnknown::String(smelt_ch)).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => SmeltList::new(smelt_object_items(&smelt_value, usize::MAX)), _ => smelt_throw_not_iterable("value") } });
-let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
+let flags: SmeltList<SmeltUnknown>;
+let _smelt_tmp_2: SmeltUnknown;
+let _smelt_tmp_3: SmeltList<SmeltUnknown>;
+let _smelt_tmp_4: ::std::rc::Rc<dyn Fn(&SmeltUnknown, f64, &SmeltList<SmeltUnknown>) -> SmeltUnknown>;
+let _ = smelt_check_set__values();
+_smelt_tmp_2 = smelt_global_object();
+_smelt_tmp_3 = Into::<SmeltList<_>>::into({ let smelt_src = smelt_not_null(smelt_get_unknown_field(&_smelt_tmp_2, "values"), "array").into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id(), smelt_values.storage()), SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| SmeltUnknown::String(smelt_ch)).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => SmeltList::new(smelt_object_items(&smelt_value, usize::MAX)), _ => smelt_throw_not_iterable("value") } });
+_smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
 let mut smelt_receiver__smelt_tmp_1 = smelt_no_receiver();
 smelt_receiver__smelt_tmp_1 = closure_arg_0.clone();
 let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(closure_arg_0, "endsWith");
 let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1); smelt_call_erased(_smelt_tmp_1, Into::into(vec![SmeltUnknown::String(smelt_text!("x").clone())]), "value.endsWith") };
 _smelt_tmp_2
 });
-let flags: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
+flags = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
 let mut smelt_receiver__smelt_tmp_1 = smelt_no_receiver();
 smelt_receiver__smelt_tmp_1 = closure_arg_0.clone();
 let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(closure_arg_0, "endsWith");
 let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1); smelt_call_erased(_smelt_tmp_1, Into::into(vec![SmeltUnknown::String(smelt_text!("x").clone())]), "value.endsWith") };
 _smelt_tmp_2
-}); let smelt_array = &_smelt_tmp_2; let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = &_smelt_tmp_3; let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
 return;
 }"#
     );

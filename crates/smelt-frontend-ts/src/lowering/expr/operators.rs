@@ -658,8 +658,12 @@ impl ModuleBuilder<'_> {
         // `global_object_value_expression`), so without this guard the test
         // would silently evaluate against the empty marker record and answer
         // `false` for members the real global actually has. Presence of the
-        // global object as a value does not make its full key set known.
-        if self.expr_is_global_alias(receiver_expr) {
+        // global object as a value does not make its full key set known. A
+        // variable the program itself says it puts there is there only then,
+        // so for its name the shared object has the answer.
+        let names_declared = matches!(key_expr, Expression::StringLiteral(key)
+            if self.names_declared_member(&js_str_text(key.value)));
+        if self.expr_is_global_alias(receiver_expr) && !names_declared {
             return Err(SmeltError::unsupported(
                 span,
                 "`in` on the global object is only lowered for registry-decidable string-literal keys",
