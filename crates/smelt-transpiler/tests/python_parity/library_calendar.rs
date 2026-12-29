@@ -9,3 +9,9 @@ use crate::verified_program;
 fn library_calendar() -> TestResult {
     verified_program("library_calendar").map(|_| ())
 }
+
+/// Convert both sides of the daylight-saving gap and fold back to UTC.
+#[test]
+fn library_timestamps() -> TestResult {
+    verified_program("library_timestamps").map(|_| ())
+}

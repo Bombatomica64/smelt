@@ -443,9 +443,10 @@ impl StdlibClass {
             }
             Self::PyRange => ClassRuntime::PyRange,
             Self::PyLibrary(class) => match class {
-                PyLibraryClass::ZoneInfo | PyLibraryClass::Date | PyLibraryClass::TimeDelta => {
-                    ClassRuntime::PyCalendar
-                }
+                PyLibraryClass::ZoneInfo
+                | PyLibraryClass::Date
+                | PyLibraryClass::DateTime
+                | PyLibraryClass::TimeDelta => ClassRuntime::PyCalendar,
                 PyLibraryClass::Path | PyLibraryClass::Stat => ClassRuntime::PyPath,
                 PyLibraryClass::Bytes => ClassRuntime::PyBytes,
                 PyLibraryClass::TextFile => ClassRuntime::PyFile,

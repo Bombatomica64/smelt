@@ -109,3 +109,160 @@ impl ::std::fmt::Display for SmeltPyDate {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { f.write_str(&self.iso()) }
 }
 // @smelt:item-end
+// @smelt:item SmeltPyDateTime when py_calendar
+/// Keep the wall clock and offset together so repeated local hours stay distinct.
+#[derive(Clone, Debug, Default)]
+struct SmeltPyDateTime {
+    wall: chrono::NaiveDateTime,
+    offset: Option<chrono::FixedOffset>,
+    zone: Option<SmeltPyZoneInfo>,
+}
+
+#[allow(dead_code)]
+impl SmeltPyDateTime {
+    fn parse(text: &str) -> Result<Self, Box<dyn ::std::error::Error>> {
+        use chrono::Timelike;
+        let invalid = || smelt_py_value_error(&format!("Invalid isoformat string: {}", text.to_owned().py_repr()));
+        let (date, tail) = [10, 8, 7].into_iter().find_map(|n| {
+            let (day, tail) = text.split_at_checked(n)?;
+            Some((SmeltPyDate::parse(day).ok()?, tail))
+        }).ok_or_else(invalid)?;
+        if tail.is_empty() {
+            return Ok(Self { wall: date.0.and_time(chrono::NaiveTime::MIN), offset: None, zone: None });
+        }
+        let mut chars = tail.chars();
+        chars.next();
+        let clock = chars.as_str();
+        let (time, zone) = clock.split_at(clock.find(['+', '-', 'Z']).unwrap_or(clock.len()));
+        let offset = match zone {
+            "" => None,
+            "Z" => Some(chrono::Offset::fix(&chrono::Utc)),
+            _ => {
+                let seconds = Self::clock(&zone[1..]).ok_or_else(invalid)?;
+                if seconds.nanosecond() != 0 { return Err(invalid()); }
+                let sign = if zone.starts_with('-') { -1 } else if zone.starts_with('+') { 1 } else { return Err(invalid()); };
+                Some(chrono::FixedOffset::east_opt(sign * seconds.num_seconds_from_midnight() as i32).ok_or_else(invalid)?)
+            }
+        };
+        let wall = if let Some(rest) = time.strip_prefix("24") {
+            if Self::clock(&format!("00{rest}")) != Some(chrono::NaiveTime::MIN) { return Err(invalid()); }
+            date.shift(1)?.0.and_time(chrono::NaiveTime::MIN)
+        } else {
+            date.0.and_time(Self::clock(time).ok_or_else(invalid)?)
+        };
+        Ok(Self { wall, offset, zone: None })
+    }
+
+    fn clock(text: &str) -> Option<chrono::NaiveTime> {
+        let (time, fraction) = match text.split_once(['.', ',']) {
+            Some((time, digits)) if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) => {
+                (time, format!("{digits:0<6.6}").parse().ok()?)
+            }
+            Some(_) => return None,
+            None => (text, 0),
+        };
+        let digits = match time.as_bytes() {
+            [_,_,b':',_,_,b':',_,_] | [_,_,b':',_,_] => time.replace(':', ""),
+            _ if time.contains(':') => return None,
+            _ => time.to_owned(),
+        };
+        if !matches!(digits.len(), 2 | 4 | 6) || !digits.bytes().all(|b| b.is_ascii_digit()) { return None; }
+        let padded = format!("{digits:0<6}");
+        chrono::NaiveTime::from_hms_micro_opt(padded[..2].parse().ok()?, padded[2..4].parse().ok()?, padded[4..].parse().ok()?, fraction)
+    }
+
+    fn date(&self) -> SmeltPyDate { SmeltPyDate(self.wall.date()) }
+
+    fn in_zone(&self, zone: &SmeltPyZoneInfo) -> Result<Self, Box<dyn ::std::error::Error>> {
+        use chrono::{Datelike, Offset};
+        let overflow = || smelt_py_overflow_error("date value out of range");
+        let instant = match self.offset {
+            Some(offset) => self.wall.and_local_timezone(offset).single(),
+            None => self.wall.and_local_timezone(chrono::Local).earliest().map(|t| t.fixed_offset()),
+        }.ok_or_else(overflow)?;
+        let local = instant.with_timezone(&zone.0);
+        if !(1..=9999).contains(&instant.naive_utc().year()) || !(1..=9999).contains(&local.year()) {
+            return Err(overflow());
+        }
+        Ok(Self { wall: local.naive_local(), offset: Some(local.offset().fix()), zone: Some(zone.clone()) })
+    }
+
+    fn iso(&self, sep: &str, timespec: &str) -> Result<String, Box<dyn ::std::error::Error>> {
+        use chrono::Timelike;
+        if sep.chars().count() != 1 {
+            return Err(smelt_py_error(&["TypeError", "Exception", "BaseException"], "isoformat() argument 1 must be a unicode character, not str"));
+        }
+        let us = self.wall.nanosecond() / 1000;
+        let time = match timespec {
+            "hours" => "%H",
+            "minutes" => "%H:%M",
+            "seconds" => "%H:%M:%S",
+            "auto" if us == 0 => "%H:%M:%S",
+            "auto" | "microseconds" => "%H:%M:%S%.6f",
+            "milliseconds" => "%H:%M:%S%.3f",
+            _ => return Err(smelt_py_value_error("Unknown timespec value")),
+        };
+        let mut output = format!("{}{sep}{}", self.wall.date(), self.wall.format(time));
+        if let Some(offset) = self.offset { output.push_str(&offset.to_string()); }
+        Ok(output)
+    }
+}
+// Python compares wall times within one zone. Across zones it compares
+// instants, except that a repeated hour never compares equal across zones.
+impl SmeltPyDateTime {
+    fn ambiguous(&self) -> bool {
+        self.zone.as_ref().is_some_and(|zone| matches!(self.wall.and_local_timezone(zone.0), chrono::LocalResult::Ambiguous(..)))
+    }
+    fn utc_wall(&self) -> Option<chrono::NaiveDateTime> {
+        self.offset.map(|offset| self.wall - offset)
+    }
+}
+impl PartialEq for SmeltPyDateTime {
+    fn eq(&self, other: &Self) -> bool {
+        if self.offset.is_none() || other.offset.is_none() {
+            return self.offset == other.offset && self.wall == other.wall;
+        }
+        if self.zone.is_some() && self.zone == other.zone { return self.wall == other.wall; }
+        !self.ambiguous() && !other.ambiguous() && self.utc_wall() == other.utc_wall()
+    }
+}
+impl Eq for SmeltPyDateTime {}
+impl ::std::hash::Hash for SmeltPyDateTime {
+    fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+        let key = if self.ambiguous() { self.wall } else { self.utc_wall().unwrap_or(self.wall) };
+        ::std::hash::Hash::hash(&key, state);
+    }
+}
+impl SmeltPyRepr for SmeltPyDateTime {
+    fn py_str(&self) -> String { self.to_string() }
+    fn py_repr(&self) -> String {
+        use chrono::{Datelike, Timelike};
+        let t = self.wall;
+        let mut args = format!("{}, {}, {}, {}, {}", t.year(), t.month(), t.day(), t.hour(), t.minute());
+        if t.second() != 0 || t.nanosecond() != 0 { args.push_str(&format!(", {}", t.second())); }
+        if t.nanosecond() != 0 { args.push_str(&format!(", {}", t.nanosecond() / 1000)); }
+        if let Some(zone) = &self.zone {
+            let first = t.and_local_timezone(zone.0).earliest().map(|dt| chrono::Offset::fix(dt.offset()));
+            if first != self.offset { args.push_str(", fold=1"); }
+            args.push_str(&format!(", tzinfo={}", zone.py_repr()));
+        } else if let Some(offset) = self.offset {
+            let seconds = offset.local_minus_utc();
+            if seconds == 0 {
+                args.push_str(", tzinfo=datetime.timezone.utc");
+            } else {
+                let mut fields = Vec::new();
+                if seconds < 0 { fields.push("days=-1".to_owned()); }
+                fields.push(format!("seconds={}", seconds.rem_euclid(86400)));
+                args.push_str(&format!(", tzinfo=datetime.timezone(datetime.timedelta({}))", fields.join(", ")));
+            }
+        }
+        format!("datetime.datetime({args})")
+    }
+}
+impl ::std::fmt::Display for SmeltPyDateTime {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(&self.iso(" ", "auto").map_err(|_| ::std::fmt::Error)?)
+    }
+}
+
+// @smelt:item-end

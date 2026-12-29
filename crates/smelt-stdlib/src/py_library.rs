@@ -176,6 +176,8 @@ pub enum PyLibraryClass {
     ZoneInfo,
     /// `datetime.date`.
     Date,
+    /// `datetime.datetime`.
+    DateTime,
     /// `datetime.timedelta`.
     TimeDelta,
 }
@@ -255,6 +257,16 @@ const DATE: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// The row of `datetime.datetime`.
+const DATETIME: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::DateTime,
+    name: "datetime.datetime",
+    symbol: "__SmeltPyDateTime",
+    rust: "SmeltPyDateTime",
+    is_ordered: false,
+    aliases: &[],
+};
+
 /// The row of `datetime.timedelta`.
 const DELTA: PyLibraryClassRow = PyLibraryClassRow {
     class: PyLibraryClass::TimeDelta,
@@ -266,8 +278,17 @@ const DELTA: PyLibraryClassRow = PyLibraryClassRow {
 };
 
 /// Every library class.
-pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] =
-    &[PATH, BYTES, TEXT_FILE, BINARY_FILE, STAT, ZONE, DATE, DELTA];
+pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[
+    PATH,
+    BYTES,
+    TEXT_FILE,
+    BINARY_FILE,
+    STAT,
+    ZONE,
+    DATE,
+    DATETIME,
+    DELTA,
+];
 
 /// The names of the classes an exception class is one of, itself first.
 type ExceptionChain = &'static [&'static str];
@@ -411,6 +432,7 @@ impl PyLibraryClass {
             Self::Stat => &STAT,
             Self::ZoneInfo => &ZONE,
             Self::Date => &DATE,
+            Self::DateTime => &DATETIME,
             Self::TimeDelta => &DELTA,
         }
     }

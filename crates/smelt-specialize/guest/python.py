@@ -996,7 +996,7 @@ def should_materialize(
     # Native calendar values have no Python instance fields to snapshot.
     # Their constructors run in the generated program. Subclasses can carry
     # their own state, so leave those to the ordinary serializer.
-    if type(value) in (datetime.date, datetime.timedelta, zoneinfo.ZoneInfo):
+    if type(value) in (datetime.date, datetime.datetime, datetime.timedelta, zoneinfo.ZoneInfo):
         return False
     owner = getattr(value, "__module__", module_name)
     if inspect.isclass(value) or callable(value):

@@ -98,4 +98,29 @@ pub(super) const ROWS: &[PyLibraryRow] = &[
         "(self, value: timedelta, /) -> date",
         "SmeltPyDate::subtract",
     ),
+    checked(
+        ClassMethod,
+        "datetime.datetime.fromisoformat",
+        "(object: str, /) -> datetime",
+        "SmeltPyDateTime::parse",
+    ),
+    checked(
+        Method,
+        "datetime.datetime.astimezone",
+        "(self, tz: ZoneInfo) -> datetime",
+        "SmeltPyDateTime::in_zone",
+    ),
+    checked(
+        Method,
+        "datetime.datetime.isoformat",
+        "(self, sep: str = 'T', timespec: str = 'auto') -> str",
+        "SmeltPyDateTime::iso",
+    ),
+    checked(
+        Method,
+        "datetime.datetime.date",
+        "(self, /) -> date",
+        "SmeltPyDateTime::date",
+    )
+    .never_raises(),
 ];

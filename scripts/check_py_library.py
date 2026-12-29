@@ -40,6 +40,9 @@ MISSING = object()
 TYPESHED = {
     "zoneinfo.ZoneInfo": "(key)",
     "datetime.date": "(year, month, day)",
+    "datetime.datetime.isoformat": "(self, sep='T', timespec='auto')",
+    "datetime.datetime.astimezone": "(self, tz=None)",
+    "datetime.datetime.date": "(self, /)",
     "datetime.timedelta": "(days=0, seconds=0, microseconds=0, milliseconds=0, minutes=0, hours=0, weeks=0)",
     "builtins.bytes.startswith": "(self, prefix, start=None, end=None, /)",
     "builtins.bytes.endswith": "(self, suffix, start=None, end=None, /)",
