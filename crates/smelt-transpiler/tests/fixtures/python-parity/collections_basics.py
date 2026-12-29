@@ -86,6 +86,8 @@ def counter_section() -> None:
     print(counts.most_common(2))
     print(counts.most_common())
     print(counts.total(), len(counts))
+    indexed: dict[str, Counter[str]] = {"words": counts}
+    print(indexed["words"].total())
     letters = Counter("abracadabra")
     print(letters)
     print(sorted(letters.elements()))

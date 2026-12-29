@@ -44,6 +44,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_py_str_title"),
     Entry::Item("SmeltPyFormatSpec"),
     Entry::Item("smelt_py_sort"),
+    Entry::Item("smelt_py_path"),
     Entry::Item("SmeltPyRange"),
     Entry::Item("smelt_py_bind_arguments"),
     Entry::Item("smelt_py_call_held"),
@@ -402,6 +403,10 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_json_bigint"),
     Entry::Item("smelt_stream_write"),
     Entry::Item("smelt_process_stream"),
+    Entry::Item("smelt_py_argv"),
+    Entry::Item("smelt_py_process_run"),
+    Entry::Item("smelt_py_stdin_read"),
+    Entry::Item("smelt_py_environ"),
     Entry::Item("smelt_process_env"),
     Entry::Item("smelt_console"),
 ];

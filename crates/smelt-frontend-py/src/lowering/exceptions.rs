@@ -650,7 +650,8 @@ impl ModuleBuilder<'_> {
     /// leaving it to the console: a class instance, a container of
     /// `collections`, and a value that is, or holds, one of a type parameter.
     fn prints_through_text(&self, ty: TypeId) -> bool {
-        self.class_text_method(ty, false).is_some()
+        self.is_path(ty)
+            || self.class_text_method(ty, false).is_some()
             || self.holds_protocol_value(ty)
             || self.has_object_text(ty)
             || self.py_collection_item_type(ty).is_some()
@@ -718,6 +719,9 @@ impl ModuleBuilder<'_> {
         let value = self.whole_object(shown, body);
         let value_ty = Self::expr_ty(body, value);
         let str_ty = self.intern_type(Type::PyStr);
+        if !repr && self.is_path(value_ty) {
+            return Ok(self.path_operation(PyPathOp::Text, vec![value], span, body));
+        }
         if !repr && value_ty == str_ty {
             return Ok(value);
         }

@@ -1,0 +1,5 @@
+Cargo.toml crates/pkg
+.
+workspace/../other
+/elsewhere
+True

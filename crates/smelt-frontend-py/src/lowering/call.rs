@@ -27,6 +27,18 @@ impl ModuleBuilder<'_> {
         if let Expr::Lambda(lambda) = call.func.as_ref() {
             return self.immediate_lambda_call(lambda, call, body);
         }
+        if call.arguments.args.is_empty() && call.arguments.keywords.is_empty()
+            && self.qualified_callee(call).as_deref() == Some("sys.stdin.read")
+        {
+            let ty = self.intern_type(Type::PyStr);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyStdinRead, ty, span }));
+        }
+        if let Some(expr) = self.text_file_call(call, body)? {
+            return Ok(expr);
+        }
+        if let Some(expr) = self.path_call(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.dynamic_method_call(call, body)? {
             return Ok(expr);
         }
@@ -214,7 +226,7 @@ impl ModuleBuilder<'_> {
 
     /// The static type of `receiver`, read without lowering it, when its
     /// shape names it directly: a local (as narrowed here), a module
-    /// variable, a call of a class constructor, or a field of one of those.
+    /// variable, a constructor call, a field, or a homogeneous container item.
     /// `None` for any other expression, whose type only lowering it tells.
     /// The items of a tuple of any length are a list ([`Self::items_view`]).
     fn static_receiver_type(&mut self, receiver: &Expr, body: &Body) -> Option<TypeId> {
@@ -263,6 +275,15 @@ impl ModuleBuilder<'_> {
                         self.py_collection_of(returned).is_some().then_some(returned)
                     }
                     _ => None,
+                }
+            }
+            // Indexing a homogeneous container determines the receiver
+            // without evaluating the index or running a default factory.
+            Expr::Subscript(sub) if !matches!(sub.slice.as_ref(), Expr::Slice(_)) => {
+                let owner = self.static_receiver_type(&sub.value, body)?;
+                match self.ctx.krate.types.get(owner) {
+                    Some(Type::Dict(_, value) | Type::List(value)) => Some(*value),
+                    _ => self.py_collection_of(owner).map(|container| container.value),
                 }
             }
             // `lib.app`, a variable of another module.
@@ -676,7 +697,7 @@ impl ModuleBuilder<'_> {
             {
                 return Ok(Some(class));
             }
-            if matches!(name.id.as_str(), "list" | "set" | "dict" | "tuple")
+            if matches!(name.id.as_str(), "list" | "set" | "frozenset" | "dict" | "tuple")
                 && let Some(expr) =
                     self.container_constructor_call_expression(call, body, type_hint)?
             {
@@ -1650,7 +1671,10 @@ impl ModuleBuilder<'_> {
             .vararg
             .map(|meta| {
                 let given = at_run_time.as_ref().map_or_else(|| call.arguments.args.get(meta.after..).unwrap_or_default(), |bound| bound.items.as_slice());
-                self.packed_arguments(given, body).map(|packed| (meta.item_ty, packed))
+                let hint = self.callable_type(meta.item_ty)
+                    .filter(|_| !self.mentions_unbound(meta.item_ty, &instantiation))
+                    .map(|_| meta.item_ty);
+                self.packed_arguments(given, hint, body).map(|packed| (meta.item_ty, packed))
             })
             .transpose()?;
         // What the call says about the callee's type parameters: the type of
