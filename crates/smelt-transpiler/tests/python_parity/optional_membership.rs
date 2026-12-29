@@ -9,7 +9,11 @@ fn literal_membership_proves_presence() -> TestResult {
     let cases: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../proofs/cases/python_presence.json"
     ))?;
-    for case in cases["cases"].as_array().ok_or("missing cases")? {
+    let cases = cases
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing cases")?;
+    for case in cases {
         let items = if case["has_none"] == true {
             "None, ''"
         } else {
