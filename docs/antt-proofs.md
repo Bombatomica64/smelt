@@ -73,6 +73,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
 | `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `fallback_sound` and `fallback_typed`: `o.v ?? other`, or a default, of a value read at the answer's type and the absences it replaces (`Uses::fallback_slots`) answers what JavaScript does, of the answer's type, and `default_keeps_null`: the two differ where a `null` is kept; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read. A `TypedDict` (`typed_dicts.rs` of the Python front end) rests on `named_key_sound`, `open_key_sound` and `part_stays_open` with nothing beside the record: a declared key is its field and any other is in `smelt_rest`. `order_sound`: whatever keys were added and removed, `smelt_order` lists each key the fields say is there once, and no other, so its text and a loop agree with a read. `opens_sound`: a record whose signature holds exactly the property's type needs the question only where the program deletes by a key that may be the name (`OpenKeys::leave_stray`), since every other computed write then fits the field |
+| `Names` | `of` in `untyped_names.rs`: which records' objects can have a name without a type, so that a write through `any` may put any value in their properties | `typed_sound`: where the names that meet are in one group, a property has one group whichever of the object's records it is read or written by, and what an untyped object holds is untyped, no object with a name outside the untyped group ever gets a name without a type, whatever the program did before. `marked_sound`: the same for the answer, which checks its groups |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
 | `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels |
 | `Moved` | `move_to_row` and `giving_back` in `py_wide.rs`: a dictionary with no static type that is read as a `TypedDict` leaves its entries in the struct and works on them there | `one_sound`: whatever is read and written, through either name, both find the entries CPython's one dictionary has, and a write that raises changes nothing. `row_sound`: the struct always holds a value of the declared type for each required key, so a typed read needs no check |
@@ -209,6 +210,12 @@ The proofs do not show that the Rust is correct. Trusted are:
   one: a **wrong value**. For a `TypedDict`: that every store of a key that may be missing goes through its `set_` method, every
   removal through `remove_`, and that a dictionary read from a value of no static type (`take_entries`) splits its keys
   the same way. `tests/python_parity/typed_dicts.rs` runs these against CPython;
+- for `Names`: that `Walk` in `untyped_names.rs` lets the types meet in every place where a value goes from one to
+  another. An operation it does not list lets all its values meet, so the trusted part is the list of those that keep
+  none of their operands, what a call hands on, `Taken` (a value of which only the properties are taken), and that a
+  value fresh from `JSON.parse` which is only moved has no second name (`fresh_values`). Also that a value of type `A`
+  in a slot of type `A | B` is not read as a `B`: a test of the program tells them apart. A mistake there reads an old
+  value: a **wrong value**;
 - for `Moved`: that every access to the dictionary asks the struct first or takes the entries back (`js_map.rs`), and that
   `stores_through_a_wider_name` (`wide_stores.rs`) finds every place where a dictionary may be read as a `TypedDict`,
   a call of the program's own code through a dynamic value included. In a program where it finds none the read makes a
@@ -597,6 +604,20 @@ answer, and asks both searches.
   a value is kept beside the record. `"direct"` where the file says `"checked"` is a **wrong value**.
 
 The Rust test is `a_named_property_of_an_open_record_is_checked` in `stray_properties/tests.rs`.
+
+### `names.json`
+
+```json
+{"name": "one_property_past_a_third", "records": {"A": {"f": "X"}, "B": {}, "C": {"f": "Y"}, "X": {}, "Y": {}},
+ "meets": [["A", "B"], ["B", "C"]], "untyped": ["Y"], "marked": ["X", "Y"]}
+```
+
+- `records`: each record with its properties, and the record that is the type of each.
+- `meets`: a value of the first goes to a slot of the second.
+- `untyped`: the records a value of which goes to a slot without a type, or is asserted of a value without one.
+- `marked`: those whose objects can have a name without a type. One that is missing is a **wrong value**.
+
+The Rust test is `the_groups_are_those_of_the_proof` in `untyped_names/tests.rs`.
 
 ## How to write one
 

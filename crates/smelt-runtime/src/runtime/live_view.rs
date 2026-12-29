@@ -149,6 +149,7 @@ thread_local! {
     //~ property of it. Until then no shape has to be looked up to know that.
     static SMELT_SHAPES_KEEP: ::std::cell::Cell<bool> = const { ::std::cell::Cell::new(false) };
     //~ Whether some object has ever had a shape. Until then a write has none to change.
+    static SMELT_SHAPES_EXIST: ::std::cell::Cell<bool> = const { ::std::cell::Cell::new(false) };
 }
 
 impl SmeltOpenShape {
@@ -156,6 +157,7 @@ impl SmeltOpenShape {
     fn keeps(&self) -> bool { !self.extras.is_empty() || !self.deleted.is_empty() }
     //~ Run `write`, and note whether the shape keeps something after it.
     fn changed<R>(&mut self, write: impl FnOnce(&mut Self) -> R) -> R {
+        SMELT_SHAPES_EXIST.with(|exist| exist.set(true));
         let answer = write(self);
         if self.keeps() { SMELT_SHAPES_KEEP.with(|keep| keep.set(true)); }
         answer

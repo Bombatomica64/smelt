@@ -1,7 +1,43 @@
 //! Values that a program writes through a name without a type (`any`).
 
 use crate::common::TestResult;
-use crate::verify_node_parity;
+use crate::{verify_decided_difference, verify_node_parity};
+
+/// Rule (#706): a property holds what was written to it through `any`, though its type
+/// is another. A use that takes any value reads that value.
+///
+/// Behaviour, against Node, by a name and by a computed key: a wrong value in a record,
+/// in a nested one, seen through a second name, in a property that may be `undefined`,
+/// in an instance of a class and of its subclass; and the right value written over a
+/// wrong one, by an untyped name and by a typed one.
+#[test]
+fn a_property_holds_what_any_wrote() -> TestResult {
+    verify_node_parity("written_through_any")?;
+    verify_node_parity("written_through_any_class")
+}
+
+/// Rule (#706): each way in which an object has a name without a type beside that of a
+/// record.
+///
+/// Behaviour, against Node, a record type of its own for each: the value it was read
+/// from, what `JSON.parse` made, a type parameter, a second and a third record type,
+/// another object, a method and a function at other parameter types, a list, a map, a
+/// closure, a generator, `Object.assign` and a pair the other way round.
+#[test]
+fn a_record_is_written_through_each_of_its_names() -> TestResult {
+    verify_node_parity("untyped_names")?;
+    verify_node_parity("written_through_any_awaited")
+}
+
+/// Rule (#706): a use that needs the declared type throws a `TypeError`, which a `try`
+/// catches.
+///
+/// Decided on 24 December: Node computes `NaN` from a text where a number is
+/// multiplied; the program throws there.
+#[test]
+fn a_use_of_the_declared_type_throws_after_any_wrote() -> TestResult {
+    verify_decided_difference("written_through_any_throws")
+}
 
 /// Rule (#706): an object that was stored as a dictionary, and is then read as a
 /// record, is one object for both, whatever either is given.
@@ -11,5 +47,13 @@ use crate::verify_node_parity;
 /// An object with a getter stays the one that runs it.
 #[test]
 fn a_dictionary_that_becomes_a_record_is_one_object() -> TestResult {
-    verify_node_parity("dictionary_becomes_record")
+    verify_node_parity("dictionary_becomes_record")?;
+    verify_node_parity("written_before_the_record")
+}
+
+/// Rule (#706): a record out of `JSON.parse` that nothing writes through `any` is plain,
+/// beside one that something does.
+#[test]
+fn a_parsed_record_that_nobody_writes_is_plain() -> TestResult {
+    verify_node_parity("parsed_apart")
 }
