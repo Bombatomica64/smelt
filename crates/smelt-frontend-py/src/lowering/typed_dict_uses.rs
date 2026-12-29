@@ -56,7 +56,13 @@ impl ModuleBuilder<'_> {
     fn with_typed_dicts_written(&mut self, module: &ModModule) -> Option<ModModule> {
         // A module lowered by itself is the whole program.
         let is_whole = self.program_classes.sketches.is_empty() && self.program_classes.module_names.is_empty();
-        self.typed_dicts = if is_whole { std::rc::Rc::new(TypedDicts::read(std::slice::from_ref(module))) } else { std::rc::Rc::clone(&self.program_classes.typed_dicts) };
+        self.typed_dicts = if is_whole {
+            let mut read = TypedDicts::read(std::iter::once(module));
+            read.read_displays(module, &self.resolved_types);
+            std::rc::Rc::new(read)
+        } else {
+            std::rc::Rc::clone(&self.program_classes.typed_dicts)
+        };
         let known = std::rc::Rc::clone(&self.typed_dicts);
         for entry in known.classes.values().flat_map(|class| &class.entries) {
             let Some(owner) = self.ctx.krate.symbols.lookup_rendered(&entry.owner, &entry.owner) else {
@@ -483,27 +489,32 @@ impl ModuleBuilder<'_> {
             None => None,
         };
         let names = [("d", &receiver), ("k", &held_key), ("v", default.as_ref().unwrap_or(&held_key))];
+        // The expression that answers, or nothing where the answer is held as `smelt_found`.
         let answer = match (method.attr.as_str(), default.is_some()) {
-            ("get", true) => "d[k] if k in d else v",
-            ("get", false) => "d[k] if k in d else None",
-            ("pop", false) => {
-                self.typed_dict_statement("del d[k]", &names, Some("d[k]"), body, block)?
+            ("get", true) => Some("d[k] if k in d else v"),
+            ("get", false) => Some("d[k] if k in d else None"),
+            ("pop", has_default) => {
+                let (removal, first) = if has_default { ("if k in d:\n    del d[k]\n", "d[k] if k in d else v") } else { ("del d[k]", "d[k]") };
+                self.typed_dict_statement(removal, &names, Some(first), body, block)?;
+                None
             }
-            ("pop", true) => self.typed_dict_statement("if k in d:\n    del d[k]\n", &names, Some("d[k] if k in d else v"), body, block)?,
             _ => {
                 self.typed_dict_statement("if k not in d:\n    d[k] = v\n", &names, None, body, block)?;
-                "d[k]"
+                Some("d[k]")
             }
         };
-        let read = if answer.is_empty() { name_expr("smelt_found", call.range()) } else { self.typed_dict_source(answer, &names, call.range())? };
+        let read = match answer {
+            Some(source) => self.typed_dict_source(source, &names, call.range())?,
+            None => name_expr("smelt_found", call.range()),
+        };
         let value = self.expression(&read, body)?;
         Self::block_result(Some(block), value, body)
     }
 
     /// Run `source`, a statement that reads `names`, in `block`, after the value of
-    /// `first` is held there as `smelt_found`. An empty text says that it is.
+    /// `first` is held there as `smelt_found`.
     #[expect(clippy::too_many_arguments, reason = "a statement, what it reads, and where it goes")]
-    fn typed_dict_statement(&mut self, source: &str, names: &[(&str, &Expr)], first: Option<&str>, body: &mut Body, block: smelt_hir::BlockId) -> Result<&'static str, SmeltError> {
+    fn typed_dict_statement(&mut self, source: &str, names: &[(&str, &Expr)], first: Option<&str>, body: &mut Body, block: smelt_hir::BlockId) -> Result<(), SmeltError> {
         let range = names.first().map_or_default(|(_, expr)| expr.range());
         if let Some(text) = first {
             let mut found = self.typed_dict_source(text, names, range)?;
@@ -517,7 +528,7 @@ impl ModuleBuilder<'_> {
             ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&replaced, &mut stmt);
             self.statement_in_block(&stmt, body, block)?;
         }
-        Ok("")
+        Ok(())
     }
 
     /// The expression `source` with each of `names` in its place.
