@@ -165,6 +165,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo check -p smelt-transpiler --lib --no-default-features
 
+      # `scripts/parity.sh` builds the parity suites from smelt-parity-tests,
+      # which depends on no compiler crate. Nothing else here builds them so.
+      - name: The parity suites compile without the compiler
+        if: ${{ !cancelled() }}
+        run: cargo check -p smelt-parity-tests --features standalone --tests
+
       # `publish-smelt.yml` builds the released binary without debug assertions.
       # Everything else here has them on, so only this sees production code that
       # calls something compiled for the assertions alone.

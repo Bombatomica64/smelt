@@ -1,0 +1,43 @@
+[package]
+name = "smelt-parity-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The parity suites of smelt-transpiler, built without the compiler for the local edit loop."
+publish = false
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# Off by default, so `--workspace` builds, clippy and CI's test archive take each
+# suite once, from `smelt-transpiler`.
+standalone = []
+
+[[test]]
+name = "node_parity_tests"
+path = "../smelt-transpiler/tests/node_parity_tests.rs"
+required-features = ["standalone"]
+
+[[test]]
+name = "python_parity_tests"
+path = "../smelt-transpiler/tests/python_parity_tests.rs"
+required-features = ["standalone"]
+
+[[test]]
+name = "import_binding_tests"
+path = "../smelt-transpiler/tests/import_binding_tests.rs"
+required-features = ["standalone"]
+
+[dependencies]
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["preserve_order", "raw_value"] }
+sha2 = { workspace = true }
+smelt-specialize = { path = "../smelt-specialize", version = "0.1.1" }
+smelt-stdlib = { path = "../smelt-stdlib", version = "0.1.1" }
+workspace-hack.workspace = true

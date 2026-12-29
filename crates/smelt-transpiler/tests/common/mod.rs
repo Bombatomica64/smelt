@@ -27,6 +27,7 @@ use std::{
 use smelt_specialize::prereq::{locate_executable, missing_prerequisite};
 
 pub(crate) mod parity_cache;
+pub(crate) mod smelt_bin;
 
 /// Result type used by integration tests.
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -56,7 +57,7 @@ pub(crate) fn workspace_root() -> Result<&'static Path, io::Error> {
 
 /// Runs the `smelt` binary from the workspace root and returns stdout.
 pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(smelt_bin::smelt_bin()?)
         .current_dir(workspace_root()?)
         .args(args)
         .output()?;
@@ -81,7 +82,7 @@ pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
 /// directory — so a test that wants to prove the two are not confused has to
 /// choose the working directory itself.
 pub(crate) fn smelt_in(dir: &Path, args: &[&str]) -> TestResult<String> {
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(smelt_bin::smelt_bin()?)
         .current_dir(dir)
         .args(args)
         .output()?;
@@ -490,7 +491,7 @@ impl GeneratedBuild {
 /// `build = true` builds the generated crate in the shared build directory.
 pub(crate) fn smelt_shared(args: &[&str], shared: &SharedDepsCrate) -> TestResult<String> {
     let output = shared
-        .apply(Command::new(env!("CARGO_BIN_EXE_smelt")).current_dir(workspace_root()?))
+        .apply(Command::new(smelt_bin::smelt_bin()?).current_dir(workspace_root()?))
         .args(args)
         .output()?;
     if !output.status.success() {
@@ -1074,7 +1075,7 @@ pub(crate) fn ensure_node_agrees_in_zone(
 
 /// Runs the `smelt` binary from the workspace root with extra environment.
 pub(crate) fn smelt_with_env(args: &[&str], env: &[(&str, &Path)]) -> TestResult<String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_smelt"));
+    let mut command = Command::new(smelt_bin::smelt_bin()?);
     command.current_dir(workspace_root()?).args(args);
     for (key, value) in env {
         command.env(key, value);
