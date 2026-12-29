@@ -2,8 +2,9 @@
 //!
 //! [`Notes`] say, for the start of every block, which names are used from there
 //! on and where each of them that is a reference may point. [`Notes::of`] finds
-//! them; nothing relies on how. [`settled`] walks each block once from its notes, asks that
-//! they give the notes of the blocks after it, and that no step has a clash.
+//! them; nothing relies on how. [`settled`] walks each block once from its notes,
+//! asks that they give the notes of the blocks after it, and that no step has a
+//! clash.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -82,7 +83,8 @@ pub(super) struct Notes {
     reach: Vec<Reach>,
 }
 
-/// The names that some path uses.
+/// The names that some path uses. No answer changes them.
+#[derive(Clone, Debug, Default)]
 pub(super) struct Uses {
     /// From the start of each block on.
     pub starts: Vec<Live>,
@@ -264,29 +266,34 @@ fn has_all(known: &Reach, used: &Live, points: &Reach) -> bool {
 /// The names used from the start of `block` on, and those used after each of its
 /// steps, from what is `known` of the blocks.
 fn lives(block: &Block, known: &[Live]) -> (Live, Vec<Live>) {
-    let mut later: Live = block
-        .next
-        .iter()
-        .filter_map(|next| known.get(*next))
-        .flatten()
-        .copied()
-        .collect();
+    let mut later = onward(block, known);
     let mut after = Vec::with_capacity(block.steps.len());
     for step in block.steps.iter().rev() {
         after.push(later.clone());
-        if let Some(filled) = step.fills() {
-            later.remove(&filled);
-        }
-        later.extend(step.uses());
+        step_back(step, &mut later);
     }
     after.reverse();
     (later, after)
 }
 
+/// The names used from the end of `block` on.
+fn onward(block: &Block, known: &[Live]) -> Live {
+    let next = block.next.iter().filter_map(|next| known.get(*next));
+    next.flatten().copied().collect()
+}
+
+/// Makes the names used after `step` those used from it on.
+fn step_back(step: &Step, later: &mut Live) {
+    if let Some(filled) = step.fills() {
+        later.remove(&filled);
+    }
+    later.extend(step.uses());
+}
+
 impl Uses {
     /// The names that the paths of `body` use.
     pub(super) fn of(body: &Body) -> Self {
-        let starts = Notes::live(body);
+        let starts = Self::starts(body);
         let after = |block| {
             let steps = lives(block, &starts).1.into_iter();
             steps.map(|names| names.into_iter().collect()).collect()
@@ -296,17 +303,23 @@ impl Uses {
             starts,
         }
     }
-}
 
-impl Notes {
+    /// The names that each function of `program` uses.
+    pub(super) fn of_all(program: &[Body]) -> Vec<Self> {
+        program.iter().map(Self::of).collect()
+    }
+
     /// The names used from the start of each block on.
-    fn live(body: &Body) -> Vec<Live> {
+    fn starts(body: &Body) -> Vec<Live> {
         let mut live = vec![Live::new(); body.blocks.len()];
         let mut changed = true;
         while changed {
             changed = false;
             for (index, block) in body.blocks.iter().enumerate().rev() {
-                let (first, _) = lives(block, &live);
+                let mut first = onward(block, &live);
+                for step in block.steps.iter().rev() {
+                    step_back(step, &mut first);
+                }
                 if let Some(known) = live.get_mut(index)
                     && *known != first
                 {
@@ -317,11 +330,14 @@ impl Notes {
         }
         live
     }
+}
 
-    /// The least notes of `body` under an answer.
-    pub(super) fn of(body: &Body, decided: Decided<'_>) -> Self {
+impl Notes {
+    /// The least notes of `body` under an answer, where the names `live` are used
+    /// from the start of each block on.
+    pub(super) fn of(body: &Body, decided: Decided<'_>, live: Vec<Live>) -> Self {
         let mut notes = Self {
-            live: Self::live(body),
+            live,
             reach: vec![Reach::new(); body.blocks.len()],
         };
         let mut changed = true;
@@ -354,10 +370,14 @@ impl Notes {
     }
 }
 
-/// Whether `answer` has no clash on any path of the program.
-pub(super) fn settled(program: &[Body], answer: &Answer) -> bool {
+/// Whether `answer` has no clash on any path of the program. `uses` are the names
+/// that each function uses: too few of them are refused, as any notes are.
+pub(super) fn settled(program: &[Body], answer: &Answer, uses: &[Uses]) -> bool {
     program.iter().enumerate().all(|(function, body)| {
         let decided = Decided { answer, function };
-        decided.settles(body, &Notes::of(body, decided))
+        uses.get(function).is_some_and(|known| {
+            let notes = Notes::of(body, decided, known.starts.clone());
+            decided.settles(body, &notes)
+        })
     })
 }

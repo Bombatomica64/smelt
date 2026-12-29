@@ -40,6 +40,21 @@ WRITERS = {
     "comparator": "[2, 1].sort((a, b) => a - b + 0 * given(i)).length",
     "walk": "[1].map((one) => one + put(xs, i)).length",
     "iterator": "drain(steps(xs, i))",
+    "given_element": "putBeside(xs, item)",
+    "union_method": "boxOrCrate(xs, i).put(i)",
+    "optional_method": "(maybePuts(box).put?.(i) ?? 0)",
+    "bound_method": "box.put.bind(box)(i)",
+}
+
+# The same for an element reached through objects: what a called function does to
+# them meanwhile, and the element that is read.
+REACHED = {
+    "list_written": ("writeList(rack, i)", "rack.box.items[i]"),
+    "list_replaced": ("replaceList(rack)", "rack.box.items[i]"),
+    "object_replaced": ("replaceBox(rack)", "rack.box.items[i]"),
+    "row_written": ("writeRow(rack, i)", "rack.rows[0][i]"),
+    "row_replaced": ("replaceRow(rack)", "rack.rows[0][i]"),
+    "rows_emptied": ("emptyRows(rack)", "rack.rows[0][i]"),
 }
 
 # Where that is. `W` is the write.
@@ -129,6 +144,69 @@ class Box {
   toJSON(): number {
     return put(this.items, 0);
   }
+}
+
+function putBeside(list: Item[], item: Item): number {
+  list[0] = fresh(0);
+  list.push(item);
+  return size(item);
+}
+
+class Rack {
+  box: Box = new Box(start());
+  rows: Item[][] = [start(), start()];
+}
+
+function writeList(rack: Rack, i: number): number {
+  rack.box.items[i] = fresh(i);
+  return rack.box.items.push(fresh(i));
+}
+
+function replaceList(rack: Rack): number {
+  rack.box.items = [fresh(5), fresh(6), fresh(7)];
+  return rack.box.items.length;
+}
+
+function replaceBox(rack: Rack): number {
+  rack.box = new Box([fresh(5), fresh(6), fresh(7)]);
+  return rack.box.items.length;
+}
+
+function writeRow(rack: Rack, i: number): number {
+  rack.rows[0][i] = fresh(i);
+  return rack.rows[0].push(fresh(i));
+}
+
+function replaceRow(rack: Rack): number {
+  rack.rows[0] = [fresh(5), fresh(6), fresh(7)];
+  return rack.rows.length;
+}
+
+function emptyRows(rack: Rack): number {
+  rack.rows.splice(0, 1);
+  return rack.rows.push(start());
+}
+
+class Crate {
+  list: Item[];
+  constructor(list: Item[]) {
+    this.list = list;
+  }
+  put(i: number): number {
+    return this.list.push(fresh(i));
+  }
+}
+
+function boxOrCrate(list: Item[], i: number): Box | Crate {
+  return i % 2 === 0 ? new Box(list) : new Crate(list);
+}
+
+interface Puts {
+  put?: (i: number) => number;
+}
+
+function maybePuts(box: Box): Puts {
+  return { put: (i: number): number => box.put(i) };
 }
 
 function start(): Item[] {
@@ -258,9 +336,34 @@ function {writer}_{shape}(xs: Item[], ys: Item[], box: Box, given: (i: number) =
 """
 
 
+def reached(writer: str, shape: str) -> str:
+    """One case of an element reached through objects."""
+    write, element = REACHED[writer]
+    body = SHAPES[shape].replace("W", write)
+    return f"""
+function {writer}_{shape}(rack: Rack): string {{
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {{
+    const item = {element};
+    {body}
+  }}
+  return out + n;
+}}
+
+{{
+  const rack = new Rack();
+  const out = {writer}_{shape}(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("{writer} {shape}", out, rack.box.items.map((it) => it.name).join(), left);
+}}
+"""
+
+
 def fixture() -> str:
     """The whole program."""
     cases = [function(writer, shape) for writer in WRITERS for shape in SHAPES]
+    cases += [reached(writer, shape) for writer in REACHED for shape in SHAPES]
     return HEAD + "".join(cases) + TAIL
 
 

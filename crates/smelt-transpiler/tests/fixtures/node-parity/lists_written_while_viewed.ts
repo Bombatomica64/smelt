@@ -75,6 +75,69 @@ class Box {
   }
 }
 
+function putBeside(list: Item[], item: Item): number {
+  list[0] = fresh(0);
+  list.push(item);
+  return size(item);
+}
+
+class Rack {
+  box: Box = new Box(start());
+  rows: Item[][] = [start(), start()];
+}
+
+function writeList(rack: Rack, i: number): number {
+  rack.box.items[i] = fresh(i);
+  return rack.box.items.push(fresh(i));
+}
+
+function replaceList(rack: Rack): number {
+  rack.box.items = [fresh(5), fresh(6), fresh(7)];
+  return rack.box.items.length;
+}
+
+function replaceBox(rack: Rack): number {
+  rack.box = new Box([fresh(5), fresh(6), fresh(7)]);
+  return rack.box.items.length;
+}
+
+function writeRow(rack: Rack, i: number): number {
+  rack.rows[0][i] = fresh(i);
+  return rack.rows[0].push(fresh(i));
+}
+
+function replaceRow(rack: Rack): number {
+  rack.rows[0] = [fresh(5), fresh(6), fresh(7)];
+  return rack.rows.length;
+}
+
+function emptyRows(rack: Rack): number {
+  rack.rows.splice(0, 1);
+  return rack.rows.push(start());
+}
+
+class Crate {
+  list: Item[];
+  constructor(list: Item[]) {
+    this.list = list;
+  }
+  put(i: number): number {
+    return this.list.push(fresh(i));
+  }
+}
+
+function boxOrCrate(list: Item[], i: number): Box | Crate {
+  return i % 2 === 0 ? new Box(list) : new Crate(list);
+}
+
+interface Puts {
+  put?: (i: number) => number;
+}
+
+function maybePuts(box: Box): Puts {
+  return { put: (i: number): number => box.put(i) };
+}
+
 function start(): Item[] {
   return [
     { name: "a", tags: [] },
@@ -3008,6 +3071,1424 @@ function iterator_caught_after(xs: Item[], ys: Item[], box: Box, given: (i: numb
   const put_it = (i: number): number => put(xs, i);
   const out = iterator_caught_after(xs, xs, new Box(xs), put_it, put_it);
   console.log("iterator caught_after", out, xs.map((it) => it.name).join());
+}
+
+function given_element_before(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item) + show(item);
+    n += putBeside(xs, item);
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = given_element_before(xs, xs, new Box(xs), put_it, put_it);
+  console.log("given_element before", out, xs.map((it) => it.name).join());
+}
+
+function given_element_after(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    n += putBeside(xs, item);
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = given_element_after(xs, xs, new Box(xs), put_it, put_it);
+  console.log("given_element after", out, xs.map((it) => it.name).join());
+}
+
+function given_element_argument(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += both(item, putBeside(xs, item));
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = given_element_argument(xs, xs, new Box(xs), put_it, put_it);
+  console.log("given_element argument", out, xs.map((it) => it.name).join());
+}
+
+function given_element_returned(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += putBeside(xs, item);
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = given_element_returned(xs, xs, new Box(xs), put_it, put_it);
+  console.log("given_element returned", out, xs.map((it) => it.name).join());
+}
+
+function given_element_broken(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += putBeside(xs, item);
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = given_element_broken(xs, xs, new Box(xs), put_it, put_it);
+  console.log("given_element broken", out, xs.map((it) => it.name).join());
+}
+
+function given_element_caught(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    try {
+      out += check(item);
+    } catch {
+      n += putBeside(xs, item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = given_element_caught(xs, xs, new Box(xs), put_it, put_it);
+  console.log("given_element caught", out, xs.map((it) => it.name).join());
+}
+
+function given_element_caught_after(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    try {
+      out += check(item);
+    } catch {
+      n += putBeside(xs, item);
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = given_element_caught_after(xs, xs, new Box(xs), put_it, put_it);
+  console.log("given_element caught_after", out, xs.map((it) => it.name).join());
+}
+
+function union_method_before(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item) + show(item);
+    n += boxOrCrate(xs, i).put(i);
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = union_method_before(xs, xs, new Box(xs), put_it, put_it);
+  console.log("union_method before", out, xs.map((it) => it.name).join());
+}
+
+function union_method_after(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    n += boxOrCrate(xs, i).put(i);
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = union_method_after(xs, xs, new Box(xs), put_it, put_it);
+  console.log("union_method after", out, xs.map((it) => it.name).join());
+}
+
+function union_method_argument(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += both(item, boxOrCrate(xs, i).put(i));
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = union_method_argument(xs, xs, new Box(xs), put_it, put_it);
+  console.log("union_method argument", out, xs.map((it) => it.name).join());
+}
+
+function union_method_returned(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += boxOrCrate(xs, i).put(i);
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = union_method_returned(xs, xs, new Box(xs), put_it, put_it);
+  console.log("union_method returned", out, xs.map((it) => it.name).join());
+}
+
+function union_method_broken(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += boxOrCrate(xs, i).put(i);
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = union_method_broken(xs, xs, new Box(xs), put_it, put_it);
+  console.log("union_method broken", out, xs.map((it) => it.name).join());
+}
+
+function union_method_caught(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    try {
+      out += check(item);
+    } catch {
+      n += boxOrCrate(xs, i).put(i);
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = union_method_caught(xs, xs, new Box(xs), put_it, put_it);
+  console.log("union_method caught", out, xs.map((it) => it.name).join());
+}
+
+function union_method_caught_after(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    try {
+      out += check(item);
+    } catch {
+      n += boxOrCrate(xs, i).put(i);
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = union_method_caught_after(xs, xs, new Box(xs), put_it, put_it);
+  console.log("union_method caught_after", out, xs.map((it) => it.name).join());
+}
+
+function optional_method_before(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item) + show(item);
+    n += (maybePuts(box).put?.(i) ?? 0);
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = optional_method_before(xs, xs, new Box(xs), put_it, put_it);
+  console.log("optional_method before", out, xs.map((it) => it.name).join());
+}
+
+function optional_method_after(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    n += (maybePuts(box).put?.(i) ?? 0);
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = optional_method_after(xs, xs, new Box(xs), put_it, put_it);
+  console.log("optional_method after", out, xs.map((it) => it.name).join());
+}
+
+function optional_method_argument(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += both(item, (maybePuts(box).put?.(i) ?? 0));
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = optional_method_argument(xs, xs, new Box(xs), put_it, put_it);
+  console.log("optional_method argument", out, xs.map((it) => it.name).join());
+}
+
+function optional_method_returned(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += (maybePuts(box).put?.(i) ?? 0);
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = optional_method_returned(xs, xs, new Box(xs), put_it, put_it);
+  console.log("optional_method returned", out, xs.map((it) => it.name).join());
+}
+
+function optional_method_broken(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += (maybePuts(box).put?.(i) ?? 0);
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = optional_method_broken(xs, xs, new Box(xs), put_it, put_it);
+  console.log("optional_method broken", out, xs.map((it) => it.name).join());
+}
+
+function optional_method_caught(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    try {
+      out += check(item);
+    } catch {
+      n += (maybePuts(box).put?.(i) ?? 0);
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = optional_method_caught(xs, xs, new Box(xs), put_it, put_it);
+  console.log("optional_method caught", out, xs.map((it) => it.name).join());
+}
+
+function optional_method_caught_after(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    try {
+      out += check(item);
+    } catch {
+      n += (maybePuts(box).put?.(i) ?? 0);
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = optional_method_caught_after(xs, xs, new Box(xs), put_it, put_it);
+  console.log("optional_method caught_after", out, xs.map((it) => it.name).join());
+}
+
+function bound_method_before(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item) + show(item);
+    n += box.put.bind(box)(i);
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = bound_method_before(xs, xs, new Box(xs), put_it, put_it);
+  console.log("bound_method before", out, xs.map((it) => it.name).join());
+}
+
+function bound_method_after(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    n += box.put.bind(box)(i);
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = bound_method_after(xs, xs, new Box(xs), put_it, put_it);
+  console.log("bound_method after", out, xs.map((it) => it.name).join());
+}
+
+function bound_method_argument(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += both(item, box.put.bind(box)(i));
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = bound_method_argument(xs, xs, new Box(xs), put_it, put_it);
+  console.log("bound_method argument", out, xs.map((it) => it.name).join());
+}
+
+function bound_method_returned(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += box.put.bind(box)(i);
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = bound_method_returned(xs, xs, new Box(xs), put_it, put_it);
+  console.log("bound_method returned", out, xs.map((it) => it.name).join());
+}
+
+function bound_method_broken(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += box.put.bind(box)(i);
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = bound_method_broken(xs, xs, new Box(xs), put_it, put_it);
+  console.log("bound_method broken", out, xs.map((it) => it.name).join());
+}
+
+function bound_method_caught(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    try {
+      out += check(item);
+    } catch {
+      n += box.put.bind(box)(i);
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = bound_method_caught(xs, xs, new Box(xs), put_it, put_it);
+  console.log("bound_method caught", out, xs.map((it) => it.name).join());
+}
+
+function bound_method_caught_after(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    try {
+      out += check(item);
+    } catch {
+      n += box.put.bind(box)(i);
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = bound_method_caught_after(xs, xs, new Box(xs), put_it, put_it);
+  console.log("bound_method caught_after", out, xs.map((it) => it.name).join());
+}
+
+function list_written_before(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item) + show(item);
+    n += writeList(rack, i);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_written_before(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_written before", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_written_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item);
+    n += writeList(rack, i);
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_written_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_written after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_written_argument(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += both(item, writeList(rack, i));
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_written_argument(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_written argument", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_written_returned(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += writeList(rack, i);
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_written_returned(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_written returned", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_written_broken(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += writeList(rack, i);
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_written_broken(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_written broken", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_written_caught(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    try {
+      out += check(item);
+    } catch {
+      n += writeList(rack, i);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_written_caught(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_written caught", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_written_caught_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    try {
+      out += check(item);
+    } catch {
+      n += writeList(rack, i);
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_written_caught_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_written caught_after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_replaced_before(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item) + show(item);
+    n += replaceList(rack);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_replaced_before(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_replaced before", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_replaced_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item);
+    n += replaceList(rack);
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_replaced_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_replaced after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_replaced_argument(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += both(item, replaceList(rack));
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_replaced_argument(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_replaced argument", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_replaced_returned(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += replaceList(rack);
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_replaced_returned(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_replaced returned", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_replaced_broken(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += replaceList(rack);
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_replaced_broken(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_replaced broken", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_replaced_caught(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    try {
+      out += check(item);
+    } catch {
+      n += replaceList(rack);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_replaced_caught(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_replaced caught", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function list_replaced_caught_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    try {
+      out += check(item);
+    } catch {
+      n += replaceList(rack);
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = list_replaced_caught_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("list_replaced caught_after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function object_replaced_before(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item) + show(item);
+    n += replaceBox(rack);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = object_replaced_before(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("object_replaced before", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function object_replaced_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item);
+    n += replaceBox(rack);
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = object_replaced_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("object_replaced after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function object_replaced_argument(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += both(item, replaceBox(rack));
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = object_replaced_argument(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("object_replaced argument", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function object_replaced_returned(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += replaceBox(rack);
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = object_replaced_returned(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("object_replaced returned", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function object_replaced_broken(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += replaceBox(rack);
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = object_replaced_broken(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("object_replaced broken", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function object_replaced_caught(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    try {
+      out += check(item);
+    } catch {
+      n += replaceBox(rack);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = object_replaced_caught(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("object_replaced caught", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function object_replaced_caught_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.box.items[i];
+    try {
+      out += check(item);
+    } catch {
+      n += replaceBox(rack);
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = object_replaced_caught_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("object_replaced caught_after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_written_before(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item) + show(item);
+    n += writeRow(rack, i);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_written_before(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_written before", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_written_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item);
+    n += writeRow(rack, i);
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_written_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_written after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_written_argument(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += both(item, writeRow(rack, i));
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_written_argument(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_written argument", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_written_returned(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += writeRow(rack, i);
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_written_returned(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_written returned", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_written_broken(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += writeRow(rack, i);
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_written_broken(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_written broken", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_written_caught(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    try {
+      out += check(item);
+    } catch {
+      n += writeRow(rack, i);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_written_caught(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_written caught", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_written_caught_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    try {
+      out += check(item);
+    } catch {
+      n += writeRow(rack, i);
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_written_caught_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_written caught_after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_replaced_before(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item) + show(item);
+    n += replaceRow(rack);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_replaced_before(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_replaced before", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_replaced_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item);
+    n += replaceRow(rack);
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_replaced_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_replaced after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_replaced_argument(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += both(item, replaceRow(rack));
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_replaced_argument(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_replaced argument", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_replaced_returned(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += replaceRow(rack);
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_replaced_returned(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_replaced returned", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_replaced_broken(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += replaceRow(rack);
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_replaced_broken(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_replaced broken", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_replaced_caught(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    try {
+      out += check(item);
+    } catch {
+      n += replaceRow(rack);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_replaced_caught(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_replaced caught", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function row_replaced_caught_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    try {
+      out += check(item);
+    } catch {
+      n += replaceRow(rack);
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = row_replaced_caught_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("row_replaced caught_after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function rows_emptied_before(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item) + show(item);
+    n += emptyRows(rack);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = rows_emptied_before(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("rows_emptied before", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function rows_emptied_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item);
+    n += emptyRows(rack);
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = rows_emptied_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("rows_emptied after", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function rows_emptied_argument(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += both(item, emptyRows(rack));
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = rows_emptied_argument(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("rows_emptied argument", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function rows_emptied_returned(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += emptyRows(rack);
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = rows_emptied_returned(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("rows_emptied returned", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function rows_emptied_broken(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += emptyRows(rack);
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = rows_emptied_broken(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("rows_emptied broken", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function rows_emptied_caught(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    try {
+      out += check(item);
+    } catch {
+      n += emptyRows(rack);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = rows_emptied_caught(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("rows_emptied caught", out, rack.box.items.map((it) => it.name).join(), left);
+}
+
+function rows_emptied_caught_after(rack: Rack): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const item = rack.rows[0][i];
+    try {
+      out += check(item);
+    } catch {
+      n += emptyRows(rack);
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const rack = new Rack();
+  const out = rows_emptied_caught_after(rack);
+  const left = rack.rows.map((row) => row.map((it) => it.name).join("+")).join();
+  console.log("rows_emptied caught_after", out, rack.box.items.map((it) => it.name).join(), left);
 }
 
 async function later(list: Item[], i: number): Promise<number> {

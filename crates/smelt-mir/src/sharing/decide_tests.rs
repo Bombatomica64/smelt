@@ -67,7 +67,7 @@ fn least(model: &Model, weight: &[Cost]) -> Option<Cost> {
                 owns: model.kind.iter().map(owns).collect(),
                 copies: (0..sites).map(|site| bit(copying, site)).collect(),
             };
-            settled(&model.program, &answer)
+            settled(&model.program, &answer, model.uses())
         });
         if is_right {
             found = Some(cost);

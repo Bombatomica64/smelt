@@ -17,11 +17,13 @@
 //! variable a closure shares, a parameter taken by a reference that writes, one
 //! that may be read before it is assigned.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId, UnknownKind};
 
+use super::check::Uses;
 use super::signatures::{Signatures, Taken, is_handle};
 use super::uses::{Held, converts_a_parameter, takes_contents};
 use super::{Block, Body, Key, Name, Site, Step};
@@ -99,6 +101,8 @@ pub(super) struct Model {
     pub owners: Vec<BodyOwner>,
     /// The name of each local that has one, by body.
     pub names: Vec<HashMap<LocalId, Name>>,
+    /// See [`Self::uses`].
+    pub used: OnceCell<Vec<Uses>>,
 }
 
 /// The program that is translated.
@@ -118,6 +122,11 @@ pub(super) struct Source<'mir> {
 }
 
 impl Model {
+    /// The names that each body uses. Every answer that is tried asks for them.
+    pub(super) fn uses(&self) -> &[Uses] {
+        self.used.get_or_init(|| Uses::of_all(&self.program))
+    }
+
     /// The model of a program.
     pub(super) fn of(source: Source<'_>) -> Self {
         let mut model = Self::default();

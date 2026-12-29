@@ -138,6 +138,76 @@ iterator returned a: bbb:x 7 a,new1,cc,new1
 iterator broken a: bbb:x 7 a,new1,cc,new1
 iterator caught a: cc:y+z 7 a,new1,cc,new1
 iterator caught_after a: bbb:x cc:y+z 7 a,new1,cc,new1
+given_element before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,bbb,cc,a,bbb,cc
+given_element after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,bbb,cc,a,bbb,cc
+given_element argument a: 1 bbb:x 4 cc:y+z 4 0 new0,bbb,cc,a,bbb,cc
+given_element returned a: bbb:x 4 new0,bbb,cc,bbb
+given_element broken a: bbb:x 4 new0,bbb,cc,bbb
+given_element caught a: cc:y+z 4 new0,bbb,cc,bbb
+given_element caught_after a: bbb:x cc:y+z 4 new0,bbb,cc,bbb
+union_method before a: a: bbb:x bbb:x cc:y+z cc:y+z 11 new0,bbb,new2,new1
+union_method after a: a: bbb:x bbb:x cc:y+z cc:y+z 11 new0,bbb,new2,new1
+union_method argument a: 3 bbb:x 4 cc:y+z 4 0 new0,bbb,new2,new1
+union_method returned a: bbb:x 4 a,bbb,cc,new1
+union_method broken a: bbb:x 4 a,bbb,cc,new1
+union_method caught a: cc:y+z 4 a,bbb,cc,new1
+union_method caught_after a: bbb:x cc:y+z 4 a,bbb,cc,new1
+optional_method before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+optional_method after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+optional_method argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+optional_method returned a: bbb:x 3 a,new1,cc
+optional_method broken a: bbb:x 3 a,new1,cc
+optional_method caught a: cc:y+z 3 a,new1,cc
+optional_method caught_after a: bbb:x cc:y+z 3 a,new1,cc
+bound_method before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+bound_method after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+bound_method argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+bound_method returned a: bbb:x 3 a,new1,cc
+bound_method broken a: bbb:x 3 a,new1,cc
+bound_method caught a: cc:y+z 3 a,new1,cc
+bound_method caught_after a: bbb:x cc:y+z 3 a,new1,cc
+list_written before a: a: bbb:x bbb:x cc:y+z cc:y+z 15 new0,new1,new2,new0,new1,new2 a+bbb+cc,a+bbb+cc
+list_written after a: a: bbb:x bbb:x cc:y+z cc:y+z 15 new0,new1,new2,new0,new1,new2 a+bbb+cc,a+bbb+cc
+list_written argument a: 4 bbb:x 5 cc:y+z 6 0 new0,new1,new2,new0,new1,new2 a+bbb+cc,a+bbb+cc
+list_written returned a: bbb:x 4 a,new1,cc,new1 a+bbb+cc,a+bbb+cc
+list_written broken a: bbb:x 4 a,new1,cc,new1 a+bbb+cc,a+bbb+cc
+list_written caught a: cc:y+z 4 a,new1,cc,new1 a+bbb+cc,a+bbb+cc
+list_written caught_after a: bbb:x cc:y+z 4 a,new1,cc,new1 a+bbb+cc,a+bbb+cc
+list_replaced before a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced after a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced argument a: 3 new6:n6 3 new7:n7 3 0 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced returned a: bbb:x 3 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced broken a: bbb:x 3 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced caught a: 6 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced caught_after a: bbb:x new7:n7 6 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced before a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced after a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced argument a: 3 new6:n6 3 new7:n7 3 0 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced returned a: bbb:x 3 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced broken a: bbb:x 3 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced caught a: 6 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced caught_after a: bbb:x new7:n7 6 new5,new6,new7 a+bbb+cc,a+bbb+cc
+row_written before a: a: bbb:x bbb:x cc:y+z cc:y+z 15 a,bbb,cc new0+new1+new2+new0+new1+new2,a+bbb+cc
+row_written after a: a: bbb:x bbb:x cc:y+z cc:y+z 15 a,bbb,cc new0+new1+new2+new0+new1+new2,a+bbb+cc
+row_written argument a: 4 bbb:x 5 cc:y+z 6 0 a,bbb,cc new0+new1+new2+new0+new1+new2,a+bbb+cc
+row_written returned a: bbb:x 4 a,bbb,cc a+new1+cc+new1,a+bbb+cc
+row_written broken a: bbb:x 4 a,bbb,cc a+new1+cc+new1,a+bbb+cc
+row_written caught a: cc:y+z 4 a,bbb,cc a+new1+cc+new1,a+bbb+cc
+row_written caught_after a: bbb:x cc:y+z 4 a,bbb,cc a+new1+cc+new1,a+bbb+cc
+row_replaced before a: a: new6:n6 new6:n6 new7:n7 new7:n7 6 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced after a: a: new6:n6 new6:n6 new7:n7 new7:n7 6 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced argument a: 2 new6:n6 2 new7:n7 2 0 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced returned a: bbb:x 2 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced broken a: bbb:x 2 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced caught a: 4 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced caught_after a: bbb:x new7:n7 4 a,bbb,cc new5+new6+new7,a+bbb+cc
+rows_emptied before a: a: bbb:x bbb:x cc:y+z cc:y+z 6 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied after a: a: bbb:x bbb:x cc:y+z cc:y+z 6 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied argument a: 2 bbb:x 2 cc:y+z 2 0 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied returned a: bbb:x 2 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied broken a: bbb:x 2 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied caught a: cc:y+z 2 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied caught_after a: bbb:x cc:y+z 2 a,bbb,cc a+bbb+cc,a+bbb+cc
 awaited a: 3a: bbb:x 3bbb:x cc:y+z 3cc:y+z 
 awaitedLast a: a: 3bbb:x bbb:x 3cc:y+z cc:y+z 3
 yielded a: |a: |new1:n1 |new1:n1 |new2:n2 |new2:n2 

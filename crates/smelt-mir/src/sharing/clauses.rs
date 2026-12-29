@@ -290,17 +290,16 @@ impl Judged<'_> {
     }
 
     /// The clauses of every clash of `body`.
-    pub(super) fn clauses(self, body: &Body) -> Vec<Clause> {
-        let clashes = self.clashes(body).into_iter();
+    pub(super) fn clauses(self, body: &Body, uses: &Uses) -> Vec<Clause> {
+        let clashes = self.clashes(body, uses).into_iter();
         let mut clauses: Vec<Clause> = clashes.map(|clash| clash.clause).collect();
         clauses.sort();
         clauses.dedup();
         clauses
     }
 
-    /// Every clash of `body`, in the order of its steps.
-    pub(super) fn clashes(self, body: &Body) -> Vec<Clash> {
-        let uses = Uses::of(body);
+    /// Every clash of `body`, which uses the names `uses`, in the order of its steps.
+    pub(super) fn clashes(self, body: &Body, uses: &Uses) -> Vec<Clash> {
         // As the check: a block that nothing leads to starts with no reference.
         let mut starts = vec![Points::new(); body.blocks.len()];
         let mut work: VecDeque<usize> = (0..body.blocks.len()).collect();
