@@ -737,12 +737,6 @@ impl ModuleBuilder<'_> {
             span: iter_span,
         });
 
-        // ECMAScript closes the iterator when the loop is left before it is
-        // done (`IteratorClose`): a `break`, a `return` or a throw out of the
-        // body calls the generator's `return()`, which runs its pending
-        // `finally` blocks. The loop is the protected block of a `try` whose
-        // `finally` resumes the generator with `Return` unless the last step
-        // was its completion.
         let cond = read_open(body);
         let protected = body.push_block(self.statement_span(&for_stmt.body));
         body.push_stmt_to_block(
@@ -754,40 +748,99 @@ impl ModuleBuilder<'_> {
                 update_value,
             },
         );
-        let close = body.push_block(self.statement_span(&for_stmt.body));
-        let still_open = read_open(body);
-        let returning = body.push_block(self.statement_span(&for_stmt.body));
-        let generator_expr = body.push_expr(Expr {
-            kind: ExprKind::Local(generator_local),
-            ty: generator_ty,
-            span: iter_span,
-        });
-        let returned = self.awaited_resume(
-            generator_expr,
-            smelt_hir::GeneratorResumeKind::Return,
-            result_ty,
+        self.closed_when_left(
+            (protected, open_local),
+            (generator_local, result_ty),
             iter_span,
             body,
-        );
-        body.push_stmt_to_block(returning, Stmt::Expr(returned));
-        body.push_stmt_to_block(
-            close,
-            Stmt::If {
-                cond: still_open,
-                then_block: returning,
-                else_block: None,
-            },
-        );
-        body.push_stmt_to_block(
             block,
-            Stmt::TryCatch {
-                body: protected,
-                catch_binding: None,
-                catch_body: None,
-                finally_body: Some(close),
-            },
         );
         Ok(())
+    }
+
+    /// Run the loop in the block `protected` over the iterator `generator`, whose
+    /// steps are of type `result_ty`, and close the iterator when the loop is left
+    /// while `open` says that it has a step: `IteratorClose` calls its `return()`,
+    /// which runs a generator's pending `finally` blocks.
+    ///
+    /// What `return()` throws is thrown on after a `break` or a `return`. After a
+    /// throw out of the body it is dropped: the body's error is the one thrown.
+    fn closed_when_left(
+        &mut self,
+        (protected, open): (smelt_hir::BlockId, smelt_hir::LocalId),
+        (generator, result_ty): (smelt_hir::LocalId, smelt_hir::TypeId),
+        span: Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) {
+        let close = |this: &mut Self, arena: &mut Body, into: smelt_hir::BlockId| {
+            let generator = arena.push_expr(Expr {
+                kind: ExprKind::Local(generator),
+                ty: Self::local_ty(arena, generator),
+                span,
+            });
+            let kind = smelt_hir::GeneratorResumeKind::Return;
+            let returned = this.awaited_resume(generator, kind, result_ty, span, arena);
+            arena.push_stmt_to_block(into, Stmt::Expr(returned));
+        };
+        let when_open = |arena: &mut Body, then_block: smelt_hir::BlockId| {
+            let cond = arena.push_expr(Expr {
+                kind: ExprKind::Local(open),
+                ty: Self::local_ty(arena, open),
+                span,
+            });
+            let left = arena.push_block(span);
+            arena.push_stmt_to_block(
+                left,
+                Stmt::If {
+                    cond,
+                    then_block,
+                    else_block: None,
+                },
+            );
+            left
+        };
+        let closing = body.push_block(span);
+        close(self, body, closing);
+        let leave_body = when_open(body, closing);
+
+        let closing = body.push_block(span);
+        close(self, body, closing);
+        let [quiet, nothing] = [(), ()].map(|()| body.push_block(span));
+        body.push_stmt_to_block(
+            quiet,
+            Stmt::TryCatch {
+                body: closing,
+                catch_binding: None,
+                catch_body: Some(nothing),
+                finally_body: None,
+            },
+        );
+        let catch_body = when_open(body, quiet);
+        // not a new erasure: a thrown value has no static type
+        let thrown_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
+        let name = self.intern_synthesized_name("__smelt_loop_error");
+        let caught = body.push_local(LocalDecl {
+            name: Some(name),
+            ty: thrown_ty,
+            mutable: false,
+            span,
+        });
+        let error = body.push_expr(Expr {
+            kind: ExprKind::Local(caught),
+            ty: thrown_ty,
+            span,
+        });
+        body.push_stmt_to_block(catch_body, Stmt::Throw(error));
+        body.push_stmt_to_block(
+            block,
+            Stmt::Managed {
+                body: protected,
+                caught,
+                catch_body,
+                leave_body,
+            },
+        );
     }
 
     /// `iter` as the live walk a `for...of` over a `Map` or `Set` is: its

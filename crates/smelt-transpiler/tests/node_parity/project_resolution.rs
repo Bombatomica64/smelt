@@ -12,6 +12,7 @@ use crate::common::{
     NODE_ORACLE, TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq,
     node_runs_typescript, smelt_in, workspace_root,
 };
+use crate::verified_program;
 
 /// The manifest of each project here.
 const MANIFEST: &str = "[project]\nname = \"node-parity\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"node_parity\"\nbuild = false\n";
@@ -249,6 +250,20 @@ fn declared_globals() -> TestResult {
         ]
         .iter()
         .all(|typed| program.contains(typed)),
+        format!("a read of a global is not of its declared type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a bare read of a declared global throws a
+/// `ReferenceError` until something sets it, where the read is evaluated: not
+/// one behind a `false &&`, nor a `typeof` or an `in`.
+///
+/// Type preservation, on the same source: the read has the declared type.
+#[test]
+fn unset_declared_globals() -> TestResult {
+    let program = verified_program("unset_declared_globals", &[])?;
+    ensure(
+        program.contains("fn later() -> f64") || program.contains("Fn() -> f64"),
         format!("a read of a global is not of its declared type:\n{program}"),
     )
 }

@@ -1224,6 +1224,9 @@ impl ModuleBuilder<'_> {
     /// (`ns.C`), or `this` inside a static field initializer
     /// (`ModuleBuilder::static_initializer_this`).
     fn static_method_receiver_class(&self, object: &Expression<'_>) -> Option<String> {
+        if let Some(class) = self.tested_private_class(object) {
+            return Some(class);
+        }
         match object {
             Expression::Identifier(object) => {
                 (!self.scope.is_bound(object.name.as_str())).then(|| object.name.to_string())

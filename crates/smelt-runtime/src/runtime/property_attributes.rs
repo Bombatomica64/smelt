@@ -184,6 +184,7 @@ fn smelt_own_property_descriptor(value: &SmeltUnknown, key: &SmeltUnknown) -> Op
         SmeltUnknown::Array(_) if name == "length" => (true, false, false),
         SmeltUnknown::Function(_) if name == "name" || name == "length" => (false, false, true),
         SmeltUnknown::Function(_) if name == "prototype" => (true, false, false),
+        SmeltUnknown::Object(object) if smelt_boxed_string_own_property(object, &name) => (false, index, false),
         SmeltUnknown::Object(object) => (true, symbol || smelt_is_for_in_object_key(object, &name), true),
         _ => (true, true, true),
     };
