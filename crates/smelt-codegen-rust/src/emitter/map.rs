@@ -10,6 +10,7 @@
 //! prelude when a marker is added.
 
 use super::early_argument::{EarlyArgument, in_block};
+use super::representation::DictStorage;
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::{Absence, Language, RecordMerge};
@@ -1099,6 +1100,23 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("a dict that changes must be a place operand"))
     }
 
+    /// The entries of `dict`, a dictionary of type `dict_ty`, each a value of
+    /// its own.
+    ///
+    /// Only an `IndexMap` lends its entries: the dictionaries of the runtime
+    /// answer copies.
+    fn owned_entries(&self, dict: &RustExpr, dict_ty: TypeId) -> RustExpr {
+        let lends = matches!(
+            self.mir.types.get(dict_ty),
+            Some(Type::Dict(key, _)) if self.dict_storage(*key) == DictStorage::IndexMap
+        );
+        dict.postfix(if lends {
+            ".iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))"
+        } else {
+            ".iter()"
+        })
+    }
+
     /// Converts a dictionary update operation to Rust text.
     pub(super) fn dict_update_expr(
         &self,
@@ -1128,10 +1146,10 @@ impl FunctionEmitter<'_> {
         let given =
             Self::argument_before_guard(place, other, self.operand_expr(other)?, "smelt_added");
         Ok(RustExpr::atom(format!(
-            "{{ {binding}{dict_text}.extend({other_text}.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); () }}",
+            "{{ {binding}{dict_text}.extend({entries}); () }}",
             binding = given.binding,
             dict_text = dict_text.tight(),
-            other_text = given.text.tight()
+            entries = self.owned_entries(&given.text, dict_ty).tight()
         )))
     }
 
@@ -1280,9 +1298,7 @@ impl FunctionEmitter<'_> {
                         source_text.tight()
                     ))
                 } else {
-                    source_text.postfix(
-                        ".iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))",
-                    )
+                    self.owned_entries(&source_text, source_ty)
                 }
             } else if matches!(self.mir.types.get(source_ty), Some(Type::Dict(_, _)))
                 && let Some(converted) =

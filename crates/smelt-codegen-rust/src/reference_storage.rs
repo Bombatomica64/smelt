@@ -796,7 +796,7 @@ pub(crate) fn emit_reference_record_storage(
                 |impl_writer| {
                     impl_writer.line(format!(
                         "fn into_smelt_unknown(self) -> SmeltUnknown {{ {}.into_smelt_unknown_as_concrete() }}",
-                        crate::structural_views::cases::cloned_handle(context, *declared_name)
+                        crate::structural_views::cases::held_by(mir, context, *declared_name, &RustExpr::bound("self")).tight()
                     ));
                     write_member_identity(impl_writer, mir, context, *declared_name);
                 },
@@ -1121,7 +1121,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 }
                 impl_writer.line(format!(
                         "fn into_smelt_unknown(self) -> SmeltUnknown {{ {}.into_smelt_unknown_as_concrete() }}",
-                        crate::structural_views::cases::cloned_handle(context, class)
+                        crate::structural_views::cases::held_by(mir, context, class, &RustExpr::bound("self")).tight()
                     ));
                 write_member_identity(impl_writer, mir, context, class);
             },

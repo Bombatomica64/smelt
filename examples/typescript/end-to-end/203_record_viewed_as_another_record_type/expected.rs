@@ -6946,7 +6946,7 @@ impl SmeltLiveObject for Named {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Named {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Named {
     #[allow(dead_code)]
@@ -7041,7 +7041,7 @@ impl SmeltLiveObject for Spot {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Spot {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Spot {
     #[allow(dead_code)]
@@ -7141,7 +7141,7 @@ impl SmeltLiveObject for Marker {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Marker {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Marker {
     #[allow(dead_code)]
@@ -7234,7 +7234,7 @@ impl SmeltLiveObject for Titled {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Titled {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Titled {
     #[allow(dead_code)]
@@ -7331,7 +7331,7 @@ impl SmeltLiveObject for Reading {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Reading {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Reading {
     #[allow(dead_code)]
@@ -7428,7 +7428,7 @@ impl SmeltLiveObject for Sample {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Sample {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Sample {
     #[allow(dead_code)]
@@ -7616,7 +7616,7 @@ impl SmeltLiveObject for Annotated {
     fn smelt_live_handle(&self) -> &dyn ::std::any::Any { self }
 }
 impl IntoSmeltUnknown for Annotated {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Annotated {
     #[allow(dead_code)]

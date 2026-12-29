@@ -6145,7 +6145,7 @@ impl SmeltLiveObject for Ctx {
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl IntoSmeltUnknown for Ctx {
-    fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl Ctx {
     fn __smelt_project_into_smelt_unknown(self) -> SmeltUnknown {
