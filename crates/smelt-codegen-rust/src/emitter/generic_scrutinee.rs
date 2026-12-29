@@ -179,11 +179,7 @@ impl FunctionEmitter<'_> {
         test: NullishTest,
     ) -> Result<Option<RustExpr>, EmitError> {
         let of = self.operand_ty(value)?;
-        // The `None` of a `T | undefined` answers as `undefined` does.
-        let ty = match self.mir.types.get(of) {
-            Some(Type::Optional(payload, smelt_hir::Absence::Undefined)) => *payload,
-            _ => of,
-        };
+        let ty = crate::generic_inspection::absence_answering_param(self.mir, of).unwrap_or(of);
         let Some(Type::TypeParam { name }) = self.mir.types.get(ty) else {
             return Ok(None);
         };

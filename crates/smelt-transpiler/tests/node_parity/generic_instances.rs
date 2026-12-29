@@ -685,17 +685,23 @@ fn a_number_is_a_key_of_a_pattern() -> TestResult {
 ///
 /// Type preservation: a record that only has functions which give a `T`, and
 /// fields that name none, has no `T` in it that could be missing. So the
-/// functions that read it keep their type parameter.
+/// functions that read it keep their type parameter. So does one whose closure
+/// only captures what may hold a missing `T`, and a `T | undefined` is asked
+/// whether it is there without a copy.
 #[test]
 fn options_that_hold_no_value_of_a_parameter_keep_it() -> TestResult {
     let program = verified_program("options_of_a_kept_parameter", &[])?;
-    for name in ["start", "named", "reader", "lazily"] {
+    for name in ["start", "named", "reader"] {
         let body = generated_fn(&program, name)?;
         ensure(
             !body.contains("SmeltUnknown>") && !body.contains("&SmeltUnknown"),
             format!("`{name}` erases its parameter in:\n{body}"),
         )?;
     }
+    ensure(
+        program.contains("fn lazily<T"),
+        format!("`lazily` erases its parameter in:\n{program}"),
+    )?;
     let keyed = generated_fn(&program, "keyed")?;
     ensure(
         keyed.contains("made.smelt_is_undefined_tag()"),

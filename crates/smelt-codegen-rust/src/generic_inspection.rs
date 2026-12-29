@@ -202,6 +202,17 @@ pub(crate) fn recovers_callable(
     operand_is_bare_type_param(mir, locals, source, name)
 }
 
+/// The type parameter a value of type `ty` is one of, where the value says itself
+/// whether it is absent: a `T`, or a `T | undefined`, whose `None` answers as
+/// `undefined` does.
+pub(crate) fn absence_answering_param(mir: &Mir, ty: TypeId) -> Option<TypeId> {
+    let of = match mir.types.get(ty) {
+        Some(Type::Optional(payload, smelt_hir::Absence::Undefined)) => *payload,
+        _ => ty,
+    };
+    matches!(mir.types.get(of), Some(Type::TypeParam { .. })).then_some(of)
+}
+
 /// What the equalities and tag tests of a body ask about the absence of a type parameter's
 /// value.
 #[derive(Clone, Copy, Debug, Default)]
@@ -220,7 +231,7 @@ pub(crate) fn absences_asked_of_params(
 ) -> AskedAbsences {
     let is_param = |operand: &Operand| {
         crate::place_types::operand_ty(mir, locals, operand)
-            .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::TypeParam { .. })))
+            .is_some_and(|ty| absence_answering_param(mir, ty).is_some())
     };
     let mut asked = AskedAbsences::default();
     let mut absent_locals = None;
