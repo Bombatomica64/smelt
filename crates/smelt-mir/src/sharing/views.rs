@@ -538,12 +538,12 @@ impl Range<'_> {
             let live = loan::live(&self.points, &self.flow.ways);
             let mut ends = Vec::new();
             let mut held_on = Vec::new();
-            for (index, (point, next)) in self.points.iter().zip(&ways.next).enumerate() {
+            for (index, (point, following)) in self.points.iter().zip(&ways.next).enumerate() {
                 // The assignment takes the list, whether or not the view is used.
                 if !point.reads && !is_set(&live, index) {
                     continue;
                 }
-                for next in next.iter().filter(|next| !is_set(&live, **next)) {
+                for next in following.iter().filter(|next| !is_set(&live, **next)) {
                     match self.end_between(index, *next, &live) {
                         Some(end) if ends.contains(&end) => {}
                         Some(end) => ends.push(end),

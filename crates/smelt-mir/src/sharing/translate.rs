@@ -305,6 +305,9 @@ struct Translation<'mir, 'model> {
     ended: Vec<Ended<'mir>>,
 }
 
+/// The parts that end where each set of lists is written.
+type EndedByLists<'mir> = HashMap<&'mir [LocalId], Rc<[Site]>>;
+
 impl<'mir, 'model> Translation<'mir, 'model> {
     /// The translation of `body`, the one at `row`. `closed` says why each of its
     /// locals is outside the model, where it is.
@@ -373,7 +376,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             }
         }
         // Many statements write the same lists.
-        let mut taken: HashMap<&[LocalId], Rc<[Site]>> = HashMap::new();
+        let mut taken = EndedByLists::new();
         for (block, position, lists) in std::mem::take(&mut self.ended) {
             let found = self.blocks.get_mut(block);
             if let Some(Step::Ends(sites)) = found.and_then(|it| it.steps.get_mut(position)) {

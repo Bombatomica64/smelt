@@ -1,0 +1,151 @@
+by any store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by any assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by any reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by any given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by unknown store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by unknown length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by unknown assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by unknown reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by unknown define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by unknown swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by unknown given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by unknown given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by unknown closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by cast store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by cast length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by cast assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by cast reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by cast define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by cast swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by cast given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by cast given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by cast closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by union store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by union length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by union assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by union reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by union define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by union swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by union given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by union given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by union closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by optional store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by optional length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by optional assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by optional reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by optional define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by optional swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by optional given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by optional given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by optional closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any_field store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any_field length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by any_field assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by any_field reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any_field define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any_field swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by any_field given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any_field given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by any_field closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by field_any store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by field_any length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by field_any assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by field_any reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by field_any define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by field_any swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by field_any given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by field_any given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by field_any closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by deep store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by deep length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by deep assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by deep reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by deep define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by deep swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by deep given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by deep given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by deep closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by indexed store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by indexed assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by indexed reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by indexed define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by indexed swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by indexed given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by indexed given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by indexed closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by bounded store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by bounded length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by bounded assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by bounded reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by bounded define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by bounded swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by bounded given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by bounded given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by bounded closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by rest store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by rest length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by rest assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by rest reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by rest define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by rest swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by rest given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by rest given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by rest closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by local store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by local length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by local assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by local reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by local define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by local swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by local given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by local given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by local closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by global store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by global length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by global assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by global reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by global define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by global swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by global given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by global given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by global closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by map_value store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by map_value length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by map_value assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by map_value reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by map_value define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by map_value swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
+by map_value given a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by map_value given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+by map_value closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+runs next a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs spread a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 6 3
+runs array_from a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 6 3
+runs taken a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 36 3
+runs stepped a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs own_iterator a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs replaced_text a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs replaced_word a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs own_getter a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs spread_getter a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs assigned_getter a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs value_getter a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 6 3
+runs entry_getter a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 6 3
+runs json_getter a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 48 3
+runs cloned_getter a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs reflected_getter a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs json_replacer a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 42 3
+runs key a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 6 3
+runs emitted a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+runs aborted a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+runs flat_map a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 12 3
+runs made a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 12 3
+runs map_each a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
+runs applied a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs reflect_applied a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
+runs sorted_by_text a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 12 3
