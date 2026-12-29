@@ -62,6 +62,8 @@ pub struct ProgramClasses {
     /// `(receiver, method)` for every method call: the receiver when it is a
     /// name, else nothing.
     calls: HashSet<(String, String)>,
+    /// The `TypedDict`s of the program.
+    typed_dicts: std::rc::Rc<TypedDicts>,
     /// Whether the program calls function values with unpacked arguments.
     held_calls: HeldCallNames,
     /// Whether the program names an `__eq__` (`super().__eq__(other)`) rather
@@ -115,13 +117,15 @@ impl ProgramClasses {
     #[must_use]
     pub fn read<'source>(sources: impl IntoIterator<Item = &'source str>) -> Self {
         let mut program = Self::default();
-        for source in sources {
-            if let Ok(parsed) = ruff_python_parser::parse_module(source) {
-                let aliased = with_methods_written(parsed.syntax());
-                let module = aliased.as_ref().unwrap_or_else(|| parsed.syntax());
-                program.add(ClassAttributeStores::of(module));
-                program.held_calls.read(module);
-            }
+        let parsed = sources.into_iter().filter_map(|source| ruff_python_parser::parse_module(source).ok()).map(ruff_python_parser::Parsed::into_syntax).collect::<Vec<_>>();
+        program.typed_dicts = std::rc::Rc::new(TypedDicts::read(&parsed));
+        for written in &parsed {
+            let structured = program.typed_dicts.written(written);
+            let classes = structured.as_ref().unwrap_or(written);
+            let aliased = with_methods_written(classes);
+            let module = aliased.as_ref().unwrap_or(classes);
+            program.add(ClassAttributeStores::of(module));
+            program.held_calls.read(module);
         }
         program.add_copied_stores();
         program.mark_declining_methods();

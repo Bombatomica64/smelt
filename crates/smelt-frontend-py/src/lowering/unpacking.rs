@@ -452,7 +452,7 @@ impl ModuleBuilder<'_> {
                 body.push_stmt_to_block(block, HirStmt::Let { pat, ty: item_ty, value: Some(item) });
                 Ok(())
             }
-            Expr::Subscript(sub) if self.answers_item_method(&sub.value, "__setitem__", body) => {
+            Expr::Subscript(sub) if !self.typed_dicts_of(&sub.value, body).is_empty() || self.answers_item_method(&sub.value, "__setitem__", body) => {
                 self.item_method_store_of(element, item, body, block).map(|_| ())
             }
             Expr::Attribute(_) | Expr::Subscript(_) => {

@@ -256,6 +256,41 @@ pub enum PyEnumData {
     Str,
 }
 
+/// The methods of a Python `TypedDict` that code without its type calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypedDictMethods<Id> {
+    /// `take_entries(given)`: takes the entries of a plain dictionary in place of
+    /// the instance's own, and raises for one of another type.
+    pub take_entries: Id,
+    /// `len(instance)`.
+    pub count: Id,
+    /// `key_at(index)`: the key at a position.
+    pub key_at: Id,
+    /// `item_at(key)`: the value of a key, which raises `KeyError` for one the
+    /// instance lacks.
+    pub item_at: Id,
+}
+
+impl<Id: Copy> TypedDictMethods<Id> {
+    /// Each method.
+    pub const fn all(&self) -> [Id; 4] {
+        [self.take_entries, self.count, self.key_at, self.item_at]
+    }
+
+    /// The same methods by another name, when each has one.
+    pub fn try_map<Other>(
+        &self,
+        mut named: impl FnMut(Id) -> Option<Other>,
+    ) -> Option<TypedDictMethods<Other>> {
+        Some(TypedDictMethods {
+            take_entries: named(self.take_entries)?,
+            count: named(self.count)?,
+            key_at: named(self.key_at)?,
+            item_at: named(self.item_at)?,
+        })
+    }
+}
+
 /// A source-language class protocol selected for typed backend lowering.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum ClassProtocol {
@@ -298,6 +333,15 @@ pub enum ClassProtocol {
         /// What each constant also is, by the value in its field `value`
         /// (`enum.IntEnum`, `enum.StrEnum`).
         also: Option<PyEnumData>,
+    },
+    /// A Python `TypedDict`: an instance is a dictionary, whose keys are its
+    /// fields. A value of no static type that holds one is a `dict`.
+    PyTypedDict {
+        /// The method that makes a plain dictionary with the same entries.
+        as_dict: ItemId,
+        /// What a dictionary of no static type and an instance do with each
+        /// other. A program that holds no instance in such a slot has none.
+        dynamic: Option<TypedDictMethods<ItemId>>,
     },
     /// A Python exception class: an instance can be raised, caught by an
     /// `except` naming the class or any base, and recovered from the caught

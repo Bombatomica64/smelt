@@ -490,6 +490,7 @@ pub trait SmeltJsText {
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
     //~ Whether the string holds exactly the text `other`.
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         //~ Compare without encoding `other` into a buffer: equal strings
         //~ have equal unit counts, and the encoder yields units in order.

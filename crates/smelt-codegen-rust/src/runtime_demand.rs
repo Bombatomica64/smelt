@@ -411,6 +411,8 @@ declare_needs! {
     /// The methods of a `SmeltPyValue`, its items and its iteration
     /// (`py_value_methods.rs`).
     PyValueMethods,
+    /// A `TypedDict` in a slot of no static type is a `dict` (`py_value.rs`).
+    PyTypedDict,
     /// A container can be given a value its static type does not have, through
     /// a name of a wider type, and keeps it (`py_wide.rs`).
     PyWide,
@@ -821,6 +823,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyTypedParams, &[Need::PyValue]),
+    (Need::PyTypedDict, &[Need::PyValueMethods, Need::Record]),
     // A container raises Python's lookup errors (`smelt_py_key_error` is the
     // checked dict read's), counts in `int`s, prints through `repr`, and hands
     // out its contents as identity-bearing lists.
@@ -1704,6 +1707,14 @@ impl RuntimeDemand {
             demand.add(Need::DeepEq);
         }
         demand.close();
+        let is_typed_dict = |class: &smelt_mir::MirClass| {
+            let mut protocols = class.protocols.iter();
+            protocols
+                .any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyTypedDict { .. }))
+        };
+        if demand.has(Need::PyValue) && mir.classes.iter().any(is_typed_dict) {
+            demand.add(Need::PyTypedDict);
+        }
         // A class converts itself under a directive by its own methods. What
         // its own type cannot draw or convert is erased, which only a program
         // with the carrier has.

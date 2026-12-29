@@ -67,6 +67,27 @@ container differ (`['red']`, not `[<Color.RED: 'red'>]`), and `isinstance(name, 
 with the class, `list[Color]` or `list[str | Color]`, keeps the members. A member of an `IntEnum` is not affected: an
 `int` keeps it everywhere.
 
+### A dictionary with no static type that is also a `TypedDict`
+
+Listed on 2026-12-29. Fixture: `typed_dict_raises_early`; `typed_dict_same_dictionary` for what agrees.
+
+```python
+raw: Any = json.loads('{"id": 1}')
+row: Row = raw         # CPython accepts anything here
+row["id"] = 2
+print(raw["id"])       # 2 in both: one dictionary under two names
+raw["id"] = "text"     # CPython: stored    generated: TypeError
+```
+
+A `TypedDict` is a struct with a field for each key, so its entries have the declared types at all times. A dictionary
+read at the type is the same object, as in CPython, but what does not fit raises earlier:
+
+- a required key that is missing raises `KeyError` with the key where the dictionary is read at the type, not at the
+  first use of the key. A value of another type raises `TypeError` there. CPython raises nothing, or something else later;
+- while a name of the type holds the dictionary, storing a value of another type for a declared key, removing a required
+  key and `clear()` raise `TypeError` through any other name. The dictionary is left as it was;
+- a dictionary that one name holds as a `Row` cannot be read as a second `TypedDict`: that raises `TypeError`, which names both.
+
 ### A file in an object that no name holds
 
 Listed on 2026-12-28.

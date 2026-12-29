@@ -343,6 +343,10 @@ impl ModuleBuilder<'_> {
         &self,
         name: &str,
     ) -> Option<&smelt_specialize::ClassDefinition> {
+        // A `TypedDict` is lowered as another class than the one `CPython` makes.
+        if self.typed_dicts.classes.contains_key(name) {
+            return None;
+        }
         let written = self.program_classes.distinct_classes().written_name(name);
         let source_name = written.as_deref().unwrap_or(name);
         self.specialization

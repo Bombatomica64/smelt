@@ -927,6 +927,14 @@ pub(crate) fn python_typed_class_impl_text(
             emitter.py_exception_downcast(class.name)?
         ));
     }
+    if let Some(dictionary) = super::python_typed_dict::TypedDictGlue::of(class) {
+        return dictionary.impl_text(
+            (mir, context),
+            (&own_type, impl_generics),
+            (source_name, context.is_reference_class(class.name)),
+            (&upward, &downward),
+        );
+    }
     let default_repr = format!("|_| \"<__main__.{source_name} object>\".to_owned()");
     let has_repr = super::py_text_protocol::class_has_python_repr(mir, context, class.name);
     let str_method = class.protocols.iter().find_map(|protocol| match protocol {
@@ -936,6 +944,7 @@ pub(crate) fn python_typed_class_impl_text(
         | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
         | MirClassProtocol::PyEnum { .. }
+        | MirClassProtocol::PyTypedDict { .. }
         | MirClassProtocol::PyException { .. } => None,
     });
     let repr = if has_repr {
@@ -1127,7 +1136,8 @@ fn exception_base(class: &smelt_mir::MirClass) -> Option<Symbol> {
         | MirClassProtocol::Eq { .. }
         | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
-        | MirClassProtocol::PyEnum { .. } => None,
+        | MirClassProtocol::PyEnum { .. }
+        | MirClassProtocol::PyTypedDict { .. } => None,
     })
 }
 
@@ -1262,6 +1272,7 @@ pub(crate) fn python_typed_union_impl_text(
     impl_generics: &str,
     target: &str,
     params: &[impl std::fmt::Display],
+    has_typed_dicts: bool,
 ) -> String {
     // Only a number type accepts another member's values.
     let rank = |member: TypeId| match mir.types.get(member) {
@@ -1294,6 +1305,18 @@ pub(crate) fn python_typed_union_impl_text(
     };
     let from = first_of("from_py_value");
     let from_key = first_of("from_py_key");
+    // A dictionary that is almost one of the members tells which key it lacks.
+    let misread = if has_typed_dicts {
+        let reasons = (0..members.len())
+            .map(|index| format!("smelt_py_misread_as(Self::M{index}, value)"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "    fn misread(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> {{ [{reasons}].into_iter().find(|error| smelt_py_is_key_error(error.as_ref())).unwrap_or_else(|| smelt_py_misfit::<Self>(value)) }}\n"
+        )
+    } else {
+        String::new()
+    };
     let bounds: Vec<String> = params
         .iter()
         .map(|param| format!("{param}: SmeltPyTyped"))
@@ -1304,7 +1327,7 @@ pub(crate) fn python_typed_union_impl_text(
         format!(" where {}", bounds.join(", "))
     };
     format!(
-        "impl{impl_generics} SmeltPyTyped for {target}{bounded} {{\n    fn py_type_name() -> &'static str {{ \"union\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        match self {{\n{into}        }}\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ {from} }}\n    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {{ {from_key} }}\n    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {{\n        match self {{\n{builtin}        }}\n    }}\n    fn class_names(&self) -> &'static [&'static str] {{\n        match self {{\n{classes}        }}\n    }}\n}}\n"
+        "impl{impl_generics} SmeltPyTyped for {target}{bounded} {{\n    fn py_type_name() -> &'static str {{ \"union\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        match self {{\n{into}        }}\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ {from} }}\n{misread}    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {{ {from_key} }}\n    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {{\n        match self {{\n{builtin}        }}\n    }}\n    fn class_names(&self) -> &'static [&'static str] {{\n        match self {{\n{classes}        }}\n    }}\n}}\n"
     )
 }
 

@@ -101,6 +101,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Set(_)) => Some("set"),
             Some(Type::Tuple(_)) => Some("tuple"),
             Some(Type::Class { .. }) if self.any_length_item(value_ty).is_some() => Some("tuple"),
+            Some(Type::Class { .. }) if self.typed_dict_at(value_ty).is_some() => Some("dict"),
             Some(Type::Class { .. }) => None,
             _ => {
                 return Err(SmeltError::unsupported(

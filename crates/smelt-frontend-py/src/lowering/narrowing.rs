@@ -80,6 +80,11 @@ impl Facts {
         self.0.get(&key).map(|fact| fact.ty)
     }
 
+    /// The type proved for `key`, where no code ran since that may have stored to it.
+    fn sure(&self, key: NarrowKey) -> Option<TypeId> {
+        self.0.get(&key).filter(|fact| !fact.is_doubtful).map(|fact| fact.ty)
+    }
+
     /// Adds what a test or a store just proved.
     fn prove(&mut self, facts: &[(NarrowKey, Fact)]) {
         self.0.extend(facts.iter().copied());
@@ -979,6 +984,7 @@ impl ModuleBuilder<'_> {
                 | (Some(Type::Dict(..)), PyInstanceTarget::Dict)
                 | (Some(Type::Set(_)), PyInstanceTarget::Set)
                 | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
+                (Some(Type::Class { .. }), PyInstanceTarget::Dict) if self.typed_dict_at(member).is_some() => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Tuple) if self.any_length_item(member).is_some() => InstanceAnswer::Always,
                 // `OrderedDict`, `defaultdict` and `Counter` are subclasses of `dict`.
                 (Some(&Type::Class { name, .. }), PyInstanceTarget::Dict)
@@ -1154,6 +1160,11 @@ impl ModuleBuilder<'_> {
 
     /// What `test`, an `if` condition, proves about the locals.
     fn narrowing_facts(&mut self, test: &Expr, body: &Body) -> NarrowingFacts {
+        if let Expr::Compare(compare) = test
+            && let Some(present) = self.typed_dict_contains(compare, body)
+        {
+            return self.narrowing_facts(&present, body);
+        }
         match test {
             Expr::UnaryOp(unary) if unary.op == ruff_python_ast::UnaryOp::Not => {
                 let inner = self.narrowing_facts(&unary.operand, body);
@@ -1161,7 +1172,11 @@ impl ModuleBuilder<'_> {
             }
             Expr::BoolOp(bool_op) => self.bool_op_facts(bool_op, body),
             Expr::Call(call) => self.isinstance_facts(call, body).unwrap_or_default(),
-            Expr::Compare(compare) => self.none_test_facts(compare, body).or_else(|| self.class_comparison_facts(compare, body)).unwrap_or_default(),
+            Expr::Compare(compare) => self
+                .none_test_facts(compare, body)
+                .or_else(|| self.literal_key_comparison(compare, body))
+                .or_else(|| self.class_comparison_facts(compare, body))
+                .unwrap_or_default(),
             // `None` is falsy, so a truthy value is present. A falsy one may be
             // either `None` or an empty payload, which proves nothing.
             Expr::Name(_) | Expr::Attribute(_) | Expr::Named(_) => {
@@ -1235,11 +1250,13 @@ impl ModuleBuilder<'_> {
 
     /// What a fact about `tested`, a local, a module variable or an attribute of
     /// one, names, and the type it has there.
-    fn tested_place(&mut self, tested: &Expr, body: &Body) -> Option<(NarrowKey, TypeId)> {
-        if let Expr::Attribute(attr) = tested && let Some(field) = self.parser_field(attr) {
+    fn tested_place(&mut self, written: &Expr, body: &Body) -> Option<(NarrowKey, TypeId)> {
+        if let Expr::Attribute(attr) = written && let Some(field) = self.parser_field(attr) {
             let local = *self.scope.locals.get(&field)?;
             return Some((NarrowKey::Local(local), Self::local_ty(body, local)));
         }
+        let key = self.typed_dict_place(written, body);
+        let tested = key.as_ref().unwrap_or(written);
         Some(match tested {
             Expr::Name(name) => {
                 if let Some((item, ty)) = self.read_module_variable(name.id.as_str()) {

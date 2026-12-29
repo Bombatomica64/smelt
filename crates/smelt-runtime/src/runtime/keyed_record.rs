@@ -4,9 +4,9 @@
 // general it is a read of the whole object seen as a dictionary
 // (`SmeltKeyedRecord::smelt_dictionary`, a view like those of `live_view.rs`).
 // The others are in a dictionary of their own, which holds no declared name:
-// what it has under the key is the property, and a key that is no declared name
-// is there or nowhere. A declared name whose field is of the signature's type is
-// that field. Only the other declared names, an object that keeps values no
+// a key that is no declared name is there or nowhere, so the names are asked first
+// and the key is hashed once at most. A declared name whose field is of the
+// signature's type is that field. Only the other declared names, an object that keeps values no
 // property of its type can hold, and the first property added need the view.
 
 // @smelt:item SmeltKeyed when keyed_records
@@ -25,14 +25,21 @@ pub trait SmeltKeyedRecord: SmeltLiveObject {
     //~ other names.
     #[inline]
     fn smelt_is_seen(&self) -> bool { false }
-    //~ What the field of the declared name `key` holds, when it always holds a
-    //~ value of the signature's type; `None` for any other key. Asked, like the
-    //~ next, only of an object that keeps nothing beside its fields.
-    #[inline]
-    fn smelt_named_get(&self, _key: JsStr<'_>) -> Option<Self::Held> { None }
+    //~ What the property `key` holds, where it is a field. Asked, like the next,
+    //~ only of an object that keeps nothing beside its fields.
+    fn smelt_named_get(&self, key: JsStr<'_>) -> SmeltNamed<Self::Held, ()>;
     //~ Store `value` in that field; the value back for any other key.
-    #[inline]
-    fn smelt_named_set(&self, _key: JsStr<'_>, value: Self::Held) -> Result<(), Self::Held> { Err(value) }
+    fn smelt_named_set(&self, key: JsStr<'_>, value: Self::Held) -> SmeltNamed<(), Self::Held>;
+}
+
+/// What a key names in a record whose type has an index signature.
+pub enum SmeltNamed<Field, Other> {
+    //~ A field that always holds a value of the signature's type.
+    Field(Field),
+    //~ Another name the type declares.
+    Declared(Other),
+    //~ No name it declares.
+    Open(Other),
 }
 
 /// A record that one operation reaches by a key: the dictionary of its properties,
@@ -45,16 +52,15 @@ impl<R: SmeltKeyedRecord> SmeltKeyed<R> where R::Key: ::std::cmp::Eq + ::std::ha
     //~ declares others than the type.
     #[inline]
     fn keeps(&self) -> bool { self.0.smelt_is_seen() || SMELT_SHAPES_KEEP.with(::std::cell::Cell::get) && smelt_open_shape_read(self.0.smelt_live_address(), SmeltOpenShape::keeps) == Some(true) }
-    #[inline]
-    fn declares(&self, key: &R::Key) -> bool { key.smelt_live_key().is_none_or(|key| self.0.smelt_field_names().iter().any(|name| key == **name)) }
     #[allow(dead_code)]
     #[inline]
     fn get(&self, key: &R::Key) -> Option<R::Held> {
         if !self.keeps() {
-            let found = self.0.smelt_open_part().get(key);
-            if found.is_some() { return found; }
-            let named = key.smelt_live_key().and_then(|key| self.0.smelt_named_get(key));
-            if named.is_some() || !self.declares(key) { return named; }
+            match key.smelt_live_key().map(|name| self.0.smelt_named_get(name)) {
+                Some(SmeltNamed::Field(held)) => return Some(held),
+                Some(SmeltNamed::Open(())) => return self.0.smelt_open_part().get(key),
+                Some(SmeltNamed::Declared(())) | None => {}
+            }
         }
         self.0.smelt_dictionary().get(key)
     }
@@ -64,11 +70,14 @@ impl<R: SmeltKeyedRecord> SmeltKeyed<R> where R::Key: ::std::cmp::Eq + ::std::ha
     #[inline]
     fn insert(&self, key: R::Key, value: R::Held) {
         if self.keeps() { self.0.smelt_dictionary().insert(key, value); return; }
+        let named = match key.smelt_live_key() { Some(name) => self.0.smelt_named_set(name, value), None => SmeltNamed::Declared(value) };
+        let value = match named {
+            SmeltNamed::Field(()) => return,
+            SmeltNamed::Declared(value) => { self.0.smelt_dictionary().insert(key, value); return; }
+            SmeltNamed::Open(value) => value,
+        };
         let open = self.0.smelt_open_part();
         let Err(value) = open.smelt_replace(&key, value) else { return };
-        let left = match key.smelt_live_key() { Some(name) => self.0.smelt_named_set(name, value), None => Err(value) };
-        let Err(value) = left else { return };
-        if self.declares(&key) { self.0.smelt_dictionary().insert(key, value); return; }
         if smelt_open_shape_added(self.0.smelt_live_address(), &key) { open.insert(key, value); } else { self.0.smelt_dictionary().insert(key, value); }
     }
 }

@@ -221,13 +221,23 @@ impl ModuleBuilder<'_> {
                 }
                 body.push_expr(HirExpr { kind: ExprKind::ListLit(group), ty: strings, span })
             } else {
-                let given_names = self.expression(&keyword.value, body)?;
+                let mut unpacked_dict = self.expression(&keyword.value, body)?;
+                // A `TypedDict` none of whose keys a parameter takes goes on as it is.
+                let whole = signature.kwarg.filter(|meta| meta.is_typed_dict && self.has_no_key_of(Self::expr_ty(body, unpacked_dict), &names[first_named..fixed])).map(|_| {
+                    let ty = Self::expr_ty(body, unpacked_dict);
+                    let row = self.held_argument(unpacked_dict, body, block);
+                    unpacked_dict = body.push_expr(HirExpr { kind: ExprKind::Local(self.scope.locals[&row]), ty, span });
+                    row
+                });
+                let given_names = self.plain_dict(unpacked_dict, body)?;
                 if !matches!(self.ctx.krate.types.get(Self::expr_ty(body, given_names)), Some(Type::Dict(key, _)) if *key == string) {
                     return Err(SmeltError::unsupported(self.span(keyword.range), "the argument after `**` must be a dictionary with string keys"));
                 }
                 let held = self.held_argument(given_names, body, block);
                 let keys = self.argument_expression(&format!("list({held})"), range, body)?;
-                if signature.kwarg.is_some() {
+                if let Some(row) = whole {
+                    extra.push(ruff_python_ast::Keyword { node_index: ruff_python_ast::AtomicNodeIndex::default(), range, arg: None, value: name_expr(&row, range) });
+                } else if signature.kwarg.is_some() {
                     let kept = (!taken.is_empty()).then(|| format!("{{__smelt_name: __smelt_value for __smelt_name, __smelt_value in {held}.items() if __smelt_name not in ({taken},)}}"));
                     extra.extend(synthesized_expression(kept.as_deref().unwrap_or(&held), range).map(|value| ruff_python_ast::Keyword { node_index: ruff_python_ast::AtomicNodeIndex::default(), range, arg: None, value }));
                 }
@@ -445,7 +455,7 @@ impl ModuleBuilder<'_> {
             bound[index] = Some(self.evaluated_argument(lowered, body, block)?);
             return Ok(());
         }
-        let hint = signature.kwarg.map(|meta| meta.value_ty).filter(|ty| !self.mentions_unbound(*ty, instantiation));
+        let hint = signature.kwarg.filter(|meta| !meta.is_typed_dict).map(|meta| meta.value_ty).filter(|ty| !self.mentions_unbound(*ty, instantiation));
         let value = self.expression_with_hint(&keyword.value, body, hint)?;
         let held = self.held_argument(value, body, block);
         let mut read = keyword.clone();
