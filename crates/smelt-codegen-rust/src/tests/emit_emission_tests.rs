@@ -1335,25 +1335,16 @@ export function joinTruthy(parts: (string | undefined)[]): string {
     assert_eq!(
         rust_items(&source, &["fn join_truthy"]),
         r#"fn join_truthy(parts: SmeltList<Option<JsString>>) -> JsString {
-let mut part: Option<JsString>;
-let mut _smelt_tmp_4: usize;
-let mut _smelt_tmp_5: bool;
 let mut _smelt_tmp_6: bool;
 let mut _smelt_tmp_7: JsString;
 let mut out: JsString = JsString::new();
-let mut _smelt_tmp_3: usize = 0;
-loop {
-_smelt_tmp_4 = parts.len();
-_smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-if !(_smelt_tmp_5) { break; }
-part = parts.borrow()[_smelt_tmp_3].clone();
-_smelt_tmp_6 = part.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
+for (_smelt_tmp_3, part) in parts.borrow().iter().enumerate() {
+_smelt_tmp_6 = (*part).as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
 if _smelt_tmp_6 {
-_smelt_tmp_7 = part.expect("optional value was absent after narrowing");
+_smelt_tmp_7 = (*part).clone().expect("optional value was absent after narrowing");
 out = out + &_smelt_tmp_7;
 } else {
 }
-_smelt_tmp_3 = _smelt_tmp_3 + 1;
 continue;
 }
 return out;

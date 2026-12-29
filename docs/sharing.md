@@ -6,8 +6,9 @@ a program is read into the model that the proofs are about ([`antt-proofs.md`](a
 `Sharing`, `Settled` and `Fewest`), and what the model leaves out.
 
 `smelt sharing-report Smelt.toml` prints the numbers for a project (`--library` when other crates call it).
-The generated functions take their parameters as the answer says: by value, or by `&`. Every row below is
-part of the same table, so a later pass can read it.
+The generated functions take their parameters as the answer says: by value, or by `&`. A local that is given an
+element of a list is a reference to it where the answer says so. Every row below is part of the same table, so a later
+pass can read it.
 
 ## The model
 
@@ -84,6 +85,22 @@ where a part ends is a promise of the translation:
   `yield` end every part they could reach;
 - two variables may hold one list unless what made each says that they do not.
 
+`scripts/list_view_cases.py` writes a program for each way to write a list, in each place where an element is in use or no
+longer is, and the parity test `lists_written_while_viewed` runs them all against Node. With one of those ways left out of
+`ListWrites`, some of them stop with "already borrowed".
+
+## Where a view gives its list back
+
+A guard borrows the list for as long as the variable holds it, which can be longer than it is used. If nothing writes the
+list until the variable is assigned again or the function ends, it stays. Otherwise the generated code writes `drop(item)`
+after the last use (`sharing/views.rs`, by the rule of `loan.rs`, which `Loan` proves). That needs a statement to stand
+there, and every way there to hold the guard:
+
+- a `return`, a `break` or a `continue` leaves by its own way, and the guard is given back on each;
+- a throw that the same function catches has no such place. The guard counts as used in the handler too. If that handler, or what
+  follows it, writes the list, the local owns a copy: that choice is settled and the answer is looked for again;
+- a view of an element of a view borrows both lists. The inner one is given back first.
+
 ## What is settled beforehand
 
 The answer is the cheapest **given these signatures**:
@@ -128,7 +145,7 @@ The report counts the first four by reason.
 
 ## How the cheapest answer is found
 
-1. Start with no copy, every open parameter lent and every local owned.
+1. Start with no copy, and a reference wherever one is possible.
 2. Look for clashes. Each needs some choices to be as they are, and so gives a clause: one of them has to be
    different. The path of a clash does not depend on the answer, so a clause holds for every answer.
 3. Find the cheapest choices that satisfy the clauses, for each group of choices that have clauses in common.
@@ -144,7 +161,8 @@ The best answer is, in this order (decided 28 December 2026):
 1. the one with the fewest places in the code that copy;
 2. among those, the one whose copies are estimated to run least often;
 3. among those, the one with the fewest copies where the program has none today, so that the output does not
-   move without a gain;
+   move without a gain. An element is the exception: it is copied where it is kept and not where it is read, unless every way
+   on from the read keeps it;
 4. the one found first when the choices are tried in the order of the program.
 
 Nothing depends on a hash order or a clock, so the answer does not change from one run to the next.
@@ -157,6 +175,18 @@ except in groups with as many conflicts that have no site in common as the answe
 
 A copy is estimated to run 10 times for each loop around it, times the calls of the function. Functions that call
 each other in a circle count as one more loop. The estimate only chooses between answers with as many copies.
+
+## What "fewest" covers
+
+`Fewest.at_least` and the search are about the sites of the model. For elements, those are the reads into a name of the
+element's type and the arguments of known functions. Left out:
+
+- **an element that goes straight to a place that keeps it** (`out.push(xs[i])`). It is a copy in any answer, so there is nothing to
+  choose. `smelt copies-report` counts it, as `Container`;
+- **an element of a list the function alone has** (`Vec` in the Rust), one held in a variable that a closure shares, and one whose
+  type Rust copies for less than a borrow costs. The model may say "in place"; the emitter copies
+  (`element_ref.rs`, `binds_element_view`);
+- **a part reached by a field or a key**: `o.f`, `items[id]`, `row[0].name` as a value. Each read is a copy from `Container`.
 
 ## Checks from outside
 

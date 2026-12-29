@@ -68,6 +68,48 @@ fn elements_read_until_the_last_use() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: every way to write a list, in every place where one of
+/// its elements is in use or no longer is, also on the way out of the loop and in
+/// a handler (`scripts/list_view_cases.py` writes the source). A write that the
+/// compiler does not see stops the program with "already borrowed".
+///
+/// On the same source: the element is read in place wherever the write comes after
+/// its last use. A list that a closure holds too is copied from for now.
+#[test]
+fn lists_written_while_viewed() -> TestResult {
+    let program = verified_program("lists_written_while_viewed", &[])?;
+    for writer in [
+        "store",
+        "push",
+        "splice",
+        "sort",
+        "alias",
+        "called",
+        "through",
+        "shared",
+        "callback",
+        "untyped",
+        "method",
+        "getter",
+        "setter",
+        "to_string",
+        "value_of",
+        "to_json",
+        "comparator",
+        "iterator",
+    ] {
+        for shape in ["before", "returned", "broken"] {
+            let name = format!("{writer}_{shape}");
+            let body = generated_fn(&program, &name)?;
+            ensure(
+                body.contains("::std::cell::Ref<'_,") && body.contains("drop("),
+                format!("`{name}` must read the element in place and give it back:\n{body}"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Behaviour, against Node: an element that is a handle (text, a function, a
 /// map, a set, a list, an untyped value) has the value it was read with at its
 /// last use, also where that use takes it by value.

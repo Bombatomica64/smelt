@@ -66,6 +66,8 @@ pub(super) struct Spot {
     pub local: Option<LocalId>,
     /// Whether the program copies there now: nothing has made it a move.
     pub copies: bool,
+    /// Whether it is an argument of a function value, which may only look at it.
+    pub asks: bool,
 }
 
 /// Where the steps of a body are: by block, as the steps are.
@@ -268,6 +270,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 operand: 0,
                 local: None,
                 copies: false,
+                asks: false,
             },
             source,
             model,
@@ -574,6 +577,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         let written = Self::written(value).filter(|operand| operand.local().is_some());
         let mut given_back = None;
         let converts = converts_a_parameter(value) && !self.asks_absence(value);
+        self.spot.asks = matches!(value, Rvalue::ClosureCall { .. });
         value.reads(|operand| {
             let is_written = written.is_some_and(|other| std::ptr::eq(other, operand));
             if is_written
@@ -588,6 +592,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 self.operand(operand, takes, looks);
             }
         });
+        self.spot.asks = false;
         given_back
     }
 
@@ -871,9 +876,11 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 BuiltinFn::ErasedListWriteBack | BuiltinFn::AddPrototypeMember => true,
             },
         };
+        self.spot.asks = matches!(callee, Callee::Indirect(_));
         for arg in args {
             self.operand(arg, holds, looks);
         }
+        self.spot.asks = false;
     }
 
     /// Calls a function of the program. Each parameter has an argument, one that

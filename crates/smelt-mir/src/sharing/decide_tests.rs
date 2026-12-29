@@ -34,6 +34,7 @@ pub(super) fn open_model(program: Vec<Body>, names: &[usize], sites: usize) -> M
         operand: 0,
         local: None,
         copies: false,
+        asks: false,
     };
     Model {
         program,
