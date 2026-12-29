@@ -879,6 +879,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::PyShutil,
         &[
+            Need::PySystem,
             Need::PyPath,
             Need::PyOsError,
             Need::PyValue,

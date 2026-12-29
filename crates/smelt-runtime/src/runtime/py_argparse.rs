@@ -739,7 +739,7 @@ impl<N: 'static> SmeltPyParserState<N> {
     }
 
     //~ The columns a help text may fill.
-    fn width() -> usize { ::std::env::var("COLUMNS").ok().and_then(|columns| columns.parse().ok()).filter(|columns| *columns > 0).unwrap_or(80_usize).saturating_sub(2) }
+    fn width() -> usize { SmeltPyOs::getenv("COLUMNS").and_then(|columns| columns.parse().ok()).filter(|columns| *columns > 0).unwrap_or(80_usize).saturating_sub(2) }
 
     //~ The parts of the usage, options first, and where the others begin.
     fn usage_parts(&self, shown: &[usize]) -> (Vec<String>, usize) {

@@ -137,6 +137,13 @@ fn library_shutil() -> TestResult {
     verified_program("library_shutil").map(drop)
 }
 
+/// Behaviour, against `CPython`: a change of `os.environ` reaches `shutil.which`, the
+/// folder of `tempfile`, the width of a help text and a program that is run.
+#[test]
+fn library_reads_environ() -> TestResult {
+    verified_program("library_reads_environ").map(drop)
+}
+
 /// Behaviour, against `CPython`: the help, the output, the errors and the exit status
 /// of twelve programs over many command lines, among them a shortened option, one
 /// given twice, a negative number and words after an option.
