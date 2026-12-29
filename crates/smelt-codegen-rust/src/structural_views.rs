@@ -173,6 +173,7 @@ use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField, MirInterface};
 
 use crate::generic_lifting::holds_bare_function;
+use crate::rust::RustExpr;
 use crate::stray_storage::Crossing;
 use crate::union_arm_fit::RecordFacts;
 
@@ -3339,11 +3340,11 @@ fn renders_erased(
 /// a view target itself). `args` are the target's type arguments as Rust,
 /// `<f64>` or nothing.
 pub(crate) fn upcast_handle_expr(
+    mir: &Mir,
     context: &crate::emitter::EmitContext,
-    source: Symbol,
-    target: Symbol,
+    (source, target): (Symbol, Symbol),
     args: &str,
-    value: &str,
+    value: &RustExpr,
 ) -> Result<String, crate::EmitError> {
     let target_type = context.names().type_name(target)?.as_str().to_owned();
     let constructor = if args.is_empty() {
@@ -3351,13 +3352,13 @@ pub(crate) fn upcast_handle_expr(
     } else {
         format!("{target_type}::{args}")
     };
-    let cell = format!("{value}.0.clone()");
+    let cell = cases::held_by(mir, context, source, value);
     let held = if context.structural_views().is_target(source)
         || context.polymorphic_classes().contains(&source)
     {
-        format!("{cell}.{}()", upcast_method_name(&target_type))
+        format!("{}.{}()", cell.tight(), upcast_method_name(&target_type))
     } else {
-        cases::held_text(context, source, target, &cell)?
+        cases::held_text(context, source, target, cell.delimited())?
     };
     Ok(format!("{constructor}({held})"))
 }
@@ -3384,11 +3385,11 @@ pub(crate) fn implementor_origins(
         }
         let handle = context.names().type_name(*implementor)?.as_str().to_owned();
         let upcast = upcast_handle_expr(
+            mir,
             context,
-            *implementor,
-            target,
+            (*implementor, target),
             &instance_args_text(mir, context, *implementor, target)?,
-            crate::class_polymorphism::SUBCLASS_ORIGIN_BINDER,
+            &RustExpr::bound(crate::class_polymorphism::SUBCLASS_ORIGIN_BINDER),
         )?;
         origins.push(crate::class_polymorphism::SubclassOrigin {
             handle,

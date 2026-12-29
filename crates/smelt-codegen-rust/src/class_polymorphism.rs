@@ -73,6 +73,7 @@ use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::classes::{effective_class_fields, find_class};
 use crate::generic_bindings;
+use crate::rust::RustExpr;
 
 /// The Rust field of a nested inner record that holds its base's inner record.
 pub(crate) const BASE_FIELD: &str = "__smelt_base";
@@ -879,19 +880,22 @@ pub(crate) fn descendant_binding(
 /// `target_type`: the very same `Rc`, unsized (a concrete source) or
 /// re-viewed through the source trait's upcast method (a polymorphic one).
 pub(crate) fn upcast_handle_expr(
+    mir: &Mir,
     context: &crate::emitter::EmitContext,
     source: Symbol,
     target: Symbol,
-    value: &str,
+    value: &RustExpr,
 ) -> Result<String, crate::EmitError> {
     let target_type = context.names().type_name(target)?.as_str().to_owned();
+    let cell = cases::held_by(mir, context, source, value);
     Ok(if context.is_polymorphic_class(source) {
         format!(
-            "{target_type}({value}.0.clone().{}())",
+            "{target_type}({}.{}())",
+            cell.tight(),
             upcast_method_name(&target_type)
         )
     } else {
-        format!("{target_type}({value}.0.clone())")
+        format!("{target_type}({})", cell.delimited())
     })
 }
 
@@ -1124,7 +1128,8 @@ pub(crate) fn subclass_origins_at(
         let Some(binding) = descendant_binding(mir, descendant, class.name) else {
             continue;
         };
-        let upcast = upcast_handle_expr(context, descendant, class.name, SUBCLASS_ORIGIN_BINDER)?;
+        let origin = RustExpr::bound(SUBCLASS_ORIGIN_BINDER);
+        let upcast = upcast_handle_expr(mir, context, descendant, class.name, &origin)?;
         if asks_more(mir, context, class, (descendant, &binding)) {
             for found in descendant_handles(mir, context, class, descendant)? {
                 let given = found.given_above.iter().enumerate();

@@ -355,11 +355,11 @@ fn record_impl_text(
             let (found, own) =
                 crate::structural_views::cases::picked(context, (symbol, *concrete), "self")?;
             let seen = crate::structural_views::upcast_handle_expr(
+                mir,
                 context,
-                *concrete,
-                symbol,
+                (*concrete, symbol),
                 "",
-                "smelt_copy",
+                &RustExpr::bound("smelt_copy"),
             )?;
             text.push_str(&format!(
                 "        if {found} {{ let smelt_copy = {own}.smelt_clone_in(memo)?; return Ok({seen}); }}\n"

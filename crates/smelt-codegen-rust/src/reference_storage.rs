@@ -26,6 +26,19 @@ use crate::rust::CodeWriter;
 use crate::type_substitution::TypeSubstitution;
 use crate::{EmitError, class_proto, classes, reference_origin};
 
+/// Whether the handle type of the record `record` has a `Drop`: a handle that
+/// releases a candidate root of the cycle collector, or keeps the closures of its
+/// object alive. Rust moves no field out of such a value.
+pub(crate) fn handle_has_drop(
+    mir: &Mir,
+    context: &EmitContext,
+    record: smelt_hir::Symbol,
+) -> bool {
+    context.cycle_plan().is_root(record)
+        || context.weak_receivers().has_weak_fields(record)
+        || emitter::weak_receiver::holds_others_closures(mir, context, record)
+}
+
 /// Emit storage for a reference class as a handle newtype over `Rc<RefCell<_>>`.
 ///
 /// A reference class `Name` becomes a thin handle `struct Name(Rc<RefCell<
@@ -1197,7 +1210,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 );
                 fn_writer.line(format!(
                     "let __smelt_view = {};",
-                    reference_origin::with_origin_expr("SmeltObject::with_id(__smelt_id, Vec::<(String, SmeltUnknown)>::new())", "self.clone()").delimited()
+                    reference_origin::with_origin_expr("SmeltObject::with_id(__smelt_id, Vec::<(String, SmeltUnknown)>::new())", &RustExpr::path("self")).delimited()
                 ));
                 fn_writer.line("smelt_begin_reference_view(__smelt_id, &__smelt_view);");
                 let is_accessor = |field: &smelt_mir::MirField| {

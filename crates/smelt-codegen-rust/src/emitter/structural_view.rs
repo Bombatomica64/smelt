@@ -742,11 +742,11 @@ impl FunctionEmitter<'_> {
             value.cloned_value().into_string()
         } else {
             crate::structural_views::upcast_handle_expr(
+                self.mir,
                 self.context,
-                *from,
-                *to,
+                (*from, *to),
                 &self.rendered_type(own_record)?.argument_list(),
-                &value.read_in_place().tight(),
+                value,
             )?
         };
         let handle = self.retargeted_type(target, spelled)?.expression_path();
@@ -947,11 +947,11 @@ impl FunctionEmitter<'_> {
             }
         }
         Ok(RustExpr::atom(crate::structural_views::upcast_handle_expr(
+            self.mir,
             self.context,
-            from,
-            to,
+            (from, to),
             &self.rendered_type(target)?.argument_list(),
-            &value.read_in_place().tight(),
+            value,
         )?))
     }
 

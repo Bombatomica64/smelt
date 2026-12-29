@@ -14,7 +14,8 @@ impl FunctionEmitter<'_> {
             return RustExpr::atom(format!(
                 "{{ let smelt_callable_slot = {}.0.borrow().{SMELT_CALL}.clone(); smelt_callable_slot }}",
                 object.tight()
-            ));
+            ))
+            .owned();
         }
         object.postfix(format!(".{SMELT_CALL}")).cloned_value()
     }
