@@ -32,7 +32,7 @@ fn scalar_console_arguments_emit_no_inspect_runtime() {
         rust_fn(&source, "main"),
         r#"fn main() {
 let count: f64 = 42.0;
-let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(count), smelt_text!("label").clone(), true)); };
+let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(count), smelt_text!("label"), true)); };
 return;
 }"#
     );

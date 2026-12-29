@@ -119,7 +119,7 @@ function label(values: string[]): string[] {
 
     assert_eq!(
         rust_fn(&source, "label"),
-        r"fn label(values: &SmeltList<JsString>) -> SmeltList<JsString> {
+        r#"fn label(values: &SmeltList<JsString>) -> SmeltList<JsString> {
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: usize, _arg0: &SmeltList<JsString>| {
 let mut _smelt_tmp_3: JsString;
 let _smelt_tmp_5: JsString;
@@ -295,13 +295,13 @@ function splitNegative(value: string): string[] {
         ]
         .join("\n\n"),
         r#"fn split_chars(value: &JsString) -> SmeltList<JsString> {
-let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_haystack = value; let smelt_separator = JsString::new(); smelt_haystack.split(&smelt_separator, usize::MAX) });
+let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_haystack = value; smelt_haystack.split(smelt_text!(""), usize::MAX) });
 return _smelt_tmp_1;
 }
 
 fn split_negative(value: &JsString) -> SmeltList<JsString> {
 let _smelt_tmp_1: f64 = -1.0;
-let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let mut smelt_parts = { let smelt_haystack = value; let smelt_separator = smelt_text!(",").clone(); smelt_haystack.split(&smelt_separator, usize::MAX) }; let smelt_limit = _smelt_tmp_1 as f64; if !smelt_limit.is_finite() || smelt_limit == 0.0 { smelt_parts.truncate(0); } else if smelt_limit.is_sign_positive() { smelt_parts.truncate(smelt_limit.floor() as usize); } smelt_parts });
+let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let mut smelt_parts = { let smelt_haystack = value; smelt_haystack.split(smelt_text!(","), usize::MAX) }; let smelt_limit = _smelt_tmp_1 as f64; if !smelt_limit.is_finite() || smelt_limit == 0.0 { smelt_parts.truncate(0); } else if smelt_limit.is_sign_positive() { smelt_parts.truncate(smelt_limit.floor() as usize); } smelt_parts });
 return _smelt_tmp_2;
 }"#
     );
