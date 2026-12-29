@@ -386,6 +386,18 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether a value of type `ty` can be `null` for some type arguments: one that
+    /// [can be absent](Self::can_be_absent), or a type parameter by itself. A list of
+    /// a type parameter's values is a list whatever the argument is.
+    fn can_be_null(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::TypeParam { .. }) => true,
+            Some(Type::Union(arms)) => arms.iter().any(|arm| self.can_be_null(*arm)),
+            Some(&Type::Mapped(base)) => self.can_be_null(base),
+            _ => self.can_be_absent(ty),
+        }
+    }
+
     /// Whether `ty` mentions a type parameter that carries a policy here.
     pub(super) fn mentions_absence_param(&self, ty: TypeId) -> bool {
         self.absence_params()
@@ -966,11 +978,10 @@ pub(crate) fn emit_absence_policies(mir: &Mir, context: &EmitContext) -> Result<
         };
         let target = emitter.rendered_type(ty)?;
         let erased = emitter.erase_rendered(&RustExpr::path("value"), ty)?;
-        // Only a type with an absent value of its own, or of a type parameter, can
-        // hold a `null`, and which one it holds is what its erasure says.
+        // Which absent value a type that can hold one holds is what its erasure says.
         let null_test = if !context.demand().has(crate::runtime_demand::Need::NullTest) {
             String::new()
-        } else if emitter.can_be_absent(ty) || !params.is_empty() {
+        } else if emitter.can_be_null(ty) {
             format!(
                 "    fn is_null(value: &{target}) -> bool {{ matches!(Self::erase(value.clone()), SmeltUnknown::Null) }}\n"
             )
