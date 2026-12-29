@@ -6219,6 +6219,7 @@ pub struct SmeltUrl {
     params: SmeltUrlSearchParams,
 }
 
+impl Default for SmeltUrl { fn default() -> Self { Self::parse("about:blank", None).unwrap_or_else(|| unreachable!("`about:blank` is a URL")) } }
 impl PartialEq for SmeltUrl { fn eq(&self, other: &Self) -> bool { self.href() == other.href() } }
 impl ::std::fmt::Debug for SmeltUrl { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.href()) } }
 impl ::std::fmt::Display for SmeltUrl { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.href()) } }
