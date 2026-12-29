@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_ci_gates
 import ci_test_shard
 import ci_pin
+import parity_manifest
 import publish_order
 import check_clippy_ratchet
 import check_library_gate
@@ -342,6 +343,16 @@ jobs:
     steps:
       - run: cargo nextest run $NEXTEST_META -E "$(python3 scripts/ci_test_shard.py filter)"
       - run: python3 scripts/ci_test_shard.py serial --shard 1 --total 4
+      - if: ${{ github.event_name == 'pull_request' && needs.build.outputs.full == 'false' }}
+        run: echo "SMELT_PARITY_MANIFEST_READ=target/parity/manifest.txt" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        with: {path: target/parity/manifest.txt}
+  parity-manifest:
+    needs: test
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/cache/save@v6
+        with: {path: target/parity/manifest.txt}
   runtime-tiers:
     steps:
       - run: cargo nextest run $NEXTEST_META --run-ignored only -E 'binary_id(smelt-codegen-rust::runtime_tiers)'
@@ -558,6 +569,28 @@ class CiGates(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("without the archive", found[0])
 
+    def test_a_parity_manifest_outside_its_conditions_is_refused(self):
+        read_if = f"      - {check_ci_gates.MANIFEST_READ_IF}\n        run: echo"
+        save = "      - uses: actions/cache/save@v6\n        with: {path: target/parity/manifest.txt}\n"
+        save_if = f"    {check_ci_gates.MANIFEST_SAVE_IF}\n"
+        strict = '  test:\n    env: {SMELT_REQUIRE_SANDBOX: "1"'
+        for old, new, said in (
+                (read_if, "      - run: echo", "outside an unlabelled"),
+                (read_if, read_if.replace(" && needs.build.outputs.full == 'false'", ""), "outside an unlabelled"),
+                (strict, strict + ", SMELT_PARITY_MANIFEST_READ: x", "in every run"),
+                (strict, strict + ", SMELT_PARITY_CACHE: x", "mutable parity cache"),
+                ("on: push\n", "on: push\nenv: {SMELT_PARITY_MANIFEST_READ: x}\n", "in every job"),
+                ("actions/cache/restore@v6", "actions/cache@v6", "job `test` saves"),
+                ("  package:\n    steps:\n", "  package:\n    steps:\n" + save, "job `package` saves"),
+                (save_if, "", "did not all pass"),
+                (save_if, save_if.replace("push", "pull_request"), "did not all pass"),
+                ("    needs: test\n", "", "did not all pass")):
+            with self.subTest(old=old, new=new):
+                self.assertIn(old, GOOD_CI)
+                found = check_ci_gates.workflow_violations("ci.yml", GOOD_CI.replace(old, new, 1))
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(said, found[0])
+
     def test_literal_pins_are_refused(self):
         for text in ("run: npm install --global typescript@5.9.3\n",
                      "        node-version: '24.21.0'\n",
@@ -747,6 +780,37 @@ class TestShards(unittest.TestCase):
         names = ci_test_shard.example_names()
         self.assertGreater(len(names), 100)
         self.assertIn("01_number", names)
+
+
+class ParityManifest(unittest.TestCase):
+    """`parity_manifest.py`."""
+
+    HEADER = f"# smelt-parity-manifest crate-v1 harness:{'a' * 64} rustc:{'b' * 64}"
+
+    def shard(self, *keys, header=HEADER):
+        return "\n".join([header, *(key * 64 for key in keys)]) + "\n"
+
+    def test_shards_merge_sorted_and_once(self):
+        text, prefix = parity_manifest.merge({"1": self.shard("c", "a"), "2": self.shard("b", "a")})
+        self.assertEqual(text, self.shard("a", "b", "c"))
+        self.assertEqual(prefix, f"parity-manifest-crate-v1-{'b' * 16}-")
+
+    def test_a_shard_that_proves_nothing_stops_the_merge(self):
+        other = self.shard("a", header=self.HEADER.replace("bb", "cc"))
+        for bad in ("", self.shard(), other, self.shard("a") + "a" * 63 + "\n", "a" * 64 + "\n"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                parity_manifest.merge({"1": self.shard("a"), "2": bad})
+
+    def test_the_prefix_follows_the_schema_and_the_compiler(self):
+        source = 'const CRATE_CACHE_SCHEMA: &str = "crate-v1";\n'
+        prefix = parity_manifest.current_prefix(source, b"rustc 1")
+        self.assertTrue(prefix.startswith("parity-manifest-crate-v1-"))
+        self.assertNotEqual(prefix, parity_manifest.current_prefix(source, b"rustc 2"))
+        self.assertNotEqual(prefix, parity_manifest.current_prefix(source.replace("v1", "v2"), b"rustc 1"))
+        with self.assertRaises(SystemExit):
+            parity_manifest.current_prefix("", b"rustc 1")
+        real = parity_manifest.KEY_SOURCE.read_text(encoding="utf-8")
+        self.assertIn("-smelt-parity-crate-v", parity_manifest.current_prefix(real, b"rustc 1"))
 
 
 if __name__ == "__main__":

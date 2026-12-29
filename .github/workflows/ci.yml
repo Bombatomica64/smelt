@@ -335,10 +335,38 @@ jobs:
       - name: Install test tools
         uses: ./.github/actions/setup-test-tools
 
+      # Parity checks whose generated crate, inputs, expected output and
+      # compiler are byte for byte what main's last FULL run built, ran and
+      # passed need no second build: an ordinary pull request reads main's list
+      # of them (tests/common/parity_cache.rs). FULL runs, `run-regressions`
+      # included, never read it, so they build and run everything; only
+      # `parity-manifest` below, on main, saves it. scripts/check_ci_gates.py
+      # holds each of these conditions.
+      - name: Name main's parity manifest
+        id: parity
+        if: ${{ github.event_name == 'pull_request' && needs.build.outputs.full == 'false' }}
+        run: |
+          python3 scripts/parity_manifest.py cache-prefix >> "$GITHUB_OUTPUT"
+          echo "SMELT_PARITY_MANIFEST_READ=$GITHUB_WORKSPACE/target/parity/manifest.txt" >> "$GITHUB_ENV"
+
+      - name: Restore main's parity manifest
+        if: ${{ github.event_name == 'pull_request' && needs.build.outputs.full == 'false' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: target/parity/manifest.txt
+          key: ${{ steps.parity.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.parity.outputs.prefix }}
+
+      - name: Record this run's parity passes
+        if: ${{ github.event_name != 'pull_request' }}
+        run: echo "SMELT_PARITY_MANIFEST_WRITE=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.txt" >> "$GITHUB_ENV"
+
       # The process-shared share is mostly one sequential loop (the end-to-end
       # examples), so it runs beside the nextest partition rather than after
       # it; its log is printed whole once both finish.
       - name: Tests (nextest partition + process-shared binaries)
+        env:
+          SMELT_PARITY_CACHE_STATS_FILE: ${{ github.workspace }}/target/parity/stats.txt
         run: |
           python3 scripts/ci_test_shard.py serial --shard ${{ matrix.shard }} --total 4 \
             > serial.log 2>&1 &
@@ -357,6 +385,7 @@ jobs:
           echo "::endgroup::"
           df -h / | tail -1
           echo "nextest exit $nextest_status, process-shared exit $serial_status"
+          cat "$SMELT_PARITY_CACHE_STATS_FILE" || echo "no parity check used a manifest"
           [ "$nextest_status" -eq 0 ] && [ "$serial_status" -eq 0 ]
 
       - name: Save sccache
@@ -364,6 +393,44 @@ jobs:
         uses: ./.github/actions/sccache-save
         with:
           save: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+
+      - name: Upload this shard's parity passes
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: parity-keys-${{ matrix.shard }}
+          path: target/parity/keys-${{ matrix.shard }}.txt
+          retention-days: 3
+          if-no-files-found: error
+
+  # Merge the parity passes of main's shards into the manifest that pull
+  # requests read. Runs only after every shard passed. A cache saved on main is
+  # readable from every pull request, and what a pull request saves is not
+  # readable from another.
+  parity-manifest:
+    needs: test
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download every shard's parity passes
+        uses: actions/download-artifact@v7
+        with:
+          pattern: parity-keys-*
+          path: parity-keys
+          merge-multiple: true
+
+      - name: Merge
+        id: merge
+        run: python3 scripts/parity_manifest.py merge --out target/parity/manifest.txt parity-keys/*.txt >> "$GITHUB_OUTPUT"
+
+      - name: Save the manifest
+        uses: actions/cache/save@v6
+        with:
+          path: target/parity/manifest.txt
+          key: ${{ steps.merge.outputs.prefix }}${{ github.sha }}
 
   # Sandbox gate: proves the fail-closed specialization boundary actually
   # executes, rather than skipping itself into a green result.

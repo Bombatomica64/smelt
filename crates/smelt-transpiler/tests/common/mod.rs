@@ -1054,31 +1054,22 @@ pub(crate) fn ensure_node_agrees_in_zone(
     {
         return missing_prerequisite(name, "npm");
     }
-    let cache_key = parity_cache::oracle_cache_key(&parity_cache::OracleKeyInput {
+    let input = parity_cache::OracleKeyInput {
         tool: "node",
         zone,
         entry,
         files,
         expected_stdout,
-    });
-    if let Some(key) = &cache_key {
-        if parity_cache::lookup_oracle(key) {
-            return Ok(());
-        }
-    } else {
-        parity_cache::record_uncacheable_oracle();
-    }
-    let node_stdout = node_typescript_stdout_in_zone(files, entry, zone)?;
-    ensure(
-        node_stdout == expected_stdout,
-        format!(
-            "{name}: the golden stdout is not what `node` prints for the same source\n--- node\n{node_stdout}--- golden\n{expected_stdout}"
-        ),
-    )?;
-    if let Some(key) = &cache_key {
-        parity_cache::store_oracle_pass(key);
-    }
-    Ok(())
+    };
+    parity_cache::stores().check_oracle(&input, || {
+        let node_stdout = node_typescript_stdout_in_zone(files, entry, zone)?;
+        ensure(
+            node_stdout == expected_stdout,
+            format!(
+                "{name}: the golden stdout is not what `node` prints for the same source\n--- node\n{node_stdout}--- golden\n{expected_stdout}"
+            ),
+        )
+    })
 }
 
 /// Runs the `smelt` binary from the workspace root with extra environment.
@@ -1120,73 +1111,44 @@ pub(crate) struct CachedCrateCheck<'a> {
 }
 
 /// Verifies that building and running the generated crate in `project_root/dist`
-/// produces `expected`, consulting and updating the cross-worktree parity cache
-/// only for pure crates and only after comparison passes.
+/// produces `expected`, unless a store of [`parity_cache`] says that this very
+/// crate already did.
 pub(crate) fn verify_generated_crate_stdout(
     check: &CachedCrateCheck<'_>,
     run: impl FnOnce(&Path) -> TestResult<String>,
 ) -> TestResult {
-    verify_generated_crate_stdout_in(parity_cache::cache_root(), check, run)
+    verify_generated_crate_stdout_in(parity_cache::stores(), check, run)
 }
 
-/// [`verify_generated_crate_stdout`] against an explicit optional cache root
-/// (used by both production calls and isolated cache unit tests).
+/// [`verify_generated_crate_stdout`] against explicit stores.
 pub(crate) fn verify_generated_crate_stdout_in(
-    cache_dir: Option<&Path>,
+    stores: &parity_cache::ParityStores,
     check: &CachedCrateCheck<'_>,
     run: impl FnOnce(&Path) -> TestResult<String>,
 ) -> TestResult {
     let crate_dir = check.project_root.join("dist");
-    let dist_manifest = crate_dir.join("Cargo.toml");
-    let use_global_stats = cache_dir.is_some() && cache_dir == parity_cache::cache_root();
-    let cache_key = cache_dir.and_then(|_| {
-        parity_cache::crate_cache_key_for_test(&parity_cache::CrateRunKeyInput {
-            crate_dir: &crate_dir,
-            project_root: check.project_root,
-            profile: check.profile,
-            comparison_mode: check.comparison_mode,
-            args: &[],
-            stdin: &[],
-            env: check.env,
-            unset: check.unset,
-        })
-    });
-    if let (Some(root), Some(key)) = (cache_dir, &cache_key) {
-        let hit = if use_global_stats {
-            parity_cache::lookup_crate(key)
-        } else {
-            parity_cache::lookup_crate_in(root, key)
-        };
-        if let Some((cached_stdout, _)) = hit {
-            return ensure_eq(
-                &cached_stdout.as_str(),
-                &check.expected,
-                format!(
-                    "{}\n--- actual\n{cached_stdout}--- expected\n{}",
-                    check.mismatch_label, check.expected
-                ),
-            );
-        }
-    } else if use_global_stats {
-        parity_cache::record_uncacheable_crate();
-    }
-    let stdout = run(&dist_manifest)?;
-    ensure_eq(
-        &stdout.as_str(),
-        &check.expected,
-        format!(
-            "{}\n--- actual\n{stdout}--- expected\n{}",
-            check.mismatch_label, check.expected
-        ),
-    )?;
-    if let (Some(root), Some(key)) = (cache_dir, &cache_key) {
-        if use_global_stats {
-            parity_cache::store_crate_pass(key, &stdout, "");
-        } else {
-            parity_cache::store_crate_pass_in(root, key, &stdout, "");
-        }
-    }
-    Ok(())
+    let input = parity_cache::CrateRunKeyInput {
+        crate_dir: &crate_dir,
+        project_root: check.project_root,
+        profile: check.profile,
+        comparison_mode: check.comparison_mode,
+        args: &[],
+        stdin: &[],
+        env: check.env,
+        unset: check.unset,
+        expected: check.expected,
+    };
+    stores.check_crate(&input, || {
+        let stdout = run(&crate_dir.join("Cargo.toml"))?;
+        ensure_eq(
+            &stdout.as_str(),
+            &check.expected,
+            format!(
+                "{}\n--- actual\n{stdout}--- expected\n{}",
+                check.mismatch_label, check.expected
+            ),
+        )
+    })
 }
 
 /// Runs `cargo run --manifest-path` with `env` set (and every name in `unset`
@@ -1489,50 +1451,41 @@ pub(crate) fn ensure_python_agrees(source: &str, expected_stdout: &str, name: &s
     if !python_runs_corpus() {
         return missing_prerequisite(name, PYTHON_ORACLE);
     }
-    let cache_key = parity_cache::oracle_cache_key(&parity_cache::OracleKeyInput {
+    let input = parity_cache::OracleKeyInput {
         tool: "python3",
         zone: "",
         entry: "main.py",
         files: &[("main.py", source)],
         expected_stdout,
-    });
-    if let Some(key) = &cache_key {
-        if parity_cache::lookup_oracle(key) {
-            return Ok(());
+    };
+    parity_cache::stores().check_oracle(&input, || {
+        let project = TempProject::new()?;
+        let root = project.path().join("python-oracle");
+        fs::create_dir_all(&root)?;
+        fs::write(root.join("main.py"), source)?;
+        let output = output_within(
+            Command::new("python3")
+                .current_dir(&root)
+                .arg("-I")
+                .arg("main.py"),
+            program_run_limit(),
+            &format!("python3 on {name}"),
+        )?;
+        if !output.status.success() {
+            return Err(io::Error::other(format!(
+                "python3 failed on {name}\nstderr:\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            ))
+            .into());
         }
-    } else {
-        parity_cache::record_uncacheable_oracle();
-    }
-    let project = TempProject::new()?;
-    let root = project.path().join("python-oracle");
-    fs::create_dir_all(&root)?;
-    fs::write(root.join("main.py"), source)?;
-    let output = output_within(
-        Command::new("python3")
-            .current_dir(&root)
-            .arg("-I")
-            .arg("main.py"),
-        program_run_limit(),
-        &format!("python3 on {name}"),
-    )?;
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "python3 failed on {name}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        ))
-        .into());
-    }
-    let python_stdout = String::from_utf8(output.stdout)?;
-    ensure(
-        python_stdout == expected_stdout,
-        format!(
-            "{name}: the golden stdout is not what `python3` prints for the same source\n--- python3\n{python_stdout}--- golden\n{expected_stdout}"
-        ),
-    )?;
-    if let Some(key) = &cache_key {
-        parity_cache::store_oracle_pass(key);
-    }
-    Ok(())
+        let python_stdout = String::from_utf8(output.stdout)?;
+        ensure(
+            python_stdout == expected_stdout,
+            format!(
+                "{name}: the golden stdout is not what `python3` prints for the same source\n--- python3\n{python_stdout}--- golden\n{expected_stdout}"
+            ),
+        )
+    })
 }
 
 /// The env var that turns the golden comparison into a golden REWRITE.
