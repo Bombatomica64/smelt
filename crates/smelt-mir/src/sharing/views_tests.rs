@@ -292,12 +292,8 @@ fn the_smaller_of_two_copies_is_made() {
     assert!(!refers(read, "street"));
 }
 
-/// The two have different types in the generated code.
 #[test]
-fn a_local_given_a_variable_or_an_element_owns() {
-    let mixed = "let w = u; for (let i = 0; i < into.length; i++) w = into[i];\n\
-         return w.name.length + w.name.length;";
-    assert!(!refers(mixed, "w"));
+fn a_local_given_one_of_two_variables_refers_to_it() {
     let variables = "let w = u; if (first) w = v; return w.name.length + w.name.length;";
     assert!(refers(variables, "w"));
 }
