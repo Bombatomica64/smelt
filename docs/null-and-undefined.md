@@ -62,6 +62,8 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   instance with every field at its default. A missing `number` prints as `undefined` and computes as `NaN`, as in
   JavaScript. Decided by the project owner on 2026-12-24. Used as an object, tested or compared, such a read is
   still the absent value.
+  An item a pattern takes out of a list (`const [x] = xs`, `const { [i]: x } = xs`) is the same read: `x` is absent
+  where it is tested or printed, and the default where it is handed on.
 - An absent value the source asserts present (`xs[9]!`, `map.get(k)!`, `xs.find(f)!`, `xs.pop()!`, `record[k]!`, the
   same with `as T`, or a local given one) throws a `TypeError` where it is handed on to a place whose type has no
   `undefined`: an argument, a returned value, a field, an object's property, a list's element. JavaScript hands

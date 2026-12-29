@@ -223,6 +223,7 @@ impl ModuleBuilder<'_> {
                         body,
                     )?;
                     let ty = Self::expr_ty(body, extracted);
+                    self.note_pattern_item(property.value.shape(), extracted, body);
                     omitted_keys.push(omitted_key);
                     self.destructure(
                         property.value,
@@ -286,6 +287,7 @@ impl ModuleBuilder<'_> {
                         )
                     };
                     let item_ty = Self::expr_ty(body, extracted);
+                    self.note_pattern_item(element.shape(), extracted, body);
                     self.destructure(
                         element,
                         Some(extracted),
@@ -325,6 +327,26 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Remember that the name `shape` declares takes `item`, where that is an
+    /// item of a list that nothing asserts to be there.
+    fn note_pattern_item(
+        &mut self,
+        shape: PatternShape<'_, '_>,
+        item: smelt_hir::ExprId,
+        body: &Body,
+    ) {
+        let (PatternShape::Name(binding), Some(ExprKind::Index { receiver, .. })) =
+            (shape, body.expr_at(item).map(|expr| &expr.kind))
+        else {
+            return;
+        };
+        let holder = self.ctx.krate.types.get(Self::expr_ty(body, *receiver));
+        if matches!(holder, Some(Type::List(_))) {
+            let declaration = self.span(binding.span.start, binding.span.end);
+            self.note_item_local(declaration);
+        }
+    }
+
     /// The property `key` a pattern reads from `receiver`, and the key a rest
     /// element leaves out for it.
     fn pattern_property(
@@ -343,7 +365,7 @@ impl ModuleBuilder<'_> {
             || matches!(key, PropertyKey::StringLiteral(literal) if has_lone_surrogate(literal.value))
         {
             let index = self.property_key_index_expression(key, body)?;
-            let ty = self.dynamic_field_type(receiver_ty);
+            let ty = self.computed_item_type(receiver_ty, Self::expr_ty(body, index))?;
             let read = body.push_expr(Expr {
                 kind: ExprKind::Index { receiver, index },
                 ty,
@@ -355,6 +377,27 @@ impl ModuleBuilder<'_> {
         let omitted_key = self.object_destructuring_static_key_expr(key, body)?;
         let read = self.pattern_field(receiver, field, read_span, body)?;
         Ok((read, omitted_key))
+    }
+
+    /// The type of what a pattern reads from a value of type `receiver` by a
+    /// computed key of type `key`: an item of a list, which may not be there,
+    /// where the key is a number.
+    fn computed_item_type(
+        &mut self,
+        receiver: smelt_hir::TypeId,
+        key: smelt_hir::TypeId,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let types = &self.ctx.krate.types;
+        let is_position = matches!(types.get(receiver), Some(Type::List(_)))
+            && matches!(types.get(key), Some(Type::Float | Type::Int));
+        if !is_position {
+            return Ok(self.dynamic_field_type(receiver));
+        }
+        let item = self.index_type(receiver)?;
+        Ok(smelt_hir::type_normalize::admit_undefined(
+            &mut self.ctx.krate.types,
+            item,
+        ))
     }
 
     /// The member `field` a pattern reads from `receiver`.

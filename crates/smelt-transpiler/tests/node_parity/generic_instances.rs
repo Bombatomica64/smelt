@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::common::{TestResult, ensure, ensure_eq, generated_fn};
-use crate::{verified_program, verify_decided_difference};
+use crate::{decided_difference_program, verified_program, verify_decided_difference};
 
 /// What every type parameter of these fixtures is bounded by.
 const BOUNDS: &str = ": Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
@@ -618,6 +618,24 @@ fn a_missing_answer_and_an_unassigned_variable_are_undefined() -> TestResult {
         unset.contains("Option<SmeltList<f64>>"),
         format!("`row` is no optional list in:\n{unset}"),
     )
+}
+
+/// Behaviour that differs from Node on purpose (the decision of 24 December in
+/// `docs/null-and-undefined.md`): an item a
+/// pattern takes past the end of a list is the element type's default where a
+/// value is required, as `xs[i]` is. Tested or printed it is `undefined`.
+///
+/// Type preservation: the item keeps its type, whatever kind of key names it.
+#[test]
+fn a_destructured_item_past_the_end_is_what_an_indexed_one_is() -> TestResult {
+    let program = decided_difference_program("destructured_items_past_the_end")?;
+    for name in ["list", "keyed"] {
+        ensure(
+            generated_fn(&program, name)?.contains("let it: Option<SmeltList<f64>>"),
+            format!("`{name}` does not hold a typed item that may be absent in:\n{program}"),
+        )?;
+    }
+    Ok(())
 }
 
 /// Behaviour, against Node: a value of a type parameter is a key, an index, a

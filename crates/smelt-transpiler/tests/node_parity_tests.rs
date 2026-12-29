@@ -45,6 +45,11 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
     )?;
+    generated_sources(&project)
+}
+
+/// The text of every module generated in `project`.
+fn generated_sources(project: &TempProject) -> TestResult<String> {
     Ok(fs::read_dir(project.path().join("dist/src"))?
         .map(|entry| fs::read_to_string(entry?.path()))
         .collect::<Result<Vec<_>, _>>()?
@@ -55,6 +60,11 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
 /// `<name>.stdout` holds the generated program's output and `<name>.node.stdout`
 /// Node's, so the lines in which they differ are the whole difference.
 fn verify_decided_difference(name: &str) -> TestResult {
+    decided_difference_program(name).map(drop)
+}
+
+/// [`verify_decided_difference`], for the text of the generated program.
+fn decided_difference_program(name: &str) -> TestResult<String> {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let node = fs::read_to_string(fixtures.join(format!("{name}.node.stdout")))?;
     let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
@@ -69,7 +79,8 @@ fn verify_decided_difference(name: &str) -> TestResult {
         name,
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
-    )
+    )?;
+    generated_sources(&project)
 }
 
 /// Build fixture `name` in the time zones `zones`: one `smelt build`, then for

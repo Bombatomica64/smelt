@@ -877,6 +877,10 @@ impl ModuleBuilder<'_> {
             let value =
                 value.map(|value| self.keyed_read_into_optional_slot(value, annotated_ty, body));
             let value = value.map(|value| {
+                self.item_at_slot(value, annotated_ty, body)
+                    .unwrap_or(value)
+            });
+            let value = value.map(|value| {
                 if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const {
                     self.collection_iterated_once(declarator, value, body)
                 } else {
