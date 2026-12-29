@@ -364,7 +364,29 @@ impl ModuleBuilder<'_> {
         let position = facts
             .type_id_at(&self.path, span.start, span.end)
             .and_then(|id| self.tuple_position(facts, id, span, item));
-        self.tuple_element_at(read, item, position, false, body)
+        let may_miss = self.reads_open_tuple_part(facts, span, receiver_span);
+        self.tuple_element_at(read, item, position, may_miss, body)
+    }
+
+    /// Whether the element read at `span` may be one of the `...T` of the tuple at
+    /// `receiver_span`: how many those are is what `T` says, so one past the last
+    /// is `undefined` as in a list. A type written out before it has an element.
+    fn reads_open_tuple_part(
+        &self,
+        facts: &TsTypeFacts,
+        span: oxc::span::Span,
+        receiver_span: oxc::span::Span,
+    ) -> bool {
+        let read = facts.type_id_at(&self.path, span.start, span.end);
+        facts
+            .type_at(&self.path, receiver_span.start, receiver_span.end)
+            .into_iter()
+            .flat_map(|receiver| match &receiver.kind {
+                TsTypeKind::Tuple { elements, .. } => elements.as_slice(),
+                _ => &[],
+            })
+            .take_while(|element| Some(element.ty) != read)
+            .any(|element| element.kind == TsTupleElementKind::Variadic)
     }
 
     /// `element`, what the array pattern at `pattern` reads at `position` of a
@@ -2044,6 +2066,20 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
+    /// Whether the checker leaves part of the type written at `start..end` open
+    /// until its type parameters are known.
+    pub(in crate::lowering) fn type_node_is_deferred(&self, start: u32, end: u32) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let Some(id) = facts.type_node_id_at(&self.path, start, end) else {
+            return false;
+        };
+        let mut names = TypeParameterNames::default();
+        collect_type_parameter_names(facts, id, &mut names, 0);
+        names.opaque
+    }
+
     /// The type parameters the return types of `call`'s callee name, by their
     /// source names: `None` without facts or a signature to read.
     fn checker_callee_return_names(
@@ -3082,7 +3118,7 @@ impl Respeller<'_, '_> {
                 ),
             TsTypeKind::TypeParameter { name, is_this, .. } => self.type_parameter(name, *is_this),
             TsTypeKind::Array { element, readonly } => {
-                let element = self.respell(*element, depth)?;
+                let element = self.element(*element, depth)?;
                 Some(format!(
                     "{}({element})[]",
                     if *readonly { "readonly " } else { "" }
@@ -3280,6 +3316,16 @@ impl Respeller<'_, '_> {
             return self.builder.this_type.as_ref().map(|_| "this".to_owned());
         }
         self.builder.types.param_type(name).map(|_| name.to_owned())
+    }
+
+    /// The type of the elements of an array. One of `void` holds what functions
+    /// of the type `() => void` answered, which may be anything:
+    /// `[1, 2].map(log)` keeps the values `log` returned.
+    fn element(&self, element: TsTypeId, depth: usize) -> Option<String> {
+        if matches!(self.facts.types.get(element)?.kind, TsTypeKind::Void) {
+            return Some("unknown".to_owned());
+        }
+        self.respell(element, depth)
     }
 
     /// `[A, B?, ...C[]]`, optionally `readonly`; [`SHARED_TUPLE`] of it when the
@@ -3744,6 +3790,28 @@ fn signature_parameter(
         .parameters
         .get(index)
         .map(|parameter| parameter.ty)
+}
+
+/// The type the argument at `index` is passed to `signature` at: its
+/// parameter's, or what the rest parameter is a list of. None for an argument
+/// the signature does not take, and for a rest whose type does not say what it
+/// collects (`...args: A`).
+pub(in crate::lowering) fn argument_type(
+    facts: &TsTypeFacts,
+    signature: &TsSignature,
+    index: usize,
+) -> Option<TsTypeId> {
+    let fixed = signature.parameters.len() - usize::from(signature.has_rest);
+    if index < fixed {
+        return signature.parameters.get(index).map(|param| param.ty);
+    }
+    let collected = signature.parameters.get(fixed)?.ty;
+    match &facts.types.get(collected)?.kind {
+        TsTypeKind::Array { element, .. } => Some(*element),
+        TsTypeKind::Tuple { elements, .. } => elements.get(index - fixed).map(|element| element.ty),
+        TsTypeKind::Any => Some(collected),
+        _ => None,
+    }
 }
 
 /// Whether `ty` is a tuple type, or a union of tuple types.

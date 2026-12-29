@@ -52,3 +52,4 @@ no error 7
 no error 8
 8 int too large to convert to float
 10 6
+repr 3.0 3.0

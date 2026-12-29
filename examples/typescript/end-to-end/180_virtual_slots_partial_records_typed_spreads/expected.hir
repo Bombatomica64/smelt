@@ -1,19 +1,19 @@
 module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_spreads/input.ts (ModuleId(0))
   body BodyId(31)
   items
-    class Shape fields [Public name: fn() -> String, Public sides: fn() -> Float] constructor Some(ItemId(10)) methods [ItemId(7), ItemId(8), ItemId(9)] implements []
-    class Square fields [] constructor Some(ItemId(14)) methods [ItemId(12), ItemId(13)] implements []
-    class Tile fields [] constructor Some(ItemId(16)) methods [] implements []
-    class Counter fields [Public items: List<Float>, Public accept: fn(Float) -> Bool] constructor Some(ItemId(20)) methods [ItemId(18), ItemId(19)] implements []
-    class Plain fields [] constructor Some(ItemId(22)) methods [] implements []
+    class Shape fields [Public name: fn() -> String, Public sides: fn() -> Float] constructor Some(ItemId(12)) methods [ItemId(9), ItemId(10), ItemId(11)] implements []
+    class Square fields [] constructor Some(ItemId(16)) methods [ItemId(14), ItemId(15)] implements []
+    class Tile fields [] constructor Some(ItemId(18)) methods [] implements []
+    class Counter fields [Public items: List<Float>, Public accept: fn(Float) -> Bool] constructor Some(ItemId(22)) methods [ItemId(20), ItemId(21)] implements []
+    class Plain fields [] constructor Some(ItemId(24)) methods [] implements []
     interface Parsed<T> fields [Public value: T] methods []
-    class Parser fields [Public validate: fn(T) -> Bool, Public parse: fn(String) -> Parsed<T>, Public fallback: fn() -> T] constructor Some(ItemId(26)) methods [ItemId(24), ItemId(25)] implements []
-    class YearParser fields [Public validate: fn(Float) -> Bool] constructor Some(ItemId(31)) methods [ItemId(28), ItemId(29), ItemId(30)] implements []
-    class StrictYear fields [] constructor Some(ItemId(34)) methods [ItemId(33)] implements []
+    class Parser fields [Public validate: fn(T) -> Bool, Public parse: fn(String) -> Parsed<T>, Public fallback: fn() -> T] constructor Some(ItemId(28)) methods [ItemId(26), ItemId(27)] implements []
+    class YearParser fields [Public validate: fn(Float) -> Bool] constructor Some(ItemId(33)) methods [ItemId(30), ItemId(31), ItemId(32)] implements []
+    class StrictYear fields [] constructor Some(ItemId(36)) methods [ItemId(35)] implements []
     interface Pair<T> fields [Public left: T, Public right: T, Public swap: fn() -> Pair<T>] methods [Public swap() -> Pair<T>]
     fn make_pair<T> owner Module
     fn apply owner Module
-    class Lists fields [Public items: List<List<String>>] constructor Some(ItemId(37)) methods [ItemId(36)] implements []
+    class Lists fields [Public items: List<List<String>>] constructor Some(ItemId(39)) methods [ItemId(38)] implements []
     interface Options fields [Public origin: String, Public credentials?: Optional<Bool>, Public max_age?: Optional<Float>] methods []
     fn merge owner Module
   locals
@@ -231,17 +231,17 @@ interned types
   t36 = Optional<String>
   t37 = PartialOptions
   t38 = fn(PartialOptions) -> Options
-  t39 = Shape
-  t40 = None
-  t41 = Square
-  t42 = Tile
-  t43 = Counter
-  t44 = Parser<T>
-  t45 = YearParser
-  t46 = StrictYear
-  t47 = fn() -> Pair<T>
-  t48 = fn() -> Pair<T>
-  t49 = fn(T, T) -> Pair<T>
+  t39 = fn() -> Pair<T>
+  t40 = fn() -> Pair<T>
+  t41 = fn(T, T) -> Pair<T>
+  t42 = Shape
+  t43 = None
+  t44 = Square
+  t45 = Tile
+  t46 = Counter
+  t47 = Parser<T>
+  t48 = YearParser
+  t49 = StrictYear
   t50 = Lists
   t51 = fn(List<String>, Float, List<List<String>>) -> String
   t52 = List<Unknown>

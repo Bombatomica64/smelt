@@ -1753,7 +1753,7 @@ impl AppBase {
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_2: SmeltList<JsString> = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone();
-    let _smelt_tmp_3: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
+    let _smelt_tmp_3: JsString = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone() + &closure_arg_0;
     let _smelt_tmp_4: f64 = { let smelt_push_item = _smelt_tmp_3; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_5: f64 = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.len() as f64;
     _smelt_tmp_5
@@ -1764,8 +1764,8 @@ impl AppBase {
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_5: JsString;
-    let full: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
-    let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full.clone());
+    let full: JsString = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone() + &closure_arg_0;
+    let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full);
     let _smelt_tmp_5: JsString = if _smelt_tmp_4 { JsString::from("hit ") + &full } else { JsString::from("miss ") + &full };
     _smelt_tmp_5
     }
@@ -1796,7 +1796,7 @@ impl App {
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_2: SmeltList<JsString> = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone();
-    let _smelt_tmp_3: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
+    let _smelt_tmp_3: JsString = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone() + &closure_arg_0;
     let _smelt_tmp_4: f64 = { let smelt_push_item = _smelt_tmp_3; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_5: f64 = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.len() as f64;
     _smelt_tmp_5
@@ -1807,8 +1807,8 @@ impl App {
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_5: JsString;
-    let full: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
-    let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full.clone());
+    let full: JsString = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone() + &closure_arg_0;
+    let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full);
     let _smelt_tmp_5: JsString = if _smelt_tmp_4 { JsString::from("hit ") + &full } else { JsString::from("miss ") + &full };
     _smelt_tmp_5
     }
@@ -1839,7 +1839,7 @@ impl PlainApp {
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_2: SmeltList<JsString> = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone();
-    let _smelt_tmp_3: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
+    let _smelt_tmp_3: JsString = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone() + &closure_arg_0;
     let _smelt_tmp_4: f64 = { let smelt_push_item = _smelt_tmp_3; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_5: f64 = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.len() as f64;
     _smelt_tmp_5
@@ -1850,8 +1850,8 @@ impl PlainApp {
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_5: JsString;
-    let full: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
-    let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full.clone());
+    let full: JsString = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone() + &closure_arg_0;
+    let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full);
     let _smelt_tmp_5: JsString = if _smelt_tmp_4 { JsString::from("hit ") + &full } else { JsString::from("miss ") + &full };
     _smelt_tmp_5
     }

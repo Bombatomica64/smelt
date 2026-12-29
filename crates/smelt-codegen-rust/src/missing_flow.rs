@@ -1,0 +1,212 @@
+//! Which variables of a function a missing value of a type parameter reaches.
+//!
+//! [`crate::missing_elements`] finds the operations that make one, and this
+//! module follows it from there: a copy of a variable that may hold one may,
+//! and so may a list it was put in, a function it was given to, and what comes
+//! out of either. A variable the walk does not reach holds a value of its
+//! declared type, so a question about it has the answer of that value.
+//!
+//! Every operation counts, one this module knows nothing of included: a write to a
+//! property, a `Map`, a variable a closure captures, a call of a function another
+//! one returned. A function whose body is not known here is a maker of its own
+//! ([`crate::missing_elements`]): what it answers may be missing, and so may what
+//! is in a container it is given.
+//!
+//! The walk does not order the operations and keeps no path apart. One
+//! operation joins every variable it mentions: a container or a function among
+//! them may hold what any other one holds, and the result may too. Reaching too
+//! much costs a function its type parameter and never a wrong answer.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the walk is shared with the search and the lifting"
+)]
+
+use std::collections::{HashMap, HashSet};
+
+use smelt_hir::{Type, TypeId};
+use smelt_mir::{
+    BodyOwner, Callee, LocalId, Mir, MirBody, Operand, Read, Rvalue, Statement, Terminator,
+};
+
+use crate::generic_bindings::visit_type_params;
+
+/// A variable of one body of a function: its own, or a closure's.
+pub(crate) type Variable = (BodyOwner, LocalId);
+
+/// What the operations of one function pass between its variables.
+#[derive(Debug, Default)]
+pub(crate) struct MissingFlow {
+    /// The variables each one passes its value to.
+    passes: HashMap<Variable, Vec<Variable>>,
+}
+
+impl MissingFlow {
+    /// Add what `body`, whose closures are made in it, passes.
+    pub(crate) fn add_body(&mut self, mir: &Mir, body: MirBody<'_>) {
+        let walk = Walk { mir, body };
+        for block in body.blocks {
+            for statement in &block.statements {
+                walk.statement(self, statement);
+            }
+            if let Some(terminator) = &block.terminator {
+                walk.terminator(self, terminator);
+            }
+        }
+    }
+
+    /// The variables that `sources` reach, themselves included.
+    pub(crate) fn reached_from(
+        &self,
+        sources: impl IntoIterator<Item = Variable>,
+    ) -> HashSet<Variable> {
+        let mut pending: Vec<Variable> = sources.into_iter().collect();
+        let mut reached = HashSet::new();
+        while let Some(variable) = pending.pop() {
+            if reached.insert(variable) {
+                pending.extend(self.passes.get(&variable).into_iter().flatten().copied());
+            }
+        }
+        reached
+    }
+
+    /// Record that `from` passes its value to `to`.
+    fn pass(&mut self, from: Variable, to: Variable) {
+        if from != to {
+            self.passes.entry(from).or_default().push(to);
+        }
+    }
+}
+
+/// One body walked.
+struct Walk<'mir> {
+    /// The program.
+    mir: &'mir Mir,
+    /// The body.
+    body: MirBody<'mir>,
+}
+
+impl Walk<'_> {
+    /// The variable `local` of the body, when its type mentions a type
+    /// parameter.
+    fn variable(&self, local: LocalId) -> Option<Variable> {
+        self.mentioned_type(local).map(|_| (self.body.owner, local))
+    }
+
+    /// The type of `local`, when it mentions a type parameter.
+    fn mentioned_type(&self, local: LocalId) -> Option<TypeId> {
+        self.body
+            .local_decl(local)
+            .map(|decl| decl.ty)
+            .filter(|ty| visit_type_params(self.mir, *ty, &mut |_| true))
+    }
+
+    /// Whether `local` may hold a value it is given later: a container, or a
+    /// function. A bare value holds what it was assigned.
+    fn is_holder(&self, local: LocalId) -> bool {
+        self.mentioned_type(local).is_some_and(|ty| {
+            let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
+            !matches!(self.mir.types.get(payload), Some(Type::TypeParam { .. }))
+        })
+    }
+
+    /// Record what `statement` passes.
+    fn statement(&self, flow: &mut MissingFlow, statement: &Statement) {
+        let mut read = Vec::new();
+        statement.reads(|found| match found {
+            Read::Operand(operand) => read_locals(operand, &mut read),
+            Read::Base(local) => read.push(local),
+        });
+        let is_new = statement.value().is_some_and(makes_new);
+        self.join(flow, &read, statement.defs(), is_new);
+        if let Some(value) = statement.value() {
+            self.closure(flow, value, statement.defs());
+        }
+    }
+
+    /// Record what `terminator` passes.
+    fn terminator(&self, flow: &mut MissingFlow, terminator: &Terminator) {
+        let mut read = Vec::new();
+        terminator.reads(|operand| read_locals(operand, &mut read));
+        let is_new = matches!(terminator, Terminator::Call { callee: Callee::Op(value, _), .. }
+            if makes_new(value));
+        self.join(flow, &read, terminator.defs(), is_new);
+    }
+
+    /// Record that one operation reads the locals `read` and defines `dest`. What
+    /// it defines may be one of the containers it read, unless it `is_new`.
+    fn join(&self, flow: &mut MissingFlow, read: &[LocalId], dest: Option<LocalId>, is_new: bool) {
+        let holders: Vec<Variable> = read
+            .iter()
+            .filter(|local| self.is_holder(**local))
+            .filter_map(|local| self.variable(*local))
+            .collect();
+        let result = dest.and_then(|local| self.variable(local));
+        for from in read.iter().filter_map(|local| self.variable(*local)) {
+            for to in holders.iter().copied().chain(result) {
+                flow.pass(from, to);
+            }
+        }
+        let handle = dest.filter(|local| !is_new && self.is_holder(*local));
+        if let Some(from) = handle.and_then(|local| self.variable(local)) {
+            for to in &holders {
+                flow.pass(from, *to);
+            }
+        }
+    }
+
+    /// Record what the closure `value` makes, held by `dest`, shares with this
+    /// body: what it captures, what it is called with and what it answers.
+    fn closure(&self, flow: &mut MissingFlow, value: &Rvalue, dest: Option<LocalId>) {
+        let Rvalue::Closure { id, .. } = value else {
+            return;
+        };
+        let Some(closure) = self.mir.closure(*id) else {
+            return;
+        };
+        let inner = Walk {
+            mir: self.mir,
+            body: closure.as_mir_body(),
+        };
+        for capture in &closure.captures {
+            let outside = self.variable(capture.source_local);
+            let inside = capture.target_local.and_then(|local| inner.variable(local));
+            if let (Some(source), Some(target)) = (outside, inside) {
+                flow.pass(source, target);
+                flow.pass(target, source);
+            }
+        }
+        let Some(held) = dest.and_then(|local| self.variable(local)) else {
+            return;
+        };
+        for param in inner.body.params {
+            if let Some(given) = inner.variable(*param) {
+                flow.pass(held, given);
+            }
+        }
+        for block in inner.body.blocks {
+            if let Some(Terminator::Return(operand)) = &block.terminator {
+                let mut answered = Vec::new();
+                read_locals(operand, &mut answered);
+                for answer in answered
+                    .into_iter()
+                    .filter_map(|local| inner.variable(local))
+                {
+                    flow.pass(answer, held);
+                }
+            }
+        }
+    }
+}
+
+/// Whether `value` makes a list or a closure: what is put in it later is in
+/// nothing it was made from.
+fn makes_new(value: &Rvalue) -> bool {
+    smelt_mir::rvalue_mints_fresh_list(value) || matches!(value, Rvalue::Closure { .. })
+}
+
+/// Add the locals `operand` reads to `found`.
+fn read_locals(operand: &Operand, found: &mut Vec<LocalId>) {
+    if let Some(place) = operand.place() {
+        place.read_locals(&mut |local| found.push(local));
+    }
+}

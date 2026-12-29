@@ -203,7 +203,8 @@ pub(super) fn for_each_body(
         }
     }
     // Closures whose owner could not be found (none in well-formed MIR) are
-    // visited in a context with no type parameters in scope.
+    // visited in a context with no type parameters in scope. A function item's
+    // declared value is not of the program: it is what untyped code calls.
     if let Some(first) = mir.functions.first() {
         let mut emitter = FunctionEmitter::new(mir, context, first)?;
         emitter.erase_own_generics();
@@ -211,6 +212,7 @@ pub(super) fn for_each_body(
             .closures
             .iter()
             .filter(|closure| !owners.contains_key(&closure.id))
+            .filter(|closure| !mir.is_declared_value(closure))
         {
             let body = closure.as_mir_body();
             visit(&emitter, body, &body_file(mir, body))?;

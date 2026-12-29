@@ -437,6 +437,7 @@ impl ModuleBuilder<'_> {
             let owner = TypeParamOwner {
                 module: Some(declared.module.clone()),
                 item: declared.name.clone(),
+                written: None,
             };
             self.type_param_owners.insert(param.span.start, owner);
         }

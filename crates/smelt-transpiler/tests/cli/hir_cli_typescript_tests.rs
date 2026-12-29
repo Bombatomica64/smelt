@@ -2642,8 +2642,9 @@ fn build_adapts_a_callback_typed_at_the_callee_parameter_of_a_namespace_call() -
     // import the arrow's parameter keeps the callee's own `T`, which is out of
     // scope at the call and renders erased, while the initial value pins the
     // site at `T = number`. Passing the closure unadapted was E0271.
-    // Behaviour: Node prints 15. Types: the adapter is declared at the pinned
-    // `f64`, and the initial value stays a plain `f64`.
+    // Behaviour: Node prints 15. Types: the closure itself is written at the
+    // pinned `f64`, with no adapter around it, and the initial value stays a
+    // plain `f64`.
     let files: &[(&str, &str)] = &[
         (
             "src/lib.ts",
@@ -2671,11 +2672,11 @@ console.log(lib.iterate(5, (acc, idx) => acc + idx, 0));
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure(
-        generated.contains("move |smelt_arg0: &f64, smelt_arg1: f64| -> f64"),
-        "the callback adapter is declared at the pinned T = f64",
+        generated.contains("iterate(5.0, &|&closure_arg_0: &f64, closure_arg_1: f64| -> f64 {"),
+        "the callback is written at the pinned T = f64",
     )?;
     ensure(
-        generated.contains(" } }, 0.0)"),
+        generated.contains("}, 0.0);"),
         "the initial value is passed as a plain f64",
     )?;
     let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;

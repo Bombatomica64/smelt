@@ -1,5 +1,6 @@
 """Generic functions that also append to a list argument, one of each language."""
 
+from collections.abc import Callable
 from typing import TypeVar
 
 from keeping import Shelf, keepLater, keepPair
@@ -15,6 +16,15 @@ class Shape:
         if not isinstance(other, Shape):
             return NotImplemented
         return Shape(self.sides + other.sides)
+
+    def merge(self, other: object) -> "Shape":
+        if not isinstance(other, Shape):
+            return NotImplemented
+        return self + other
+
+
+def asked(answer: Callable[[str], str | None], name: str) -> bool:
+    return answer(name) is None
 
 
 def keep_some(value: T, seen: list[T]) -> T | None:
@@ -61,6 +71,10 @@ def main() -> None:
     before = shelf.keep("c")
     if before is not None and shelf.first is not None:
         print(before.upper(), shelf.first.upper())
+    empty = Shelf()
+    print(empty.merge("x"), shelf.merge("x"), square.merge(square).sides)
+    keep = empty.keep
+    print(keep("d"), keep("e"), asked(Shelf().keep, "f"), asked(empty.keep, "g"))
 
 
 main()

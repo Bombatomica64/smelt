@@ -9,9 +9,9 @@ use crate::verified_program;
 /// `null` or `undefined`, and an absent value that is asserted (`v!`, `v as
 /// T`) and goes on unchanged.
 ///
-/// Type preservation, on the same source: a function whose reads are all
-/// proven is emitted generic. One that asserts keeps the erased carrier, the
-/// only place its absent value fits.
+/// Type preservation, on the same source: every one of them is emitted generic,
+/// one that asserts too. What its absent value is, the type it is asserted to
+/// be says.
 #[test]
 fn narrowed_optional_generics() -> TestResult {
     let program = verified_program("narrowed_optional_generics", &[])?;
@@ -25,16 +25,12 @@ fn narrowed_optional_generics() -> TestResult {
         "must",
         "each",
         "first_present",
+        "assert_present",
+        "assert_given",
     ] {
         ensure(
             program.contains(&format!("pub(crate) fn {name}<T: ")),
             format!("`{name}` lost its type parameter:\n{program}"),
-        )?;
-    }
-    for name in ["assert_present", "assert_given"] {
-        ensure(
-            program.contains(&format!("pub(crate) fn {name}(v: Option<SmeltUnknown>)")),
-            format!("`{name}` cannot hand an absent value on:\n{program}"),
         )?;
     }
     Ok(())

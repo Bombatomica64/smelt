@@ -10,3 +10,4 @@ text s null object 3
 object plain null function number 4
 null text a null A
 undefined null b
+text a number 2 boolean true

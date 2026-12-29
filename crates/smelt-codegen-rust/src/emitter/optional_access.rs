@@ -33,7 +33,7 @@ impl FunctionEmitter<'_> {
                     && field_absence == dest_absence
                 {
                     let mapped = self.optional_inner_map_expr(&value, field_inner, dest_inner)?;
-                    return Ok(receiver_text.postfix(format!(
+                    return Ok(receiver_text.read_in_place().postfix(format!(
                         ".as_ref().and_then(|_smelt_value| {mapped})",
                         mapped = mapped.delimited()
                     )));
@@ -41,14 +41,14 @@ impl FunctionEmitter<'_> {
                 if let Some(erased) =
                     self.erased_field_optional_map_expr(&value, field_ty, dest_inner)?
                 {
-                    return Ok(receiver_text.postfix(format!(
+                    return Ok(receiver_text.read_in_place().postfix(format!(
                         ".as_ref().and_then(|_smelt_value| {erased})",
                         erased = erased.delimited()
                     )));
                 }
                 let mapped =
                     self.rendered_at_type(&value, field_ty, dest_inner, &self.render_scope())?;
-                return Ok(receiver_text.postfix(format!(
+                return Ok(receiver_text.read_in_place().postfix(format!(
                     ".as_ref().map(|_smelt_value| {mapped})",
                     mapped = mapped.delimited()
                 )));
@@ -59,7 +59,7 @@ impl FunctionEmitter<'_> {
             } else {
                 self.default_value(dest_ty)?
             };
-            Ok(receiver_text.postfix(format!(
+            Ok(receiver_text.read_in_place().postfix(format!(
                 ".as_ref().map_or({}, |_smelt_value| {mapped})",
                 absent.delimited(),
                 mapped = mapped.delimited()
@@ -231,7 +231,7 @@ impl FunctionEmitter<'_> {
                 from_end,
                 result_ty,
             )?;
-            Ok(receiver_text.postfix(format!(
+            Ok(receiver_text.read_in_place().postfix(format!(
                 ".as_ref().and_then(|_smelt_value| {value})",
                 value = value.delimited()
             )))
@@ -275,7 +275,7 @@ impl FunctionEmitter<'_> {
                 }
             };
             if is_optional {
-                return Ok(receiver_text.postfix(format!(
+                return Ok(receiver_text.read_in_place().postfix(format!(
                     ".as_ref().map(|_smelt_value| _smelt_value.{rust_method_name}())"
                 )));
             }
@@ -323,11 +323,11 @@ impl FunctionEmitter<'_> {
         }
         if is_optional {
             if flattens {
-                return Ok(receiver_text.postfix(format!(
+                return Ok(receiver_text.read_in_place().postfix(format!(
                     ".as_ref().and_then(|_smelt_value| _smelt_value.{method_name}({args_text}))"
                 )));
             }
-            Ok(receiver_text.postfix(format!(
+            Ok(receiver_text.read_in_place().postfix(format!(
                 ".as_ref().map(|_smelt_value| _smelt_value.{method_name}({args_text}))"
             )))
         } else if flattens {
@@ -478,7 +478,17 @@ impl FunctionEmitter<'_> {
         fallback: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(optional)?) else {
+        let optional_ty = self.operand_ty(optional)?;
+        // What an object holds under a property of another type, read as it is.
+        if self.mir.types.get(optional_ty) == Some(&Type::Unknown) {
+            let chosen = RustExpr::atom(format!(
+                "match {} {{ SmeltUnknown::Undefined => {}, smelt_value => smelt_value }}",
+                self.value_at_type(optional, optional_ty)?.delimited(),
+                self.value_at_type(fallback, optional_ty)?.delimited()
+            ));
+            return self.rendered_at_type(&chosen, optional_ty, dest_ty, &self.render_scope());
+        }
+        let Some(Type::Optional(inner, _)) = self.mir.types.get(optional_ty) else {
             return Err(EmitError::new("a parameter default reads an optional"));
         };
         let optional_text = self.operand_expr(optional)?;
@@ -1020,7 +1030,7 @@ impl FunctionEmitter<'_> {
                         // adapter — the same treatment the non-optional read
                         // gives this operand (`unknown_index_expr`).
                         let scrutinee =
-                            self.erase_concrete_union_expr(&index_text.cloned_value(), index_ty)?;
+                            self.erased_to_inspect(&index_text.cloned_value(), index_ty)?;
                         RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                             "match {scrutinee} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Number), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), scrutinee = scrutinee.delimited()
                         )))
@@ -1040,6 +1050,23 @@ impl FunctionEmitter<'_> {
                 // converted it.
                 let result_is_string = self.mir.types.get(result_ty).is_some_and(Type::is_text);
                 let result_is_erased = matches!(self.mir.types.get(result_ty), Some(Type::Unknown));
+                // `null` is an absent value for a type that has none of its own:
+                // the `null` of a `[number, null]` read as `number | null`.
+                let holds_null = matches!(
+                    self.mir.types.get(result_ty),
+                    Some(
+                        Type::Unknown
+                            | Type::TypeParam { .. }
+                            | Type::Union(_)
+                            | Type::IndexedAccess { .. }
+                            | Type::Never
+                    ) | None
+                ) || self.is_erased_class_type(result_ty);
+                let absent = if holds_null {
+                    "SmeltUnknown::Undefined"
+                } else {
+                    "SmeltUnknown::Undefined | SmeltUnknown::Null"
+                };
                 // The element this arm reads is a `SmeltUnknown` BY
                 // CONSTRUCTION: it comes out of the runtime-narrowing `match`
                 // above, not out of a MIR local. So the conversion is an
@@ -1105,7 +1132,7 @@ impl FunctionEmitter<'_> {
                 };
                 let object_some = if result_is_string {
                     self.carrier_format(self.carrier()?, format_args!(
-                        "match {object_field} {{ SmeltUnknown::Undefined => None, SmeltUnknown::String(smelt_value) => Some({}), other => Some({}) }}",
+                        "match {object_field} {{ {absent} => None, SmeltUnknown::String(smelt_value) => Some({}), other => Some({}) }}",
                         self.text_from_unknown_string("smelt_value"),
                         self.text_from_string("other.to_string()"),
                     ))
@@ -1113,7 +1140,7 @@ impl FunctionEmitter<'_> {
                     self.carrier_format(self.carrier()?, format_args!("match {object_field} {{ SmeltUnknown::Undefined => None, smelt_value => Some(smelt_value) }}"))
                 } else {
                     self.carrier_format(self.carrier()?, format_args!(
-                        "match {object_field} {{ SmeltUnknown::Undefined => None, _smelt_element => Some({element_text}) }}"
+                        "match {object_field} {{ {absent} => None, _smelt_element => Some({element_text}) }}"
                     ))
                 };
                 let primitive_none = self.carrier_format(self.carrier()?, format_args!(
@@ -1127,7 +1154,7 @@ impl FunctionEmitter<'_> {
                 // scrutinee. The non-optional index read already erases here
                 // (see `place.rs`'s `Type::Union` arm).
                 let scrutinee =
-                    self.erase_concrete_union_expr(&receiver_text.cloned_value(), receiver_ty)?;
+                    self.erased_to_inspect(&receiver_text.cloned_value(), receiver_ty)?;
                 // A string key is a property name on every arm: `arr["1"]` reads an
                 // element, `arr["length"]` a property, `arr["x"]` nothing.
                 if self
@@ -1137,7 +1164,7 @@ impl FunctionEmitter<'_> {
                     .is_some_and(Type::is_text)
                 {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "match {scrutinee} {{ smelt_indexed @ (SmeltUnknown::String(_) | SmeltUnknown::Array(_)) => match smelt_get_unknown_field(&smelt_indexed, &{key_text}).clone() {{ SmeltUnknown::Undefined => None, _smelt_element => Some({element_text}) }}, SmeltUnknown::Object(smelt_values) => {object_some}, {primitive_none}, }}", scrutinee = scrutinee.delimited(), key_text = key_text.tight()
+                        "match {scrutinee} {{ smelt_indexed @ (SmeltUnknown::String(_) | SmeltUnknown::Array(_)) => match smelt_get_unknown_field(&smelt_indexed, &{key_text}).clone() {{ {absent} => None, _smelt_element => Some({element_text}) }}, SmeltUnknown::Object(smelt_values) => {object_some}, {primitive_none}, }}", scrutinee = scrutinee.delimited(), key_text = key_text.tight()
                     ))));
                 }
                 // A JavaScript subscript `value?.[key]` is one property read
@@ -1157,7 +1184,7 @@ impl FunctionEmitter<'_> {
                         element_text
                     };
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "match {read} {{ SmeltUnknown::Undefined => None, _smelt_element => Some({present}) }}",
+                        "match {read} {{ {absent} => None, _smelt_element => Some({present}) }}",
                         read = read.delimited()
                     ))));
                 }

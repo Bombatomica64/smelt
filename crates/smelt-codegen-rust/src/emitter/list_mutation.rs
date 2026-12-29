@@ -718,9 +718,8 @@ impl FunctionEmitter<'_> {
         // ordering for every element surface it supports; a Python receiver
         // (`sort()` with no key, `returns_list == false`) keeps source-native
         // scalar ordering and only borrows the JS coercion for erased items.
-        if let Some(sort_call) = self.js_default_sort_call_expr(element_ty, &list_mut)?
-            && (returns_list || !self.element_sorts_natively(element_ty))
-        {
+        if returns_list || self.sorts_as_erased(element_ty) {
+            let sort_call = self.js_default_sort_call_expr(element_ty, &list_mut)?;
             return Ok(RustExpr::atom(format!(
                 "{{ {sort_call}; {result_text} }}",
                 sort_call = sort_call.delimited(),
@@ -738,83 +737,6 @@ impl FunctionEmitter<'_> {
             _ => Err(EmitError::new(
                 "list sort supports bool, int, float, string, and erased items",
             )),
-        }
-    }
-
-    /// True when the element type has a native Rust ordering usable directly by
-    /// a Python-style `list.sort()` (booleans, integers, floats, strings).
-    fn element_sorts_natively(&self, element_ty: TypeId) -> bool {
-        matches!(
-            self.mir.types.get(element_ty),
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr)
-        )
-    }
-
-    /// Emit the `sort_by(..)` CALL (no surrounding block, no trailing `;`) that
-    /// implements JavaScript's comparator-less `Array.prototype.sort` for
-    /// `element_ty`, or `None` when the element type has no modeled `ToString`.
-    ///
-    /// JavaScript's default sort compares elements by their `ToString`
-    /// coercion, never numerically. Scalars stringify directly; the erased
-    /// surfaces (`unknown`, concrete unions, `never`, and a leaked non-scoped
-    /// type parameter, all of which render as `SmeltUnknown`) go through the
-    /// shared string-coercion match, with concrete unions projected via
-    /// `into_smelt_unknown` first so the match sees the erased shape.
-    ///
-    /// A type parameter that IS in scope renders as a real generic (`T`) with no
-    /// `into_smelt_unknown`, so it is deliberately excluded. Structured concrete
-    /// shapes (nested lists, records) are excluded for the same reason: their JS
-    /// `ToString` is not modeled yet.
-    ///
-    /// `sort_by` is stable, so equal-key values keep their original order, which
-    /// is what the JS default sort does for values sharing a `ToString`.
-    ///
-    /// Factored out of the comparator-less path so the optional-comparator path
-    /// (`array.sort(maybeCompare)`) can reuse the exact same ordering in its
-    /// `None` arm.
-    fn js_default_sort_call_expr(
-        &self,
-        element_ty: TypeId,
-        list_text: &RustExpr,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        match self.mir.types.get(element_ty) {
-            // JavaScript's default order compares strings by code unit, which
-            // is `JsString`'s own order.
-            Some(Type::String) => Ok(Some(
-                list_text.postfix(".sort_by(|left, right| left.cmp(right))"),
-            )),
-            Some(Type::Bool | Type::Int | Type::FixedInt(_) | Type::Float | Type::PyStr) => {
-                Ok(Some(list_text.postfix(
-                    ".sort_by(|left, right| left.to_string().cmp(&right.to_string()))",
-                )))
-            }
-            Some(Type::TypeParam { name }) if self.current_function_has_type_param(*name) => {
-                Ok(None)
-            }
-            Some(Type::Unknown | Type::Union(_) | Type::Never | Type::TypeParam { .. }) => {
-                let left_key = self.js_string_coercion_match_expr(
-                    &self.erase_concrete_union_expr(
-                        &RustExpr::path("smelt_left").cloned_value(),
-                        element_ty,
-                    )?,
-                    self.absent_spelling(),
-                    self.indexes_utf16(),
-                )?;
-                let right_key = self.js_string_coercion_match_expr(
-                    &self.erase_concrete_union_expr(
-                        &RustExpr::path("smelt_right").cloned_value(),
-                        element_ty,
-                    )?,
-                    self.absent_spelling(),
-                    self.indexes_utf16(),
-                )?;
-                Ok(Some(list_text.postfix(format!(
-                    ".sort_by(|smelt_left, smelt_right| ({left_key}).cmp(&({right_key})))",
-                    left_key = left_key.delimited(),
-                    right_key = right_key.delimited()
-                ))))
-            }
-            _ => Ok(None),
         }
     }
 
@@ -860,11 +782,7 @@ impl FunctionEmitter<'_> {
         // is matched here, exactly as hand-written Rust would; it is not erased
         // to `SmeltUnknown`.
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(comparator_ty).cloned() {
-            let Some(default_sort) = self.js_default_sort_call_expr(element_ty, list_text)? else {
-                return Err(EmitError::new(
-                    "array sort with an optional comparator needs a default ordering for its element type",
-                ));
-            };
+            let default_sort = self.js_default_sort_call_expr(element_ty, list_text)?;
             let some_arm = self.list_sort_comparator_call_expr(
                 inner,
                 element_ty,
@@ -931,13 +849,13 @@ impl FunctionEmitter<'_> {
             .zip(["smelt_left", "smelt_right"])
         {
             let given = self.rendered_at_type(
-                &RustExpr::path(item).cloned_value(),
+                &RustExpr::reference(item).cloned_value(),
                 element_ty,
                 param_ty,
                 &self.render_scope(),
             )?;
             args.push(
-                self.callback_call_arg_expr(function_ty, index, param_ty, given.into_string())
+                self.callback_call_arg_expr(function_ty, index, param_ty, &given)
                     .into_string(),
             );
         }
@@ -963,30 +881,5 @@ impl FunctionEmitter<'_> {
             ".sort_by(|{items}| {{ {undefined_last}let smelt_ordering = ({comparator_ident})({args}){thrown}{ordering_coercion}; if smelt_ordering < 0.0 {{ std::cmp::Ordering::Less }} else if smelt_ordering > 0.0 {{ std::cmp::Ordering::Greater }} else {{ std::cmp::Ordering::Equal }} }})",
             args = args.join(", ")
         )))
-    }
-
-    /// What a comparison of the elements `smelt_left` and `smelt_right` does
-    /// before it asks the comparator: JavaScript puts each `undefined` last and
-    /// calls no comparator for it. Empty where no element is `undefined`.
-    fn undefined_last_test(&self, element_ty: TypeId) -> Result<String, EmitError> {
-        let test = |side: &str| -> Result<String, EmitError> {
-            Ok(if self.is_undefined_optional(element_ty) {
-                format!("{side}.is_none()")
-            } else if self.renders_erased(element_ty)? {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!("matches!({side}, SmeltUnknown::Undefined)"),
-                )
-            } else {
-                String::new()
-            })
-        };
-        let (left, right) = (test("smelt_left")?, test("smelt_right")?);
-        if left.is_empty() {
-            return Ok(String::new());
-        }
-        Ok(format!(
-            "if {left} || {right} {{ return {left}.cmp(&{right}); }} "
-        ))
     }
 }

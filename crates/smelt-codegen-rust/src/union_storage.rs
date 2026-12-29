@@ -69,9 +69,15 @@ fn union_member_is_concrete(
             | Type::Tuple(_)
             | Type::Function(_)
             | Type::GeneratorResult { .. }),
-        ) => container
-            .children()
-            .all(|child| union_member_is_concrete(mir, child, is_generic_arm)),
+        ) => {
+            // A key type of only `None` is what a `{}` that nothing fills has, and
+            // no Rust type says which dictionary that is.
+            let is_never_filled = matches!(container, Type::Dict(key, _) if matches!(mir.types.get(*key), Some(Type::None(_))));
+            !is_never_filled
+                && container
+                    .children()
+                    .all(|child| part_is_concrete(mir, child, is_generic_arm))
+        }
         Some(Type::Generator {
             yield_ty,
             return_ty,
@@ -101,5 +107,19 @@ fn union_member_is_concrete(
         // out of tagged unions preserves missing-property/default semantics;
         // the concrete-union feature targets distinct value-bearing arms.
         Some(Type::None(_) | Type::Optional(..)) => false,
+    }
+}
+
+/// Whether `ty`, an item of a container that is a union's arm, is stored without
+/// runtime erasure. A `None` in a Python container is a value like any other
+/// (`tuple[None, str] | tuple[int, str]`): only an arm that may be absent itself
+/// is the union's `Option`.
+fn part_is_concrete(mir: &Mir, ty: TypeId, is_generic_arm: &dyn Fn(Symbol) -> bool) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::None(_)) if crate::stdlib::is_python(mir) => true,
+        Some(Type::Optional(inner, _)) if crate::stdlib::is_python(mir) => {
+            part_is_concrete(mir, *inner, is_generic_arm)
+        }
+        _ => union_member_is_concrete(mir, ty, is_generic_arm),
     }
 }

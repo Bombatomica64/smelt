@@ -836,9 +836,9 @@ fn main() {
     let _smelt_tmp_7: User = User::new(JsString::from("Ada"), _smelt_tmp_6);
     present = Some(_smelt_tmp_7);
     missing = None::<User>;
-    name = present.clone().as_ref().map(|_smelt_value| _smelt_value.name.clone());
+    name = present.as_ref().map(|_smelt_value| _smelt_value.name.clone());
     absent_name = missing.as_ref().map(|_smelt_value| _smelt_value.name.clone());
-    _smelt_tmp_11 = present.clone().as_ref().map(|_smelt_value| _smelt_value.scores.clone());
+    _smelt_tmp_11 = present.as_ref().map(|_smelt_value| _smelt_value.scores.clone());
     score = _smelt_tmp_11.as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.borrow().get(smelt_index).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value))));
     label = present.as_ref().map(|_smelt_value| _smelt_value.label());
     let _ = { smelt_console_log(format_args!("{}", match &name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };

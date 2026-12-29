@@ -218,6 +218,7 @@ pub(super) fn type_text(krate: &Crate, ty: &Type) -> String {
         Type::Optional(item, absence) => match absence {
             crate::Absence::Undefined => format!("Optional<{}>", type_ref(krate, *item)),
             crate::Absence::Null => format!("Nullable<{}>", type_ref(krate, *item)),
+            crate::Absence::Declined => format!("Declinable<{}>", type_ref(krate, *item)),
         },
         Type::Union(items) => items
             .iter()

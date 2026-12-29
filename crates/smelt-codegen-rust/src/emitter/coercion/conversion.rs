@@ -338,12 +338,27 @@ impl FunctionEmitter<'_> {
         if let Some(step) = self.same_container_step(source, target, scope)? {
             return Ok(Conversion::Container(step));
         }
+        // A Rust generic has no tag to look at: what it holds is asked of its
+        // erasure.
+        let is_generic = self.is_lifted_type_param(source);
+        let recovered = if is_generic {
+            Conversion::ThroughErased
+        } else {
+            Conversion::Recover
+        };
         // A type parameter is erased only where the slot cannot spell it, the
-        // same question every part of a container asks.
+        // same question every part of a container asks. A typed value is erased as
+        // the object it is: `out as T` is the `out` that was put in a list before.
         if matches!(types.get(target), Some(Type::TypeParam { name }) if scope.spells(*name)) {
-            return Ok(Conversion::Recover);
+            return Ok(if self.is_the_erased_value(source) {
+                Conversion::Recover
+            } else {
+                Conversion::ThroughErased
+            });
         }
-        if self.is_erased_slot_type(target) {
+        // A slot of type `never` is stored erased: `(fn as any)("text")` for an
+        // `fn: (value: never) => string` hands it a string.
+        if self.is_erased_slot_type(target) || types.get(target) == Some(&Type::Never) {
             return Ok(if self.is_the_erased_value(source) {
                 Conversion::Same
             } else {
@@ -352,15 +367,13 @@ impl FunctionEmitter<'_> {
         }
         // A `never` is a value all the same when the program is wrong about it,
         // and is stored as the erased one.
-        let is_generic = matches!(types.get(source), Some(Type::TypeParam { name })
-            if self.current_function_has_type_param(*name));
         let is_optional = matches!(types.get(target), Some(Type::Optional(..)));
         if (self.is_erased_slot_type(source) || types.get(source) == Some(&Type::Never))
             && !(is_generic && is_optional)
         {
-            return Ok(Conversion::Recover);
+            return Ok(recovered);
         }
-        // A Rust generic has no tag to test. A slot that can hold any `T` has it
+        // A slot that can hold any `T` has it
         // as present; one of another type takes what its erasure holds.
         let (payload, ..) = smelt_hir::type_normalize::peel_optional(types, target);
         if is_generic && is_optional && source != payload {
@@ -676,8 +689,8 @@ impl FunctionEmitter<'_> {
                     value.clone()
                 };
                 Ok(RustExpr::chain(format!(
-                    "SmeltToPropKey::smelt_to_prop_key(&({}))",
-                    named.delimited()
+                    "SmeltToPropKey::smelt_to_prop_key({})",
+                    named.looked_at().delimited()
                 )))
             }
             Conversion::KeyOfUnion => self.key_of_union(value, source),
@@ -696,7 +709,7 @@ impl FunctionEmitter<'_> {
             Conversion::ThroughErased => {
                 // A union is looked at, so the place it is in keeps it.
                 let erased = if self.concrete_union_members(source).is_some() {
-                    self.erase_concrete_union_expr(value, source)?
+                    self.erased_to_inspect(value, source)?
                 } else {
                     self.erase_rendered(value, source)?
                 };

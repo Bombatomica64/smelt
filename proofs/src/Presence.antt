@@ -1,0 +1,133 @@
+-- What a test of an optional value says about the value being there (`narrowing.rs`).
+--
+-- `rules_out` is the rule: which outcome of which test shows that a value is not a given absent one. An optional type
+-- has the absent value `null`, `undefined`, or both; a value of the type is one of those or a present one, and is
+-- present once each is ruled out (`rests_sound`), by one test (`proves_sound`) or by several.
+-- Trusted is what `passes` says of the two absent values: neither is an instance of a class or of a runtime kind
+-- such as a string or a list, and `typeof null` is "object".
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, cond, false, not, true
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Absence : Type 0 where
+  null : Absence
+  undefined : Absence
+
+-- a present value: whether it is truthy, and of which kinds it is
+pub data Value : Type 0 where
+  nothing : Absence → Value
+  present : Bool → (ℕ → Bool) → Value
+
+-- a test of one value
+pub data Test : Type 0 where
+  equals : Bool → Absence → Test  -- `===` if true, `==` if not
+  truth : Test
+  kind : ℕ → Test                 -- `v instanceof C`, `Array.isArray(v)`, `typeof v === "string"`
+  object : ℕ → Test               -- `typeof v === "object"`
+  negated : Test → Test
+
+unfoldable pub same : Absence → Absence → Bool
+same null null = true
+same null undefined = false
+same undefined null = false
+same undefined undefined = true
+
+unfoldable pub passes : Test → Value → Bool
+passes (equals strict a) (nothing b) = cond strict (same a b) true
+passes (equals strict a) (present t k) = false
+passes truth (nothing b) = false
+passes truth (present t k) = t
+passes (kind x) (nothing b) = false
+passes (kind x) (present t k) = k x
+passes (object x) (nothing b) = same null b
+passes (object x) (present t k) = k x
+passes (negated t) v = not (passes t v)
+
+-- does the test, coming out as the last argument, show that the value is not this absent one?
+unfoldable pub rules_out : Absence → Test → Bool → Bool
+rules_out own (equals strict a) outcome = cond outcome false (cond strict (same a own) true)
+rules_out own truth outcome = outcome
+rules_out own (kind x) outcome = outcome
+rules_out own (object x) outcome = false
+rules_out own (negated t) outcome = rules_out own t (not outcome)
+
+-- the absent values of an optional type
+pub data Own : Type 0 where
+  only : Absence → Own
+  both : Own
+
+-- are they all ruled out?
+unfoldable pub none_left : Own → (Absence → Bool) → Bool
+none_left (only a) out = out a
+none_left both out = cond (out null) (out undefined) false
+
+unfoldable pub proves : Own → Test → Bool → Bool
+proves own t outcome = none_left own (λ a. rules_out a t outcome)
+
+unfoldable pub is_present : Value → Bool
+is_present (nothing b) = false
+is_present (present t k) = true
+
+pub data Fits : Own → Value → Type 0 where
+  absent : {a : Absence} → Fits (only a) (nothing a)
+  either : {a : Absence} → Fits both (nothing a)
+  there : {own : Own} {t : Bool} {k : ℕ → Bool} → Fits own (present t k)
+
+not_swap : (a b : Bool) → not a ≡ b → a ≡ not b
+unfolding not
+not_swap true true e = absurd (grind_qf e)
+not_swap true false e = refl
+not_swap false true e = refl
+not_swap false false e = absurd (grind_qf e)
+
+-- the absent value does not come out of a test in a way that rules it out
+pub rules_out_sound : (own : Absence) (t : Test) (o : Bool)
+    → passes t (nothing own) ≡ o → rules_out own t o ≡ true → ⊥
+unfolding passes rules_out
+rules_out_sound own (equals strict a) true e p = grind_qf p
+rules_out_sound own (equals strict a) false e p = grind_qf (sym e ∙ p)
+rules_out_sound own truth true e p = grind_qf e
+rules_out_sound own truth false e p = grind_qf p
+rules_out_sound own (kind x) true e p = grind_qf e
+rules_out_sound own (kind x) false e p = grind_qf p
+rules_out_sound own (object x) o e p = grind_qf p
+rules_out_sound own (negated t) o e p = rules_out_sound own t (not o) (not_swap (passes t (nothing own)) o e) p
+
+first_of : (a b : Bool) → cond a b false ≡ true → a ≡ true
+first_of true b e = refl
+first_of false b e = e
+
+second_of : (a b : Bool) → cond a b false ≡ true → b ≡ true
+second_of true b e = e
+second_of false b e = absurd (grind_qf e)
+
+-- however the facts were come by, a value of the type is there once no absent value is left
+pub rests_sound : (own : Own) (out : Absence → Bool) (v : Value) → Fits own v
+    → ((a : Absence) → out a ≡ true → v ≡ nothing a → ⊥)
+    → none_left own out ≡ true → is_present v ≡ true
+unfolding none_left is_present
+rests_sound own out v (absent {a = a}) known e = absurd (known a e refl)
+rests_sound own out v (either {a = null}) known e = absurd (known null (first_of (out null) (out undefined) e) refl)
+rests_sound own out v (either {a = undefined}) known e =
+    absurd (known undefined (second_of (out null) (out undefined) e) refl)
+rests_sound own out v there known e = refl
+
+-- where one test says so, the value is there
+pub proves_sound : (own : Own) (t : Test) (o : Bool) (v : Value)
+    → Fits own v → passes t v ≡ o → proves own t o ≡ true → is_present v ≡ true
+unfolding proves
+proves_sound own t o v h e p = rests_sound own (λ a. rules_out a t o) v h
+    (λ a. λ r q. rules_out_sound a t o (subst (λ z. passes t z ≡ o) q e) r) p
+
+-- a value of a type that has no absent value, stored into an optional: it is there afterwards
+pub data Plain : Value → Type 0 where
+  plain : {t : Bool} {k : ℕ → Bool} → Plain (present t k)
+
+pub stored_sound : (v : Value) → Plain v → is_present v ≡ true
+unfolding is_present
+stored_sound v plain = refl
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding same rules_out none_left proves
+runs = tt

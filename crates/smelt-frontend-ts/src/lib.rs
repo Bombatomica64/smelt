@@ -85,8 +85,8 @@ pub use program_facts::{
 pub use untyped_imports::untyped_callback_parameter_spans;
 
 pub use context::{
-    ExportTable, HirCtx, ModuleKey, ObjectConst, ObjectConstEntry, ObjectConstEntryValue,
-    ObjectConstValue, OverloadSignature, QualifiedExport,
+    CloserResults, ExportTable, HirCtx, ModuleKey, ObjectConst, ObjectConstEntry,
+    ObjectConstEntryValue, ObjectConstValue, OverloadSignature, QualifiedExport,
 };
 pub use error::SmeltError;
 pub use ident::camel_to_snake;

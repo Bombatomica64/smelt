@@ -839,11 +839,10 @@ fn main() {
     let _smelt_tmp_6: ::std::rc::Rc<dyn Fn(JsString, JsString) -> f64>;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_0: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![5.0, 3.0, 1.0, 4.0]; smelt_list_items });
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64| {
+    let _smelt_tmp_2: SmeltList<f64> = smallest_first(_smelt_tmp_0, &|&closure_arg_0: &f64, &closure_arg_1: &f64| -> f64 {
     let _smelt_tmp_2: f64 = closure_arg_0 - closure_arg_1;
     _smelt_tmp_2
-    });
-    let _smelt_tmp_2: SmeltList<f64> = smallest_first(_smelt_tmp_0, &mut { let _smelt_adapted_callback = _smelt_tmp_1.clone(); move |smelt_arg0: &f64, smelt_arg1: &f64| (_smelt_adapted_callback)(smelt_arg0.clone(), smelt_arg1.clone()) }, 3.0);
+    }, 3.0);
     _smelt_tmp_3 = JsString::join(_smelt_tmp_2.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("b"), JsString::from("a")]; smelt_list_items });

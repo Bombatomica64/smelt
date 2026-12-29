@@ -1171,7 +1171,8 @@ pub(crate) fn record_field_from_unknown_expr(
                 mir,
                 &RustExpr::chain(format!(
                     "smelt_tuple_values.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
-                )),
+                ))
+                .owned(),
                 *item,
             )
         })
@@ -1487,6 +1488,6 @@ pub(crate) fn record_field_unknown_expr(
 const fn erased_absent(absence: smelt_hir::Absence) -> &'static str {
     match absence {
         smelt_hir::Absence::Undefined => "SmeltUnknown::Undefined",
-        smelt_hir::Absence::Null => "SmeltUnknown::Null",
+        smelt_hir::Absence::Null | smelt_hir::Absence::Declined => "SmeltUnknown::Null",
     }
 }

@@ -37,17 +37,14 @@ impl ModuleBuilder<'_> {
         // absent value can reach the true branch. That is what lets an OPTIONAL
         // union narrow to the arm itself rather than to an optional of it —
         // `form.get(name) instanceof File` gives `File`, not
-        // `File | undefined`.
+        // `File | undefined`. A `v?: T | null` has two absences, and both go.
         //
         // The unwrap is HERE and not in `filtered_union_members`, which several
         // guards share, because only this guard proves presence.
         // `typeof x !== "string"` does not: `typeof undefined` is
         // `"undefined"`, which is also not `"string"`, so that guard's filter
         // has to keep the optional it was given.
-        let ty = match self.ctx.krate.types.get(ty) {
-            Some(Type::Optional(inner, _)) => *inner,
-            _ => ty,
-        };
+        let ty = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0;
         if let Some(retained) =
             self.filtered_union_members(ty, |member| self.is_instance_arm(member, class_name))
         {

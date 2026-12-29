@@ -1,0 +1,8 @@
+['a', 'new']
+{'a': 1, 'k': 5} ['a', 'k'] 4 2 new 2
+4 [1, 2, 3] 4
+[1, 'a', None, 'new'] 4
+{'lib': Counter({'y': 3})} {'x': Counter({'lib': 2}), 'y': Counter({'lib': 3})} Counter({'lib': 2}) [{'kind': 'x', 'n': 2}, {'kind': 'y', 'n': 3}]
+3 ['y', 'x']
+3 1 a1 12 r
+3 {'a': 'x', 'bc': 'y'} 3

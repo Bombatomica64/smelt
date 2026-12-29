@@ -43,10 +43,11 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let index_ty = self.operand_ty(index)?;
         let index_text = self.operand_expr(index)?;
-        let base = base_text.delimited();
+        let looked_at = base_text.looked_at();
+        let base = looked_at.delimited();
         if matches!(self.mir.types.get(index_ty), Some(Type::Int | Type::Float)) {
             return Ok(RustExpr::atom(format!(
-                "smelt_index_number(&{base}, {index} as f64)",
+                "smelt_index_number({base}, {index} as f64)",
                 index = index_text.as_cast_operand()
             )));
         }
@@ -56,7 +57,7 @@ impl FunctionEmitter<'_> {
         // every lifted parameter declares.
         if let Some(key) = self.lifted_param_copy(index)? {
             return Ok(RustExpr::atom(format!(
-                "smelt_index_key(&{base}, {key})",
+                "smelt_index_key({base}, {key})",
                 key = key.delimited()
             )));
         }
@@ -65,12 +66,12 @@ impl FunctionEmitter<'_> {
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
         ) || self.is_erased_class_type(index_ty);
         let key = if erased_key {
-            self.erase_concrete_union_expr(&index_text.cloned_value(), index_ty)?
+            self.erased_to_inspect(&index_text.cloned_value(), index_ty)?
         } else {
             self.erase_rendered(&index_text.cloned_value(), index_ty)?
         };
         Ok(RustExpr::atom(format!(
-            "smelt_index_key(&{base}, {key})",
+            "smelt_index_key({base}, {key})",
             key = key.delimited()
         )))
     }

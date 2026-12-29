@@ -1,0 +1,17 @@
+['q', 'w', 'x', 'y'] 1 xyw
+a x True
+a y True
+b z False
+c x True
+c y True
+c w False
+1
+a
+1.5
+2.5
+3
+2 2 1
+['B', 'A', 'a', 'b', 'b', 'a'] ['CD', 'AB', 'ab', 'cd', 'cd', 'ab']
+y [(0, 'z')] ['x', 'y', 'end']
+{'b': set(), 'a': {'b'}} [[1], []] ({'b'}, ['b chosen']) (None, ['nothing'])
+['a', 'b'] ['b chosen', 'a chosen']
