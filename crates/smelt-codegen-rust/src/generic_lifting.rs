@@ -484,7 +484,7 @@ pub(crate) fn type_param_refusal(
         && !is_named_by_calls(mir, function, owned_callback_params, name)
     {
         if holds_a_union_of(mir, function, name) {
-            return Some(crate::type_param_uses::UseReason::CopiedIntoArgument.label());
+            return Some("a list of a union with it would be converted into a copy at the call");
         }
         return Some("no inference source in the emitted signature");
     }

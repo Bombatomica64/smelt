@@ -24,6 +24,10 @@ library code and in all code, the sub-issue of #702 that owns each, the declarat
 changed since `rank/old`. `--smelt` and `--repos` name another binary and other clones. The mapping from a rule to a
 cause and its owner is `CAUSES` in the script; a rule without an entry is listed under its own name.
 
+A body that copies or compares whatever it is given, member by member, needs the erased value (es-toolkit `clone` and
+`bindAll`, radash `isEqual`, remeda `isDeepEqual`: 111 uses of library code on 29 December). They count as boundary,
+though the trace cannot tell them from the other uses in a body and has them under `avoidable`.
+
 ## What is counted
 
 A **use** is a place whose emitted Rust type mentions the erased value (`SmeltUnknown`, `SmeltErasedFunction`,

@@ -93,6 +93,8 @@ CAUSES: list[tuple[Callable[[dict], bool], str, str]] = [
      "A type parameter in a callback position the renderer cannot express", "#709"),
     (both(reason("erased-generic"), holds("no inference source", "return-only", "the call does not say")),
      "A type parameter only the result or the destination fixes", "#710"),
+    (both(reason("erased-generic"), starts("a list of a union with it")),
+     "A list of a union with a type parameter, which each call would copy", "#710"),
     (both(reason("erased-generic"), starts("bounded parameter")),
      "Bounded type parameters without a trait for the bound", "#714"),
     (both(reason("erased-generic"), starts("a generic function used as a value")),
@@ -291,6 +293,10 @@ def render(ranking: Ranking) -> str:
         "- A use is counted at its first loss. *Another loss too* is the share of a cause's uses that a second, "
         "independent loss reaches as well: they stay erased when only this cause is removed. It is a lower bound: "
         "a loss that only appears once the first type is known (a computed union that gets no enum) is not in the program yet.",
+        "- A body that copies or compares whatever it is given, member by member, needs the erased value: no typed "
+        "form of it gives JavaScript's result. Such uses count as boundary, though the tables have them under "
+        "avoidable, as uses in the body. In library code there are 111 (29 December): es-toolkit `clone` and "
+        "`bindAll`, radash `isEqual`, remeda `isDeepEqual`.",
         "- The owner is a reading of the sub-issues, kept in `CAUSES` of the script.",
         "- Uses are values, reads and calls, not `SmeltUnknown` words of the generated Rust.", "",
     ]
