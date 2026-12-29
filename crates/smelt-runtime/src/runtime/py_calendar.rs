@@ -1,4 +1,4 @@
-// @smelt:item SmeltPyCalendar when py_calendar
+// @smelt:item SmeltPyZoneInfo when py_calendar
 /// Python's ZoneInfo retains the IANA key, including aliases.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Hash)]
 struct SmeltPyZoneInfo(chrono_tz::Tz);
@@ -27,6 +27,8 @@ impl ::std::fmt::Display for SmeltPyZoneInfo {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { f.write_str(self.0.name()) }
 }
 
+// @smelt:item-end
+// @smelt:item SmeltPyTimeDelta when py_calendar
 /// Whole-day intervals, in Python's range. Chrono's duration has a different range.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash)]
 struct SmeltPyTimeDelta(i64);
@@ -53,6 +55,8 @@ impl ::std::fmt::Display for SmeltPyTimeDelta {
     }
 }
 
+// @smelt:item-end
+// @smelt:item SmeltPyDate when py_calendar
 /// A proleptic Gregorian date in the Python year range.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash)]
 struct SmeltPyDate(chrono::NaiveDate);
