@@ -34,9 +34,9 @@ export function pick(
     assert_eq!(
         rust_items(&source, &["fn pick"]),
         r"fn pick(__param0: SmeltRecord9a3342c2e62c0051) -> SmeltUnknown {
-let leading: bool = __param0.leading.clone().unwrap_or(false);
-let trailing: bool = __param0.trailing.clone().unwrap_or(true);
-let max_wait: Option<f64> = __param0.max_wait.clone();
+let leading: bool = __param0.leading.unwrap_or(false);
+let trailing: bool = __param0.trailing.unwrap_or(true);
+let max_wait: Option<f64> = __param0.max_wait;
 let _smelt_tmp_6: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Bool(leading), SmeltUnknown::Bool(trailing), max_wait.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))].into());
 return _smelt_tmp_6;
 }"

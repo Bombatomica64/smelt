@@ -878,7 +878,6 @@ impl FunctionEmitter<'_> {
         // The function-valued FIELD of the method's symbol, spelled as that
         // struct declares it (a field, not the method's planned name).
         let method_name = self.context.names().field(self.mir, field.name);
-        let receiver_text = self.operand_expr(receiver)?;
         // The slot is called as its declaration spells it: `&K` for a bare type
         // parameter, whatever `K` is at this receiver.
         let slot = if let Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)) =
@@ -916,18 +915,18 @@ impl FunctionEmitter<'_> {
             // borrowed"). Bind it first so the guard drops before the call.
             RustExpr::atom(format!(
                 "{{ let smelt_callable = {receiver_text}.0.borrow().{method_name}.clone(); (smelt_callable)({rendered_args}) }}",
-                receiver_text = receiver_text.tight()
-            ))
-        } else if rendered_args.is_empty() {
-            RustExpr::atom(format!(
-                "({receiver_text}.{method_name}.clone())()",
-                receiver_text = receiver_text.tight()
+                receiver_text = self.operand_expr(receiver)?.tight()
             ))
         } else {
-            RustExpr::atom(format!(
-                "({receiver_text}.{method_name}.clone())({rendered_args})",
-                receiver_text = receiver_text.tight()
-            ))
+            let read = self
+                .operand_borrow_expr(receiver)?
+                .part(method_name)
+                .cloned_value();
+            let called = match &slot {
+                Some(callee) => self.called_in_place(callee, args, read),
+                None => read,
+            };
+            RustExpr::atom(format!("({})({rendered_args})", called.delimited()))
         };
         if self.function_value_call_is_fallible(function) {
             Ok(Some(RustExpr::atom(format!(

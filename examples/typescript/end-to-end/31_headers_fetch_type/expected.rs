@@ -1793,8 +1793,8 @@ fn main() {
     _smelt_tmp_39 = _smelt_tmp_37 < _smelt_tmp_38;
     if !(_smelt_tmp_39) { break; }
     __smelt_for_item = _smelt_tmp_36.borrow()[_smelt_tmp_37].clone();
-    name = __smelt_for_item.0.clone();
-    value = __smelt_for_item.1.clone();
+    name = __smelt_for_item.0;
+    value = __smelt_for_item.1;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&name), SmeltFormatArg::Text(&value)]); };
     _smelt_tmp_37 = _smelt_tmp_37 + 1;
     }

@@ -7347,10 +7347,10 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_20: SmeltRecord<JsString, JsString> = make_record(&_smelt_tmp_19);
     _smelt_tmp_21 = (JsString::from("y"), _smelt_tmp_20);
     pairs = vec![_smelt_tmp_18, _smelt_tmp_21];
-    _smelt_tmp_23 = pairs[0].clone().1.clone();
+    _smelt_tmp_23 = pairs[0].clone().1;
     _smelt_tmp_24 = _smelt_tmp_23.get(&JsString::from("id"));
     _smelt_tmp_25 = _smelt_tmp_24.is_none();
-    _smelt_tmp_26 = pairs[1].clone().1.clone();
+    _smelt_tmp_26 = pairs[1].clone().1;
     _smelt_tmp_27 = _smelt_tmp_26.get(&JsString::from("id"));
     _smelt_tmp_28 = _smelt_tmp_27.is_none();
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_25, _smelt_tmp_28)); };

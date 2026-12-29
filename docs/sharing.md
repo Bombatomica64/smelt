@@ -226,19 +226,19 @@ ask for:
 
 | Copies rustc does not ask for | All | Distinct texts |
 | --- | --- | --- |
-| a field or an element behind a shared handle | 3,226 | 1,960 |
-| a field held in the variable itself | 2,867 | 1,602 |
-| a closure's own copy of what it captures | 1,710 | 513 |
+| a field or an element behind a shared handle | 3,150 | 1,903 |
+| a closure's own copy of what it captures | 1,711 | 513 |
 | a name in a conversion or in the runtime | 1,655 | 640 |
 | the emitter's own, of a variable | 1,220 | 624 |
-| a value just made, or in brackets | 695 | 303 |
+| a field held in the variable itself | 869 | 487 |
+| a value just made, or in brackets | 677 | 300 |
 | kept by the pass: captured | 108 | 85 |
 | kept by the pass: used again | 75 | 64 |
 | kept by the pass: referred | 21 | 16 |
 | kept by the pass: signature | 4 | 4 |
 | kept by the pass: written | 1 | 1 |
 
-Of 84,122 copies in 1,435 parity programs, 11,582 are not asked for, and no program prints anything else without
+Of 82,034 copies in 1,436 parity programs, 9,491 are not asked for, and no program prints anything else without
 them (29 December 2026, `scripts/forced_parity.py`).
 
 - **A name in a conversion.** The name a conversion binds is an owned value (`RustExpr::bound`): its last read gives
@@ -253,4 +253,6 @@ them (29 December 2026, `scripts/forced_parity.py`).
 - **Referred.** A value that is only lent, given to a conversion written for a value of one's own.
 - **Signature.** A function of the runtime, or one that code out of view may call, says how it takes the value.
 - **Written.** A parameter taken by a reference that writes: the function hands on a copy of it.
-- **A field held in the variable itself** is next: the same clauses, about a path of a name instead of a name.
+- **A field held in the variable itself.** Its last read takes it out
+  ([`design/move-on-last-use.md`](design/move-on-last-use.md), "A part of a variable"). What is left is lent to a
+  function, or read by a conversion. Next: the same clauses, about a path of a name instead of a name.

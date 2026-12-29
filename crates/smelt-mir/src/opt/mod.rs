@@ -27,6 +27,7 @@ mod list_copy_elision;
 mod method_walk_bound;
 mod move_on_last_use;
 mod overwritten_undefined;
+mod part_on_last_use;
 mod plain_text;
 mod present_once;
 mod proven_unwrap;
@@ -55,6 +56,7 @@ pub(crate) use list_copy_elision::element_only_consumer;
 pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
 pub use overwritten_undefined::OverwrittenUndefined;
+pub use part_on_last_use::PartOnLastUse;
 pub use plain_text::PlainText;
 pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
@@ -179,8 +181,8 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// them, [`TupleParts`] once, so that the rest sees the parts as locals, the
 /// fixpoint passes until a round changes nothing, then
 /// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
-/// [`CapturedOperands`], [`MoveOnLastUse::settled`], [`InBoundsReads`] and
-/// [`EmptyTests`] once each.
+/// [`CapturedOperands`], [`MoveOnLastUse::settled`], [`PartOnLastUse`],
+/// [`InBoundsReads`] and [`EmptyTests`] once each.
 ///
 /// [`OverwrittenUndefined`] comes after the fixpoint because the passes there
 /// fold a temporary into the assignment of a declared local, and it turns such
@@ -323,6 +325,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
     budget.run_pass(mir, &CapturedOperands)?;
     budget.run_pass(mir, &MoveOnLastUse::settled())?;
+    budget.run_pass(mir, &PartOnLastUse)?;
     budget.run(mir, "InBoundsReads", |program| InBoundsReads.run(program))?;
     budget.run_pass(mir, &EmptyTests)?;
     Ok(())

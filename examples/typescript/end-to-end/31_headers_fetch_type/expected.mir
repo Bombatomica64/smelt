@@ -91,7 +91,7 @@ fn main (FuncId(0)) -> None
     switch move %39 ? bb9 : bb11
   bb9:
     %2 = copy %36[copy %37]!inb
-    %3 = tuple_index copy %2, 0
+    %3 = tuple_index move %2, 0
     %4 = tuple_index move %2, 1
     %42 = call @console_log_format(move %3, move %4) -> bb12
   bb10:

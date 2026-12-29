@@ -90,10 +90,12 @@ impl FunctionEmitter<'_> {
         // leaves it.
         if let Rvalue::Binary {
             op: smelt_hir::BinOp::Add,
-            lhs: Operand::Copy(read),
+            lhs,
             rhs: piece,
         } = value
-            && read == place
+            && lhs.place() == Some(place)
+            // A variable given up to the sum is written by it as a whole.
+            && !matches!(lhs, Operand::Move(Place::Local(_)))
             && self.mir.types.get(dest_ty).is_some_and(Type::is_text)
         {
             let target = self.assignment_place_target(place)?;

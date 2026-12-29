@@ -7030,7 +7030,7 @@ impl Nums {
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Parser<T> {
     fn run(&self, input: JsString) -> Result<T, Box<dyn std::error::Error>> {
     let result: ParseResult<T> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input) };
-    return Ok(result.value.clone());
+    return Ok(result.value);
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]

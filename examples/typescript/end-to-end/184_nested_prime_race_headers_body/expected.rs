@@ -6195,8 +6195,8 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_17 = _smelt_tmp_15 < _smelt_tmp_16;
     if !(_smelt_tmp_17) { break; }
     __smelt_for_item = _smelt_tmp_14.borrow()[_smelt_tmp_15].clone();
-    name = __smelt_for_item.0.clone();
-    value = __smelt_for_item.1.clone();
+    name = __smelt_for_item.0;
+    value = __smelt_for_item.1;
     _smelt_tmp_20 = JsString::new() + &name;
     _smelt_tmp_21 = _smelt_tmp_20 + &JsString::from("=");
     _smelt_tmp_22 = _smelt_tmp_21 + &value;
