@@ -18,7 +18,7 @@
 //! The recognised shapes, which are what the corpora actually contain:
 //!
 //! - the scrutinee of a `Terminator::Match` -- the source `switch (typeof x)`.
-//!   A `&'static str` has no `.as_str()`, so [`FunctionEmitter::match_scrutinee_expr`]
+//!   A `&'static str` has no `.as_str()`, so [`FunctionEmitter::open_match`]
 //!   matches the binding directly instead.
 //! - either side of an equality `Rvalue::Binary` against a string literal or
 //!   against another local this analysis also accepted -- the source

@@ -13,8 +13,9 @@ mod node_parity;
 use std::fs;
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, cargo_run_manifest_with_env, ensure, ensure_eq,
-    ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn, smelt_in, workspace_root,
+    CachedCrateCheck, TempProject, TestResult, cargo_run_manifest, cargo_run_manifest_with_env,
+    ensure, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn, smelt_in,
+    verify_generated_crate_stdout, workspace_root,
 };
 
 /// Build fixture `name` and check its stdout against the golden and Node.
@@ -147,15 +148,18 @@ build = false
 /// Run the program built in `project` with `TZ` set to `zone`, the zone Node
 /// ran in, and compare its stdout with `expected`.
 fn run_in_zone(project: &TempProject, label: &str, zone: &str, expected: &str) -> TestResult {
-    let stdout = cargo_run_manifest_with_env(
-        &project.path().join("dist/Cargo.toml"),
-        &[("TZ", zone)],
-        &[],
-    )?;
-    ensure_eq(
-        &stdout.as_str(),
-        &expected,
-        format!("{label}: generated Rust stdout\n--- actual\n{stdout}--- expected\n{expected}"),
+    let mismatch_label = format!("{label}: generated Rust stdout");
+    verify_generated_crate_stdout(
+        &CachedCrateCheck {
+            project_root: project.path(),
+            profile: "dev",
+            comparison_mode: "node-parity-zone",
+            env: &[("TZ", zone)],
+            unset: &[],
+            expected,
+            mismatch_label: &mismatch_label,
+        },
+        |manifest| cargo_run_manifest_with_env(manifest, &[("TZ", zone)], &[]),
     )
 }
 
@@ -4106,8 +4110,8 @@ fn generic_union_return_erased_arg() -> TestResult {
         "fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T, d: JsString) -> SmeltUnion",
         "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T, raw: &JsString)",
         "fn id<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T) -> T",
-        "pick(5.0, JsString::from(\"dflt\"))",
-        "or_text(&5.0, &JsString::from(\"0\"))",
+        "pick(5.0, smelt_text!(\"dflt\").clone())",
+        "or_text(&5.0, smelt_text!(\"0\"))",
     ] {
         ensure(
             program.contains(typed),

@@ -5436,6 +5436,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6109,7 +6122,7 @@ pub(crate) async fn slow_handler() -> Result<JsString, Box<dyn std::error::Error
     let _smelt_tmp_1: ();
     let _smelt_tmp_0 = sleep__module_main(1100.0);
     _smelt_tmp_1 = _smelt_tmp_0.await?;
-    return Ok(JsString::from("handler finished"));
+    return Ok(smelt_text!("handler finished").clone());
 }
 
 pub(crate) async fn layer1() -> Result<JsString, Box<dyn std::error::Error>> {
@@ -6154,8 +6167,8 @@ pub(crate) async fn with_deadline(ms: f64) -> Result<JsString, Box<dyn std::erro
     _smelt_tmp_3 = ::std::rc::Rc::new({
     let ms = ms.clone();
     move || {
-    let _smelt_tmp_1: JsString = JsString::from("deadline ") + &JsString::from(smelt_number_to_string(ms));
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(" won");
+    let _smelt_tmp_1: JsString = smelt_text!("deadline ").clone() + &JsString::from(smelt_number_to_string(ms));
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!(" won");
     _smelt_tmp_2
     }
 });
@@ -6193,7 +6206,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_9 = SmeltFuture::from_future_primed(Box::pin(with_deadline(1500.0)));
     _smelt_tmp_10 = _smelt_tmp_9.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
-    _smelt_tmp_12 = SmeltRecord::from([(JsString::from("X-One"), JsString::from("1")), (JsString::from("x-two"), JsString::from("2"))]);
+    _smelt_tmp_12 = SmeltRecord::from([(smelt_text!("X-One").clone(), smelt_text!("1").clone()), (smelt_text!("x-two").clone(), smelt_text!("2").clone())]);
     headers = SmeltHeaders::from_pairs(_smelt_tmp_12.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>());
     _smelt_tmp_14 = SmeltList::new(headers.entries_sorted().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>());
     _smelt_tmp_15 = 0;
@@ -6204,13 +6217,13 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     __smelt_for_item = _smelt_tmp_14.borrow()[_smelt_tmp_15].clone();
     name = __smelt_for_item.0;
     value = __smelt_for_item.1;
-    _smelt_tmp_20 = JsString::new() + &name;
-    _smelt_tmp_21 = _smelt_tmp_20 + &JsString::from("=");
+    _smelt_tmp_20 = smelt_text!("").clone() + &name;
+    _smelt_tmp_21 = _smelt_tmp_20 + smelt_text!("=");
     _smelt_tmp_22 = _smelt_tmp_21 + &value;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     _smelt_tmp_15 = _smelt_tmp_15 + 1;
     }
-    original = SmeltResponse::from_parts(504.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("payload text")));
+    original = SmeltResponse::from_parts(504.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(smelt_text!("payload text")));
     _smelt_tmp_25 = { let smelt_body = original.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_26 = original.status();
     copy = SmeltResponse::from_parts(_smelt_tmp_26, JsString::new(), SmeltHeaders::new(), match _smelt_tmp_25 { Some(smelt_init_body) => smelt_init_body, None => SmeltBody::empty() });

@@ -106,7 +106,7 @@ function isEmpty(value: string | number): boolean {
     // The one arm that can hold text is tested; nothing is erased to compare.
     assert!(
         source.contains(
-            "let _smelt_tmp_1: bool = matches!(value, SmeltUnion2::M0(smelt_held) if *smelt_held == JsString::new());"
+            "let _smelt_tmp_1: bool = matches!(value, SmeltUnion2::M0(smelt_held) if *smelt_held == \"\");"
         ),
         "{source}"
     );
@@ -149,7 +149,7 @@ export function mixed(): Array<number | string> {
         "numeric push should inject the concrete union member: {source}"
     );
     assert!(
-        source.contains("::M1(JsString::from(\"a\"))"),
+        source.contains("::M1(smelt_text!(\"a\").clone())"),
         "string push should inject the concrete union member: {source}"
     );
 }
@@ -181,7 +181,7 @@ export function widen(a: number[] | string[]): unknown[] {
     );
     assert!(
         source.contains("SmeltUnknown::Number(1.0")
-            && source.contains("SmeltUnknown::String(\"x\".into())"),
+            && source.contains("SmeltUnknown::String(smelt_text!(\"x\").clone())"),
         "appended scalars should be boxed into the unknown element type: {source}"
     );
 }
@@ -248,7 +248,7 @@ function describe(value: string | number[]): string {
     // the site -- but it selects a `&'static str` and borrows its scrutinee.
     assert!(
         !source.contains("\"string\".to_owned(), ")
-            && !source.contains("JsString::from(\"string\"), "),
+            && !source.contains("smelt_text!(\"string\").clone(), "),
         "{source}"
     );
     assert!(

@@ -5696,6 +5696,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6346,24 +6359,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_13: f64;
     let mut _smelt_tmp_15: bool;
     let mut _smelt_tmp_19: f64;
-    let _smelt_tmp_4: Conn = Conn::new(JsString::from("a"));
+    let _smelt_tmp_4: Conn = Conn::new(smelt_text!("a").clone());
     c = _smelt_tmp_4;
     let _smelt_tmp_5: f64 = c.pump(2.0)?;
     let _smelt_tmp_6: f64 = c.pump(3.0)?;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_5), smelt_console_number(_smelt_tmp_6))); };
-    _smelt_tmp_8 = { let smelt_emitter = c.0.borrow().em.clone(); smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
+    _smelt_tmp_8 = { let smelt_emitter = c.0.borrow().em.clone(); smelt_emitter.emit(smelt_text!("data"), Vec::from([]))? };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(c.0.borrow().hits))); };
-    let _smelt_tmp_10: SmeltEventEmitter = detached(JsString::from("b"))?;
+    let _smelt_tmp_10: SmeltEventEmitter = detached(smelt_text!("b").clone())?;
     e = _smelt_tmp_10;
-    _smelt_tmp_11 = { let smelt_emitter = &e; smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
-    _smelt_tmp_12 = { let smelt_emitter = &e; smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
+    _smelt_tmp_11 = { let smelt_emitter = &e; smelt_emitter.emit(smelt_text!("data"), Vec::from([]))? };
+    _smelt_tmp_12 = { let smelt_emitter = &e; smelt_emitter.emit(smelt_text!("data"), Vec::from([]))? };
     _smelt_tmp_13 = SMELT_GLOBAL_TOTAL_0.with(::std::cell::Cell::get);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_13))); };
     i = 0;
     loop {
     _smelt_tmp_15 = i < 1000;
     if !(_smelt_tmp_15) { break; }
-    let _smelt_tmp_16: Conn = Conn::new(JsString::from("loop"));
+    let _smelt_tmp_16: Conn = Conn::new(smelt_text!("loop").clone());
     t = _smelt_tmp_16;
     let _smelt_tmp_17: f64 = t.pump(1.0)?;
     i = i + 1;
@@ -6391,7 +6404,7 @@ impl Conn {
     ()
     }
 });
-    let _smelt_tmp_4: SmeltEventEmitter = { let smelt_listener = match { let smelt_function_value = _smelt_tmp_3; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>({ (smelt_function_value)(); SmeltUnknown::Undefined })); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 0.0); SmeltUnknown::Function(smelt_erased_function) } } { SmeltUnknown::Function(smelt_function) => smelt_function, _ => ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)) }; ((*smelt_capture_this.borrow()).0.borrow().em).clone().add(&JsString::from("data"), smelt_listener, false) };
+    let _smelt_tmp_4: SmeltEventEmitter = { let smelt_listener = match { let smelt_function_value = _smelt_tmp_3; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>({ (smelt_function_value)(); SmeltUnknown::Undefined })); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 0.0); SmeltUnknown::Function(smelt_erased_function) } } { SmeltUnknown::Function(smelt_function) => smelt_function, _ => ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)) }; ((*smelt_capture_this.borrow()).0.borrow().em).clone().add(smelt_text!("data"), smelt_listener, false) };
     return ((*smelt_capture_this.borrow())).clone();
     }
     fn pump(&self, n: f64) -> Result<f64, Box<dyn std::error::Error>> {
@@ -6401,7 +6414,7 @@ impl Conn {
     loop {
     _smelt_tmp_3 = i < n;
     if !(_smelt_tmp_3) { break; }
-    _smelt_tmp_4 = { let smelt_emitter = self.0.borrow().em.clone(); smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
+    _smelt_tmp_4 = { let smelt_emitter = self.0.borrow().em.clone(); smelt_emitter.emit(smelt_text!("data"), Vec::from([]))? };
     i = i + 1.0;
     }
     return Ok(self.0.borrow().hits);

@@ -5113,6 +5113,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5626,7 +5639,7 @@ fn main() {
     reply = _smelt_tmp_1;
     let _smelt_tmp_2: JsString = reply.describe();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_2)); };
-    let _smelt_tmp_4: JsString = render(SmeltUnion7::M0(JsString::from("hi")));
+    let _smelt_tmp_4: JsString = render(SmeltUnion7::M0(smelt_text!("hi").clone()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     let _smelt_tmp_6: JsString = render(SmeltUnion7::M1(true));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
@@ -5641,7 +5654,7 @@ impl Reply {
     }
     fn describe(&self) -> JsString {
     let _smelt_tmp_1: f64 = self.status + 1.0;
-    let _smelt_tmp_2: JsString = JsString::from("status=") + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
+    let _smelt_tmp_2: JsString = smelt_text!("status=").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     return _smelt_tmp_2;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -5668,11 +5681,11 @@ pub(crate) fn render(value: SmeltUnion7) -> JsString {
     let _smelt_tmp_1: bool = matches!(&value, SmeltUnion7::M0(_));
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match value { SmeltUnion7::M0(value) => value, SmeltUnion7::M1(_) => smelt_throw_union_arm("string", "boolean") };
-    _smelt_tmp_3 = JsString::from("s:") + &_smelt_tmp_2;
+    _smelt_tmp_3 = smelt_text!("s:").clone() + &_smelt_tmp_2;
     return _smelt_tmp_3;
     } else {
     _smelt_tmp_4 = match value { SmeltUnion7::M1(value) => value, SmeltUnion7::M0(_) => smelt_throw_union_arm("boolean", "string") };
-    _smelt_tmp_5 = JsString::from("b:") + &JsString::from(_smelt_tmp_4.to_string());
+    _smelt_tmp_5 = smelt_text!("b:").clone() + &JsString::from(_smelt_tmp_4.to_string());
     return _smelt_tmp_5;
     }
 }

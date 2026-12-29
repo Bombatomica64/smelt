@@ -5196,6 +5196,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6052,7 +6065,7 @@ fn main() {
     let gateway: GatewayError;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_10: JsString;
-    let _smelt_tmp_3: HTTPExceptionOptions = HTTPExceptionOptions { message: Some(JsString::from("not found")) };
+    let _smelt_tmp_3: HTTPExceptionOptions = HTTPExceptionOptions { message: Some(smelt_text!("not found").clone()) };
     let _smelt_tmp_4: HTTPException = HTTPException::new(404.0, Some(_smelt_tmp_3));
     described = _smelt_tmp_4;
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(described.status), described.message, described.name)); };
@@ -6070,11 +6083,11 @@ fn main() {
 impl HTTPException {
     fn new(status: f64, options: Option<HTTPExceptionOptions>) -> Self {
     let mut this: Self = HTTPException { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: SmeltUnknown::Undefined, status: 0.0 };
-    this.name = JsString::from("Error");
+    this.name = smelt_text!("Error").clone();
     let _smelt_tmp_3: Option<JsString> = options.as_ref().and_then(|_smelt_value| _smelt_value.message.clone());
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(JsString::new());
+    let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(smelt_text!("").clone());
     this.message = _smelt_tmp_4;
-    this.stack = Some(JsString::new());
+    this.stack = Some(smelt_text!("").clone());
     this.status = status;
     return this;
     }
@@ -6089,11 +6102,11 @@ impl GatewayError {
     }
     fn __smelt_init_HTTPException(smelt_receiver: Self, status: f64, options: Option<HTTPExceptionOptions>) -> Self {
     let mut this: Self = smelt_receiver;
-    this.name = JsString::from("Error");
+    this.name = smelt_text!("Error").clone();
     let _smelt_tmp_3: Option<JsString> = options.as_ref().and_then(|_smelt_value| _smelt_value.message.clone());
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(JsString::new());
+    let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(smelt_text!("").clone());
     this.message = _smelt_tmp_4;
-    this.stack = Some(JsString::new());
+    this.stack = Some(smelt_text!("").clone());
     this.status = status;
     return this;
     }

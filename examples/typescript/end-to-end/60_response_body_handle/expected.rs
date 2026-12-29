@@ -5347,6 +5347,19 @@ impl SmeltFromUnknown for JsNull {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6093,7 +6106,7 @@ impl Boom {
     let mut this: Self = Boom { res: None::<SmeltResponse>, status: 0.0, message: JsString::new() };
     let status_1: f64 = status.unwrap_or(500.0);
     let _smelt_tmp_5: Option<JsString> = options.as_ref().and_then(|_smelt_value| _smelt_value.message.clone());
-    let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(JsString::new());
+    let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(smelt_text!("").clone());
     this.message = _smelt_tmp_6;
     let _smelt_tmp_7: Option<SmeltResponse> = options.as_ref().and_then(|_smelt_value| _smelt_value.res.clone());
     this.res = _smelt_tmp_7;
@@ -6116,7 +6129,7 @@ impl Boom {
     new_response = SmeltResponse::from_parts(self.status, JsString::new(), SmeltHeaders::from_pairs(_smelt_tmp_6.entries_sorted()), match _smelt_tmp_4 { Some(smelt_init_body) => smelt_init_body, None => SmeltBody::empty() });
     return new_response;
     } else {
-    _smelt_tmp_8 = SmeltResponse::from_parts(self.status, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&self.message.clone()));
+    _smelt_tmp_8 = SmeltResponse::from_parts(self.status, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&self.message));
     return _smelt_tmp_8;
     }
     }
@@ -6155,9 +6168,9 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_30: SmeltResponse;
     let _smelt_tmp_31: Option<SmeltBody>;
     let _smelt_tmp_32: bool;
-    let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("x-a"), JsString::from("1"))]);
-    let _smelt_tmp_5: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::from_pairs(_smelt_tmp_4.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(&JsString::from("teapot")));
-    let _smelt_tmp_6: BoomOptions = BoomOptions { res: Some(_smelt_tmp_5), message: Some(JsString::from("teapot")) };
+    let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("x-a").clone(), smelt_text!("1").clone())]);
+    let _smelt_tmp_5: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::from_pairs(_smelt_tmp_4.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(smelt_text!("teapot")));
+    let _smelt_tmp_6: BoomOptions = BoomOptions { res: Some(_smelt_tmp_5), message: Some(smelt_text!("teapot").clone()) };
     let _smelt_tmp_7: Boom = Boom::new(Some(418.0), Some(_smelt_tmp_6));
     with_res = _smelt_tmp_7;
     let _smelt_tmp_8: SmeltResponse = with_res.get_response();
@@ -6165,13 +6178,13 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_9 = rewrapped.status();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9))); };
     _smelt_tmp_11 = rewrapped.headers();
-    _smelt_tmp_12 = (_smelt_tmp_11.get(&JsString::from("x-a"))).map(JsString::from);
-    _smelt_tmp_13 = _smelt_tmp_12.unwrap_or(JsString::from("none"));
+    _smelt_tmp_12 = (_smelt_tmp_11.get(smelt_text!("x-a"))).map(JsString::from);
+    _smelt_tmp_13 = _smelt_tmp_12.unwrap_or(smelt_text!("none").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     let _smelt_tmp_15: SmeltFuture<JsString> = { let smelt_response = rewrapped; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_16 = _smelt_tmp_15.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
-    _smelt_tmp_18 = BoomOptions { res: None::<SmeltResponse>, message: Some(JsString::from("missing")) };
+    _smelt_tmp_18 = BoomOptions { res: None::<SmeltResponse>, message: Some(smelt_text!("missing").clone()) };
     let _smelt_tmp_19: Boom = Boom::new(Some(404.0), Some(_smelt_tmp_18));
     bare = _smelt_tmp_19;
     let _smelt_tmp_20: SmeltResponse = bare.get_response();
@@ -6185,7 +6198,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_27 = { let smelt_body = _smelt_tmp_26.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_28 = _smelt_tmp_27.is_none();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
-    _smelt_tmp_30 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::new()));
+    _smelt_tmp_30 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(smelt_text!("")));
     _smelt_tmp_31 = { let smelt_body = _smelt_tmp_30.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_32 = _smelt_tmp_31.is_none();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_32)); };

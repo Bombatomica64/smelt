@@ -5408,6 +5408,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6304,8 +6317,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_81: f64;
     let _smelt_tmp_84: JsString;
     let _smelt_tmp_87: ();
-    let _smelt_tmp_8: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hello, "), JsString::from("world")]; smelt_list_items });
-    let blob: SmeltBlob = SmeltBlob::from_string_parts(_smelt_tmp_8.into(), JsString::from("text/plain"), None::<String>, None);
+    let _smelt_tmp_8: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("hello, ").clone(), smelt_text!("world").clone()]; smelt_list_items });
+    let blob: SmeltBlob = SmeltBlob::from_string_parts(_smelt_tmp_8.into(), smelt_text!("text/plain").clone(), None::<String>, None);
     let _smelt_tmp_10: f64 = blob.size();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_10))); };
     _smelt_tmp_12 = JsString::from(blob.blob_type());
@@ -6314,8 +6327,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     _smelt_tmp_16 = blob.clone().is_file();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
-    _smelt_tmp_18 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("report")]; smelt_list_items });
-    file = SmeltBlob::from_string_parts(_smelt_tmp_18.into(), JsString::from("text/csv"), Some(JsString::from("report.csv")), Some((42.0) as f64));
+    _smelt_tmp_18 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("report").clone()]; smelt_list_items });
+    file = SmeltBlob::from_string_parts(_smelt_tmp_18.into(), smelt_text!("text/csv").clone(), Some(smelt_text!("report.csv").clone()), Some((42.0) as f64));
     _smelt_tmp_20 = file.size();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_20))); };
     _smelt_tmp_22 = JsString::from(file.blob_type());
@@ -6337,16 +6350,16 @@ smelt_local.block_on(&smelt_runtime, async move {
     tail = blob.slice(Some(_smelt_tmp_37), None, None);
     _smelt_tmp_39 = tail.size();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_39))); };
-    retyped = blob.slice(Some(0.0), Some(5.0), Some((JsString::from("text/html")).to_string()));
+    retyped = blob.slice(Some(0.0), Some(5.0), Some((smelt_text!("text/html").clone()).to_string()));
     _smelt_tmp_42 = JsString::from(retyped.blob_type());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_42)); };
     _smelt_tmp_44 = blob.slice(Some(9.0), Some(2.0), None);
     _smelt_tmp_45 = _smelt_tmp_44.size();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_45))); };
-    _smelt_tmp_47 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("!")]; smelt_list_items });
-    _smelt_tmp_48 = SmeltBlob::from_string_parts(_smelt_tmp_47.into(), JsString::new(), None::<String>, None);
+    _smelt_tmp_47 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("!").clone()]; smelt_list_items });
+    _smelt_tmp_48 = SmeltBlob::from_string_parts(_smelt_tmp_47.into(), smelt_text!("").clone(), None::<String>, None);
     _smelt_tmp_49 = SmeltList::from({ let smelt_list_items: Vec<SmeltBlob> = vec![blob.clone(), _smelt_tmp_48]; smelt_list_items });
-    nested = SmeltBlob::from_blob_parts(_smelt_tmp_49.into(), JsString::new(), None::<String>, None);
+    nested = SmeltBlob::from_blob_parts(_smelt_tmp_49.into(), smelt_text!("").clone(), None::<String>, None);
     _smelt_tmp_51 = nested.size();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_51))); };
     _smelt_tmp_53 = JsString::from(nested.blob_type());
@@ -6369,14 +6382,14 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_70 = _smelt_tmp_69.length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_70))); };
     _smelt_tmp_72 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-    empty = SmeltBlob::from_string_parts(_smelt_tmp_72.into(), JsString::new(), None::<String>, None);
+    empty = SmeltBlob::from_string_parts(_smelt_tmp_72.into(), smelt_text!("").clone(), None::<String>, None);
     _smelt_tmp_74 = empty.size();
     _smelt_tmp_75 = JsString::from(empty.blob_type());
     let _smelt_tmp_76: SmeltFuture<JsString> = { let smelt_blob = empty; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };
     _smelt_tmp_77 = _smelt_tmp_76.await?;
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_74), _smelt_tmp_75, _smelt_tmp_77)); };
-    _smelt_tmp_79 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("héllo 😀")]; smelt_list_items });
-    unicode = SmeltBlob::from_string_parts(_smelt_tmp_79.into(), JsString::new(), None::<String>, None);
+    _smelt_tmp_79 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("héllo 😀").clone()]; smelt_list_items });
+    unicode = SmeltBlob::from_string_parts(_smelt_tmp_79.into(), smelt_text!("").clone(), None::<String>, None);
     _smelt_tmp_81 = unicode.size();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_81))); };
     let _smelt_tmp_83: SmeltFuture<JsString> = { let smelt_blob = unicode; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };

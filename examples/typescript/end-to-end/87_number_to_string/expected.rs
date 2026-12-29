@@ -5276,6 +5276,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6025,11 +6038,11 @@ fn main() {
     _smelt_tmp_10 = _smelt_tmp_8 < _smelt_tmp_9;
     if !(_smelt_tmp_10) { break; }
     value = values.borrow()[_smelt_tmp_8];
-    _smelt_tmp_11 = JsString::new() + &JsString::from(smelt_number_to_string(value));
-    _smelt_tmp_12 = _smelt_tmp_11 + &JsString::from("|");
+    _smelt_tmp_11 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(value));
+    _smelt_tmp_12 = _smelt_tmp_11 + smelt_text!("|");
     _smelt_tmp_13 = JsString::from(smelt_number_to_string(value));
     _smelt_tmp_14 = _smelt_tmp_12 + &_smelt_tmp_13;
-    _smelt_tmp_15 = _smelt_tmp_14 + &JsString::from("|");
+    _smelt_tmp_15 = _smelt_tmp_14 + smelt_text!("|");
     _smelt_tmp_16 = JsString::from(smelt_number_to_string(value));
     _smelt_tmp_17 = _smelt_tmp_15 + &_smelt_tmp_16;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
@@ -6040,7 +6053,7 @@ fn main() {
     _smelt_tmp_21 = -0.0;
     _smelt_tmp_22 = JsString::from(smelt_number_to_string(_smelt_tmp_21));
     _smelt_tmp_23 = -0.0;
-    _smelt_tmp_24 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_23));
+    _smelt_tmp_24 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_23));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_22, _smelt_tmp_24)); };
     _smelt_tmp_26 = f64::NEG_INFINITY;
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(f64::NAN), smelt_console_number(f64::INFINITY), smelt_console_number(_smelt_tmp_26))); };
@@ -6049,13 +6062,13 @@ fn main() {
     _smelt_tmp_30 = f64::NEG_INFINITY;
     _smelt_tmp_31 = JsString::from(smelt_number_to_string(_smelt_tmp_30));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_28, _smelt_tmp_29, _smelt_tmp_31)); };
-    _smelt_tmp_33 = JsString::join(values.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(" "));
+    _smelt_tmp_33 = JsString::join(values.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
     keyed = SmeltRecord::from([]);
     keyed.insert(JsString::from(smelt_number_to_string(1000000000000000000000.0)), 1.0);
     _smelt_tmp_36 = Into::<Vec<_>>::into(keyed.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&keyed, smelt_key)).collect::<Vec<_>>());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_36.get(0).cloned().unwrap_or_else(|| JsString::new()))); };
-    _smelt_tmp_38 = SmeltRecord::from([(JsString::from("big"), 1000000000000000000000.0), (JsString::from("small"), 0.0000001)]);
+    _smelt_tmp_38 = SmeltRecord::from([(smelt_text!("big").clone(), 1000000000000000000000.0), (smelt_text!("small").clone(), 0.0000001)]);
     _smelt_tmp_39 = JsString::from(smelt_json_stringify(&_smelt_tmp_38.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_39)); };
     return;

@@ -6080,6 +6080,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -7048,12 +7061,12 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     }) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<SmeltRecord<JsString, f64>, Box<dyn std::error::Error>>>>>) });
     let doubled = _smelt_tmp_5;
     let _smelt_tmp_6: SmeltRecord<JsString, f64> = SmeltRecord::from([]);
-    let _smelt_tmp_7: SmeltFuture<SmeltRecord<JsString, f64>> = (doubled)(_smelt_tmp_6, JsString::from("a"));
+    let _smelt_tmp_7: SmeltFuture<SmeltRecord<JsString, f64>> = (doubled)(_smelt_tmp_6, smelt_text!("a").clone());
     let _smelt_tmp_8: SmeltRecord<JsString, f64> = _smelt_tmp_7.await?;
-    let _smelt_tmp_9: SmeltFuture<SmeltRecord<JsString, f64>> = (doubled)(_smelt_tmp_8, JsString::from("bb"));
+    let _smelt_tmp_9: SmeltFuture<SmeltRecord<JsString, f64>> = (doubled)(_smelt_tmp_8, smelt_text!("bb").clone());
     let result: SmeltRecord<JsString, f64> = _smelt_tmp_9.await?;
     let _smelt_tmp_11: JsString = JsString::from(smelt_json_stringify(&result.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::Number(smelt_value as f64) })).expect("JSON serialization failed"));
-    let _smelt_tmp_12: Option<f64> = result.get(&JsString::from("bb"));
+    let _smelt_tmp_12: Option<f64> = result.get(smelt_text!("bb"));
     let _smelt_tmp_13: f64 = _smelt_tmp_12.unwrap_or(f64::NAN);
     let _smelt_tmp_14: f64 = _smelt_tmp_13 + 1.0;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_11), SmeltFormatArg::Number(_smelt_tmp_14)]); };
@@ -7094,11 +7107,11 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     counts
     });
     scored = _smelt_tmp_22;
-    _smelt_tmp_23 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aab"), JsString::from("c")]; smelt_list_items });
+    _smelt_tmp_23 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("aab").clone(), smelt_text!("c").clone()]; smelt_list_items });
     let _smelt_tmp_24: Vec<SmeltRecord<JsString, f64>> = Into::<Vec<_>>::into(map_all(&_smelt_tmp_23, &mut { let _smelt_adapted_callback = scored; move |smelt_arg0: &JsString| -> SmeltRecord<JsString, f64> { (_smelt_adapted_callback)(smelt_arg0.clone()) } }));
     tallies = _smelt_tmp_24;
     _smelt_tmp_25 = tallies.len() as f64;
-    _smelt_tmp_26 = tallies.get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'a')")).get(&JsString::from("a"));
+    _smelt_tmp_26 = tallies.get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'a')")).get(smelt_text!("a"));
     _smelt_tmp_27 = JsString::from(smelt_json_stringify(&tallies.get(1).cloned().unwrap_or_else(|| SmeltRecord::new()).into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::Number(smelt_value as f64) })).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_25), match &_smelt_tmp_26 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, _smelt_tmp_27)); };
     return Ok(());

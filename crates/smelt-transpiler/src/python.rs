@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Crate, FileId, ItemId, ModuleId};
+#[cfg(feature = "python")]
 use smelt_ts_model::AskedBy;
 
 use crate::lowering::ManifestDiagnostic;

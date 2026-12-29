@@ -9,8 +9,8 @@ expression: emitted
 
 @smelt:prelude-end — generated program below
 fn contains() -> bool {
-    let values: SmeltPrimSet<JsString> = SmeltPrimSet::from([JsString::from("a"), JsString::from("b")]);
-    let _smelt_tmp_2: bool = values.contains(&JsString::from("b"));
+    let values: SmeltPrimSet<JsString> = SmeltPrimSet::from([smelt_text!("a").clone(), smelt_text!("b").clone()]);
+    let _smelt_tmp_2: bool = values.contains(smelt_text!("b"));
     return _smelt_tmp_2;
 }
 

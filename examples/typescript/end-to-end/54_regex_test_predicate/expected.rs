@@ -824,6 +824,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -1215,40 +1228,40 @@ fn main() {
     let mut _smelt_tmp_56: ::std::rc::Rc<dyn Fn(JsString, f64, &SmeltList<JsString>) -> bool>;
     let mut _smelt_tmp_57: bool;
     let _smelt_tmp_6: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_7: bool = _smelt_tmp_6.is_match(&JsString::from("0a1b"));
+    let _smelt_tmp_7: bool = _smelt_tmp_6.is_match(smelt_text!("0a1b"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     _smelt_tmp_9 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_1.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_10 = _smelt_tmp_9.is_match(&JsString::from("zzzz"));
+    _smelt_tmp_10 = _smelt_tmp_9.is_match(smelt_text!("zzzz"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     _smelt_tmp_12 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_2.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_13 = _smelt_tmp_12.is_match(&JsString::from("AB"));
+    _smelt_tmp_13 = _smelt_tmp_12.is_match(smelt_text!("AB"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_3.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_16 = _smelt_tmp_15.is_match(&JsString::from("a\nc"));
+    _smelt_tmp_16 = _smelt_tmp_15.is_match(smelt_text!("a\nc"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
-    _smelt_tmp_18 = SmeltRegExp::new(JsString::from("^a+$"), String::new()).is_match(&JsString::from("aaa"));
+    _smelt_tmp_18 = SmeltRegExp::new(smelt_text!("^a+$").clone(), String::new()).is_match(smelt_text!("aaa"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
-    _smelt_tmp_20 = SmeltRegExp::new(JsString::from("b"), String::new()).is_match(&JsString::from("abc"));
+    _smelt_tmp_20 = SmeltRegExp::new(smelt_text!("b").clone(), String::new()).is_match(smelt_text!("abc"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     _smelt_tmp_22 = smelt_regex!("^a+$", "i");
-    _smelt_tmp_23 = _smelt_tmp_22.test(&JsString::from("AAA"));
+    _smelt_tmp_23 = _smelt_tmp_22.test(smelt_text!("AAA"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_23)); };
     global_re = smelt_regex!("a", "g");
-    _smelt_tmp_26 = global_re.test(&JsString::from("aa"));
-    _smelt_tmp_27 = global_re.test(&JsString::from("aa"));
-    _smelt_tmp_28 = global_re.test(&JsString::from("aa"));
+    _smelt_tmp_26 = global_re.test(smelt_text!("aa"));
+    _smelt_tmp_27 = global_re.test(smelt_text!("aa"));
+    _smelt_tmp_28 = global_re.test(smelt_text!("aa"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_26, _smelt_tmp_27, _smelt_tmp_28)); };
-    _smelt_tmp_30 = global_re.test(&JsString::from("aa"));
+    _smelt_tmp_30 = global_re.test(smelt_text!("aa"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     sticky = smelt_regex!("a", "y");
-    _smelt_tmp_33 = sticky.test(&JsString::from("aa"));
-    _smelt_tmp_34 = sticky.test(&JsString::from("aa"));
-    _smelt_tmp_35 = sticky.test(&JsString::from("aa"));
+    _smelt_tmp_33 = sticky.test(smelt_text!("aa"));
+    _smelt_tmp_34 = sticky.test(smelt_text!("aa"));
+    _smelt_tmp_35 = sticky.test(smelt_text!("aa"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_33, _smelt_tmp_34, _smelt_tmp_35)); };
     built = smelt_regex!("a", "g");
-    _smelt_tmp_38 = built.test(&JsString::from("aa"));
-    _smelt_tmp_39 = built.test(&JsString::from("aa"));
-    _smelt_tmp_40 = built.test(&JsString::from("aa"));
+    _smelt_tmp_38 = built.test(smelt_text!("aa"));
+    _smelt_tmp_39 = built.test(smelt_text!("aa"));
+    _smelt_tmp_40 = built.test(smelt_text!("aa"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_38, _smelt_tmp_39, _smelt_tmp_40)); };
     matched = 0.0;
     index = 0;
@@ -1256,7 +1269,7 @@ fn main() {
     _smelt_tmp_42 = index < 3;
     if !(_smelt_tmp_42) { break; }
     _smelt_tmp_43 = smelt_regex!("a", "g");
-    _smelt_tmp_44 = _smelt_tmp_43.test(&JsString::from("aa"));
+    _smelt_tmp_44 = _smelt_tmp_43.test(smelt_text!("aa"));
     if _smelt_tmp_44 {
     matched = matched + 1.0;
     } else {
@@ -1265,7 +1278,7 @@ fn main() {
     continue;
     }
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(matched))); };
-    words = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("alpha"), JsString::from("beta"), JsString::from("gamma"), JsString::from("delta")]; smelt_list_items });
+    words = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("alpha").clone(), smelt_text!("beta").clone(), smelt_text!("gamma").clone(), smelt_text!("delta").clone()]; smelt_list_items });
     _smelt_tmp_49 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_4.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
@@ -1276,7 +1289,7 @@ fn main() {
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
     _smelt_tmp_2
     }); let smelt_array = &words; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_51 = JsString::join(_smelt_tmp_50.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_51 = JsString::join(_smelt_tmp_50.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_51)); };
     _smelt_tmp_53 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_5.with(|smelt_value| smelt_value.borrow().clone());

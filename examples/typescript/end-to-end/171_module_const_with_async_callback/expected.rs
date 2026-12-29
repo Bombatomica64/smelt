@@ -5329,6 +5329,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -6016,10 +6029,10 @@ smelt_local.block_on(&smelt_runtime, async move {
         };
         Ok::<JsString, Box<dyn std::error::Error>>(smelt_async_value)
     }) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<JsString, Box<dyn std::error::Error>>>>>) });
-    let _smelt_tmp_2: Job = Job { run: _smelt_tmp_1, label: JsString::from("upper") };
+    let _smelt_tmp_2: Job = Job { run: _smelt_tmp_1, label: smelt_text!("upper").clone() };
     let _smelt_tmp_3: Job = make_job(_smelt_tmp_2);
     job = _smelt_tmp_3;
-    let _smelt_tmp_4: SmeltFuture<JsString> = (job.run)(JsString::from("  hello  "));
+    let _smelt_tmp_4: SmeltFuture<JsString> = (job.run)(smelt_text!("  hello  ").clone());
     _smelt_tmp_5 = _smelt_tmp_4.await?;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&job.label), SmeltFormatArg::Text(&_smelt_tmp_5)]); };
     let _smelt_tmp_7: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));

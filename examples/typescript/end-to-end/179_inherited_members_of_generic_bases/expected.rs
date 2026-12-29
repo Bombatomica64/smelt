@@ -5797,6 +5797,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6788,22 +6801,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_20: JsString;
     let _smelt_tmp_4: Leaf = Leaf::new();
     leaf = _smelt_tmp_4;
-    _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
+    _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("b").clone()]; smelt_list_items });
     let _smelt_tmp_6: f64 = leaf.push(_smelt_tmp_5);
-    _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items });
+    _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("c").clone()]; smelt_list_items });
     let _smelt_tmp_8: f64 = leaf.push(_smelt_tmp_7);
     let _smelt_tmp_9: f64 = leaf.total();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_6), smelt_console_number(_smelt_tmp_8), smelt_console_number(_smelt_tmp_9))); };
     _smelt_tmp_11 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
     let _smelt_tmp_1: f64 = closure_arg_0.len() as f64;
-    let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
+    let _smelt_tmp_2: JsString = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + smelt_text!(":");
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &closure_arg_0.borrow().get(0).cloned().unwrap_or_else(|| JsString::new());
     _smelt_tmp_4
     });
     let _smelt_tmp_12: SmeltList<JsString> = leaf.map(&*_smelt_tmp_11);
     joined = _smelt_tmp_12;
-    _smelt_tmp_13 = JsString::join(joined.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_13 = JsString::join(joined.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     let _smelt_tmp_15: Nums = Nums::new();
     nums = _smelt_tmp_15;
@@ -6811,15 +6824,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_17: f64 = nums.push(4.0);
     _smelt_tmp_18 = ::std::rc::Rc::new(|closure_arg_0: f64| {
     let _smelt_tmp_1: f64 = closure_arg_0 * 2.0;
-    let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
+    let _smelt_tmp_2: JsString = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     _smelt_tmp_2
     });
     let _smelt_tmp_19: SmeltList<JsString> = nums.map(&*_smelt_tmp_18);
-    _smelt_tmp_20 = JsString::join(_smelt_tmp_19.borrow().iter(), &JsString::from(" "));
+    _smelt_tmp_20 = JsString::join(_smelt_tmp_19.borrow().iter(), smelt_text!(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     let _smelt_tmp_22: YearParser = YearParser::new();
     parser = Parser::<f64>(_smelt_tmp_22.0);
-    let _smelt_tmp_23: f64 = parser.run(JsString::from("2016"))?;
+    let _smelt_tmp_23: f64 = parser.run(smelt_text!("2016").clone())?;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_23))); };
     return Ok(());
 }

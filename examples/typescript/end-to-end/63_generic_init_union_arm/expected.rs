@@ -5695,6 +5695,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6527,17 +6540,17 @@ impl Default for SmeltUnion21 {
 fn main() {
     let _smelt_tmp_7: SmeltRecord<JsString, JsString>;
     let _smelt_tmp_8: SmeltResponse;
-    let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("x-kind"), JsString::from("record"))]);
+    let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("x-kind").clone(), smelt_text!("record").clone())]);
     let record_init: InitLike<f64> = InitLike { headers: Some(SmeltUnion6::M1(_smelt_tmp_1)), status: Some(201.0), _smelt_phantom: ::std::marker::PhantomData };
-    let _smelt_tmp_3: JsString = header_of(SmeltUnion15::M1(record_init.clone()), JsString::from("x-kind"));
+    let _smelt_tmp_3: JsString = header_of(SmeltUnion15::M1(record_init.clone()), smelt_text!("x-kind").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     let _smelt_tmp_5: f64 = status_of(SmeltUnion15::M1(record_init));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_5))); };
-    _smelt_tmp_7 = SmeltRecord::from([(JsString::from("x-kind"), JsString::from("response"))]);
-    _smelt_tmp_8 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::from_pairs(_smelt_tmp_7.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(&JsString::from("body")));
-    let _smelt_tmp_9: JsString = header_of(SmeltUnion15::M2(_smelt_tmp_8), JsString::from("x-kind"));
+    _smelt_tmp_7 = SmeltRecord::from([(smelt_text!("x-kind").clone(), smelt_text!("response").clone())]);
+    _smelt_tmp_8 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::from_pairs(_smelt_tmp_7.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(smelt_text!("body")));
+    let _smelt_tmp_9: JsString = header_of(SmeltUnion15::M2(_smelt_tmp_8), smelt_text!("x-kind").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
-    let _smelt_tmp_11: JsString = header_of(SmeltUnion15::M0(404.0), JsString::from("x-kind"));
+    let _smelt_tmp_11: JsString = header_of(SmeltUnion15::M0(404.0), smelt_text!("x-kind").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     return;
 }
@@ -6604,10 +6617,10 @@ pub(crate) fn header_of(arg: SmeltUnion15, name: JsString) -> JsString {
     }
     copied = match _smelt_tmp_15 { Some(smelt_headers_init) => match smelt_headers_init { SmeltUnion6::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion6::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion6::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) }, None => SmeltHeaders::new() };
     _smelt_tmp_21 = (copied.get(&name)).map(JsString::from);
-    _smelt_tmp_22 = _smelt_tmp_21.unwrap_or(JsString::from("none"));
+    _smelt_tmp_22 = _smelt_tmp_21.unwrap_or(smelt_text!("none").clone());
     return _smelt_tmp_22;
     } else {
-    return JsString::from("none");
+    return smelt_text!("none").clone();
     }
 }
 

@@ -5850,6 +5850,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -6593,12 +6606,12 @@ fn main() {
     ctx = _smelt_tmp_4;
     respond = ctx.__smelt_get_respond();
     _smelt_tmp_6 = respond.clone().__smelt_call.clone();
-    _smelt_tmp_7 = (_smelt_tmp_6)(JsString::from("a"), SmeltUnion2::M1(301.0));
+    _smelt_tmp_7 = (_smelt_tmp_6)(smelt_text!("a").clone(), SmeltUnion2::M1(301.0));
     _smelt_tmp_8 = respond.__smelt_call.clone();
-    _smelt_tmp_9 = (_smelt_tmp_8)(JsString::from("b"), SmeltUnion2::M0(JsString::from("gone")));
+    _smelt_tmp_9 = (_smelt_tmp_8)(smelt_text!("b").clone(), SmeltUnion2::M0(smelt_text!("gone").clone()));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_7), SmeltFormatArg::Text(&_smelt_tmp_9)]); };
-    one = vec![JsString::from("c")];
-    two = vec![JsString::from("d"), JsString::from("e")];
+    one = vec![smelt_text!("c").clone()];
+    two = vec![smelt_text!("d").clone(), smelt_text!("e").clone()];
     let _smelt_tmp_13: JsString = ctx.direct(one[0].clone(), one.get(1).cloned());
     let _smelt_tmp_14: JsString = ctx.direct(two[0].clone(), two.get(1).cloned());
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_13), SmeltFormatArg::Text(&_smelt_tmp_14)]); };
@@ -6621,13 +6634,13 @@ impl Ctx {
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_3: bool = matches!(&detail, SmeltUnion2::M1(_));
     if _smelt_tmp_3 {
-    _smelt_tmp_5 = JsString::new() + &data;
-    _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from(":");
+    _smelt_tmp_5 = smelt_text!("").clone() + &data;
+    _smelt_tmp_6 = _smelt_tmp_5 + smelt_text!(":");
     _smelt_tmp_7 = match detail { SmeltUnion2::M1(value) => value, SmeltUnion2::M0(_) => smelt_throw_union_arm("number", "string") };
     _smelt_tmp_4 = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(_smelt_tmp_7));
     } else {
-    _smelt_tmp_9 = JsString::new() + &data;
-    _smelt_tmp_10 = _smelt_tmp_9 + &JsString::from(":");
+    _smelt_tmp_9 = smelt_text!("").clone() + &data;
+    _smelt_tmp_10 = _smelt_tmp_9 + smelt_text!(":");
     _smelt_tmp_11 = match detail { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("string", "number") };
     _smelt_tmp_12 = _smelt_tmp_11.to_upper_case();
     _smelt_tmp_4 = _smelt_tmp_10 + &_smelt_tmp_12;
@@ -6635,9 +6648,9 @@ impl Ctx {
     return _smelt_tmp_4;
     }
     fn direct(&self, data: JsString, note: Option<JsString>) -> JsString {
-    let _smelt_tmp_3: JsString = JsString::new() + &data;
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from("/");
-    let _smelt_tmp_5: JsString = note.unwrap_or(JsString::from("-"));
+    let _smelt_tmp_3: JsString = smelt_text!("").clone() + &data;
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + smelt_text!("/");
+    let _smelt_tmp_5: JsString = note.unwrap_or(smelt_text!("-").clone());
     let _smelt_tmp_6: JsString = _smelt_tmp_4 + &_smelt_tmp_5;
     return _smelt_tmp_6;
     }
