@@ -466,6 +466,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "absences" => Need::Absences,
         "nested_absence" => Need::NestedAbsence,
         "nullish_test" => Need::NullishTest,
+        "null_test" => Need::NullTest,
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
         "int_members" => Need::IntMembers,

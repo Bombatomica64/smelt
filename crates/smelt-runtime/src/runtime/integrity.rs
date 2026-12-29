@@ -267,7 +267,7 @@ fn smelt_define_refusal(target: &SmeltUnknown, key: &str, descriptor: &SmeltObje
     if !smelt_has_own_property(target, key) { return Err(format!("Cannot define property {key}, object is not extensible")); }
     let asks = |flag: &str| descriptor.get(flag).map(|value| smelt_erased_truthy(&value));
     let changes_kind = asks("configurable") == Some(true) || asks("enumerable") == Some(false) || descriptor.contains_key("get") || descriptor.contains_key("set");
-    let changes_value = asks("writable") == Some(true) || descriptor.get("value").is_some_and(|value| !smelt_js_same_value(&value, &smelt_index_key(target, SmeltUnknown::String(key.into()))));
+    let changes_value = asks("writable") == Some(true) || descriptor.get("value").is_some_and(|value| !smelt_js_same_value(&value, &smelt_index_key(target, &SmeltUnknown::String(key.into()))));
     if (level >= 2 && changes_kind) || (level >= 3 && changes_value) { return Err(format!("Cannot redefine property: {key}")); }
     Ok(())
 }

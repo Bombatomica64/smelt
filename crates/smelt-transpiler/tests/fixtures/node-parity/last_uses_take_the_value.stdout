@@ -1,0 +1,6 @@
+Has-html all-caps
+[ 'a', 'b', 'c' ] [ 'b', 'c' ] [ 'x', 'y' ]
+abcd [ 's', 't' ] [ [ 'v' ], [] ]
+{ deep: true, label: 'new' }
+[ [ 'a', 'b', 'a', 'b' ], [ 'b' ], [ 'a', 'b', 'changed' ], [ 'one' ] ] startstart { deep: false, label: 'new' }
+[ 'a', 'b' ] start Set(1) { 'one' } Map(1) { 'k' => [ 'v', 'seen' ] } { deep: false, label: 'kept' }

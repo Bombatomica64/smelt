@@ -34,6 +34,7 @@ use smelt_stdlib::runtime_symbols::markers::{
 use crate::class_identity::class_tag;
 use crate::rust::RustExpr;
 
+use super::taken_arguments::{self, REMAINING};
 use super::{EmitContext, EmitError, FunctionEmitter};
 
 impl FunctionEmitter<'_> {
@@ -295,7 +296,7 @@ impl FunctionEmitter<'_> {
         let key_text = "let smelt_static_key = match smelt_args.first() { Some(SmeltUnknown::String(smelt_key)) => smelt_key.to_string(), _ => return Ok(SmeltUnknown::Undefined) };";
         Ok(self.carrier_format(carrier, format_args!(
             "smelt_object_entries.push((\"__smelt_method:{get_hook}\".to_owned(), {{ let smelt_frame = smelt_struct_value.clone(); SmeltUnknown::Function(::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ {key_text} Ok(match smelt_static_key.as_str() {{ {get_arms}_ => SmeltUnknown::Undefined }}) }})) }})); \
-             smelt_object_entries.push((\"__smelt_method:{set_hook}\".to_owned(), {{ let smelt_frame = smelt_struct_value.clone(); SmeltUnknown::Function(::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ {key_text} let smelt_static_value = smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Undefined); let _ = &smelt_static_value; Ok(SmeltUnknown::Bool(match smelt_static_key.as_str() {{ {set_arms}_ => false }})) }})) }})); ",
+             smelt_object_entries.push((\"__smelt_method:{set_hook}\".to_owned(), {{ let smelt_frame = smelt_struct_value.clone(); SmeltUnknown::Function(::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ {key_text} let smelt_static_value = smelt_args.into_iter().nth(1).unwrap_or(SmeltUnknown::Undefined); let _ = &smelt_static_value; Ok(SmeltUnknown::Bool(match smelt_static_key.as_str() {{ {set_arms}_ => false }})) }})) }})); ",
             get_hook = smelt_stdlib::runtime_symbols::markers::SMELT_STATIC_GET,
             set_hook = smelt_stdlib::runtime_symbols::markers::SMELT_STATIC_SET,
         )))
@@ -378,6 +379,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let mut args = vec!["smelt_frame.clone()".to_owned()];
+        let mut taken = 0;
         for (index, param) in function.params.iter().skip(1).enumerate() {
             let Some(local) = function
                 .locals
@@ -395,17 +397,17 @@ impl FunctionEmitter<'_> {
             }
             // `index` leaves out the hidden frame, `rest` counts it.
             let argument = if function.rest.and_then(|rest| rest.checked_sub(1)) == Some(index) {
-                format!(
-                    "SmeltUnknown::Array(smelt_args.iter().skip({index}).cloned().collect::<Vec<_>>().into())"
-                )
+                RustExpr::chain(format!(
+                    "SmeltUnknown::Array({REMAINING}.collect::<Vec<_>>().into())"
+                ))
+                .owned()
             } else {
-                format!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)")
+                taken = index.saturating_add(1);
+                taken_arguments::given_or_undefined(index)
             };
             args.push(
                 super::record_coercion::record_field_from_unknown_expr(
-                    self.mir,
-                    &RustExpr::chain(argument).owned(),
-                    param_ty,
+                    self.mir, &argument, param_ty,
                 )?
                 .into_string(),
             );
@@ -418,9 +420,10 @@ impl FunctionEmitter<'_> {
         let try_operator = if function.can_throw { "?" } else { "" };
         let built = self.erase_rendered(&RustExpr::path("smelt_built"), self_ty)?;
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_frame = smelt_struct_value.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; let smelt_built = {rust_class}::new({args}){try_operator}; Ok({built}) }}); {register}(&smelt_method, {length}.0); SmeltUnknown::Function(smelt_method) }}",
+            "{{ let smelt_frame = smelt_struct_value.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; {taken}let smelt_built = {rust_class}::new({args}){try_operator}; Ok({built}) }}); {register}(&smelt_method, {length}.0); SmeltUnknown::Function(smelt_method) }}",
             register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
             length = crate::class_proto::method_length(function),
+            taken = taken_arguments::take(taken),
             args = args.join(", "),
             built = built.delimited()
         )))))

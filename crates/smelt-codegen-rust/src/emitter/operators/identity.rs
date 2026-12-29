@@ -208,12 +208,13 @@ impl FunctionEmitter<'_> {
         )
     }
 
-    /// The identity of `value`, read where `identity` says.
+    /// The identity of the value `read`, taken where `identity` says.
     pub(in crate::emitter) fn write_identity(
         &self,
         identity: &Identity,
-        value: &RustExpr,
+        read: &RustExpr,
     ) -> Result<RustExpr, EmitError> {
+        let value = &read.read_in_place();
         Ok(match identity {
             Identity::ObjectId => value.postfix(".id()"),
             Identity::IdField => value.postfix(".id"),

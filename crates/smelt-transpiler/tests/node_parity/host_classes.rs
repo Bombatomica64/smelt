@@ -39,7 +39,7 @@ fn local_built_in_names() -> TestResult {
     let program = verified_program("local_built_in_names", &["shapes.ts"])?;
     ensure(
         program.contains("let url: SmeltUrl;")
-            && program.contains("let mut counts: SmeltJsMap<JsString, f64>;"),
+            && program.contains("let counts: SmeltJsMap<JsString, f64>;"),
         format!("a built-in is not itself beside a local class of its name:\n{program}"),
     )
 }

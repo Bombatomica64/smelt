@@ -1632,11 +1632,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_38), SmeltFormatArg::Text(&_smelt_tmp_42)]); };
     defaults = Options { origin: JsString::from("*"), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(5.0)) };
     _smelt_tmp_45 = PartialOptions { origin: None::<JsString>, credentials: SmeltPresence::Present(Some(true)), max_age: SmeltPresence::Absent };
-    let _smelt_tmp_46: Options = merge(_smelt_tmp_45);
+    let _smelt_tmp_46: Options = merge(&_smelt_tmp_45);
     merged = _smelt_tmp_46;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&merged.origin.clone()), match &((*merged.credentials.value())).clone() { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }, match &((*merged.max_age.value())).clone() { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }]); };
     _smelt_tmp_48 = PartialOptions { origin: Some(JsString::from("a")), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(9.0)) };
-    let _smelt_tmp_49: Options = merge(_smelt_tmp_48);
+    let _smelt_tmp_49: Options = merge(&_smelt_tmp_48);
     replaced = _smelt_tmp_49;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&replaced.origin.clone()), match &((*replaced.credentials.value())).clone() { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }, match &((*replaced.max_age.value())).clone() { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }]); };
     __smelt_spread_value = JsString::from("b");
@@ -1804,8 +1804,8 @@ impl<T: Clone + Default + 'static> Parser<T> {
     fn validate(&self, value: T) -> bool {
     {
         let smelt_any = self.0.clone().smelt_any();
-        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<YearParserInner>>() { Ok(smelt_cell) => return YearParser(smelt_cell).validate(<dyn ::std::any::Any>::downcast_ref::<f64>(&value.clone()).cloned().expect("the class fixes the type")), Err(smelt_other) => smelt_other };
-        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<StrictYearInner>>() { Ok(smelt_cell) => return StrictYear(smelt_cell).validate(<dyn ::std::any::Any>::downcast_ref::<f64>(&value.clone()).cloned().expect("the class fixes the type")), Err(smelt_other) => smelt_other };
+        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<YearParserInner>>() { Ok(smelt_cell) => return YearParser(smelt_cell).validate(<dyn ::std::any::Any>::downcast_ref::<f64>(&value).cloned().expect("the class fixes the type")), Err(smelt_other) => smelt_other };
+        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<StrictYearInner>>() { Ok(smelt_cell) => return StrictYear(smelt_cell).validate(<dyn ::std::any::Any>::downcast_ref::<f64>(&value).cloned().expect("the class fixes the type")), Err(smelt_other) => smelt_other };
         let _ = smelt_any;
     }
     return true;
@@ -1892,7 +1892,7 @@ impl Lists {
     let mut this: Self = Lists { items: SmeltList::new(Vec::<SmeltList<JsString>>::new()) };
     let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
     let _smelt_tmp_2: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items });
-    let _smelt_tmp_3: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1.clone(), _smelt_tmp_2.clone()]; smelt_list_items });
+    let _smelt_tmp_3: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1, _smelt_tmp_2]; smelt_list_items });
     this.items = _smelt_tmp_3;
     return this;
     }
@@ -1925,7 +1925,7 @@ pub(crate) fn make_pair<T: Clone + Default + 'static>(left: T, right: T) -> Pair
     _smelt_tmp_2
     }
 });
-    let _smelt_tmp_3: Pair<T> = Pair { left: left.clone(), right: right.clone(), swap: _smelt_tmp_2.clone(), _smelt_phantom: ::std::marker::PhantomData };
+    let _smelt_tmp_3: Pair<T> = Pair { left: left.clone(), right: right.clone(), swap: _smelt_tmp_2, _smelt_phantom: ::std::marker::PhantomData };
     return _smelt_tmp_3;
 }
 
@@ -1935,7 +1935,7 @@ pub(crate) fn apply(fn_: &dyn Fn(&SmeltList<JsString>) -> JsString) -> JsString 
     return _smelt_tmp_2;
 }
 
-pub(crate) fn merge(options: PartialOptions) -> Options {
+pub(crate) fn merge(options: &PartialOptions) -> Options {
     let __smelt_spread: Options = SMELT_GLOBAL_SMELT_IDENTITY__DEFAULTS_0.with(|smelt_value| smelt_value.borrow().clone());
     let __smelt_spread_1: PartialOptions = options.clone();
     let _smelt_tmp_4: JsString = __smelt_spread_1.origin.clone().unwrap_or(__smelt_spread.origin.clone());

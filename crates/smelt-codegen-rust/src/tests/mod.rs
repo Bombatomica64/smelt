@@ -358,6 +358,7 @@ mod keyed_presence_and_receiver_tests;
 mod labelled_loop_tests;
 mod local_binding_tests;
 mod local_write_index_tests;
+mod look_only_tests;
 mod module_globals_tests;
 mod name_and_shape_tests;
 mod name_rule_tests;

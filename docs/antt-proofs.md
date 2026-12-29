@@ -110,6 +110,9 @@ There is no axiom and no hole. Notes on the edges:
   whole number that `a / b` reaches, and it is above `a / b` by at most a part in 2^53. IEEE 754 gives both.
 - A parameter needs no rule of its own. A call is an edge from the arguments to the parameters, and
   `Flow.invariant` holds for any graph.
+| `Sharing` | the model of `sharing.rs` in `smelt-mir`: which values are handed on without a copy ([`sharing.md`](sharing.md)) | `shares_as_copies`, `reads_same`: a program whose answer has no clash on any path reads at every look what it reads when every site copies |
+| `Settled` | `settled` in `sharing/check.rs`: the check of a whole answer | `settled_valid`: what it accepts has no clash on any path, whatever notes it is given |
+| `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
 
 ## What stays trusted
 
@@ -210,6 +213,10 @@ The proofs do not show that the Rust is correct. Trusted are:
   beside the object, and that a read at the `int32` type then throws and does not cut it. The *list*,
   map or set around such records is still a copy: a `push` through the wider name does not reach the
   other one. No number is cut by that, and nothing refuses it;
+- for `Sharing`: the translation of MIR into steps (`sharing/translate.rs`, the tables of [`sharing.md`](sharing.md)). A
+  value that is taken for a handle and is none loses the difference between a write that others see and one
+  that they do not: a **wrong value**. That an answer the search calls the cheapest is so, where no
+  conflicts certify it;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.
@@ -547,6 +554,17 @@ The Rust test is `requests_are_taken_as_the_shared_cases_say` in `instances/test
 
 `emitter/slot_function_names/cases.rs` writes each case as a TypeScript program.
 
+### `sharing.json`
+
+`functions` hold a program: `params`, the names that `owns` lists as owners, and `blocks`, each with its
+steps and the blocks that may come next. A step is `["fresh", x]`, `["change", x]`, `["look", x]`,
+`["site", s, y, x]` for `y = x`, or `["call", f, [x, ..]]`, where `f` is the position of a function. `copies`
+are the sites that copy, and `answer` is `valid` or `clash`.
+
+A case may say what the `fewest` copies cost, with `weights` for sites that do not cost 1 and
+`conflicts`, sets of sites of which one has to copy, each with its amount. The Rust test tries every
+answer, and asks both searches.
+
 ### `open.json`
 
 ```json
@@ -776,6 +794,24 @@ In `Called` (2026-12-27). Each was refused by the theorem named.
 | only the first called function's answers count | `all_returned_has` | 1 |
 | yes where the set is not known | `only_sound` | 6 |
 | only the first untyped record opens its group; a group that is the record alone | `in_open`, both | 0: the cases are about one slot, `counted_calls_tests.rs` has the groups |
+
+In `Sharing` and `Settled` (2026-12-28). Each was refused by the theorem named; the number is of shared cases that
+fail too.
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| a value may be changed through a reference | `stores_apart`, `changes_own` | 1 |
+| a move does not look for later uses | `stores_apart`, `holds_apart`, `moves_apart` | 5 |
+| a move out of a reference | `stores_apart`, `holds_apart`, `moves_apart` | 2 |
+| an argument given twice is not seen | `given_away` | 2 |
+| a temporary filled again while it is read | `stores_apart`, `holds_apart`, `moves_apart` | 1 |
+| a reference to a reference points to its variable | `covers_turned` | 2 |
+| the notes of the next block need not follow | `arrived` | 0: the notes of the cases are the least ones |
+| `Sharing`: a reference is read at its own variable | `read_noted`, `at_lent`, `covers_turned` | not counted |
+
+And in the Rust of `check.rs`: the first six fail the shared cases, and all but the temporary fail the random programs
+of `decide_tests.rs` too. Notes that do not follow, of the references or of the later uses, are refused by
+`check/notes_tests.rs`, which hands the check notes that say too little.
 
 In `Open` (2026-12-27). Each was refused by the theorem named.
 

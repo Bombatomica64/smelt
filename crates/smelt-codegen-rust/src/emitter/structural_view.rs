@@ -758,7 +758,7 @@ impl FunctionEmitter<'_> {
                 *from,
                 *to,
                 &self.rendered_type(own_record)?.argument_list(),
-                &value.tight(),
+                &value.read_in_place().tight(),
             )?
         };
         let handle = self.retargeted_type(target, spelled)?.expression_path();
@@ -963,7 +963,7 @@ impl FunctionEmitter<'_> {
             from,
             to,
             &self.rendered_type(target)?.argument_list(),
-            &value.tight(),
+            &value.read_in_place().tight(),
         )?))
     }
 

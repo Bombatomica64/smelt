@@ -802,8 +802,8 @@ impl FunctionEmitter<'_> {
     ) -> RustExpr {
         let radix_trunc_text = self.numeric_trunc_f64_expr(radix_text);
         RustExpr::chain(format!(
-            "smelt_parse_int(&{string_text}, {radix_trunc_text})",
-            string_text = string_text.tight(),
+            "smelt_parse_int({string_text}, {radix_trunc_text})",
+            string_text = string_text.looked_at().delimited(),
             radix_trunc_text = radix_trunc_text.delimited()
         ))
     }

@@ -240,6 +240,15 @@ pub(in crate::emitter) struct Wanted<'a> {
     pub(in crate::emitter) takes_vector: bool,
 }
 
+impl AdapterPlan {
+    /// How many arguments an adapter that is given a vector of them
+    /// ([`Wanted::takes_vector`]) reads one by one.
+    pub(super) fn read_singly(&self) -> usize {
+        let single = |argument: &&Argument| matches!(argument.from, ArgumentSource::Element { .. });
+        self.arguments.iter().filter(single).count()
+    }
+}
+
 impl<'a> Wanted<'a> {
     /// A function of type `declared` that is a value of its own.
     pub(in crate::emitter) fn stored(declared: &'a FunctionType) -> Self {

@@ -43,6 +43,7 @@ use crate::console_inspect_prelude::{
     self, InspectField, InspectGenerics, InspectedContents, InspectedInstance, InspectedSubclass,
     SubclassParams,
 };
+use crate::rust::Lending;
 use crate::structural_views::instance_of::{Tested, test_text};
 
 /// A generated record struct, as the inspect impl needs to see it.
@@ -329,7 +330,7 @@ impl FunctionEmitter<'_> {
         if let Some(class) = crate::classes::find_class(self.mir, symbol) {
             instance.conversions = self.own_conversion_text(class)?;
             if let Some(getter) = crate::container_classes::tag_getter(self.mir, class) {
-                let tag = self.tag_getter_call(&RustExpr::path("self"), getter)?;
+                let tag = self.tag_getter_call(&RustExpr::receiver(Lending::Shared), getter)?;
                 instance.tag = Some(tag.into_string());
             }
         }
@@ -1004,10 +1005,16 @@ impl FunctionEmitter<'_> {
             ))
         } else if matches!(self.mir.types.get(ty), Some(Type::PyValue)) {
             // Its `Display` is the `str` of whatever it holds.
-            Ok(("{}", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{}",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else if self.is_py_exception_type(ty) || self.is_py_exception_args_type(ty) {
             // `print(e)` writes `str(e)`, the exception's `Display`.
-            Ok(("{}", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{}",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else if absent == AbsentSpelling::None && self.union_has_py_repr(ty) {
             // A Python union of printable members (`int | float`, the result
             // of a mixed `max`) writes its live member's `str`, never the
@@ -1015,8 +1022,8 @@ impl FunctionEmitter<'_> {
             Ok((
                 "{}",
                 format!(
-                    "SmeltPyRepr::py_str(&{})",
-                    self.operand_expr(operand)?.tight()
+                    "SmeltPyRepr::py_str({})",
+                    self.operand_expr(operand)?.looked_at().delimited()
                 ),
             ))
         } else if absent == AbsentSpelling::None
@@ -1032,8 +1039,8 @@ impl FunctionEmitter<'_> {
             Ok((
                 "{}",
                 format!(
-                    "SmeltPyRepr::py_repr(&{})",
-                    self.operand_expr(operand)?.tight()
+                    "SmeltPyRepr::py_repr({})",
+                    self.operand_expr(operand)?.looked_at().delimited()
                 ),
             ))
         } else if self.console_inspects(ty, absent) && self.needs_inspector(ty, &[]) {
@@ -1042,7 +1049,7 @@ impl FunctionEmitter<'_> {
             // (`emitter::absent_value`).
             Ok((
                 "{}",
-                self.console_text_of(ty, &format!("&{}", self.operand_expr(operand)?.tight()))?,
+                self.console_text_of(ty, self.operand_expr(operand)?.looked_at().delimited())?,
             ))
         } else if self.console_inspects(ty, absent) {
             // A container, record or union prints the way Node's
@@ -1052,10 +1059,10 @@ impl FunctionEmitter<'_> {
             Ok((
                 "{}",
                 format!(
-                    "{}::{}(&{})",
+                    "{}::{}({})",
                     console_inspect_prelude::INSPECT_TRAIT,
                     console_inspect_prelude::CONSOLE_TEXT_METHOD,
-                    self.operand_expr(operand)?.tight()
+                    self.operand_expr(operand)?.looked_at().delimited()
                 ),
             ))
         } else if absent == AbsentSpelling::Undefined && self.console_draws_erased(ty) {
@@ -1063,25 +1070,25 @@ impl FunctionEmitter<'_> {
             Ok((
                 "{}",
                 format!(
-                    "{}::{}(&{})",
+                    "{}::{}({})",
                     console_inspect_prelude::INSPECT_TRAIT,
                     console_inspect_prelude::CONSOLE_TEXT_METHOD,
-                    self.erase(operand)?.tight()
+                    self.erase(operand)?.looked_at().delimited()
                 ),
             ))
         } else if absent == AbsentSpelling::None
             && matches!(self.mir.types.get(ty), Some(Type::List(_) | Type::Tuple(_)))
-            && let Some(repr) = self.python_repr_expr(
-                &RustExpr::atom(format!("&{}", self.operand_expr(operand)?.tight())),
-                ty,
-            )
+            && let Some(repr) = self.python_repr_expr(&self.operand_expr(operand)?.looked_at(), ty)
         {
             Ok(("{}", repr.into_string()))
         } else if matches!(
             self.mir.types.get(ty),
             Some(Type::List(_) | Type::Dict(_, _) | Type::Tuple(_))
         ) {
-            Ok(("{:?}", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{:?}",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else if matches!(self.mir.types.get(ty), Some(Type::Optional(..))) {
             // An `Optional<T>` prints the value INSIDE it, never the Rust
             // wrapper. `{:?}` on an `Option` put `Some("ada")` / `None` into
@@ -1093,13 +1100,19 @@ impl FunctionEmitter<'_> {
         } else if matches!(self.mir.types.get(ty), Some(Type::BigInt)) {
             // `console.log(10n)` prints `10n`: the console shows a bigint with
             // its suffix, where `String(10n)` (and a template) is `"10"`.
-            Ok(("{}n", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{}n",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else if absent == AbsentSpelling::None
             && matches!(self.mir.types.get(ty), Some(Type::Int | Type::PyInt))
         {
             // Python's `int` is an integer, not a JavaScript number: `print`
             // writes its decimal digits, exactly (no `f64` round trip).
-            Ok(("{}", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{}",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else if absent == AbsentSpelling::None
             && matches!(self.mir.types.get(ty), Some(Type::Float))
         {
@@ -1149,7 +1162,10 @@ impl FunctionEmitter<'_> {
             // type alone. A `SmeltConsoleFormat` trait with one impl per
             // reachable Rust type would close it; see
             // `blocker-logs/hono-fetch-demand.md`.
-            Ok(("{}", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{}",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else {
             // A class instance, generic type parameter, union, function, or set
             // has no Rust `Display` impl, so `{}` would fail to compile (E0277).
@@ -1221,8 +1237,8 @@ impl FunctionEmitter<'_> {
         };
         let present = self.console_value(&RustExpr::path("smelt_value"), inner, absent)?;
         Ok(RustExpr::atom(format!(
-            "match &{} {{ Some(smelt_value) => {present}, None => {:?}.to_owned() }}",
-            self.operand_expr(operand)?.tight(),
+            "match {} {{ Some(smelt_value) => {present}, None => {:?}.to_owned() }}",
+            self.operand_expr(operand)?.looked_at().delimited(),
             absent.text_for(absence),
             present = present.delimited()
         )))

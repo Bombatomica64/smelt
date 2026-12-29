@@ -37,7 +37,7 @@ pub(crate) fn constant_expr(constant: &Constant, js_text: bool) -> RustExpr {
         // A symbol constant is a typed `symbol`; an erased slot takes it
         // through the coercion seam like any other typed value.
         Constant::Symbol(value) => {
-            RustExpr::chain(format!("SmeltSymbol::from_spelling({value:?})"))
+            RustExpr::chain(format!("SmeltSymbol::from_spelling({value:?})")).owned()
         }
         Constant::Undefined => RustExpr::unit(),
         Constant::None if js_text => RustExpr::js_null(),
@@ -82,7 +82,7 @@ pub(super) fn assigned_locals(
                 locals.insert(local);
             }
             if let Statement::Assign { value, .. } = statement
-                && let Some(local) = value.mutated_receiver().and_then(operand_mutation_root)
+                && let Some(local) = value.mutated_receiver().and_then(changed_binding)
             {
                 locals.insert(local);
             }
@@ -112,7 +112,7 @@ pub(super) fn assigned_locals(
             callee: Callee::Op(op, Some(_)),
             ..
         }) = &block.terminator
-            && let Some(local) = op.mutated_receiver().and_then(operand_mutation_root)
+            && let Some(local) = op.mutated_receiver().and_then(changed_binding)
         {
             locals.insert(local);
         }
@@ -132,24 +132,6 @@ pub(super) fn assigned_locals(
         }
     }
     locals
-}
-
-/// Extracts the local a place-rooted mutation writes through.
-///
-/// A collection mutation whose receiver is a bare local mutates that local; one
-/// whose receiver is an INDEX place (`base[key].push(x)`, produced by
-/// `smelt_mir::opt::DictEntryInPlaceMutation`) mutates the CONTAINER, because the
-/// stored entry is mutated in place through it. This keeps the container's Rust
-/// binding mutable, since the fused form has no explicit `AssignPlace` to mark
-/// it.
-pub(super) fn operand_mutation_root(operand: &Operand) -> Option<LocalId> {
-    match operand {
-        Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => Some(*local),
-        Operand::Copy(Place::Index { base, .. }) | Operand::Move(Place::Index { base, .. }) => {
-            Some(*base)
-        }
-        Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
-    }
 }
 
 /// Returns whether a callee is a method of a reference class.

@@ -55,8 +55,8 @@ impl FunctionEmitter<'_> {
             )
         };
         Ok(RustExpr::chain(format!(
-            "smelt_py_str_slice(&{}, {}, {})",
-            self.operand_borrow_expr(text)?.tight(),
+            "smelt_py_str_slice({}, {}, {})",
+            self.operand_borrow_expr(text)?.looked_at().delimited(),
             bound(start, "0")?,
             bound(end, "i64::MAX")?,
         )))
@@ -75,10 +75,10 @@ impl FunctionEmitter<'_> {
             })
         };
         let text = |index: usize| -> Result<String, EmitError> {
-            Ok(format!(
-                "&{}",
-                self.operand_borrow_expr(arg(index)?)?.tight()
-            ))
+            Ok(self
+                .operand_borrow_expr(arg(index)?)?
+                .looked_at()
+                .into_string())
         };
         let number = |index: usize| -> Result<String, EmitError> {
             Ok(self.operand_expr(arg(index)?)?.delimited().into())
@@ -223,12 +223,12 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(value)?.delimited()
             ),
             Some(Type::PyStr) => format!(
-                "smelt_py_format_str(&{}, {spec})",
-                self.operand_borrow_expr(value)?.tight()
+                "smelt_py_format_str({}, {spec})",
+                self.operand_borrow_expr(value)?.looked_at().delimited()
             ),
             Some(Type::PyValue) => format!(
-                "smelt_py_value_format(&{}, {spec})",
-                self.operand_borrow_expr(value)?.tight()
+                "smelt_py_value_format({}, {spec})",
+                self.operand_borrow_expr(value)?.looked_at().delimited()
             ),
             _ => {
                 return Err(EmitError::new(

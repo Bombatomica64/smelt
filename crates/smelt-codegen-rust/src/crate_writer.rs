@@ -27,7 +27,7 @@ pub fn emit_crate(
     let allocator = options.effective_allocator();
     let settled = SettledProgram::of(mir)?;
     let root = emit_root(
-        &settled.prepare()?,
+        &settled.prepare_for(options.crate_kind)?,
         allocator,
         crate::startup::Startup::default(),
         |_function, _context| FreeFunctionHome::Root,
@@ -74,7 +74,7 @@ pub fn emit_crate_with_modules_reporting(
 ) -> Result<Vec<smelt_hir::ErasureRecord>, Box<dyn std::error::Error>> {
     let settled = SettledProgram::of(mir)?;
     settled
-        .prepare()?
+        .prepare_for(options.crate_kind)?
         .emit_crate_with_modules(krate, modules, output_path, options)
 }
 

@@ -32,7 +32,7 @@ use smelt_mir::{Mir, MirField};
 
 use crate::EmitError;
 use crate::class_widening::{CallableSlot, SlotPassing};
-use crate::emitter::EmitContext;
+use crate::emitter::{EmitContext, taken_arguments};
 use crate::rust::RustExpr;
 use crate::type_substitution::TypeSubstitution;
 
@@ -372,21 +372,29 @@ impl Shape {
             .enumerate()
             .map(|(index, by_ref)| {
                 format!(
-                    "{}{FROM_ERASED}(smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined))",
-                    if *by_ref { "&" } else { "" }
+                    "{}{FROM_ERASED}({})",
+                    if *by_ref { "&" } else { "" },
+                    taken_arguments::given_or_undefined(index).delimited()
                 )
             })
             .collect();
+        let answer_erased = taken_arguments::taking(
+            typed_args.len(),
+            RustExpr::atom(format!(
+                "Ok({TO_ERASED}((smelt_function)({}){}))",
+                typed_args.join(", "),
+                if *fallible { "?" } else { "" },
+            )),
+        );
         format!(
             "impl<{generics}> SmeltFromUnknown for {target} {{\n{kind}    fn smelt_from_unknown(value: SmeltUnknown) -> Self {{\n        smelt_typed_callable::<{pointee}>(value, |smelt_function| ::std::rc::Rc::new(move |{declared}| -> {answer} {{ {answered} }}), |smelt_function| ::std::rc::Rc::new(move |{declared}| (smelt_function)({forwarded})))\n    }}\n}}\n\
-             impl<{generics}> SmeltSharedErasure for {target} {{\n    fn smelt_shared_erasure(self) -> SmeltUnknown {{\n        smelt_erase_callable(self, {length}.0, |smelt_function| ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok({TO_ERASED}((smelt_function)({typed}){question}))))\n    }}\n}}\n",
+             impl<{generics}> SmeltSharedErasure for {target} {{\n    fn smelt_shared_erasure(self) -> SmeltUnknown {{\n        smelt_erase_callable(self, {length}.0, |smelt_function| ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {answer_erased}))\n    }}\n}}\n",
             pointee = target
                 .trim_start_matches("::std::rc::Rc<")
                 .strip_suffix('>')
                 .unwrap_or(&target),
+            answer_erased = answer_erased.delimited(),
             length = by_reference.len(),
-            typed = typed_args.join(", "),
-            question = if *fallible { "?" } else { "" },
         )
     }
 }

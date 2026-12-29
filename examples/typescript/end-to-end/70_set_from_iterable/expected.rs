@@ -1016,10 +1016,10 @@ impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSet<T> {
     fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
     fn contains(&self, value: &T) -> bool { self.store.borrow().index.contains_key(value) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn insert(&mut self, value: T) -> bool { let mut store = self.store.borrow_mut(); if store.index.contains_key(&value) { return false; } let slot = store.entries.slot_count(); store.index.insert(value.clone(), slot); store.entries.push(value); true }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn remove(&mut self, value: &T) -> bool { let mut store = self.store.borrow_mut(); let Some(slot) = store.index.remove(value) else { return false }; let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index.clear(); }
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
+    fn insert(&self, value: T) -> bool { let mut store = self.store.borrow_mut(); if store.index.contains_key(&value) { return false; } let slot = store.entries.slot_count(); store.index.insert(value.clone(), slot); store.entries.push(value); true }
+    fn remove(&self, value: &T) -> bool { let mut store = self.store.borrow_mut(); let Some(slot) = store.index.remove(value) else { return false }; let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
+    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index.clear(); }
+    fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
     fn is_superset(&self, other: &Self) -> bool { other.is_subset(self) }

@@ -850,7 +850,7 @@ fn main() {
     let _smelt_tmp_4: f64 = smelt_locale_compare(&closure_arg_0, &closure_arg_1);
     _smelt_tmp_4
     });
-    let _smelt_tmp_7: SmeltList<JsString> = smallest_first(_smelt_tmp_5, &mut { let _smelt_adapted_callback = _smelt_tmp_6.clone(); move |smelt_arg0: &JsString, smelt_arg1: &JsString| (_smelt_adapted_callback)(smelt_arg0.clone(), smelt_arg1.clone()) }, 2.0);
+    let _smelt_tmp_7: SmeltList<JsString> = smallest_first(_smelt_tmp_5, &mut { let _smelt_adapted_callback = _smelt_tmp_6; move |smelt_arg0: &JsString, smelt_arg1: &JsString| (_smelt_adapted_callback)(smelt_arg0.clone(), smelt_arg1.clone()) }, 2.0);
     _smelt_tmp_8 = JsString::join(_smelt_tmp_7.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     return;

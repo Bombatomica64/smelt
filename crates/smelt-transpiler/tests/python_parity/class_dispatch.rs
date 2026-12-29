@@ -119,9 +119,9 @@ fn self_is_the_class_called_on() -> TestResult {
         .to_owned();
     for given in [
         "()",
-        "__smelt_exit_type.clone()",
+        "__smelt_exit_type",
         "__smelt_exception.clone()",
-        "__smelt_exit_traceback.clone()",
+        "__smelt_exit_traceback",
     ] {
         script = script.replace(&format!("into_py_value({given})"), "");
     }

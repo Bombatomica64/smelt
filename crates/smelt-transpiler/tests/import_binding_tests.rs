@@ -339,7 +339,7 @@ fn package_functions_at_the_types_of_the_program() -> TestResult {
         let partition = rust.text("liba/src/partition.ts")?;
         for (instance, element) in ["Order", "Line", "Item"].iter().enumerate() {
             let list = format!("SmeltList<{element}>");
-            let signature = format!("fn partition_at_{instance}(data: {list}, ");
+            let signature = format!("fn partition_at_{instance}(data: &{list}, ");
             let declaration = partition
                 .lines()
                 .find(|line| line.contains(&signature))

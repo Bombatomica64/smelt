@@ -93,10 +93,10 @@ function f(): Record<string, unknown> {
 }
 
 #[test]
-fn object_spread_target_temp_is_mutable() {
+fn object_spread_target_temp_needs_no_mut() {
     // Object spread lowers through `DictAssign`, whose Rust rendering extends
-    // its target in place. The target temporary must therefore be declared
-    // mutable (was E0596 in Radash's generated test modules).
+    // its target in place. A record writes through its cell, so the target
+    // temporary is no mutable binding.
     let source = source_for(
         r"
 function copy() {
@@ -122,8 +122,8 @@ function copy() {
         .next()
         .expect("temporary before `.extend`");
     assert!(
-        source.contains(&format!("let mut {target}:")),
-        "object-spread target must be declared mutable:\n{source}"
+        source.contains(&format!("let {target}:")),
+        "object-spread target must be declared without `mut`:\n{source}"
     );
 }
 
@@ -159,7 +159,7 @@ function makeFlattener(depth: number): (value: unknown[]) => unknown[] {
     );
 
     assert!(
-        source.contains("let smelt_flat_depth = ((depth) as f64).max(0.0).floor() as i64; smelt_flat_erased(&closure_arg_0.clone().borrow(), smelt_flat_depth)"),
+        source.contains("let smelt_flat_depth = ((depth) as f64).max(0.0).floor() as i64; smelt_flat_erased(&closure_arg_0.borrow(), smelt_flat_depth)"),
         "expected the call to read the capture once into the internal flat depth, got:\n{source}"
     );
     assert!(

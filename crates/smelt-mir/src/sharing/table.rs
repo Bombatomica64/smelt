@@ -1,0 +1,443 @@
+//! The answer for a program, as data another pass can read.
+//!
+//! One [`Row`] for each body says which of its locals are references, and what
+//! is done with every value it hands on: a borrow, a move, or a copy. A copy has
+//! a [`Witness`]: what is in the way of doing without it, and where.
+
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::hash::BuildHasher;
+
+use serde::Serialize;
+use smelt_hir::Symbol;
+
+use super::clauses::{Choice, Judged};
+use super::decide::{Decision, Search, decide};
+use super::runs::{Prices, copied_today, estimate};
+use super::search::Method;
+use super::signatures::{Exports, Signatures};
+use super::translate::{Model, Outside, Source, Spot};
+use super::{Body, Name, Site, Step};
+use crate::written_parameters::Parameter;
+use crate::{BlockId, BodyOwner, LocalId, Mir};
+
+/// How many partial answers may be looked at in one group before it is cut.
+pub(super) const MOST: usize = 200_000;
+
+/// What the answer makes least.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Least {
+    /// The places that copy, then how often they are estimated to run.
+    Sites,
+    /// How often they are estimated to run.
+    Runs,
+}
+
+/// Where a body hands a value on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct Position {
+    /// The block.
+    pub block: BlockId,
+    /// The statement, or `None` for the terminator.
+    pub statement: Option<usize>,
+    /// Which of the operands it reads, from 1 in the order of evaluation. 0 where
+    /// it stands for all of them.
+    pub operand: usize,
+}
+
+/// What is in the way of handing a value on without a copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum Obstacle {
+    /// The value is used again, and the place it goes to keeps it.
+    UsedAgain,
+    /// The variable only refers to the value: it belongs to a caller, or to
+    /// another variable.
+    Referred,
+    /// The same, where a signature that the program does not decide says so.
+    Signature,
+    /// A field or an element keeps it.
+    Container,
+    /// A variable of the module keeps it.
+    Global,
+    /// A closure holds the variable too.
+    Captured,
+    /// The variable is a parameter taken by a reference that writes.
+    Written,
+    /// The variable may be read before it is assigned.
+    Unbound,
+}
+
+/// What kind of reason an [`Obstacle`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum Class {
+    /// The program needs two holders.
+    Needed,
+    /// Code that is not in view may need them.
+    Unknown,
+    /// How the Rust is written asks for it.
+    Rust,
+}
+
+impl Obstacle {
+    /// The kind of reason it is.
+    #[must_use]
+    pub const fn class(self) -> Class {
+        match self {
+            Self::UsedAgain | Self::Referred => Class::Needed,
+            Self::Signature => Class::Unknown,
+            Self::Container | Self::Global | Self::Captured | Self::Written | Self::Unbound => {
+                Class::Rust
+            }
+        }
+    }
+}
+
+/// Why a copy stays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Witness {
+    /// What is in the way.
+    pub obstacle: Obstacle,
+    /// Where: the use that would find the value gone, or the copy itself.
+    pub at: Position,
+}
+
+/// What is done with a value handed on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handed {
+    /// The place it goes to is a reference to it.
+    Borrow,
+    /// It leaves its variable.
+    Move,
+    /// It is copied.
+    Copy(Witness),
+}
+
+/// What is decided for one body.
+#[derive(Clone, Debug, Default)]
+pub struct Row {
+    /// The locals that are references to a value held elsewhere.
+    pub lent: HashSet<LocalId>,
+    /// The values it hands on.
+    pub handed: BTreeMap<Position, Handed>,
+}
+
+/// What is decided for a program.
+#[derive(Clone, Debug)]
+pub struct Table {
+    /// One row for each function, then one for each closure.
+    rows: Vec<Row>,
+    /// How many of them are functions'.
+    functions: usize,
+    /// How often the copies between names are estimated to run, for one run of the
+    /// program.
+    runs: u64,
+}
+
+/// The parameters of functions that `mir` is to take by reference, whose `shared`
+/// classes have handles for instances. A `library` is called from outside.
+///
+/// It is [`Table::of`] without what only a report reads: what is in the way of each
+/// copy, and what shows the answer to be the cheapest.
+///
+/// `None` if no answer is right: then every parameter is taken by value.
+#[must_use]
+pub fn lent_parameters(
+    mir: &Mir,
+    shared: &HashSet<Symbol, impl BuildHasher>,
+    library: bool,
+) -> Option<HashSet<Parameter>> {
+    let (model, _) = model_of(mir, shared, library);
+    let (runs, today) = (estimate(&model), copied_today(&model));
+    let prices = Prices {
+        runs: &runs,
+        today: &today,
+    };
+    let search = Search {
+        method: Method::BranchAndBound,
+        most: MOST,
+        weight: &prices.sites_first(),
+        certify: false,
+    };
+    let answer = decide(&model, search)?.answer;
+    let bodies = mir.functions.iter().zip(&model.names).enumerate();
+    let mut lent = HashSet::new();
+    for (row, (function, names)) in bodies {
+        let params = function.params.iter().filter(|param| {
+            let name = names.get(*param);
+            name.is_some_and(|it| !answer.owns(row, *it))
+        });
+        lent.extend(params.map(|param| (function.id, *param)));
+    }
+    Some(lent)
+}
+
+impl Table {
+    /// The table of `mir`, whose `shared` classes have handles for instances. A
+    /// `library` is called from outside.
+    ///
+    /// `None` if no answer is right: then the program copies where it says so.
+    #[must_use]
+    pub fn of(
+        mir: &Mir,
+        shared: &HashSet<Symbol, impl BuildHasher>,
+        library: bool,
+        least: Least,
+    ) -> Option<Self> {
+        let (model, _) = model_of(mir, shared, library);
+        let (runs, today) = (estimate(&model), copied_today(&model));
+        let prices = Prices {
+            runs: &runs,
+            today: &today,
+        };
+        let weight = match least {
+            Least::Sites => prices.sites_first(),
+            Least::Runs => prices.runs_first(),
+        };
+        let search = Search {
+            method: Method::BranchAndBound,
+            most: MOST,
+            weight: &weight,
+            certify: false,
+        };
+        let decision = decide(&model, search)?;
+        let copies = decision.answer.copies.iter().zip(&runs);
+        Some(Self {
+            rows: rows(&model, &decision),
+            functions: mir.functions.len(),
+            runs: copies
+                .filter(|(is_copy, _)| **is_copy)
+                .map(|(_, times)| *times)
+                .sum(),
+        })
+    }
+
+    /// How many places copy, by what is in the way.
+    #[must_use]
+    pub fn copies(&self) -> BTreeMap<Obstacle, usize> {
+        let mut copies: BTreeMap<Obstacle, usize> = BTreeMap::new();
+        for handed in self.rows.iter().flat_map(|row| row.handed.values()) {
+            if let Handed::Copy(witness) = handed {
+                let known = copies.entry(witness.obstacle).or_default();
+                *known = known.saturating_add(1);
+            }
+        }
+        copies
+    }
+
+    /// How often the copies between names are estimated to run, for one run of the
+    /// program.
+    #[must_use]
+    pub const fn runs(&self) -> u64 {
+        self.runs
+    }
+
+    /// What is decided for `owner`.
+    #[must_use]
+    pub fn row(&self, owner: BodyOwner) -> Option<&Row> {
+        self.rows.get(match owner {
+            BodyOwner::Function(id) => id.index(),
+            BodyOwner::Closure(id) => self.functions.saturating_add(id.index()),
+        })
+    }
+}
+
+/// The model of `mir`, and how its parameters are taken.
+pub(super) fn model_of(
+    mir: &Mir,
+    shared: &HashSet<Symbol, impl BuildHasher>,
+    library: bool,
+) -> (Model, Signatures) {
+    let handles = &shared.iter().copied().collect();
+    let exports = if library {
+        Exports::Outside
+    } else {
+        Exports::Inside
+    };
+    let signatures = Signatures::of(mir, handles, exports);
+    let model = Model::of(Source {
+        mir,
+        shared: handles,
+        signatures: &signatures,
+    });
+    (model, signatures)
+}
+
+/// The rows of the bodies of `model`.
+pub(super) fn rows(model: &Model, decision: &Decision) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::with_capacity(model.program.len());
+    for (function, names) in model.names.iter().enumerate() {
+        let lent = names
+            .iter()
+            .filter(|(_, name)| !decision.answer.owns(function, **name))
+            .map(|(local, _)| *local)
+            .collect();
+        let body = Decided {
+            model,
+            decision,
+            function,
+        };
+        rows.push(Row {
+            lent,
+            handed: body.handed(),
+        });
+    }
+    let row_of: HashMap<BodyOwner, usize> = model.owners.iter().copied().zip(0..).collect();
+    for (spot, outside) in &model.outside {
+        let known = row_of.get(&spot.owner);
+        let Some(row) = known.and_then(|index| rows.get_mut(*index)) else {
+            continue;
+        };
+        let handed = if spot.copies {
+            Handed::Copy(Witness {
+                obstacle: outside.obstacle(),
+                at: spot.position(),
+            })
+        } else {
+            Handed::Move
+        };
+        row.handed.insert(spot.position(), handed);
+    }
+    rows
+}
+
+/// One body and what is decided for it.
+#[derive(Clone, Copy)]
+struct Decided<'a> {
+    /// The program.
+    model: &'a Model,
+    /// What is decided for it.
+    decision: &'a Decision,
+    /// The body.
+    function: usize,
+}
+
+impl Decided<'_> {
+    /// What is done with every value the body hands on.
+    fn handed(self) -> BTreeMap<Position, Handed> {
+        let answer = &self.decision.answer;
+        let Some(body) = self.model.program.get(self.function) else {
+            return BTreeMap::new();
+        };
+        let mut handed = BTreeMap::new();
+        for step in body.blocks.iter().flat_map(|block| &block.steps) {
+            let Step::Site { site, to, .. } = *step else {
+                continue;
+            };
+            let Some(spot) = self.model.sites.get(site) else {
+                continue;
+            };
+            let how = if answer.copies(site) {
+                Handed::Copy(self.witness(body, site).unwrap_or_else(|| Witness {
+                    obstacle: Obstacle::Referred,
+                    at: spot.position(),
+                }))
+            } else if answer.owns(self.function, to) {
+                Handed::Move
+            } else {
+                Handed::Borrow
+            };
+            handed.insert(spot.position(), how);
+        }
+        handed
+    }
+
+    /// What goes wrong when `site` alone does without its copy. The answer has the
+    /// fewest copies, so something does.
+    fn witness(self, body: &Body, site: Site) -> Option<Witness> {
+        let mut copies = self.decision.answer.copies.clone();
+        *copies.get_mut(site)? = false;
+        let judged = Judged {
+            kind: self.model.kind.get(self.function)?,
+            owns: &self.decision.owned_kinds(self.model),
+            copies: &copies,
+            kinds: &self.model.kind,
+        };
+        let clash = judged.clashes(body).into_iter().next()?;
+        let is_settled = |(choice, _): &(Choice, bool)| match choice {
+            Choice::Owns(kind) => {
+                *kind < self.model.parameters
+                    && self.model.settled.get(*kind).is_some_and(Option::is_some)
+            }
+            Choice::Copies(_) => false,
+        };
+        let by_signature = clash.clause.iter().any(is_settled);
+        let copy = self.model.sites.get(site)?.position();
+        let used = clash
+            .reader
+            .and_then(|reader| self.next_use(body, reader, clash.at));
+        Some(Witness {
+            obstacle: match clash.reader {
+                _ if by_signature => Obstacle::Signature,
+                Some(_) => Obstacle::UsedAgain,
+                None => Obstacle::Referred,
+            },
+            at: used.unwrap_or(copy),
+        })
+    }
+
+    /// The first place after `at` that uses `name`, along some path.
+    fn next_use(self, body: &Body, name: Name, at: (usize, usize)) -> Option<Position> {
+        let places = self.model.places.get(self.function)?;
+        let mut work = VecDeque::from([(at.0, at.1.saturating_add(1))]);
+        let mut seen = HashSet::new();
+        while let Some((index, from)) = work.pop_front() {
+            let Some(block) = body.blocks.get(index) else {
+                continue;
+            };
+            let mut steps = block.steps.iter().enumerate().skip(from);
+            let met =
+                steps.find(|(_, step)| step.uses().contains(&name) || step.fills() == Some(name));
+            match met {
+                Some((position, step)) if step.uses().contains(&name) => {
+                    return Some(places.get(index)?.get(position)?.position());
+                }
+                Some(_) => {}
+                None => {
+                    let after = block.next.iter().copied();
+                    work.extend(after.filter(|it| seen.insert(*it)).map(|it| (it, 0)));
+                }
+            }
+        }
+        None
+    }
+}
+
+impl Spot {
+    /// Where it is in its body.
+    pub(super) const fn position(&self) -> Position {
+        Position {
+            block: self.block,
+            statement: self.statement,
+            operand: self.operand,
+        }
+    }
+}
+
+impl Outside {
+    /// What it is in the way of.
+    const fn obstacle(self) -> Obstacle {
+        match self {
+            Self::Container => Obstacle::Container,
+            Self::Global => Obstacle::Global,
+            Self::Captured => Obstacle::Captured,
+            Self::Written => Obstacle::Written,
+            Self::Unbound => Obstacle::Unbound,
+        }
+    }
+}
+
+/// What is in the way of doing without the copy at `site`.
+#[cfg(test)]
+pub(super) fn witness_of(model: &Model, decision: &Decision, site: Site) -> Option<Witness> {
+    (0..model.program.len()).find_map(|function| {
+        let body = model.program.get(function)?;
+        let mut steps = body.blocks.iter().flat_map(|block| &block.steps);
+        let is_here =
+            steps.any(|step| matches!(step, Step::Site { site: other, .. } if *other == site));
+        let decided = Decided {
+            model,
+            decision,
+            function,
+        };
+        is_here.then(|| decided.witness(body, site)).flatten()
+    })
+}

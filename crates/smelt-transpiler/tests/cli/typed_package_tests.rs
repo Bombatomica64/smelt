@@ -248,7 +248,7 @@ fn ensure_package_rust_is_concrete(root: &Path) -> TestResult {
     let package_rust = fs::read_to_string(root.join("dist/src/geom_index.rs"))?;
     for signature in [
         "fn make_point(x: f64, y: f64) -> Point",
-        "fn norm2(p: Point) -> f64",
+        "fn norm2(p: &Point) -> f64",
         "fn sum_to(n: f64) -> f64",
     ] {
         ensure(
@@ -556,7 +556,7 @@ fn format_two_lays_typescript_at_the_installed_js_path() -> TestResult {
     let package_rust = fs::read_to_string(root.join("dist/src/geom_index.rs"))?;
     ensure(
         package_rust.contains("node_modules/geom/index.js")
-            && package_rust.contains("fn norm2(p: Point) -> f64"),
+            && package_rust.contains("fn norm2(p: &Point) -> f64"),
         format!("the laid text at the installed path, typed:\n{package_rust}"),
     )?;
     // The installed JavaScript is untouched.

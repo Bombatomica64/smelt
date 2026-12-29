@@ -408,7 +408,7 @@ impl FunctionEmitter<'_> {
         // A JS Set can choose its membership index from the whole slice.
         // Keep the original element type and first-appearance order for
         // both representations, including generics instantiated at numbers.
-        let read = list_read_expr(&self.operand_expr(list)?);
+        let read = list_read_expr(&self.operand_expr(list)?.read_in_place());
         if self.type_is_hash_set_key_safe(set_item_ty) {
             return Ok(RustExpr::opaque(format!(
                 "{}.iter().cloned().collect::<SmeltPrimSet<_>>()",
@@ -549,6 +549,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(self
                 .operand_expr(right)?
+                .read_in_place()
                 .postfix(".fresh_copy()")
                 .smelt_list());
         }
@@ -557,6 +558,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(self
                 .operand_expr(left)?
+                .read_in_place()
                 .postfix(".fresh_copy()")
                 .smelt_list());
         }
@@ -1226,7 +1228,7 @@ impl FunctionEmitter<'_> {
             if item.spread {
                 statements.push(format!(
                     "smelt_splice_replacements.extend(({value_text}).borrow().iter().cloned());",
-                    value_text = value_text.delimited()
+                    value_text = value_text.read_in_place().delimited()
                 ));
             } else {
                 statements.push(format!(
@@ -1324,7 +1326,7 @@ impl FunctionEmitter<'_> {
         let list_mut = list_write_expr(&list_text);
         Ok(RustExpr::atom(format!(
             "{{ let smelt_fill_len = {list_text}.len(); let smelt_fill_value = {value_text}; let smelt_fill_start = if {start_text} < 0.0 {{ smelt_fill_len.saturating_sub((-{start_text}) as usize) }} else {{ ({start_text} as usize).min(smelt_fill_len) }}; let smelt_fill_end = if {end_text} < 0.0 {{ smelt_fill_len.saturating_sub((-{end_text}) as usize) }} else {{ ({end_text} as usize).min(smelt_fill_len) }}; for smelt_fill_index in smelt_fill_start..smelt_fill_end {{ {list_mut}[smelt_fill_index] = smelt_fill_value.clone(); }} {list_text_owned} }}",
-            list_text_owned = list_text.cloned_value().tight(),
+            list_text_owned = self.changed_in_place(list, &list_text)?.tight(),
             list_text = list_text.tight(),
             value_text = value_text.delimited(),
             list_mut = list_mut.tight()
@@ -1367,7 +1369,7 @@ impl FunctionEmitter<'_> {
         let list_mut = list_write_expr(&list_text);
         Ok(RustExpr::atom(format!(
             "{{ let smelt_copy_len = {list_text}.len(); let smelt_copy_target = if {target_text} < 0.0 {{ smelt_copy_len.saturating_sub((-{target_text}) as usize) }} else {{ ({target_text} as usize).min(smelt_copy_len) }}; let smelt_copy_start = if {start_text} < 0.0 {{ smelt_copy_len.saturating_sub((-{start_text}) as usize) }} else {{ ({start_text} as usize).min(smelt_copy_len) }}; let smelt_copy_end = if {end_text} < 0.0 {{ smelt_copy_len.saturating_sub((-{end_text}) as usize) }} else {{ ({end_text} as usize).min(smelt_copy_len) }}; let smelt_copy_items = {list_read}.iter().skip(smelt_copy_start).take(smelt_copy_end.saturating_sub(smelt_copy_start)).cloned().collect::<Vec<_>>(); for (smelt_offset, smelt_item) in smelt_copy_items.into_iter().enumerate() {{ if smelt_copy_target + smelt_offset < smelt_copy_len {{ {list_mut}[smelt_copy_target + smelt_offset] = smelt_item; }} }} {list_text_owned} }}",
-            list_text_owned = list_text.cloned_value().tight(),
+            list_text_owned = self.changed_in_place(list, &list_text)?.tight(),
             list_text = list_text.tight(),
             list_read = list_read.tight(),
             list_mut = list_mut.tight()
@@ -1454,6 +1456,7 @@ impl FunctionEmitter<'_> {
         }
         Ok(self
             .operand_expr(list)?
+            .read_in_place()
             .postfix(".fresh_copy()")
             .smelt_list())
     }
@@ -1537,7 +1540,7 @@ impl FunctionEmitter<'_> {
             let depth_text = self.flat_depth_expr(depth)?;
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_flat_depth = (({depth_text}) as f64).max(0.0).floor() as i64; smelt_flat_erased(&{}.borrow(), smelt_flat_depth) }}",
-                self.operand_expr(list)?.tight(),
+                self.operand_expr(list)?.read_in_place().tight(),
                 depth_text = depth_text.delimited()
             )));
         }

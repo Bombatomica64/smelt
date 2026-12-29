@@ -409,7 +409,7 @@ impl FunctionEmitter<'_> {
             get_hook = smelt_stdlib::runtime_symbols::markers::SMELT_STATIC_GET
         )));
         entries.push(self.carrier_format(carrier, format_args!(
-            "(\"__smelt_method:{set_hook}\".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ {key_text} let smelt_static_value = smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Undefined); let _ = &smelt_static_value; Ok(SmeltUnknown::Bool(match smelt_static_key.as_str() {{ {set_arms}_ => false }})) }})))",
+            "(\"__smelt_method:{set_hook}\".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ {key_text} let smelt_static_value = smelt_args.into_iter().nth(1).unwrap_or(SmeltUnknown::Undefined); let _ = &smelt_static_value; Ok(SmeltUnknown::Bool(match smelt_static_key.as_str() {{ {set_arms}_ => false }})) }})))",
             set_hook = smelt_stdlib::runtime_symbols::markers::SMELT_STATIC_SET
         )));
         Ok(entries)
@@ -429,9 +429,9 @@ impl FunctionEmitter<'_> {
         let value_text = self.erase(value)?;
         let target_text = self.erase(target)?;
         Ok(RustExpr::chain(format!(
-            "smelt_instance_of_value(&{value_text}, &{target_text})",
-            value_text = value_text.tight(),
-            target_text = target_text.tight()
+            "smelt_instance_of_value({value_text}, {target_text})",
+            value_text = value_text.looked_at().delimited(),
+            target_text = target_text.looked_at().delimited()
         )))
     }
 }

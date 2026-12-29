@@ -169,6 +169,49 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The test `test` of `value`, a value of a lifted type parameter, where it
+    /// answers itself, through the bound every type parameter carries: no erased
+    /// copy of it is made. Which absent value a `None` is may be a policy of the
+    /// parameter ([`super::absence_policy`]), which is then asked instead.
+    pub(super) fn absence_it_answers(
+        &self,
+        value: &Operand,
+        test: NullishTest,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let ty = self.operand_ty(value)?;
+        let Some(Type::TypeParam { name }) = self.mir.types.get(ty) else {
+            return Ok(None);
+        };
+        let answers =
+            self.is_lifted_type_param(ty) && (test == NullishTest::Either || self.indexes_utf16());
+        if !answers {
+            return Ok(None);
+        }
+        let held = self.operand_borrow_expr(value)?;
+        let carried = if test == NullishTest::Either {
+            None
+        } else {
+            self.erasure_policy(*name)?
+        };
+        if let Some(policy) = carried {
+            let is_null = format!("{policy}::is_null({})", held.borrowed_value().delimited());
+            return Ok(Some(if test == NullishTest::Null {
+                RustExpr::chain(is_null)
+            } else {
+                RustExpr::atom(format!(
+                    "({}.smelt_is_nullish() && !{is_null})",
+                    held.tight()
+                ))
+            }));
+        }
+        let asked = match test {
+            NullishTest::Either => "smelt_is_nullish",
+            NullishTest::Null => "smelt_is_null",
+            NullishTest::Undefined => "smelt_is_undefined_tag",
+        };
+        Ok(Some(RustExpr::chain(format!("{}.{asked}()", held.tight()))))
+    }
+
     /// Writes the test `absence` of `lhs` and `rhs`, or its negation.
     pub(super) fn write_parameter_absence(
         &self,
@@ -186,7 +229,11 @@ impl FunctionEmitter<'_> {
                     .delimited()
             ),
             ParameterAbsence::Generic { value, test } => {
-                let copy = self.erase(value.of(lhs, rhs).0)?;
+                let asked = value.of(lhs, rhs).0;
+                if let Some(answer) = self.absence_it_answers(asked, test)? {
+                    return Ok(RustExpr::atom(format!("{bang}{}", answer.tight())));
+                }
+                let copy = self.erase(asked)?;
                 self.carrier_format(
                     self.carrier()?,
                     format_args!("{bang}matches!({}, {})", copy.delimited(), test.pattern()),

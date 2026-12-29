@@ -1,0 +1,19 @@
+{"x":"new","y":"two"}
+3 {"b":2,"total":3}
+{"1":"one","2":"two!"} one 2
+{"1":1,"2":4,"3":9} 9
+false true
+true false
+{"seen":"yes"} {"seen":1}
+[{"n":10},{"n":2}] 10
+{"title":"home","slots":{"head":"h","foot":"home"}} {"head":"h","foot":"home"}
+{"x":"one","late":"kept","after":"caller"} {"x":"one","late":"kept","after":"caller"} true
+3
+{"apple":5,"pear":2} 5
+{"a":{"name":"Anna"},"b":{"name":"Bob"}}
+{"a":["1","2"],"b":["3"]}
+{"a":{"n":2},"b":{"m":3}}
+{"left":9,"right":2}
+{"n":20}
+{"k":"v"} {"k":"v"}
+{"own":"1","inner":"wrote"} {"own":"1","inner":"wrote"}

@@ -49,7 +49,8 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "smelt_index_number({base}, {index} as f64)",
                 index = index_text.as_cast_operand()
-            )));
+            ))
+            .owned());
         }
         // A key typed as a type parameter this function lifts (`K extends
         // PropertyKey`, `K extends keyof T`) is a Rust generic, not the
@@ -58,8 +59,9 @@ impl FunctionEmitter<'_> {
         if let Some(key) = self.lifted_param_copy(index)? {
             return Ok(RustExpr::atom(format!(
                 "smelt_index_key({base}, {key})",
-                key = key.delimited()
-            )));
+                key = key.looked_at().delimited()
+            ))
+            .owned());
         }
         let erased_key = matches!(
             self.mir.types.get(index_ty),
@@ -72,7 +74,8 @@ impl FunctionEmitter<'_> {
         };
         Ok(RustExpr::atom(format!(
             "smelt_index_key({base}, {key})",
-            key = key.delimited()
-        )))
+            key = key.looked_at().delimited()
+        ))
+        .owned())
     }
 }

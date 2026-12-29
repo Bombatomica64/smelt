@@ -4,8 +4,8 @@
 
 use smelt_hir::{FileId, Span, Type, TypeInterner};
 
-use super::super::testing::{fail, optimized};
 use super::Tests;
+use crate::testing::{fail, optimized};
 use crate::{
     BlockId, Body, LocalDecl, LocalId, LocalInit, LocalKind, MirBody, Operand, Place, Terminator,
     format_compact,

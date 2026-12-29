@@ -27,6 +27,7 @@ import sys
 import tempfile
 
 import ci_pin
+import sharing_cases
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROOFS = ROOT / "proofs"
@@ -43,7 +44,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence")
+              "installed", "open", "turns", "presence", "sharing")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -910,6 +911,9 @@ use smelt.Plain
 use smelt.Presence
 use smelt.Requests
 use smelt.Seen
+use smelt.Fewest
+use smelt.Settled
+use smelt.Sharing
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
 from smelt.View use copy, judge, kept, members, view
@@ -926,12 +930,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Tuples.runs Turns.runs TypeTests.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence):
+           type_tests, requests, called, installed, opened, turns, presence, sharing):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -943,7 +947,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("generic", generics, render_generic), ("type_test", type_tests, render_type_test),
              ("request", requests, render_request), ("called", called, render_called),
              ("installed", installed, render_installed), ("open", opened, render_open),
-             ("turns", turns, render_turns), ("presence", presence, render_presence))
+             ("turns", turns, render_turns), ("presence", presence, render_presence), ("sharing", sharing, sharing_cases.render))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -956,7 +960,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
                 statement = one(case)
             except (CaseError, IndexError, KeyError, TypeError, ValueError) as error:
                 raise CaseError(f"{prefix} case `{name}`: {error!r}") from error
-            text.append(f"  {prefix}_{name} : {statement}\n  {prefix}_{name} = refl\n")
+            # A case that asks for more than one equation brings its own proof.
+            statement, proof = statement if isinstance(statement, tuple) else (statement, "refl")
+            text.append(f"  {prefix}_{name} : {statement}\n  {prefix}_{name} = {proof}\n")
     missing = set(ANSWERS) - {case["answer"] for case in zones}
     if missing:
         raise CaseError(f"no zone case expects {sorted(missing)}")
@@ -1002,6 +1008,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(TURN_ANSWERS) - {case["answer"] for case in turns}
     if missing:
         raise CaseError(f"no turns case expects {sorted(missing)}")
+    missing = set(sharing_cases.ANSWERS) - {case["answer"] for case in sharing}
+    if missing:
+        raise CaseError(f"no sharing case expects {sorted(missing)}")
     return "\n".join(text)
 
 

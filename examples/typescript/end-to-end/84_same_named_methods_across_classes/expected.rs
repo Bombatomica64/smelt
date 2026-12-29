@@ -805,7 +805,7 @@ fn main() {
     let _smelt_tmp_3: Ticker = Ticker::new();
     ticker = _smelt_tmp_3;
     let _ = ticker.bump(JsString::from("ab"));
-    _smelt_tmp_5 = JsString::from(smelt_number_to_string(ticker.0.borrow().count.clone()));
+    _smelt_tmp_5 = JsString::from(smelt_number_to_string(ticker.0.borrow().count));
     _smelt_tmp_6 = JsString::from("void method: ") + &_smelt_tmp_5;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     let _smelt_tmp_8: Labeller = Labeller::new();
@@ -836,7 +836,7 @@ impl Ticker {
     }
     fn bump(&self, key: JsString) -> () {
     let _smelt_tmp_2: f64 = key.len() as f64;
-    let _smelt_tmp_3: f64 = self.0.borrow().count.clone() + _smelt_tmp_2;
+    let _smelt_tmp_3: f64 = self.0.borrow().count + _smelt_tmp_2;
     self.0.borrow_mut().count = _smelt_tmp_3;
     return;
     }

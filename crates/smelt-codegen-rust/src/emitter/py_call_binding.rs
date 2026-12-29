@@ -40,7 +40,7 @@ impl FunctionEmitter<'_> {
         let packed = matches!(step, PyCallStep::Describe { .. } | PyCallStep::Held);
         let plain = args.len().saturating_sub(usize::from(packed));
         for arg in args.iter().take(plain) {
-            rendered.push(format!("&{}", self.operand_borrow_expr(arg)?.tight()));
+            rendered.push(self.operand_borrow_expr(arg)?.looked_at().into_string());
         }
         for whole in args.iter().skip(plain) {
             let function = args

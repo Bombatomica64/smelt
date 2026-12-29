@@ -74,7 +74,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let receiver = self.operand_expr(blob)?;
+        let receiver = self.operand_expr(blob)?.read_in_place();
         match op {
             smelt_hir::BlobOp::Size => {
                 let float_ty = self.type_id(Type::Float)?;

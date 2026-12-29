@@ -694,15 +694,15 @@ impl FunctionEmitter<'_> {
                 target,
                 key,
                 descriptor,
-            } => self.reflect_expr("smelt_reflect_define", &[target, descriptor], &[key], ""),
+            } => self.reflect_expr("smelt_reflect_define", &[target, descriptor, key], &[], ""),
             Rvalue::PropertyDescriptor { target, key } => {
-                self.reflect_expr("smelt_own_property_descriptor", &[target], &[key], "")
+                self.reflect_expr("smelt_own_property_descriptor", &[target, key], &[], "")
             }
             Rvalue::ReflectGet {
                 target,
                 key,
                 receiver,
-            } => self.reflect_expr("smelt_reflect_get", &[target], &[key, receiver], ""),
+            } => self.reflect_expr("smelt_reflect_get", &[target, key], &[receiver], ""),
             Rvalue::ReflectSet {
                 target,
                 key,
@@ -713,7 +713,7 @@ impl FunctionEmitter<'_> {
                     Some(object) => format!(", Some({})", self.erased_argument(object)?),
                     None => ", None".to_owned(),
                 };
-                self.reflect_expr("smelt_reflect_set", &[target], &[key, value], &holder)
+                self.reflect_expr("smelt_reflect_set", &[target, key], &[value], &holder)
             }
             Rvalue::SetPrototypeOf { target, prototype } => {
                 let call = self.set_prototype_of_expr(target, prototype)?;
