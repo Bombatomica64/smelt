@@ -293,8 +293,12 @@ fn measure_inputs(
             .map(|path| measure_input(path, defines))
             .collect();
     }
-    let workers = std::thread::available_parallelism()
-        .map_or(1, usize::from)
+    let configured = std::env::var("SMELT_TYPEDNESS_JOBS")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|count| *count > 0);
+    let workers = configured
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from))
         .clamp(1, MAX_PARALLEL_WORKERS)
         .min(paths.len());
     if workers <= 1 {

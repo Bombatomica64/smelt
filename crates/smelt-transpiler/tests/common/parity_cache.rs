@@ -8,6 +8,16 @@
 //! identity, build profile/flags, command arguments, stdin, environment
 //! overrides and comparison mode.
 //!
+//! # Unpinned generated `Cargo.toml` dependencies
+//!
+//! Generated parity crates emit semver requirements in `dist/Cargo.toml`
+//! without a `dist/Cargo.lock`. Whenever `dist/Cargo.lock` exists it is hashed
+//! into the key; when absent, Cargo resolves semver-compatible versions from
+//! the machine's shared Cargo registry cache. Because this cache is strictly
+//! local (disabled automatically under `CI`), upstream crates.io changes are
+//! still caught by CI's uncached full and nightly runs, and any local run can
+//! bypass the cache with `SMELT_PARITY_CACHE=0`.
+//!
 //! Programs that may read the clock, random numbers, the network, process
 //! environment, argv, stdin or files outside their project folder are never
 //! cached. Disabled automatically under `CI`, and opt-out locally via
@@ -35,10 +45,17 @@ use sha2::{Digest as _, Sha256};
 use super::nested_rustc;
 
 /// Schema version mixed into generated-crate cache keys.
-const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v1";
+///
+/// Bump this whenever the test harness changes how generated crates are built
+/// or invoked (`build_generated_artifacts`, `BuildSlot`, `CARGO_INCREMENTAL`,
+/// default flags or environment in `tests/common/mod.rs`).
+const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v2";
 
 /// Schema version mixed into Node/Python oracle cache keys.
-const ORACLE_CACHE_SCHEMA: &str = "smelt-parity-oracle-v1";
+///
+/// Bump this whenever `node_typescript_streams_in_zone` or the Python oracle
+/// flags change.
+const ORACLE_CACHE_SCHEMA: &str = "smelt-parity-oracle-v2";
 
 /// Default maximum disk budget for the shared cache directory, in mebibytes.
 const DEFAULT_MAX_CACHE_MB: u64 = 256;
@@ -75,16 +92,44 @@ const IMPURE_CARGO_DEPS: &[&str] = &[
     "clap",
 ];
 
+/// Python modules whose import marks a fixture uncacheable regardless of how
+/// imported symbols are spelled at use sites (`import m`, `import m as n`,
+/// `from m import x`, `from m.sub import y`).
+const IMPURE_PYTHON_MODULES: &[&str] = &[
+    "os",
+    "sys",
+    "time",
+    "datetime",
+    "random",
+    "secrets",
+    "uuid",
+    "pathlib",
+    "urllib",
+    "http",
+    "socket",
+    "subprocess",
+    "tempfile",
+    "shutil",
+    "glob",
+    "signal",
+    "platform",
+    "getpass",
+    "sqlite3",
+    "multiprocessing",
+];
+
 /// Source-file tokens that indicate external state (clock, randomness,
 /// filesystem, networking, environment, stdin or argv).
 const IMPURE_SOURCE_TOKENS: &[&str] = &[
     // TypeScript / JavaScript
     "Date.now",
-    "new Date()",
     "performance.now",
     "Math.random",
     "randomUUID",
     "getRandomValues",
+    "crypto.",
+    "console.time",
+    "Temporal.Now",
     "process.env",
     "process.argv",
     "process.cwd",
@@ -106,28 +151,10 @@ const IMPURE_SOURCE_TOKENS: &[&str] = &[
     "unlinkSync",
     "rmSync",
     "fetch(",
-    // Python
-    "os.environ",
-    "os.getenv",
-    "os.getcwd",
-    "os.listdir",
-    "os.walk",
-    "os.path",
-    "pathlib",
+    // Python builtins (module-level I/O/clock/randomness is caught by
+    // `IMPURE_PYTHON_MODULES` on imports regardless of alias/from-import)
     "open(",
-    "sys.argv",
-    "sys.stdin",
-    "random.",
-    "time.time",
-    "time.monotonic",
-    "time.perf_counter",
-    "datetime.now",
-    "datetime.today",
-    "urllib",
-    "socket",
-    "subprocess",
-    "tempfile",
-    "shutil",
+    "input(",
 ];
 
 /// Process-wide cache hit/miss counters reported for worker hand-overs.
@@ -308,10 +335,10 @@ fn runtime_version_text(tool: &str) -> String {
     }
 }
 
-/// Computes the content-addressed key for a generated-crate run, or `None` when
-/// caching is disabled or the crate/inputs may be non-deterministic.
-pub(crate) fn crate_cache_key(input: &CrateRunKeyInput<'_>) -> Option<String> {
-    let _root = cache_root()?;
+/// Computes the content-addressed key for a generated-crate run without
+/// checking global enablement, or `None` when the crate/inputs may be
+/// non-deterministic.
+pub(crate) fn crate_cache_key_for_test(input: &CrateRunKeyInput<'_>) -> Option<String> {
     crate_cache_key_inner(input)
 }
 
@@ -456,17 +483,25 @@ fn hash_file_list(hasher: &mut Sha256, files: &[FileEntry]) -> Option<()> {
     Some(())
 }
 
-/// Looks up a previously cached passing generated-crate run.
-pub(crate) fn lookup_crate(key: &str) -> Option<(String, String)> {
-    let root = cache_root()?;
+/// Looks up a previously cached passing generated-crate run under `root`.
+pub(crate) fn lookup_crate_in(root: &Path, key: &str) -> Option<(String, String)> {
     let path = entry_path(root, "crates", key, "json");
     if let Ok(bytes) = fs::read(&path)
         && let Ok(parsed) = serde_json::from_slice::<CachedCrateOutput>(&bytes)
     {
         touch_mtime(&path);
+        return Some((parsed.stdout, parsed.stderr));
+    }
+    None
+}
+
+/// Looks up a previously cached passing generated-crate run.
+pub(crate) fn lookup_crate(key: &str) -> Option<(String, String)> {
+    let root = cache_root()?;
+    if let Some(cached) = lookup_crate_in(root, key) {
         STATS.crate_hits.fetch_add(1, Ordering::Relaxed);
         STATS.report_after_crate_event();
-        return Some((parsed.stdout, parsed.stderr));
+        return Some(cached);
     }
     STATS.crate_misses.fetch_add(1, Ordering::Relaxed);
     STATS.report_after_crate_event();
@@ -481,14 +516,8 @@ pub(crate) fn record_uncacheable_crate() {
     }
 }
 
-/// Atomically stores a passing generated-crate run in the shared cache.
-///
-/// Must only be called AFTER the generated binary succeeded AND its output
-/// matched the test's expectation.
-pub(crate) fn store_crate_pass(key: &str, stdout: &str, stderr: &str) {
-    let Some(root) = cache_root() else {
-        return;
-    };
+/// Atomically stores a passing generated-crate run under `root`.
+pub(crate) fn store_crate_pass_in(root: &Path, key: &str, stdout: &str, stderr: &str) {
     let payload = CachedCrateOutput {
         stdout: stdout.to_owned(),
         stderr: stderr.to_owned(),
@@ -500,6 +529,17 @@ pub(crate) fn store_crate_pass(key: &str, stdout: &str, stderr: &str) {
     if atomic_write(&path, &bytes).is_ok() {
         maybe_prune(root);
     }
+}
+
+/// Atomically stores a passing generated-crate run in the shared cache.
+///
+/// Must only be called AFTER the generated binary succeeded AND its output
+/// matched the test's expectation.
+pub(crate) fn store_crate_pass(key: &str, stdout: &str, stderr: &str) {
+    let Some(root) = cache_root() else {
+        return;
+    };
+    store_crate_pass_in(root, key, stdout, stderr);
 }
 
 /// Computes the content-addressed key for a Node or Python oracle check, or
@@ -573,25 +613,95 @@ pub(crate) fn store_oracle_pass(key: &str) {
     }
 }
 
-/// Returns whether a source fixture contains any token suggesting external I/O,
-/// randomness, clock reads, environment reads or networking.
+/// Returns whether a source fixture contains any token, Python impure-module
+/// import, or current-time `Date` call suggesting external state.
 fn source_contains_impure_token(source: &str) -> bool {
     IMPURE_SOURCE_TOKENS
         .iter()
         .any(|token| source.contains(token))
-        || contains_empty_new_date(source)
+        || contains_impure_python_import(source)
+        || contains_impure_date_call(source)
 }
 
-/// Returns whether `source` constructs `new Date()` with no arguments (current
-/// wall clock), tolerating arbitrary whitespace inside the call.
-fn contains_empty_new_date(source: &str) -> bool {
+/// Returns whether `source` imports any module listed in
+/// [`IMPURE_PYTHON_MODULES`] via `import m`, `import a, m as b`, or
+/// `from m[.sub] import ...`.
+fn contains_impure_python_import(source: &str) -> bool {
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("from ") {
+            if let Some(module_spec) = rest.split_whitespace().next() {
+                let root = module_spec.split('.').next().unwrap_or("");
+                if IMPURE_PYTHON_MODULES.contains(&root) {
+                    return true;
+                }
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("import ") {
+            let clause = rest.split('#').next().unwrap_or(rest);
+            for item in clause.split(',') {
+                if let Some(module_spec) = item.split_whitespace().next() {
+                    let root = module_spec.split('.').next().unwrap_or("");
+                    if IMPURE_PYTHON_MODULES.contains(&root) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Returns whether `source` constructs `new Date` without arguments (including
+/// `new Date()`, `new Date( )`, or bare `new Date` without parentheses) or
+/// calls `Date(...)` directly without `new` (which returns the current time
+/// string in JavaScript).
+fn contains_impure_date_call(source: &str) -> bool {
+    if contains_bare_or_empty_new_date(source) {
+        return true;
+    }
+    let bytes = source.as_bytes();
+    let mut offset: usize = 0;
+    while let Some(rel) = source.get(offset..).and_then(|slice| slice.find("Date")) {
+        let pos = offset.saturating_add(rel);
+        let before = pos.checked_sub(1).and_then(|idx| bytes.get(idx)).copied();
+        let preceded_by_ident_or_dot =
+            before.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == b'_' || ch == b'.');
+        let after = source.get(pos.saturating_add(4)..).unwrap_or("");
+        let is_call = after.trim_start().starts_with('(');
+        if !preceded_by_ident_or_dot && is_call {
+            let prefix = source.get(..pos).unwrap_or("").trim_end();
+            let is_new_date = prefix.ends_with("new")
+                && prefix
+                    .len()
+                    .checked_sub(3)
+                    .and_then(|idx| idx.checked_sub(1))
+                    .and_then(|idx| bytes.get(idx))
+                    .is_none_or(|ch| !(ch.is_ascii_alphanumeric() || *ch == b'_'));
+            if !is_new_date {
+                return true;
+            }
+        }
+        offset = pos.saturating_add(4);
+    }
+    false
+}
+
+/// Returns whether `source` has `new Date` with no arguments (`new Date()`,
+/// `new Date( )`, or `new Date` not followed by `(`).
+fn contains_bare_or_empty_new_date(source: &str) -> bool {
     let mut rest = source;
     while let Some((_, after)) = rest.split_once("new Date") {
-        let trimmed = after.trim_start();
-        if let Some(inside) = trimmed.strip_prefix('(')
-            && inside.trim_start().starts_with(')')
-        {
-            return true;
+        let next_ident = after
+            .as_bytes()
+            .first()
+            .is_some_and(|ch| ch.is_ascii_alphanumeric() || *ch == b'_');
+        if !next_ident {
+            let trimmed = after.trim_start();
+            match trimmed.strip_prefix('(') {
+                None => return true,
+                Some(inside) if inside.trim_start().starts_with(')') => return true,
+                Some(_) => {}
+            }
         }
         rest = after;
     }
@@ -648,11 +758,17 @@ fn normalize_and_check_rust(source: &str, project_root: &str, tz_explicit: bool)
     Some(out)
 }
 
-/// Checks a single line of generated Rust for unkeyed host I/O or randomness.
+/// Checks a single line of generated Rust for unkeyed host I/O, clock reads or
+/// randomness.
 ///
-/// Allows the two fixed runtime helpers whose behavior is deterministic under
-/// the cache key: `smelt_date_zone_id` (only when `TZ` is explicitly keyed) and
-/// `py_print`'s `PYTHONUNBUFFERED` check.
+/// The emitted runtime prelude inlines a few helper definitions into most pure
+/// programs (`smelt_blob_record` / `SmeltBlob::with_metadata`, `clock.rs`,
+/// `reflection.rs`'s `Date` fallback, `smelt_date_zone_id`, and `py_print`'s
+/// 1 ms flush timer). Those exact prelude helper lines are allowed here while
+/// the source purity gate rejects every program that actually calls `Date.now`,
+/// `new Date()`, `Date()`, `performance.now`, `time`, `datetime`, `File`, etc.
+/// Any `SystemTime::now` or `Instant::now` outside those fixed prelude lines
+/// marks the crate uncacheable.
 fn rust_line_is_impure(line: &str, tz_explicit: bool) -> bool {
     if line.contains("std::net::")
         || line.contains("std::process::Command")
@@ -670,7 +786,19 @@ fn rust_line_is_impure(line: &str, tz_explicit: bool) -> bool {
         && line.contains("fn smelt_date_zone_id()")
         && line.contains("::std::env::var(\"TZ\")");
     let is_py_unbuffered = line.contains("::std::env::var_os(\"PYTHONUNBUFFERED\")");
+    let is_prelude_system_time = line.contains("smelt_blob_record(")
+        || line.contains("Self::file_from_bytes(")
+        || line.contains("SMELT_DATE_NOW.with(")
+        || line.contains("SmeltDate::new(::std::time::SystemTime::now()");
+    let is_prelude_instant = line.contains("let time = ::std::time::Instant::now();")
+        || line.contains("let now = ::std::time::Instant::now();");
 
+    if line.contains("SystemTime::now") && !is_prelude_system_time {
+        return true;
+    }
+    if line.contains("Instant::now") && !is_prelude_instant {
+        return true;
+    }
     if line.contains("std::fs::") && !is_tz_zone_helper {
         return true;
     }
@@ -970,6 +1098,103 @@ mod tests {
         ensure(
             test_key(p.path(), "UTC", "node-parity-zone").is_none(),
             "rand dep must not be cached",
+        )?;
+
+        // User-code SystemTime::now / Instant::now outside prelude helpers.
+        fs::write(p.path().join("dist/Cargo.toml"), base_cargo)?;
+        fs::write(
+            p.path().join("dist/src/main.rs"),
+            "fn main() { let _ = std::time::SystemTime::now(); }\n",
+        )?;
+        ensure(
+            test_key(p.path(), "UTC", "node-parity-zone").is_none(),
+            "SystemTime::now outside prelude must not be cached",
+        )?;
+        fs::write(
+            p.path().join("dist/src/main.rs"),
+            "fn main() { let _ = std::time::Instant::now(); }\n",
+        )?;
+        ensure(
+            test_key(p.path(), "UTC", "node-parity-zone").is_none(),
+            "Instant::now outside prelude must not be cached",
+        )
+    }
+
+    #[test]
+    fn oracle_purity_rejects_python_imports_and_ts_clock_crypto() -> TestResult {
+        let impure_cases = [
+            "from os import environ\nprint(environ)\n",
+            "from sys import stdin\nprint(stdin.read())\n",
+            "x = input()\nprint(x)\n",
+            "from secrets import token_hex\nprint(token_hex(4))\n",
+            "import time as t\nprint(t.time())\n",
+            "import math, random\nprint(random.random())\n",
+            "const d = new Date;\nconsole.log(d);\n",
+            "console.log(Date());\n",
+            "console.log(crypto.randomUUID());\n",
+            "console.time('a'); console.timeEnd('a');\n",
+            "console.log(Temporal.Now.instant());\n",
+        ];
+        for source in impure_cases {
+            ensure(
+                source_contains_impure_token(source),
+                format!("must reject impure source: {source:?}"),
+            )?;
+        }
+        // Fixed-timestamp Date construction stays pure.
+        ensure(
+            !source_contains_impure_token(
+                "const d = new Date(0); const e = new Date('2020-01-01');\n",
+            ),
+            "fixed-timestamp new Date(...) must stay pure",
+        )
+    }
+
+    #[test]
+    fn failing_run_is_never_stored_in_cache() -> TestResult {
+        use super::super::{CachedCrateCheck, verify_generated_crate_stdout_in};
+
+        let project = TempProject::new()?;
+        let cache = TempProject::new()?;
+        write_pure_fixture(
+            project.path(),
+            "fn main() { println!(\"ok\"); }\n",
+            "[package]\nname = \"p\"\n[dependencies]\n",
+        )?;
+        let check = CachedCrateCheck {
+            project_root: project.path(),
+            profile: "dev",
+            comparison_mode: "node-parity-zone",
+            env: &[("TZ", "UTC")],
+            unset: &[],
+            expected: "right\n",
+            mismatch_label: "test mismatch",
+        };
+        let calls = AtomicUsize::new(0);
+        let run_wrong = |_: &Path| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            Ok("wrong\n".to_owned())
+        };
+        let first = verify_generated_crate_stdout_in(Some(cache.path()), &check, run_wrong);
+        ensure(first.is_err(), "first failing run must return Err")?;
+        let second = verify_generated_crate_stdout_in(Some(cache.path()), &check, run_wrong);
+        ensure(second.is_err(), "second failing run must return Err")?;
+        ensure_eq(
+            &calls.load(Ordering::Relaxed),
+            &2,
+            "failing run must never be cached; closure must run both times",
+        )?;
+
+        let run_right = |_: &Path| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            Ok("right\n".to_owned())
+        };
+        verify_generated_crate_stdout_in(Some(cache.path()), &check, run_right)?;
+        verify_generated_crate_stdout_in(Some(cache.path()), &check, run_right)?;
+        ensure_eq(
+            &calls.load(Ordering::Relaxed),
+            &3,
+            "passing run must be stored once comparison succeeds and served on repeat",
         )
     }
 

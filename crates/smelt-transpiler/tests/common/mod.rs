@@ -745,6 +745,10 @@ pub(crate) fn run_generated_tests(
 /// Runs `command` (a `cargo build` or `cargo test --no-run` already carrying
 /// its subcommand) for `manifest` and returns every executable it reports, in
 /// build order.
+///
+/// NOTE: Changes to build flags, `CARGO_INCREMENTAL`, or `BuildSlot` settings
+/// here affect generated binaries and MUST bump `CRATE_CACHE_SCHEMA` in
+/// `parity_cache.rs`.
 fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResult<GeneratedBuild> {
     // A command already pointed at a build directory (a [`SharedDepsCrate`])
     // keeps it; every other generated crate takes a pooled one.
@@ -1122,20 +1126,38 @@ pub(crate) fn verify_generated_crate_stdout(
     check: &CachedCrateCheck<'_>,
     run: impl FnOnce(&Path) -> TestResult<String>,
 ) -> TestResult {
+    verify_generated_crate_stdout_in(parity_cache::cache_root(), check, run)
+}
+
+/// [`verify_generated_crate_stdout`] against an explicit optional cache root
+/// (used by both production calls and isolated cache unit tests).
+pub(crate) fn verify_generated_crate_stdout_in(
+    cache_dir: Option<&Path>,
+    check: &CachedCrateCheck<'_>,
+    run: impl FnOnce(&Path) -> TestResult<String>,
+) -> TestResult {
     let crate_dir = check.project_root.join("dist");
     let dist_manifest = crate_dir.join("Cargo.toml");
-    let cache_key = parity_cache::crate_cache_key(&parity_cache::CrateRunKeyInput {
-        crate_dir: &crate_dir,
-        project_root: check.project_root,
-        profile: check.profile,
-        comparison_mode: check.comparison_mode,
-        args: &[],
-        stdin: &[],
-        env: check.env,
-        unset: check.unset,
+    let use_global_stats = cache_dir.is_some() && cache_dir == parity_cache::cache_root();
+    let cache_key = cache_dir.and_then(|_| {
+        parity_cache::crate_cache_key_for_test(&parity_cache::CrateRunKeyInput {
+            crate_dir: &crate_dir,
+            project_root: check.project_root,
+            profile: check.profile,
+            comparison_mode: check.comparison_mode,
+            args: &[],
+            stdin: &[],
+            env: check.env,
+            unset: check.unset,
+        })
     });
-    if let Some(key) = &cache_key {
-        if let Some((cached_stdout, _)) = parity_cache::lookup_crate(key) {
+    if let (Some(root), Some(key)) = (cache_dir, &cache_key) {
+        let hit = if use_global_stats {
+            parity_cache::lookup_crate(key)
+        } else {
+            parity_cache::lookup_crate_in(root, key)
+        };
+        if let Some((cached_stdout, _)) = hit {
             return ensure_eq(
                 &cached_stdout.as_str(),
                 &check.expected,
@@ -1145,7 +1167,7 @@ pub(crate) fn verify_generated_crate_stdout(
                 ),
             );
         }
-    } else {
+    } else if use_global_stats {
         parity_cache::record_uncacheable_crate();
     }
     let stdout = run(&dist_manifest)?;
@@ -1157,8 +1179,12 @@ pub(crate) fn verify_generated_crate_stdout(
             check.mismatch_label, check.expected
         ),
     )?;
-    if let Some(key) = &cache_key {
-        parity_cache::store_crate_pass(key, &stdout, "");
+    if let (Some(root), Some(key)) = (cache_dir, &cache_key) {
+        if use_global_stats {
+            parity_cache::store_crate_pass(key, &stdout, "");
+        } else {
+            parity_cache::store_crate_pass_in(root, key, &stdout, "");
+        }
     }
     Ok(())
 }
