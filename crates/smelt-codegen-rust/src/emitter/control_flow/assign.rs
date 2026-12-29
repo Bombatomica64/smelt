@@ -413,11 +413,7 @@ impl FunctionEmitter<'_> {
                     } else {
                         object.tight().to_string()
                     },
-                    self.property_key_to_string_expr(
-                        &self.operand_expr(key)?,
-                        self.operand_ty(key)?
-                    )?
-                    .delimited()
+                    self.property_key_reference_expr(key)?.delimited()
                 )
             }
         };

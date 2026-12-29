@@ -72,7 +72,7 @@ impl CountedCalls {
             let is_other = |callee: &Operand| {
                 let (slots, shared) =
                     known.get_or_init(|| (SlotFunctions::of(mir), SharedLocals::of(mir)));
-                let own = OwnBody::of(body, shared);
+                let own = OwnBody::of(mir, body, shared);
                 HeldFunction::of(mir, &own, body.locals, callee).is_some_and(|held| {
                     slots.only_holds(mir, &held, |called| !counts_its_list(called))
                 })

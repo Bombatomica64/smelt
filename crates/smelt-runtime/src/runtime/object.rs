@@ -186,7 +186,7 @@ impl SmeltObject {
 // @smelt:else
 //=     fn insert(&self, key: impl Into<JsString>, value: SmeltUnknown) -> Option<SmeltUnknown> { let key = key.into(); /*@if regexp_origins*/if key == "lastIndex" && let SmeltUnknown::Number(index) = &value && let Some(regexp) = self.smelt_origin::<SmeltRegExp>() { *regexp.last_index.borrow_mut() = smelt_units_from_number(*index); } /*@end*//*@if live_views*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
 // @smelt:end
-    fn remove(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| /*@if live_views*/{ self.store.sync(); self.store.live_remove(key.units()); /*@end*/self.store.borrow_mut().remove(key.units())/*@if live_views*/ }/*@end*/) }
+    fn remove(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { /*@if define_properties*/key.with_js_key(|key| smelt_set_property_attributes(self.id, key, SMELT_OPEN_PROPERTY)); /*@end*/key.with_js_key(|key| /*@if live_views*/{ self.store.sync(); self.store.live_remove(key.units()); /*@end*/self.store.borrow_mut().remove(key.units())/*@if live_views*/ }/*@end*/) }
     fn iter(&self) -> ::std::vec::IntoIter<(JsString, SmeltUnknown)> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
     fn keys(&self) -> Vec<JsString> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys; } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()) }
     fn values(&self) -> Vec<SmeltUnknown> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| entry.value.clone()) }
@@ -242,6 +242,11 @@ impl SmeltObject {
             //~ Nobody can write to a frozen object, so a copy that refuses writes
             //~ too is that object.
             smelt_integrity_raise(Some(smelt_reference_object_identity(&record.smelt_live_cell())), smelt_integrity_level(Some(self.id)));
+// @smelt:end
+// @smelt:if define_properties
+            let copy = smelt_reference_object_identity(&record.smelt_live_cell());
+            let held = SMELT_PROPERTY_ATTRIBUTES.with(|table| table.borrow().get(&self.id).cloned());
+            for (key, attributes) in held.into_iter().flatten() { smelt_set_property_attributes(copy, key.as_js_str(), attributes); }
 // @smelt:end
             return;
         }

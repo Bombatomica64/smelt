@@ -93,18 +93,16 @@ test("defineProperty installs one descriptor", () => {
 
 #[test]
 #[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
-fn define_properties_leaves_a_non_enumerable_property_uninstalled() {
-    // An erased object is a flat key/value store with no per-property attribute
-    // table, so every key it holds is enumerable by construction. Installing a
-    // `enumerable: false` property anyway would wrongly surface it in
-    // `Object.keys`, in spread and in structural equality -- which is exactly
-    // what several es-toolkit `forOwn` / `assignIn` specs assert must not
-    // happen. The property is therefore left uninstalled.
+fn define_properties_hides_a_non_enumerable_property() {
+    // The property is there for a read; `Object.keys`, a spread and structural
+    // equality leave it out, which several es-toolkit `forOwn` / `assignIn` specs
+    // assert.
     let source = r#"
 import { test, expect } from "vitest";
 test("a non-enumerable definition does not become an own key", () => {
   const object: any = { visible: 1 };
   Object.defineProperty(object, "hidden", { enumerable: false, value: 2 });
+  expect(object.hidden).toBe(2);
   expect(Object.keys(object)).toEqual(["visible"]);
   expect({ ...object }).toEqual({ visible: 1 });
 });

@@ -1,0 +1,5 @@
+t 0,1,tag { value: 2, writable: true, enumerable: false, configurable: false } { value: 1, writable: true, enumerable: true, configurable: true }
+[ 'x' ] 0 0,length,raw [1]
+other 1 0 1
+{ value: 2, writable: false, enumerable: false, configurable: false } { value: 'b', writable: false, enumerable: true, configurable: false }
+true { value: 1, writable: false, enumerable: false, configurable: false }

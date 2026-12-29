@@ -176,7 +176,11 @@ impl ModuleBuilder<'_> {
         } else {
             None
         };
-        if loops {
+        // The other loops run their head once, before any of these.
+        if matches!(
+            statement,
+            Statement::WhileStatement(_) | Statement::DoWhileStatement(_)
+        ) {
             self.admit_reassigned(statement, body);
         }
         let lowered = self.with_erasure_anchor(anchor, |this| {
@@ -442,6 +446,7 @@ impl ModuleBuilder<'_> {
                     // A narrowed local is walked as the arm it holds, not
                     // through the optional union it is declared as.
                     let mut iter = this.narrowed_receiver(iterated, body);
+                    this.admit_reassigned(statement, body);
                     if for_stmt.r#await
                         && let Some(Type::Future(inner)) =
                             this.ctx.krate.types.get(Self::expr_ty(body, iter)).cloned()
@@ -482,6 +487,7 @@ impl ModuleBuilder<'_> {
                         Some(iterator) => iterator,
                         None => this.iterated_value(iter, right_span, body)?,
                     };
+                    let iter = this.for_of_iterable(iter, &for_stmt.right, body);
                     // A generator receiver has no indexable Rust
                     // representation, so it cannot flow through the index-based
                     // `Stmt::For` lowering. Drain it through the resume protocol
@@ -499,7 +505,6 @@ impl ModuleBuilder<'_> {
                         )?;
                         return Ok(None);
                     }
-                    let iter = this.for_of_iterable(iter, &for_stmt.right, body);
                     let (pat, loop_body) = this.for_binding_and_body(
                         &for_stmt.left,
                         for_stmt.r#await,
@@ -526,6 +531,7 @@ impl ModuleBuilder<'_> {
             Statement::ForInStatement(for_stmt) => {
                 let (pat, iter, loop_body) = self.with_lexical_scope(|this| {
                     let iter = this.for_in_iterable(&for_stmt.right, body)?;
+                    this.admit_reassigned(statement, body);
                     let (pat, loop_body) = this.for_binding_and_body(
                         &for_stmt.left,
                         false,
@@ -546,7 +552,9 @@ impl ModuleBuilder<'_> {
                 );
                 Ok(())
             }
-            Statement::ForStatement(for_stmt) => self.c_for_statement(for_stmt, body, block),
+            Statement::ForStatement(for_stmt) => {
+                self.c_for_statement((statement, for_stmt), body, block)
+            }
             Statement::SwitchStatement(switch_stmt) => {
                 // A switch with real fallthrough (a case body that can reach
                 // the next case) cannot lower to a HIR `Match`; route it

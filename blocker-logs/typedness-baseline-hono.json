@@ -2,14 +2,14 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14510,
+      "concrete": 14507,
       "generic": 351,
-      "erased": 3250
+      "erased": 3253
     },
     "reads": {
-      "concrete": 2225,
+      "concrete": 2224,
       "generic": 114,
-      "erased": 632
+      "erased": 631
     },
     "calls": {
       "concrete": 2111,
@@ -134,7 +134,7 @@
       "values": {
         "concrete": 74,
         "generic": 0,
-        "erased": 7
+        "erased": 10
       },
       "reads": {
         "concrete": 23,
@@ -185,7 +185,7 @@
       "values": {
         "concrete": 283,
         "generic": 71,
-        "erased": 98
+        "erased": 100
       },
       "reads": {
         "concrete": 62,
@@ -712,7 +712,7 @@
       "values": {
         "concrete": 219,
         "generic": 25,
-        "erased": 53
+        "erased": 54
       },
       "reads": {
         "concrete": 50,
@@ -729,7 +729,7 @@
       "values": {
         "concrete": 572,
         "generic": 0,
-        "erased": 120
+        "erased": 122
       },
       "reads": {
         "concrete": 96,
@@ -948,14 +948,14 @@
     },
     "src/utils/body.test.ts": {
       "values": {
-        "concrete": 498,
+        "concrete": 495,
         "generic": 0,
-        "erased": 228
+        "erased": 223
       },
       "reads": {
-        "concrete": 2,
+        "concrete": 1,
         "generic": 0,
-        "erased": 5
+        "erased": 4
       },
       "calls": {
         "concrete": 2,

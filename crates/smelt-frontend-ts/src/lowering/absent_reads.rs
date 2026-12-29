@@ -103,6 +103,7 @@ use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::{AstNodes, Scoping, SemanticBuilder, SymbolId};
 use oxc::span::GetSpan;
 use oxc::syntax::scope::ScopeFlags;
+use smelt_ts_model::AskedBy;
 
 use crate::ModuleGraph;
 use crate::context::ModuleKey;
@@ -1113,7 +1114,10 @@ impl<'a, 's> Walker<'a, 's> {
     /// Walk the module `import` asks for as evaluated with `assigned`.
     fn load_import(&mut self, import: &ImportExpression<'a>, assigned: &Assigned) -> Option<usize> {
         match &import.source {
-            Expression::StringLiteral(source) => self.load_specifier(source, assigned),
+            Expression::StringLiteral(source) => {
+                let by = crate::loaded_modules::asked_by(import);
+                self.load_specifier(source, by, assigned)
+            }
             _ => None,
         }
     }
@@ -1123,12 +1127,13 @@ impl<'a, 's> Walker<'a, 's> {
     fn load_specifier(
         &mut self,
         specifier: &StringLiteral<'_>,
+        by: AskedBy,
         assigned: &Assigned,
     ) -> Option<usize> {
         self.fire(assigned);
         let importer = self.module_keys.get(self.current)?;
         let text = super::js_str_text(specifier.value);
-        let key = self.graph.resolve_specifier(importer, &text)?;
+        let key = self.graph.resolve_specifier(importer, &text, by)?;
         let module = *self.keys.get(&key)?;
         if !self.loaded.contains_key(&module) {
             return None;
@@ -1718,7 +1723,7 @@ impl<'a, 's> Walker<'a, 's> {
                 let mut after = assigned;
                 let required = crate::commonjs_modules::required(statement);
                 if let Some((_, specifier)) = required
-                    && let Some(module) = self.load_specifier(specifier, &after)
+                    && let Some(module) = self.load_specifier(specifier, AskedBy::Require, &after)
                     && let Some(loaded) = self.loaded.get(&module)
                     && !loaded.cyclic
                 {

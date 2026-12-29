@@ -174,8 +174,8 @@ impl LoweringCtx<'_> {
     }
 
     /// Places an op that cannot throw by itself: an assignment, unless it runs a
-    /// function value, asserts a value present, checks a `repeat` count or
-    /// prints inside a `try`. A throw leaves through such an op, so there it takes a call
+    /// function value, evaluates a module, asserts a value present, checks a
+    /// `repeat` count or prints inside a `try`. A throw leaves through such an op, so there it takes a call
     /// terminator for the handler's unwind edge.
     pub(super) fn place_callback_op(
         &mut self,
@@ -208,6 +208,10 @@ impl LoweringCtx<'_> {
                         ..
                     }
                     | Rvalue::StringNormalizeTo { .. }
+                    | Rvalue::AsyncOp {
+                        op: smelt_hir::AsyncOp::EvaluateModule(_),
+                        ..
+                    }
                     | Rvalue::StringRepeat {
                         count_checked: true,
                         ..
@@ -250,10 +254,13 @@ impl LoweringCtx<'_> {
         matches!(value, Rvalue::UnknownCast { target, .. } if self.type_holds_record(*target))
     }
 
-    /// Whether `value` lists the items of a value whose type is only known at
-    /// run time (`[...x]`), which runs its iterator and throws when it has none.
+    /// Whether `value` iterates a value whose type is only known at run time
+    /// (`[...x]`, `for (const item of x)`), which runs its iterator and throws when it has none.
     fn iterates_erased(&self, value: &Rvalue) -> bool {
-        if matches!(value, Rvalue::ErasedArrayLike { .. }) {
+        if matches!(
+            value,
+            Rvalue::ErasedArrayLike { .. } | Rvalue::ErasedIterate { .. }
+        ) {
             return true;
         }
         matches!(value, Rvalue::ListCopy { list } if list.local().is_some_and(|local| {

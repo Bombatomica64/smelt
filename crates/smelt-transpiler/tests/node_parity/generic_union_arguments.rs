@@ -62,3 +62,16 @@ fn a_union_field_keeps_both_absences() -> TestResult {
 fn a_method_argument_enters_the_union_of_its_class() -> TestResult {
     verify_node_parity("class_union_members")
 }
+
+/// The `null` of a `T` that is `number | null` stays in the arm of `T` in a
+/// `Set<T> | T | undefined`, and `===`, `==`, `??`, `typeof` and a default ask it.
+#[test]
+fn a_type_parameter_that_is_absent_stays_in_its_arm() -> TestResult {
+    verify_node_parity("absent_type_parameter_arms")
+}
+
+/// `v === null` asked first: an `undefined` fails it and is still `undefined` after.
+#[test]
+fn a_failed_null_test_keeps_undefined() -> TestResult {
+    verify_node_parity("null_before_undefined")
+}

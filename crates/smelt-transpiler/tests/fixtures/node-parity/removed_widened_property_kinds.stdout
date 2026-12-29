@@ -1,0 +1,7 @@
+true true true undefined undefined undefined [value,list,pick,pair]
+true true true 3 8 7 [value,list,pick,pair]
+8
+list false true true undefined 8 7 [value,pick,pair] false
+pick false false true undefined undefined 7 [value,pair] false
+pair false false false undefined undefined undefined [value] false
+false false true undefined undefined 1 [value,pair]

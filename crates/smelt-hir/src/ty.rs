@@ -499,6 +499,9 @@ pub struct AbsentMessage {
     pub message: String,
     /// The message for `null`, when the value can also be `undefined`.
     pub null: Option<String>,
+    /// The key `key in value` looks for, when that is the use: a primitive in an
+    /// erased value throws too.
+    pub searched: Option<String>,
 }
 
 impl AbsentMessage {
@@ -517,6 +520,7 @@ impl From<String> for AbsentMessage {
         Self {
             message,
             null: None,
+            searched: None,
         }
     }
 }

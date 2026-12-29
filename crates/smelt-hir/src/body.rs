@@ -754,7 +754,8 @@ pub enum Stmt {
         /// Optional finally block.
         finally_body: Option<BlockId>,
     },
-    /// The block of a Python `with`: `leave_body` runs each time control goes
+    /// The block of a Python `with`, or a TypeScript `for...of` that closes its
+    /// iterator: `leave_body` runs each time control goes
     /// out of `body` with no exception (its end, a `return`, a `break`, a
     /// `continue`), and `catch_body` runs in its place when `body` raises.
     ///

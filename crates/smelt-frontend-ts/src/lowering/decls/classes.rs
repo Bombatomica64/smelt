@@ -4,6 +4,7 @@
 
 use crate::SmeltError;
 use crate::lowering::js_text::js_str_text;
+use crate::lowering::state::class_registry::StaticMethodsInFlight;
 use crate::lowering::support::visibility;
 use crate::lowering::{ModuleBuilder, specialization};
 use oxc::ast::ast::{
@@ -199,6 +200,19 @@ impl ModuleBuilder<'_> {
         binding_name: Option<&str>,
         enclosing: Option<&Body>,
     ) -> Result<smelt_hir::ItemId, SmeltError> {
+        self.with_private_names(class, |this| {
+            this.declared_class_item(class, binding_name, enclosing)
+        })
+    }
+
+    /// [`Self::class_declaration_named`], with the private names of the class in
+    /// scope.
+    fn declared_class_item(
+        &mut self,
+        class: &oxc::ast::ast::Class<'_>,
+        binding_name: Option<&str>,
+        enclosing: Option<&Body>,
+    ) -> Result<smelt_hir::ItemId, SmeltError> {
         // Named classes use their source identifier; anonymous class expressions
         // fall back to a synthetic name so the class still registers and can be
         // referenced as a value. The name is owned here and borrowed as
@@ -263,6 +277,7 @@ impl ModuleBuilder<'_> {
                 ),
             },
         };
+        self.name_private_scope(&class_source_name, class_name);
         // A class declared in a function or a test suite has a symbol of its
         // own, and JavaScript still calls it by its source name.
         let shown = self.js_name(&class_source_name);
@@ -574,6 +589,9 @@ impl ModuleBuilder<'_> {
                                             .ok_or(error)?
                                     }
                                 }
+                            } else if let Some(ty) = this.unwritten_binding_type(property.key.span()) {
+                                // The constructor says it, or nothing does.
+                                ty
                             } else {
                                 return Err(SmeltError::unsupported(
                                     this.span(property.span.start, property.span.end),
@@ -846,11 +864,15 @@ impl ModuleBuilder<'_> {
                 this.classes
                     .push_statics_in_flight(class_source_name.clone(), static_fields.clone());
                 let static_method_sigs = this.class_static_method_signatures(&class.body.body)?;
-                this.classes.push_static_methods_in_flight(
-                    class_source_name.clone(),
-                    class_name,
-                    static_method_sigs,
-                );
+                let static_accessor_sigs =
+                    this.class_static_accessor_signatures(&class.body.body)?;
+                this.classes
+                    .push_static_methods_in_flight(StaticMethodsInFlight {
+                        name: class_source_name.clone(),
+                        symbol: class_name,
+                        methods: static_method_sigs,
+                        accessors: static_accessor_sigs,
+                    });
                 let method_sigs = this.class_method_signatures(&class.body.body)?;
                 let generic_methods = this.generic_method_names(&class.body.body)?;
                 let mut virtual_method_fields =

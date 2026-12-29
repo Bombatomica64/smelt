@@ -339,10 +339,6 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_int.rs"),
     },
     RuntimeModule {
-        name: "py_path",
-        source: include_str!("runtime/py_path.rs"),
-    },
-    RuntimeModule {
         name: "py_range",
         source: include_str!("runtime/py_range.rs"),
     },
@@ -365,6 +361,22 @@ const MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "module_state",
         source: include_str!("runtime/module_state.rs"),
+    },
+    RuntimeModule {
+        name: "py_text",
+        source: include_str!("runtime/py_text.rs"),
+    },
+    RuntimeModule {
+        name: "py_bytes",
+        source: include_str!("runtime/py_bytes.rs"),
+    },
+    RuntimeModule {
+        name: "py_path",
+        source: include_str!("runtime/py_path.rs"),
+    },
+    RuntimeModule {
+        name: "py_file",
+        source: include_str!("runtime/py_file.rs"),
     },
     RuntimeModule {
         name: "py_tuple",
@@ -489,6 +501,10 @@ const MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "integrity",
         source: include_str!("runtime/integrity.rs"),
+    },
+    RuntimeModule {
+        name: "property_attributes",
+        source: include_str!("runtime/property_attributes.rs"),
     },
     RuntimeModule {
         name: "to_string_tag",
@@ -1074,7 +1090,6 @@ mod tests {
                 format!("const {name}:"),
                 format!("static {name}"),
                 format!("macro_rules! {name} "),
-                format!("mod {name} {{"),
             ];
             assert!(
                 declarations

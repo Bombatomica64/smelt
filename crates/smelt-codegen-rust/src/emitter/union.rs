@@ -1030,9 +1030,21 @@ impl FunctionEmitter<'_> {
         // value of any kind, so its value answers: `Array.isArray(p)` is true
         // for a `T` that is an array, as in JavaScript, not only for the
         // tuple arm.
-        let erased_arm = RustExpr::atom("smelt_arm.clone().into_smelt_unknown()");
+        // One that is absent itself answers by which absent value it is.
+        let copied = held.cloned_value();
+        let tells_absences = matches!(
+            kind,
+            smelt_hir::UnknownKind::Null
+                | smelt_hir::UnknownKind::Undefined
+                | smelt_hir::UnknownKind::Object
+        );
         for (index, member) in members.iter().enumerate() {
             if matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. })) {
+                let erased_arm = if tells_absences {
+                    self.erase_rendered(&copied, *member)?
+                } else {
+                    RustExpr::atom("smelt_arm.clone().into_smelt_unknown()")
+                };
                 let check = self.tag_check_raw(&erased_arm, kind)?;
                 dynamic.push(format!("{union_enum_name}::M{index}(smelt_arm) => {check}"));
             }

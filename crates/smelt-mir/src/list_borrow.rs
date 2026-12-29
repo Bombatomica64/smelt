@@ -1517,7 +1517,13 @@ impl<'mir> Analysis<'mir> {
         for operand in self.written_operands(frame.body, value) {
             Self::mutate(frame, operand, effect);
         }
-        if self.written == Written::Collections && matches!(value, Rvalue::DefineProperties { .. })
+        if self.written == Written::Collections
+            && matches!(
+                value,
+                Rvalue::DefineProperties { .. }
+                    | Rvalue::ReflectDefine { .. }
+                    | Rvalue::ReflectSet { .. }
+            )
         {
             // The target may be the erased form of any record.
             effect.top.insert(HazardRoute::SharedState);

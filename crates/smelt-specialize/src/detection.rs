@@ -56,6 +56,22 @@ pub struct ModuleDetection {
     pub reasons: Vec<DetectionReason>,
 }
 
+impl ModuleDetection {
+    /// Whether nothing of the module is known to run at definition time: a
+    /// binding calls a function that may be a factory, or a module it imports
+    /// has such a binding.
+    #[must_use]
+    pub fn is_a_guess(&self) -> bool {
+        self.reasons.iter().all(|reason| {
+            matches!(
+                reason,
+                DetectionReason::PythonFactoryBinding
+                    | DetectionReason::DependencyPropagation { .. }
+            )
+        })
+    }
+}
+
 /// Detects definition-time metaprogramming and propagates candidacy through
 /// resolved imports and re-exports.
 ///

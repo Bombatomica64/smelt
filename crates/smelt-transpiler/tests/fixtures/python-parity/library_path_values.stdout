@@ -1,0 +1,18 @@
+Entry(path=PosixPath('x/y.py'), size=3, tags=[]) y.py True True
+{PosixPath('top/a'): ['a', 'a'], PosixPath('top/b/c'): ['b/c']} top/b/c extra base/z top
+path b text s number 4 path bytes other
+a/b None b c.d
+[PosixPath('a'), PosixPath('b')] ['q'] [PosixPath('b'), PosixPath('a')]
+[PosixPath('a'), PosixPath('b')] True a
+a/b/c z/a/b/c /x/a/b/c
+held a/b
+a/b r/a/b {'path': PosixPath('a/b')}
+a/b PosixPath('a/b') a/b a/b a/b [PosixPath('a/b')] a-.
+{'a': PosixPath('a/b')} (PosixPath('a/b'), 1) PosixPath True True
+1 [PosixPath('2'), PosixPath('3')]
+{'k': PosixPath('k.x'), 'l': PosixPath('l.y')} True
+m/n/o 1/2
+asked a/b
+asked 
+asked a
+b

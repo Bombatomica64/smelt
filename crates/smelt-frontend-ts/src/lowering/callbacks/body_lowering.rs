@@ -1339,11 +1339,12 @@ impl ModuleBuilder<'_> {
                     .is_some_and(|block| Self::block_contains_uncaught_throw(body, block));
                 try_escapes || catch_escapes || finally_escapes
             }
+            // `catch_body` throws on what `body` threw.
             Stmt::Managed {
-                catch_body,
+                body: guarded,
                 leave_body,
                 ..
-            } => [catch_body, leave_body]
+            } => [guarded, leave_body]
                 .into_iter()
                 .any(|block| Self::block_contains_uncaught_throw(body, *block)),
             Stmt::Let { .. }
@@ -1842,6 +1843,11 @@ impl ModuleBuilder<'_> {
             }
             Expression::PrivateInExpression(private_in) => {
                 self.collect_expression_capture_names(&private_in.right, param_names, captures);
+                if let Some(frame) = self.tested_frame_name(private_in.left.name.as_str())
+                    && !captures.contains(&frame)
+                {
+                    captures.push(frame);
+                }
             }
             Expression::SequenceExpression(sequence) => {
                 for sequence_expr in &sequence.expressions {
