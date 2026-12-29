@@ -34,7 +34,7 @@ pub(crate) struct SmeltTyDb {
     /// Incremental query storage required by salsa.
     storage: salsa::Storage<Self>,
     /// Ruff's interned source-file registry.
-    files: Files,
+    files: Arc<Files>,
     /// Operating-system filesystem rooted at the temporary project.
     system: OsSystem,
     /// Typeshed and other files embedded by ty.
@@ -68,7 +68,7 @@ impl SmeltTyDb {
 
         Ok(Self {
             storage: salsa::Storage::new(None),
-            files: Files::default(),
+            files: Arc::default(),
             system,
             vendored,
             rule_selection: RuleSelection::from_registry(default_lint_registry()).into(),
