@@ -201,10 +201,9 @@ fn protocol_methods(protocol: &MirClassProtocol) -> Vec<FuncId> {
         MirClassProtocol::PyException { args, context, .. } => {
             std::iter::once(args).chain(context).collect()
         }
-        MirClassProtocol::PyTypedDict {
-            as_dict,
-            take_entries,
-        } => std::iter::once(as_dict).chain(take_entries).collect(),
+        MirClassProtocol::PyTypedDict { as_dict, dynamic } => std::iter::once(as_dict)
+            .chain(dynamic.iter().flat_map(smelt_hir::TypedDictMethods::all))
+            .collect(),
     }
 }
 

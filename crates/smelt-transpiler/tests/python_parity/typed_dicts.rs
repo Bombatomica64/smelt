@@ -97,3 +97,36 @@ fn typed_dict_keywords() -> TestResult {
         "the keywords of a TypedDict are no struct",
     )
 }
+
+/// A dictionary read as a `TypedDict` and the instance are one object: what is
+/// written through either name, also below it, is read through the other, and
+/// `is` finds one. So are an instance and the `Mapping` or `dict` it is passed as.
+#[test]
+fn typed_dict_same_dictionary() -> TestResult {
+    verified_program("typed_dict_same_dictionary").map(drop)
+}
+
+/// A dictionary read as one class and, once that name is gone, as another; as a
+/// union and a generic class; and the loops, tests and copies of a `Mapping`
+/// that is an instance.
+#[test]
+fn typed_dict_by_other_names() -> TestResult {
+    verified_program("typed_dict_by_other_names").map(drop)
+}
+
+/// A missing required key is a `KeyError` with the key, at any depth, and a
+/// value of another type a `TypeError`. Both reach an enclosing `try`, from every
+/// operation that can store or remove an entry.
+#[test]
+fn typed_dict_refusals() -> TestResult {
+    verified_program("typed_dict_refusals").map(drop)
+}
+
+/// A dictionary that a method called through `Any`, or a function given as a
+/// `Callable[[Any], None]`, takes as a `TypedDict` is still the caller's. The
+/// program has no other place that reads one, so each is a program of its own.
+#[test]
+fn typed_dict_taken_by_code_without_types() -> TestResult {
+    verified_program("typed_dict_taken_by_method")?;
+    verified_program("typed_dict_taken_by_function").map(drop)
+}

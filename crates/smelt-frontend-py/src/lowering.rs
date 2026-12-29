@@ -31,7 +31,8 @@ use smelt_hir::{
     NumericUnaryFuncOp, Param, ParamSig, Pattern as HirPattern, PrimitiveCastOp, PropertyLookup,
     PyInstanceTarget, PyNumericOp, PythonDivisionOp, RegexMatchOp, SetProjectionOp, SourceFile,
     Span, Stmt as HirStmt, StringAffixOp, StringCaseOp, StringPredicateOp, StringReplaceOp,
-    StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, UnaryOp, Visibility,
+    StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, TypedDictMethods, UnaryOp,
+    Visibility,
 };
 use smelt_stdlib::RuleId;
 

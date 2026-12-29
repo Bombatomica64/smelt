@@ -927,7 +927,7 @@ pub(crate) fn python_typed_class_impl_text(
             emitter.py_exception_downcast(class.name)?
         ));
     }
-    if let Some(dictionary) = super::python_typed_dict::TypedDictMethods::of(class) {
+    if let Some(dictionary) = super::python_typed_dict::TypedDictGlue::of(class) {
         return dictionary.impl_text(
             (mir, context),
             (&own_type, impl_generics),
@@ -1272,6 +1272,7 @@ pub(crate) fn python_typed_union_impl_text(
     impl_generics: &str,
     target: &str,
     params: &[impl std::fmt::Display],
+    has_typed_dicts: bool,
 ) -> String {
     // Only a number type accepts another member's values.
     let rank = |member: TypeId| match mir.types.get(member) {
@@ -1304,6 +1305,18 @@ pub(crate) fn python_typed_union_impl_text(
     };
     let from = first_of("from_py_value");
     let from_key = first_of("from_py_key");
+    // A dictionary that is almost one of the members tells which key it lacks.
+    let misread = if has_typed_dicts {
+        let reasons = (0..members.len())
+            .map(|index| format!("smelt_py_misread_as(Self::M{index}, value)"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "    fn misread(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> {{ [{reasons}].into_iter().find(|error| smelt_py_is_key_error(&**error)).unwrap_or_else(|| smelt_py_misfit::<Self>(value)) }}\n"
+        )
+    } else {
+        String::new()
+    };
     let bounds: Vec<String> = params
         .iter()
         .map(|param| format!("{param}: SmeltPyTyped"))
@@ -1314,7 +1327,7 @@ pub(crate) fn python_typed_union_impl_text(
         format!(" where {}", bounds.join(", "))
     };
     format!(
-        "impl{impl_generics} SmeltPyTyped for {target}{bounded} {{\n    fn py_type_name() -> &'static str {{ \"union\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        match self {{\n{into}        }}\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ {from} }}\n    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {{ {from_key} }}\n    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {{\n        match self {{\n{builtin}        }}\n    }}\n    fn class_names(&self) -> &'static [&'static str] {{\n        match self {{\n{classes}        }}\n    }}\n}}\n"
+        "impl{impl_generics} SmeltPyTyped for {target}{bounded} {{\n    fn py_type_name() -> &'static str {{ \"union\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        match self {{\n{into}        }}\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ {from} }}\n{misread}    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {{ {from_key} }}\n    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {{\n        match self {{\n{builtin}        }}\n    }}\n    fn class_names(&self) -> &'static [&'static str] {{\n        match self {{\n{classes}        }}\n    }}\n}}\n"
     )
 }
 

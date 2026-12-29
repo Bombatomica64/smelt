@@ -8,9 +8,9 @@
 // - A key only running tells asks the method that compares it with each.
 // - A display in a slot of the class is a construction, its values in the order
 //   written.
-// - What needs the whole dictionary (`items()`, `|`, a `Mapping`) reads a plain
-//   copy, `as_dict()`. A value of no static type holds the dictionary itself
-//   (`ClassProtocol::PyTypedDict`).
+// - What reads the whole dictionary at once (`items()`, `|`) reads a plain copy,
+//   `as_dict()`. A slot that keeps it, one of no static type or of a `Mapping`,
+//   holds the dictionary itself (`ClassProtocol::PyTypedDict`).
 
 /// Where a dictionary made of others takes the value of one key, as source.
 #[derive(Debug, Clone, Default)]
@@ -83,7 +83,9 @@ impl ModuleBuilder<'_> {
         let method = |table: &HashMap<String, HashMap<String, ItemId>>, called: &str| table.get(name)?.get(called).copied();
         Some(ClassProtocol::PyTypedDict {
             as_dict: method(&self.class_methods, "as_dict")?,
-            take_entries: method(&self.class_methods, "take_entries"),
+            dynamic: method(&self.class_methods, "take_entries").and_then(|take_entries| {
+                Some(TypedDictMethods { take_entries, count: method(&self.class_methods, "__len__")?, key_at: method(&self.class_methods, "key_at")?, item_at: method(&self.class_methods, "item_at")? })
+            }),
         })
     }
 
@@ -342,10 +344,20 @@ impl ModuleBuilder<'_> {
         if self.typed_dicts_at(Self::expr_ty(body, value)).len() < 2 { value } else { self.plain_dict(value, body).unwrap_or(value) }
     }
 
-    /// `value` at `slot`, one of a plain dictionary, when it is of a `TypedDict`.
+    /// `value` at `slot`, one of a plain dictionary, when it is of a `TypedDict`: the
+    /// same dictionary, which both names change.
     fn plain_dict_at(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, slot);
-        if matches!(self.ctx.krate.types.get(present), Some(Type::Dict(..))) { self.plain_dict(value, body) } else { Ok(value) }
+        if !matches!(self.ctx.krate.types.get(present), Some(Type::Dict(..))) {
+            return Ok(value);
+        }
+        if !self.typed_dicts.has_dynamic || self.typed_dicts_at(Self::expr_ty(body, value)).is_empty() {
+            return self.plain_dict(value, body);
+        }
+        let (key, item) = (self.intern_type(Type::PyStr), self.intern_type(Type::PyValue));
+        let target = self.intern_type(Type::Dict(key, item));
+        let span = Self::expr_span(body, value);
+        Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value, target, can_fail: false }, ty: target, span }))
     }
 
     /// Two operands compared by `op`, where a dictionary of a `TypedDict` beside

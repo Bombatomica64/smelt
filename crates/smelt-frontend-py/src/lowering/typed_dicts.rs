@@ -92,7 +92,7 @@ struct TypedDicts {
 }
 
 /// The names of a class made for a `TypedDict` that no field may take.
-const TYPED_DICT_MEMBERS: [&str; 8] = ["self", "smelt_order", "smelt_rest", "ordered_keys", "add_key", "as_dict", "take_entries", "joined_keys"];
+const TYPED_DICT_MEMBERS: [&str; 10] = ["self", "smelt_order", "smelt_rest", "ordered_keys", "add_key", "as_dict", "take_entries", "joined_keys", "key_at", "item_at"];
 
 /// How a method of one key, or of a class, starts.
 const TYPED_DICT_PREFIXES: [&str; 8] = ["get_", "set_", "remove_", "has_", "item_of_", "set_item_of_", "remove_item_of_", "copy_of_"];
@@ -243,7 +243,14 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for TypedDictReader<'_> {
         let mut unquoted = annotation.clone();
         ruff_python_ast::visitor::transformer::Transformer::visit_annotation(&QuotedAnnotations, &mut unquoted);
         let mut names = HashSet::new();
+        // The places of a `dict`, and of one that has its arguments.
+        let (mut dicts, mut subscripted) = (Vec::new(), HashSet::new());
         ruff_python_ast::helpers::any_over_expr(&unquoted, |part| {
+            match part {
+                Expr::Subscript(subscript) => drop(subscripted.insert(subscript.value.range())),
+                Expr::Name(name) if matches!(name.id.as_str(), "dict" | "Dict") => dicts.push(name.range()),
+                _ => {}
+            }
             names.extend(match part {
                 Expr::Name(name) => Some(name.id.to_string()),
                 Expr::Attribute(attribute) => Some(attribute.attr.to_string()),
@@ -251,7 +258,9 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for TypedDictReader<'_> {
             });
             false
         });
-        self.found.has_dynamic |= names.contains("Any") || names.contains("object");
+        // A `dict` without arguments holds values of no static type, and a
+        // `Mapping` that can be one of these dictionaries does.
+        self.found.has_dynamic |= ["Any", "object", "Mapping", "MutableMapping"].iter().any(|name| names.contains(*name)) || dicts.iter().any(|dict| !subscripted.contains(dict));
         self.found.has_plain |= ["dict", "Dict", "Mapping", "MutableMapping"].iter().any(|name| names.contains(*name));
     }
 
@@ -867,6 +876,7 @@ impl TypedDictWriter<'_> {
         }
         if self.program.has_dynamic {
             self.write_reader(text);
+            self.write_dynamic_reads(text);
         }
         if self.program.has_plain {
             if self.class.bases.is_empty() {
@@ -885,11 +895,38 @@ impl TypedDictWriter<'_> {
         }
     }
 
+    /// `key_at` and `item_at`, by which a dictionary of no static type reads this one.
+    fn write_dynamic_reads(&self, text: &mut String) {
+        text.push_str("    def key_at(self, index: int) -> str:\n        order = self.smelt_order\n        if order is not None:\n            return order[index]\n");
+        // Each key has its place where none can be missing.
+        if self.entries().all(|(_, entry)| entry.is_required) {
+            for (position, (_, entry)) in self.entries().enumerate() {
+                let _ = writeln!(text, "        if index == {position}:\n            return {}", python_text(&entry.key));
+            }
+            text.push_str("        raise IndexError(index)\n");
+        } else {
+            text.push_str("        return self.ordered_keys()[index]\n");
+        }
+        text.push_str("    def item_at(self, key: str) -> object:\n");
+        for (_, entry) in self.entries() {
+            let key = python_text(&entry.key);
+            let presence = if entry.is_required { String::new() } else { format!(" and {}", Self::has(entry)) };
+            let _ = writeln!(text, "        if key == {key}{presence}:\n            return self.{}", entry.field);
+        }
+        text.push_str("        rest = self.smelt_rest\n        if rest is not None:\n            return rest[key]\n        raise KeyError(key)\n");
+    }
+
     /// `take_entries`, which raises for a key that is missing or a value of another type
     /// before it stores any.
     fn write_reader(&self, text: &mut String) {
-        let known = self.entries().map(|(_, entry)| python_text(&entry.key)).collect::<Vec<_>>().join(", ");
-        let _ = writeln!(text, "    def take_entries(self, given: dict[str, object]) -> None:\n        rest: dict[str, object] = {{}}\n        for key, value in given.items():\n            if key not in [{known}]:\n                rest[key] = value");
+        // The order the class declares, with every key there, is not written down.
+        let mut walk = String::from("        place = 0\n        is_declared = True\n        rest: dict[str, object] | None = None\n        for key in given:\n");
+        for (place, (_, entry)) in self.entries().enumerate() {
+            let branch = if place == 0 { "if" } else { "elif" };
+            let _ = writeln!(walk, "            {branch} key == {}:\n                is_declared = is_declared and place == {place}", python_text(&entry.key));
+        }
+        let (indent, count) = if self.class.entries.is_empty() { ("            ", 0) } else { walk.push_str("            else:\n"); ("                ", self.class.entries.len()) };
+        let _ = write!(text, "    def take_entries(self, given: dict[str, object]) -> None:\n{walk}{indent}is_declared = False\n{indent}if rest is None:\n{indent}    rest = {{}}\n{indent}rest[key] = given[key]\n            place += 1\n");
         let mut stores = String::new();
         for (position, entry) in self.entries() {
             let (field, key, ty) = (&entry.field, python_text(&entry.key), entry_type(position));
@@ -904,7 +941,7 @@ impl TypedDictWriter<'_> {
                 None => text.extend(["            if new_", field, " is None:\n                raise TypeError(", &key, ")\n"]),
             }
         }
-        let _ = writeln!(text, "{stores}        self.smelt_order = [key for key in given]\n        self.smelt_rest = rest if len(rest) > 0 else None");
+        let _ = writeln!(text, "{stores}        self.smelt_order = None if is_declared and place == {count} else [key for key in given]\n        self.smelt_rest = rest");
     }
 }
 

@@ -1,31 +1,26 @@
 //! A Python `TypedDict` in a slot of no static type: the program holds it as a
 //! struct, and the slot as the `dict` it is.
 
-use smelt_mir::{FuncId, Mir, MirClass, MirClassProtocol};
+use smelt_hir::TypedDictMethods;
+use smelt_mir::{FuncId, HirOrigin, Mir, MirClass, MirClassProtocol};
 
+use super::callback_signature::ParameterPassing;
 use super::{EmitContext, EmitError, FunctionEmitter};
 
-/// What makes a plain dictionary of an instance, and an instance of one.
-pub(super) struct TypedDictMethods {
+/// The methods of a `TypedDict` that emitted glue calls.
+pub(super) struct TypedDictGlue {
     /// The method that makes a plain dictionary with the same entries.
     as_dict: FuncId,
-    /// The method that takes the entries of a plain dictionary.
-    take_entries: Option<FuncId>,
+    /// What code without the type calls.
+    dynamic: Option<TypedDictMethods<FuncId>>,
 }
 
-impl TypedDictMethods {
+impl TypedDictGlue {
     /// Those of `class`, when it is a `TypedDict`.
     pub(super) fn of(class: &MirClass) -> Option<Self> {
         class.protocols.iter().find_map(|protocol| {
-            if let &MirClassProtocol::PyTypedDict {
-                as_dict,
-                take_entries,
-            } = protocol
-            {
-                Some(Self {
-                    as_dict,
-                    take_entries,
-                })
+            if let &MirClassProtocol::PyTypedDict { as_dict, dynamic } = protocol {
+                Some(Self { as_dict, dynamic })
             } else {
                 None
             }
@@ -43,62 +38,110 @@ impl TypedDictMethods {
         (source_name, is_shared): (&str, bool),
         (upward, downward): (&str, &str),
     ) -> Result<String, EmitError> {
-        let function = |id: FuncId| {
-            mir.function(id)
-                .ok_or_else(|| EmitError::new("a `TypedDict` lacks a method of its own"))
-        };
-        let plain = super::py_text_protocol::protocol_method_call(
-            mir,
-            context,
-            function(self.as_dict)?,
-            ("self", ""),
-        )?;
-        let refused = format!(
-            "smelt_py_type_error(\"a value that `{source_name}` does not declare was stored in one\")"
-        );
-        let taken = match self.take_entries {
-            Some(id) => {
-                let taker = function(id)?;
-                let emitter = FunctionEmitter::new(mir, context, taker)?;
-                let smelt_mir::HirOrigin::ClassMethod { method, .. } = taker.origin else {
-                    return Err(EmitError::new("`take_entries` is no method"));
-                };
-                let call = format!(
-                    "self.{}({}smelt_entries)",
-                    emitter.method_rust_name(method)?,
-                    reference_text(mir, context, id)?
-                );
-                let answer = if taker.can_throw {
-                    call
-                } else {
-                    format!("{call}; Ok(())")
-                };
-                format!(
-                    "let smelt_entries = SmeltPyTyped::from_py_value(given).ok_or_else(|| {refused})?; {answer}"
-                )
-            }
-            None => format!("let _ = given; Err({refused})"),
-        };
-        let identity = if is_shared {
-            "|value| Some(::std::rc::Rc::as_ptr(&value.0).cast::<()>().addr())"
+        let plain = method_call((mir, context), self.as_dict, "")?.raising();
+        let dynamic = if let Some(methods) = &self.dynamic {
+            dynamic_methods_text((mir, context), methods)?
         } else {
-            "|_| None"
+            // No dictionary of no static type meets an instance.
+            format!(
+                "    fn take_entries(&self, _given: SmeltRecord<String, SmeltPyValue>) -> Result<(), Box<dyn ::std::error::Error>> {{ Err(smelt_py_type_error(\"a value that `{source_name}` does not declare was stored in one\")) }}\n    fn count(&self) -> usize {{ self.entries().len() }}\n    fn key_at(&self, position: usize) -> Option<String> {{ self.entries().keys().nth(position) }}\n    fn item_at(&self, key: &str) -> Option<SmeltPyValue> {{ self.entries().get(key) }}\n"
+            )
+        };
+        // An instance that is a plain struct has one name, and no dictionary
+        // is read as one (`crate::classify`).
+        let (names, place) = if is_shared {
+            (
+                "::std::rc::Rc::strong_count(&self.0)",
+                "Some(::std::rc::Rc::as_ptr(&self.0).cast::<()>().addr())",
+            )
+        } else {
+            ("1", "None")
         };
         Ok(format!(
-            "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {{ matches!(builtin, SmeltPyBuiltin::Dict) }}\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        smelt_py_typed_dict_value(self, {identity})\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward}.or_else(|| smelt_py_typed_dict_read(value)) }}\n}}\nimpl{impl_generics} SmeltPyTypedDict for {own_type} {{\n    fn entries(&self) -> SmeltPyValue {{ {plain}.into_py_value() }}\n    fn take_entries(&self, given: &SmeltPyValue) -> Result<(), Box<dyn ::std::error::Error>> {{ {taken} }}\n}}\n"
+            "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {{ matches!(builtin, SmeltPyBuiltin::Dict) }}\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        smelt_py_typed_dict_value(self)\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ Self::stored_row(value).or_else(|| smelt_py_typed_dict_read(value).ok()) }}\n    fn misread(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> {{ smelt_py_typed_dict_read::<Self>(value).err().unwrap_or_else(|| smelt_py_misfit::<Self>(value)) }}\n}}\nimpl{impl_generics} SmeltPyTypedDict for {own_type} {{\n    fn entries(&self) -> SmeltRecord<String, SmeltPyValue> {{ {plain} }}\n{dynamic}    fn stored_row(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n    fn names(&self) -> usize {{ {names} }}\n    fn place(&self) -> Option<usize> {{ {place} }}\n}}\n"
         ))
     }
 }
 
-/// `&mut ` where the function `id` borrows the dictionary it reads.
-fn reference_text(mir: &Mir, context: &EmitContext, id: FuncId) -> Result<&'static str, EmitError> {
+/// A call of one of the class's own methods.
+struct MethodCall {
+    /// Its text.
+    text: String,
+    /// Whether it answers a `Result`.
+    can_throw: bool,
+}
+
+impl MethodCall {
+    /// The call where the glue has no error to answer: one goes through the
+    /// panic route.
+    fn raising(self) -> String {
+        if self.can_throw {
+            format!(
+                "{}.unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
+                self.text
+            )
+        } else {
+            self.text
+        }
+    }
+
+    /// The call as an `Option`, without a value where it raises.
+    fn found(self) -> String {
+        if self.can_throw {
+            format!("{}.ok()", self.text)
+        } else {
+            format!("Some({})", self.text)
+        }
+    }
+
+    /// The call as a `Result`.
+    fn fallible(self) -> String {
+        if self.can_throw {
+            self.text
+        } else {
+            format!("Ok({})", self.text)
+        }
+    }
+}
+
+/// `self.method(argument)` for the method `id`, `argument` being the text of an
+/// owned value, or empty.
+fn method_call(
+    (mir, context): (&Mir, &EmitContext),
+    id: FuncId,
+    argument: &str,
+) -> Result<MethodCall, EmitError> {
     let function = mir
         .function(id)
         .ok_or_else(|| EmitError::new("a `TypedDict` lacks a method of its own"))?;
+    let HirOrigin::ClassMethod { method, .. } = function.origin else {
+        return Err(EmitError::new("a `TypedDict` is read by a method"));
+    };
     let emitter = FunctionEmitter::new(mir, context, function)?;
-    let is_borrowed = function
-        .params
-        .last()
-        .is_some_and(|param| emitter.parameter_needs_mutable_reference(*param));
-    Ok(if is_borrowed { "&mut " } else { "" })
+    let passed = match function.params.last() {
+        Some(param) if !argument.is_empty() => match emitter.parameter_passing(*param)? {
+            ParameterPassing::MutableReference => format!("&mut {argument}"),
+            ParameterPassing::Reference => format!("&{argument}"),
+            ParameterPassing::Owned | ParameterPassing::BorrowedCallback => argument.to_owned(),
+        },
+        _ => String::new(),
+    };
+    Ok(MethodCall {
+        text: format!("self.{}({passed})", emitter.method_rust_name(method)?),
+        can_throw: function.can_throw,
+    })
+}
+
+/// The members of `SmeltPyTypedDict` that the class's own `methods` answer.
+fn dynamic_methods_text(
+    program: (&Mir, &EmitContext),
+    methods: &TypedDictMethods<FuncId>,
+) -> Result<String, EmitError> {
+    let taken = method_call(program, methods.take_entries, "given")?.fallible();
+    let count = method_call(program, methods.count, "")?.raising();
+    let key = method_call(program, methods.key_at, "SmeltPyInt::from(position)")?.found();
+    let item = method_call(program, methods.item_at, "key.to_owned()")?.found();
+    Ok(format!(
+        "    fn take_entries(&self, given: SmeltRecord<String, SmeltPyValue>) -> Result<(), Box<dyn ::std::error::Error>> {{ {taken} }}\n    fn count(&self) -> usize {{ smelt_py_counted(&{count}) }}\n    fn key_at(&self, position: usize) -> Option<String> {{ {key} }}\n    fn item_at(&self, key: &str) -> Option<SmeltPyValue> {{ {item} }}\n"
+    ))
 }

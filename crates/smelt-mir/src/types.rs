@@ -580,8 +580,8 @@ pub enum MirClassProtocol {
     PyTypedDict {
         /// MIR function that makes a plain dictionary with the same entries.
         as_dict: FuncId,
-        /// MIR function that takes the entries of a plain dictionary.
-        take_entries: Option<FuncId>,
+        /// MIR functions that code without the type calls.
+        dynamic: Option<smelt_hir::TypedDictMethods<FuncId>>,
     },
     /// A Python exception class (`smelt_hir::ClassProtocol::PyException`).
     PyException {

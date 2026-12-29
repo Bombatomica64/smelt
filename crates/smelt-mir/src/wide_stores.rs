@@ -14,9 +14,9 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{PyArithmeticOp, PyValueOp, Type, TypeId, TypeInterner};
+use smelt_hir::{PyArithmeticOp, PyCallStep, PyValueOp, Symbol, Type, TypeId};
 
-use crate::{Callee, Mir, Rvalue, Statement, Terminator};
+use crate::{BodyOwner, Callee, HirOrigin, Mir, MirClass, Rvalue, Statement, Terminator};
 
 /// The methods of Python's containers that store an argument, by the name a
 /// call on a dynamic value has ([`Rvalue::PyValueMethod`]).
@@ -31,26 +31,56 @@ const STORING_METHODS: [&str; 8] = [
     "update",
 ];
 
-/// Whether an operation on a dynamic value stores one, or a dynamic value is
-/// read as a container of another type than one the program has: both names
-/// then work on one container.
+/// Whether a container can have two names of different types, which then work on
+/// one container.
+///
+/// That is where an operation on a dynamic value stores one, or a dynamic value
+/// is read as a container of another type than one the program has, or a
+/// dictionary as a `TypedDict`.
 #[must_use]
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "the operations on a dynamic value that store or read a container; every other one does neither"
 )]
 pub fn stores_through_a_wider_name(mir: &Mir) -> bool {
+    let called = methods_called_by_name(mir);
+    let has_rows = called.is_some();
+    if has_rows && has_dynamic_function(mir) {
+        return true;
+    }
+    // The program's own code called through a dynamic value reads its arguments
+    // at the types of its parameters.
+    let takes = |method: &str| {
+        called
+            .as_ref()
+            .is_some_and(|methods| methods.contains(method))
+    };
     let stores = |value: &Rvalue| match value {
+        Rvalue::PyValueMethod { method, .. } if takes(method) => true,
+        Rvalue::PyValueCall { .. }
+        | Rvalue::PyCallBinding {
+            step: PyCallStep::Held,
+            ..
+        } if has_rows => true,
         Rvalue::PyValueMethod { method, .. } => STORING_METHODS.contains(&method.as_str()),
         Rvalue::PyValueCall { op, .. } => matches!(
             op,
             PyValueOp::InPlace(PyArithmeticOp::Add | PyArithmeticOp::Or | PyArithmeticOp::Xor)
         ),
-        Rvalue::PyValueRead { target, .. } => is_read_at_another_type(&mir.types, *target),
+        Rvalue::PyValueRead { target, .. } => is_read_at_another_type(mir, *target),
         _ => false,
     };
-    mir.bodies().flat_map(|body| body.blocks).any(|block| {
-        let called = match &block.terminator {
+    // What a `TypedDict` does to take entries reads values, not a dictionary that
+    // has another name.
+    let takers: HashSet<BodyOwner> = mir
+        .classes
+        .iter()
+        .flat_map(MirClass::dictionary_takers)
+        .map(BodyOwner::Function)
+        .collect();
+    let bodies = mir.bodies().filter(|body| !takers.contains(&body.owner));
+    bodies.flat_map(|body| body.blocks).any(|block| {
+        let ending = match &block.terminator {
             Some(Terminator::Call {
                 callee: Callee::Op(value, _),
                 ..
@@ -61,26 +91,60 @@ pub fn stores_through_a_wider_name(mir: &Mir) -> bool {
             .statements
             .iter()
             .filter_map(Statement::value)
-            .chain(called)
+            .chain(ending)
             .any(stores)
     })
 }
 
 /// Whether `target` is or holds a list, a dictionary or a set, and the program
-/// has one of the same kind with other entries.
-fn is_read_at_another_type(types: &TypeInterner, target: TypeId) -> bool {
+/// has one of the same kind with other entries, or is or holds a `TypedDict`.
+fn is_read_at_another_type(mir: &Mir, target: TypeId) -> bool {
+    let types = &mir.types;
     let mut seen = HashSet::new();
     let mut open = vec![target];
     while let Some(ty) = open.pop() {
         let Some(read) = types.get(ty).filter(|_| seen.insert(ty)) else {
             continue;
         };
-        if types.all().iter().any(|other| is_same_kind(read, other)) {
+        let is_row = matches!(read, Type::Class { name, .. } if typed_dict(mir, *name));
+        if is_row || types.all().iter().any(|other| is_same_kind(read, other)) {
             return true;
         }
         open.extend(read.children());
     }
     false
+}
+
+/// Whether the class `name` is a `TypedDict` that a dictionary can be read as.
+fn typed_dict(mir: &Mir, name: Symbol) -> bool {
+    mir.classes
+        .iter()
+        .any(|class| class.name == name && class.dictionary_takers().next().is_some())
+}
+
+/// The methods whose call on a dynamic value may run code of the program, in a
+/// program with a `TypedDict` that a dictionary can be read as.
+fn methods_called_by_name(mir: &Mir) -> Option<HashSet<&str>> {
+    let mut takers = mir.classes.iter().flat_map(MirClass::dictionary_takers);
+    takers.next()?;
+    let own = mir.functions.iter().filter_map(|function| {
+        let HirOrigin::ClassMethod { method, .. } = function.origin else {
+            return None;
+        };
+        mir.symbols.get(method)
+    });
+    Some(own.chain(["__call__"]).collect())
+}
+
+/// Whether a function type of the program takes or answers a dynamic value: a
+/// function of other types that is given as one reads its arguments.
+fn has_dynamic_function(mir: &Mir) -> bool {
+    mir.types.all().iter().any(|ty| {
+        matches!(ty, Type::Function(_))
+            && ty
+                .children()
+                .any(|child| matches!(mir.types.get(child), Some(Type::PyValue)))
+    })
 }
 
 /// Whether both are containers of one kind, with entries of different types.
