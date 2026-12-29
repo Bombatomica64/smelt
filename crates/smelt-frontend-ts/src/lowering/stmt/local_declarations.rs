@@ -691,6 +691,13 @@ impl ModuleBuilder<'_> {
             // binding held a placeholder instance and `new Foo()` erased into a
             // dynamic construction whose methods answered `null` (H68).
             if let Some((name, class)) = Self::const_class_expression(declarator) {
+                // A module-level one replayed by a test is the class it was.
+                let plain = self.intern_type_name(name);
+                let lowered =
+                    self.class_item_lowered_at(self.span(class.span.start, class.span.end));
+                if self.classes.in_body() && lowered.is_none_or(|(_, symbol)| symbol != plain) {
+                    self.shadow_outer_class_named(class, name);
+                }
                 let item = self.class_declaration_named(class, Some(name), Some(body))?;
                 // A per-evaluation class (`decls::evaluation_statics`) builds
                 // this evaluation's frame where it is declared, as a class
