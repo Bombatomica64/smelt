@@ -151,7 +151,6 @@ pub(crate) fn are_objects_equal(a: SmeltUnknown, b: SmeltUnknown, mut stack: Opt
     let _smelt_tmp_103: bool;
     let mut _smelt_tmp_110: usize;
     let mut _smelt_tmp_111: bool;
-    let mut _smelt_tmp_112: ::std::rc::Rc<dyn Fn(&SmeltUnknown, f64, &SmeltList<SmeltUnknown>) -> Result<bool, Box<dyn std::error::Error>>>;
     let mut _smelt_tmp_114: f64;
     let mut _smelt_tmp_115: bool;
     let mut _smelt_tmp_116: SmeltJsMap<SmeltUnknown, SmeltUnknown>;
@@ -515,16 +514,6 @@ pub(crate) fn are_objects_equal(a: SmeltUnknown, b: SmeltUnknown, mut stack: Opt
     _smelt_tmp_111 = i < _smelt_tmp_110;
     if !(_smelt_tmp_111) { break; }
     a_value = a_values.borrow()[i].clone();
-    _smelt_tmp_112 = ::std::rc::Rc::new({
-    let a = a.clone();
-    let b = b.clone();
-    let mut stack = stack.clone();
-    move |closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| -> Result<bool, Box<dyn std::error::Error>> {
-    let _smelt_tmp_6: SmeltJsMap<SmeltUnknown, SmeltUnknown> = stack.clone().expect("optional value was absent after narrowing");
-    let _smelt_tmp_7: bool = is_equal_with_impl(a_value.clone(), closure_arg_0.clone(), None::<Option<SmeltUnion20>>, a.clone(), b.clone(), Some(_smelt_tmp_6), &*are_values_equal)?;
-    Ok::<bool, Box<dyn std::error::Error>>(_smelt_tmp_7)
-    }
-});
     let index: f64 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { let smelt_callback = ::std::rc::Rc::new({
     let a = a.clone();
     let b = b.clone();
