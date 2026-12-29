@@ -61,7 +61,6 @@ thread_local! {
 //~ patterns from untrusted input, and `X{0,4096}` already passes it; without any
 //~ budget a runaway pattern would use up the memory instead of raising.
 const SMELT_PY_PATTERN_SIZE_LIMIT: usize = 64 * 1024 * 1024;
-const SMELT_PY_PATTERN_DFA_SIZE_LIMIT: usize = 16 * 1024 * 1024;
 
 impl SmeltPyPattern {
     //~ `re.compile(source, flags)`, and what each function of `re` does first.
@@ -88,14 +87,16 @@ impl SmeltPyPattern {
 
     fn program(&self, needs: SmeltPyTextNeeds, search: SmeltPySearch) -> Result<::std::rc::Rc<fancy_regex::Regex>, SmeltPyPatternError> {
         if let Some(program) = self.0.programs.borrow().get(&(needs, search)) { return Ok(::std::rc::Rc::clone(program)); }
-        let text = SmeltPyPatternReader::read(&self.0.source, self.0.given, needs)?.engine;
+        let SmeltPyPatternText { engine: text, ascii_references, .. } = SmeltPyPatternReader::read(&self.0.source, self.0.given, needs)?;
         let text = match search {
             SmeltPySearch::Anywhere => text,
             SmeltPySearch::PastEmpty => format!("(?:{text})(?!\\G)"),
             SmeltPySearch::Here => format!("\\G(?:{text})"),
             SmeltPySearch::Whole => format!("\\G(?:{text})\\z"),
         };
-        let program = fancy_regex::RegexBuilder::new(&text).backtrack_limit(usize::MAX).delegate_size_limit(SMELT_PY_PATTERN_SIZE_LIMIT).delegate_dfa_size_limit(SMELT_PY_PATTERN_DFA_SIZE_LIMIT).build();
+        //~ Python compares the small letters, where the engine would fold the case.
+        let lower: fn(char) -> char = if ascii_references { |letter| letter.to_ascii_lowercase() } else { |letter| letter.to_lowercase().next().unwrap_or(letter) };
+        let program = fancy_regex::RegexBuilder::new(&text).backtrack_limit(usize::MAX).delegate_size_limit(SMELT_PY_PATTERN_SIZE_LIMIT).backref_fold(Some(lower)).build();
         let program = ::std::rc::Rc::new(program.map_err(|error| SmeltPyPatternError::Engine(error.to_string()))?);
         self.0.programs.borrow_mut().insert((needs, search), ::std::rc::Rc::clone(&program));
         Ok(program)

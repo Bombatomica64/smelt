@@ -69,6 +69,8 @@ struct SmeltPyPatternText {
     closing: Vec<usize>,
     /// The fewest characters a match has.
     shortest: usize,
+    /// Whether the references that take either case do so for ASCII letters only.
+    ascii_references: bool,
 }
 
 /// A piece of a pattern: its width in characters and the groups in it that
@@ -244,6 +246,8 @@ struct SmeltPyPatternReader {
     uneven_behind: bool,
     /// Conditions on a group by number, which may be defined later.
     conditions: Vec<(usize, usize)>,
+    /// Whether the references that take either case do so for ASCII letters only.
+    ascii_references: Option<bool>,
 }
 
 impl SmeltPyPatternReader {
@@ -263,6 +267,7 @@ impl SmeltPyPatternReader {
             behind: None,
             uneven_behind: false,
             conditions: Vec::new(),
+            ascii_references: None,
         };
         if Self::folds(flags) { reader.out.push_str("(?i)"); }
         let whole = reader.branches(flags, true)?.1;
@@ -286,6 +291,7 @@ impl SmeltPyPatternReader {
             always,
             closing: reader.closing,
             shortest: whole.shortest,
+            ascii_references: reader.ascii_references == Some(true),
         })
     }
 
@@ -561,8 +567,12 @@ impl SmeltPyPatternReader {
         let Some(&width) = self.widths.get(group.saturating_sub(1)) else { return Err(self.tokens.error(format!("invalid group reference {group}"), back.saturating_sub(1))) };
         let Some((shortest, longest)) = width else { return Err(self.tokens.error("cannot refer to an open group", back)) };
         self.check_behind(group)?;
-        if flags & SmeltPyReFlag::IGNORECASE != 0 { return Err(SmeltPyPatternError::Engine("a reference to a group with re.IGNORECASE".to_owned())); }
-        self.out.extend(["(?:\\", &group.to_string(), ")"]);
+        let either_case = flags & SmeltPyReFlag::IGNORECASE != 0;
+        if either_case {
+            let ascii = flags & SmeltPyReFlag::ASCII != 0;
+            if *self.ascii_references.get_or_insert(ascii) != ascii { return Err(SmeltPyPatternError::Engine("references to groups in either case, some with re.ASCII and some without".to_owned())); }
+        }
+        self.out.extend([if either_case { "(?i:\\" } else { "(?:\\" }, &group.to_string(), ")"]);
         Ok(SmeltPyPiece::of_width(shortest, longest))
     }
 

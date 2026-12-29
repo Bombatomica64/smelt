@@ -8,7 +8,7 @@ pub enum BackendDependency {
     Reqwest,
     /// `serde_json` for generated JSON parsing and serialization.
     SerdeJson,
-    /// `regex` and `fancy-regex` for Python `re` matching.
+    /// `fancy-regex` for Python `re` matching.
     Regex,
     /// `regress` for JavaScript `RegExp`: ECMAScript syntax and semantics,
     /// matched over UTF-16 code units (`utf16` feature).
@@ -268,10 +268,8 @@ impl BackendDependency {
                 CRATES
             }
             Self::Regex => {
-                const CRATES: &[CrateRequirement] = &[
-                    CrateRequirement::plain("regex", "1"),
-                    CrateRequirement::plain("fancy-regex", "0.14"),
-                ];
+                const CRATES: &[CrateRequirement] =
+                    &[CrateRequirement::plain("fancy-regex", "0.22")];
                 CRATES
             }
             Self::Regress => {
@@ -417,7 +415,7 @@ mod tests {
         );
         assert_eq!(
             BackendDependency::Regex.cargo_dependency(),
-            "regex = \"1\"\nfancy-regex = \"0.14\"\n"
+            "fancy-regex = \"0.22\"\n"
         );
         assert_eq!(
             BackendDependency::Uuid.cargo_dependency(),

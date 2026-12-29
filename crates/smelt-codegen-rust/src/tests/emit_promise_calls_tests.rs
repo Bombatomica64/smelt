@@ -595,7 +595,7 @@ fn injects_regex_dependency_for_regex_mapping() {
         &EmitOptions::default().with_release_profile(ReleaseProfile::Optimized),
     );
 
-    assert!(manifest.contains("regex = \"1\""));
+    assert!(manifest.contains("fancy-regex = \"0.22\""));
 }
 
 #[test]
