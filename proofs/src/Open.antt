@@ -180,6 +180,44 @@ wider_sound fits admits none_too opened wide {held} {g} {at} r e =
   let t = taken (admitted admits none_too (holds at)) (holds at) g e in
   grind_qf (p, t.0, t.1)
 
+-- `o.v ?? other`, and a default for `o.v`: `Uses::fallback_slots` in
+-- crates/smelt-mir/src/lower/passes/wide_reads.rs. `undefined` is `none`. `replaced` says which other
+-- values give way: `null` for `??`, and none for a default. The property is read at the type of the
+-- answer (`answers`) with those added.
+unfoldable pub after : (ℕ → Bool) → ℕ → Option ℕ → ℕ
+after replaced other none = other
+after replaced other (some v) = cond (replaced v) other v
+
+unfoldable pub tested : (ℕ → Bool) → (ℕ → Bool) → ℕ → Bool
+tested answers replaced v = cond (replaced v) true (answers v)
+
+-- What is answered is what the fallback makes of the value the object holds.
+pub fallback_sound : (fits answers replaced : ℕ → Bool) (opened wide : Bool) (other : ℕ) {held g : Option ℕ}
+    {at : Place} → Run fits opened wide held at
+    → takes_wider (tested answers replaced) true at ≡ found g
+    → after replaced other g ≡ after replaced other held
+fallback_sound fits answers replaced opened wide other {held} {g} {at} r e =
+  let w = wider_sound fits (tested answers replaced) true opened wide r e in
+  grind_qf (w.0)
+
+choice_typed : (answers : ℕ → Bool) (other v : ℕ) (b : Bool) → answers other ≡ true
+    → cond b true (answers v) ≡ true → answers (cond b other v) ≡ true
+choice_typed answers other v true o e = o
+choice_typed answers other v false o e = e
+
+-- And it is of the type of the answer.
+pub fallback_typed : (answers replaced : ℕ → Bool) (other : ℕ) (g : Option ℕ) → answers other ≡ true
+    → admitted (tested answers replaced) true g ≡ true → answers (after replaced other g) ≡ true
+unfolding after tested admitted
+fallback_typed answers replaced other none o e = o
+fallback_typed answers replaced other (some v) o e = choice_typed answers other v (replaced v) o e
+
+-- A default is no `??`: where the object keeps a `null`, the one answers it and the other does not.
+pub default_keeps_null : (null other : ℕ)
+    → (after (λ _. false) other (some null) ≡ null) × (after (λ _. true) other (some null) ≡ other)
+unfolding after
+default_keeps_null null other = (refl, refl)
+
 -- An answer the declared type gives (`typeof o.v` is "number"): `asking_kept_properties` in
 -- crates/smelt-codegen-rust/src/prepared.rs, through `Crate::asking_values` in crates/smelt-hir/src/krate.rs,
 -- keeps `by_type` where a read is `direct`, and asks the value elsewhere.

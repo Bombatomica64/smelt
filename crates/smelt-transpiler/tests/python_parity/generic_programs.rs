@@ -34,11 +34,11 @@ fn typed_program(name: &str, erased: &[&str]) -> TestResult {
 /// Behaviour, against `CPython`: a builtin, a class, a bound, a static and an
 /// unbound method, a callable instance and a `partial` passed where a callable
 /// is wanted. The receiver and what a `partial` holds are those of the moment
-/// it is made. Types: only a callable at `T` held in a list or an optional
-/// is still erased.
+/// it is made. Types: nothing is erased, a callable at `T` held in a list or an
+/// optional included.
 #[test]
 fn callables_named_as_values() -> TestResult {
-    typed_program("generic_callables_named_as_values", &["fs", "opt"])
+    typed_program("generic_callables_named_as_values", &[])
 }
 
 /// Behaviour, against `CPython`: lambdas before and after what they receive, by

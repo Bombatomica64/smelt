@@ -1,0 +1,14 @@
+x,y 2 true {"x":1,"y":2,"z":3}
+x
+y
+[object Object] [object Object] [object Object] true true
+5 true true 6
+3 abc true
+function 8
+true "1970-01-01T00:00:00.000Z"
+true [1,2] 0,1
+rex! Dog { name: 'rex' }
+symbol
+bigint 10n
+false true
+no or 0

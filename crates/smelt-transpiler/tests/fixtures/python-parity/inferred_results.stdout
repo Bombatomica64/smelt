@@ -1,0 +1,13 @@
+['x', 'y'] None (None, 'nothing')
+small 3
+hi
+4
+None zero False
+ZERO
+one None False
+2 many True
+MANY
+(None, []) (2, ['a']) large
+1 5 many
+('all', [1]) ('none', [2]) ('some', [2]) none
+some ['a', 'b'] [] ('some', ['c', 'd'], []) ('all', ['a', 'b', 'c', 'd'], ['y is outside every workspace member']) ('none', [], [])

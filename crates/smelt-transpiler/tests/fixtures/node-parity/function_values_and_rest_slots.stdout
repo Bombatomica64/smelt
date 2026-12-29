@@ -1,0 +1,10 @@
+{ name: 'a', items: [ 1, { deep: true } ] } false false
+text null [ 1, 'x' ]
+[ 1, 'one' ] [ [ 'list' ], { key: 1 } ]
+{ name: 'a', items: [ 1, { deep: true } ] } false false
+text null [ 1, 'x' ]
+[ 1, 'one' ] [ [ 'list' ], { key: 1 } ]
+{ name: 'a', items: [ 1, { deep: true } ] } false false
+text null [ 1, 'x' ]
+[ 1, 'one' ] [ [ 'list' ], { key: 1 } ]
+4 [ 1, 2 ] [ 'first', 7 ]

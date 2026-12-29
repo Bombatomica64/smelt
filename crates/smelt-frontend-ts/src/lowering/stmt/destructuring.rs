@@ -473,14 +473,14 @@ impl ModuleBuilder<'_> {
                 span: item_span,
             }));
         }
-        let item_ty = self.index_type(receiver_ty)?;
-        let ty = if may_miss {
-            self.ctx
-                .krate
-                .types
-                .intern(Type::Optional(item_ty, smelt_hir::Absence::Undefined))
-        } else {
-            item_ty
+        let ty = match self.item_of_tuple_arms(receiver_ty, position) {
+            Some(ty) => ty,
+            None if may_miss => {
+                let item = self.index_type(receiver_ty)?;
+                let absence = smelt_hir::Absence::Undefined;
+                self.ctx.krate.types.intern(Type::Optional(item, absence))
+            }
+            None => self.index_type(receiver_ty)?,
         };
         let index = self.pattern_position(position, span, body)?;
         Ok(body.push_expr(Expr {
@@ -753,7 +753,12 @@ impl ModuleBuilder<'_> {
                 fallback,
             }
         };
-        body.push_expr(Expr { kind, ty, span })
+        let chosen = body.push_expr(Expr { kind, ty, span });
+        if !keeps_null {
+            let question = smelt_hir::ValueQuestion::OrDefault(fallback);
+            body.note_typed_answer(chosen, smelt_hir::TypedAnswer::new(value, question));
+        }
+        chosen
     }
 
     /// Whether the TS7 checker gives the binding at `span` a type other than

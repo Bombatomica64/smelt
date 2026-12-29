@@ -204,3 +204,33 @@ function sameOrNull(left: Point | null | undefined, right: Point | null | undefi
   return left === right;
 }
 run("same nullish", () => [sameOrNull(a, b), sameOrNull(a, a), sameOrNull(null, undefined), sameOrNull(null, null)].join());
+
+// Taken more than once, the value goes into a variable that outlives the read.
+function lastTaken<T>(v: T | null, first: T): T {
+  let kept = first;
+  for (let i = 0; i < 2; i++) {
+    kept = v!;
+  }
+  return kept;
+}
+function takenByClosure<T>(v: T | null, first: T): T {
+  let kept = first;
+  const take = () => {
+    kept = v!;
+  };
+  take();
+  return kept;
+}
+function filledIn<T>(v: T[] | null, item: T): T[] {
+  let kept: T[] = [];
+  for (let i = 0; i < 2; i++) {
+    if (v === null) {
+      v = [item];
+    }
+    kept = v;
+  }
+  return kept;
+}
+console.log(lastTaken<number | null>(null, 1), lastTaken<number | null>(3, 1));
+console.log(takenByClosure<number | null>(null, 1), takenByClosure<number | null>(4, 1));
+console.log(filledIn<number | null>(null, 1), filledIn<number | null>(null, null), filledIn<number | null>([5], 1));

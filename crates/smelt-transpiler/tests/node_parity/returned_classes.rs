@@ -119,3 +119,10 @@ fn class_values_are_evaluated_once() -> TestResult {
 fn classes_constructed_through_values() -> TestResult {
     verified_program("classes_constructed_through_values", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a class made inside a function is not the class of
+/// the same name the module declares, in whichever order the two come.
+#[test]
+fn inner_classes_named_like_module_classes() -> TestResult {
+    verified_program("same_named_inner_classes", &[]).map(drop)
+}

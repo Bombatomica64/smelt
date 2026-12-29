@@ -13,7 +13,6 @@ use super::records::{Declared, Named, Records};
 use super::slot::{Loss, Slot, Slots, body_span};
 use super::{LossStage, Origin};
 use crate::emitter::call_attribution::{CauseStage, variant_name};
-use crate::generic_bindings::type_param_occurs;
 
 /// What gives a local its value.
 #[derive(Clone, Copy)]
@@ -643,10 +642,9 @@ impl<'run> Walk<'run> {
                 stage: match stage {
                     CauseStage::LiftGate => LossStage::LiftGate,
                     CauseStage::CallSite => LossStage::CallSite,
-                    CauseStage::Frontend
-                    | CauseStage::BodyUse
-                    | CauseStage::Forwarding
-                    | CauseStage::TypeRendering => LossStage::BodyUse,
+                    CauseStage::Frontend | CauseStage::BodyUse | CauseStage::TypeRendering => {
+                        LossStage::BodyUse
+                    }
                 },
                 reason: reason.name().to_owned(),
                 class: Some(reason.class()),
@@ -658,35 +656,7 @@ impl<'run> Walk<'run> {
                 approximate: false,
             },
         );
-        // A caller that passes it an erased argument was erased before it.
-        let given =
-            if rule == crate::generic_lifting::ERASED_ARGUMENT || stage == CauseStage::Forwarding {
-                self.erased_arguments(function, name)
-            } else {
-                Vec::new()
-            };
-        Self::from_or(given, origin)
-    }
-
-    /// The erased places the calls of `function` pass where it spells `name`.
-    fn erased_arguments(&self, function: &MirFunction, name: Symbol) -> Vec<Slot> {
-        let mir = self.slots.mir;
-        self.callers
-            .get(&function.id)
-            .into_iter()
-            .flatten()
-            .flat_map(|(owner, args)| {
-                args.iter()
-                    .zip(&function.params)
-                    .filter(|(_, param)| {
-                        function
-                            .locals
-                            .get(param.index())
-                            .is_some_and(|decl| type_param_occurs(mir, decl.ty, name))
-                    })
-                    .flat_map(|(argument, _)| self.sources_of(*owner, argument))
-            })
-            .collect()
+        Expansion::Lost(origin)
     }
 
     /// A place whose type no longer says what was lost.

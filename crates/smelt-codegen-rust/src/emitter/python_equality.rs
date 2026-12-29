@@ -103,7 +103,7 @@ impl Number {
 
 impl FunctionEmitter<'_> {
     /// How `lhs == rhs`, or `!=`, compares two Python containers of different
-    /// types, a union of numbers and texts with another of them, or two values of
+    /// types, a union of numbers, texts and containers with one of them, or two values of
     /// one type that holds a union. `None` for any other
     /// pair, and for one whose items have an equality of their own that only the
     /// class knows.
@@ -122,10 +122,10 @@ impl FunctionEmitter<'_> {
                 .then(|| self.same_type_equality(left, Place::Bare));
         }
         let are_containers = self.may_be_container(left) && self.may_be_container(right);
-        let is_union_of_scalars = (self.holds_union(left) || self.holds_union(right))
-            && self.is_scalar(left)
-            && self.is_scalar(right);
-        if !are_containers && !is_union_of_scalars {
+        let is_union_of_builtins = (self.holds_union(left) || self.holds_union(right))
+            && self.is_scalar_or_container(left)
+            && self.is_scalar_or_container(right);
+        if !are_containers && !is_union_of_builtins {
             return None;
         }
         self.python_equality(left, right, Place::Bare)
@@ -256,15 +256,19 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Whether a value of type `ty` is a number, a text or `None`, whichever of
-    /// them an optional or a union says.
-    fn is_scalar(&self, ty: TypeId) -> bool {
+    /// Whether a value of type `ty` is a number, a text, `None` or a container,
+    /// whichever of them an optional or a union says.
+    fn is_scalar_or_container(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
-            Some(Type::None(_)) => true,
-            Some(Type::Optional(held, _)) => self.is_scalar(*held),
-            Some(Type::Union(_)) => self
-                .concrete_union_members(ty)
-                .is_some_and(|members| members.iter().all(|member| self.is_scalar(*member))),
+            Some(
+                Type::None(_) | Type::List(_) | Type::Dict(..) | Type::Set(_) | Type::Tuple(_),
+            ) => true,
+            Some(Type::Optional(held, _)) => self.is_scalar_or_container(*held),
+            Some(Type::Union(_)) => self.concrete_union_members(ty).is_some_and(|members| {
+                members
+                    .iter()
+                    .all(|member| self.is_scalar_or_container(*member))
+            }),
             _ => self.number_of(ty).is_some(),
         }
     }

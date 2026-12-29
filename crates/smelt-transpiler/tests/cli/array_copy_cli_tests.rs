@@ -508,10 +508,9 @@ fn erased_seams_keep_shared_storage() -> TestResult {
         "`share` recovers a shared erased list as a linked `T[]`, and keeps `T`",
     )?;
     ensure(
-        all.contains(
-            "fn or_default(value: SmeltUnknown, fallback: Option<SmeltUnknown>) -> SmeltUnknown",
-        ),
-        "`orDefault` returns an absent optional as `undefined`, which a real `D` cannot hold",
+        all.contains("fn or_default<D: ") && all.contains("or_default::<SmeltUnknown>("),
+        "`orDefault` keeps `D`, and the call that leaves its fallback out gives it the erased \
+         value, which can be the `undefined` it answers",
     )
 }
 

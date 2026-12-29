@@ -33,6 +33,7 @@ pub(crate) use decls::types_iface::InterfaceAddition;
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
 )]
 pub(crate) use literal_record_uses::ExportedLiterals;
+mod missing_reads;
 mod module_vars;
 mod namespace_value;
 mod narrowing;
@@ -1909,6 +1910,10 @@ struct ModuleBuilder<'ctx> {
     /// Span starts of the parameters of functions defined in an object
     /// literal cast `as any`, which accept any value; see `unchecked_params`.
     unchecked_params: HashSet<u32>,
+    /// Span starts of the arguments a function holds as callbacks with an
+    /// untyped parameter (`...funcs: ((...args: any[]) => any)[]`), whatever its
+    /// overload says of them.
+    open_callback_arguments: HashSet<u32>,
     /// Function span start to the `Function.prototype.name` that function
     /// reports; see `function_names`.
     function_names: HashMap<u32, String>,
@@ -1991,10 +1996,30 @@ struct ModuleBuilder<'ctx> {
     /// (`decls/overload_bodies.rs`), joined to the module's items when it is
     /// finished.
     overload_body_items: Vec<smelt_hir::ItemId>,
-    /// Overload and call bodies waiting for instances of this module's
-    /// generic functions (`decls/overload_bodies.rs`), lowered again once
-    /// every item is.
-    waiting_instances: Vec<decls::overload_bodies::WaitingInstance>,
+    /// The return the instance being lowered claims and the one it keeps
+    /// (`decls/overload_bodies.rs`): a type in its body that evaluates to the
+    /// first is the second.
+    kept_return: Option<(smelt_hir::TypeId, smelt_hir::TypeId)>,
+    /// How to lower the instances of this module's generic functions that are
+    /// asked for and not settled (`decls/overload_bodies.rs`).
+    waiting_instances:
+        HashMap<smelt_hir::instances::InstanceId, decls::overload_bodies::RequestedBody>,
+    /// The overloaded functions whose overloads may still get no body of their
+    /// own, with their names and overloads.
+    waiting_overloads: Vec<(smelt_hir::ItemId, String, Vec<crate::OverloadSignature>)>,
+    /// The instances that the function being lowered calls and that are not
+    /// settled; `None` where nothing lowers it again once they are.
+    instance_wants: Option<decls::overload_bodies::Wanted>,
+    /// Whose body is being lowered.
+    lowered: decls::overload_bodies::LoweredBody,
+    /// The items a function expression was lifted to: each belongs to the body
+    /// it is written in, and goes with it.
+    lifted_functions: HashSet<smelt_hir::ItemId>,
+    /// What the function declaration lowered last calls and is not settled, and
+    /// the erasures recorded for it.
+    unsettled_calls: (decls::overload_bodies::Wanted, std::ops::Range<usize>),
+    /// The generic functions of this module that can have instances.
+    own_generics: HashSet<smelt_hir::ItemId>,
     /// Import specifiers naming modules the manifest excluded from the crate.
     ///
     /// Consulted by `classify_pending_host_imports`; see

@@ -247,7 +247,7 @@ impl<'emit> FunctionEmitter<'emit> {
             // Two Rust unit types, so a generic instantiated at either one
             // still erases, prints and compares its value as Node does.
             Type::None(Absence::Undefined) => Representation::Native("()"),
-            Type::None(Absence::Null) => Representation::Native("JsNull"),
+            Type::None(Absence::Null | Absence::Declined) => Representation::Native("JsNull"),
             Type::PyValue => Representation::PythonValue,
             Type::Unknown => Representation::Erased(Erased::Unknown),
             Type::IndexedAccess { .. } => Representation::Erased(Erased::TypeLevel),

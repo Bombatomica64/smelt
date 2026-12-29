@@ -29,7 +29,7 @@ struct ComprehensionShape<'a> {
 /// A bound comprehension generator clause: the loop pattern, the normalized
 /// iterable expression, and the `if` guards (kept as source AST so they lower
 /// while the loop target is in scope).
-struct ComprehensionLevel<'a> {
+struct ComprehensionLevel {
     /// Loop binding pattern for this generator's target.
     pat: smelt_hir::PatternId,
     /// Normalized iterable expression for this generator.
@@ -37,8 +37,8 @@ struct ComprehensionLevel<'a> {
     /// The targets and the items they take, where `pat` is one item that a
     /// pattern does not take apart ([`ModuleBuilder::unpacked_as`]).
     taken: Option<(smelt_hir::PatternId, smelt_hir::ExprId)>,
-    /// `if` guard expressions for this generator, in source order.
-    ifs: &'a [Expr],
+    /// The tests of the `if` guards of this generator, in source order.
+    tests: Vec<smelt_hir::ExprId>,
     /// Whether `iter` is a generator object: the level resumes it once per
     /// value (`pull_generator`) and binds `pat` to what it yields, as a `for`
     /// statement over a generator does, where a container is iterated by the
@@ -284,7 +284,7 @@ impl ModuleBuilder<'_> {
         if let Some(listed) = self.py_collection_iteration_list(value, span, body) {
             return listed;
         }
-        if let Some(listed) = self.tuple_as_list(value, body) {
+        if let Some(listed) = self.tuple_as_list(value, body).or_else(|| self.union_as_list(value, body)) {
             return listed;
         }
         let item_ty = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
@@ -333,6 +333,11 @@ impl ModuleBuilder<'_> {
         let source_ty = Self::expr_ty(body, source);
         if self.ctx.krate.types.get(source_ty) == Some(&Type::PyStr) {
             return Ok(Some(self.iterable_as_list(source, body)));
+        }
+        if let Some(list) = self.union_as_list(source, body) {
+            // It may be the list that the value is.
+            let ty = Self::expr_ty(body, list);
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::ListCopy { list }, ty, span })));
         }
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::List(_)) => (ExprKind::ListCopy { list: source }, source_ty),
@@ -627,16 +632,10 @@ impl ModuleBuilder<'_> {
             ));
         }
 
-        // Bind every generator target in source order, lowering each iterable so
-        // later iterables and conditions can reference earlier loop variables.
-        let mut levels: Vec<ComprehensionLevel<'_>> = Vec::with_capacity(generators.len());
-        for generator in generators {
-            levels.push(self.comprehension_level(generator, None, span, body)?);
-        }
+        let (levels, facts) = self.comprehension_levels(generators, None, span, body)?;
 
         // Lower the element/key/value while all loop targets are in scope and
         // derive the accumulator's collection type from them.
-        let facts = self.comprehension_facts(generators, body);
         let (acc_ty, append) = self.with_narrowings(&facts, |this| -> Result<_, SmeltError> {
             Ok(match source {
                 ComprehensionSource::List(elt) => {
@@ -741,18 +740,47 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// Lower the clauses of a comprehension or generator expression in source
+    /// order, so each iterable and test reads the targets of the clauses before
+    /// it, the names their tests give a value (`if (y := f(x))`) and what those
+    /// tests prove. Gives the levels, and what holds where the item is built.
+    ///
+    /// `first_iter` is the first iterable, when the caller has lowered it.
+    fn comprehension_levels(
+        &mut self,
+        clauses: &[ruff_python_ast::Comprehension],
+        first_iter: Option<smelt_hir::ExprId>,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<(Vec<ComprehensionLevel>, Vec<(NarrowKey, Fact)>), SmeltError> {
+        let mut levels = Vec::with_capacity(clauses.len());
+        let mut facts = Vec::new();
+        let mut given = first_iter;
+        for clause in clauses {
+            let mut level = self.with_narrowings(&facts, |this| this.comprehension_level(clause, given.take(), span, body))?;
+            for guard in &clause.ifs {
+                let test = self.with_narrowings(&facts, |this| this.python_condition(guard, body))?;
+                level.tests.push(test);
+                let proved = self.with_narrowings(&facts, |this| this.narrowing_facts(guard, body).then_facts);
+                facts.extend(proved);
+            }
+            levels.push(level);
+        }
+        Ok((levels, facts))
+    }
+
     /// Bind one `for` clause of a comprehension or generator expression: its
     /// target becomes a pattern typed by the iterable's items, and its
     /// iterable is `iter` when the caller already lowered it (a generator
     /// expression's first iterable, evaluated where the expression is
     /// written), else lowered here, in the current scope.
-    fn comprehension_level<'g>(
+    fn comprehension_level(
         &mut self,
-        generator: &'g ruff_python_ast::Comprehension,
+        generator: &ruff_python_ast::Comprehension,
         lowered_iter: Option<smelt_hir::ExprId>,
         span: Span,
         body: &mut Body,
-    ) -> Result<ComprehensionLevel<'g>, SmeltError> {
+    ) -> Result<ComprehensionLevel, SmeltError> {
         if generator.is_async {
             return Err(SmeltError::unsupported(span, "async comprehensions are not supported"));
         }
@@ -782,7 +810,7 @@ impl ModuleBuilder<'_> {
         // A walk over a `dict` or `set` is a `for` loop, not an object to resume.
         let is_walk = usize::try_from(iter.0).ok().and_then(|index| body.exprs.get(index)).is_some_and(|expr| matches!(expr.kind, ExprKind::CollectionIterator { .. }));
         let is_generator = !is_walk && matches!(self.ctx.krate.types.get(iter_ty), Some(Type::Generator { is_async: false, .. }));
-        Ok(ComprehensionLevel { pat, taken, iter, ifs: &generator.ifs, generator: is_generator })
+        Ok(ComprehensionLevel { pat, taken, iter, tests: Vec::new(), generator: is_generator })
     }
 
     /// Emit the nested `for` loop for the first remaining generator level into
@@ -792,7 +820,7 @@ impl ModuleBuilder<'_> {
     fn emit_comprehension_levels(
         &mut self,
         target_block: smelt_hir::BlockId,
-        levels: &[ComprehensionLevel<'_>],
+        levels: &[ComprehensionLevel],
         build: &ComprehensionBuild<'_>,
         body: &mut Body,
     ) -> Result<(), SmeltError> {
@@ -823,10 +851,7 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(loop_body, HirStmt::Let { pat, ty, value: Some(items) });
         }
         let mut innermost = loop_body;
-        let mut proven = Vec::new();
-        for condition in level.ifs {
-            let cond = self.with_narrowings(&proven, |this| this.python_condition(condition, body))?;
-            proven.extend(self.narrowing_facts(condition, body).then_facts);
+        for &cond in &level.tests {
             let then_block = body.push_block(build.span);
             body.push_stmt_to_block(
                 innermost,
@@ -1111,8 +1136,9 @@ impl ModuleBuilder<'_> {
         let items = self.generator_as_list(drained, body).unwrap_or(drained);
         let collected = self.member_text(items, body);
         let source = match self.ctx.krate.types.get(Self::expr_ty(body, collected)) {
-            // The characters of a `str`, the keys of a `dict`.
-            Some(Type::PyStr | Type::Dict(..)) => self.iterable_as_list(collected, body),
+            // The characters of a `str`, the keys of a `dict`, the items of either
+            // of two iterables.
+            Some(Type::PyStr | Type::Dict(..) | Type::Union(_)) => self.iterable_as_list(collected, body),
             _ => collected,
         };
         let source_ty = Self::expr_ty(body, source);
