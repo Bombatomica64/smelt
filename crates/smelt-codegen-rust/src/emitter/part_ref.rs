@@ -157,6 +157,9 @@ impl FunctionEmitter<'_> {
         }
         let variable = self.local_value(base)?;
         let whole = match place {
+            // A method that a subclass inherits is written for the subclass, and its
+            // `self` is one, whatever class the local has.
+            Place::Local(_) if variable.is_receiver() => return Ok(None),
             Place::Local(_) => variable,
             Place::Field { field, .. } => {
                 variable.part(self.context.names().field_text(self.mir, *field))
