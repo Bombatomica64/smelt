@@ -39,7 +39,7 @@ impl FunctionEmitter<'_> {
             .into_iter()
             .flatten()
             .filter(|(narrowed, read)| {
-                (self.is_element_view(read.source) || !self.is_moved_into(**narrowed))
+                (self.is_borrowed(read.source) || !self.is_moved_into(**narrowed))
                     && matches!(
                         self.local_may_be_used_before_assignment(**narrowed),
                         Ok(false)
@@ -47,6 +47,12 @@ impl FunctionEmitter<'_> {
             })
             .filter_map(|(narrowed, read)| Some((*narrowed, self.projection_for(read)?)))
             .collect()
+    }
+
+    /// Whether the variable of `local` only refers to its value: nothing moves out of
+    /// it, and the whole enum would be cloned instead.
+    fn is_borrowed(&self, local: LocalId) -> bool {
+        self.is_element_view(local) || self.by_reference_param_locals.contains(&local)
     }
 
     /// Whether `narrowed` is given its source for good: the last use of an owned

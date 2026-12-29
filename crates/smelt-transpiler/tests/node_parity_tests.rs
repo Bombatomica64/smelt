@@ -2546,6 +2546,12 @@ fn discriminated_union_narrowing() -> TestResult {
             format!("erased read in a narrowed branch: {line}"),
         )?;
     }
+    // A parameter that is only narrowed to read a field is lent, and the arm is matched
+    // through the reference: the union is never copied for it.
+    ensure(
+        program.contains("fn area(s: &SmeltUnion") && !program.contains("match s.clone()"),
+        "`area` copies the union it only reads".to_owned(),
+    )?;
     Ok(())
 }
 
