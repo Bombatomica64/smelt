@@ -65,7 +65,7 @@
 //!   values reaches a slot that could observe one.
 
 use crate::structural_views::cases;
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Absence, Symbol, Type, TypeId};
 use smelt_mir::int_bools::operand_ty;
 use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
 
@@ -1028,6 +1028,18 @@ impl FunctionEmitter<'_> {
             {
                 let removal = self.record_property_removal("self", None, target, field.name)?;
                 remove_arms.push_str(&format!("if key == {key:?} {{ {removal}; return true; }} "));
+            } else if is_stray
+                && matches!(
+                    self.mir.types.get(field.ty),
+                    Some(Type::Optional(_, Absence::Undefined))
+                )
+            {
+                // A class has the key of an empty field all the same, so the runtime hides
+                // it. A typed read takes the field, which must be empty.
+                let removal = self.record_property_removal("self", None, target, field.name)?;
+                remove_arms.push_str(&format!(
+                    "if key == {key:?} {{ {removal}; return false; }} "
+                ));
             }
             // A value of another type than the field's is handed back, not
             // coerced: the runtime keeps it on the object, shadowing the field.
@@ -1089,6 +1101,9 @@ impl FunctionEmitter<'_> {
                 "        if key == {key:?} {{ {guard}{written}let smelt_field_value = {converted}; {pin}{place} = smelt_field_value; {taken} }}\n",
                 converted = converted.delimited()
             ));
+        }
+        for entry in &entries {
+            arms.declare(&entry.key);
         }
         // Where no value of the record can lack a property, the record's own
         // keys are its declared names and a view lists them without reading a

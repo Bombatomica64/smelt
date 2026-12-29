@@ -3370,6 +3370,7 @@ pub(crate) fn emit_union_definitions(
                 &impl_generics,
                 target.as_str(),
                 &params_text,
+                context.demand().has(Need::PyTypedDict),
             ));
         }
         // `SmeltFromUnknown` is the trait form of the inherent

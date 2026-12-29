@@ -156,6 +156,7 @@ impl ModuleBuilder<'_> {
             }
 
             // `x += value` — augmented assignment.
+            Stmt::AugAssign(aug) if self.typed_dict_in_place(aug, body, block)? => Ok(()),
             Stmt::AugAssign(aug) => self
                 .module_variable_aug_assign(aug, body, block)
                 .or_else(|| self.class_variable_aug_assign(aug, body, block))
@@ -913,6 +914,7 @@ impl ModuleBuilder<'_> {
         Some(KwArgParam {
             index: 0,
             value_ty: *value_ty,
+            is_typed_dict: false,
         })
     }
 

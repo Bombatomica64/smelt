@@ -329,7 +329,8 @@ impl ModuleBuilder<'_> {
         if let Some(listed) = self.py_collection_iteration_list(given, span, body) {
             return Ok(Some(listed));
         }
-        let source = self.member_text(given, body);
+        let entries = self.one_of_typed_dicts(given, body);
+        let source = self.member_text(entries, body);
         let source_ty = Self::expr_ty(body, source);
         if self.ctx.krate.types.get(source_ty) == Some(&Type::PyStr) {
             return Ok(Some(self.iterable_as_list(source, body)));

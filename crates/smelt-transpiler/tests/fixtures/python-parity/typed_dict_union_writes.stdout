@@ -1,0 +1,8 @@
+{'n': 7, 'note': 'xyz'} xyz True 2
+[('n', 7), ('note', 'xyz')] {'n': 7, 'note': 'xyz'}
+True False
+{'note': 'xyz', 'n': 7, 'extra': None} xyz False 3
+[('note', 'xyz'), ('n', 7), ('extra', None)] {'note': 'xyz', 'n': 7, 'extra': None}
+False False
+n note ['n', 'note'] 7
+note n extra ['note', 'n', 'extra'] 7

@@ -323,6 +323,22 @@ impl MirClosure {
 }
 
 impl MirClass {
+    /// The methods by which a `TypedDict` takes the entries of a dictionary of no
+    /// static type. No other class has one.
+    pub fn dictionary_takers(&self) -> impl Iterator<Item = crate::FuncId> {
+        self.protocols.iter().filter_map(|protocol| {
+            if let crate::MirClassProtocol::PyTypedDict {
+                dynamic: Some(methods),
+                ..
+            } = protocol
+            {
+                Some(methods.take_entries)
+            } else {
+                None
+            }
+        })
+    }
+
     /// The class's program bases, first base first.
     #[must_use]
     pub fn program_bases(&self) -> Vec<Symbol> {

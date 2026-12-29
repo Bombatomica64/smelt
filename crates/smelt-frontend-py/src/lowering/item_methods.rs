@@ -46,6 +46,9 @@ impl ModuleBuilder<'_> {
 
     /// `thing[i]` as `thing.__getitem__(i)`.
     fn item_method_read(&mut self, sub: &ruff_python_ast::ExprSubscript, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if let Some(item) = self.typed_dict_read(sub, body)? {
+            return Ok(Some(item));
+        }
         if !self.answers_item_method(&sub.value, "__getitem__", body) {
             return Ok(None);
         }
@@ -58,14 +61,21 @@ impl ModuleBuilder<'_> {
         let Expr::Subscript(sub) = target else {
             return Ok(false);
         };
-        if !self.answers_item_method(&sub.value, "__setitem__", body) {
-            return Ok(false);
-        }
+        let (method, mut arguments) = match self.typed_dict_store(sub, body) {
+            Some(Ok(call)) => call,
+            Some(Err(field)) => {
+                let store = StmtAssign { node_index: ruff_python_ast::AtomicNodeIndex::default(), range: sub.range, targets: vec![field], value: Box::new(value.clone()) };
+                return self.statement_in_block(&Stmt::Assign(store), body, block).map(|()| true);
+            }
+            None if self.answers_item_method(&sub.value, "__setitem__", body) => ("__setitem__".to_owned(), vec![Expr::clone(&sub.slice)]),
+            None => return Ok(false),
+        };
         let mut stored = value.clone();
         if !(self.may_swap(value, &sub.value) && self.may_swap(value, &sub.slice)) {
             self.hold_value(&mut stored, block, body)?;
         }
-        let call = self.expression(&method_call_expr(&sub.value, "__setitem__", vec![Expr::clone(&sub.slice), stored], sub.range), body)?;
+        arguments.push(stored);
+        let call = self.expression(&method_call_expr(&sub.value, &method, arguments, sub.range), body)?;
         body.push_stmt_to_block(block, HirStmt::Expr(call));
         Ok(true)
     }
@@ -87,7 +97,13 @@ impl ModuleBuilder<'_> {
         let Expr::Subscript(sub) = aug.target.as_ref() else {
             return Ok(false);
         };
-        if !self.answers_item_method(&sub.value, "__setitem__", body) {
+        let typed = self.typed_dict_store(sub, body);
+        if let Some(Err(field)) = typed {
+            let mut update = aug.clone();
+            *update.target = field;
+            return self.statement_in_block(&Stmt::AugAssign(update), body, block).map(|()| true);
+        }
+        if typed.is_none() && !self.answers_item_method(&sub.value, "__setitem__", body) {
             return Ok(false);
         }
         let mut place = sub.clone();
@@ -109,6 +125,11 @@ impl ModuleBuilder<'_> {
 
     /// `del thing[i]` as `thing.__delitem__(i)`. Whether it is one.
     fn item_method_delete(&mut self, sub: &ruff_python_ast::ExprSubscript, body: &mut Body, block: smelt_hir::BlockId) -> Result<bool, SmeltError> {
+        if let Some(removal) = self.typed_dict_delete(sub, body)? {
+            let call = self.expression(&removal, body)?;
+            body.push_stmt_to_block(block, HirStmt::Expr(call));
+            return Ok(true);
+        }
         if !self.answers_item_method(&sub.value, "__delitem__", body) {
             return Ok(false);
         }
@@ -122,7 +143,10 @@ impl ModuleBuilder<'_> {
         let ([op @ (CmpOp::In | CmpOp::NotIn)], [searched]) = (&*compare.ops, compare.comparators()) else {
             return Ok(None);
         };
-        if !self.answers_item_method(searched, "__contains__", body) {
+        if let Some(test) = self.typed_dict_contains(compare, body) {
+            return self.expression(&test, body).map(Some);
+        }
+        if self.typed_dicts_of(searched, body).len() < 2 && !self.answers_item_method(searched, "__contains__", body) {
             return Ok(None);
         }
         let span = self.span(compare.range);

@@ -1,7 +1,8 @@
 impl ModuleBuilder<'_> {
     /// Adapt Python iterables whose Rust representation is not directly indexable.
     fn for_iterable(&mut self, given: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
-        let iter = self.member_text(given, body);
+        let entries = self.one_of_typed_dicts(given, body);
+        let iter = self.member_text(entries, body);
         let iter_ty = Self::expr_ty(body, iter);
         let iter_span = usize::try_from(iter.0)
             .ok()
@@ -199,10 +200,10 @@ impl ModuleBuilder<'_> {
             return self.guarded_match_statement(match_stmt, scrutinee, body, block);
         }
         let mut arms: Vec<MatchArm> = Vec::new();
+        let known = self.literal_case_facts(match_stmt, body);
         let mut default_block: Option<smelt_hir::BlockId> = None;
 
-        for case in &match_stmt.cases {
-
+        for (case, facts) in match_stmt.cases.iter().zip(&known) {
             match &case.pattern {
                 // `case None:` / `case True:` / `case False:`
                 RuffPattern::MatchSingleton(s) => {
@@ -211,7 +212,7 @@ impl ModuleBuilder<'_> {
                         Singleton::True => Literal::Bool(true),
                         Singleton::False => Literal::Bool(false),
                     };
-                    let arm_block = self.block_from_stmts(&case.body, body)?;
+                    let arm_block = self.with_narrowings(facts, |this| this.block_from_stmts(&case.body, body))?;
                     arms.push(MatchArm {
                         label,
                         body: arm_block,
@@ -221,7 +222,7 @@ impl ModuleBuilder<'_> {
                 // `case <literal>:`
                 RuffPattern::MatchValue(mv) => {
                     let label = self.match_value_literal(&mv.value)?;
-                    let arm_block = self.block_from_stmts(&case.body, body)?;
+                    let arm_block = self.with_narrowings(facts, |this| this.block_from_stmts(&case.body, body))?;
                     arms.push(MatchArm {
                         label,
                         body: arm_block,
@@ -240,7 +241,7 @@ impl ModuleBuilder<'_> {
                             "match statement has more than one default (wildcard) case",
                         ));
                     }
-                    default_block = Some(self.block_from_stmts(&case.body, body)?);
+                    default_block = Some(self.with_narrowings(facts, |this| this.block_from_stmts(&case.body, body))?);
                 }
 
                 RuffPattern::MatchSequence(_)
@@ -299,7 +300,8 @@ impl ModuleBuilder<'_> {
         let unmatched = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span });
         body.push_stmt_to_block(block, HirStmt::Let { pat: matched_pat, ty: bool_ty, value: Some(unmatched) });
         let whole = PatternSubject { local: subject, local_ty: subject_ty, steps: Vec::new() };
-        for case in &match_stmt.cases {
+        let known = self.literal_case_facts(match_stmt, body);
+        for (case, keyed) in match_stmt.cases.iter().zip(known) {
             let case_span = self.span(case.range);
             let ways = self.compile_pattern(&case.pattern, &whole, body)?;
             let captured = self.capture_types(&ways, case_span)?;
@@ -345,7 +347,8 @@ impl ModuleBuilder<'_> {
             let flag_target = body.push_expr(HirExpr { kind: ExprKind::Local(matched), ty: bool_ty, span: case_span });
             let flag_set = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(true)), ty: bool_ty, span: case_span });
             body.push_stmt_to_block(run_block, HirStmt::Assign { target: flag_target, value: flag_set });
-            let mut facts = self.case_facts(&match_stmt.subject, &case.pattern, body);
+            let mut facts = keyed;
+            facts.extend(self.case_facts(&match_stmt.subject, &case.pattern, body));
             // The guard comes first: the body reads what it names and proves.
             let mut proved = Vec::new();
             let guard_cond = if let Some(guard) = case.guard.as_deref() {

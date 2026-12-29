@@ -274,10 +274,12 @@ is_async: result.is_async,
             signature.names.push(Some(vararg.name.as_str()));
         }
         if let Some(kwarg) = &func.parameters.kwarg {
-            let value_ty = self.nested_param_ty(kwarg)?;
-            let key_ty = self.intern_type(Type::PyStr);
-            signature.callback.kwarg = Some(KwArgParam { index: signature.params.len(), value_ty });
-            signature.params.push(self.intern_type(Type::Dict(key_ty, value_ty)));
+            let (value_ty, is_typed_dict) = match self.unpacked_typed_dict(kwarg)? {
+                Some(class) => (class, true),
+                None => (self.nested_param_ty(kwarg)?, false),
+            };
+            signature.callback.kwarg = Some(KwArgParam { index: signature.params.len(), value_ty, is_typed_dict });
+            signature.params.push(self.keyword_dictionary(value_ty, is_typed_dict));
             signature.names.push(Some(kwarg.name.as_str()));
         }
         signature.callback.shape = Some(call_shape((self.module_name(), self.qualified_here(func.name.as_str())), &func.parameters));

@@ -28,9 +28,10 @@ impl LoweringCtx<'_> {
         }
     }
 
-    /// Stores `value` in the entry of a dict `place` names, when finding it runs
-    /// source code an enclosing `try` takes the exceptions of. Answers whether
-    /// it did.
+    /// Stores `value` in the entry of a dict `place` names, when an enclosing
+    /// `try` takes what the store can raise: finding the entry runs source code,
+    /// or the dict may be a `TypedDict` by another name, which refuses a value of
+    /// another type. Answers whether it did.
     pub(super) fn store_keyed_entry(
         &mut self,
         place: &Place,
@@ -40,9 +41,6 @@ impl LoweringCtx<'_> {
         if self.current_exception_handler().is_none() {
             return Ok(false);
         }
-        let Rvalue::Use(stored) = value else {
-            return Ok(false);
-        };
         let (dict_ty, key, global) = match place {
             Place::Index { base, index, .. } => {
                 let at = usize::try_from(base.0).unwrap_or(usize::MAX);
@@ -61,14 +59,20 @@ impl LoweringCtx<'_> {
         let Some(ty) = dict_ty else {
             return Ok(false);
         };
-        let Some(&Type::Dict(key_ty, _)) = self.krate.types.get(ty) else {
+        let Some(&Type::Dict(key_ty, held_ty)) = self.krate.types.get(ty) else {
             return Ok(false);
         };
-        if !self.compares_one_of(key_ty, &self.asked_classes(), &mut HashSet::new()) {
+        if !self.may_be_typed_dict(key_ty)
+            && !self.compares_one_of(key_ty, &self.asked_classes(), &mut HashSet::new())
+        {
             return Ok(false);
         }
-        // A dict keyed by instances is a handle: the global's own store is
-        // written through it.
+        let stored = if let Rvalue::Use(stored) = value {
+            stored.clone()
+        } else {
+            self.assign_temp(held_ty, span, value.clone())?
+        };
+        // Such a dict is a handle: the global's own store is written through it.
         let dict = match (global, place) {
             (Some(at), _) => self.assign_temp(ty, span, Rvalue::GlobalGet { global: at })?,
             (None, Place::Index { base, .. }) => Operand::Copy(Place::Local(*base)),
@@ -77,10 +81,32 @@ impl LoweringCtx<'_> {
         let store = Rvalue::DictSet {
             dict,
             key: (**key).clone(),
-            value: stored.clone(),
+            value: stored,
         };
         self.place_source_call_op(ty, span, store)?;
         Ok(true)
+    }
+
+    /// Whether a dict with keys of type `key` can be one the program also reads
+    /// as a `TypedDict`, whose keys are texts.
+    fn may_be_typed_dict(&self, key: TypeId) -> bool {
+        let is_text = !matches!(
+            self.krate.types.get(key),
+            Some(
+                Type::PyInt
+                    | Type::Int
+                    | Type::Float
+                    | Type::Bool
+                    | Type::Tuple(_)
+                    | Type::Class { .. }
+            )
+        );
+        is_text
+            && self.krate.items.iter().any(|item| {
+                matches!(item, Item::Class(class) if class.protocols.iter().any(|protocol| {
+                    matches!(protocol, ClassProtocol::PyTypedDict { dynamic: Some(_), .. })
+                }))
+            })
     }
 
     /// Whether `value` compares instances whose class answers with a method, or

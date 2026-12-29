@@ -68,7 +68,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
-use smelt_mir::stray_properties::{PropertyKey, StrayProperties, only_absence, property_writes};
+use smelt_mir::stray_properties::{
+    OpenKeys, PropertyKey, StrayProperties, only_absence, property_writes,
+};
 use smelt_mir::{Callee, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator};
 
 use crate::{
@@ -527,16 +529,25 @@ impl StrayPlan {
         }
     }
 
-    /// Add the named properties of every record with an index signature: a
-    /// key the program computes may be the name of one, and is written and
-    /// deleted at the type the signature states.
+    /// Add the named properties of every record with an index signature that a key the
+    /// program computes may leave without a value of their type.
     fn find_in_open_records(&mut self, mir: &Mir) {
+        let keys = OpenKeys::of(mir);
         for record in crate::classify::open_records(mir) {
+            let Some(Type::Dict(_, value)) = mir
+                .index_dictionary(record)
+                .and_then(|index| mir.types.get(index))
+            else {
+                continue;
+            };
             let named = crate::classify::record_fields(mir, record);
             self.stored.extend(
                 named
                     .iter()
-                    .filter(|field| field.visibility.is_own_property())
+                    .filter(|field| {
+                        field.visibility.is_own_property()
+                            && keys.leave_stray(field.name, field.ty, *value)
+                    })
                     .map(|field| (record.0, field.name.0)),
             );
         }

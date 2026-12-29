@@ -14,8 +14,8 @@
 //!   dictionary of its own signature is a method of the record
 //!   (`SmeltKeyedRecord::smelt_dictionary`), written once.
 //! * [`keyed_locals`]: a temporary that holds the dictionary for single entries
-//!   alone holds the record instead (`SmeltKeyed`), which looks in the open part
-//!   first.
+//!   alone holds the record instead (`SmeltKeyed`), which asks for the declared
+//!   names and looks in the open part for any other.
 //!
 //! # Requirements
 //!
@@ -42,35 +42,49 @@ use crate::runtime_demand::Need;
 use crate::rust::{Lending, RustExpr};
 
 /// The arms of a record's `smelt_named_get` and `smelt_named_set`: one for each
-/// declared property that is always there and holds what the signature says.
+/// declared property. One that is always there and holds what the signature says is
+/// read and written in its field.
 #[derive(Debug, Default)]
 pub(super) struct NamedArms {
-    /// `if key == "size" { return Some(..); }`, one after the other.
+    /// `if key == "size" { return SmeltNamed::Field(..); }`, one after the other.
     get: String,
-    /// The same for a write, which answers `Ok(())`.
+    /// The same for a write.
     set: String,
+    /// The keys that have one.
+    keys: HashSet<String>,
 }
 
 impl NamedArms {
     /// Add the property `key`, whose value is `held` and is stored at `place`.
     pub(super) fn push(&mut self, key: &str, held: &RustExpr, place: &str) {
         self.get.push_str(&format!(
-            "if key == {key:?} {{ return Some({}); }} ",
+            "if key == {key:?} {{ return SmeltNamed::Field({}); }} ",
             held.delimited()
         ));
         // What it held is dropped after the borrow.
         self.set.push_str(&format!(
-            "if key == {key:?} {{ let smelt_held = ::std::mem::replace(&mut {place}, value); drop(smelt_held); return Ok(()); }} "
+            "if key == {key:?} {{ let smelt_held = ::std::mem::replace(&mut {place}, value); drop(smelt_held); return SmeltNamed::Field(()); }} "
         ));
+        self.keys.insert(key.to_owned());
     }
 
-    /// The two methods; the trait's own answer for a record without one.
-    fn methods(&self) -> String {
-        if self.get.is_empty() {
-            return String::new();
+    /// Add the declared property `key`, unless it is there: another one goes through
+    /// the view of the whole object.
+    pub(super) fn declare(&mut self, key: &str) {
+        if self.keys.insert(key.to_owned()) {
+            self.get.push_str(&format!(
+                "if key == {key:?} {{ return SmeltNamed::Declared(()); }} "
+            ));
+            self.set.push_str(&format!(
+                "if key == {key:?} {{ return SmeltNamed::Declared(value); }} "
+            ));
         }
+    }
+
+    /// The two methods.
+    fn methods(&self) -> String {
         format!(
-            "    #[inline]\n    fn smelt_named_get(&self, key: JsStr<'_>) -> Option<Self::Held> {{ {}None }}\n    #[inline]\n    fn smelt_named_set(&self, key: JsStr<'_>, value: Self::Held) -> Result<(), Self::Held> {{ {}Err(value) }}\n",
+            "    #[inline]\n    fn smelt_named_get(&self, key: JsStr<'_>) -> SmeltNamed<Self::Held, ()> {{ {}SmeltNamed::Open(()) }}\n    #[inline]\n    fn smelt_named_set(&self, key: JsStr<'_>, value: Self::Held) -> SmeltNamed<(), Self::Held> {{ {}SmeltNamed::Open(value) }}\n",
             self.get, self.set
         )
     }
