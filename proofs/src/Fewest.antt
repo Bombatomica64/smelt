@@ -10,8 +10,8 @@ from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_if
 from smelt.Calls use At, here, there
 from smelt.Forget use same_or_not
 from smelt.Sharing use
-    Answer, Arrives, Block, Cell, Clash, Pointers, Program, Step, Turn, Valid,
-    at, point, slot, temp
+    Answer, Arrives, Block, Cell, Clash, Path, Pointers, Program, Step, Turn, Valid,
+    at, kept, point, rests, slot, temp, through
 use smelt.Sharing
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -200,16 +200,21 @@ Names = ℕ → ℕ → Bool
 abbrev pub Alike : Names → Answer → Answer → Type 0
 Alike T a b = (f x : ℕ) → T f x ≡ true → b.own f x ≡ a.own f x
 
+-- the steps that fill y at site s with what x holds, or with a part of it
+pub data Hands : Step → ℕ → ℕ → ℕ → Type 0 where
+  by_whole : {s y x : ℕ} → Hands (Sharing.site s y x) s y x
+  by_part : {s y x : ℕ} {p : Path} → Hands (Sharing.part s y x p) s y x
+
 -- whatever a name of `T` borrows from is in `T` too
 abbrev pub Closed : Names → Answer → ℕ → List Block → Type 0
-Closed T a f b = (s y x : ℕ) (rest : List Step) (next : List ℕ) (π : Pointers)
-    → Arrives (a.own f) a.copies b (Sharing.site s y x ∷ rest) next π
+Closed T a f b = (s y x : ℕ) (step : Step) (rest : List Step) (next : List ℕ) (π : Pointers)
+    → Hands step s y x → Arrives (a.own f) a.copies b (step ∷ rest) next π
     → a.copies s ≡ false → T f y ≡ true → T f x ≡ true
 
 -- the names a clash is about
 pub Inside : (T : Names) {a : Answer} {f : ℕ} {b : List Block} {π : Pointers} {rest : List Step}
     {next : List ℕ} {step : Step} → Clash a f b π rest next step → Type 0
-Inside T {f = f} (Sharing.overwritten {x = x} {z = z} h e q l k) = (T f x ≡ true) × (T f z ≡ true)
+Inside T {f = f} (Sharing.overwritten {x = x} {z = z} h q l k) = (T f x ≡ true) × (T f z ≡ true)
 Inside T {f = f} (Sharing.lent_changed {x = x} e) = T f x ≡ true
 Inside T {f = f} (Sharing.lent_moved {y = y} {x = x} c e k) = (T f y ≡ true) × (T f x ≡ true)
 Inside T {f = f} (Sharing.moved_used {y = y} {x = x} {z = z} c e k q l h) =
@@ -219,41 +224,75 @@ Inside T {f = f} (Sharing.given_used {g = g} {i = i} {x = x} {z = z} m e k l h) 
     (T g i ≡ true) × (T f x ≡ true) × (T f z ≡ true)
 Inside T {f = f} (Sharing.given_twice {g = g} {i = i} {x = x} {z = z} m k q e h l) =
     (T g i ≡ true) × (T f x ≡ true) × (T f z ≡ true)
+Inside T {f = f} (Sharing.part_moved {y = y} c e) = T f y ≡ true
+Inside T {f = f} (Sharing.held_itself {y = y} {x = x} c h) = (T f y ≡ true) × (T f x ≡ true)
+Inside T {f = f} (Sharing.part_ended {z = z} l h) = T f z ≡ true
 
--- the names of `T` that read a variable of an owner still do
+-- what the first cell needs and where it goes through, the second does too
+abbrev pub Needs : Cell → Cell → Type 0
+Needs c d = ((x : ℕ) → rests c (slot x) ≡ true → rests d (slot x) ≡ true)
+    × ((ss : List ℕ) → through c ss ≡ true → through d ss ≡ true)
+
+-- the names of `T` still need what they did
 abbrev pub Follows : (T : ℕ → Bool) (own₁ own₂ : ℕ → Bool) → Pointers → Pointers → Type 0
-Follows T own₁ own₂ π ρ = (z x : ℕ) → T z ≡ true → at own₁ π z ≡ slot x → at own₂ ρ z ≡ slot x
+Follows T own₁ own₂ π ρ = (z : ℕ) → T z ≡ true → Needs (at own₁ π z) (at own₂ ρ z)
 
-temp_slot : (s x : ℕ) → temp s ≡ slot x → ⊥
-unfolding Sharing.same_cell
-temp_slot s x e = absurd (grind_qf (sym (Sharing.same_refl (slot x)) ∙ ap (λ c. Sharing.same_cell c (slot x)) (sym e)))
+needs_same : (c d : Cell) → c ≡ d → Needs c d
+needs_same c d e =
+    (λ x h. subst (λ i. rests i (slot x) ≡ true) e h, λ ss h. subst (λ i. through i ss ≡ true) e h)
 
-outer_slot : (i x : ℕ) → Sharing.outer i ≡ slot x → ⊥
-unfolding Sharing.same_cell
-outer_slot i x e =
-    absurd (grind_qf (sym (Sharing.same_refl (slot x)) ∙ ap (λ c. Sharing.same_cell c (slot x)) (sym e)))
+needs_then : (c d e : Cell) → Needs c d → Needs d e → Needs c e
+needs_then c d e g h = (λ x k. h.0 x (g.0 x k), λ ss k. h.1 ss (g.1 ss k))
+
+-- a temporary, and a cell of the caller, need no variable
+temp_needs : (s : ℕ) (d : Cell) → Needs (temp s) d
+unfolding rests through Sharing.same_cell
+temp_needs s d = (λ x h. absurd (grind_qf h), λ ss h. absurd (grind_qf h))
+
+outer_needs : (i : ℕ) (d : Cell) → Needs (Sharing.outer i) d
+unfolding rests through Sharing.same_cell
+outer_needs i d = (λ x h. absurd (grind_qf h), λ ss h. absurd (grind_qf h))
+
+one_of : (a b c : Bool) → (b ≡ true → c ≡ true) → (a || b) ≡ true → (a || c) ≡ true
+one_of true b c g e = refl
+one_of false b c g e = g e
+
+kept_needs : (y s : ℕ) (c d : Cell) → Needs c d → Needs (kept y s c) (kept y s d)
+unfolding rests through
+kept_needs y s c d g =
+    (λ x h. one_of (Sharing.same_cell (slot y) (slot x)) (rests c (slot x)) (rests d (slot x)) (g.0 x) h,
+      λ ss h. one_of (Sharing.among s ss) (through c ss) (through d ss) (g.1 ss) h)
 
 -- a name of `T` that owns reads its own variable under both
-own_follows : (own₁ own₂ : ℕ → Bool) (π ρ : Pointers) (z x : ℕ) → own₂ z ≡ own₁ z → own₁ z ≡ true
-    → at own₁ π z ≡ slot x → at own₂ ρ z ≡ slot x
-own_follows own₁ own₂ π ρ z x s e h =
-    Sharing.at_owned own₂ ρ z (s ∙ e) ∙ sym (Sharing.at_owned own₁ π z e) ∙ h
+own_follows : (own₁ own₂ : ℕ → Bool) (π ρ : Pointers) (z : ℕ) → own₂ z ≡ own₁ z → own₁ z ≡ true
+    → Needs (at own₁ π z) (at own₂ ρ z)
+own_follows own₁ own₂ π ρ z s e =
+    needs_same (at own₁ π z) (at own₂ ρ z)
+      (Sharing.at_owned own₁ π z e ∙ sym (Sharing.at_owned own₂ ρ z (s ∙ e)))
 
 -- a name filled by one step, given what the others read
 filled : (T : ℕ → Bool) (own₁ own₂ : ℕ → Bool) (π ρ : Pointers) (y : ℕ) (c d : Cell)
     → ((z : ℕ) → T z ≡ true → own₂ z ≡ own₁ z)
     → own₁ y ≡ false → own₂ y ≡ false
-    → (T y ≡ true → (x : ℕ) → c ≡ slot x → d ≡ slot x)
+    → (T y ≡ true → Needs c d)
     → Follows T own₁ own₂ π ρ → Follows T own₁ own₂ (point π y c) (point ρ y d)
-filled T own₁ own₂ π ρ y c d same e₁ e₂ now g z x t h = go (same_or_not z y)
+filled T own₁ own₂ π ρ y c d same e₁ e₂ now g z t = go (same_or_not z y)
   where
-    go : (z ≡ y) ⊎ (z ≢ y) → at own₂ (point ρ y d) z ≡ slot x
+    around : (a b : Cell) → at own₁ (point π y c) z ≡ a → b ≡ at own₂ (point ρ y d) z → Needs a b
+        → Needs (at own₁ (point π y c) z) (at own₂ (point ρ y d) z)
+    around a b i j h =
+        needs_then (at own₁ (point π y c) z) a (at own₂ (point ρ y d) z)
+          (needs_same (at own₁ (point π y c) z) a i)
+          (needs_then a b (at own₂ (point ρ y d) z) h (needs_same b (at own₂ (point ρ y d) z) j))
+    go : (z ≡ y) ⊎ (z ≢ y) → Needs (at own₁ (point π y c) z) (at own₂ (point ρ y d) z)
     go (inl q) =
-        ap (at own₂ (point ρ y d)) q ∙ Sharing.at_lent own₂ ρ y d e₂
-        ∙ now (subst (λ i. T i ≡ true) q t) x
-            (sym (Sharing.at_lent own₁ π y c e₁) ∙ ap (at own₁ (point π y c)) (sym q) ∙ h)
+        around c d
+          (ap (at own₁ (point π y c)) q ∙ Sharing.at_lent own₁ π y c e₁)
+          (sym (ap (at own₂ (point ρ y d)) q ∙ Sharing.at_lent own₂ ρ y d e₂))
+          (now (subst (λ i. T i ≡ true) q t))
     go (inr q) =
-        Sharing.at_other own₂ ρ y d z q ∙ g z x t (sym (Sharing.at_other own₁ π y c z q) ∙ h)
+        around (at own₁ π z) (at own₂ ρ z)
+          (Sharing.at_other own₁ π y c z q) (sym (Sharing.at_other own₂ ρ y d z q)) (g z t)
 
 -- a name outside `T` may be filled in any way
 aside : (T : ℕ → Bool) (own₁ own₂ : ℕ → Bool) (π ρ : Pointers) (y : ℕ) (c d : Cell) → T y ≡ false
@@ -261,24 +300,32 @@ aside : (T : ℕ → Bool) (own₁ own₂ : ℕ → Bool) (π ρ : Pointers) (y 
     → Follows T own₁ own₂ (point π y c) ρ × Follows T own₁ own₂ π (point ρ y d)
       × Follows T own₁ own₂ (point π y c) (point ρ y d)
 aside T own₁ own₂ π ρ y c d f g =
-    (λ z x t h. g z x t (sym (Sharing.at_other own₁ π y c z (apart z t)) ∙ h),
-      λ z x t h. Sharing.at_other own₂ ρ y d z (apart z t) ∙ g z x t h,
-      λ z x t h. Sharing.at_other own₂ ρ y d z (apart z t)
-        ∙ g z x t (sym (Sharing.at_other own₁ π y c z (apart z t)) ∙ h))
+    (λ z t. needs_then (at own₁ (point π y c) z) (at own₁ π z) (at own₂ ρ z) (first z t) (g z t),
+      λ z t. needs_then (at own₁ π z) (at own₂ ρ z) (at own₂ (point ρ y d) z) (g z t) (last z t),
+      λ z t. needs_then (at own₁ (point π y c) z) (at own₁ π z) (at own₂ (point ρ y d) z) (first z t)
+        (needs_then (at own₁ π z) (at own₂ ρ z) (at own₂ (point ρ y d) z) (g z t) (last z t)))
   where
     apart : (z : ℕ) → T z ≡ true → z ≢ y
     apart z t q = absurd (grind_qf (sym t ∙ ap T q ∙ f))
+    first : (z : ℕ) → T z ≡ true → Needs (at own₁ (point π y c) z) (at own₁ π z)
+    first z t =
+        needs_same (at own₁ (point π y c) z) (at own₁ π z) (Sharing.at_other own₁ π y c z (apart z t))
+    last : (z : ℕ) → T z ≡ true → Needs (at own₂ ρ z) (at own₂ (point ρ y d) z)
+    last z t =
+        needs_same (at own₂ ρ z) (at own₂ (point ρ y d) z)
+          (sym (Sharing.at_other own₂ ρ y d z (apart z t)))
 
 -- one step, under an answer that leaves out more copies
 turned : (T : ℕ → Bool) (own₁ own₂ c₁ c₂ : ℕ → Bool) (step : Step) (π π' ρ : Pointers)
     → ((z : ℕ) → T z ≡ true → own₂ z ≡ own₁ z)
     → ((s : ℕ) → c₁ s ≡ false → c₂ s ≡ false)
-    → ((s y x : ℕ) → step ≡ Sharing.site s y x → c₁ s ≡ false → T y ≡ true → T x ≡ true)
+    → ((s y x : ℕ) → Hands step s y x → c₁ s ≡ false → T y ≡ true → T x ≡ true)
     → Follows T own₁ own₂ π ρ → Turn own₁ c₁ step π π'
     → (ρ' : Pointers) × Turn own₂ c₂ step ρ ρ' × Follows T own₁ own₂ π' ρ'
 turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g Sharing.changed = (ρ, Sharing.changed, g)
 turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g Sharing.looked = (ρ, Sharing.looked, g)
 turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g Sharing.called = (ρ, Sharing.called, g)
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g Sharing.ended = (ρ, Sharing.ended, g)
 turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.fresh_owned {s = s} {x = x} e) =
     go (T x) refl (own₂ x) refl
   where
@@ -296,7 +343,7 @@ turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.fresh_l
           × Follows T own₁ own₂ (point π x (temp s)) ρ'
     go t f false k =
         (point ρ x (temp s), Sharing.fresh_lent k,
-          filled T own₁ own₂ π ρ x (temp s) (temp s) same e k (λ u i h. h) g)
+          filled T own₁ own₂ π ρ x (temp s) (temp s) same e k (λ u. temp_needs s (temp s)) g)
     go true f true k = absurd (grind_qf (sym k ∙ same x f ∙ e))
     go false f true k =
         (ρ, Sharing.fresh_owned k, (aside T own₁ own₂ π ρ x (temp s) (temp s) f g).0)
@@ -322,10 +369,10 @@ turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.copied 
     go false f true k c m = (ρ, Sharing.owned k, (aside T own₁ own₂ π ρ y (temp s) (temp s) f g).0)
     go t f false k true m =
         (point ρ y (temp s), Sharing.copied k m,
-          filled T own₁ own₂ π ρ y (temp s) (temp s) same e k (λ u i h. h) g)
+          filled T own₁ own₂ π ρ y (temp s) (temp s) same e k (λ u. temp_needs s (temp s)) g)
     go t f false k false m =
         (point ρ y (at own₂ ρ x), Sharing.borrowed k m,
-          filled T own₁ own₂ π ρ y (temp s) (at own₂ ρ x) same e k (λ u i h. absurd (temp_slot s i h)) g)
+          filled T own₁ own₂ π ρ y (temp s) (at own₂ ρ x) same e k (λ u. temp_needs s (at own₂ ρ x)) g)
 turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.borrowed {s = s} {y = y} {x = x} e j) =
     go (T y) refl (own₂ y) refl
   where
@@ -338,24 +385,67 @@ turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.borrowe
     go t f false k =
         (point ρ y (at own₂ ρ x), Sharing.borrowed k (more s j),
           filled T own₁ own₂ π ρ y (at own₁ π x) (at own₂ ρ x) same e k
-            (λ u i h. g x i (closed s y x refl j u) h) g)
+            (λ u. g x (closed s y x by_whole j u)) g)
+
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.part_owned {s = s} {y = y} {x = x} {p = p} e) =
+    go (T y) refl (own₂ y) refl (c₂ s) refl
+  where
+    go : (t : Bool) → T y ≡ t → (w : Bool) → own₂ y ≡ w → (c : Bool) → c₂ s ≡ c
+        → (ρ' : Pointers) × Turn own₂ c₂ (Sharing.part s y x p) ρ ρ' × Follows T own₁ own₂ π ρ'
+    go t f true k c m = (ρ, Sharing.part_owned k, g)
+    go true f false k c m = absurd (grind_qf (sym k ∙ same y f ∙ e))
+    go false f false k true m =
+        (point ρ y (temp s), Sharing.part_copied k m, (aside T own₁ own₂ π ρ y (temp s) (temp s) f g).1)
+    go false f false k false m =
+        (point ρ y (kept y s (at own₂ ρ x)), Sharing.part_kept k m,
+          (aside T own₁ own₂ π ρ y (temp s) (kept y s (at own₂ ρ x)) f g).1)
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.part_copied {s = s} {y = y} {x = x} {p = p} e j) =
+    go (T y) refl (own₂ y) refl (c₂ s) refl
+  where
+    go : (t : Bool) → T y ≡ t → (w : Bool) → own₂ y ≡ w → (c : Bool) → c₂ s ≡ c
+        → (ρ' : Pointers) × Turn own₂ c₂ (Sharing.part s y x p) ρ ρ'
+          × Follows T own₁ own₂ (point π y (temp s)) ρ'
+    go true f true k c m = absurd (grind_qf (sym k ∙ same y f ∙ e))
+    go false f true k c m = (ρ, Sharing.part_owned k, (aside T own₁ own₂ π ρ y (temp s) (temp s) f g).0)
+    go t f false k true m =
+        (point ρ y (temp s), Sharing.part_copied k m,
+          filled T own₁ own₂ π ρ y (temp s) (temp s) same e k (λ u. temp_needs s (temp s)) g)
+    go t f false k false m =
+        (point ρ y (kept y s (at own₂ ρ x)), Sharing.part_kept k m,
+          filled T own₁ own₂ π ρ y (temp s) (kept y s (at own₂ ρ x)) same e k
+            (λ u. temp_needs s (kept y s (at own₂ ρ x))) g)
+turned T own₁ own₂ c₁ c₂ _ π π' ρ same more closed g (Sharing.part_kept {s = s} {y = y} {x = x} {p = p} e j) =
+    go (T y) refl (own₂ y) refl
+  where
+    go : (t : Bool) → T y ≡ t → (w : Bool) → own₂ y ≡ w
+        → (ρ' : Pointers) × Turn own₂ c₂ (Sharing.part s y x p) ρ ρ'
+          × Follows T own₁ own₂ (point π y (kept y s (at own₁ π x))) ρ'
+    go true f true k = absurd (grind_qf (sym k ∙ same y f ∙ e))
+    go false f true k =
+        (ρ, Sharing.part_owned k, (aside T own₁ own₂ π ρ y (kept y s (at own₁ π x)) (temp s) f g).0)
+    go t f false k =
+        (point ρ y (kept y s (at own₂ ρ x)), Sharing.part_kept k (more s j),
+          filled T own₁ own₂ π ρ y (kept y s (at own₁ π x)) (kept y s (at own₂ ρ x)) same e k
+            (λ u. kept_needs y s (at own₁ π x) (at own₂ ρ x) (g x (closed s y x by_part j u))) g)
 
 arrives_too : (T : Names) (a a' : Answer) (f : ℕ) (b : List Block) → Alike T a a'
     → ((s : ℕ) → a.copies s ≡ false → a'.copies s ≡ false) → Closed T a f b
     → (rest : List Step) (next : List ℕ) (π : Pointers) → Arrives (a.own f) a.copies b rest next π
     → (ρ : Pointers) × Arrives (a'.own f) a'.copies b rest next ρ × Follows (T f) (a.own f) (a'.own f) π ρ
 arrives_too T a a' f b same more closed rest next π (Sharing.enters h) =
-    (Sharing.outer, Sharing.enters h, λ z x t e. go z x t (a.own f z) refl e)
+    (Sharing.outer, Sharing.enters h, λ z t. go z t (a.own f z) refl)
   where
-    go : (z x : ℕ) → T f z ≡ true → (w : Bool) → a.own f z ≡ w → at (a.own f) Sharing.outer z ≡ slot x
-        → at (a'.own f) Sharing.outer z ≡ slot x
-    go z x t true k e = own_follows (a.own f) (a'.own f) Sharing.outer Sharing.outer z x (same f z t) k e
-    go z x t false k e = absurd (outer_slot z x (subst (λ w. cond w (slot z) (Sharing.outer z) ≡ slot x) k e))
+    go : (z : ℕ) → T f z ≡ true → (w : Bool) → a.own f z ≡ w
+        → Needs (at (a.own f) Sharing.outer z) (at (a'.own f) Sharing.outer z)
+    go z t true k = own_follows (a.own f) (a'.own f) Sharing.outer Sharing.outer z (same f z t) k
+    go z t false k =
+        subst (λ w. Needs (cond w (slot z) (Sharing.outer z)) (at (a'.own f) Sharing.outer z)) (sym k)
+          (outer_needs z (at (a'.own f) Sharing.outer z))
 arrives_too T a a' f b same more closed rest next ρ₀ (Sharing.steps {step = step} {π = π} r t) =
     let u = arrives_too T a a' f b same more closed (step ∷ rest) next π r in
     let w = turned (T f) (a.own f) (a'.own f) a.copies a'.copies step π ρ₀ u.0
         (same f) more
-        (λ s y x q. closed s y x rest next π (subst (λ i. Arrives (a.own f) a.copies b (i ∷ rest) next π) q r))
+        (λ s y x q. closed s y x step rest next π q r)
         u.2 t in
     (w.0, Sharing.steps u.1 w.1, w.2)
 arrives_too T a a' f b same more closed _ _ π (Sharing.follows {next = next} r i k) =
@@ -368,24 +458,32 @@ clashes_too : (T : Names) (a a' : Answer) (f : ℕ) (b : List Block) → Alike T
     → Follows (T f) (a.own f) (a'.own f) π ρ
     → (c : Clash a f b π rest next step) → Inside T c → Clash a' f b ρ rest next step
 unfolding Inside
-clashes_too T a a' f b same more step rest next π ρ g (Sharing.overwritten {x = x} {z = z} h e q l k) t =
-    Sharing.overwritten h (same f x t.0 ∙ e) q l (g z x t.1 k)
+clashes_too T a a' f b same more step rest next π ρ g (Sharing.overwritten {x = x} {z = z} h q l k) t =
+    Sharing.overwritten h q l ((g z t.1).0 x k)
 clashes_too T a a' f b same more step rest next π ρ g (Sharing.lent_changed {x = x} e) t =
     Sharing.lent_changed (same f x t ∙ e)
 clashes_too T a a' f b same more step rest next π ρ g (Sharing.lent_moved {s = s} {y = y} {x = x} c e k) t =
     Sharing.lent_moved (more s c) (same f y t.0 ∙ e) (same f x t.1 ∙ k)
 clashes_too T a a' f b same more step rest next π ρ g
     (Sharing.moved_used {s = s} {y = y} {x = x} {z = z} c e k q l h) t =
-    Sharing.moved_used (more s c) (same f y t.0 ∙ e) (same f x t.1 ∙ k) q l (g z x t.2 h)
+    Sharing.moved_used (more s c) (same f y t.0 ∙ e) (same f x t.1 ∙ k) q l ((g z t.2).0 x h)
 clashes_too T a a' f b same more step rest next π ρ g
     (Sharing.lent_given {g = h} {i = i} {x = x} m e k) t =
     Sharing.lent_given m (same h i t.0 ∙ e) (same f x t.1 ∙ k)
 clashes_too T a a' f b same more step rest next π ρ g
     (Sharing.given_used {g = h} {i = i} {x = x} {z = z} m e k l j) t =
-    Sharing.given_used m (same h i t.0 ∙ e) (same f x t.1 ∙ k) l (g z x t.2 j)
+    Sharing.given_used m (same h i t.0 ∙ e) (same f x t.1 ∙ k) l ((g z t.2).0 x j)
 clashes_too T a a' f b same more step rest next π ρ g
     (Sharing.given_twice {g = h} {i = i} {x = x} {z = z} m l q e k j) t =
-    Sharing.given_twice m l q (same h i t.0 ∙ e) (same f x t.1 ∙ k) (g z x t.2 j)
+    Sharing.given_twice m l q (same h i t.0 ∙ e) (same f x t.1 ∙ k) ((g z t.2).0 x j)
+
+clashes_too T a a' f b same more step rest next π ρ g (Sharing.part_moved {s = s} {y = y} c e) t =
+    Sharing.part_moved (more s c) (same f y t ∙ e)
+clashes_too T a a' f b same more step rest next π ρ g
+    (Sharing.held_itself {s = s} {y = y} {x = x} c h) t =
+    Sharing.held_itself (more s c) ((g x t.1).0 y h)
+clashes_too T a a' f b same more step rest next π ρ g (Sharing.part_ended {ss = ss} {z = z} l h) t =
+    Sharing.part_ended l ((g z t).1 ss h)
 
 -- every other answer that leaves out the same copies has the clash as well
 pub clash_stays : (p : Program) (T : Names) (a a' : Answer) (f : ℕ) (b : List Block) → At 0 f p b

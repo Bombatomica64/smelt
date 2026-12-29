@@ -48,7 +48,7 @@ fn a_reference_that_the_next_block_does_not_know_is_refused() {
         place: 2,
         name: FIRST,
     };
-    let (body, answer) = handed_on(vec![refilled, Step::Look(SECOND)], false);
+    let (body, answer) = handed_on(vec![refilled, Step::Look(SECOND, Vec::new())], false);
     let decided = Decided {
         answer: &answer,
         function: 0,
@@ -60,7 +60,7 @@ fn a_reference_that_the_next_block_does_not_know_is_refused() {
 
 #[test]
 fn a_later_use_that_the_block_does_not_know_is_refused() {
-    let (body, answer) = handed_on(vec![Step::Look(FIRST)], true);
+    let (body, answer) = handed_on(vec![Step::Look(FIRST, Vec::new())], true);
     let decided = Decided {
         answer: &answer,
         function: 0,

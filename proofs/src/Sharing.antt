@@ -6,25 +6,40 @@
 -- `Clash` lists what an answer must avoid, at one point of one path. An answer without a clash reads what
 -- the program with a copy at every site reads (`reads_same`), at any depth of calls. `Fewest` says which
 -- of those answers has the fewest copies.
+--
+-- A site can also take a part of what a name holds: an element, or a field (`part`). Without a copy the
+-- name it fills is a guard: it refers to the part, and what it was reached through stays borrowed.
+-- Others write behind a shared handle too, so the program says where they may (`ends`). Nothing here
+-- checks that it says so everywhere: that is what the translation is trusted for.
 from Prim.Native.Nat use suc, zero, ℕ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from native.Int use ℤ, 𝟘
 from smelt.Calls use At, here, there
 from smelt.Closure use State
 from smelt.Forget use same_or_not, set, set_other, set_same
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- the way from a name to a part of what it holds
+pub data Key : Type 0 where
+  field : ℕ → Key  -- a part of the value that the variable itself holds
+  behind : Key  -- through a shared handle
+
+abbrev pub Path : Type 0
+Path = List Key
 
 -- Every name of a function is a number, its parameters first. An argument is a site of its own that
 -- fills a name of the caller, and the call uses those names.
 pub data Step : Type 0 where
   fresh : ℕ → ℕ → Step  -- a new value, made at a place, for a name
-  change : ℕ → Step  -- the value of the name changes in place
-  look : ℕ → Step  -- the program reads the name
+  change : ℕ → Path → Step  -- the value of the name changes in place, in the part at the path
+  look : ℕ → Path → Step  -- the program reads that part of what the name holds
   site : ℕ → ℕ → ℕ → Step  -- site s: y = x
   call : ℕ → List ℕ → Step
+  part : ℕ → ℕ → ℕ → Path → Step  -- site s: y = the part of x at a path
+  ends : List ℕ → Step  -- the parts taken at these sites may be written
 
 abbrev pub Block : Type 0
 Block = List Step × List ℕ
@@ -32,11 +47,13 @@ Block = List Step × List ℕ
 abbrev pub Program : Type 0
 Program = List (List Block)
 
--- where a value is kept: the variable of a name, the temporary of a place, or a variable of the caller
+-- where a value is kept: the variable of a name, the temporary of a place, a variable of the caller, or
+-- the part that the guard y took at site s of what is in another cell
 pub data Cell : Type 0 where
   slot : ℕ → Cell
   temp : ℕ → Cell
   outer : ℕ → Cell
+  kept : (y s : ℕ) → Cell → Cell
 
 abbrev pub Pointers : Type 0
 Pointers = ℕ → Cell
@@ -59,14 +76,20 @@ pub data Turn (own copies : ℕ → Bool) : Step → Pointers → Pointers → T
   fresh_owned : {s x : ℕ} {π : Pointers} → own x ≡ true → Turn own copies (fresh s x) π π
   fresh_lent : {s x : ℕ} {π : Pointers} → own x ≡ false
       → Turn own copies (fresh s x) π (point π x (temp s))
-  changed : {x : ℕ} {π : Pointers} → Turn own copies (change x) π π
-  looked : {x : ℕ} {π : Pointers} → Turn own copies (look x) π π
+  changed : {x : ℕ} {way : Path} {π : Pointers} → Turn own copies (change x way) π π
+  looked : {x : ℕ} {way : Path} {π : Pointers} → Turn own copies (look x way) π π
   called : {g : ℕ} {args : List ℕ} {π : Pointers} → Turn own copies (call g args) π π
   owned : {s y x : ℕ} {π : Pointers} → own y ≡ true → Turn own copies (site s y x) π π
   copied : {s y x : ℕ} {π : Pointers} → own y ≡ false → copies s ≡ true
       → Turn own copies (site s y x) π (point π y (temp s))
   borrowed : {s y x : ℕ} {π : Pointers} → own y ≡ false → copies s ≡ false
       → Turn own copies (site s y x) π (point π y (at own π x))
+  part_owned : {s y x : ℕ} {p : Path} {π : Pointers} → own y ≡ true → Turn own copies (part s y x p) π π
+  part_copied : {s y x : ℕ} {p : Path} {π : Pointers} → own y ≡ false → copies s ≡ true
+      → Turn own copies (part s y x p) π (point π y (temp s))
+  part_kept : {s y x : ℕ} {p : Path} {π : Pointers} → own y ≡ false → copies s ≡ false
+      → Turn own copies (part s y x p) π (point π y (kept y s (at own π x)))
+  ended : {ss : List ℕ} {π : Pointers} → Turn own copies (ends ss) π π
 
 -- some path from the start of the body leads to the steps left of a block, with these references
 pub data Arrives (own copies : ℕ → Bool) (b : List Block) : List Step → List ℕ → Pointers → Type 0 where
@@ -79,14 +102,16 @@ pub data Arrives (own copies : ℕ → Bool) (b : List Block) : List Step → Li
       → Arrives own copies b block.0 block.1 π
 
 pub data Uses : Step → ℕ → Type 0 where
-  changes : {x : ℕ} → Uses (change x) x
-  looks : {x : ℕ} → Uses (look x) x
+  changes : {x : ℕ} {way : Path} → Uses (change x way) x
+  looks : {x : ℕ} {way : Path} → Uses (look x way) x
   hands : {s y x : ℕ} → Uses (site s y x) x
   passes : {g i x : ℕ} {args : List ℕ} → At 0 i args x → Uses (call g args) x
+  opens : {s y x : ℕ} {p : Path} → Uses (part s y x p) x
 
 pub data Fills : Step → ℕ → Type 0 where
   makes : {s x : ℕ} → Fills (fresh s x) x
   sets : {s y x : ℕ} → Fills (site s y x) y
+  takes : {s y x : ℕ} {p : Path} → Fills (part s y x p) y
 
 -- some path uses the value the name has now
 pub data Live (b : List Block) : List Step → List ℕ → ℕ → Type 0 where
@@ -96,48 +121,98 @@ pub data Live (b : List Block) : List Step → List ℕ → ℕ → Type 0 where
   onward : {next : List ℕ} {i k z : ℕ} {block : Block} → At 0 i next k → At 0 k b block
       → Live b block.0 block.1 z → Live b [] next z
 
--- the steps that store into the variable of an owner
+-- the steps that store into the variable of a name: its value, or its guard
 pub data Stores : Step → ℕ → Type 0 where
   by_fresh : {s x : ℕ} → Stores (fresh s x) x
-  by_change : {x : ℕ} → Stores (change x) x
+  by_change : {x : ℕ} {way : Path} → Stores (change x way) x
   by_site : {s y x : ℕ} → Stores (site s y x) y
+  by_part : {s y x : ℕ} {p : Path} → Stores (part s y x p) y
 
 -- the steps that store into the temporary of a place, for the reference y
 pub data Holds (copies : ℕ → Bool) : Step → ℕ → ℕ → Type 0 where
   held_fresh : {s x : ℕ} → Holds copies (fresh s x) s x
   held_copy : {s y x : ℕ} → copies s ≡ true → Holds copies (site s y x) s y
+  held_part : {s y x : ℕ} {p : Path} → copies s ≡ true → Holds copies (part s y x p) s y
 
--- What an answer must avoid. The last argument is a name whose value is used later.
+unfoldable pub same_cell : Cell → Cell → Bool
+same_cell (slot x) (slot y) = eqb x y
+same_cell (temp x) (temp y) = eqb x y
+same_cell (outer x) (outer y) = eqb x y
+same_cell (kept y s c) (kept z t d) = eqb y z && (eqb s t && same_cell c d)
+same_cell (slot x) (temp y) = false
+same_cell (slot x) (outer y) = false
+same_cell (slot x) (kept z t d) = false
+same_cell (temp x) (slot y) = false
+same_cell (temp x) (outer y) = false
+same_cell (temp x) (kept z t d) = false
+same_cell (outer x) (slot y) = false
+same_cell (outer x) (temp y) = false
+same_cell (outer x) (kept z t d) = false
+same_cell (kept y s c) (slot x) = false
+same_cell (kept y s c) (temp x) = false
+same_cell (kept y s c) (outer x) = false
+
+-- Does what is read in the first cell need the second to stay as it is? A part needs its guard, and
+-- whatever the guard was taken from.
+unfoldable pub rests : Cell → Cell → Bool
+rests (slot x) d = same_cell (slot x) d
+rests (temp x) d = same_cell (temp x) d
+rests (outer x) d = same_cell (outer x) d
+rests (kept y s c) d = same_cell (slot y) d || rests c d
+
+unfoldable pub among : ℕ → List ℕ → Bool
+among s [] = false
+among s (t ∷ ts) = eqb s t || among s ts
+
+-- is a part that one of these sites took on the way to the cell?
+unfoldable pub through : Cell → List ℕ → Bool
+through (slot x) ss = false
+through (temp x) ss = false
+through (outer x) ss = false
+through (kept y s c) ss = among s ss || through c ss
+
+-- What an answer must avoid. The last argument is a name whose value is used later. Rust refuses a
+-- program that has one of these, but for `ended`: there a write finds the value borrowed when it runs.
 pub data Clash (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (rest : List Step) (next : List ℕ) :
     Step → Type 0 where
   -- a variable is stored into while something else still reads what it held
-  overwritten : {step : Step} {x z : ℕ} → Stores step x → a.own f x ≡ true → z ≢ x
-      → Live b rest next z → at (a.own f) π z ≡ slot x → Clash a f b π rest next step
+  overwritten : {step : Step} {x z : ℕ} → Stores step x → z ≢ x
+      → Live b rest next z → rests (at (a.own f) π z) (slot x) ≡ true → Clash a f b π rest next step
   -- a value changes through a reference
-  lent_changed : {x : ℕ} → a.own f x ≡ false → Clash a f b π rest next (change x)
+  lent_changed : {x : ℕ} {way : Path} → a.own f x ≡ false → Clash a f b π rest next (change x way)
   -- a value is moved out of a reference
   lent_moved : {s y x : ℕ} → a.copies s ≡ false → a.own f y ≡ true → a.own f x ≡ false
       → Clash a f b π rest next (site s y x)
   -- a value is moved while it is still used, by its own name or another
   moved_used : {s y x z : ℕ} → a.copies s ≡ false → a.own f y ≡ true → a.own f x ≡ true → z ≢ y
-      → Live b rest next z → at (a.own f) π z ≡ slot x → Clash a f b π rest next (site s y x)
+      → Live b rest next z → rests (at (a.own f) π z) (slot x) ≡ true → Clash a f b π rest next (site s y x)
   -- an owned parameter is given a reference
   lent_given : {g i x : ℕ} {args : List ℕ} → At 0 i args x → a.own g i ≡ true → a.own f x ≡ false
       → Clash a f b π rest next (call g args)
   -- an owned parameter takes a value that is still used
   given_used : {g i x z : ℕ} {args : List ℕ} → At 0 i args x → a.own g i ≡ true → a.own f x ≡ true
-      → Live b rest next z → at (a.own f) π z ≡ slot x → Clash a f b π rest next (call g args)
+      → Live b rest next z → rests (at (a.own f) π z) (slot x) ≡ true
+      → Clash a f b π rest next (call g args)
   -- an owned parameter takes a value that another argument of the call reads, itself or through a reference
   given_twice : {g i j x z : ℕ} {args : List ℕ} → At 0 i args x → At 0 j args z → j ≢ i
-      → a.own g i ≡ true → a.own f x ≡ true → at (a.own f) π z ≡ slot x
+      → a.own g i ≡ true → a.own f x ≡ true → rests (at (a.own f) π z) (slot x) ≡ true
       → Clash a f b π rest next (call g args)
+  -- a part is moved out of what holds it
+  part_moved : {s y x : ℕ} {p : Path} → a.copies s ≡ false → a.own f y ≡ true
+      → Clash a f b π rest next (part s y x p)
+  -- a guard is replaced by one that was reached through it
+  held_itself : {s y x : ℕ} {p : Path} → a.copies s ≡ false → rests (at (a.own f) π x) (slot y) ≡ true
+      → Clash a f b π rest next (part s y x p)
+  -- a part is written while something still reads it, or a part of it
+  part_ended : {ss : List ℕ} {z : ℕ} → Live b rest next z → through (at (a.own f) π z) ss ≡ true
+      → Clash a f b π rest next (ends ss)
 
 -- A place runs again while something still reads the temporary it filled the last time. It is apart from
 -- `Clash` because a site that does copy can cause it.
 pub data Rerun (a : Answer) (f : ℕ) (b : List Block) (π : Pointers) (rest : List Step) (next : List ℕ) :
     Step → Type 0 where
   reused : {step : Step} {s x z : ℕ} → Holds a.copies step s x → a.own f x ≡ false → z ≢ x
-      → Live b rest next z → at (a.own f) π z ≡ temp s → Rerun a f b π rest next step
+      → Live b rest next z → rests (at (a.own f) π z) (temp s) ≡ true → Rerun a f b π rest next step
 
 abbrev pub Valid : Program → Answer → Type 0
 Valid p a = (f : ℕ) (b : List Block) → At 0 f p b
@@ -157,10 +232,11 @@ pub data Copying (p : Program) : List Block → List Step → List ℕ → State
   stop : {b : List Block} {rest : List Step} {next : List ℕ} {v : State} → Copying p b rest next v []
   fresh : {b : List Block} {s x : ℕ} {rest : List Step} {next : List ℕ} {v : State} {o : List ℤ} (n : ℤ)
       → Copying p b rest next (set v x n) o → Copying p b (fresh s x ∷ rest) next v o
-  change : {b : List Block} {x : ℕ} {rest : List Step} {next : List ℕ} {v : State} {o : List ℤ} (h : ℤ → ℤ)
-      → Copying p b rest next (set v x (h (v x))) o → Copying p b (change x ∷ rest) next v o
-  look : {b : List Block} {x : ℕ} {rest : List Step} {next : List ℕ} {v : State} {o : List ℤ}
-      → Copying p b rest next v o → Copying p b (look x ∷ rest) next v (v x ∷ o)
+  change : {b : List Block} {x : ℕ} {way : Path} {rest : List Step} {next : List ℕ} {v : State}
+      {o : List ℤ} (h : ℤ → ℤ)
+      → Copying p b rest next (set v x (h (v x))) o → Copying p b (change x way ∷ rest) next v o
+  look : {b : List Block} {x : ℕ} {way : Path} {rest : List Step} {next : List ℕ} {v : State} {o : List ℤ}
+      → Copying p b rest next v o → Copying p b (look x way ∷ rest) next v (v x ∷ o)
   site : {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {v : State} {o : List ℤ}
       → Copying p b rest next (set v y (v x)) o → Copying p b (site s y x ∷ rest) next v o
   call : {b : List Block} {g : ℕ} {args : List ℕ} {body : List Block} {block : Block} {rest : List Step}
@@ -168,19 +244,14 @@ pub data Copying (p : Program) : List Block → List Step → List ℕ → State
       {v : State} {o r : List ℤ} → At 0 g p body → At 0 0 body block
       → Copying p body block.0 block.1 (given v args) r
       → Copying p b rest next v o → Copying p b (call g args ∷ rest) next v (r ++ o)
+  -- What a part holds is any value: others write there, and the names do not say what.
+  part : {b : List Block} {s y x : ℕ} {w : Path} {rest : List Step} {next : List ℕ} {v : State}
+      {o : List ℤ} (n : ℤ)
+      → Copying p b rest next (set v y n) o → Copying p b (part s y x w ∷ rest) next v o
+  ends : {b : List Block} {ss : List ℕ} {rest : List Step} {next : List ℕ} {v : State} {o : List ℤ}
+      → Copying p b rest next v o → Copying p b (ends ss ∷ rest) next v o
   follow : {b : List Block} {next : List ℕ} {i k : ℕ} {block : Block} {v : State} {o : List ℤ}
       → At 0 i next k → At 0 k b block → Copying p b block.0 block.1 v o → Copying p b [] next v o
-
-unfoldable pub same_cell : Cell → Cell → Bool
-same_cell (slot x) (slot y) = eqb x y
-same_cell (temp x) (temp y) = eqb x y
-same_cell (outer x) (outer y) = eqb x y
-same_cell (slot x) (temp y) = false
-same_cell (slot x) (outer y) = false
-same_cell (temp x) (slot y) = false
-same_cell (temp x) (outer y) = false
-same_cell (outer x) (slot y) = false
-same_cell (outer x) (temp y) = false
 
 unfoldable pub put : Store → Cell → ℤ → Store
 put σ c n d = cond (same_cell d c) n (σ d)
@@ -190,8 +261,10 @@ unfoldable pub entry : (ℕ → ℤ) → Store
 entry v (slot i) = v i
 entry v (outer i) = v i
 entry v (temp i) = 𝟘
+entry v (kept y s c) = 𝟘
 
--- The Rust. What was moved away reads as anything at all (`junk`), and so does what a call has taken.
+-- The Rust. What was moved away reads as anything at all (`junk`), and so does what a call has taken, and
+-- a part that others may have written.
 pub data Sharing (p : Program) (a : Answer) :
     ℕ → List Block → List Step → List ℕ → Pointers → Store → List ℤ → Type 0 where
   stop : {f : ℕ} {b : List Block} {rest : List Step} {next : List ℕ} {π : Pointers}
@@ -205,14 +278,14 @@ pub data Sharing (p : Program) (a : Answer) :
       → a.own f x ≡ false
       → Sharing p a f b rest next (point π x (temp s)) (put σ (temp s) n) o
       → Sharing p a f b (fresh s x ∷ rest) next π σ o
-  change : {f : ℕ} {b : List Block} {x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store}
-      {o : List ℤ} (h : ℤ → ℤ)
+  change : {f : ℕ} {b : List Block} {x : ℕ} {way : Path} {rest : List Step} {next : List ℕ}
+      {π : Pointers} {σ : Store} {o : List ℤ} (h : ℤ → ℤ)
       → Sharing p a f b rest next π (put σ (at (a.own f) π x) (h (σ (at (a.own f) π x)))) o
-      → Sharing p a f b (change x ∷ rest) next π σ o
-  look : {f : ℕ} {b : List Block} {x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers} {σ : Store}
-      {o : List ℤ}
+      → Sharing p a f b (change x way ∷ rest) next π σ o
+  look : {f : ℕ} {b : List Block} {x : ℕ} {way : Path} {rest : List Step} {next : List ℕ}
+      {π : Pointers} {σ : Store} {o : List ℤ}
       → Sharing p a f b rest next π σ o
-      → Sharing p a f b (look x ∷ rest) next π σ (σ (at (a.own f) π x) ∷ o)
+      → Sharing p a f b (look x way ∷ rest) next π σ (σ (at (a.own f) π x) ∷ o)
   copy_owned : {f : ℕ} {b : List Block} {s y x : ℕ} {rest : List Step} {next : List ℕ} {π : Pointers}
       {σ : Store} {o : List ℤ}
       → a.copies s ≡ true → a.own f y ≡ true
@@ -240,6 +313,25 @@ pub data Sharing (p : Program) (a : Answer) :
       → Sharing p a g body block.0 block.1 outer (entry (given (λ x. σ (at (a.own f) π x)) args)) r
       → ((c : Cell) → ((i x : ℕ) → At 0 i args x → a.own g i ≡ true → c ≢ at (a.own f) π x) → τ c ≡ σ c)
       → Sharing p a f b rest next π τ o → Sharing p a f b (call g args ∷ rest) next π σ (r ++ o)
+  part_owned : {f : ℕ} {b : List Block} {s y x : ℕ} {w : Path} {rest : List Step} {next : List ℕ}
+      {π : Pointers} {σ : Store} {o : List ℤ} (n : ℤ)
+      → a.copies s ≡ true → a.own f y ≡ true
+      → Sharing p a f b rest next π (put σ (slot y) n) o
+      → Sharing p a f b (part s y x w ∷ rest) next π σ o
+  part_lent : {f : ℕ} {b : List Block} {s y x : ℕ} {w : Path} {rest : List Step} {next : List ℕ}
+      {π : Pointers} {σ : Store} {o : List ℤ} (n : ℤ)
+      → a.copies s ≡ true → a.own f y ≡ false
+      → Sharing p a f b rest next (point π y (temp s)) (put σ (temp s) n) o
+      → Sharing p a f b (part s y x w ∷ rest) next π σ o
+  part_kept : {f : ℕ} {b : List Block} {s y x : ℕ} {w : Path} {rest : List Step} {next : List ℕ}
+      {π : Pointers} {σ : Store} {o : List ℤ} (n : ℤ)
+      → a.copies s ≡ false → a.own f y ≡ false
+      → Sharing p a f b rest next (point π y (kept y s (at (a.own f) π x)))
+          (put σ (kept y s (at (a.own f) π x)) n) o
+      → Sharing p a f b (part s y x w ∷ rest) next π σ o
+  ends : {f : ℕ} {b : List Block} {ss : List ℕ} {rest : List Step} {next : List ℕ} {π : Pointers}
+      {σ τ : Store} {o : List ℤ} → ((c : Cell) → through c ss ≡ false → τ c ≡ σ c)
+      → Sharing p a f b rest next π τ o → Sharing p a f b (ends ss ∷ rest) next π σ o
   follow : {f : ℕ} {b : List Block} {next : List ℕ} {i k : ℕ} {block : Block} {π : Pointers} {σ : Store}
       {o : List ℤ}
       → At 0 i next k → At 0 k b block → Sharing p a f b block.0 block.1 π σ o → Sharing p a f b [] next π σ o
@@ -249,6 +341,13 @@ unfolding same_cell
 same_refl (slot x) = (eqb-eq-true_iff x x).1 refl
 same_refl (temp x) = (eqb-eq-true_iff x x).1 refl
 same_refl (outer x) = (eqb-eq-true_iff x x).1 refl
+same_refl (kept y s c) =
+    rw ((eqb-eq-true_iff y y).1 refl) (rw ((eqb-eq-true_iff s s).1 refl) (same_refl c))
+
+all_three : (a b c : Bool) → (a && (b && c)) ≡ true → (a ≡ true) × (b ≡ true) × (c ≡ true)
+all_three true true c e = (refl, refl, e)
+all_three true false c e = absurd (grind_qf e)
+all_three false b c e = absurd (grind_qf e)
 
 pub same_true : (c d : Cell) → same_cell c d ≡ true → c ≡ d
 unfolding same_cell
@@ -261,6 +360,31 @@ same_true (temp x) (slot y) e = absurd (grind_qf e)
 same_true (temp x) (outer y) e = absurd (grind_qf e)
 same_true (outer x) (slot y) e = absurd (grind_qf e)
 same_true (outer x) (temp y) e = absurd (grind_qf e)
+same_true (slot x) (kept z t d) e = absurd (grind_qf e)
+same_true (temp x) (kept z t d) e = absurd (grind_qf e)
+same_true (outer x) (kept z t d) e = absurd (grind_qf e)
+same_true (kept y s c) (slot x) e = absurd (grind_qf e)
+same_true (kept y s c) (temp x) e = absurd (grind_qf e)
+same_true (kept y s c) (outer x) e = absurd (grind_qf e)
+same_true (kept y s c) (kept z t d) e =
+    let h = all_three (eqb y z) (eqb s t) (same_cell c d) e in
+    ap (λ i. kept i s c) ((eqb-eq-true_iff y z).0 h.0)
+    ∙ ap (λ i. kept z i c) ((eqb-eq-true_iff s t).0 h.1)
+    ∙ ap (kept z t) (same_true c d h.2)
+
+-- a cell needs itself
+pub rests_slot : (c : Cell) (x : ℕ) → c ≡ slot x → rests c (slot x) ≡ true
+unfolding rests
+rests_slot c x e = rw e (same_refl (slot x))
+
+pub rests_temp : (c : Cell) (s : ℕ) → c ≡ temp s → rests c (temp s) ≡ true
+unfolding rests
+rests_temp c s e = rw e (same_refl (temp s))
+
+-- a part needs its guard
+pub rests_guard : (d c : Cell) (y s : ℕ) → d ≡ kept y s c → rests d (slot y) ≡ true
+unfolding rests same_cell
+rests_guard d c y s e = rw e (rw ((eqb-eq-true_iff y y).1 refl) refl)
 
 put_same : (σ : Store) (c : Cell) (n : ℤ) (d : Cell) → d ≡ c → put σ c n d ≡ n
 unfolding put
@@ -313,11 +437,17 @@ not_fresh s x z q makes = q refl
 not_site : (s y x z : ℕ) → z ≢ y → Fills (site s y x) z → ⊥
 not_site s y x z q sets = q refl
 
-not_change : (x z : ℕ) → Fills (change x) z → ⊥
-not_change x z h = elim h [ ]
+not_part : (s y x z : ℕ) (p : Path) → z ≢ y → Fills (part s y x p) z → ⊥
+not_part s y x z p q takes = q refl
 
-not_look : (x z : ℕ) → Fills (look x) z → ⊥
-not_look x z h = elim h [ ]
+not_ends : (ss : List ℕ) (z : ℕ) → Fills (ends ss) z → ⊥
+not_ends ss z h = elim h [ ]
+
+not_change : (x z : ℕ) (way : Path) → Fills (change x way) z → ⊥
+not_change x z way h = elim h [ ]
+
+not_look : (x z : ℕ) (way : Path) → Fills (look x way) z → ⊥
+not_look x z way h = elim h [ ]
 
 not_call : (g : ℕ) (args : List ℕ) (z : ℕ) → Fills (call g args) z → ⊥
 not_call g args z h = elim h [ ]
@@ -354,7 +484,8 @@ shares_as_copies p a ok f b hf (fresh s x ∷ rest) next π σ v o r g (fresh_ow
         (steps r (fresh_owned e))
         (stored (a.own f) b rest next π π σ v x (slot x) n n (at_owned (a.own f) π x e) refl
           (λ z q. refl)
-          (λ z q l h. (ok f b hf (fresh s x) rest next π r).0 (overwritten by_fresh e q l h))
+          (λ z q l h. (ok f b hf (fresh s x) rest next π r).0
+            (overwritten by_fresh q l (rests_slot (at (a.own f) π z) x h)))
           (λ z q l. g z (later (not_fresh s x z q) l)))
         t)
 shares_as_copies p a ok f b hf (fresh s x ∷ rest) next π σ v o r g (fresh_lent n e t) =
@@ -364,11 +495,13 @@ shares_as_copies p a ok f b hf (fresh s x ∷ rest) next π σ v o r g (fresh_le
         (stored (a.own f) b rest next π (point π x (temp s)) σ v x (temp s) n n
           (at_lent (a.own f) π x (temp s) e) refl
           (at_other (a.own f) π x (temp s))
-          (λ z q l h. (ok f b hf (fresh s x) rest next π r).1 (reused held_fresh e q l h))
+          (λ z q l h. (ok f b hf (fresh s x) rest next π r).1
+            (reused held_fresh e q l (rests_temp (at (a.own f) π z) s h)))
           (λ z q l. g z (later (not_fresh s x z q) l)))
         t)
-shares_as_copies p a ok f b hf (change x ∷ rest) next π σ v o r g (change h t) =
-    let k : a.own f x ≡ true = must (a.own f x) (λ w. (ok f b hf (change x) rest next π r).0 (lent_changed w)) in
+shares_as_copies p a ok f b hf (change x way ∷ rest) next π σ v o r g (change h t) =
+    let k : a.own f x ≡ true = must (a.own f x)
+        (λ w. (ok f b hf (change x way) rest next π r).0 (lent_changed w)) in
     change h
       (shares_as_copies p a ok f b hf rest next π
         (put σ (at (a.own f) π x) (h (σ (at (a.own f) π x)))) (set v x (h (v x))) o
@@ -376,15 +509,15 @@ shares_as_copies p a ok f b hf (change x ∷ rest) next π σ v o r g (change h 
         (stored (a.own f) b rest next π π σ v x (at (a.own f) π x) (h (σ (at (a.own f) π x))) (h (v x))
           refl (ap h (g x (now changes)))
           (λ z q. refl)
-          (λ z q l j. (ok f b hf (change x) rest next π r).0
-            (overwritten by_change k q l (j ∙ at_owned (a.own f) π x k)))
-          (λ z q l. g z (later (not_change x z) l)))
+          (λ z q l j. (ok f b hf (change x way) rest next π r).0
+            (overwritten by_change q l (rests_slot (at (a.own f) π z) x (j ∙ at_owned (a.own f) π x k))))
+          (λ z q l. g z (later (not_change x z way) l)))
         t)
-shares_as_copies p a ok f b hf (look x ∷ rest) next π σ v o r g (look {o = o₁} t) =
-    subst (λ n. Copying p b (look x ∷ rest) next v (n ∷ o₁)) (sym (g x (now looks)))
+shares_as_copies p a ok f b hf (look x way ∷ rest) next π σ v o r g (look {o = o₁} t) =
+    subst (λ n. Copying p b (look x way ∷ rest) next v (n ∷ o₁)) (sym (g x (now looks)))
       (look
         (shares_as_copies p a ok f b hf rest next π σ v o₁ (steps r looked)
-          (λ z l. g z (later (not_look x z) l)) t))
+          (λ z l. g z (later (not_look x z way) l)) t))
 shares_as_copies p a ok f b hf (site s y x ∷ rest) next π σ v o r g (copy_owned c e t) =
     site
       (shares_as_copies p a ok f b hf rest next π (put σ (slot y) (σ (at (a.own f) π x))) (set v y (v x)) o
@@ -392,7 +525,8 @@ shares_as_copies p a ok f b hf (site s y x ∷ rest) next π σ v o r g (copy_ow
         (stored (a.own f) b rest next π π σ v y (slot y) (σ (at (a.own f) π x)) (v x)
           (at_owned (a.own f) π y e) (g x (now hands))
           (λ z q. refl)
-          (λ z q l h. (ok f b hf (site s y x) rest next π r).0 (overwritten by_site e q l h))
+          (λ z q l h. (ok f b hf (site s y x) rest next π r).0
+            (overwritten by_site q l (rests_slot (at (a.own f) π z) y h)))
           (λ z q l. g z (later (not_site s y x z q) l)))
         t)
 shares_as_copies p a ok f b hf (site s y x ∷ rest) next π σ v o r g (copy_lent c e t) =
@@ -403,7 +537,8 @@ shares_as_copies p a ok f b hf (site s y x ∷ rest) next π σ v o r g (copy_le
         (stored (a.own f) b rest next π (point π y (temp s)) σ v y (temp s) (σ (at (a.own f) π x)) (v x)
           (at_lent (a.own f) π y (temp s) e) (g x (now hands))
           (at_other (a.own f) π y (temp s))
-          (λ z q l h. (ok f b hf (site s y x) rest next π r).1 (reused (held_copy c) e q l h))
+          (λ z q l h. (ok f b hf (site s y x) rest next π r).1
+            (reused (held_copy c) e q l (rests_temp (at (a.own f) π z) s h)))
           (λ z q l. g z (later (not_site s y x z q) l)))
         t)
 shares_as_copies p a ok f b hf (site s y x ∷ rest) next π σ v o r g (move junk c e t) =
@@ -416,10 +551,11 @@ shares_as_copies p a ok f b hf (site s y x ∷ rest) next π σ v o r g (move ju
           (σ (at (a.own f) π x)) (v x)
           (at_owned (a.own f) π y e) (g x (now hands))
           (λ z q. refl)
-          (λ z q l h. (ok f b hf (site s y x) rest next π r).0 (overwritten by_site e q l h))
+          (λ z q l h. (ok f b hf (site s y x) rest next π r).0
+            (overwritten by_site q l (rests_slot (at (a.own f) π z) y h)))
           (λ z q l. put_other σ (at (a.own f) π x) junk (at (a.own f) π z)
               (λ h. (ok f b hf (site s y x) rest next π r).0
-                (moved_used c e k q l (h ∙ at_owned (a.own f) π x k)))
+                (moved_used c e k q l (rests_slot (at (a.own f) π z) x (h ∙ at_owned (a.own f) π x k))))
             ∙ g z (later (not_site s y x z q) l)))
         t)
 shares_as_copies p a ok f b hf (site s y x ∷ rest) next π σ v o r g (borrow c e t) =
@@ -456,7 +592,52 @@ shares_as_copies p a ok f b hf (call h args ∷ rest) next π σ v o r g
         → at (a.own f) π z ≡ at (a.own f) π x → (w : Bool) → a.own f x ≡ w → ⊥
     taken z l i x m w k false e = (ok f b hf (call h args) rest next π r).0 (lent_given m w e)
     taken z l i x m w k true e =
-        (ok f b hf (call h args) rest next π r).0 (given_used m w e l (k ∙ at_owned (a.own f) π x e))
+        (ok f b hf (call h args) rest next π r).0 
+          (given_used m w e l (rests_slot (at (a.own f) π z) x (k ∙ at_owned (a.own f) π x e)))
+shares_as_copies p a ok f b hf (part s y x w ∷ rest) next π σ v o r g (part_owned n c e t) =
+    part n
+      (shares_as_copies p a ok f b hf rest next π (put σ (slot y) n) (set v y n) o
+        (steps r (part_owned e))
+        (stored (a.own f) b rest next π π σ v y (slot y) n n (at_owned (a.own f) π y e) refl
+          (λ z q. refl)
+          (λ z q l h. (ok f b hf (part s y x w) rest next π r).0
+            (overwritten by_part q l (rests_slot (at (a.own f) π z) y h)))
+          (λ z q l. g z (later (not_part s y x z w q) l)))
+        t)
+shares_as_copies p a ok f b hf (part s y x w ∷ rest) next π σ v o r g (part_lent n c e t) =
+    part n
+      (shares_as_copies p a ok f b hf rest next (point π y (temp s)) (put σ (temp s) n) (set v y n) o
+        (steps r (part_copied e c))
+        (stored (a.own f) b rest next π (point π y (temp s)) σ v y (temp s) n n
+          (at_lent (a.own f) π y (temp s) e) refl
+          (at_other (a.own f) π y (temp s))
+          (λ z q l h. (ok f b hf (part s y x w) rest next π r).1
+            (reused (held_part c) e q l (rests_temp (at (a.own f) π z) s h)))
+          (λ z q l. g z (later (not_part s y x z w q) l)))
+        t)
+shares_as_copies p a ok f b hf (part s y x w ∷ rest) next π σ v o r g (part_kept n c e t) =
+    let d : Cell = kept y s (at (a.own f) π x) in
+    part n
+      (shares_as_copies p a ok f b hf rest next (point π y d) (put σ d n) (set v y n) o
+        (steps r (part_kept e c))
+        (stored (a.own f) b rest next π (point π y d) σ v y d n n
+          (at_lent (a.own f) π y d e) refl
+          (at_other (a.own f) π y d)
+          (λ z q l h. (ok f b hf (part s y x w) rest next π r).0
+            (overwritten by_part q l (rests_guard (at (a.own f) π z) (at (a.own f) π x) y s h)))
+          (λ z q l. g z (later (not_part s y x z w q) l)))
+        t)
+shares_as_copies p a ok f b hf (ends ss ∷ rest) next π σ v o r g (ends {τ = τ} left t) =
+    ends
+      (shares_as_copies p a ok f b hf rest next π τ v o (steps r ended)
+        (λ z l. left (at (a.own f) π z) (go z l (through (at (a.own f) π z) ss) refl)
+          ∙ g z (later (not_ends ss z) l))
+        t)
+  where
+    go : (z : ℕ) → Live b rest next z → (w : Bool) → through (at (a.own f) π z) ss ≡ w
+        → through (at (a.own f) π z) ss ≡ false
+    go z l false e = e
+    go z l true e = absurd ((ok f b hf (ends ss) rest next π r).0 (part_ended l e))
 shares_as_copies p a ok f b hf [] next π σ v o r g (follow {block = block} n h t) =
     follow n h
       (shares_as_copies p a ok f b hf block.0 block.1 π σ v o (follows r n h)

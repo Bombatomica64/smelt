@@ -2191,6 +2191,56 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The field `field` of the union `base` where its arm stores it, or `None`
+    /// where reading it does more than copy it out of a record held by value.
+    ///
+    /// For a read that only looks at the value
+    /// ([`Self::operand_borrow_expr`]), as [`Self::borrowed_field_expr`] is for
+    /// a field of a shared object.
+    pub(super) fn borrowed_union_field_expr(
+        &self,
+        place: &Place,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Place::Field { base, field } = place else {
+            return Ok(None);
+        };
+        let base_ty = self.local_decl(*base)?.ty;
+        let (Some((read_ty, wrapped)), Some(members)) = (
+            self.concrete_union_field_read_ty(base_ty, *field),
+            self.concrete_union_members(base_ty),
+        ) else {
+            return Ok(None);
+        };
+        if self.union_projection(*base).is_some()
+            || self.settled_absences(read_ty).is_some()
+            || wrapped
+                .iter()
+                .any(|wrap| !matches!(wrap, ArmReadWrap::Plain))
+        {
+            return Ok(None);
+        }
+        let union_enum_name = self.union_name(base_ty);
+        let stored = format!(
+            "smelt_union_arm.{}",
+            self.context.names().field_text(self.mir, *field)
+        );
+        let copied = format!("{stored}.clone()");
+        let mut arms = Vec::with_capacity(members.len());
+        for (index, member) in members.iter().enumerate() {
+            if self.union_arm_stored_read(*member, *field)? != copied {
+                return Ok(None);
+            }
+            arms.push(format!(
+                "{union_enum_name}::M{index}(smelt_union_arm) => &{stored}"
+            ));
+        }
+        let arms = arms.join(", ");
+        Ok(Some(RustExpr::chain(format!(
+            "(*match &{} {{ {arms} }})",
+            self.local_value(*base)?.tight()
+        ))))
+    }
+
     /// The value of the field `field` that the matched arm `smelt_union_arm`, of
     /// type `member`, stores.
     fn union_arm_stored_read(&self, member: TypeId, field: Symbol) -> Result<RustExpr, EmitError> {

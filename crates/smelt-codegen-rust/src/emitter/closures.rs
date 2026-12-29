@@ -1400,6 +1400,7 @@ impl FunctionEmitter<'_> {
     /// the value of the body.
     fn emit_closure_body(&self, out: &mut String) -> Result<(), EmitError> {
         self.emit_block(self.entry_block()?, out)?;
+        self.check_given_back()?;
         let Some(last) = self.last_closure_return.take() else {
             return Ok(());
         };

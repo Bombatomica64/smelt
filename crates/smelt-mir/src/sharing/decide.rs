@@ -104,23 +104,20 @@ impl<'a> Standing<'a> {
         let mut home = vec![0; model.sites.len()];
         for (function, body) in model.program.iter().enumerate() {
             for step in body.blocks.iter().flat_map(|block| &block.steps) {
-                match step {
-                    Step::Site { site, .. } => {
-                        if let Some(known) = home.get_mut(*site) {
-                            *known = function;
+                let site = step.hands().map(|(site, ..)| site);
+                if let Some(known) = site.and_then(|number| home.get_mut(number)) {
+                    *known = function;
+                }
+                // How a callee takes its arguments matters to the caller.
+                if let Step::Call {
+                    function: callee, ..
+                } = step
+                {
+                    for kind in model.kind.get(*callee).into_iter().flatten() {
+                        if let Some(functions) = named.get_mut(*kind) {
+                            functions.insert(function);
                         }
                     }
-                    // How a callee takes its arguments matters to the caller.
-                    Step::Call {
-                        function: callee, ..
-                    } => {
-                        for kind in model.kind.get(*callee).into_iter().flatten() {
-                            if let Some(functions) = named.get_mut(*kind) {
-                                functions.insert(function);
-                            }
-                        }
-                    }
-                    Step::Fresh { .. } | Step::Change(_) | Step::Look(_) => {}
                 }
             }
         }

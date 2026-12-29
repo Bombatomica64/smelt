@@ -94,6 +94,7 @@ impl<'mir> FunctionEmitter<'mir> {
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
             statement: std::cell::Cell::default(),
             element_views: ::std::cell::OnceCell::new(),
+            given_back: ::std::cell::OnceCell::new(),
             compared_lists: ::std::cell::OnceCell::new(),
             copies_elements: std::cell::Cell::new(false),
             named_fields: ::std::cell::OnceCell::new(),
@@ -366,10 +367,7 @@ impl<'mir> FunctionEmitter<'mir> {
         // An element view binding reads as the slot it views
         // (`emitter::element_ref`).
         if self.is_element_view(local) {
-            return Ok(RustExpr::atom(format!(
-                "(*{})",
-                self.local_expr(local)?.tight()
-            )));
+            return Ok(RustExpr::viewed(self.local_expr(local)?.tight()));
         }
         match self.local_shared_cell(local)? {
             Some(cell) => Ok(cell.read_expr()),

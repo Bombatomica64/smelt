@@ -1203,6 +1203,23 @@ impl EmitContext {
         self.body_analyses.list_borrow_facts(mir)
     }
 
+    /// Whether the element locals of `body` are copies whatever the analysis
+    /// says ([`Self::copy_elements_of`]).
+    pub(crate) fn copies_elements(&self, body: smelt_mir::BodyKey) -> bool {
+        self.body_analyses.copies_elements(body)
+    }
+
+    /// Has the element locals of `body` copied the next time the program is
+    /// written: one of its views could not be given back in time.
+    pub(crate) fn copy_elements_of(&self, body: smelt_mir::BodyKey) {
+        self.body_analyses.copy_elements_of(body);
+    }
+
+    /// How many bodies [`Self::copy_elements_of`] was asked for.
+    pub(crate) fn bodies_copying_elements(&self) -> usize {
+        self.body_analyses.bodies_copying_elements()
+    }
+
     /// Which temporaries only name a field for the operation after them (see
     /// [`smelt_mir::borrow_region`]), analysed once per crate.
     pub(crate) fn field_names(&self, mir: &Mir) -> &smelt_mir::borrow_region::FieldNames {
@@ -2334,9 +2351,12 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// The statement being rendered; see [`Self::read_is_released`].
     statement: std::cell::Cell<element_ref::RenderedStatement>,
     /// The element locals of this body bound as views of their list's slot
-    /// (`let item: SmeltElementRef<'_, T> = xs.element_ref(i, ..)`), each with
-    /// its list; computed on first use (see `element_ref`).
-    element_views: ::std::cell::OnceCell<HashMap<LocalId, LocalId>>,
+    /// (`let item: Ref<'_, T> = Ref::map(xs.borrow(), ..)`); computed on first
+    /// use (see `element_ref`).
+    element_views: ::std::cell::OnceCell<HashMap<LocalId, element_ref::ElementView>>,
+    /// The statements at which some of them are given back; computed on first
+    /// use (see `element_ref`).
+    given_back: ::std::cell::OnceCell<HashMap<*const (), element_ref::GivenBack>>,
     /// The list temporaries of this body that are only compared
     /// ([`smelt_mir::lists_only_compared`]); computed on first use.
     compared_lists: ::std::cell::OnceCell<HashSet<LocalId>>,

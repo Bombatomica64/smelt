@@ -48,6 +48,10 @@
 //! every read of it is the place `(*item)`: a borrow use lends `&(*item)`, a
 //! use needing a `T` copies out of it (`(*item).clone()`, never a move).
 //!
+//! Where the list is written later on, the analysis says after which statement
+//! the view is no longer used ([`smelt_mir::list_borrow::LoanEnd`]), and
+//! [`FunctionEmitter::give_back_after`] writes `drop(item);` there.
+//!
 //! Requirements, checked by the `list_element_local_view` node-parity fixture
 //! (and its planted defect: forcing a view over a released local panics
 //! "already borrowed") and the analysis tests:
@@ -62,7 +66,28 @@
 use super::*;
 use crate::runtime_demand::Need;
 use crate::rust::{RustExpr, RustType};
-use smelt_mir::list_borrow::ElementBorrow;
+use smelt_mir::IndexBounds;
+use smelt_mir::list_borrow::{ElementBorrow, LoanEnd};
+
+/// A local bound as a view of an element.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ElementView {
+    /// The list the element is in.
+    list: LocalId,
+    /// Whether the read may answer a missing value, which the view then holds.
+    may_miss: bool,
+}
+
+/// The views given back at one statement.
+#[derive(Default)]
+pub(super) struct GivenBack {
+    /// Those no longer used when it starts.
+    before: Vec<LocalId>,
+    /// Those it is the last to use.
+    after: Vec<LocalId>,
+    /// Whether it has been written.
+    written: std::cell::Cell<bool>,
+}
 
 /// What an emitter is rendering.
 #[derive(Clone, Copy, Default)]
@@ -225,12 +250,29 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
-        let view = self.element_view_expr(*base, index, *negative, bounds, *item_ty)?;
-        Ok(Some(RustExpr::chain(format!("(*{})", view.tight()))))
+        let list = self.local_value(*base)?;
+        let at = self.normalized_read_index_expr(&list.postfix(".len()"), index, *negative)?;
+        Ok(Some(match bounds {
+            IndexBounds::ProvenInBounds => list.postfix(format!(".borrow()[{}]", at.delimited())),
+            IndexBounds::Required(_) => {
+                let missing = self.missing_element(bounds, *item_ty)?;
+                RustExpr::chain(format!(
+                    "(*{}.borrow().get({}).unwrap_or_else(|| {}))",
+                    list.tight(),
+                    at.delimited(),
+                    missing.delimited()
+                ))
+            }
+            IndexBounds::Total => {
+                let view = self.element_view_expr(*base, index, *negative, bounds, *item_ty)?;
+                RustExpr::chain(format!("(*{})", view.tight()))
+            }
+        }))
     }
 
-    /// `xs.element_ref(i, || missing)`: the `SmeltElementRef<'_, T>` view of
-    /// the slot an element read of the list local `base` names.
+    /// The view of the slot an element read of the list local `base` names:
+    /// `Ref::map(xs.borrow(), |list| &list[i])`, or `xs.element_ref(i, ||
+    /// missing)` where a read past the end answers a value the view must hold.
     fn element_view_expr(
         &self,
         base: LocalId,
@@ -242,10 +284,23 @@ impl FunctionEmitter<'_> {
         let base_text = self.local_value(base)?;
         let index_text =
             self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
+        let index_text = index_text.delimited();
+        if *bounds == IndexBounds::ProvenInBounds {
+            return Ok(RustExpr::chain(format!(
+                "::std::cell::Ref::map({}.borrow(), |smelt_list| &smelt_list[{index_text}])",
+                base_text.tight()
+            )));
+        }
         let missing = self.missing_element(bounds, item_ty)?;
+        if matches!(bounds, IndexBounds::Required(_)) {
+            return Ok(RustExpr::chain(format!(
+                "::std::cell::Ref::map({}.borrow(), |smelt_list| smelt_list.get({index_text}).unwrap_or_else(|| {}))",
+                base_text.tight(),
+                missing.delimited()
+            )));
+        }
         Ok(base_text.postfix(format!(
             ".element_ref({index_text}, || {missing})",
-            index_text = index_text.delimited(),
             missing = missing.delimited()
         )))
     }
@@ -258,7 +313,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether some local is bound as a view of an element of `list`.
     pub(super) fn views_an_element_of(&self, list: LocalId) -> bool {
-        self.element_views().values().any(|viewed| *viewed == list)
+        self.element_views().values().any(|view| view.list == list)
     }
 
     /// Whether reading `place` reads through an element view binding: the
@@ -273,18 +328,113 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// The declared type of an element view binding,
+    /// Whether the view `local` gives its guard back before the local is
+    /// assigned again or the frame ends.
+    pub(super) fn is_given_back(&self, local: LocalId) -> bool {
+        self.given_back()
+            .values()
+            .any(|at| at.before.contains(&local) || at.after.contains(&local))
+    }
+
+    /// Writes the end of the views that are no longer used when `at` starts: a
+    /// statement, or the callee of the call its block consists of.
+    pub(super) fn give_back_before<T>(&self, at: &T, out: &mut String) -> Result<(), EmitError> {
+        let Some(at) = self.given_back().get(&std::ptr::from_ref(at).cast()) else {
+            return Ok(());
+        };
+        at.written.set(true);
+        self.give_back(&at.before, out)
+    }
+
+    /// Writes the end of the views that `statement`, just written, is the last
+    /// to use.
+    pub(super) fn give_back_after(
+        &self,
+        statement: &Statement,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        match self.given_back().get(&std::ptr::from_ref(statement).cast()) {
+            Some(at) => self.give_back(&at.after, out),
+            None => Ok(()),
+        }
+    }
+
+    /// Writes `drop(view);` for each of `views`.
+    fn give_back(&self, views: &[LocalId], out: &mut String) -> Result<(), EmitError> {
+        for view in views {
+            out.push_str(&format!("    drop({});\n", self.local_name(*view)?));
+        }
+        Ok(())
+    }
+
+    /// Refuses a body in which some view was to be given back at a statement
+    /// that was folded into another: its guard would meet a write of the list.
+    /// The program is then written again with the elements of this body copied.
+    pub(super) fn check_given_back(&self) -> Result<(), EmitError> {
+        if self.given_back().values().all(|at| at.written.get()) {
+            Ok(())
+        } else {
+            if let Some(body) = self.list_body {
+                self.context.copy_elements_of(body);
+            }
+            Err(EmitError::new(
+                "a view of a list element is not given back before the list may be written",
+            ))
+        }
+    }
+
+    /// Where the views of this body are given back.
+    fn given_back(&self) -> &HashMap<*const (), GivenBack> {
+        self.given_back.get_or_init(|| {
+            let mut found: HashMap<*const (), GivenBack> = HashMap::new();
+            let Some(body) = self.list_body.filter(|_| !self.element_views().is_empty()) else {
+                return found;
+            };
+            for (local, end) in self.context.list_borrow_facts(self.mir).loan_ends(body) {
+                let (block, statement) = match end {
+                    LoanEnd::After(block, statement) => (block, statement),
+                    LoanEnd::Before(block) => (block, 0),
+                };
+                if !self.is_element_view(local) {
+                    continue;
+                }
+                let Some(ending) = self.function.blocks.get(block) else {
+                    continue;
+                };
+                let at = match (ending.statements.get(statement), &ending.terminator) {
+                    (Some(at), _) => std::ptr::from_ref(at).cast(),
+                    (None, Some(Terminator::Call { callee, .. })) => {
+                        std::ptr::from_ref(callee).cast()
+                    }
+                    _ => continue,
+                };
+                let ends = found.entry(at).or_default();
+                match end {
+                    LoanEnd::After(..) => ends.after.push(local),
+                    LoanEnd::Before(_) => ends.before.push(local),
+                }
+            }
+            found
+        })
+    }
+
+    /// The declared type of an element view binding, `Ref<'_, T>` or
     /// `SmeltElementRef<'_, T>`; `None` for any other local.
     pub(super) fn element_view_type(
         &self,
         local: LocalId,
         ty: TypeId,
     ) -> Result<Option<RustType>, EmitError> {
-        if !self.is_element_view(local) {
+        let Some(view) = self.element_views().get(&local) else {
             return Ok(None);
-        }
+        };
+        let guard = if view.may_miss {
+            "SmeltElementRef"
+        } else {
+            "::std::cell::Ref"
+        };
         Ok(Some(RustType::raw(format!(
-            "SmeltElementRef<'_, {}>",
+            "{guard}<'_, {}>",
             self.rendered_type(ty)?
         ))))
     }
@@ -313,7 +463,7 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        if self.element_views().get(&local) != Some(base) {
+        if self.element_views().get(&local).map(|view| view.list) != Some(*base) {
             return Ok(None);
         }
         let Some(Type::List(item_ty)) = self.mir.types.get(self.local_decl(*base)?.ty) else {
@@ -338,7 +488,7 @@ impl FunctionEmitter<'_> {
     ///   (hoisted declarations are emitted in id order), or the view is
     ///   declared at its definition, after the list;
     /// - no call takes the local by `&mut`, which a view cannot lend.
-    fn element_views(&self) -> &HashMap<LocalId, LocalId> {
+    fn element_views(&self) -> &HashMap<LocalId, ElementView> {
         self.element_views.get_or_init(|| {
             let Some(body) = self.list_body else {
                 return HashMap::new();
@@ -346,7 +496,7 @@ impl FunctionEmitter<'_> {
             // The facts are a whole-program analysis computed on first
             // request; a body with no element read (`x = list[i]`) has no
             // element local, so it never asks for them.
-            if !self.body_reads_an_element() {
+            if !self.body_reads_an_element() || self.context.copies_elements(body) {
                 return HashMap::new();
             }
             let facts = self.context.list_borrow_facts(self.mir);
@@ -359,10 +509,45 @@ impl FunctionEmitter<'_> {
                         && self
                             .binds_element_view(local.local, local.list)
                             .unwrap_or(false)
+                        // Written through a handle: the object's own cell.
+                        && (!local.writes_fields
+                            || self
+                                .local_decl(local.local)
+                                .is_ok_and(|decl| self.is_reference_class_type(decl.ty)))
                 })
-                .map(|local| (local.local, local.list))
+                .map(|local| {
+                    let view = ElementView {
+                        list: local.list,
+                        may_miss: self.element_read_answers_missing(local.local),
+                    };
+                    (local.local, view)
+                })
                 .collect()
         })
+    }
+
+    /// Whether the element read that defines `local` answers a missing value
+    /// where there is no element: it is not proven in bounds, and does not throw.
+    fn element_read_answers_missing(&self, local: LocalId) -> bool {
+        self.function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .filter(|statement| statement.defs() == Some(local))
+            .any(|statement| {
+                matches!(
+                    statement.value(),
+                    Some(Rvalue::Use(
+                        Operand::Copy(Place::Index {
+                            bounds: IndexBounds::Total,
+                            ..
+                        }) | Operand::Move(Place::Index {
+                            bounds: IndexBounds::Total,
+                            ..
+                        })
+                    ))
+                )
+            })
     }
 
     /// Whether some statement of this body reads a list element as its whole
@@ -455,23 +640,25 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// Whether copying a value of type `ty` costs more than a count bump, so a view
-    /// that replaces the copy saves work. A string, a collection, a function, an
-    /// erased value, a host class and a reference-class instance are
-    /// reference-counted handles: a view saves nothing there and only reads less
-    /// directly. A handle seen as another record (`crate::structural_views`) is
-    /// counted too, but its copy and its drop each ask which record it is. A type
-    /// parameter may be instantiated at a record, so its copy may allocate.
+    /// Whether a view that replaces the copy of a value of type `ty` saves work.
+    /// Copying a record copies each field, and copying a counted handle (a
+    /// string, a collection, a function, an erased value, an instance) writes
+    /// its count twice and leaves a drop behind. A number, a boolean or an
+    /// absence is copied for less than a guard costs. A type parameter may be
+    /// instantiated at a record.
     fn copy_costs(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { .. }) => true,
-            // A declared record (class or interface) held by value; a host class
-            // (`RegExp`, a match) is a runtime handle.
-            Some(Type::Class { .. }) => {
-                self.is_view_target_type(ty)
-                    || !self.is_reference_class_type(ty)
-                        && self.structural_record_fields(ty).is_some()
-            }
+            Some(
+                Type::Class { .. }
+                | Type::String
+                | Type::Unknown
+                | Type::List(_)
+                | Type::Set(_)
+                | Type::Dict(..)
+                | Type::JsMap(..)
+                | Type::Function(_),
+            ) => true,
             Some(Type::Tuple(items) | Type::Union(items)) => {
                 items.iter().any(|item| self.copy_costs(*item))
             }

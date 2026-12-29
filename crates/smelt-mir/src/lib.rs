@@ -56,6 +56,7 @@ pub mod index;
 pub mod list_borrow;
 /// Escape analysis for list-typed locals.
 pub mod list_escape;
+pub mod loan;
 /// HIR-to-MIR lowering pipeline.
 mod lower;
 /// Which reads of an optional value a presence test proves.

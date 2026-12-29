@@ -5,7 +5,7 @@
 //! context that reads one settled program shares them
 //! (`super::plan::RepresentationPlan`) instead of computing its own.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::Symbol;
@@ -29,6 +29,10 @@ pub(super) struct BodyAnalyses {
     field_names: OnceCell<FieldNames>,
     /// Which optional locals are asserted present without a test.
     asserted_optionals: OnceCell<AssertedOptionals>,
+    /// The bodies whose element locals are copies because a view could not be
+    /// given back where it must be. Only rendering finds that out, so the
+    /// program is written again with them (`crate::crate_builder::emit_root`).
+    copied_elements: RefCell<HashSet<BodyKey>>,
     /// Which parameters each function writes into.
     written_parameters: OnceCell<WrittenParameters>,
 }
@@ -78,6 +82,21 @@ impl BodyAnalyses {
     pub(super) fn list_borrow_facts(&self, mir: &Mir) -> &ListBorrowFacts {
         self.list_borrow_facts
             .get_or_init(|| ListBorrowFacts::compute(mir))
+    }
+
+    /// See [`super::EmitContext::copies_elements`].
+    pub(super) fn copies_elements(&self, body: BodyKey) -> bool {
+        self.copied_elements.borrow().contains(&body)
+    }
+
+    /// See [`super::EmitContext::copy_elements_of`].
+    pub(super) fn copy_elements_of(&self, body: BodyKey) {
+        self.copied_elements.borrow_mut().insert(body);
+    }
+
+    /// See [`super::EmitContext::bodies_copying_elements`].
+    pub(super) fn bodies_copying_elements(&self) -> usize {
+        self.copied_elements.borrow().len()
     }
 
     /// See [`super::EmitContext::field_names`].
