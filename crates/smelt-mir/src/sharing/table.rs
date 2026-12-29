@@ -20,6 +20,7 @@ use super::size::sizes;
 use super::translate::{Model, Outside, Source, Spot};
 use super::views::{self, Views};
 use super::{Body, Name, Site};
+use crate::arm_fields::ArmFields;
 use crate::borrow_region::FieldNames;
 use crate::list_borrow::ListWrites;
 use crate::stored_fields::StoredFields;
@@ -205,6 +206,7 @@ impl Program {
         let signatures = Signatures::of(mir, handles, exports);
         let writes = ListWrites::compute(mir);
         let fields = FieldNames::compute(mir);
+        let arms = ArmFields::compute(mir, handles);
         let model = Model::of(Source {
             mir,
             shared: handles,
@@ -212,6 +214,7 @@ impl Program {
             writes: &writes,
             fields: &fields,
             stored: &StoredFields::of(&mir.classes, &mir.interfaces, &mir.accessor_fields),
+            arms: &arms,
         });
         Self {
             sizes: sizes(mir, handles, &model),

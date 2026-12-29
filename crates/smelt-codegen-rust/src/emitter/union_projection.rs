@@ -4,6 +4,8 @@
 //! evaluation order. No reference
 //! survives the statement, even if a callback later replaces the source.
 
+use smelt_mir::arm_fields::ArmField;
+
 use super::*;
 
 /// A concrete field and the source variants admitted by its narrowing.
@@ -28,115 +30,60 @@ impl FunctionEmitter<'_> {
             .get(&local)
     }
 
-    /// Find single-definition temporaries with one primitive field use.
+    /// The narrowings of this body that only serve to read a field
+    /// ([`smelt_mir::arm_fields`]), where the union is stored as an enum of
+    /// records.
     fn collect_projections(&self) -> HashMap<LocalId, Projection> {
-        let mut casts = HashMap::new();
-        for block in &self.function.blocks {
-            for statement in &block.statements {
-                if let Statement::Assign {
-                    dest,
-                    value: Rvalue::UnknownCast { value, target },
-                } = statement
-                    && let Some(source) = value.local()
-                    && let Ok(decl) = self.local_decl(source)
-                    && self.concrete_union_members(decl.ty).is_some()
-                    // A last use of an owned enum can move the payload.
-                    // Moving out of a borrowed slot would clone it instead.
-                    && (matches!(value, Operand::Copy(_)) || self.is_element_view(source))
-                {
-                    casts.insert(*dest, (source, *target));
-                }
-            }
-        }
-        let mut result = HashMap::new();
-        if casts.is_empty() {
-            return result;
-        }
-        // A call or await can also define a local without an assignment.
-        for block in &self.function.blocks {
-            if let Some(dest) = block.terminator.as_ref().and_then(Terminator::defs) {
-                casts.remove(&dest);
-            }
-        }
-        let reads = throw::local_read_counts(self.function);
-        let captured = throw::closure_captured_locals(self.mir, self.function);
-        for statement in self.function.blocks.iter().flat_map(|b| &b.statements) {
-            // A local update (such as +=) can use AssignPlace instead
-            // of Assign. Neither form needs the whole narrowed record.
-            let (Statement::Assign { value, .. }
-            | Statement::AssignPlace {
-                place: Place::Local(_),
-                value,
-            }) = statement
-            else {
-                continue;
-            };
-            if !matches!(
-                value,
-                Rvalue::Binary { .. } | Rvalue::Struct { .. } | Rvalue::Dict(_) | Rvalue::Use(_)
-            ) {
-                continue;
-            }
-            value.reads(|operand| {
-                let Some(Place::Field { base, field }) = operand.place() else {
-                    return;
-                };
-                if let Some(&(source, target)) = casts.get(base)
-                    && reads.get(base) == Some(&1)
-                    && self.local_assignment_count(*base) == 1
-                    && !captured.contains(base)
-                    && let Ok(local) = self.local_decl(*base)
-                    && matches!(local.kind, LocalKind::Temp)
-                    && local.ty == target
-                    && !self.local_uses_shared_capture_storage(*base)
-                    && matches!(self.local_may_be_used_before_assignment(*base), Ok(false))
-                    && let Some(projection) = self.projection_for(source, target, *field)
-                {
-                    result.insert(*base, projection);
-                }
-            });
-        }
-        result
+        self.list_body
+            .and_then(|body| self.context.arm_fields(self.mir).of(body.into()))
+            .into_iter()
+            .flatten()
+            .filter(|(narrowed, read)| {
+                (self.is_element_view(read.source) || !self.is_moved_into(**narrowed))
+                    && matches!(
+                        self.local_may_be_used_before_assignment(**narrowed),
+                        Ok(false)
+                    )
+            })
+            .filter_map(|(narrowed, read)| Some((*narrowed, self.projection_for(read)?)))
+            .collect()
     }
 
-    /// Check exact variant membership and identical by-value field storage.
-    fn projection_for(&self, source: LocalId, target: TypeId, field: Symbol) -> Option<Projection> {
-        let members = self.concrete_union_members(self.local_decl(source).ok()?.ty)?;
-        let targets = self
-            .concrete_union_members(target)
-            .unwrap_or_else(|| std::slice::from_ref(&target));
-        if targets.len() >= members.len() {
-            return None;
-        }
-        let ty = self.class_named_field_ty(*targets.first()?, field)?;
-        if !matches!(
-            self.mir.types.get(ty),
-            Some(Type::String | Type::Float | Type::Bool)
-        ) {
-            return None;
-        }
-        let mut arms = Vec::new();
-        for &member in targets {
-            let Type::Class { name, args } = self.mir.types.get(member)? else {
-                return None;
-            };
-            if !args.is_empty()
-                || self.mir.has_class(*name)
-                || self.is_reference_class_type(member)
-                || self.is_erased_class_type(member)
-                || crate::presence_storage::is_presence_field_of_type(self.mir, member, field)
-                || self.class_named_field_ty(member, field) != Some(ty)
-            {
-                return None;
-            }
-            arms.push(members.iter().position(|m| *m == member)?);
-        }
+    /// Whether `narrowed` is given its source for good: the last use of an owned
+    /// enum moves the arm out of it.
+    fn is_moved_into(&self, narrowed: LocalId) -> bool {
+        let blocks = self.function.blocks.iter();
+        blocks.flat_map(|block| &block.statements).any(|statement| {
+            matches!(
+                statement,
+                Statement::Assign {
+                    dest,
+                    value: Rvalue::UnknownCast { value: Operand::Move(_), .. },
+                } if *dest == narrowed
+            )
+        })
+    }
+
+    /// The variants that `read` admits, if each holds its record as it is.
+    fn projection_for(&self, read: &ArmField) -> Option<Projection> {
+        let members = self.concrete_union_members(self.local_decl(read.source).ok()?.ty)?;
+        let admitted = self
+            .concrete_union_members(read.target)
+            .unwrap_or_else(|| std::slice::from_ref(&read.target));
+        let arms = admitted
+            .iter()
+            .map(|arm| {
+                (!self.is_erased_class_type(*arm))
+                    .then(|| members.iter().position(|member| member == arm))
+                    .flatten()
+            })
+            .collect::<Option<Vec<_>>>()?;
         Some(Projection {
-            source,
-            field,
+            source: read.source,
+            field: read.field,
             arms,
-            ty,
-            target,
+            ty: read.ty,
+            target: read.target,
         })
     }
 

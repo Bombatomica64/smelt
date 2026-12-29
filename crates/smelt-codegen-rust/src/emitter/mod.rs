@@ -1233,6 +1233,12 @@ impl EmitContext {
         self.body_analyses.field_names(mir)
     }
 
+    /// Which narrowings of a union only serve to read a field (see
+    /// [`smelt_mir::arm_fields`]), analysed once per crate.
+    pub(crate) fn arm_fields(&self, mir: &Mir) -> &smelt_mir::arm_fields::ArmFields {
+        self.body_analyses.arm_fields(mir, &self.reference_classes)
+    }
+
     /// Whether some read of the optional `local` of `owner` at its payload type
     /// is one no presence test proves (`v!`, `v as T`), so an absent value can
     /// reach it. See [`smelt_mir::narrowing`].
