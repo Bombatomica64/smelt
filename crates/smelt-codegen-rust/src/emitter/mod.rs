@@ -273,6 +273,7 @@ pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 pub(crate) mod host_members;
 mod types;
 pub(crate) mod union;
+mod union_absence;
 mod union_projection;
 mod union_step;
 pub(crate) mod untyped_reads;

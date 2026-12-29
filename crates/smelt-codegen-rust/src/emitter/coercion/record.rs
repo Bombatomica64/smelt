@@ -1201,8 +1201,10 @@ pub(crate) fn record_field_from_unknown_expr(
 ///
 /// A parameter the rendered signature borrows (`&T`) gets a reference to the
 /// converted value, one it writes to (`&mut T`) the converted value itself.
-/// Declined: rest and async signatures, an `impl` in the rendered type, and a
-/// parameter type that cannot be produced from an erased value.
+/// A rest parameter gets the arguments from its place on, each converted, and an
+/// async function answers its future, erased as the promise it is.
+/// Declined: a rest parameter that is no list, an `impl` in the rendered type,
+/// and a parameter type that cannot be produced from an erased value.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: only `Type::Optional` wraps the function type"
@@ -1226,7 +1228,17 @@ pub(crate) fn erased_function_field_expr(
     let Type::Function(function) = mir.types.get(function_ty)? else {
         return None;
     };
-    if function.rest.is_some() || function.is_async {
+    // A call gives a rest parameter every argument from its place on.
+    let rest_item = |index: usize, param: TypeId| match mir.types.get(param) {
+        Some(Type::List(item)) if function.rest == Some(index) => Some(*item),
+        _ => None,
+    };
+    if function.rest.is_some_and(|index| {
+        function
+            .params
+            .get(index)
+            .is_none_or(|param| rest_item(index, *param).is_none())
+    }) {
         return None;
     }
     let rendered = FunctionEmitter::rust_type_with_scoped_type_params(
@@ -1259,6 +1271,11 @@ pub(crate) fn erased_function_field_expr(
             } else {
                 ""
             };
+            if rest_item(index, *param).is_some() {
+                return format!(
+                    "{reference}smelt_args.iter().skip({index}).cloned().map(SmeltFromUnknown::smelt_from_unknown).collect()"
+                );
+            }
             format!(
                 "{reference}SmeltFromUnknown::smelt_from_unknown(smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined))"
             )

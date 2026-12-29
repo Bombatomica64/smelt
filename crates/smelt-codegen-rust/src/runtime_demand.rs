@@ -2492,11 +2492,17 @@ impl RuntimeDemand {
         {
             self.add(Need::NullishTest);
         }
-        // A default of a type parameter asks whether its value is `undefined`.
-        if let Rvalue::OptionalDefault { optional, .. } = value
+        // A default of a type parameter asks whether its value is `undefined`,
+        // and so do `??` and a default of a union with one in an arm.
+        let is_param =
+            |ty: smelt_hir::TypeId| matches!(mir.types.get(ty), Some(Type::TypeParam { .. }));
+        if let Rvalue::OptionalDefault { optional, .. } | Rvalue::OptionalCoalesce { optional, .. } =
+            value
             && crate::place_types::operand_ty(mir, locals, optional).is_none_or(|ty| {
                 let (base, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, ty);
-                matches!(mir.types.get(base), Some(Type::TypeParam { .. }))
+                matches!(value, Rvalue::OptionalDefault { .. }) && is_param(base)
+                    || matches!(mir.types.get(base), Some(Type::Union(arms))
+                        if arms.iter().any(|arm| is_param(*arm)))
             })
         {
             self.add(Need::Unknown);
