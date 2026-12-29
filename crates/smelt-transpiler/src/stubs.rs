@@ -546,7 +546,8 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                     ),
                 );
                 let is_row = is_typed_dict(class);
-                let is_declared = |name: &str| !(is_row && smelt_hir::is_typed_dict_member(name));
+                let is_declared =
+                    |member: &str| !(is_row && smelt_hir::is_typed_dict_member(member));
                 let fields = class.fields.iter();
                 for field in fields.filter(|field| is_declared(symbol_name(krate, field.name))) {
                     push_fmt(
