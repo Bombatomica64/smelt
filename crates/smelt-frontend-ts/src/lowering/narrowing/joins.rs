@@ -83,10 +83,12 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Before a loop `statement`, or after a `switch`: a narrowed local it
+    /// Before what a loop `statement` repeats, or after a `switch`: a narrowed local it
     /// assigns may hold any value assigned there as well.
     ///
-    /// The checker says what is assigned. Where it cannot, the narrowing stays.
+    /// The checker says what is assigned. Where it cannot, as for an item a loop
+    /// visits or a part of a destructured value, that is any value of the
+    /// local's declared type.
     pub(in crate::lowering) fn admit_reassigned(&mut self, statement: &Statement<'_>, body: &Body) {
         for (name, values) in assignments(&[statement]) {
             let Some(narrowed) = self.narrowed_type(&name) else {
@@ -97,6 +99,9 @@ impl ModuleBuilder<'_> {
                 .map(|value| self.assigned_type(value))
                 .collect();
             let Some(given) = given else {
+                if let Some(local) = self.scope.lookup(&name) {
+                    self.apply_narrowing(name, Self::local_ty(body, local));
+                }
                 continue;
             };
             let mut held = vec![narrowed];

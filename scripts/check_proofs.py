@@ -866,8 +866,8 @@ def render_called(case):
 
     def source(asked):
         [(kind, inner)] = asked.items()
-        if kind == "answer":
-            return f"(Called.answer {source(inner)})"
+        if kind in ("answer", "taken"):
+            return f"(Called.{kind} {source(inner)})"
         table = {"slot": "slot", "body": "function"}[kind]
         if inner not in numbers[table]:
             raise CaseError(f"no fact is about `{inner}`")

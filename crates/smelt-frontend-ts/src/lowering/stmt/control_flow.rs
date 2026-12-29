@@ -30,7 +30,7 @@ impl ModuleBuilder<'_> {
     /// Lower a C-style TypeScript `for` statement into HIR control-flow blocks.
     pub(in crate::lowering) fn c_for_statement(
         &mut self,
-        for_stmt: &oxc::ast::ast::ForStatement<'_>,
+        (statement, for_stmt): (&Statement<'_>, &oxc::ast::ast::ForStatement<'_>),
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
@@ -45,7 +45,7 @@ impl ModuleBuilder<'_> {
                 Self::binding_pattern_names(&declarator.id, &mut head_names);
             }
         }
-        let lowered = self.c_for_statement_in_scope(for_stmt, body, block);
+        let lowered = self.c_for_statement_in_scope((statement, for_stmt), body, block);
         self.scope.close_lexical_block(&saved, &head_names);
         lowered
     }
@@ -53,7 +53,7 @@ impl ModuleBuilder<'_> {
     /// [`Self::c_for_statement`] with the loop's lexical scope already open.
     fn c_for_statement_in_scope(
         &mut self,
-        for_stmt: &oxc::ast::ast::ForStatement<'_>,
+        (statement, for_stmt): (&Statement<'_>, &oxc::ast::ast::ForStatement<'_>),
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
@@ -80,6 +80,7 @@ impl ModuleBuilder<'_> {
             }
         }
 
+        self.admit_reassigned(statement, body);
         let cond = if let Some(test) = &for_stmt.test {
             self.expression(test, body)?
         } else {
