@@ -1,11 +1,11 @@
 //! The check of an [`Answer`]: `Settled.settled` of the proofs.
 //!
 //! [`Notes`] say, for the start of every block, which names are used from there
-//! on and where each reference may point. [`Notes::of`] finds them; nothing
-//! relies on how. [`settled`] walks each block once from its notes, asks that
+//! on and where each of them that is a reference may point. [`Notes::of`] finds
+//! them; nothing relies on how. [`settled`] walks each block once from its notes, asks that
 //! they give the notes of the blocks after it, and that no step has a clash.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use super::{Answer, Block, Body, Function, Name, Site, Step};
@@ -67,18 +67,27 @@ impl Cell {
 }
 
 /// The names used later.
-type Live = BTreeSet<Name>;
+pub(super) type Live = BTreeSet<Name>;
 
-/// The references, each with a cell it may point to.
-type Reach = BTreeSet<(Name, Cell)>;
+/// The references, each with the cells it may point to.
+type Reach = BTreeMap<Name, BTreeSet<Cell>>;
 
 /// What is known at the start of each block of a function.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Notes {
     /// The names whose value some path uses.
     live: Vec<Live>,
-    /// Where the references may point.
+    /// Where the references may point that some path uses. Without the others
+    /// they stay small in a long function.
     reach: Vec<Reach>,
+}
+
+/// The names that some path uses.
+pub(super) struct Uses {
+    /// From the start of each block on.
+    pub starts: Vec<Live>,
+    /// After each step, by block.
+    pub later: Vec<Vec<Vec<Name>>>,
 }
 
 /// What is known right after a step.
@@ -92,10 +101,7 @@ struct Moment<'a> {
 
 /// The cells `name` may point to.
 fn cells(reach: &Reach, name: Name) -> impl Iterator<Item = &Cell> {
-    reach
-        .range((name, Cell::Variable(0))..)
-        .take_while(move |(other, _)| *other == name)
-        .map(|(_, cell)| cell)
+    reach.get(&name).into_iter().flatten()
 }
 
 /// One function under an answer.
@@ -141,12 +147,13 @@ impl Decided<'_> {
         let Some(filled) = step.fills().filter(|name| !self.owns(*name)) else {
             return;
         };
-        let cells: Vec<Cell> = match *step {
-            Step::Fresh { place, .. } => vec![Cell::Temporary(place)],
-            Step::Site { site, .. } if self.answer.copies(site) => vec![Cell::Temporary(site)],
-            Step::Site { from, .. } if self.owns(from) => vec![Cell::Variable(from)],
-            Step::Site { from, .. } => cells(reach, from).cloned().collect(),
-            Step::Part { site, .. } if self.answer.copies(site) => vec![Cell::Temporary(site)],
+        let cells: BTreeSet<Cell> = match *step {
+            Step::Fresh { place, .. } => BTreeSet::from([Cell::Temporary(place)]),
+            Step::Site { site, .. } | Step::Part { site, .. } if self.answer.copies(site) => {
+                BTreeSet::from([Cell::Temporary(site)])
+            }
+            Step::Site { from, .. } if self.owns(from) => BTreeSet::from([Cell::Variable(from)]),
+            Step::Site { from, .. } => reach.get(&from).cloned().unwrap_or_default(),
             Step::Part { site, to, from, .. } => {
                 let within: Vec<Cell> = if self.owns(from) {
                     vec![Cell::Variable(from)]
@@ -157,10 +164,11 @@ impl Decided<'_> {
                 let parts = within.into_iter();
                 parts.filter_map(|cell| cell.part(to, site)).collect()
             }
-            Step::Change(..) | Step::Look(..) | Step::Ends(_) | Step::Call { .. } => Vec::new(),
+            Step::Change(..) | Step::Look(..) | Step::Ends(_) | Step::Call { .. } => {
+                BTreeSet::new()
+            }
         };
-        reach.retain(|(name, _)| *name != filled);
-        reach.extend(cells.into_iter().map(|cell| (filled, cell)));
+        reach.insert(filled, cells);
     }
 
     /// Whether `step` has no clash, `at` which it is taken.
@@ -236,13 +244,21 @@ impl Decided<'_> {
             is_fine
                 && first.is_subset(live)
                 && block.next.iter().all(|next| {
-                    notes
-                        .reach
-                        .get(*next)
-                        .is_some_and(|known| points.is_subset(known))
+                    let known = notes.reach.get(*next).zip(notes.live.get(*next));
+                    known.is_some_and(|(known, used)| has_all(known, used, &points))
                 })
         })
     }
+}
+
+/// Whether `known` has every cell that `points` has for the names `used`.
+fn has_all(known: &Reach, used: &Live, points: &Reach) -> bool {
+    used.iter()
+        .filter_map(|name| Some((name, points.get(name)?)))
+        .all(|(name, cells)| match known.get(name) {
+            Some(noted) => cells.is_subset(noted),
+            None => cells.is_empty(),
+        })
 }
 
 /// The names used from the start of `block` on, and those used after each of its
@@ -267,17 +283,19 @@ fn lives(block: &Block, known: &[Live]) -> (Live, Vec<Live>) {
     (later, after)
 }
 
-/// The names used after each step of `body`, by block.
-pub(super) fn later_uses(body: &Body) -> Vec<Vec<Vec<Name>>> {
-    let live = Notes::live(body);
-    let after = |block| lives(block, &live).1;
-    body.blocks
-        .iter()
-        .map(|block| {
-            let steps = after(block).into_iter();
+impl Uses {
+    /// The names that the paths of `body` use.
+    pub(super) fn of(body: &Body) -> Self {
+        let starts = Notes::live(body);
+        let after = |block| {
+            let steps = lives(block, &starts).1.into_iter();
             steps.map(|names| names.into_iter().collect()).collect()
-        })
-        .collect()
+        };
+        Self {
+            later: body.blocks.iter().map(after).collect(),
+            starts,
+        }
+    }
 }
 
 impl Notes {
@@ -315,10 +333,19 @@ impl Notes {
                     decided.advance(step, &mut points);
                 }
                 for next in &block.next {
-                    if let Some(known) = notes.reach.get_mut(*next) {
-                        let before = known.len();
-                        known.extend(points.iter().cloned());
-                        changed |= known.len() != before;
+                    let (Some(known), Some(used)) =
+                        (notes.reach.get_mut(*next), notes.live.get(*next))
+                    else {
+                        continue;
+                    };
+                    for (name, cells) in used
+                        .iter()
+                        .filter_map(|name| Some((name, points.get(name)?)))
+                    {
+                        let noted = known.entry(*name).or_default();
+                        let before = noted.len();
+                        noted.extend(cells.iter().cloned());
+                        changed |= noted.len() != before;
                     }
                 }
             }
