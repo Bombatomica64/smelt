@@ -1769,15 +1769,7 @@ impl ModuleBuilder<'_> {
                             param.ty = self.intern_type(Type::Optional(param.ty, smelt_hir::Absence::Undefined));
                         }
                     }
-                    let function_ty = self.intern_type(Type::Function(FunctionType {
-                        params: sig.params.iter().map(|param| param.ty).collect(),
-                        rest: None,
-                        required_params: sig.required_params,
-                        mutable_params: Vec::new(),
-                        return_ty: sig.return_ty,
-                        is_async: sig.is_async,
-                        may_throw: false,
-                    }));
+                    let function_ty = self.intern_type(Type::Function(sig.function_type()));
                     fields.push(Field {
                         name: sig.name,
                         ty: function_ty,

@@ -572,13 +572,9 @@ impl FunctionEmitter<'_> {
     fn erased_callable_type(&self, may_fail: bool) -> Result<FunctionType, EmitError> {
         let unknown = self.type_id(Type::Unknown)?;
         Ok(FunctionType {
-            params: vec![self.type_id(Type::List(unknown))?],
             rest: Some(0),
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: unknown,
-            is_async: false,
             may_throw: may_fail,
+            ..FunctionType::new(vec![self.type_id(Type::List(unknown))?], unknown)
         })
     }
 

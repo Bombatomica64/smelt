@@ -385,13 +385,9 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
         Ok(smelt_hir::FunctionType {
-            params,
             rest: function.rest.and_then(|index| index.checked_sub(1)),
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: function.return_ty,
             is_async: function.is_async,
-            may_throw: false,
+            ..smelt_hir::FunctionType::new(params, function.return_ty)
         })
     }
 

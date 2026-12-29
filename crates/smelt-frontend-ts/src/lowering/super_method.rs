@@ -363,13 +363,11 @@ impl ModuleBuilder<'_> {
             .required_params
             .map(|required| required.saturating_sub(1));
         let ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: params.iter().map(|param| param.ty).collect(),
             rest,
             required_params,
-            mutable_params: Vec::new(),
+            params: params.iter().map(|param| param.ty).collect(),
             return_ty,
-            is_async: function.is_async,
-            may_throw: false,
+            ..function.function_type()
         }));
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {

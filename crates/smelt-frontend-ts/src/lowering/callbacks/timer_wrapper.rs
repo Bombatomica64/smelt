@@ -200,13 +200,9 @@ impl ModuleBuilder<'_> {
         let body_id = self.ctx.krate.push_body(closure_body);
 
         let wrapper_fn = FunctionType {
-            params: Vec::new(),
-            rest: None,
             required_params: Some(0),
-            mutable_params: Vec::new(),
-            return_ty: none_ty,
-            is_async: false,
             may_throw: callback_fn.may_throw,
+            ..FunctionType::new(Vec::new(), none_ty)
         };
         let wrapper_ty = self.ctx.krate.types.intern(Type::Function(wrapper_fn));
 

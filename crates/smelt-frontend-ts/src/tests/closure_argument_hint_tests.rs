@@ -157,3 +157,50 @@ export const n = apply(["x", "y"], (a) => a.length);
     ensure_eq!(ctx.krate.types.get(item).cloned(), Some(Type::String));
     Ok(())
 }
+
+/// The function type of the parameter `f` of `take`.
+fn taken_function(ctx: &HirCtx) -> Result<smelt_hir::FunctionType, String> {
+    let taken = ctx.krate.items.iter().find_map(|item| match item {
+        Item::Function(function) if ctx.krate.symbols.get(function.name) == Some("take") => {
+            function.params.first().map(|param| param.ty)
+        }
+        _ => None,
+    });
+    match taken.and_then(|ty| ctx.krate.types.get(ty)) {
+        Some(Type::Function(function)) => Ok(function.clone()),
+        other => Err(format!("`take` takes no function: {other:?}")),
+    }
+}
+
+#[test]
+fn typeof_a_function_is_the_type_of_its_value() -> Result<(), String> {
+    // `b` can be left out through `typeof join` as through `join`.
+    let mut ctx = HirCtx::new();
+    lower_ok(
+        ts!(r"
+function join(a: string, b?: string, ...more: string[]): string { return a; }
+export function take(f: typeof join): string { return f('a'); }
+"),
+        &mut ctx,
+    )?;
+    let taken = taken_function(&ctx)?;
+    ensure!(taken.required_params == Some(1), "{taken:?}");
+    ensure!(taken.rest == Some(2), "{taken:?}");
+    Ok(())
+}
+
+#[test]
+fn an_interface_method_keeps_its_parameter_list() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    lower_ok(
+        ts!(r"
+interface Log<T> { all(first: T, second?: T, ...more: T[]): number; }
+export function take(f: Log<number>['all']): number { return f(1); }
+"),
+        &mut ctx,
+    )?;
+    let taken = taken_function(&ctx)?;
+    ensure!(taken.required_params == Some(1), "{taken:?}");
+    ensure!(taken.rest == Some(2), "{taken:?}");
+    Ok(())
+}
