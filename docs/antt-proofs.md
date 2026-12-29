@@ -52,6 +52,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
 | `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means. `walk_checks.rs` asks the same summary, counting writes to maps, sets, records and dicts, whether a loop leaves what it walks alone: it then steps over the storage itself, and a Python one drops its size check. Counting only the writes that can take a property away, it asks whether a `for...in` may skip the test that its key is still there |
 | `Captures` | `reassigned_after` in `capture_paths.rs`: may a closure copy the variable it captures? | `copied_sound`: after `copied`, whatever the body runs next leaves the captured variable as it was. `older_kept`: a variable that has started anew leaves the older one alone |
+| `Loan` | `loan.rs`: may a value read out of cells that others share be read in place instead of copied? | `place_sound`: where the answer is `place`, no borrowed cell is written while the value may still be used, by the body, a call or code that runs while it waits, so nothing panics; and each holds what it held at the read. `used_held`: every use is at such a point. Which kinds of write end the loan is a parameter |
 | `Compared` | `lists_only_compared` in `compared_lists.rs`: may a list read out of an erased array, or the lists of a dictionary read out of an erased object, hold copies of their elements? | `compared_sound`: where every statement between the conversion and the operation that reads the list only builds a value, the operation reads what the array held at the conversion. `dictionary_sound`: the same for the array at every key of a dictionary. `acting_differs`: one other statement is enough for the two to differ. That the statements the Rust lists as building write no list is tested, not proved |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
 | `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
@@ -210,6 +211,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   beside the object, and that a read at the `int32` type then throws and does not cut it. The *list*,
   map or set around such records is still a copy: a `push` through the wider name does not reach the
   other one. No number is cut by that, and nothing refuses it;
+- for `Loan`: that the points of a body name every write a statement can make, with its kind, and every edge
+  of a throw (what a call writes is `Calls`); that two cells of different kinds are different cells; and
+  that the generated Rust gives the borrow back as soon as the value cannot be used any more;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.
@@ -329,6 +333,22 @@ A block is its steps and the blocks that may run next. The closure is made just 
   assigns the variable before it starts anew. `"copied"` where the file says `"shared"` is a **wrong value**.
 
 The Rust test is `the_walk_answers_the_shared_cases` in `capture_paths.rs`.
+
+### `loans.json`
+
+```json
+{"name": "a_loop_reads_it_anew", "ends": [0], "points": [[["read"], [1]], [["use"], [2]], [[{"write": [0]}], [0, 3]], [[], []]], "answer": "place"}
+```
+
+A point is what it does and the points that may run next, those of a throw included.
+
+- `"read"` reads the value anew, `"use"` uses it, `"wait"` lets other code run, and `{"write": [k, ..]}` may
+  write cells of these kinds.
+- `ends`: the kinds of the cells that are borrowed, the variable the path starts from among them.
+- `answer`: `"place"` if no point where the value may still be used writes one of them or waits, else
+  `"copy"`. `"place"` where the file says `"copy"` is a **panic** in the program.
+
+The Rust test is `the_loan_answers_the_shared_cases` in `loan.rs`.
 
 ### `seen.json`
 
@@ -791,3 +811,17 @@ In `Open` (2026-12-27). Each was refused by the theorem named.
 | a use of any value that asks first | `whole_sound` |
 | a wider slot that takes every value | `wider_sound` |
 | the declared type answering for a value kept beside the record | `answer_sound` |
+
+Planted defects in `Loan` (2026-12-29, each restored after):
+
+| Planted | Refused at | Cases that fail |
+| --- | --- | --- |
+| a wait let off | `unwritten` | 2 |
+| only a point that uses the value counts | `came_live` | 11 |
+| a read that does not start the value anew, which is sound | `used_held` | 3 |
+| only the first of the next points | `next_live` | 2 |
+| only the first kind a point writes | `not_ended` | 1 |
+| the test of the kind turned round | `not_ended` | 11 |
+| `live` not checked | `at_point` | 0 |
+| always `place` | `place_sound` | 12 |
+| a use not counted | `came_live` | 12 |
