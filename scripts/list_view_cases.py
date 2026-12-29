@@ -44,6 +44,7 @@ WRITERS = {
     "union_method": "boxOrCrate(xs, i).put(i)",
     "optional_method": "(maybePuts(box).put?.(i) ?? 0)",
     "bound_method": "box.put.bind(box)(i)",
+    "replaced": "(xs = [fresh(5), fresh(6), fresh(7)]).length",
 }
 
 # The same for an element reached through objects: what a called function does to
@@ -274,6 +275,19 @@ function either(xs: Item[], ys: Item[], first: boolean): string {
   return out + ys.length;
 }
 
+function chosen(xs: Item[], ys: Item[], first: boolean): string {
+  const item = first ? xs[0] : ys[1];
+  const out = show(item) + show(item);
+  xs.push(fresh(7));
+  return out + ys.push(fresh(8));
+}
+
+function chosenAndUsed(xs: Item[], ys: Item[], first: boolean): string {
+  const item = first ? xs[0] : ys[ys.push(fresh(6)) - 1];
+  xs.push(fresh(7));
+  return show(item) + xs.length + ys.length;
+}
+
 function renamed(xs: Item[]): string {
   let list = xs;
   const item = list[0];
@@ -301,6 +315,8 @@ async function main(): Promise<void> {
   console.log("either", either(start(), start(), true), either(start(), start(), false));
   const one = start();
   console.log("either, one list", either(one, one, true));
+  console.log("chosen", chosen(start(), start(), true), chosen(one, one, false));
+  console.log("chosenAndUsed", chosenAndUsed(one, one, true), chosenAndUsed(start(), start(), false));
   console.log("renamed", renamed(start()));
 }
 

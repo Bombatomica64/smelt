@@ -47,6 +47,8 @@ pub(crate) type Name = usize;
 
 /// A place that hands a value on. Numbered over the whole program.
 pub(crate) type Site = usize;
+/// A site, the name it fills and the one it reads.
+pub(crate) type Handing = (Site, Name, Name);
 
 /// A function of the program.
 pub(crate) type Function = usize;
@@ -144,7 +146,7 @@ impl Step {
     }
 
     /// The site this step is, with the name it fills and the one it reads.
-    pub(crate) const fn hands(&self) -> Option<(Site, Name, Name)> {
+    pub(crate) const fn hands(&self) -> Option<Handing> {
         match self {
             Self::Site { site, to, from, .. } | Self::Part { site, to, from, .. } => {
                 Some((*site, *to, *from))

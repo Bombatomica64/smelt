@@ -15,13 +15,22 @@ use super::method_walk::walk_parts;
 use super::{Analysis, BodyFacts, Frame, LocalTarget, ReqKey, Site, for_each_site};
 use crate::{BodyOwner, LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator};
 
+/// A statement of a body, or its terminator.
+type BodySite = (BodyOwner, Site);
+/// A list that a statement may write unless the callers keep to these.
+type Waiting = (BodySite, LocalId, Vec<ReqKey>);
+
 /// The lists whose elements each statement may write, of those the program reads
 /// an element of or walks with an array method.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
+)]
 pub(crate) struct ListWrites {
     /// By body, block position and statement, the terminator last. Each list
     /// once, in the order of the locals.
-    written: HashMap<(BodyOwner, Site), Vec<LocalId>>,
+    written: HashMap<BodySite, Vec<LocalId>>,
     /// The variables that a closure puts another value in.
     rebound: HashSet<(BodyOwner, LocalId)>,
 }
@@ -31,9 +40,9 @@ impl ListWrites {
     pub(crate) fn compute(mir: &Mir) -> Self {
         let mut analysis = Analysis::new(mir);
         analysis.solve_effects();
-        let mut written: HashMap<(BodyOwner, Site), Vec<LocalId>> = HashMap::new();
+        let mut written: HashMap<BodySite, Vec<LocalId>> = HashMap::new();
         // What the callers must keep to for a list to stay as it is.
-        let mut waiting: Vec<((BodyOwner, Site), LocalId, Vec<ReqKey>)> = Vec::new();
+        let mut waiting: Vec<Waiting> = Vec::new();
         for body in &analysis.bodies {
             let lists = analysis.lists_read(body);
             if lists.is_empty() {
@@ -75,7 +84,9 @@ impl ListWrites {
                 written.entry(key).or_default().push(list);
             }
         }
-        written.values_mut().for_each(|lists| lists.sort_unstable());
+        for lists in written.values_mut() {
+            lists.sort_unstable();
+        }
         Self {
             written,
             rebound: written_captures(mir)

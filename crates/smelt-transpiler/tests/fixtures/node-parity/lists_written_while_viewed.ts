@@ -3657,6 +3657,152 @@ function bound_method_caught_after(xs: Item[], ys: Item[], box: Box, given: (i: 
   console.log("bound_method caught_after", out, xs.map((it) => it.name).join());
 }
 
+function replaced_before(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item) + show(item);
+    n += (xs = [fresh(5), fresh(6), fresh(7)]).length;
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = replaced_before(xs, xs, new Box(xs), put_it, put_it);
+  console.log("replaced before", out, xs.map((it) => it.name).join());
+}
+
+function replaced_after(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    n += (xs = [fresh(5), fresh(6), fresh(7)]).length;
+    out += show(item);
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = replaced_after(xs, xs, new Box(xs), put_it, put_it);
+  console.log("replaced after", out, xs.map((it) => it.name).join());
+}
+
+function replaced_argument(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += both(item, (xs = [fresh(5), fresh(6), fresh(7)]).length);
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = replaced_argument(xs, xs, new Box(xs), put_it, put_it);
+  console.log("replaced argument", out, xs.map((it) => it.name).join());
+}
+
+function replaced_returned(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += (xs = [fresh(5), fresh(6), fresh(7)]).length;
+      return out + n;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = replaced_returned(xs, xs, new Box(xs), put_it, put_it);
+  console.log("replaced returned", out, xs.map((it) => it.name).join());
+}
+
+function replaced_broken(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    out += show(item);
+    if (item.name.length > 2) {
+      n += (xs = [fresh(5), fresh(6), fresh(7)]).length;
+      break;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = replaced_broken(xs, xs, new Box(xs), put_it, put_it);
+  console.log("replaced broken", out, xs.map((it) => it.name).join());
+}
+
+function replaced_caught(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    try {
+      out += check(item);
+    } catch {
+      n += (xs = [fresh(5), fresh(6), fresh(7)]).length;
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = replaced_caught(xs, xs, new Box(xs), put_it, put_it);
+  console.log("replaced caught", out, xs.map((it) => it.name).join());
+}
+
+function replaced_caught_after(xs: Item[], ys: Item[], box: Box, given: (i: number) => number, loose: any): string {
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < xs.length && i < 3; i++) {
+    const item = xs[i];
+    try {
+      out += check(item);
+    } catch {
+      n += (xs = [fresh(5), fresh(6), fresh(7)]).length;
+      out += show(item);
+    }
+  }
+  return out + n;
+}
+
+{
+  const xs = start();
+  shared = xs;
+  const put_it = (i: number): number => put(xs, i);
+  const out = replaced_caught_after(xs, xs, new Box(xs), put_it, put_it);
+  console.log("replaced caught_after", out, xs.map((it) => it.name).join());
+}
+
 function list_written_before(rack: Rack): string {
   let out = "";
   let n = 0;
@@ -4546,6 +4692,19 @@ function either(xs: Item[], ys: Item[], first: boolean): string {
   return out + ys.length;
 }
 
+function chosen(xs: Item[], ys: Item[], first: boolean): string {
+  const item = first ? xs[0] : ys[1];
+  const out = show(item) + show(item);
+  xs.push(fresh(7));
+  return out + ys.push(fresh(8));
+}
+
+function chosenAndUsed(xs: Item[], ys: Item[], first: boolean): string {
+  const item = first ? xs[0] : ys[ys.push(fresh(6)) - 1];
+  xs.push(fresh(7));
+  return show(item) + xs.length + ys.length;
+}
+
 function renamed(xs: Item[]): string {
   let list = xs;
   const item = list[0];
@@ -4573,6 +4732,8 @@ async function main(): Promise<void> {
   console.log("either", either(start(), start(), true), either(start(), start(), false));
   const one = start();
   console.log("either, one list", either(one, one, true));
+  console.log("chosen", chosen(start(), start(), true), chosen(one, one, false));
+  console.log("chosenAndUsed", chosenAndUsed(one, one, true), chosenAndUsed(start(), start(), false));
   console.log("renamed", renamed(start()));
 }
 

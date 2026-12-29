@@ -41,11 +41,11 @@ pub fn live(points: &[Point]) -> Vec<bool> {
     }
     let mut found = vec![false; points.len()];
     let mut pending: Vec<usize> = Vec::new();
-    let mut mark = |index: usize, pending: &mut Vec<usize>| {
-        if let Some(seen) = found.get_mut(index)
+    let mut mark = |at: usize, open: &mut Vec<usize>| {
+        if let Some(seen) = found.get_mut(at)
             && !std::mem::replace(seen, true)
         {
-            pending.push(index);
+            open.push(at);
         }
     };
     for (index, point) in points.iter().enumerate() {
@@ -70,7 +70,7 @@ pub fn ended_at(points: &[Point], live: &[bool]) -> Option<usize> {
     points
         .iter()
         .zip(live)
-        .position(|(point, live)| *live && point.ends)
+        .position(|(point, is_live)| *is_live && point.ends)
 }
 
 #[cfg(test)]
@@ -119,12 +119,13 @@ mod tests {
 
     #[test]
     fn the_loan_answers_the_shared_cases() {
-        let file: serde_json::Value =
-            serde_json::from_str(include_str!("../../../proofs/cases/loans.json"))
-                .expect("the shared cases are JSON");
-        let cases = file["cases"].as_array().expect("a list of cases");
-        assert!(!cases.is_empty());
-        for case in cases {
+        let text = include_str!("../../../proofs/cases/loans.json");
+        let cases: Vec<serde_json::Value> = serde_json::from_str(text)
+            .ok()
+            .and_then(|file: serde_json::Value| file.get("cases")?.as_array().cloned())
+            .unwrap_or_default();
+        assert_ne!(cases.len(), 0, "the shared cases are a list");
+        for case in &cases {
             let points = points(case);
             let answer = if ended_at(&points, &live(&points)).is_none() {
                 "place"

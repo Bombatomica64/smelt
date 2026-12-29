@@ -97,6 +97,7 @@ fn lists_written_while_viewed() -> TestResult {
         "to_json",
         "comparator",
         "iterator",
+        "replaced",
     ] {
         for shape in ["before", "returned", "broken"] {
             let name = format!("{writer}_{shape}");

@@ -166,6 +166,13 @@ bound_method returned a: bbb:x 3 a,new1,cc
 bound_method broken a: bbb:x 3 a,new1,cc
 bound_method caught a: cc:y+z 3 a,new1,cc
 bound_method caught_after a: bbb:x cc:y+z 3 a,new1,cc
+replaced before a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 a,bbb,cc
+replaced after a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 a,bbb,cc
+replaced argument a: 3 new6:n6 3 new7:n7 3 0 a,bbb,cc
+replaced returned a: bbb:x 3 a,bbb,cc
+replaced broken a: bbb:x 3 a,bbb,cc
+replaced caught a: 6 a,bbb,cc
+replaced caught_after a: bbb:x new7:n7 6 a,bbb,cc
 list_written before a: a: bbb:x bbb:x cc:y+z cc:y+z 15 new0,new1,new2,new0,new1,new2 a+bbb+cc,a+bbb+cc
 list_written after a: a: bbb:x bbb:x cc:y+z cc:y+z 15 new0,new1,new2,new0,new1,new2 a+bbb+cc,a+bbb+cc
 list_written argument a: 4 bbb:x 5 cc:y+z 6 0 new0,new1,new2,new0,new1,new2 a+bbb+cc,a+bbb+cc
@@ -214,4 +221,6 @@ yielded a: |a: |new1:n1 |new1:n1 |new2:n2 |new2:n2
 nested bbb:x bbb:x 341
 either bbb:x bbb:x 44 a: a: 44
 either, one list bbb:x bbb:x 45
+chosen a: a: 4 bbb:x bbb:x 7
+chosenAndUsed a: 88 new6:n6 44
 renamed a: a: 12

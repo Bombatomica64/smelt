@@ -253,9 +253,11 @@ fn a_field_that_is_only_looked_at_is_read_in_place() {
 fn a_field_of_a_variable_that_is_given_away_is_no_reference() {
     let given = "const name = u.name; into.push(u); return name.length + name.length;";
     assert!(!refers(given, "name"));
-    let through =
-        "const street = u.home.street; into.push(u); return street.length + street.length;";
-    assert!(!refers(through, "street"));
+    // `home` owns a copy then, and `street` refers to that.
+    let through = "const home = u.home; const street = home.street; into.push(u);\n\
+         return street.length + street.length;";
+    assert!(!refers(through, "home"));
+    assert!(refers(through, "street"));
 }
 
 /// A reference holds no copy, so a local that is given one somewhere owns.

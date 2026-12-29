@@ -2234,9 +2234,9 @@ impl FunctionEmitter<'_> {
                 "{union_enum_name}::M{index}(smelt_union_arm) => &{stored}"
             ));
         }
-        let arms = arms.join(", ");
+        let arms_text = arms.join(", ");
         Ok(Some(RustExpr::chain(format!(
-            "(*match &{} {{ {arms} }})",
+            "(*match &{} {{ {arms_text} }})",
             self.local_value(*base)?.tight()
         ))))
     }

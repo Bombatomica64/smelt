@@ -281,13 +281,13 @@ impl FunctionEmitter<'_> {
         base: LocalId,
         index: &Operand,
         negative: NegativeIndex,
-        bounds: &smelt_mir::IndexBounds,
+        bounds: &IndexBounds,
         item_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let base_text = self.local_value(base)?;
-        let index_text =
+        let normalized =
             self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
-        let index_text = index_text.delimited();
+        let index_text = normalized.delimited();
         if *bounds == IndexBounds::ProvenInBounds {
             return Ok(RustExpr::chain(format!(
                 "::std::cell::Ref::map({}.borrow(), |smelt_list| &smelt_list[{index_text}])",
@@ -344,11 +344,11 @@ impl FunctionEmitter<'_> {
     /// Writes the end of the views that are no longer used when `at` starts: a
     /// statement, or the callee of the call its block consists of.
     pub(super) fn give_back_before<T>(&self, at: &T, out: &mut String) -> Result<(), EmitError> {
-        let Some(at) = self.given_back().get(&std::ptr::from_ref(at).cast()) else {
+        let Some(ends) = self.given_back().get(&std::ptr::from_ref(at).cast()) else {
             return Ok(());
         };
-        at.written.set(true);
-        self.give_back(&at.before, out)
+        ends.written.set(true);
+        self.give_back(&ends.before, out)
     }
 
     /// Writes the end of the views that `statement`, just written, is the last
@@ -514,20 +514,20 @@ impl FunctionEmitter<'_> {
                     view.lists.iter().all(|list| binds(list).unwrap_or(false))
                 })
                 .map(|(local, view)| {
-                    let copied = view.copied.iter();
-                    let copied: HashSet<_> = copied
-                        .filter_map(|(block, statement)| {
-                            let block = self.function.blocks.get(*block)?;
+                    let places = view.copied.iter();
+                    let copied: HashSet<_> = places
+                        .filter_map(|(row, statement)| {
+                            let block = self.function.blocks.get(*row)?;
                             block.statements.get(*statement)?.value()
                         })
                         .map(std::ptr::from_ref)
                         .collect();
-                    let view = ElementView {
+                    let held = ElementView {
                         lists: view.lists.clone(),
                         may_hold: !copied.is_empty() || self.element_read_answers_missing(*local),
                         copied,
                     };
-                    (*local, view)
+                    (*local, held)
                 })
                 .collect()
         })
