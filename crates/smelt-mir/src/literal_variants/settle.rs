@@ -376,6 +376,16 @@ impl Rewriter<'_> {
                 self.given(value, union, before);
                 self.given.get(&Slot::Global(*global)).copied()
             }
+            // One of the two values: both as the enum of the variable it goes to.
+            Rvalue::OptionalCoalesce { optional, fallback }
+            | Rvalue::OptionalDefault { optional, fallback }
+                if let Some(local) = into
+                    && let Some(union) = self.union_of(local) =>
+            {
+                self.fitted(optional, union, before);
+                self.fitted(fallback, union, before);
+                Some(self.locals.get(local.index())?.ty)
+            }
             // Whether it is the empty text, or absent.
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToBool,
@@ -394,6 +404,23 @@ impl Rewriter<'_> {
                 value.reads_mut(|operand| self.text(operand, before));
                 None
             }
+        }
+    }
+
+    /// `operand`, whose texts are all of `union`, as that enum.
+    fn fitted(&mut self, operand: &mut Operand, union: u32, before: &mut Vec<Statement>) {
+        self.given(operand, Some(union), before);
+        if let Some(local) = operand.local()
+            && self.union_of(local) != Some(union)
+            && let Some(text) = self.texts.get(local.index()).copied()
+        {
+            let ty = with_union(self.types, text, union);
+            let dest = self.temporary(local, Some(ty));
+            let value = Rvalue::Use(std::mem::replace(
+                operand,
+                Operand::Move(Place::Local(dest)),
+            ));
+            before.push(Statement::Assign { dest, value });
         }
     }
 

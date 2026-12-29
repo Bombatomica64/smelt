@@ -1,0 +1,53 @@
+fast 32 fast <fast:4>FAST fast
+slow undefined false string {"m":"fast","l":["fast"]}
+1
+false [ 'fast' ] { mode: 'fast' }
+off true off1
+true true
+fast fast fast
+slow on slow
+fast off slow
+slow fast off slow fast null slow fast
+slow null slow
+slow fast slow
+fast
+slow
+true fast
+slow off slow null txt slow null undef
+fast fast off fast fast fast slow fast
+slow slow fast fast fast off slow off fast slow fast slow slow
+1,2,3,7,7,4,5,7,6 [
+  '<',    '<=',
+  '',     'a-b',
+  'a_b',  'self',
+  'Self', '1st',
+  'é'
+]
+< 1
+<= 2
+empty
+a-b 7
+a_b 7
+self 4
+Self 5
+1st 7
+é 6
+none slow fast slow slow fast none fast
+null true slow slow true
+4 fast
+fast 1 string
+fast other false slow
+slow fast
+fast
+slow
+2 6 9
+fast
+no slow
+slow slow fast {"mode":"fast"}
+Map(2) { 'fast' => 2, 'slow' => 1 } [ 'fast', 'slow' ]
+S
+true fast
+weird false
+slow [ 'slow', 'fast' ]
+slow slow! slowslow SLOW true
+slow fast false true

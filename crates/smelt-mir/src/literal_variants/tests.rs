@@ -259,3 +259,35 @@ fn a_captured_variable_has_one_type() {
     let cast = source.replace("mode = 'slow'", "mode = String(n) as Mode");
     check(&cast, "mode", "string");
 }
+
+/// A value of texts written in the program, stored in a variable of a union.
+#[test]
+fn written_texts_have_the_union_they_go_to() {
+    let source = "export function f(n: number): void {
+  const picked = n > 1 ? 'fast' : 'slow';
+  let mode: Mode = picked;
+  if (n > 2) mode = 'fast';
+  console.log(picked, mode);
+}
+";
+    check(source, "picked", "fast|slow");
+    // The other way round, its texts are given to a string.
+    check(
+        &source.replace("mode: Mode", "mode: string"),
+        "picked",
+        "string",
+    );
+}
+
+/// `a ?? b` is one of its two values.
+#[test]
+fn a_fallback_goes_into_the_enum() {
+    let source = "export function f(given: Mode | undefined, text: string): void {
+  let mode: Mode = given ?? 'slow';
+  if (text === 'x') mode = 'fast';
+  console.log(mode, text);
+}
+";
+    check(source, "mode", "fast|slow");
+    check(&source.replace("'slow'", "text as Mode"), "mode", "string");
+}

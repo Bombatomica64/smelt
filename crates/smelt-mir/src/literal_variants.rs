@@ -20,9 +20,8 @@
 //! The one its declaration states ([`smelt_hir::literal_texts`]). A variable without an
 //! annotation has that of what it is given: `const picked = mode`. Where it is given
 //! values of several, it has the one that includes the others, and none when no one
-//! does. One that is only given texts written in the program declares no union, and
-//! is a string. A temporary of the compiler, which nobody could annotate, then has the
-//! union of what it is stored in.
+//! does. One that is only given texts written in the program has the union of what it is
+//! stored in, and is a string if it goes nowhere.
 //!
 //! A union is its set of texts: two aliases of one set are one enum.
 
@@ -63,12 +62,10 @@ impl<'mir> LiteralVariants<'mir> {
         let definitions = definitions::of_mir(mir, Follow::Whole);
         let declared = declared_unions(mir);
         let held = held_texts(&declared, &definitions);
-        let unions = with_given_unions(mir, declared, &definitions);
+        let unions = with_given_unions(mir, declared, &definitions, &held);
         let enums = unions
             .into_iter()
-            .filter(|(slot, texts)| {
-                held.get(slot).is_none_or(|held| held.is_only(texts)) && has_own_type(mir, *slot)
-            })
+            .filter(|(slot, texts)| holds_only(&held, *slot, texts) && has_own_type(mir, *slot))
             .collect();
         Self {
             enums: agreed(mir, enums),
@@ -250,32 +247,31 @@ fn sources<'all, 'mir>(
 }
 
 /// `declared`, with the union of each text variable that declares none: that of its
-/// values. A temporary whose values have none has that of the variables it goes to, as
-/// the one for the value of `n > 1 ? "fast" : "slow"` does.
+/// values if it holds only texts of it, else that of the variables it goes to. So the
+/// value of `n > 1 ? "fast" : "slow"` has the union of what it is stored in.
 fn with_given_unions<'mir>(
     mir: &Mir,
     declared: HashMap<Slot, Texts<'mir>>,
     definitions: &Definitions<'mir>,
+    held: &HashMap<Slot, Held<'mir>>,
 ) -> HashMap<Slot, Texts<'mir>> {
-    let pairs = || {
-        sources(definitions).filter_map(|(slot, source)| match source {
-            Source::Slot(read) | Source::Tested(read) => Some((read, slot)),
-            Source::Text(_) | Source::Caller => None,
-        })
-    };
-    let given = pairs().filter(|(_, slot)| !declared.contains_key(slot));
-    let given = joined_unions(mir, &declared, given);
-    let taken = pairs().filter(|(read, _)| !given.contains_key(read) && is_temporary(mir, *read));
-    joined_unions(mir, &given, taken.map(|(read, slot)| (slot, read)))
+    let given = sources(definitions).filter_map(|(slot, source)| match source {
+        Source::Slot(read) | Source::Tested(read) => Some((read, slot)),
+        Source::Text(_) | Source::Caller => None,
+    });
+    let given = given.filter(|(_, slot)| !declared.contains_key(slot));
+    let mut unions = joined_unions(mir, &declared, given);
+    unions.retain(|slot, texts| declared.contains_key(slot) || holds_only(held, *slot, texts));
+    let taken = copies(definitions).filter(|(read, _)| !unions.contains_key(read));
+    joined_unions(mir, &unions, taken.map(|(read, slot)| (slot, read)))
 }
 
-/// Whether `slot` is no variable of the source.
-fn is_temporary(mir: &Mir, slot: Slot) -> bool {
-    let Slot::Local(owner, local) = slot else {
-        return false;
-    };
-    let decl = mir.body(owner).and_then(|body| body.local_decl(local));
-    decl.is_some_and(|decl| decl.kind == LocalKind::Temp)
+/// Each variable whose whole value another is given, with that other one.
+fn copies(definitions: &Definitions<'_>) -> impl Iterator<Item = (Slot, Slot)> {
+    sources(definitions).filter_map(|(slot, source)| match source {
+        Source::Slot(read) => Some((read, slot)),
+        Source::Text(_) | Source::Tested(_) | Source::Caller => None,
+    })
 }
 
 /// `unions` spread along `pairs`. A text variable that gets several has the one that
@@ -337,6 +333,11 @@ impl Spread for Held<'_> {
     }
 }
 
+/// Whether every text of `slot` is one of `union`.
+fn holds_only(held: &HashMap<Slot, Held<'_>>, slot: Slot, union: Texts<'_>) -> bool {
+    held.get(&slot).is_none_or(|held| held.is_only(union))
+}
+
 /// The texts each variable holds. A caller outside the program gives a parameter one of
 /// the union it is `declared` with, and any text where that is none.
 fn held_texts<'mir>(
@@ -366,11 +367,7 @@ fn held_texts<'mir>(
     };
     let stated = definitions.0.iter();
     let stated = stated.map(|(slot, made)| (*slot, own(*slot, made)));
-    let copies = sources(definitions).filter_map(|(slot, source)| match source {
-        Source::Slot(read) => Some((read, slot)),
-        Source::Text(_) | Source::Tested(_) | Source::Caller => None,
-    });
-    spread(stated.collect(), copies)
+    spread(stated.collect(), copies(definitions))
 }
 
 #[cfg(test)]

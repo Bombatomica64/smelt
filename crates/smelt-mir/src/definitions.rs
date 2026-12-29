@@ -525,6 +525,11 @@ impl<'mir> Reader<'mir> {
         {
             return self.operand(operand);
         }
+        if let Rvalue::OptionalCoalesce { optional, fallback }
+        | Rvalue::OptionalDefault { optional, fallback } = value
+        {
+            return self.operand(optional).with(self.operand(fallback));
+        }
         if let Rvalue::GlobalGet { global } = value {
             return of_slot(Slot::Global(*global));
         }
