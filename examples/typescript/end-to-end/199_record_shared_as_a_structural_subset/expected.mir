@@ -6,7 +6,7 @@ fn nudge (FuncId(0)) -> None
     %0 param target: SmeltRecord4accbc50f2f669fd
     %1 temp: Float
   bb0:
-    %1 = copy %0.field1 + 1.0
+    %1 = move %0.field1 + 1.0
     %0.field1 = move %1
     return undefined
 
@@ -50,10 +50,10 @@ fn main_ (FuncId(2)) -> None
     %1 = move %7
     %0.field1 = 40.0
     %8 = global_get #0
-    %9 = call @console_log(copy %8.field1, copy %1.field1) -> bb5
+    %9 = call @console_log(move %8.field1, move %1.field1) -> bb5
   bb5:
     %10 = global_get #0
-    %11 = copy %10.field1 + 2.0
+    %11 = move %10.field1 + 2.0
     %10.field1 = move %11
     %12 = call @console_log(copy %0.field1) -> bb6
   bb6:
@@ -61,7 +61,7 @@ fn main_ (FuncId(2)) -> None
     %14 = call fn0(copy %2) -> bb7
   bb7:
     %15 = global_get #0
-    %16 = call @console_log(copy %2.field1, copy %0.field1, copy %15.field1) -> bb8
+    %16 = call @console_log(move %2.field1, move %0.field1, move %15.field1) -> bb8
   bb8:
     return undefined
 

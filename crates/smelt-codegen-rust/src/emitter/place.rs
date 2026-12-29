@@ -2056,10 +2056,8 @@ impl FunctionEmitter<'_> {
             {
                 self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?
             } else {
-                self.local_value(base)?.postfix(format!(
-                    ".{}",
-                    self.context.names().field_text(self.mir, field)
-                ))
+                self.local_value(base)?
+                    .part(self.context.names().field_text(self.mir, field))
             };
             // An accessor field answers the function its getter returns.
             if self.reads_accessor(base_ty, field) {
@@ -2124,13 +2122,9 @@ impl FunctionEmitter<'_> {
                 format!(".{}", self.context.names().field_text(self.mir, field)),
             )));
         }
-        let field_text = {
-            let receiver = self.local_value(base)?;
-            receiver.postfix(format!(
-                ".{}",
-                self.context.names().field_text(self.mir, field)
-            ))
-        };
+        let field_text = self
+            .local_value(base)?
+            .part(self.context.names().field_text(self.mir, field));
         // An accessor field runs its getter on every read; see
         // `crate::accessor_prelude`.
         if self.reads_accessor(base_ty, field) {

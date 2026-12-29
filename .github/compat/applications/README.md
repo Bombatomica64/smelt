@@ -42,3 +42,9 @@ or actions automatically.
 The [Changesets driver](skip.ts) calls the upstream package-selection helper.
 Both Node and the generated executable must give the five expected answers.
 Typedness must report concrete values, reads and calls with zero erasures.
+
+Both Python CI tools must compile. Their executables run against the same inputs
+as CPython. Package selection uses this checkout's Cargo metadata and covers
+affected packages, a workspace-wide change and an ignored change. The ranking
+command compares two saved traces. The gate requires successful exits and
+matching stdout, stderr and output files, including appended GitHub outputs.

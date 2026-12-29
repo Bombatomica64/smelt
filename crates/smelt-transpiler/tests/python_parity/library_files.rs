@@ -86,3 +86,11 @@ fn library_values_without_a_type() -> TestResult {
 fn os_errors_of_the_program() -> TestResult {
     verified_program("os_errors_of_the_program").map(drop)
 }
+
+/// Behaviour, against `CPython`: one program that exits with a status and raises
+/// for its files, whose command line and commands take paths, and whose
+/// conditions name their value.
+#[test]
+fn exits_and_failed_files() -> TestResult {
+    verified_program("exits_and_failed_files").map(drop)
+}

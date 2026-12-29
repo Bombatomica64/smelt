@@ -6,7 +6,7 @@ fn add (FuncId(0)) -> None
     %1 param key: String
     %2 temp: Dict<String, Bool>
   bb0:
-    %2 = copy %0.field7
+    %2 = move %0.field7
     %2[move %1] = true
     return undefined
 

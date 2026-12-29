@@ -6296,7 +6296,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     let _smelt_tmp_23: SmeltRecord55750ecd7df14898 = tagged(mode);
     t = _smelt_tmp_23;
-    let _smelt_tmp_24: JsString = describe(&t.tag.clone());
+    let _smelt_tmp_24: JsString = describe(&t.tag);
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_24, smelt_console_number(t.size))); };
     let _smelt_tmp_26: JsString = echo(JsString::from("green"));
     color = _smelt_tmp_26;

@@ -1017,7 +1017,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_14: Chain<JsString> = words.chain.push(JsString::from("b"));
     let _smelt_tmp_15: JsString = words.latest();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
-    _smelt_tmp_17 = words.chain.clone();
+    _smelt_tmp_17 = words.chain;
     _smelt_tmp_19 = ({ let smelt_field = _smelt_tmp_17.0.borrow().rewind.clone(); smelt_field })();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_19.0.borrow().value.clone())); };
     return Ok(());

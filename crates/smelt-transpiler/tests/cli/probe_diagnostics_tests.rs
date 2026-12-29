@@ -275,10 +275,11 @@ fn unmapped_python_imports_are_named_once() -> TestResult {
             == 1,
         format!("the call of the failed `main` is not a second diagnostic:\n{from_import}"),
     )?;
-    let attribute = rejected_python_build("import sys\n\nprint(sys.argv)\n")?;
+    let attribute = rejected_python_build("import sys\n\nprint(sys.version_info)\n")?;
     ensure(
-        attribute
-            .contains("src/main.py:3:7: error[smelt::unsupported-py]: `sys.argv` is not supported"),
+        attribute.contains(
+            "src/main.py:3:7: error[smelt::unsupported-py]: `sys.version_info` is not supported",
+        ),
         format!("module attribute read names the API:\n{attribute}"),
     )?;
     let module_variable = rejected_python_build(

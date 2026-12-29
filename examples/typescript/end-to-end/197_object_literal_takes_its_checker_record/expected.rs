@@ -7771,7 +7771,7 @@ fn main() {
     let _ = aliases_share_the_record();
     _smelt_tmp_10 = JsString::from(smelt_json_text(&swapped).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{} {}", SmeltInspect::smelt_console_text(&swapped), _smelt_tmp_10)); };
-    _smelt_tmp_12 = person.name.clone().to_upper_case();
+    _smelt_tmp_12 = person.name.to_upper_case();
     _smelt_tmp_13 = person.age + 1.0;
     _smelt_tmp_14 = person.tags.len() as f64;
     _smelt_tmp_15 = person.tags.clone();

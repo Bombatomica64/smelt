@@ -1183,10 +1183,9 @@ impl ModuleBuilder<'_> {
             smelt_specialize::StaticType::Int => Type::PyInt,
             smelt_specialize::StaticType::Float => Type::Float,
             smelt_specialize::StaticType::String => Type::PyStr,
-            smelt_specialize::StaticType::Bytes => Type::Class {
-                name: self.intern_name("builtins.bytes"),
-                args: Vec::new(),
-            },
+            smelt_specialize::StaticType::Bytes => {
+                return self.library_class_type(smelt_stdlib::PyLibraryClass::Bytes.row());
+            }
             smelt_specialize::StaticType::List(item) => {
                 Type::List(self.materialized_static_type(item))
             }

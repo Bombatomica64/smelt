@@ -855,13 +855,13 @@ fn main() {
     _smelt_tmp_16 = i < _smelt_tmp_15;
     if !(_smelt_tmp_16) { break; }
     __smelt_spread = routes[i].clone();
-    let _smelt_tmp_17: JsString = record(__smelt_spread.0.clone(), &__smelt_spread.1.clone(), __smelt_spread.2);
+    let _smelt_tmp_17: JsString = record(__smelt_spread.0, &__smelt_spread.1, __smelt_spread.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     i = i + 1;
     }
     tail = (JsString::from("/c"), 7.0);
     __smelt_spread_1 = tail;
-    let _smelt_tmp_21: JsString = record(JsString::from("DELETE"), &__smelt_spread_1.0.clone(), __smelt_spread_1.1);
+    let _smelt_tmp_21: JsString = record(JsString::from("DELETE"), &__smelt_spread_1.0, __smelt_spread_1.1);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: f64| {
     let _smelt_tmp_4: JsString;
@@ -871,16 +871,16 @@ fn main() {
     });
     via_closure = _smelt_tmp_23;
     __smelt_spread_2 = routes[0].clone();
-    _smelt_tmp_24 = (via_closure)(__smelt_spread_2.0.clone(), __smelt_spread_2.1.clone(), __smelt_spread_2.2);
+    _smelt_tmp_24 = (via_closure)(__smelt_spread_2.0, __smelt_spread_2.1, __smelt_spread_2.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     let _smelt_tmp_26: Sink = Sink::new();
     sink = _smelt_tmp_26;
     __smelt_spread_3 = routes[1].clone();
-    let _smelt_tmp_27: JsString = sink.take(__smelt_spread_3.0.clone(), __smelt_spread_3.1.clone(), __smelt_spread_3.2);
+    let _smelt_tmp_27: JsString = sink.take(__smelt_spread_3.0, __smelt_spread_3.1, __smelt_spread_3.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
     let _smelt_tmp_29: (JsString, JsString, f64) = make_route();
     __smelt_spread_4 = _smelt_tmp_29;
-    let _smelt_tmp_30: JsString = record(__smelt_spread_4.0.clone(), &__smelt_spread_4.1.clone(), __smelt_spread_4.2);
+    let _smelt_tmp_30: JsString = record(__smelt_spread_4.0, &__smelt_spread_4.1, __smelt_spread_4.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     _smelt_tmp_32 = SMELT_GLOBAL_EVALUATIONS_0.with(::std::cell::Cell::get);
     _smelt_tmp_33 = JsString::from("evaluations: ") + &JsString::from(smelt_number_to_string(_smelt_tmp_32));
@@ -888,7 +888,7 @@ fn main() {
     _smelt_tmp_35 = (JsString::from("PATCH"), JsString::from("/maybe"), 4.0);
     one_route = vec![_smelt_tmp_35];
     __smelt_spread_5 = one_route[0].clone();
-    let _smelt_tmp_37: JsString = record(__smelt_spread_5.0.clone(), &__smelt_spread_5.1.clone(), __smelt_spread_5.2);
+    let _smelt_tmp_37: JsString = record(__smelt_spread_5.0, &__smelt_spread_5.1, __smelt_spread_5.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     return;
 }
