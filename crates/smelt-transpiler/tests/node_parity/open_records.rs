@@ -107,3 +107,26 @@ fn a_signature_is_inherited_at_its_arguments() -> TestResult {
     verified_program("generic_dictionary_fields", &[])?;
     Ok(())
 }
+
+/// Rule (#714): a named property of exactly the signature's type is read in its field
+/// without a question, unless the program deletes by a key that may be its name or writes
+/// one through a value of no static type.
+///
+/// Behaviour, against Node: a computed key writes the field of its name, also through a
+/// dictionary view and `Object.assign`; one deleted by a computed key, through `any` or
+/// by `Reflect.deleteProperty` is gone, and one written again is the last key. What a
+/// write through `any` stores is what a read of any value gives.
+///
+/// Type preservation: the read is that of a plain field.
+#[test]
+fn a_property_of_the_signature_type_is_a_plain_field() -> TestResult {
+    let generated = verified_program("open_field_written", &[])?;
+    ensure(
+        generated.contains("bag.0.borrow().size"),
+        format!("a read of the property asks what else the object keeps:\n{generated}"),
+    )?;
+    verified_program("open_field_removed", &[])?;
+    verified_program("open_field_removed_untyped", &[])?;
+    verified_program("open_field_untyped", &[])?;
+    Ok(())
+}

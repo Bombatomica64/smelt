@@ -163,10 +163,16 @@ fn a_wider_dictionary_shares_its_entries() {
 /// computes, or a view with a wider type, may have written it.
 #[test]
 fn a_named_property_of_an_open_record_is_checked() {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "the facts of a shared case, one for each field of the file"
+    )]
     #[derive(serde::Deserialize)]
     struct Case {
         name: String,
         open: bool,
+        whole: bool,
+        removes: bool,
         wide: bool,
         answer: String,
     }
@@ -178,16 +184,19 @@ fn a_named_property_of_an_open_record_is_checked() {
         .unwrap_or_else(|error| fail(error.to_string()));
     assert!(!cases.cases.is_empty());
     for case in cases.cases {
-        let signature = if case.open {
-            "[key: string]: number | string; "
-        } else {
-            ""
+        let signature = match (case.open, case.whole) {
+            (true, true) => "[key: string]: number; ",
+            (true, false) => "[key: string]: number | string; ",
+            (false, _) => "",
         };
+        let removal = if case.removes { "delete o[key];" } else { "" };
         let write = if case.wide { "o.v = 'a';" } else { "" };
         let source = format!(
             "interface Own {{ {signature}v: number }}\n\
              interface Wide {{ v: number | string }}\n\
+             interface Bag {{ [key: string]: number; other: number }}\n\
              function set(o: Wide): void {{ {write} }}\n\
+             function drop(o: Bag, key: string): void {{ {removal} }}\n\
              function read(o: Own) {{ return o.v; }}\n"
         );
         assert_eq!(

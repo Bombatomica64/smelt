@@ -10,7 +10,7 @@ from native.Nat use suc_inj
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub data Place : Type 0 where
   field : ℕ → Place  -- in the field
@@ -40,6 +40,63 @@ plan opened wide = cond (opened || wide) checked direct
 pub data Read : Type 0 where
   value : ℕ → Read
   throws : Read
+
+-- Which records need the question (`OpenKeys::leave_stray`). `signed`: the type has an index signature. `whole`: the
+-- property is of the signature's type, or of that and an absence. `removes`: the program deletes by a key that may be
+-- the name. With a signature alone a computed key writes only values that the field holds.
+unfoldable pub opens : Bool → Bool → Bool → Bool
+opens signed whole removes = cond signed (cond whole removes true) false
+
+mod _ (fits : ℕ → Bool) (signed whole removes wide : Bool) where
+  pub data Ran : Option ℕ → Place → Type 0 where
+    built : (v : ℕ) → fits v ≡ true → Ran (some v) (field v)
+    typed : {held : Option ℕ} {at : Place} (v : ℕ) → Ran held at → fits v ≡ true → Ran (some v) (field v)
+    keyed : {held : Option ℕ} {at : Place} (v : ℕ) → Ran held at → signed ≡ true
+        → (whole ≡ true → fits v ≡ true) → Ran (some v) (put fits v)
+    viewed : {held : Option ℕ} {at : Place} (v : ℕ) → Ran held at → wide ≡ true → Ran (some v) (put fits v)
+    deleted : {held : Option ℕ} {at : Place} → Ran held at → signed ≡ true → removes ≡ true → Ran none gone
+    hidden : {held : Option ℕ} {at : Place} → Ran held at → wide ≡ true → Ran none gone
+
+or_right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or_right true b e = refl
+or_right false b e = e
+
+removal_opens : (signed whole removes : Bool) → signed ≡ true → removes ≡ true → opens signed whole removes ≡ true
+unfolding opens
+removal_opens true true removes s r = r
+removal_opens true false removes s r = refl
+removal_opens false whole removes s r = absurd (grind_qf s)
+
+or_left : (a b : Bool) → a ≡ true → (a || b) ≡ true
+or_left true b e = refl
+or_left false b e = absurd (grind_qf e)
+
+in_place : (fits : ℕ → Bool) (v : ℕ) → fits v ≡ true → field v ≡ put fits v
+unfolding put
+in_place fits v f = grind_qf f
+
+-- Every run of such a program is one that `plan` was asked about: what it does is among what `opens` allows.
+pub opens_sound : (fits : ℕ → Bool) (signed whole removes wide : Bool) {held : Option ℕ} {at : Place}
+    → Ran fits signed whole removes wide held at → Run fits (opens signed whole removes) wide held at
+unfolding opens
+opens_sound fits signed whole removes wide (built v f) = built v f
+opens_sound fits signed whole removes wide (typed v r f) = typed v (opens_sound fits signed whole removes wide r) f
+opens_sound fits signed whole removes wide (viewed v r w) =
+  keyed v (opens_sound fits signed whole removes wide r) (or_right (opens signed whole removes) wide w)
+opens_sound fits signed whole removes wide (deleted r s d) =
+  deleted (opens_sound fits signed whole removes wide r)
+    (or_left (opens signed whole removes) wide (removal_opens signed whole removes s d))
+opens_sound fits signed whole removes wide (hidden r w) =
+  deleted (opens_sound fits signed whole removes wide r) (or_right (opens signed whole removes) wide w)
+opens_sound fits signed true removes wide (keyed v r s f) =
+  subst (λ p. Run fits (opens signed true removes) wide (some v) p) (in_place fits v (f refl))
+    (typed v (opens_sound fits signed true removes wide r) (f refl))
+opens_sound fits signed false removes wide (keyed v r s f) =
+  keyed v (opens_sound fits signed false removes wide r) (or_left (opens signed false removes) wide (partly signed s))
+  where
+    partly : (b : Bool) → b ≡ true → opens b false removes ≡ true
+    partly true e = refl
+    partly false e = absurd (grind_qf e)
 
 -- what a checked read gives, and a write by the name after it needs no more than the field
 unfoldable pub asks : Place → Read
@@ -431,5 +488,5 @@ order_sound same alike (taken_out {has} {keys} k r own there) j =
 
 -- to unfold this is to unfold the functions that a query runs
 unfoldable pub runs : Unit {0}
-unfolding plan
+unfolding opens plan
 runs = tt

@@ -1,0 +1,4 @@
+text 2 Bag { size: 'text', depth: 2 }
+literal Bag { size: 'literal', depth: 2 }
+json Bag { size: 'json', depth: 2 }
+true set Bag { size: 'set', depth: 2 }
