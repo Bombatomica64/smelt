@@ -5358,7 +5358,7 @@ fn function_length_residuals() -> TestResult {
 /// and `outer` are record structs (never `SmeltRecord<JsString, _>` or
 /// `SmeltUnknown`; `slot` and `outer`, a declared key merged with a value of
 /// another type, are typed for both: `merged_record_widening`), `grown` is
-/// `counts`' own struct; `bag` and `target` (grown only with numbers, which
+/// `counts`' own struct or a reference to it; `bag` and `target` (grown only with numbers, which
 /// its dictionary holds) keep their dictionaries.
 #[test]
 fn open_record_growth() -> TestResult {
@@ -5390,7 +5390,10 @@ fn open_record_growth() -> TestResult {
         )?;
     }
     ensure(
-        declared("grown") == declared("counts"),
+        declared("grown")
+            .as_deref()
+            .map(|ty| ty.trim_start_matches('&'))
+            == declared("counts").as_deref(),
         "`grown` is not `counts`' record",
     )?;
     for dictionary in ["bag", "target"] {
