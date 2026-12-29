@@ -169,11 +169,12 @@ impl SmeltPyShutil {
         Ok(answer.unwrap_or_else(|| dst.to_owned().into_py_value()))
     }
 
-    fn which(cmd: &str) -> Option<String> { Self::which_in(cmd, &::std::env::var("PATH").unwrap_or_else(|_| "/bin:/usr/bin".to_owned())) }
+    fn which(cmd: &str) -> Option<String> { Self::which_in(cmd, &SmeltPyOs::getenv_or("PATH", "/bin:/usr/bin")) }
     fn which_in(cmd: &str, path: &str) -> Option<String> {
         use ::std::os::unix::fs::PermissionsExt;
         let runs = |file: &str| ::std::fs::metadata(file).is_ok_and(|found| !found.is_dir() && found.permissions().mode() & 0o111 != 0);
         if cmd.contains('/') { return runs(cmd).then(|| cmd.to_owned()); }
+        if path.is_empty() { return None; }
         path.split(':').map(|folder| Self::text(::std::path::Path::new(folder).join(cmd))).find(|file| runs(file))
     }
 
@@ -187,7 +188,7 @@ impl SmeltPyShutil {
     fn gettempdir() -> Result<String, Box<dyn ::std::error::Error>> {
         thread_local! { static FOUND: ::std::cell::RefCell<Option<String>> = const { ::std::cell::RefCell::new(None) }; }
         if let Some(found) = FOUND.with_borrow(Clone::clone) { return Ok(found); }
-        let named = ["TMPDIR", "TEMP", "TMP"].into_iter().filter_map(|name| ::std::env::var(name).ok()).filter(|folder| !folder.is_empty());
+        let named = ["TMPDIR", "TEMP", "TMP"].into_iter().filter_map(SmeltPyOs::getenv).filter(|folder| !folder.is_empty());
         let here = ::std::env::current_dir().map_or_else(|_| ".".to_owned(), Self::text);
         let tried: Vec<String> = named.chain(["/tmp", "/var/tmp", "/usr/tmp"].map(str::to_owned)).chain([here]).collect();
         for folder in &tried {

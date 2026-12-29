@@ -118,3 +118,6 @@ which is no number, is `None`.
 
 A positional argument of `argparse` with `nargs="*"`, `type=int` and a text as its default (`default="6"`) holds `6` when
 the command line gives it no word. CPython runs `type` on a default that is a text everywhere but there, and leaves `'6'`.
+
+`stdout` or `stderr` of a finished process (`subprocess.run`) that the call did not capture raises a `TypeError` when the
+program reads it. CPython answers `None`.
