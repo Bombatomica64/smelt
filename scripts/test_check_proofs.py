@@ -100,7 +100,8 @@ def rendered(**changes):
              "integers": [INTEGERS], "cycles": CYCLES, "defaults": DEFAULTS, "views": VIEWS, "handles": HANDLES,
              "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS,
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
-             "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE, "sharing": SHARED}
+             "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE, "sharing": SHARED,
+             "python_presence": check_proofs.load_cases("python_presence")}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 

@@ -44,7 +44,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence", "sharing")
+              "installed", "open", "turns", "presence", "sharing", "python_presence")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -733,6 +733,16 @@ def presence_test(test):
     return PRESENCE_TESTS[test]
 
 
+def render_python_presence(case):
+    """What a branch of a Python tuple membership test tells us."""
+    keys = ("has_none", "negated", "outcome")
+    only_keys(case, ("name", *keys, "answer"))
+    if any(type(case[key]) is not bool for key in keys):
+        raise CaseError("expected boolean membership inputs")
+    values = " ".join(str(case[key]).lower() for key in keys)
+    return f"Presence.python_present {values} ≡ {PRESENCE_ANSWERS[case['answer']]}"
+
+
 def render_presence(case):
     """The AnTT type of one case of presence.json."""
     only_keys(case, ("name", "absent", "test", "outcome", "answer"))
@@ -935,7 +945,7 @@ mod _ where
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence, sharing):
+           type_tests, requests, called, installed, opened, turns, presence, sharing, python_presence):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -947,7 +957,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("generic", generics, render_generic), ("type_test", type_tests, render_type_test),
              ("request", requests, render_request), ("called", called, render_called),
              ("installed", installed, render_installed), ("open", opened, render_open),
-             ("turns", turns, render_turns), ("presence", presence, render_presence), ("sharing", sharing, sharing_cases.render))
+             ("turns", turns, render_turns), ("presence", presence, render_presence), ("sharing", sharing, sharing_cases.render),
+             ("python_presence", python_presence, render_python_presence))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")

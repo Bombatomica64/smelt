@@ -1211,6 +1211,48 @@ impl ModuleBuilder<'_> {
         let ([op], [right]) = (compare.ops.as_ref(), compare.comparators()) else {
             return None;
         };
+        // A miss against a literal tuple containing None excludes None.
+        // Restrict the other elements to literals: evaluating a call in the
+        // tuple could rebind the tested name before the branch is reached.
+        if matches!(op, CmpOp::In | CmpOp::NotIn)
+            && let Expr::Tuple(tuple) = right
+            && tuple.elts.iter().all(|item| {
+                matches!(
+                    item,
+                    Expr::NoneLiteral(_)
+                        | Expr::StringLiteral(_)
+                        | Expr::BooleanLiteral(_)
+                        | Expr::NumberLiteral(_)
+                )
+            })
+            && tuple.elts.iter().any(Expr::is_none_literal_expr)
+        {
+            let tested = compare.first_operand();
+            let (NarrowKey::Local(_), ty) = self.tested_place(tested, body)? else {
+                return None;
+            };
+            let &Type::Optional(inner, _) = self.ctx.krate.types.get(ty)? else {
+                return None;
+            };
+            if !matches!(
+                self.ctx.krate.types.get(inner),
+                Some(Type::PyStr | Type::Bool | Type::PyInt | Type::Float)
+            ) {
+                return None;
+            }
+            let present = self.present_facts(tested, body)?;
+            return Some(if *op == CmpOp::NotIn {
+                NarrowingFacts {
+                    then_facts: present,
+                    else_facts: Vec::new(),
+                }
+            } else {
+                NarrowingFacts {
+                    then_facts: Vec::new(),
+                    else_facts: present,
+                }
+            });
+        }
         let is_absent = |side: &Expr| side.is_none_literal_expr() || is_not_implemented(side);
         let (tested, absent) = match (compare.first_operand(), right) {
             (tested, absent) if is_absent(absent) => (tested, absent),

@@ -62,6 +62,8 @@ mod nested_classes;
 mod next_default;
 mod object_text;
 mod operand_order;
+#[cfg(feature = "python")]
+mod optional_membership;
 mod path_operations;
 mod printed_text;
 mod program_decorators;
