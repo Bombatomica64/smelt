@@ -163,7 +163,9 @@ fn takes_a_method_as_a_value(mir: &Mir) -> bool {
         body.blocks.iter().any(|block| {
             let mut read = false;
             for value in block.statements.iter().filter_map(Statement::value) {
-                value.reads(|operand| read = read || is_method_read(body, operand));
+                if !calls_on_its_own(value) {
+                    value.reads(|operand| read = read || is_method_read(body, operand));
+                }
             }
             if let Some(terminator) = &block.terminator {
                 terminator.reads(|operand| read = read || is_method_read(body, operand));
@@ -171,6 +173,16 @@ fn takes_a_method_as_a_value(mir: &Mir) -> bool {
             read
         })
     })
+}
+
+/// Whether `value` binds what it reads off an object to that object, as the
+/// call `object.method(..)` does.
+fn calls_on_its_own(value: &Rvalue) -> bool {
+    let Rvalue::BindThis { callee, receiver } = value else {
+        return false;
+    };
+    matches!((callee.place(), receiver.place()),
+        (Some(Place::Field { base, .. }), Some(Place::Local(object))) if base == object)
 }
 
 /// The program-wide facts [`Self::frame_needs_reset`] reads: which functions

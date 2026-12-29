@@ -142,45 +142,42 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// `bound`, the wrapper that installs a receiver for the calls of `callee`,
-    /// with the length and name of `callee` recorded when a bound function will
-    /// read them off it. Only a function not known here needs them recorded.
-    pub(super) fn record_bound_target(
+    /// What the wrapper that installs a receiver for the calls of `callee`, a
+    /// function of type `callee_ty`, keeps of its length and name, when a bound
+    /// function will read them off the wrapper: the statements that read them
+    /// off `smelt_bound_callee`, before the wrapper takes it, and `smelt_bound`
+    /// with them recorded. Only a function not known here needs them recorded.
+    pub(super) fn bound_target_record(
         &self,
         callee: &Operand,
+        callee_ty: TypeId,
         function: &FunctionType,
-        bound: RustExpr,
-    ) -> Result<RustExpr, EmitError> {
+    ) -> Result<(String, String), EmitError> {
         let demand = self.context.demand();
-        let (lengths, names) = (
-            demand.has(Need::FunctionLengths) && self.static_closure_length(callee)?.is_none(),
-            demand.has(Need::FunctionNames) && self.static_function_name(callee)?.is_none(),
-        );
-        if !(lengths || names) || !self.becomes_bound_target(callee) {
-            return Ok(bound);
+        let (mut measured, mut recorded) = (String::new(), "smelt_bound".to_owned());
+        if !self.becomes_bound_target(callee) {
+            return Ok((measured, recorded));
         }
-        let length = if lengths {
+        if demand.has(Need::FunctionNames)
+            && self.static_function_name(callee)?.is_none()
+            && let Some(name) =
+                self.registered_function_name(&RustExpr::path("smelt_bound_callee"), callee_ty)?
+        {
+            measured = format!(" let smelt_bound_name = {};", name.delimited());
+            recorded = "smelt_named_function(smelt_bound, smelt_bound_name)".to_owned();
+        }
+        if demand.has(Need::FunctionLengths) && self.static_closure_length(callee)?.is_none() {
             let implied = function_name::signature_length(function);
-            format!(
-                " {register}(&smelt_bound_target, {read}(&{callee}, {implied}.0));",
-                register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
+            measured = format!(
+                "{measured} let smelt_bound_length = {read}(&smelt_bound_callee, {implied}.0);",
                 read = smelt_stdlib::runtime_symbols::function_length::READ_TYPED_OR,
-                callee = self.operand_expr(callee)?.tight(),
-            )
-        } else {
-            String::new()
-        };
-        let answer = match self.dynamic_function_name_expr(callee)? {
-            Some(name) if names => format!(
-                "smelt_named_function(smelt_bound_target, {name})",
-                name = name.delimited()
-            ),
-            Some(_) | None => "smelt_bound_target".to_owned(),
-        };
-        Ok(RustExpr::atom(format!(
-            "{{ let smelt_bound_target = {bound};{length} {answer} }}",
-            bound = bound.delimited()
-        )))
+            );
+            recorded = format!(
+                "{register}(&smelt_bound, smelt_bound_length); {recorded}",
+                register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
+            );
+        }
+        Ok((measured, recorded))
     }
 
     /// Whether a receiver installed on `callee` makes the target of a bound
