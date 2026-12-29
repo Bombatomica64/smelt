@@ -191,7 +191,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let scrutinee = self.expression(&match_stmt.subject, body)?;
+        // The subject itself, not its items: a pattern may ask for its class or keep it.
+        let given = self.expression(&match_stmt.subject, body)?;
+        let scrutinee = self.whole_tuple(given, body);
         // Rust's `match` where each case is a pattern that says what `==` does for the
         // type of the subject; the comparison itself for every other one.
         let subject_ty = Self::expr_ty(body, scrutinee);
@@ -601,6 +603,10 @@ impl ModuleBuilder<'_> {
                     parts.push((pattern, subject.at(step)));
                 }
             }
+            Some(Type::Class { .. }) if self.any_length_item(subject.ty()).is_some() => {
+                let listed = self.viewed_type(subject.ty());
+                return self.compile_items(patterns, &subject.at(SubjectStep::Listed(listed)), span, body);
+            }
             Some(_) if self.py_collection_of(subject.ty()).is_some_and(|held| held.class == PyCollectionClass::Deque) => {
                 let read = self.pattern_subject_read(subject, span, body);
                 let listed = self.iterable_as_list(read, body);
@@ -899,6 +905,10 @@ impl ModuleBuilder<'_> {
         let mut read = body.push_expr(HirExpr { kind: ExprKind::Local(subject.local), ty: subject.local_ty, span });
         for step in &subject.steps {
             read = match *step {
+                // The optional that a test found to be there.
+                SubjectStep::Cast(target) if matches!(self.ctx.krate.types.get(Self::expr_ty(body, read)), Some(&Type::Optional(present, _)) if present == target) => {
+                    body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: read }, ty: target, span })
+                }
                 SubjectStep::Cast(target) => {
                     self.read_as_class(read, target, span, body)
                 }
@@ -916,6 +926,7 @@ impl ModuleBuilder<'_> {
                     let end = (last > 0).then(|| self.whole_number(last.saturating_neg(), span, body));
                     body.push_expr(HirExpr { kind: ExprKind::ListSlice { list: read, start, end }, ty, span })
                 }
+                SubjectStep::Listed(_) if self.any_length_item(Self::expr_ty(body, read)).is_some() => self.items_view(read, None, body),
                 SubjectStep::Listed(_) => self.iterable_as_list(read, body),
                 SubjectStep::Field(field, ty) => {
                     body.push_expr(HirExpr { kind: ExprKind::Field { receiver: read, field }, ty, span })
