@@ -2,7 +2,13 @@
 //! lowered TypeScript. The same shapes run against Node in the `given_up_parts`
 //! parity fixture of `smelt-transpiler`.
 
-use crate::testing::{dump_of_f, optimized};
+use std::collections::HashSet;
+
+use smelt_hir::Symbol;
+
+use super::References;
+use crate::Mir;
+use crate::testing::{dump_of_f, fail, optimized};
 
 /// What the program under test calls: a pair and a record of its own, and a
 /// call that throws.
@@ -11,11 +17,22 @@ const HELPERS: &str = "type Line = { name: string; tags: string[] };\n\
     function line(): Line { return { name: \"n\", tags: [\"t\"] }; }\n\
     function fail(text: string): void { throw new Error(text); }\n";
 
+/// The program `source`, an application, where the answer has moved the parts.
+fn given_up(source: &str) -> Mir {
+    let mut mir = optimized(source);
+    let none: HashSet<Symbol> = HashSet::new();
+    let found = References::of(&mir, &none, false);
+    found
+        .unwrap_or_else(|| fail("no answer".to_owned()))
+        .give_up_parts(&mut mir);
+    mir
+}
+
 /// Asserts how `f` of `source` reads parts of its variables (`tuple_index move %0, 1`
 /// and `copy %0.field1`), in the order of the dump.
 #[track_caller]
 fn assert_parts(source: &str, expected: &[&str]) {
-    let dump = dump_of_f(&optimized(&format!("{HELPERS}{source}")));
+    let dump = dump_of_f(&given_up(&format!("{HELPERS}{source}")));
     let words: Vec<&str> = dump.split([' ', '(', '\n']).collect();
     let parts: Vec<&str> = words
         .windows(3)
@@ -32,7 +49,8 @@ fn assert_parts(source: &str, expected: &[&str]) {
     assert_eq!(parts, expected, "{source}\n{dump}");
 }
 
-/// Each part is read once, and the other one later.
+/// Each part is read once, and the other one later. `console.log` only looks at one,
+/// where it is.
 #[test]
 fn parts_nothing_reads_later_move() {
     assert_parts(
@@ -41,7 +59,7 @@ fn parts_nothing_reads_later_move() {
     );
     assert_parts(
         "export function f(): string[] { const r = line(); const tags = r.tags; console.log(r.name); return tags; }\n",
-        &["move", "move"],
+        &["move", "copy"],
     );
 }
 
@@ -70,7 +88,7 @@ fn a_part_a_handler_reads_stays() {
         "catch { console.log(p[0]); }",
         "finally { console.log(p[0]); }",
     ] {
-        let dump = dump_of_f(&optimized(&format!(
+        let dump = dump_of_f(&given_up(&format!(
             "{HELPERS}export function f(): void {{ const p = pair(); try {{ fail(p[0]); }} {handler} }}\n"
         )));
         let first = dump.split("tuple_index ").nth(1);
@@ -119,7 +137,7 @@ fn a_function_called_in_its_record_reads_the_whole() {
 fn a_part_a_getter_can_answer_stays() {
     assert_parts(
         "class A { constructor(public name: string, public tag: string) {} }\nclass B extends A { get name(): string { return this.tag; } set name(v: string) {} }\nexport function f(a: A): string { const name = a.name; return name + a.tag; }\n",
-        &["copy", "move"],
+        &["copy", "copy"],
     );
 }
 

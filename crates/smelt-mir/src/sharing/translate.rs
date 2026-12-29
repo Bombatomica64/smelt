@@ -192,7 +192,32 @@ impl Model {
                 *place = place.saturating_add(sites);
             }
         }
+        model.give_up_parts();
         model
+    }
+
+    /// Takes a read of a part that its variable does not need again for a move, as the
+    /// program has it for a whole variable ([`crate::opt::MoveOnLastUse`]).
+    fn give_up_parts(&mut self) {
+        let mut last = Vec::new();
+        for (body, uses) in self.program.iter().zip(self.uses()) {
+            let after = uses.later.iter().flatten();
+            let steps = body.blocks.iter().flat_map(|block| &block.steps);
+            last.extend(steps.zip(after).filter_map(|(step, later)| match step {
+                Step::Site {
+                    site, from, path, ..
+                } if !path.is_empty() => {
+                    let mut again = later.iter().filter(|(name, _)| name == from);
+                    (!again.any(|(_, region)| region.hits(path))).then_some(*site)
+                }
+                _ => None,
+            }));
+        }
+        for site in last {
+            if let Some(spot) = self.sites.get_mut(site) {
+                spot.copies = false;
+            }
+        }
     }
 }
 
@@ -619,6 +644,14 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         }
     }
 
+    /// Calls `function`. One read out of a record is a member of it, and may read all
+    /// of the record.
+    fn calls(&mut self, function: &Operand, looks: &mut Vec<Part>) {
+        if let Some(Place::Field { base, .. }) = function.place() {
+            looks.extend(self.part_at(&Place::Local(*base)));
+        }
+    }
+
     /// Reads what an operation works on. The value it writes into and gives back
     /// is the answer: it leaves its variable after the write.
     fn operands(&mut self, value: &Rvalue, looks: &mut Vec<Part>) -> Option<(Part, Spot)> {
@@ -633,6 +666,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         let mut given_back = None;
         let converts = converts_a_parameter(value) && !self.asks_absence(value);
         self.spot.asks = matches!(value, Rvalue::ClosureCall { .. }) || takes_contents(value);
+        if let Rvalue::ClosureCall { callee, .. } = value {
+            self.calls(callee, looks);
+        }
         value.reads(|operand| {
             let is_written = written.is_some_and(|other| std::ptr::eq(other, operand));
             if is_written
@@ -939,6 +975,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 return;
             }
             Callee::Indirect(function) => {
+                self.calls(function, looks);
                 self.operand(function, false, looks);
                 true
             }

@@ -497,33 +497,28 @@ impl BasicBlock {
 }
 
 impl Statement {
-    /// Visit everything this statement reads: what its target does
-    /// ([`Self::target_reads`]), then the stored rvalue's operands.
+    /// Visit everything this statement reads: the target's base and index (a
+    /// whole-local target is a definition and contributes nothing), then the
+    /// stored rvalue's operands.
     pub fn reads(&self, mut visit: impl FnMut(Read<'_>)) {
-        self.target_reads(&mut visit);
-        if let Some(value) = self.value() {
-            value.reads(|operand| visit(Read::Operand(operand)));
-        }
-    }
-
-    /// Visit what the target of this statement reads: its base, and its index
-    /// or a missing entry's default. A whole local is a definition and
-    /// contributes nothing.
-    pub fn target_reads(&self, mut visit: impl FnMut(Read<'_>)) {
         match self {
-            Self::AssignPlace { place, .. } => match place {
-                Place::Local(_) => {}
-                Place::Field { base, .. } => visit(Read::Base(*base)),
-                Place::Index { base, index, .. } => {
-                    visit(Read::Base(*base));
-                    visit(Read::Operand(index));
-                }
-                Place::Global { projection, .. } => {
-                    if let GlobalProjection::Index { index, .. } = projection {
+            Self::Assign { value, .. } => value.reads(|operand| visit(Read::Operand(operand))),
+            Self::AssignPlace { place, value } => {
+                match place {
+                    Place::Local(_) => {}
+                    Place::Field { base, .. } => visit(Read::Base(*base)),
+                    Place::Index { base, index, .. } => {
+                        visit(Read::Base(*base));
                         visit(Read::Operand(index));
                     }
+                    Place::Global { projection, .. } => {
+                        if let GlobalProjection::Index { index, .. } = projection {
+                            visit(Read::Operand(index));
+                        }
+                    }
                 }
-            },
+                value.reads(|operand| visit(Read::Operand(operand)));
+            }
             // The container is mutated in place through its base, exactly like
             // an index target; `current` is the definition and is read only
             // through the stored rvalue.
@@ -531,51 +526,53 @@ impl Statement {
                 base,
                 index,
                 default,
-                ..
+                current: _,
+                value,
             } => {
                 visit(Read::Base(*base));
                 visit(Read::Operand(index));
                 visit(Read::Operand(default));
+                value.reads(|operand| visit(Read::Operand(operand)));
             }
-            Self::Assign { .. } | Self::StorageLive(_) => {}
+            Self::StorageLive(_) => {}
         }
     }
 
     /// Visit everything [`Self::reads`] visits, in rewritable form.
     pub fn reads_mut(&mut self, mut visit: impl FnMut(ReadMut<'_>)) {
-        self.target_reads_mut(&mut visit);
-        if let Some(value) = self.value_mut() {
-            value.reads_mut(|operand| visit(ReadMut::Operand(operand)));
-        }
-    }
-
-    /// Visit everything [`Self::target_reads`] visits, in rewritable form.
-    pub fn target_reads_mut(&mut self, mut visit: impl FnMut(ReadMut<'_>)) {
         match self {
-            Self::AssignPlace { place, .. } => match place {
-                Place::Local(_) => {}
-                Place::Field { base, .. } => visit(ReadMut::Base(base)),
-                Place::Index { base, index, .. } => {
-                    visit(ReadMut::Base(base));
-                    visit(ReadMut::Operand(index));
-                }
-                Place::Global { projection, .. } => {
-                    if let GlobalProjection::Index { index, .. } = projection {
+            Self::Assign { value, .. } => {
+                value.reads_mut(|operand| visit(ReadMut::Operand(operand)));
+            }
+            Self::AssignPlace { place, value } => {
+                match place {
+                    Place::Local(_) => {}
+                    Place::Field { base, .. } => visit(ReadMut::Base(base)),
+                    Place::Index { base, index, .. } => {
+                        visit(ReadMut::Base(base));
                         visit(ReadMut::Operand(index));
                     }
+                    Place::Global { projection, .. } => {
+                        if let GlobalProjection::Index { index, .. } = projection {
+                            visit(ReadMut::Operand(index));
+                        }
+                    }
                 }
-            },
+                value.reads_mut(|operand| visit(ReadMut::Operand(operand)));
+            }
             Self::DictEntryUpdate {
                 base,
                 index,
                 default,
-                ..
+                current: _,
+                value,
             } => {
                 visit(ReadMut::Base(base));
                 visit(ReadMut::Operand(index));
                 visit(ReadMut::Operand(default));
+                value.reads_mut(|operand| visit(ReadMut::Operand(operand)));
             }
-            Self::Assign { .. } | Self::StorageLive(_) => {}
+            Self::StorageLive(_) => {}
         }
     }
 

@@ -27,7 +27,6 @@ pub mod Interval
 pub mod Keys
 pub mod Loan
 pub mod Open
-pub mod Parts
 pub mod Places
 pub mod Plain
 pub mod Presence

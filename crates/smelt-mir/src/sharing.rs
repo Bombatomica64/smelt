@@ -17,6 +17,7 @@ mod check;
 mod clauses;
 mod decide;
 mod measure;
+mod moves;
 mod region;
 mod runs;
 mod search;

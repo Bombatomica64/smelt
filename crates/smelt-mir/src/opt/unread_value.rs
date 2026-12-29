@@ -544,15 +544,6 @@ impl Effects<'_> {
             .is_some_and(|key| self.fields.classes.contains(&key))
     }
 
-    /// Whether `field` is only a place in the object `base` holds, a class's or
-    /// an interface's: reading or writing it touches no other field.
-    pub(super) fn is_field_place(&self, base: LocalId, field: Symbol) -> bool {
-        self.bound_type(base).is_some_and(|ty| {
-            let is_script = self.language == Language::TypeScript;
-            is_script && self.fields.are_places(self.types, ty, field)
-        })
-    }
-
     /// `field` by the TypeScript type of the object `base` holds.
     fn field_key(&self, base: LocalId, field: Symbol) -> Option<(Symbol, Symbol)> {
         let ty = self.bound_type(base)?;
@@ -560,12 +551,6 @@ impl Effects<'_> {
             return None;
         };
         (self.language == Language::TypeScript).then_some((*name, field))
-    }
-
-    /// Whether `local` holds a tuple, whose items are only places in it.
-    pub(super) fn is_tuple(&self, local: LocalId) -> bool {
-        self.bound_type(local)
-            .is_some_and(|ty| matches!(self.types.get(ty), Some(Type::Tuple(_))))
     }
 
     /// The type of `local`, unless a read of it can find it unbound.

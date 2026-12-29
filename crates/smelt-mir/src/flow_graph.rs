@@ -18,7 +18,6 @@ use crate::{BasicBlock, BlockId, Terminator};
 
 pub mod liveness;
 mod local_set;
-pub(crate) mod parts;
 #[cfg(test)]
 mod tests;
 

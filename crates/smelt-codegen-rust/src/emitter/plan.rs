@@ -70,7 +70,7 @@ pub(crate) struct RepresentationPlan {
 }
 
 impl RepresentationPlan {
-    /// Decide the plan of `mir`, a settled program: once, in the order one
+    /// Decide the plan of `mir`, a settled program with these `references`: once, in the order one
     /// answer needs another.
     ///
     /// 1. Which type parameters are Rust generics. The context they are decided
@@ -83,7 +83,7 @@ impl RepresentationPlan {
     ///    through it.
     /// 4. Everything that depends on whether the program carries it: the live
     ///    views, the linked lists, how an argument crosses a call.
-    pub(crate) fn decide(mir: &Mir, kind: CrateKind) -> Result<Self, EmitError> {
+    pub(crate) fn decide(mir: &Mir, references: References) -> Result<Self, EmitError> {
         let mut undecided = EmitContext::new_with(mir, RuntimeDemand::default())?;
         undecided.decide_generics(mir)?;
         let has_generics = runtime_demand::has_type_parameters(mir);
@@ -104,7 +104,7 @@ impl RepresentationPlan {
         let is_carried = context.demand.has(Need::Unknown);
         context.absences = Rc::default();
         let mut plan = Self::settle(mir, context, known)?;
-        plan.references = Rc::new(references(mir, kind));
+        plan.references = Rc::new(references);
         if has_generics && !plan.absences.agree_on_the_absent(&absences) {
             return Err(EmitError::new(
                 "internal: the settled plan gives other type parameters an absent value than the \
@@ -239,7 +239,7 @@ impl RepresentationPlan {
 /// What the cheapest answer refers to ([`smelt_mir::sharing`]). Of the parameters
 /// only those of the functions whose every call is written by
 /// [`super::FunctionEmitter::given_to`]: free ones and static methods.
-fn references(mir: &Mir, kind: CrateKind) -> References {
+pub(crate) fn references(mir: &Mir, kind: CrateKind) -> References {
     let handles = crate::classify::reference_classes(mir);
     let mut found = References::of(mir, &handles, kind == CrateKind::Library).unwrap_or_default();
     found.lent.retain(|(id, _)| {

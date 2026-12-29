@@ -10,7 +10,7 @@ use std::hash::BuildHasher;
 use serde::Serialize;
 use smelt_hir::Symbol;
 
-use super::check::EXACT_FIELDS;
+use super::check::{EXACT_FIELDS, leaving};
 use super::clauses::{Choice, Judged};
 use super::decide::{Decision, Search, decide};
 use super::runs::{Prices, copied_today, estimate, second_choice};
@@ -19,7 +19,7 @@ use super::signatures::{Exports, Signatures};
 use super::size::sizes;
 use super::translate::{Model, Outside, Source, Spot};
 use super::views::{self, Views};
-use super::{Body, Name, Site};
+use super::{Answer, Body, Name, Site};
 use crate::arm_fields::ArmFields;
 use crate::borrow_region::FieldNames;
 use crate::list_borrow::ListWrites;
@@ -146,6 +146,8 @@ pub struct References {
     pub lent: HashSet<Parameter>,
     /// The locals that refer to an element of a list.
     pub views: Views,
+    /// The reads of a part of a variable that take it out ([`super::moves`]).
+    pub(super) moved: Vec<(BodyOwner, Position)>,
 }
 
 impl References {
@@ -175,8 +177,19 @@ impl References {
             });
             lent.extend(params.map(|param| (function.id, *param)));
         }
-        Some(Self { lent, views })
+        Some(Self {
+            lent,
+            views,
+            moved: parts_moved(&program.model, &decision.answer),
+        })
     }
+}
+
+/// The reads that take a part out of its variable under `answer`.
+fn parts_moved(model: &Model, answer: &Answer) -> Vec<(BodyOwner, Position)> {
+    let sites = leaving(&model.program, answer, model.uses()).into_iter();
+    let spots = sites.filter_map(|site| model.sites.get(site));
+    spots.map(|spot| (spot.owner, spot.position())).collect()
 }
 
 /// A program as the model sees it, and what the model does not say of it.

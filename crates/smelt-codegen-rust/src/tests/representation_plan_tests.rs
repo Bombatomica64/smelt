@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::crate_builder::{FreeFunctionHome, emit_root};
-use crate::emitter::plan::{PlannedContext, RepresentationPlan};
+use crate::emitter::plan::{PlannedContext, RepresentationPlan, references};
 use crate::startup::Startup;
 use crate::{CrateKind, SettledProgram, emit_source, measure_typedness};
 
@@ -37,7 +37,9 @@ fn plan_of(mir: &Mir) -> RepresentationPlan {
     let Ok(settled) = SettledProgram::of(mir) else {
         panic!("settling failed");
     };
-    let Ok(plan) = RepresentationPlan::decide(settled.mir(), CrateKind::Library) else {
+    let Ok(plan) =
+        RepresentationPlan::decide(settled.mir(), references(settled.mir(), CrateKind::Library))
+    else {
         panic!("planning failed");
     };
     plan

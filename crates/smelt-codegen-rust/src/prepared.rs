@@ -43,7 +43,7 @@ use smelt_mir::stray_properties::{PropertyKey, StrayProperties, receiver_types};
 
 use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::erasure_view::{self, ErasureView, Lowered};
-use crate::emitter::plan::RepresentationPlan;
+use crate::emitter::plan::{RepresentationPlan, references};
 use crate::emitter::typedness::{self, TypednessMeasurement};
 use crate::stray_storage::StrayPlan;
 use crate::{
@@ -168,10 +168,13 @@ impl<'mir> SettledProgram<'mir> {
             "settling left invalid MIR: {:?}",
             smelt_mir::validate(&self.mir)
         );
-        Ok(PreparedProgram {
-            mir: &self.mir,
-            plan: RepresentationPlan::decide(&self.mir, kind)?,
-        })
+        let references = references(&self.mir, kind);
+        let mut mir = Cow::Borrowed(self.mir());
+        if references.moves_parts() {
+            references.give_up_parts(mir.to_mut());
+        }
+        let plan = RepresentationPlan::decide(&mir, references)?;
+        Ok(PreparedProgram { mir, plan })
     }
 }
 
@@ -216,17 +219,17 @@ fn object_records(types: &TypeInterner, object: TypeId) -> impl Iterator<Item = 
 
 /// A settled program with the plan every consumer of it reads.
 pub struct PreparedProgram<'mir> {
-    /// The settled program.
-    mir: &'mir Mir,
+    /// The settled program, where the last read of a part of a variable takes it out.
+    mir: Cow<'mir, Mir>,
     /// Its final plan.
     plan: RepresentationPlan,
 }
 
-impl<'mir> PreparedProgram<'mir> {
+impl PreparedProgram<'_> {
     /// The settled program.
     #[must_use]
-    pub const fn mir(&self) -> &'mir Mir {
-        self.mir
+    pub fn mir(&self) -> &Mir {
+        &self.mir
     }
 
     /// The final plan.
@@ -256,10 +259,9 @@ impl<'mir> PreparedProgram<'mir> {
         // Asking how a call would be instantiated can intern a type the
         // program does not spell, which a later emission would then find: ask
         // it of a copy. The plan names functions by id, so it holds for both.
-        let copy = self.mir.clone();
         call_attribution::attribute(
             &PreparedProgram {
-                mir: &copy,
+                mir: Cow::Owned(self.mir().clone()),
                 plan: self.plan.clone(),
             },
             erasures,
@@ -274,10 +276,9 @@ impl<'mir> PreparedProgram<'mir> {
     /// Propagates an [`EmitError`] from rendering a type.
     pub fn trace_erasure(&self, lowered: &Lowered<'_>) -> Result<ErasureView, EmitError> {
         // A copy for the reason given in `attribute_calls`.
-        let copy = self.mir.clone();
         erasure_view::trace(
             &PreparedProgram {
-                mir: &copy,
+                mir: Cow::Owned(self.mir().clone()),
                 plan: self.plan.clone(),
             },
             lowered,

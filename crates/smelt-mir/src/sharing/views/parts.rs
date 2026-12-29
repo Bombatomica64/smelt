@@ -76,12 +76,7 @@ impl Decided<'_> {
         let mut found = Vec::new();
         for block in body.blocks {
             let mut look = |statement: Option<usize>, operand: &Operand| {
-                let Operand::Move(place) = operand else {
-                    return;
-                };
-                let (Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. }) =
-                    place
-                else {
+                let Operand::Move(Place::Local(base)) = operand else {
                     return;
                 };
                 if is_owner(base) && !moved.contains(&(block.id, statement, *base)) {
