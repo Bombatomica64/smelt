@@ -61,8 +61,8 @@ fn smelt_object_structural_eq(left: &SmeltObject, right: &SmeltObject, seen: &mu
     //~ clone that keeps its prototype still equals a plain object of the same
     //~ own properties. A prototype-SENSITIVE comparison (`toStrictEqual`) has
     //~ to ask for the prototype explicitly rather than lean on entry counts.
-    let left_entries = left.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
-    let right_own = right.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).count();
+    let left_entries = left.iter().filter(|(key, _)| smelt_is_own_structural_key(key)/*@if define_properties*/ && !smelt_is_hidden_property(left.id, key.as_js_str())/*@end*/).collect::<Vec<_>>();
+    let right_own = right.iter().filter(|(key, _)| smelt_is_own_structural_key(key)/*@if define_properties*/ && !smelt_is_hidden_property(right.id, key.as_js_str())/*@end*/).count();
     if left_entries.len() != right_own { return false; }
 // @smelt:if stored_getters
     //~ Deep equality compares what the properties answer: a stored getter runs.
@@ -115,7 +115,7 @@ fn smelt_object_structural_hash<H: ::std::hash::Hasher>(object: &SmeltObject, st
     //~ Mirror the `__smelt_proto:` filter in `smelt_object_structural_eq`:
     //~ `Hash` and `PartialEq` must agree, and prototype-carried members are
     //~ not part of an object's own structural identity.
-    let mut entries = object.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
+    let mut entries = object.iter().filter(|(key, _)| smelt_is_own_structural_key(key)/*@if define_properties*/ && !smelt_is_hidden_property(object.id, key.as_js_str())/*@end*/).collect::<Vec<_>>();
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     entries.len().hash(state);
     for (key, value) in entries { key.hash(state); /*@if stored_getters*/let value = smelt_resolve_accessor(value, || SmeltUnknown::Object(object.clone())); /*@end*/smelt_unknown_structural_hash(&value, state, seen); }

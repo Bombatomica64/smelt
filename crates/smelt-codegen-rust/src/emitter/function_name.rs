@@ -82,6 +82,15 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // A descriptor can give a function another name (`Object.defineProperty`).
+        if self.context.demand().has(Need::DefineProperties)
+            && matches!(self.mir.types.get(dest_ty), Some(Type::String))
+        {
+            return Ok(RustExpr::atom(format!(
+                "smelt_defined_name({})",
+                self.lent_argument(operand)?
+            )));
+        }
         let Some(name) = self.static_function_name(operand)? else {
             if let Some(read) = self.dynamic_function_name_expr(operand)? {
                 return Ok(match self.mir.types.get(dest_ty) {

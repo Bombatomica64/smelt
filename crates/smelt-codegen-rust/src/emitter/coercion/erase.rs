@@ -1110,6 +1110,7 @@ impl FunctionEmitter<'_> {
                         let storage = if self.is_view_target_type(target) {
                             self.presence_storage_place(
                                 &RustExpr::path("smelt_object_value"),
+                                None,
                                 target,
                                 field.name,
                                 false,

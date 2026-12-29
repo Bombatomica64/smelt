@@ -1,0 +1,12 @@
+4 1
+10 2
+7 14 {"base":7,"twice":14}
+function function true true false
+{ value: 7, writable: true, enumerable: true, configurable: true } undefined
+{ value: 1, writable: false, enumerable: false, configurable: false }
+Cannot assign to read only property 'c' of object '#<Object>'
+1 false 1
+Cannot redefine property: c
+false true true { d: 1 }
+{ value: 1, writable: false, enumerable: true, configurable: false } false
+Object.defineProperty called on non-object

@@ -577,10 +577,51 @@ impl FunctionEmitter<'_> {
         let target_text = self.value_at_type(target, unknown_ty)?;
         let descriptors_text = self.value_at_type(descriptors, unknown_ty)?;
         Ok(RustExpr::chain(format!(
-            "smelt_define_properties({target_text}, {descriptors_text})",
+            "smelt_define_properties({target_text}, &{descriptors_text})",
             target_text = target_text.delimited(),
-            descriptors_text = descriptors_text.delimited()
+            descriptors_text = descriptors_text.tight()
         )))
+    }
+
+    /// Emits the call of `helper`, a function of `Reflect`, over erased operands: those
+    /// it only looks at, the `lent` ones, then the ones it takes, then `last`, the text
+    /// of what it takes besides.
+    pub(in crate::emitter) fn reflect_expr(
+        &self,
+        helper: &str,
+        lent: &[&Operand],
+        taken: &[&Operand],
+        last: &str,
+    ) -> Result<RustExpr, EmitError> {
+        let shown = lent.iter().map(|operand| self.lent_argument(operand));
+        let given = taken.iter().map(|operand| self.erased_argument(operand));
+        let texts = shown.chain(given).collect::<Result<Vec<_>, _>>()?;
+        Ok(RustExpr::chain(format!(
+            "{helper}({}{last})",
+            texts.join(", ")
+        )))
+    }
+
+    /// The text of `operand` as an erased argument a call only looks at. The value is
+    /// lent, not the place: what the call runs can write that.
+    pub(in crate::emitter) fn lent_argument(&self, operand: &Operand) -> Result<String, EmitError> {
+        let unknown_ty = self.type_id(Type::Unknown)?;
+        Ok(format!(
+            "&{}",
+            self.value_at_type(operand, unknown_ty)?.tight()
+        ))
+    }
+
+    /// The text of `operand` as an erased argument of a call.
+    pub(in crate::emitter) fn erased_argument(
+        &self,
+        operand: &Operand,
+    ) -> Result<String, EmitError> {
+        let unknown_ty = self.type_id(Type::Unknown)?;
+        Ok(self
+            .value_at_type(operand, unknown_ty)?
+            .delimited()
+            .to_owned())
     }
 
     /// Emits `Object.setPrototypeOf(target, prototype)`.

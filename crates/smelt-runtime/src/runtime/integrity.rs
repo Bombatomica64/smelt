@@ -257,17 +257,18 @@ fn smelt_unknown_integrity_test(value: &SmeltUnknown, test: u8) -> bool {
     smelt_integrity_test(smelt_unknown_integrity_id(value), test, has_properties, has_writable)
 }
 
-/// Refuse to define the property `key` of `target` as `descriptor` says where its level
-/// does: a non-extensible object takes no new property, a sealed one keeps what its
+/// Why the level of `target` does not let its property `key` be defined as `descriptor`
+/// says: a non-extensible object takes no new property, a sealed one keeps what its
 /// properties are, and a frozen one their values too.
 #[allow(dead_code)]
-fn smelt_guard_define(target: &SmeltUnknown, key: &str, descriptor: &SmeltObject) {
+fn smelt_define_refusal(target: &SmeltUnknown, key: &str, descriptor: &SmeltObject) -> Result<(), String> {
     let level = smelt_unknown_integrity_id(target).map_or(0, |id| smelt_integrity_level(Some(id)));
-    if level == 0 { return; }
-    if !smelt_has_own_property(target, key) { smelt_throw_builtin_error("TypeError", format!("Cannot define property {key}, object is not extensible")); }
+    if level == 0 { return Ok(()); }
+    if !smelt_has_own_property(target, key) { return Err(format!("Cannot define property {key}, object is not extensible")); }
     let asks = |flag: &str| descriptor.get(flag).map(|value| smelt_erased_truthy(&value));
     let changes_kind = asks("configurable") == Some(true) || asks("enumerable") == Some(false) || descriptor.contains_key("get") || descriptor.contains_key("set");
     let changes_value = asks("writable") == Some(true) || descriptor.get("value").is_some_and(|value| !smelt_js_same_value(&value, &smelt_index_key(target, SmeltUnknown::String(key.into()))));
-    if (level >= 2 && changes_kind) || (level >= 3 && changes_value) { smelt_throw_builtin_error("TypeError", format!("Cannot redefine property: {key}")); }
+    if (level >= 2 && changes_kind) || (level >= 3 && changes_value) { return Err(format!("Cannot redefine property: {key}")); }
+    Ok(())
 }
 // @smelt:item-end

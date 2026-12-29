@@ -387,6 +387,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn presence_storage_place(
         &self,
         base: &RustExpr,
+        local: Option<LocalId>,
         base_ty: TypeId,
         field: Symbol,
         write: bool,
@@ -406,6 +407,17 @@ impl FunctionEmitter<'_> {
                 "{cell}.{borrow}().{}",
                 self.context.names().field_text(self.mir, field)
             )));
+        }
+        if crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty)
+            && local.is_none_or(|held| self.field_goes_through_accessors(held, base_ty))
+        {
+            let name = self.context.names().field_text(self.mir, field);
+            let guard = if write {
+                crate::class_widening::write_accessor(&name)
+            } else {
+                crate::class_widening::read_accessor(&name)
+            };
+            return Ok(RustExpr::atom(format!("(*{}.{guard}())", base.tight())));
         }
         let cell = match (self.is_reference_class_type(base_ty), write) {
             (true, true) => ".0.borrow_mut()",

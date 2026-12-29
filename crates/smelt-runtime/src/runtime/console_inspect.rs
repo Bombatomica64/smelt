@@ -838,12 +838,12 @@ fn smelt_inspect_record_with<V: SmeltInspect + Clone>(record: &SmeltRecord<JsStr
 // @smelt:end
 // @smelt:if strays
     //~ A value a view left in the object is drawn as the value it is.
-    let pairs = record.smelt_carried().filter(|(key, _)| !key.eq_str_prefix("__smelt")).collect::<Vec<_>>();
+    let pairs = record.smelt_carried().filter(|(key, _)| !key.eq_str_prefix("__smelt")/*@if define_properties*/ && !smelt_is_hidden_property(record.id, key.as_js_str())/*@end*/).collect::<Vec<_>>();
     let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
     let values = pairs.iter().map(|(_, seen)| match seen { Ok(value) => Ok(SmeltInspectWith { value, inspect }), Err(value) => Err(value) }).collect::<Vec<_>>();
     let entries = values.iter().zip(&key_texts).map(|(seen, key)| (key.as_str(), match seen { Ok(value) => value as &dyn SmeltInspect, Err(value) => *value as &dyn SmeltInspect })).collect::<Vec<_>>();
 // @smelt:else
-//=     let pairs = record.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt")).collect::<Vec<_>>();
+//=     let pairs = record.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt")/*@if define_properties*/ && !smelt_is_hidden_property(record.id, key.as_js_str())/*@end*/).collect::<Vec<_>>();
 //=     let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
 //=     let values = pairs.iter().map(|(_, value)| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
 //=     let entries = values.iter().zip(&key_texts).map(|(value, key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
@@ -981,7 +981,7 @@ impl SmeltInspect for SmeltUnknown {
                 //~ hidden field) or an own function keeps the opaque rendering.
                 let constructor = match object.get("__smelt_class") { Some(Self::String(tag)) => tag.to_string(), _ => String::new() };
                 /*@if shared_class_names*/let constructor = smelt_class_display_name(&constructor).to_owned();/*@end*/
-                let pairs = object.iter().filter(|(key, _)| !key.eq_str("__smelt_call") && !(!constructor.is_empty() && (key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:")))).collect::<Vec<_>>();
+                let pairs = object.iter()/*@if define_properties*/.filter(|(key, _)| !smelt_is_hidden_property(object.id, key.as_js_str()))/*@end*/.filter(|(key, _)| !key.eq_str("__smelt_call") && !(!constructor.is_empty() && (key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:")))).collect::<Vec<_>>();
                 /*@if class_tags*/let tag = smelt_class_tag(object);/*@end*/
                 /*@if function_names*/let constructor = match object.get("__smelt_call") { Some(Self::Function(call)) => smelt_function_text(&*call), _ => constructor };/*@end*/
                 /*@if function_names*/if pairs.is_empty() && constructor.starts_with('[') { return constructor; }/*@end*/

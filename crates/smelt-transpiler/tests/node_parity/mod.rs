@@ -130,6 +130,7 @@ mod record_unions;
 mod records_in_containers;
 mod records_of_functions;
 mod recursive_aliases;
+mod reflective_access;
 mod refused_writes;
 mod regexp_patterns;
 mod regexp_state;
