@@ -99,10 +99,18 @@ impl ModuleBuilder<'_> {
     /// Two functions may each declare `class Data`: they are different classes,
     /// and the name means this one until the enclosing lexical scope ends.
     pub(in crate::lowering) fn shadow_outer_class(&mut self, class: &oxc::ast::ast::Class<'_>) {
-        let Some(id) = &class.id else {
-            return;
-        };
-        let name = id.name.as_str();
+        if let Some(id) = &class.id {
+            self.shadow_outer_class_named(class, id.name.as_str());
+        }
+    }
+
+    /// [`Self::shadow_outer_class`] for a class that declares `name`, which a
+    /// `const` holding a class expression does as well.
+    pub(in crate::lowering) fn shadow_outer_class_named(
+        &mut self,
+        class: &oxc::ast::ast::Class<'_>,
+        name: &str,
+    ) {
         let plain = self.intern_type_name(name);
         let taken = self.classes.item(name).is_some()
             || (self.classes.in_body()
