@@ -382,6 +382,30 @@ impl ModuleBuilder<'_> {
         Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
     }
 
+    /// `map(callback, values)` or `filter(callback, values)` where no builtin
+    /// takes the whole of it: the generator of what it answers.
+    fn lazy_map_filter(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Expr::Name(name) = call.func.as_ref() else {
+            return Ok(None);
+        };
+        let op = match name.id.as_str() {
+            "map" => ListCallbackOp::Map,
+            "filter" => ListCallbackOp::Filter,
+            _ => return Ok(None),
+        };
+        let [callback, items] = call.arguments.args.as_ref() else {
+            return Ok(None);
+        };
+        if !call.arguments.keywords.is_empty() || self.program_binds_name(name.id.as_str()) {
+            return Ok(None);
+        }
+        let Some(Expr::ListComp(listed)) = Self::callback_comprehension(op, callback, items) else {
+            return Ok(None);
+        };
+        let steps = ruff_python_ast::ExprGenerator { node_index: listed.node_index, range: listed.range, elt: listed.elt, generators: listed.generators, parenthesized: true };
+        self.generator_expression(&steps, body).map(Some)
+    }
+
     /// Lower `list(map(callback, values))` and `list(filter(callback, values))`.
     fn map_filter_list_callback(
         &mut self,

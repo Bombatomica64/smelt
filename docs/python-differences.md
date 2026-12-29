@@ -66,3 +66,29 @@ The text is the same, so `==`, `in`, `print(name)`, sorting and lookups give the
 container differ (`['red']`, not `[<Color.RED: 'red'>]`), and `isinstance(name, Color)` is `False`. A container declared
 with the class, `list[Color]` or `list[str | Color]`, keeps the members. A member of an `IntEnum` is not affected: an
 `int` keeps it everywhere.
+
+### A file in an object that no name holds
+
+Listed on 2026-12-28.
+
+```python
+class Log:
+    def __init__(self, path: Path) -> None:
+        self.file = path.open("w")
+
+    def say(self, text: str) -> None:
+        self.file.write(text)
+
+Log(path).say("x")
+print(path.read_text())   # CPython: x    generated: an empty text
+```
+
+CPython lets an object go when nothing names it, which closes the file it holds and writes what waits. A generated program
+does so after the call for a file itself (`open(path, "w").write("x")`, fixture `library_files_let_go`). An object of another
+class is let go at the end of the function that made it, so its file is written there. A file closed by `with` or `close`
+is written at once in both.
+
+### Values of the library
+
+Listed on 2026-12-28. `Path.parents` prints as a tuple, not as `<PosixPath.parents>`, and a file name that is not UTF-8 has
+each wrong byte replaced.

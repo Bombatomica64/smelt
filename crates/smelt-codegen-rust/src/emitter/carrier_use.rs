@@ -362,7 +362,9 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyExtremum { .. }
             | Rvalue::PythonListExtrema { .. }
             | Rvalue::PyCollectionNew { .. }
-            | Rvalue::PyCollectionOp { .. } => Some(nothing()),
+            | Rvalue::PyCollectionOp { .. }
+            | Rvalue::PyLibraryCall { .. }
+            | Rvalue::PyBytesLiteral { .. } => Some(nothing()),
             // Every item is one of the tuple's.
             Rvalue::PythonUnpack { items, .. } => {
                 let item = match self.past_absence(ty(items)?) {
@@ -521,8 +523,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::ExternalClassInstance { .. }
             | Rvalue::FastCheckNamespace
             | Rvalue::FastCheckRun { .. }
-            | Rvalue::FileReadText { .. }
-            | Rvalue::FileWriteText { .. }
             | Rvalue::FormDataNew
             | Rvalue::FormDataOp { .. }
             | Rvalue::FunctionTableLookup { .. }

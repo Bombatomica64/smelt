@@ -366,6 +366,16 @@ declare_needs! {
     PyCollections,
     /// Python's `range` as a loop walks it (`py_range.rs`).
     PyRange,
+    /// The text encodings of files and `bytes` (`py_text.rs`).
+    PyText,
+    /// Python's `bytes` (`py_bytes.rs`).
+    PyBytes,
+    /// Python's `pathlib.Path` (`py_path.rs`).
+    PyPath,
+    /// The files Python's `open` answers (`py_file.rs`).
+    PyFile,
+    /// What an `OSError` of a failed system call tells (`py_exception.rs`).
+    PyOsError,
     /// The evaluation of a module code asks for while it runs (`SmeltModule`),
     /// or one start-up waits for (`Mir::has_module_states`).
     ModuleState,
@@ -811,6 +821,18 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
+    (Need::PyOsError, &[Need::PyException, Need::PyRepr]),
+    (Need::PyText, &[Need::PyException, Need::PyRepr]),
+    (Need::PyBytes, &[Need::PyText, Need::PyInt]),
+    // A file or path answers lists of texts and counts in `int`s.
+    (
+        Need::PyPath,
+        &[Need::PyText, Need::PyOsError, Need::PyInt, Need::SmeltList],
+    ),
+    (
+        Need::PyFile,
+        &[Need::PyText, Need::PyOsError, Need::PyInt, Need::SmeltList],
+    ),
     (
         Need::PyTuple,
         &[
@@ -2235,6 +2257,13 @@ impl RuntimeDemand {
             ClassRuntime::PyExceptionClass => self.add(Need::PyExceptionClass),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
             ClassRuntime::PyRange => self.add(Need::PyRange),
+            ClassRuntime::PyBytes => self.add(Need::PyBytes),
+            ClassRuntime::PyPath => self.add(Need::PyPath),
+            ClassRuntime::PyFile => self.add(Need::PyFile),
+            ClassRuntime::PyBinaryFile => {
+                self.add(Need::PyFile);
+                self.add(Need::PyBytes);
+            }
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),

@@ -194,7 +194,8 @@ impl FunctionEmitter<'_> {
     /// a `StopIteration`'s `value` (`SmeltPyExceptionArg`): a value with no
     /// static type that offers its `str` (its `Display`) and `repr` only.
     ///
-    /// So are its class and its traceback, as values.
+    /// So are its class and its traceback, as values, and an instance of a class
+    /// of the library table (`pathlib.Path`).
     pub(super) fn is_py_exception_args_type(&self, ty: TypeId) -> bool {
         matches!(
             self.py_stdlib_class_of(ty),
@@ -203,6 +204,7 @@ impl FunctionEmitter<'_> {
                     | smelt_stdlib::StdlibClass::PyExceptionValue
                     | smelt_stdlib::StdlibClass::PyExceptionClass
                     | smelt_stdlib::StdlibClass::PyTraceback
+                    | smelt_stdlib::StdlibClass::PyLibrary(_)
             )
         )
     }

@@ -613,6 +613,11 @@ impl FunctionEmitter<'_> {
             }
             Rvalue::ResponseOp { op, response, args } => self.response_op_expr(*op, response, args),
             Rvalue::PyCallBinding { step, args } => self.py_call_binding_expr(step, args),
+            Rvalue::PyBytesLiteral { bytes } => Ok(RustExpr::atom(format!(
+                "SmeltPyBytes::new(b\"{}\")",
+                bytes.escape_ascii()
+            ))),
+            Rvalue::PyLibraryCall { function, args } => self.py_library_call_expr(*function, args),
             Rvalue::PyCollectionNew { ctor, args } => {
                 let (text, source_ty) = self.py_collection_new_expr(*ctor, args, Some(dest_ty))?;
                 self.rendered_at_type(&text, source_ty, dest_ty, &self.render_scope())
@@ -1364,8 +1369,6 @@ impl FunctionEmitter<'_> {
                 self.date_setter_result_expr(&text, dest_ty, date)
             }
             Rvalue::UrlField { field, url } => self.url_field_expr(*field, url),
-            Rvalue::FileReadText { path } => self.file_read_expr(path),
-            Rvalue::FileWriteText { path, text } => self.file_write_expr(path, text),
             Rvalue::BlobFromParts {
                 parts,
                 blob_type,
@@ -1421,7 +1424,6 @@ fn rvalue_answers_host_text(value: &Rvalue) -> bool {
             | Rvalue::HeadersOp { .. }
             | Rvalue::HttpGetText { .. }
             | Rvalue::UrlField { .. }
-            | Rvalue::FileReadText { .. }
             | Rvalue::BlobOp { .. }
             | Rvalue::NumericToStringRadix { .. }
             | Rvalue::NumericFormat { .. }

@@ -131,6 +131,9 @@ impl ModuleBuilder<'_> {
             let ty = self.intern_type(Type::PyInt);
             return Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueMeasured { measure: smelt_hir::PyValueMeasure::Len, value: operand }, ty, span }));
         }
+        if let Some(count) = self.library_special_method(operand, "__len__", body)? {
+            return Ok(count);
+        }
         if self.class_method_dispatch(operand_ty, "__len__").is_some() {
             return self.protocol_method_expr(ProtocolMethodCall { receiver: operand, method: "__len__".to_owned(), args: Vec::new() }, body);
         }

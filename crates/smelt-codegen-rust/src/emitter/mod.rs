@@ -227,6 +227,7 @@ mod py_call_binding;
 mod py_collections;
 mod py_exception;
 mod py_int;
+mod py_library;
 mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;

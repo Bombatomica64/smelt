@@ -851,6 +851,13 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
                 self.py_call_binding_answer(step, bound_args)?,
             ),
+            Rvalue::PyLibraryCall {
+                function,
+                args: operands,
+            } => (
+                RenderedCall::propagating(self.py_library_call_expr(*function, operands)?),
+                dest_ty.map_or_else(|| self.type_id(Type::UNDEFINED), Ok)?,
+            ),
             Rvalue::PyCollectionNew {
                 ctor,
                 args: ctor_args,

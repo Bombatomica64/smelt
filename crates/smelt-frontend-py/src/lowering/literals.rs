@@ -743,8 +743,12 @@ impl ModuleBuilder<'_> {
 
             Expr::Named(named) => self.named_expression(named, body),
 
+            Expr::BytesLiteral(written) => {
+                let ty = self.library_class_type(smelt_stdlib::PyLibraryClass::Bytes.row());
+                Ok(body.push_expr(HirExpr { kind: ExprKind::PyBytesLiteral { bytes: written.value.bytes().collect() }, ty, span: self.span(expr.range()) }))
+            }
+
             Expr::TString(_)
-            | Expr::BytesLiteral(_)
             | Expr::EllipsisLiteral(_)
             | Expr::Starred(_)
             | Expr::Slice(_)
@@ -1513,6 +1517,9 @@ impl ModuleBuilder<'_> {
         }
         let left = self.expression(&b.left, body)?;
         let right = self.expression(&b.right, body)?;
+        if let Some(answer) = self.library_operator(b.op, left, right, span, body)? {
+            return Ok(answer);
+        }
         let is_set_operator = matches!(b.op, Operator::BitOr | Operator::BitAnd | Operator::BitXor | Operator::Sub);
         let (lhs, rhs) = if is_set_operator { (self.view_as_set(&b.left, left, body), self.view_as_set(&b.right, right, body)) } else { (left, right) };
         if let Some(expr) = self.set_operator_expression(b.op, lhs, rhs, span, body)? {
@@ -2018,6 +2025,9 @@ impl ModuleBuilder<'_> {
             && matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::Union(_)))
         {
             return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_expression(member, attr, inner));
+        }
+        if let Some(read) = self.library_attribute(receiver, attr, body)? {
+            return Ok(read);
         }
         if receiver_ty == self.py_exception_type() {
             return self.exception_attribute_expr(receiver, attr, body);
@@ -2954,7 +2964,10 @@ impl ModuleBuilder<'_> {
         let answered = match self.dynamic_contains(asked, searched, span, body) {
             Some(contains) => Some(contains),
             None if self.is_walked_once(Self::expr_ty(body, searched)) => Some(self.generator_contains(asked, searched, span, body)?),
-            None => self.py_collection_contains(asked, searched, span, body)?,
+            None => match self.library_method_of(searched, "__contains__", asked, span, body)? {
+                Some(contains) => Some(contains),
+                None => self.py_collection_contains(asked, searched, span, body)?,
+            },
         };
         if let Some(contains) = answered {
             if op == CmpOp::NotIn {
