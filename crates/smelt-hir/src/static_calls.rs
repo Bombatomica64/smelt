@@ -899,6 +899,19 @@ fn returned_exprs(body: &Body) -> Vec<ExprId> {
 /// body.
 #[must_use]
 pub fn produced_values(krate: &Crate, body: BodyId) -> Vec<ExprId> {
+    values_out(krate, body, true)
+}
+
+/// The values `body` returns where it can be reached, as it reads them: a
+/// variable stays one.
+#[must_use]
+pub fn returned_values(krate: &Crate, body: BodyId) -> Vec<ExprId> {
+    values_out(krate, body, false)
+}
+
+/// The values that leave `body`. One read out of a variable is what is stored in
+/// it when this `follows` variables.
+fn values_out(krate: &Crate, body: BodyId, follows: bool) -> Vec<ExprId> {
     let Some(body) = krate.bodies.get(body.0 as usize) else {
         return Vec::new();
     };
@@ -915,7 +928,7 @@ pub fn produced_values(krate: &Crate, body: BodyId) -> Vec<ExprId> {
     let mut produced = Vec::new();
     while let Some(expr) = pending.pop() {
         let local = match body.exprs.get(expr.0 as usize).map(|expr| &expr.kind) {
-            Some(ExprKind::Local(local)) => *local,
+            Some(ExprKind::Local(local)) if follows => *local,
             Some(ExprKind::Conditional {
                 then_expr,
                 else_expr,

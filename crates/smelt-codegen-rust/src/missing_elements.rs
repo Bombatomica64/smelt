@@ -655,8 +655,11 @@ impl<'mir> Search<'mir> {
                 &captured_closures(closure, own),
             );
             // An element returned in place is in no variable of the closure: a
-            // call of the closure answers it.
-            if self.returns_element(closure.return_ty, &closure.blocks) {
+            // call of the closure answers it. So it does one that is absent in an
+            // optional variable no test looked at.
+            if self.returns_element(closure.return_ty, &closure.blocks)
+                || self.returns_absence(closure.as_mir_body(), closure.return_ty)
+            {
                 self.left_in.push((body.owner, dest));
             }
         }
@@ -712,6 +715,16 @@ impl<'mir> Search<'mir> {
         if let Some(list) = widened {
             self.leave(body, list, true);
         }
+    }
+
+    /// Whether `body`, which returns a `return_ty`, returns an optional value at a
+    /// type that holds no absence. One that a presence test found there is read
+    /// at its present type first.
+    fn returns_absence(&self, body: MirBody<'_>, return_ty: TypeId) -> bool {
+        body.blocks.iter().any(|block| {
+            matches!(&block.terminator, Some(Terminator::Return(operand))
+                if self.loses_absence(body, operand, return_ty))
+        })
     }
 
     /// Whether a body with these `blocks`, which returns a `return_ty`, returns

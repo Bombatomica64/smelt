@@ -63,7 +63,7 @@ use oxc::ast::ast::{BindingPattern, Declaration as Declared, Program, Statement}
 use smelt_hir::instances::{
     Binder, CallSignature, Declaration, InstanceId, InstanceKey, Outcome, Unresolved,
 };
-use smelt_hir::missing_answers::missing_answers;
+use smelt_hir::missing_answers::asks_a_missing_answer;
 use smelt_hir::{
     BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Span, Symbol, Type, TypeId,
     TypeParamDef, static_calls,
@@ -1254,16 +1254,14 @@ impl ModuleBuilder<'_> {
 
     /// Whether the source of `body` asks whether a call's answer is there where
     /// the answer may be a missing element and its type here cannot say so
-    /// ([`missing_answers`]).
+    /// ([`asks_a_missing_answer`]).
     fn tests_a_missing_answer(&self, body: BodyId) -> bool {
-        missing_answers(&self.ctx.krate, body)
-            .into_iter()
-            .any(|(span, ty)| {
-                self.presence_tests
-                    .answers
-                    .get(&(span.start, span.end))
-                    .is_some_and(|test| self.test_needs_absence(ty, *test))
-            })
+        asks_a_missing_answer(&self.ctx.krate, body, |span, ty| {
+            self.presence_tests
+                .answers
+                .get(&(span.start, span.end))
+                .is_some_and(|test| self.test_needs_absence(ty, *test))
+        })
     }
 
     /// Make `function` what the item `item` is, in place of the function it was.

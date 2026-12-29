@@ -1,0 +1,30 @@
+-- Is what a call answers a value of the type of its result, or may it be an element that is not there?
+--
+-- `asks_a_missing_answer` in missing_answers.rs of `smelt-hir` says yes to the first only where every function the
+-- call may reach is known (`Called`) and nothing that one of them returns may be a missing element (`HeldValues`).
+-- Here a variable of `HeldValues` is also what a function answers: each value it returns is a definition of it, a
+-- call it returns the answer of is `name`, and one that cannot be followed is `read`. The Rust walks from the call
+-- to all that is returned on the way; what it does not find `read` from is a set closed under the definitions.
+--
+-- `given` keeps its assumption: a parameter or a field holds a value of its type.
+from Prim.Native.Nat use ℕ
+from smelt.Called use Fact, Reads, Run, Source, only, only_sound
+from smelt.HeldValues use Program, Runs, held_sound, holds_typed
+from smelt.TypeTests use Value
+from std.Bool use Bool, true
+from std.List use List
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+-- does every function that the call may reach answer a value of its type?
+unfoldable pub answers_typed : ℕ → List Fact → Source → Program → Bool
+answers_typed n facts called answers = only facts called (holds_typed n answers)
+
+-- Whatever the program has done before the call and whatever function the call finds, its answer is of its type.
+pub answers_sound : (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (n : ℕ)
+    (facts : List Fact) (called : Source) (answers : Program) → answers_typed n facts called answers ≡ true
+    → {σ : ℕ → Option ℕ} → Run facts σ → (f : ℕ) → Reads facts σ called f
+    → (τ : ℕ → Option Value) → Runs Has D answers τ → (v : Value) → τ f ≡ some v → Has (D f) v
+unfolding answers_typed
+answers_sound Has D n facts called answers e before f reached τ after v is =
+    held_sound Has D n answers f (only_sound facts called (holds_typed n answers) e before f reached) τ after v is

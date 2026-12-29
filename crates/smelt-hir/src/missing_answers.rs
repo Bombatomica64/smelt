@@ -12,43 +12,53 @@
 //! element in place keeps the absence in the variable it tests; one that is
 //! handed it by another function has no type to keep it in.
 //!
-//! A function answers a missing element where a value it may return is one read
-//! out of a list or a dictionary at a type without an absence, or what another
-//! such function answers. A read that a loop's own condition proves counts as
-//! one too: the answer costs a body its types and is never a wrong one.
+//! A call's answer is there only where that is known: every function the call
+//! may reach is known, and none of them returns a value that may be a missing
+//! element. Such a value is one read out of a list or a dictionary, one that is
+//! optional in the body and that no test found there, a variable no path
+//! assigned, or what another such call answers. Any other call is reported, one of
+//! a parameter or of a method included: the answer costs a body its types and is
+//! never a wrong one. A read that a loop's own condition proves counts as one
+//! that may miss too.
+//!
+//! What a parameter or a field holds is there: whoever gave it stood where the
+//! type asks for a value.
+
+#![expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "each catch-all is what no other expression kind changes: a value that is no \
+              function known here, and one that no read made"
+)]
 
 use std::collections::{HashMap, HashSet};
 
-use crate::static_calls::{closures_of, produced_values, stored_values};
-use crate::{Body, BodyId, Crate, ExprId, ExprKind, Item, LocalId, Span, Type, TypeId};
+use crate::static_calls::{closures_of, returned_values, stored_values};
+use crate::{
+    Body, BodyId, ClosureExpr, Crate, ExprId, ExprKind, Item, Literal, LocalId, Span, Type, TypeId,
+};
 
-/// The closures the variables of a body hold.
-type Closures = HashMap<LocalId, BodyId>;
-
-/// The calls in `body`, and in the closures it makes, that may answer a missing
-/// element: where each is, and the type of its answer.
+/// Whether a call in `body`, or in a closure it makes, may answer a missing
+/// element where the program `asks` for it: where the call is, and the type of
+/// its answer.
 #[must_use]
-pub fn missing_answers(krate: &Crate, body: BodyId) -> Vec<(Span, TypeId)> {
-    let mut found = Vec::new();
-    let mut pending = vec![(body, Closures::new())];
-    let mut seen = HashSet::new();
-    while let Some((id, captured)) = pending.pop() {
-        let Some(body) = body_of(krate, id).filter(|_| seen.insert(id)) else {
-            continue;
-        };
-        let closures = closures_held(body, captured);
-        let calls = body.exprs.iter().filter(|node| {
-            called(krate, body, &node.kind, &closures)
-                .is_some_and(|callee| answers_missing(krate, callee, &closures, &mut vec![id]))
-        });
-        found.extend(calls.map(|node| (node.span, node.ty)));
-        pending.extend(
-            closures_of(krate, id)
-                .into_iter()
-                .map(|inner| (inner, captured_by(body, inner, &closures))),
-        );
-    }
-    found
+pub fn asks_a_missing_answer(
+    krate: &Crate,
+    body: BodyId,
+    asks: impl Fn(Span, TypeId) -> bool,
+) -> bool {
+    let mut answers = Answers {
+        krate,
+        makers: HashMap::new(),
+    };
+    answers.enter(body).into_iter().any(|id| {
+        body_of(krate, id).is_some_and(|made| {
+            made.exprs.iter().any(|node| {
+                is_call(&node.kind)
+                    && asks(node.span, node.ty)
+                    && answers.call_misses(id, &node.kind)
+            })
+        })
+    })
 }
 
 /// The body `id`.
@@ -61,90 +71,271 @@ fn kind(body: &Body, expr: ExprId) -> Option<&ExprKind> {
     body.exprs.get(expr.0 as usize).map(|node| &node.kind)
 }
 
-/// The closures the variables of `body` hold, those it `captured` included.
-fn closures_held(body: &Body, captured: Closures) -> Closures {
-    let mut held = captured;
-    for (local, value) in stored_values(body) {
-        if let Some(ExprKind::Closure(closure)) = kind(body, value) {
-            held.insert(local, closure.body);
-        }
-    }
-    held
+/// Whether `expr` runs code of the program that answers it.
+const fn is_call(expr: &ExprKind) -> bool {
+    matches!(
+        expr,
+        ExprKind::Call { .. } | ExprKind::ClosureCall { .. } | ExprKind::Method { .. }
+    )
 }
 
-/// Those of `closures`, held by `body`, that the closure `inner` made in it
-/// captures, by its own variables.
-fn captured_by(body: &Body, inner: BodyId, closures: &Closures) -> Closures {
-    let made = body.exprs.iter().filter_map(|node| {
+/// The closure that `inner` is the body of, among those `body` makes.
+fn closure_in(body: &Body, inner: BodyId) -> Option<&ClosureExpr> {
+    body.exprs.iter().find_map(|node| match &node.kind {
+        ExprKind::Closure(closure) if closure.body == inner => Some(closure),
+        _ => None,
+    })
+}
+
+/// Whether a closure that `body` makes, however deep, assigns its variable
+/// `local`.
+fn is_assigned_by_closures(krate: &Crate, body: &Body, local: LocalId) -> bool {
+    body.exprs.iter().any(|node| {
         let ExprKind::Closure(closure) = &node.kind else {
+            return false;
+        };
+        let taken = closure
+            .captures
+            .iter()
+            .filter(|capture| capture.source_local == local);
+        body_of(krate, closure.body).is_none_or(|inner| {
+            taken.filter_map(|capture| capture.body_local).any(|own| {
+                stored_values(inner)
+                    .iter()
+                    .any(|(target, _)| *target == own)
+                    || is_assigned_by_closures(krate, inner, own)
+            })
+        })
+    })
+}
+
+/// The values a variable may hold, each with the body that stores it; `None`
+/// where something else may be in it.
+type Stored = Option<Vec<(BodyId, ExprId)>>;
+
+/// The functions a value may be; `None` where one of them is not known.
+type Functions = Option<Vec<BodyId>>;
+
+/// What a value a function returns says of its answer.
+enum Returned {
+    /// It may be a missing element.
+    Missing,
+    /// It is what one of these functions answers; a value that is there is none.
+    AnswerOf(Vec<BodyId>),
+}
+
+/// What the calls of a program answer.
+struct Answers<'a> {
+    /// The program.
+    krate: &'a Crate,
+    /// The body that makes each closure met.
+    makers: HashMap<BodyId, BodyId>,
+}
+
+impl Answers<'_> {
+    /// `body` and every closure made in it, however deep, each of which is met
+    /// from now on.
+    fn enter(&mut self, body: BodyId) -> Vec<BodyId> {
+        let mut entered = vec![body];
+        let mut next = 0;
+        while let Some(maker) = entered.get(next).copied() {
+            next += 1;
+            for inner in closures_of(self.krate, maker) {
+                if self.makers.insert(inner, maker).is_none() {
+                    entered.push(inner);
+                }
+            }
+        }
+        entered
+    }
+
+    /// The variable of the enclosing function that `local` of `body` is, when it
+    /// is captured.
+    fn captured(&self, body: BodyId, local: LocalId) -> Option<(BodyId, LocalId)> {
+        let maker = *self.makers.get(&body)?;
+        closure_in(body_of(self.krate, maker)?, body)?
+            .captures
+            .iter()
+            .find(|capture| capture.body_local == Some(local))
+            .map(|capture| (maker, capture.source_local))
+    }
+
+    /// Every value stored in the variable `local` of `body`, with the body that
+    /// stores it; `None` where something else may be in it: a parameter, or a
+    /// variable that a closure assigns.
+    fn stored(&self, body: BodyId, local: LocalId) -> Stored {
+        let (mut owner, mut own) = (body, local);
+        while let Some(outer) = self.captured(owner, own) {
+            (owner, own) = outer;
+        }
+        let held = body_of(self.krate, owner)?;
+        if is_assigned_by_closures(self.krate, held, own) || held.params.contains(&own) {
+            return None;
+        }
+        let values: Vec<_> = stored_values(held)
+            .into_iter()
+            .filter(|(target, _)| *target == own)
+            .map(|(_, value)| (owner, value))
+            .collect();
+        (!values.is_empty()).then_some(values)
+    }
+
+    /// The functions that `expr` of `body` may be, met on the way `through`.
+    fn functions(
+        &self,
+        (body, expr): (BodyId, ExprId),
+        through: &mut HashSet<(BodyId, ExprId)>,
+    ) -> Functions {
+        if !through.insert((body, expr)) {
+            return Some(Vec::new());
+        }
+        let held = body_of(self.krate, body)?;
+        let parts = match kind(held, expr)? {
+            ExprKind::Closure(closure) => return Some(vec![closure.body]),
+            ExprKind::Item(item, _) => {
+                return match self.krate.items.get(item.0 as usize)? {
+                    Item::Function(function) => Some(vec![function.body?]),
+                    _ => None,
+                };
+            }
+            ExprKind::TypeAssert { value } => vec![(body, *value)],
+            ExprKind::Conditional {
+                then_expr,
+                else_expr,
+                ..
+            } => vec![(body, *then_expr), (body, *else_expr)],
+            ExprKind::Local(local) => self.stored(body, *local)?,
+            _ => return None,
+        };
+        let mut found = Vec::new();
+        for part in parts {
+            found.extend(self.functions(part, through)?);
+        }
+        Some(found)
+    }
+
+    /// Whether the call `expr` of `body` may answer a missing element: one is
+    /// returned by a function that the call reaches, straight or through what
+    /// another one returns.
+    fn call_misses(&mut self, body: BodyId, expr: &ExprKind) -> bool {
+        let Some(mut reached) = self.called(body, expr) else {
+            return true;
+        };
+        let mut seen = HashSet::new();
+        while let Some(function) = reached.pop() {
+            if !seen.insert(function) {
+                continue;
+            }
+            self.enter(function);
+            for value in returned_values(self.krate, function) {
+                match self.returned(function, value, &mut HashSet::new()) {
+                    Returned::Missing => return true,
+                    Returned::AnswerOf(functions) => reached.extend(functions),
+                }
+            }
+        }
+        false
+    }
+
+    /// The functions that the call `expr` of `body` may run.
+    fn called(&self, body: BodyId, expr: &ExprKind) -> Functions {
+        let (ExprKind::Call { callee, .. } | ExprKind::ClosureCall { callee, .. }) = expr else {
             return None;
         };
-        (closure.body == inner).then_some(&closure.captures)
-    });
-    made.flatten()
-        .filter_map(|capture| Some((capture.body_local?, *closures.get(&capture.source_local)?)))
-        .collect()
-}
-
-/// The body that `expr` calls, when it is known.
-fn called(krate: &Crate, body: &Body, expr: &ExprKind, closures: &Closures) -> Option<BodyId> {
-    let (ExprKind::Call { callee, .. } | ExprKind::ClosureCall { callee, .. }) = expr else {
-        return None;
-    };
-    let named = kind(body, *callee)?;
-    if let ExprKind::Local(local) = named {
-        return closures.get(local).copied();
+        self.functions((body, *callee), &mut HashSet::new())
     }
-    if let ExprKind::Item(item, _) = named
-        && let Item::Function(function) = krate.items.get(item.0 as usize)?
-    {
-        return function.body;
+
+    /// What `value`, returned by `id` or held by a variable it returns, says.
+    /// `through` holds the variables met on the way.
+    fn returned(
+        &self,
+        id: BodyId,
+        value: ExprId,
+        through: &mut HashSet<(BodyId, LocalId)>,
+    ) -> Returned {
+        let Some(body) = body_of(self.krate, id) else {
+            return Returned::Missing;
+        };
+        let Some(node) = body.exprs.get(value.0 as usize) else {
+            return Returned::Missing;
+        };
+        let says = |misses| {
+            if misses {
+                Returned::Missing
+            } else {
+                Returned::AnswerOf(Vec::new())
+            }
+        };
+        // The absence its own type spells is one the result's type may not.
+        if matches!(self.krate.types.get(node.ty), Some(Type::Optional(..))) {
+            return Returned::Missing;
+        }
+        match &node.kind {
+            ExprKind::Index { receiver, .. } => says(self.reads_past(body, *receiver)),
+            // A test before this read found the value there.
+            ExprKind::Local(local) if self.is_optional(body, *local) => says(false),
+            ExprKind::TypeAssert { .. } if body.flow_narrowed(value).is_some() => says(false),
+            ExprKind::TypeAssert { value: asserted } => self.returned(id, *asserted, through),
+            ExprKind::Local(local) => self.variable(id, *local, through),
+            ExprKind::Literal(literal) => says(matches!(literal, Literal::Undefined)),
+            ExprKind::OptionalCoalesce { fallback, .. }
+            | ExprKind::OptionalDefault { fallback, .. } => self.returned(id, *fallback, through),
+            call if is_call(call) => self
+                .called(id, call)
+                .map_or(Returned::Missing, Returned::AnswerOf),
+            _ => says(false),
+        }
     }
-    None
-}
 
-/// Whether the function whose body is `id`, called from the bodies `within`,
-/// may answer a missing element.
-fn answers_missing(
-    krate: &Crate,
-    id: BodyId,
-    captured: &Closures,
-    within: &mut Vec<BodyId>,
-) -> bool {
-    let Some(body) = body_of(krate, id).filter(|_| !within.contains(&id)) else {
-        return false;
-    };
-    within.push(id);
-    let closures = closures_held(body, captured.clone());
-    let missing = produced_values(krate, id)
-        .into_iter()
-        .any(|value| is_missing(krate, (body, value), &closures, within));
-    within.pop();
-    missing
-}
+    /// Whether the variable `local` of `body` spells an absence in its type.
+    fn is_optional(&self, body: &Body, local: LocalId) -> bool {
+        body.locals
+            .get(local.0 as usize)
+            .and_then(|decl| self.krate.types.get(decl.ty))
+            .is_some_and(|ty| matches!(ty, Type::Optional(..)))
+    }
 
-/// Whether `value` of `body` may be a missing element.
-fn is_missing(
-    krate: &Crate,
-    (body, value): (&Body, ExprId),
-    closures: &Closures,
-    within: &mut Vec<BodyId>,
-) -> bool {
-    let of = |ty: TypeId| krate.types.get(ty);
-    let Some(node) = body.exprs.get(value.0 as usize) else {
-        return false;
-    };
-    if let ExprKind::Index { receiver, .. } = &node.kind {
+    /// Whether a read out of `receiver` is one of an element that may not be
+    /// there.
+    fn reads_past(&self, body: &Body, receiver: ExprId) -> bool {
         let holder = body.exprs.get(receiver.0 as usize).map(|list| list.ty);
-        return !matches!(of(node.ty), Some(Type::Optional(..)))
-            && matches!(
-                holder.and_then(of),
-                Some(Type::List(_) | Type::Dict(..) | Type::JsMap(..))
-            );
+        matches!(
+            holder.and_then(|held| self.krate.types.get(held)),
+            Some(Type::List(_) | Type::Dict(..) | Type::JsMap(..))
+        )
     }
-    if let ExprKind::TypeAssert { value: asserted } = &node.kind {
-        return is_missing(krate, (body, *asserted), closures, within);
+
+    /// What the variable `local` of `body` says when it is returned: what the
+    /// values stored in it do. `through` holds the variables met on the way.
+    fn variable(
+        &self,
+        body: BodyId,
+        local: LocalId,
+        through: &mut HashSet<(BodyId, LocalId)>,
+    ) -> Returned {
+        let (mut owner, mut own) = (body, local);
+        while let Some(outer) = self.captured(owner, own) {
+            (owner, own) = outer;
+        }
+        if !through.insert((owner, own)) {
+            return Returned::AnswerOf(Vec::new());
+        }
+        let Some(held) = body_of(self.krate, owner) else {
+            return Returned::Missing;
+        };
+        if held.unassigned_lets.contains(&own) || is_assigned_by_closures(self.krate, held, own) {
+            return Returned::Missing;
+        }
+        let mut reached = Vec::new();
+        for (target, value) in stored_values(held) {
+            if target != own {
+                continue;
+            }
+            match self.returned(owner, value, through) {
+                Returned::Missing => return Returned::Missing,
+                Returned::AnswerOf(functions) => reached.extend(functions),
+            }
+        }
+        Returned::AnswerOf(reached)
     }
-    called(krate, body, &node.kind, closures)
-        .is_some_and(|callee| answers_missing(krate, callee, closures, within))
 }

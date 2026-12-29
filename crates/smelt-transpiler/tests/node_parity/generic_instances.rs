@@ -620,8 +620,36 @@ fn a_missing_answer_and_an_unassigned_variable_are_undefined() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a tested answer is `undefined` for an element past
+/// the end of a list whatever way the function reaches the call: a variable that
+/// holds one of several, an object, a list, a parameter, a method.
+///
+/// Type preservation: where every function the call may reach answers a value,
+/// the body keeps its types.
+#[test]
+fn a_missing_answer_is_undefined_whatever_function_the_call_finds() -> TestResult {
+    let program = verified_program("missing_answers_of_any_function", &[])?;
+    for name in ["present", "narrowed"] {
+        ensure(
+            program.lines().any(|line| {
+                line.contains(&format!("fn {name}_at_")) && line.contains("SmeltList<f64>")
+            }),
+            format!("`{name}` has no body at typed lists in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Behaviour that differs from Node on purpose (the decision of 24 December in
-/// `docs/null-and-undefined.md`): an item a
+/// `docs/null-and-undefined.md`): a function that returns `xs.find(f)!` or
+/// `xs.pop()!` throws a `TypeError` where there is none, also at a test of its
+/// answer. JavaScript hands `undefined` on.
+#[test]
+fn an_asserted_answer_that_is_missing_throws() -> TestResult {
+    verify_decided_difference("asserted_answers_are_missing")
+}
+
+/// Behaviour that differs from Node on purpose (the same decision): an item a
 /// pattern takes past the end of a list is the element type's default where a
 /// value is required, as `xs[i]` is. Tested or printed it is `undefined`.
 ///
