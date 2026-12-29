@@ -238,7 +238,8 @@ fn refers(body: &str, local: &str) -> bool {
     );
     let mir = optimized(&source);
     let none: HashSet<smelt_hir::Symbol> = HashSet::new();
-    let found = References::of(&mir, &none, false).unwrap_or_else(|| fail("no answer".to_owned()));
+    let found = References::of(&mir, &none, false, &Facts::of(&mir, &none))
+        .unwrap_or_else(|| fail("no answer".to_owned()));
     let is_wanted = |kind: &LocalKind| matches!(kind, LocalKind::UserBinding(symbol) if mir.symbols.get(*symbol) == Some(local));
     let owner = mir.bodies().find(|it| {
         let mut kinds = it.locals.iter().map(|decl| &decl.kind);

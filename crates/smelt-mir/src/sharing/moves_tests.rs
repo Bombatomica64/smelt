@@ -8,6 +8,7 @@ use smelt_hir::Symbol;
 
 use super::References;
 use crate::Mir;
+use crate::sharing::Facts;
 use crate::testing::{dump_of_f, fail, optimized};
 
 /// What the program under test calls: a pair and a record of its own, and a
@@ -21,7 +22,7 @@ const HELPERS: &str = "type Line = { name: string; tags: string[] };\n\
 fn given_up(source: &str) -> Mir {
     let mut mir = optimized(source);
     let none: HashSet<Symbol> = HashSet::new();
-    let found = References::of(&mir, &none, false);
+    let found = References::of(&mir, &none, false, &Facts::of(&mir, &none));
     found
         .unwrap_or_else(|| fail("no answer".to_owned()))
         .give_up_parts(&mut mir);

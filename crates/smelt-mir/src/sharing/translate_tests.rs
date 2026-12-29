@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use super::table::{Handed, Least, Obstacle, Program, Table};
 use super::translate::Outside;
+use crate::sharing::Facts;
 use crate::testing::{fail, optimized};
 use crate::{BodyOwner, Mir};
 
@@ -239,7 +240,7 @@ fn a_field_behind_a_handle_is_copied() {
         .filter(|name| mir.symbols.get(*name) == Some("Pair"))
         .collect();
     assert_eq!(handles.len(), 1);
-    let model = Program::of(&mir, &handles, false).model;
+    let model = Program::of(&mir, &handles, false, &Facts::of(&mir, &handles)).model;
     let kept: Vec<Outside> = model.outside.iter().map(|(_, reason)| *reason).collect();
     assert_eq!(kept, [Outside::Container]);
 }
