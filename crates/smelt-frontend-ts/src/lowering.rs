@@ -1088,6 +1088,14 @@ fn link_module<'a>(
         allocator,
     );
     crate::global_declarations::place(program, &key, &ctx.module_graph, allocator);
+    crate::global_targets::write_members(
+        program,
+        |name, declared_here| {
+            (declared_here || ctx.module_graph.declares_global_value(name))
+                && ambient_globals::is_placed_on_global_object(name)
+        },
+        allocator,
+    );
     module_shapes::name_constant_keys(
         program,
         allocator,

@@ -1,0 +1,12 @@
+undefined false true
+number true false
+4 4 4 4 4
+first! first!:4
+11 default 11
+3 10 9
+101 9
+inner! default:9
+old 3 2 a,late
+new 0 <done>
+4
+-1 undefined undefined

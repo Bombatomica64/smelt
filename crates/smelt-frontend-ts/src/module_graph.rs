@@ -149,6 +149,9 @@ pub struct ModuleRecord {
     /// Whether this is a declaration file with no import or export: its
     /// declarations are globals of the whole program.
     ambient: bool,
+    /// The variables and functions it says the global object has, for the whole
+    /// program (`declare global { var x }`).
+    global_values: HashSet<String>,
     /// Whether the module uses `export =`, whose names are the members of a
     /// value: which names it exports cannot be read off the source text.
     export_assignment: bool,
@@ -512,6 +515,14 @@ impl ModuleGraph {
     pub(crate) fn global_home(&self, module: &ModuleKey, path: &str) -> Option<&Home> {
         let public = self.modules.get(module)?.global_name(path)?;
         self.global_types().home(&public)
+    }
+
+    /// Whether a module of the crate says the global object has a variable or a
+    /// function `name`.
+    pub(crate) fn declares_global_value(&self, name: &str) -> bool {
+        self.modules
+            .values()
+            .any(|record| record.global_values.contains(name))
     }
 
     /// Whether `module` declares types for the whole program.
@@ -1658,6 +1669,7 @@ impl ModuleRecord {
             record.collect_initialization(statement);
         }
         record.ambient = declaration_file && !module_syntax;
+        record.global_values = record.declared_global_values(program, &shapes);
         declared.retain(|name| !shapes.globals.values().any(|global| global == name));
         record.collect_shapes(shapes, &mut declared);
         record.type_declarations = TypeDeclaration::collect(program);
@@ -1682,6 +1694,41 @@ impl ModuleRecord {
             }
         }
         record
+    }
+
+    /// The variables and functions `program` declares for the whole program, of
+    /// which `shapes` says what stood in a `declare global` block.
+    fn declared_global_values(
+        &self,
+        program: &Program<'_>,
+        shapes: &ModuleShapes,
+    ) -> HashSet<String> {
+        let mut declared = Vec::new();
+        for statement in &program.body {
+            match statement {
+                Statement::VariableDeclaration(variable) if variable.declare || self.ambient => {
+                    for declarator in &variable.declarations {
+                        declared.extend(
+                            (declarator.id.get_binding_identifiers().iter())
+                                .map(|binding| binding.name.as_str()),
+                        );
+                    }
+                }
+                Statement::FunctionDeclaration(function) if function.declare || self.ambient => {
+                    declared.extend(function.id.iter().map(|id| id.name.as_str()));
+                }
+                _ => {}
+            }
+        }
+        if self.ambient {
+            return declared.into_iter().map(str::to_owned).collect();
+        }
+        shapes
+            .globals
+            .iter()
+            .filter(|(_, local)| declared.contains(&local.as_str()))
+            .map(|(public, _)| public.clone())
+            .collect()
     }
 
     /// Take what the whole graph decided about this module

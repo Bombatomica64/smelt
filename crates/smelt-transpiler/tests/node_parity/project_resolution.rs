@@ -216,3 +216,34 @@ fn untyped_declarations() -> TestResult {
     )?;
     agrees_with_node(root, "untyped_declarations", &[])
 }
+
+/// Behaviour, against Node: the variables a program says the global object has,
+/// in a `declare global` block and in a declaration file, written in each way
+/// there is (an assignment, an update, a logical one, a pattern, the head of a
+/// loop) and read in a module that does not declare them. A `typeof` and an `in`
+/// before one is there say so, and a binding of the same name is the binding.
+///
+/// Type preservation, on the same source: a read in the other module has the
+/// type of the declaration.
+#[test]
+fn declared_globals() -> TestResult {
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let project = TempProject::new()?;
+    let root = project.path();
+    copy_directory(&fixtures.join("declared_globals"), root)?;
+    fs::write(
+        root.join("Smelt.toml"),
+        MANIFEST.replace(
+            "[\"src/main.ts\"]",
+            "[\"src/globals.d.ts\", \"src/main.ts\"]",
+        ),
+    )?;
+    agrees_with_node(root, "declared_globals", &[])?;
+    let program = generated(root)?;
+    ensure(
+        ["fn count() -> f64", "fn label() -> JsString"]
+            .iter()
+            .all(|typed| program.contains(typed)),
+        format!("a read of a global is not of its declared type:\n{program}"),
+    )
+}
