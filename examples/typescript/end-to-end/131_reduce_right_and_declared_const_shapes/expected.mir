@@ -16,7 +16,7 @@ fn param_index_map (FuncId(0)) -> Dict<String, Float>
     %2 = {}
     %6 = present copy %1 else "Cannot read properties of undefined (reading '1')"
     %7 = tuple_index move %6, 1
-    %8 = closure ClosureId(0) [copy %1]
+    %8 = closure ClosureId(0) [move %1]
     %9 = list_reduce_right move %7, move %2, move %8
     return move %9
 

@@ -320,7 +320,7 @@ fn main (FuncId(8)) -> None
   bb10:
     %0 = [1.0, 2.0, 3.0, 4.0]
     %17 = closure ClosureId(0) [copy %0]
-    %18 = call fn5(copy %0, move %17) -> bb11
+    %18 = call fn5(move %0, move %17) -> bb11
   bb11:
     %19 = call @console_log(move %18) -> bb12
   bb12:
