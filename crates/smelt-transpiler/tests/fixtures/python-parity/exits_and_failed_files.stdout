@@ -1,0 +1,17 @@
+missing/input.txt out report.txt
+FileNotFoundError 2 missing/input.txt
+read missing/input.txt
+SystemExit(3) (3,)
+FileNotFoundError(2, 'none') kept
+SystemExit('text') text
+SystemExit(None) None
+SystemExit(True) True
+['a', 'b', 'c']
+b'ab\xffc' 4
+size a
+then 1
+1
+size 
+size x
+elif 1 0
+0

@@ -954,13 +954,13 @@ fn main() {
 use super::*;
 
 pub(crate) fn describe(init: &Init) -> JsString {
-    let _smelt_tmp_1: f64 = init.status.clone().unwrap_or(0.0);
+    let _smelt_tmp_1: f64 = init.status.unwrap_or(0.0);
     let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("/");
     let _smelt_tmp_4: JsString = init.status_text.clone().unwrap_or(JsString::from("-"));
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4;
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from("/");
-    let _smelt_tmp_7: bool = init.ok.clone().unwrap_or(false);
+    let _smelt_tmp_7: bool = init.ok.unwrap_or(false);
     let _smelt_tmp_8: JsString = _smelt_tmp_6 + &JsString::from(_smelt_tmp_7.to_string());
     let _smelt_tmp_9: JsString = _smelt_tmp_8 + &JsString::from("/");
     let _smelt_tmp_10: JsString = init.label.clone().unwrap_or(JsString::from("none"));

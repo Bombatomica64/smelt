@@ -80,7 +80,7 @@ async fn run (FuncId(2)) -> None
     %19 = string_join copy %0.field2, ","
     %20 = copy %4 == copy %0
     %21 = move %4 != copy %0
-    %22 = call @console_log_format(move %19, copy %0.field3, move %20, move %21) -> bb14
+    %22 = call @console_log_format(move %19, move %0.field3, move %20, move %21) -> bb14
   bb14:
     goto bb9
   bb15:
@@ -103,9 +103,9 @@ fn header (FuncId(3)) -> None
     %3 temp: Float
     %4 temp: Float
   bb0:
-    %2 = copy %0.field2
+    %2 = move %0.field2
     %3 = list_push move %2, move %1
-    %4 = copy %0.field3 + 1.0
+    %4 = move %0.field3 + 1.0
     %0.field3 = move %4
     return undefined
 

@@ -12,7 +12,7 @@ fn describe (FuncId(0)) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = "Base(" + copy %0.field1
+    %1 = "Base(" + move %0.field1
     %2 = move %1 + ")"
     return move %2
 
@@ -52,7 +52,7 @@ fn sum (FuncId(4)) -> Float
     %0 param this: Point
     %1 temp: Float
   bb0:
-    %1 = copy %0.field7 + copy %0.field8
+    %1 = move %0.field7 + move %0.field8
     return move %1
 
 fn new (FuncId(5)) -> Point3
@@ -155,7 +155,7 @@ fn main (FuncId(9)) -> None
     %12 = copy %11.field12
     %13 = call fn7() -> bb9
   bb9:
-    %14 = call @console_log_format(move %10, move %12, copy %13.field14) -> bb10
+    %14 = call @console_log_format(move %10, move %12, move %13.field14) -> bb10
   bb10:
     %15 = call fn8(5.0, 6.0) -> bb11
   bb11:
