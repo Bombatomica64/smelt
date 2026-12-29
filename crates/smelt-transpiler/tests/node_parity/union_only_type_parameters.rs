@@ -3,7 +3,8 @@
 use crate::common::TestResult;
 use crate::verified_program;
 
-/// The function writes to the caller's own `Map` or `Set`, not to a converted copy.
+/// Behaviour, against Node: a function whose type parameter only a union names
+/// writes the caller's own `Map` or `Set`.
 #[test]
 fn union_only_type_parameters() -> TestResult {
     verified_program("union_only_type_parameters", &[]).map(drop)
