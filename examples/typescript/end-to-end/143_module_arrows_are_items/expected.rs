@@ -5917,6 +5917,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6747,11 +6760,11 @@ impl Counter {
     let _smelt_tmp_2: f64 = fact__module_main(4.0);
     _smelt_tmp_3 = JsString::from(smelt_number_to_string(_smelt_tmp_2));
     _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_1, _smelt_tmp_3]; smelt_list_items });
-    let _smelt_tmp_5: JsString = join(JsString::from("c"), _smelt_tmp_4);
+    let _smelt_tmp_5: JsString = join(smelt_text!("c").clone(), _smelt_tmp_4);
     return _smelt_tmp_5;
     }
     fn reply(&self) -> SmeltUnion3 {
-    let _smelt_tmp_1: JsString = JsString::from("ok:") + &JsString::from(smelt_number_to_string(self.0.borrow().total));
+    let _smelt_tmp_1: JsString = smelt_text!("ok:").clone() + &JsString::from(smelt_number_to_string(self.0.borrow().total));
     let _smelt_tmp_2: SmeltResponse = respond__module_main(_smelt_tmp_1, Some(201.0));
     return SmeltUnion3::M0(_smelt_tmp_2);
     }
@@ -6795,14 +6808,14 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_13 = _smelt_tmp_12.await?;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_11), _smelt_tmp_13)); };
     let _smelt_tmp_15: f64 = fact__module_main(5.0);
-    _smelt_tmp_16 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("b"), JsString::from("c")]; smelt_list_items });
-    let _smelt_tmp_17: JsString = join(JsString::from("a"), _smelt_tmp_16);
+    _smelt_tmp_16 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("b").clone(), smelt_text!("c").clone()]; smelt_list_items });
+    let _smelt_tmp_17: JsString = join(smelt_text!("a").clone(), _smelt_tmp_16);
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_15), _smelt_tmp_17)); };
-    let _smelt_tmp_19: Option<JsString> = scan__module_main(&JsString::from("http://x/?a=1&b"), Some(JsString::from("a")), None::<bool>);
+    let _smelt_tmp_19: Option<JsString> = scan__module_main(smelt_text!("http://x/?a=1&b"), Some(smelt_text!("a").clone()), None::<bool>);
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_19 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    let _smelt_tmp_21: Option<JsString> = scan__module_main(&JsString::from("http://x/"), Some(JsString::from("a")), None::<bool>);
+    let _smelt_tmp_21: Option<JsString> = scan__module_main(smelt_text!("http://x/"), Some(smelt_text!("a").clone()), None::<bool>);
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_21 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    let _smelt_tmp_23: Option<JsString> = scan__module_main(&JsString::from("http://x/?z=1&y"), None::<JsString>, Some(true));
+    let _smelt_tmp_23: Option<JsString> = scan__module_main(smelt_text!("http://x/?z=1&y"), None::<JsString>, Some(true));
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_23 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     return Ok(());
 }
@@ -6841,8 +6854,8 @@ pub(crate) fn join(head: JsString, rest: SmeltList<JsString>) -> JsString {
     let _smelt_tmp_7: SmeltList<JsString>;
     let _smelt_tmp_3: bool = !rest.is_empty();
     if _smelt_tmp_3 {
-    _smelt_tmp_5 = JsString::new() + &head;
-    _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from("/");
+    _smelt_tmp_5 = smelt_text!("").clone() + &head;
+    _smelt_tmp_6 = _smelt_tmp_5 + smelt_text!("/");
     _smelt_tmp_7 = Into::<SmeltList<_>>::into({ let smelt_slice_start = { let smelt_len = rest.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_len = rest.len().saturating_sub({ let smelt_len = rest.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); rest.borrow()[smelt_slice_start..smelt_slice_start + smelt_slice_len].to_vec() });
     let _smelt_tmp_8: JsString = join(({ let smelt_element = rest.borrow().get(0).cloned().unwrap_or_else(|| JsString::new()); smelt_element }), _smelt_tmp_7);
     _smelt_tmp_4 = _smelt_tmp_6 + &_smelt_tmp_8;
@@ -6880,36 +6893,36 @@ pub(crate) fn scan__module_main(url: &JsString, key: Option<JsString>, multiple:
     let mut _smelt_tmp_42: Option<f64>;
     let mut _smelt_tmp_43: JsString;
     let mut _smelt_tmp_44: JsString;
-    let _smelt_tmp_8: f64 = url.index_of(&JsString::from("%"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
+    let _smelt_tmp_8: f64 = url.index_of(smelt_text!("%"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
     let _smelt_tmp_9: f64 = -1.0;
     let encoded: bool = { let smelt_lhs: f64 = _smelt_tmp_8; let smelt_rhs: f64 = _smelt_tmp_9; !(smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
     let _smelt_tmp_11: bool = !(matches!(multiple, Some(true)));
     let _smelt_tmp_12: bool = if _smelt_tmp_11 { key.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty()) } else { false };
     if _smelt_tmp_12 {
     _smelt_tmp_15 = key.expect("optional value was absent after narrowing");
-    _smelt_tmp_16 = _smelt_tmp_15.index_of(&JsString::from("%"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
+    _smelt_tmp_16 = _smelt_tmp_15.index_of(smelt_text!("%"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
     _smelt_tmp_17 = -1.0;
     _smelt_tmp_14 = { let smelt_lhs: f64 = _smelt_tmp_16; let smelt_rhs: f64 = _smelt_tmp_17; (smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
     } else {
     _smelt_tmp_14 = false;
     }
     if _smelt_tmp_14 {
-    _smelt_tmp_19 = url.index_of(&JsString::from("?"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
+    _smelt_tmp_19 = url.index_of(smelt_text!("?"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
     _smelt_tmp_20 = -1.0;
     _smelt_tmp_21 = { let smelt_lhs: f64 = _smelt_tmp_19; let smelt_rhs: f64 = _smelt_tmp_20; (smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
     if _smelt_tmp_21 {
     return None::<JsString>;
     }
     }
-    index = url.index_of(&JsString::from("?"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
-    out = JsString::new();
+    index = url.index_of(smelt_text!("?"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
+    out = smelt_text!("").clone();
     loop {
     _smelt_tmp_23 = -1.0;
     _smelt_tmp_24 = { let smelt_lhs: f64 = index; let smelt_rhs: f64 = _smelt_tmp_23; !(smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
     if !(_smelt_tmp_24) { break; }
     _smelt_tmp_25 = index + 1.0;
-    next = url.index_of(&JsString::from("&"), (_smelt_tmp_25 as i64).max(0) as usize).map_or(-1.0, |smelt_index| smelt_index as f64);
-    eq = url.index_of(&JsString::from("="), (index as i64).max(0) as usize).map_or(-1.0, |smelt_index| smelt_index as f64);
+    next = url.index_of(smelt_text!("&"), (_smelt_tmp_25 as i64).max(0) as usize).map_or(-1.0, |smelt_index| smelt_index as f64);
+    eq = url.index_of(smelt_text!("="), (index as i64).max(0) as usize).map_or(-1.0, |smelt_index| smelt_index as f64);
     _smelt_tmp_28 = eq > next;
     if _smelt_tmp_28 {
     _smelt_tmp_30 = -1.0;
@@ -6922,21 +6935,21 @@ pub(crate) fn scan__module_main(url: &JsString, key: Option<JsString>, multiple:
     } else {
     }
     if encoded {
-    out = out + &JsString::from("%");
+    out = out + smelt_text!("%");
     } else {
     }
     _smelt_tmp_34 = -1.0;
     _smelt_tmp_35 = { let smelt_lhs: f64 = eq; let smelt_rhs: f64 = _smelt_tmp_34; (smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
     if _smelt_tmp_35 {
     if encoded {
-    out = out + &JsString::from("?");
+    out = out + smelt_text!("?");
     } else {
     }
     } else {
     }
     _smelt_tmp_37 = matches!(multiple, Some(true));
     if _smelt_tmp_37 {
-    out = out + &JsString::from("m");
+    out = out + smelt_text!("m");
     } else {
     }
     _smelt_tmp_39 = index + 1.0;
@@ -6948,7 +6961,7 @@ pub(crate) fn scan__module_main(url: &JsString, key: Option<JsString>, multiple:
     _smelt_tmp_42 = Some(next);
     }
     _smelt_tmp_43 = { let smelt_len_units = url.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = _smelt_tmp_39 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; url.slice(smelt_start, smelt_start.saturating_add({ let smelt_len = smelt_len_units as i64; let smelt_index = _smelt_tmp_42.unwrap_or(smelt_len_units as f64) as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = _smelt_tmp_39 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
-    _smelt_tmp_44 = _smelt_tmp_43 + &JsString::from(";");
+    _smelt_tmp_44 = _smelt_tmp_43 + smelt_text!(";");
     out = out + &_smelt_tmp_44;
     index = next;
     continue;

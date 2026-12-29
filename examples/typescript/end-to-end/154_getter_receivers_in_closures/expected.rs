@@ -5884,6 +5884,19 @@ impl SmeltFromUnknown for JsNull {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6387,14 +6400,14 @@ fn main() {
     let mut accept: JsString;
     let _smelt_tmp_4: bool;
     let _smelt_tmp_2: Request = closure_arg_0.__smelt_get_req();
-    let _smelt_tmp_3: Option<JsString> = _smelt_tmp_2.header(JsString::from("accept"));
+    let _smelt_tmp_3: Option<JsString> = _smelt_tmp_2.header(smelt_text!("accept").clone());
     _smelt_tmp_4 = _smelt_tmp_3.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
-    let accept: JsString = if _smelt_tmp_4 { _smelt_tmp_3.expect("optional value was absent after narrowing") } else { JsString::new() };
+    let accept: JsString = if _smelt_tmp_4 { _smelt_tmp_3.expect("optional value was absent after narrowing") } else { smelt_text!("").clone() };
     let _smelt_tmp_7: JsString = closure_arg_0.text(accept);
     _smelt_tmp_7
     });
     let handler = _smelt_tmp_2;
-    let _smelt_tmp_3: SmeltJsMap<JsString, JsString> = SmeltJsMap::from([(JsString::from("content-type"), JsString::from("text/plain")), (JsString::from("accept"), JsString::from("*/*"))]);
+    let _smelt_tmp_3: SmeltJsMap<JsString, JsString> = SmeltJsMap::from([(smelt_text!("content-type").clone(), smelt_text!("text/plain").clone()), (smelt_text!("accept").clone(), smelt_text!("*/*").clone())]);
     let _smelt_tmp_4: Context = Context::new(_smelt_tmp_3);
     ctx = _smelt_tmp_4;
     let _smelt_tmp_5: JsString = content_type(&ctx);
@@ -6403,14 +6416,14 @@ fn main() {
     _smelt_tmp_8 = (handler)(ctx.clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
-    _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("accept"), JsString::from("x-missing"), JsString::from("content-type")]; smelt_list_items });
+    _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("accept").clone(), smelt_text!("x-missing").clone(), smelt_text!("content-type").clone()]; smelt_list_items });
     let _smelt_tmp_12: SmeltList<JsString> = present(ctx.clone(), &_smelt_tmp_11);
-    _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
     _smelt_tmp_16 = ctx.__smelt_get_req();
     let _smelt_tmp_17: SmeltList<JsString> = _smelt_tmp_16.names();
-    _smelt_tmp_18 = JsString::join(_smelt_tmp_17.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_18 = JsString::join(_smelt_tmp_17.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
     return;
@@ -6465,7 +6478,7 @@ impl Context {
     return self.0.borrow()._req.clone().expect("optional value was absent after narrowing");
     }
     fn text(&self, body: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::from("text:") + &body;
+    let _smelt_tmp_2: JsString = smelt_text!("text:").clone() + &body;
     return _smelt_tmp_2;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -6490,8 +6503,8 @@ use super::*;
 pub(crate) fn content_type(c: &Context) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_1: Request = c.__smelt_get_req();
-    let _smelt_tmp_2: Option<JsString> = _smelt_tmp_1.header(JsString::from("content-type"));
-    _smelt_tmp_3 = _smelt_tmp_2.unwrap_or(JsString::from("none"));
+    let _smelt_tmp_2: Option<JsString> = _smelt_tmp_1.header(smelt_text!("content-type").clone());
+    _smelt_tmp_3 = _smelt_tmp_2.unwrap_or(smelt_text!("none").clone());
     return _smelt_tmp_3;
 }
 

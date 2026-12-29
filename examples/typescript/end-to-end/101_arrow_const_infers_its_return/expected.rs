@@ -5266,6 +5266,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5729,11 +5742,11 @@ let smelt_local = tokio::task::LocalSet::new();
 smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_2: JsString;
     let _smelt_tmp_7: ();
-    let _smelt_tmp_0: SmeltFuture<JsString> = SmeltFuture::resolved(JsString::from("a"));
+    let _smelt_tmp_0: SmeltFuture<JsString> = SmeltFuture::resolved(smelt_text!("a").clone());
     let _smelt_tmp_1 = SmeltFuture::from_future_primed(Box::pin(boxed(_smelt_tmp_0)));
     _smelt_tmp_2 = _smelt_tmp_1.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_2)); };
-    let _smelt_tmp_4: JsString = direct(JsString::from("b"));
+    let _smelt_tmp_4: JsString = direct(smelt_text!("b").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     let _smelt_tmp_6: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
     _smelt_tmp_7 = _smelt_tmp_6.await?;
@@ -5758,8 +5771,8 @@ use super::*;
 
 pub(crate) async fn boxed(text: SmeltFuture<JsString>) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = JsString::from("[") + &closure_arg_0;
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("]");
+    let _smelt_tmp_1: JsString = smelt_text!("[").clone() + &closure_arg_0;
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!("]");
     let _smelt_tmp_3: Wrapper = Wrapper::new(_smelt_tmp_2);
     _smelt_tmp_3
     });

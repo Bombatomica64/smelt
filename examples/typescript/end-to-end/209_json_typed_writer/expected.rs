@@ -5888,6 +5888,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6912,18 +6925,18 @@ thread_local! {
     static SMELT_GLOBAL_CLEARED_2: ::std::cell::RefCell<Todo> = ::std::cell::RefCell::new(smelt_global_init__cleared__5());
 }
 fn smelt_global_init__plain__3() -> Todo {
-    let _smelt_tmp_0: Tag = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: JsString::from("perf"), weight: 0.5 })));
+    let _smelt_tmp_0: Tag = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: smelt_text!("perf").clone(), weight: 0.5 })));
     let _smelt_tmp_1: SmeltList<Tag> = SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![_smelt_tmp_0]; smelt_list_items });
-    let _smelt_tmp_2: (JsString, f64) = (JsString::from("a"), 2.0);
-    let _smelt_tmp_3: Todo = Todo(::std::rc::Rc::new(::std::cell::RefCell::new(TodoInner { id: 1.0, title: JsString::from("write the serializer"), done: false, owner: None::<JsString>, tags: _smelt_tmp_1, pair: _smelt_tmp_2, note: SmeltPresence::Absent })));
+    let _smelt_tmp_2: (JsString, f64) = (smelt_text!("a").clone(), 2.0);
+    let _smelt_tmp_3: Todo = Todo(::std::rc::Rc::new(::std::cell::RefCell::new(TodoInner { id: 1.0, title: smelt_text!("write the serializer").clone(), done: false, owner: None::<JsString>, tags: _smelt_tmp_1, pair: _smelt_tmp_2, note: SmeltPresence::Absent })));
     return _smelt_tmp_3;
 }
 
 fn smelt_global_init__noted__4() -> Todo {
     let __smelt_spread: Todo = SMELT_GLOBAL_PLAIN_0.with(|smelt_value| smelt_value.borrow().clone());
     let __smelt_spread_value: f64 = 2.0;
-    let __smelt_spread_value_1: JsString = JsString::from("has a note");
-    let __smelt_spread_value_2: JsString = JsString::from("lorenzo");
+    let __smelt_spread_value_1: JsString = smelt_text!("has a note").clone();
+    let __smelt_spread_value_2: JsString = smelt_text!("lorenzo").clone();
     let _smelt_tmp_5: Todo = Todo(::std::rc::Rc::new(::std::cell::RefCell::new(TodoInner { id: __smelt_spread_value, title: __smelt_spread.0.borrow().title.clone(), done: __smelt_spread.0.borrow().done, owner: Some(__smelt_spread_value_2), tags: __smelt_spread.0.borrow().tags.clone(), pair: __smelt_spread.0.borrow().pair.clone(), note: SmeltPresence::Present(Some(__smelt_spread_value_1)) })));
     return _smelt_tmp_5;
 }
@@ -7016,11 +7029,11 @@ fn main() {
     _smelt_tmp_28 = JsString::from(smelt_json_text(&_smelt_tmp_27).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
     __smelt_spread = SMELT_GLOBAL_PLAIN_0.with(|smelt_value| smelt_value.borrow().clone());
-    __smelt_spread_value = JsString::from("quote \" backslash \\ tab \t newline \n bell \u{7} del \u{7f}");
-    __smelt_spread_value_1 = JsString::from("é ü ß 中文 😀 \u{2028} \u{2029} </script>");
-    _smelt_tmp_31 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: JsString::from_units(&[0xD800]), weight: 1.0 })));
-    _smelt_tmp_32 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: JsString::from_units(&[0x0078, 0xDC00, 0x0079]), weight: 2.0 })));
-    _smelt_tmp_33 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: JsString::from("\u{10ffff}"), weight: 3.0 })));
+    __smelt_spread_value = smelt_text!("quote \" backslash \\ tab \t newline \n bell \u{7} del \u{7f}").clone();
+    __smelt_spread_value_1 = smelt_text!("é ü ß 中文 😀 \u{2028} \u{2029} </script>").clone();
+    _smelt_tmp_31 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: smelt_text!([0xD800]).clone(), weight: 1.0 })));
+    _smelt_tmp_32 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: smelt_text!([0x0078, 0xDC00, 0x0079]).clone(), weight: 2.0 })));
+    _smelt_tmp_33 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: smelt_text!("\u{10ffff}").clone(), weight: 3.0 })));
     __smelt_spread_value_2 = SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![_smelt_tmp_31, _smelt_tmp_32, _smelt_tmp_33]; smelt_list_items });
     strings = Todo(::std::rc::Rc::new(::std::cell::RefCell::new(TodoInner { id: __smelt_spread.0.borrow().id, title: __smelt_spread_value, done: __smelt_spread.0.borrow().done, owner: Some(__smelt_spread_value_1), tags: __smelt_spread_value_2, pair: __smelt_spread.0.borrow().pair.clone(), note: __smelt_spread.0.borrow().note.clone().or(SmeltPresence::Absent) })));
     _smelt_tmp_36 = JsString::from(smelt_json_text(&strings).expect("JSON serialization failed"));
@@ -7045,7 +7058,7 @@ fn main() {
     if !(_smelt_tmp_53) { break; }
     weight = numbers.borrow()[_smelt_tmp_51];
     _smelt_tmp_54 = weights.len() as f64;
-    _smelt_tmp_55 = JsString::from("n") + &JsString::from(smelt_number_to_string(_smelt_tmp_54));
+    _smelt_tmp_55 = smelt_text!("n").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_54));
     _smelt_tmp_56 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: _smelt_tmp_55, weight: weight })));
     _smelt_tmp_57 = { let smelt_push_item = _smelt_tmp_56; weights.borrow_mut().push(smelt_push_item); weights.len() as f64 };
     _smelt_tmp_51 = _smelt_tmp_51 + 1;
@@ -7061,7 +7074,7 @@ fn main() {
     nested = SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![_smelt_tmp_63, _smelt_tmp_64, _smelt_tmp_65]; smelt_list_items });
     _smelt_tmp_67 = JsString::from(smelt_json_text(&nested).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_67)); };
-    sparse = SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![Some(JsString::from("a")), None::<JsString>, Some(JsString::from("c"))]; smelt_list_items });
+    sparse = SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![Some(smelt_text!("a").clone()), None::<JsString>, Some(smelt_text!("c").clone())]; smelt_list_items });
     _smelt_tmp_70 = JsString::from(smelt_json_text(&sparse).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_70)); };
     nullable = SmeltList::from({ let smelt_list_items: Vec<Option<f64>> = vec![Some(1.0), None::<f64>, Some(3.0)]; smelt_list_items });
@@ -7076,7 +7089,7 @@ fn main() {
     flag = true;
     _smelt_tmp_81 = JsString::from(smelt_json_text(&flag).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_81)); };
-    text = JsString::from("plain");
+    text = smelt_text!("plain").clone();
     _smelt_tmp_83 = JsString::from(smelt_json_text(&text).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_83)); };
     maybe = None::<JsString>;
@@ -7085,10 +7098,10 @@ fn main() {
     missing = None::<Todo>;
     _smelt_tmp_87 = JsString::from(smelt_json_text(&missing).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_87)); };
-    let _smelt_tmp_89: Row = to_row(1, JsString::from("first"), None::<JsString>, None::<f64>);
-    let _smelt_tmp_90: Row = to_row(2, JsString::from_units(&[0x0073, 0x0065, 0x0063, 0x006F, 0x006E, 0x0064, 0x0020, 0xD83D, 0xDE00, 0x0020, 0xD800]), Some(JsString::from("me")), Some(7.0));
+    let _smelt_tmp_89: Row = to_row(1, smelt_text!("first").clone(), None::<JsString>, None::<f64>);
+    let _smelt_tmp_90: Row = to_row(2, smelt_text!([0x0073, 0x0065, 0x0063, 0x006F, 0x006E, 0x0064, 0x0020, 0xD83D, 0xDE00, 0x0020, 0xD800]).clone(), Some(smelt_text!("me").clone()), Some(7.0));
     _smelt_tmp_91 = -0.0;
-    let _smelt_tmp_92: Row = to_row(3, JsString::new(), Some(JsString::new()), Some(_smelt_tmp_91));
+    let _smelt_tmp_92: Row = to_row(3, smelt_text!("").clone(), Some(smelt_text!("").clone()), Some(_smelt_tmp_91));
     rows = SmeltList::from({ let smelt_list_items: Vec<Row> = vec![_smelt_tmp_89, _smelt_tmp_90, _smelt_tmp_92]; smelt_list_items });
     _smelt_tmp_94 = JsString::from(smelt_json_text(&rows.borrow()[0].clone()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_94)); };
@@ -7104,7 +7117,7 @@ fn main() {
     _smelt_tmp_105 = -0.0;
     let _smelt_tmp_106: Option<JsString> = encode(_smelt_tmp_105);
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_106 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    let _smelt_tmp_108: Option<JsString> = encode(JsString::from_units(&[0xD83D]));
+    let _smelt_tmp_108: Option<JsString> = encode(smelt_text!([0xD83D]).clone());
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_108 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     return;
 }
@@ -7135,14 +7148,14 @@ pub(crate) fn to_row(id: usize, title: JsString, owner: Option<JsString>, due: O
     _smelt_tmp_5 = id % 2;
     _smelt_tmp_6 = _smelt_tmp_5 == 0;
     _smelt_tmp_12 = id as f64;
-    _smelt_tmp_7 = Row { id: _smelt_tmp_12, title: title, done: _smelt_tmp_6, created_at: JsString::from("2026-12-04 10:00:00"), owner: owner, due: None::<f64> };
+    _smelt_tmp_7 = Row { id: _smelt_tmp_12, title: title, done: _smelt_tmp_6, created_at: smelt_text!("2026-12-04 10:00:00").clone(), owner: owner, due: None::<f64> };
     return _smelt_tmp_7;
     } else {
     _smelt_tmp_8 = id % 2;
     _smelt_tmp_9 = _smelt_tmp_8 == 0;
     _smelt_tmp_10 = due.expect("optional value was absent after narrowing");
     _smelt_tmp_13 = id as f64;
-    _smelt_tmp_11 = Row { id: _smelt_tmp_13, title: title, done: _smelt_tmp_9, created_at: JsString::from("2026-12-04 10:00:00"), owner: owner, due: Some(_smelt_tmp_10) };
+    _smelt_tmp_11 = Row { id: _smelt_tmp_13, title: title, done: _smelt_tmp_9, created_at: smelt_text!("2026-12-04 10:00:00").clone(), owner: owner, due: Some(_smelt_tmp_10) };
     return _smelt_tmp_11;
     }
 }

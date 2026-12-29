@@ -5923,6 +5923,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -7762,10 +7775,10 @@ fn main() {
     let _smelt_tmp_19: f64;
     let _smelt_tmp_20: f64;
     let mut _smelt_tmp_21: JsString;
-    let config: SmeltRecordd266e6396da13c4f = SmeltRecordd266e6396da13c4f { label: JsString::from("retry"), times: 3.0, verbose: false };
-    let swapped: SmeltRecordae6f9ba9b8802fd3 = SmeltRecordae6f9ba9b8802fd3 { a: JsString::from("y"), b: 2.0 };
-    let _smelt_tmp_5: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
-    let person: SmeltRecorddb69fa9d0b776f56 = SmeltRecorddb69fa9d0b776f56 { name: JsString::from("mike"), age: 20.0, tags: _smelt_tmp_5 };
+    let config: SmeltRecordd266e6396da13c4f = SmeltRecordd266e6396da13c4f { label: smelt_text!("retry").clone(), times: 3.0, verbose: false };
+    let swapped: SmeltRecordae6f9ba9b8802fd3 = SmeltRecordae6f9ba9b8802fd3 { a: smelt_text!("y").clone(), b: 2.0 };
+    let _smelt_tmp_5: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("b").clone()]; smelt_list_items });
+    let person: SmeltRecorddb69fa9d0b776f56 = SmeltRecorddb69fa9d0b776f56 { name: smelt_text!("mike").clone(), age: 20.0, tags: _smelt_tmp_5 };
     let _smelt_tmp_7: JsString = describe_items();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     let _ = aliases_share_the_record();
@@ -7780,7 +7793,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     _smelt_tmp_19 = config.label.len() as f64;
     _smelt_tmp_20 = _smelt_tmp_19 + config.times;
-    let _smelt_tmp_21: JsString = if config.verbose { JsString::from("loud") } else { JsString::from("quiet") };
+    let _smelt_tmp_21: JsString = if config.verbose { smelt_text!("loud").clone() } else { smelt_text!("quiet").clone() };
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_20), _smelt_tmp_21)); };
     return;
 }
@@ -7830,11 +7843,11 @@ pub(crate) fn describe_items() -> JsString {
     _smelt_tmp_7 = _smelt_tmp_7 + 1;
     continue;
     }
-    _smelt_tmp_14 = JsString::new() + &JsString::from(smelt_number_to_string(total));
-    _smelt_tmp_15 = _smelt_tmp_14 + &JsString::from(":");
+    _smelt_tmp_14 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(total));
+    _smelt_tmp_15 = _smelt_tmp_14 + smelt_text!(":");
     _smelt_tmp_16 = items[1].clone();
     _smelt_tmp_17 = _smelt_tmp_15 + &JsString::from(smelt_number_to_string(_smelt_tmp_16.0.borrow().id));
-    _smelt_tmp_18 = _smelt_tmp_17 + &JsString::from(":");
+    _smelt_tmp_18 = _smelt_tmp_17 + smelt_text!(":");
     _smelt_tmp_19 = items.len() as f64;
     _smelt_tmp_20 = _smelt_tmp_18 + &JsString::from(smelt_number_to_string(_smelt_tmp_19));
     return _smelt_tmp_20;
@@ -7842,8 +7855,8 @@ pub(crate) fn describe_items() -> JsString {
 
 pub(crate) fn aliases_share_the_record() -> () {
     let _smelt_tmp_11: JsString;
-    let _smelt_tmp_3: SmeltRecorda086cf5c99222122 = SmeltRecorda086cf5c99222122(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecorda086cf5c99222122Inner { depth: 2.0, name: JsString::from("in") })));
-    let smelt_capture_point: ::std::rc::Rc<::std::cell::RefCell<SmeltRecord23d53f1d924da528>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord23d53f1d924da528(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord23d53f1d924da528Inner { b: 1.0, a: JsString::from("x"), inner: _smelt_tmp_3 })))));
+    let _smelt_tmp_3: SmeltRecorda086cf5c99222122 = SmeltRecorda086cf5c99222122(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecorda086cf5c99222122Inner { depth: 2.0, name: smelt_text!("in").clone() })));
+    let smelt_capture_point: ::std::rc::Rc<::std::cell::RefCell<SmeltRecord23d53f1d924da528>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord23d53f1d924da528(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord23d53f1d924da528Inner { b: 1.0, a: smelt_text!("x").clone(), inner: _smelt_tmp_3 })))));
     let mut alias: SmeltRecord23d53f1d924da528 = ((*smelt_capture_point.borrow())).clone();
     alias.0.borrow_mut().b = 21.0;
     let _smelt_tmp_5 = ::std::rc::Rc::new({

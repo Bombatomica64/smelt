@@ -6162,6 +6162,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -7196,21 +7209,21 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_17: f64;
     let _smelt_tmp_20: ();
     let _smelt_tmp_22: ();
-    let _smelt_tmp_2: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("path"), JsString::from("/app"))]);
+    let _smelt_tmp_2: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("path").clone(), smelt_text!("/app").clone())]);
     let _smelt_tmp_3: JsString = with_defaults(&Some(_smelt_tmp_2));
     let _smelt_tmp_4: JsString = with_defaults(&(None::<SmeltRecord<JsString, JsString>>));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_3), SmeltFormatArg::Text(&_smelt_tmp_4)]); };
-    let _smelt_tmp_6: (f64, Option<Accept>) = next_accept(&JsString::from("json"));
+    let _smelt_tmp_6: (f64, Option<Accept>) = next_accept(smelt_text!("json"));
     consumed = _smelt_tmp_6.0;
     accept = _smelt_tmp_6.1;
     _smelt_tmp_9 = accept.as_ref().map(|_smelt_value| _smelt_value.0.borrow().type_.clone());
-    let _smelt_tmp_10: (f64, Option<Accept>) = next_accept(&JsString::new());
+    let _smelt_tmp_10: (f64, Option<Accept>) = next_accept(smelt_text!(""));
     _smelt_tmp_11 = _smelt_tmp_10.1;
     _smelt_tmp_12 = _smelt_tmp_11.is_none();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(consumed), match &_smelt_tmp_9 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_12)); };
-    let _smelt_tmp_14: SmeltUnknown = smelt_json_parse(&JsString::from("{\"maxAge\": 12.7}"))?;
+    let _smelt_tmp_14: SmeltUnknown = smelt_json_parse(smelt_text!("{\"maxAge\": 12.7}"))?;
     _smelt_tmp_15 = ({ let smelt_bit_lhs = { let smelt_bit_v = ((smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_14, "maxAge"))) as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
-    let _smelt_tmp_16: SmeltUnknown = smelt_json_parse(&JsString::from("{\"maxAge\": \"7\"}"))?;
+    let _smelt_tmp_16: SmeltUnknown = smelt_json_parse(smelt_text!("{\"maxAge\": \"7\"}"))?;
     _smelt_tmp_17 = ({ let smelt_bit_lhs = { let smelt_bit_v = ((smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_16, "maxAge"))) as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_17))); };
     let _smelt_tmp_19 = finally_then_catch();
@@ -7238,11 +7251,11 @@ use super::*;
 
 pub(crate) fn with_defaults(opt: &Option<SmeltRecord<JsString, JsString>>) -> JsString {
     let _smelt_tmp_2: SmeltRecord<JsString, JsString> = SmeltRecord::from([]);
-    let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("path"), JsString::from("/"))]);
-    let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("domain"), JsString::from("example.com"))]);
+    let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("path").clone(), smelt_text!("/").clone())]);
+    let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("domain").clone(), smelt_text!("example.com").clone())]);
     let merged: SmeltRecord<JsString, JsString> = { _smelt_tmp_2.extend(_smelt_tmp_3.iter()); _smelt_tmp_2.extend(smelt_copied_properties(&IntoSmeltUnknown::into_smelt_unknown(opt.clone())).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, match smelt_not_null(smelt_value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }))); _smelt_tmp_2.extend(_smelt_tmp_4.iter()); _smelt_tmp_2 };
-    let _smelt_tmp_6: JsString = merged.get(&JsString::from("path")).expect("missing field").clone() + &JsString::from(" ");
-    let _smelt_tmp_7: JsString = _smelt_tmp_6 + &merged.get(&JsString::from("domain")).expect("missing field");
+    let _smelt_tmp_6: JsString = merged.get(smelt_text!("path")).expect("missing field").clone() + smelt_text!(" ");
+    let _smelt_tmp_7: JsString = _smelt_tmp_6 + &merged.get(smelt_text!("domain")).expect("missing field");
     return _smelt_tmp_7;
 }
 
@@ -7250,7 +7263,7 @@ pub(crate) fn next_accept(header: &JsString) -> (f64, Option<Accept>) {
     let _smelt_tmp_4: (f64, Option<Accept>);
     let _smelt_tmp_5: f64;
     let _smelt_tmp_6: (f64, Accept);
-    let mut accept: Accept = Accept(::std::rc::Rc::new(::std::cell::RefCell::new(AcceptInner { type_: JsString::new(), q: 1.0 })));
+    let mut accept: Accept = Accept(::std::rc::Rc::new(::std::cell::RefCell::new(AcceptInner { type_: smelt_text!("").clone(), q: 1.0 })));
     let _smelt_tmp_3: bool = header == "";
     if _smelt_tmp_3 {
     _smelt_tmp_4 = (0.0, None::<Accept>);
@@ -7282,7 +7295,7 @@ pub(crate) fn finally_then_catch() -> SmeltFuture<()> {
     let _smelt_tmp_2: SmeltFuture<f64> = { let smelt_promise_callback = _smelt_tmp_1; let smelt_reaction_source = _smelt_tmp_0; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_outcome = smelt_source.smelt_reaction_read().await; let smelt_callback_value = ({ let _ = (); (smelt_promise_callback)() }); let _ = smelt_callback_value; smelt_outcome })) };
     _smelt_tmp_3 = ::std::rc::Rc::new(move |closure_arg_0: f64| {
     let _smelt_tmp_1: f64 = SMELT_GLOBAL_CLEANUPS_0.with(::std::cell::Cell::get);
-    let _ = { smelt_console_log(format_args!("{} {} {}", JsString::from("finally kept"), smelt_console_number(closure_arg_0), smelt_console_number(_smelt_tmp_1))); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_text!("finally kept"), smelt_console_number(closure_arg_0), smelt_console_number(_smelt_tmp_1))); };
     let _smelt_tmp_3 = SmeltFuture::from_future_primed(Box::pin(caught()));
     _smelt_tmp_3
     });
@@ -7296,14 +7309,14 @@ pub(crate) fn finally_then_catch() -> SmeltFuture<()> {
 }
 
 pub(crate) async fn failing() -> Result<(), Box<dyn std::error::Error>> {
-    let _smelt_tmp_0: Failure = Failure::new(JsString::from("next() called multiple times"));
+    let _smelt_tmp_0: Failure = Failure::new(smelt_text!("next() called multiple times").clone());
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(IntoSmeltUnknown::into_smelt_unknown(_smelt_tmp_0)));
 }
 
 pub(crate) fn prepare(n: f64) -> Result<f64, Box<dyn std::error::Error>> {
     let _smelt_tmp_1: bool = n < 0.0;
     if _smelt_tmp_1 {
-    let _smelt_tmp_2: Failure = Failure::new(JsString::from("negative"));
+    let _smelt_tmp_2: Failure = Failure::new(smelt_text!("negative").clone());
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(IntoSmeltUnknown::into_smelt_unknown(_smelt_tmp_2)));
     }
     return Ok(n);
@@ -7315,7 +7328,7 @@ pub(crate) async fn caught() -> Result<JsString, Box<dyn std::error::Error>> {
     let mut _smelt_tmp_8: bool;
     let _smelt_tmp_9: SmeltRegExp;
     let mut _smelt_tmp_11: JsString;
-    let mut seen: JsString = JsString::from("none");
+    let mut seen: JsString = smelt_text!("none").clone();
     let err;
     'smelt_catch_3: {
     'smelt_try_3: {
@@ -7345,7 +7358,7 @@ pub(crate) async fn caught() -> Result<JsString, Box<dyn std::error::Error>> {
             break 'smelt_try_3;
         }
     };
-    seen = JsString::from("unreachable ") + &JsString::from(smelt_number_to_string(n));
+    seen = smelt_text!("unreachable ").clone() + &JsString::from(smelt_number_to_string(n));
     break 'smelt_catch_3;
     }
     _smelt_tmp_7 = matches!(&err, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("Failure")));
@@ -7356,9 +7369,9 @@ pub(crate) async fn caught() -> Result<JsString, Box<dyn std::error::Error>> {
     _smelt_tmp_8 = false;
     }
     if _smelt_tmp_8 {
-    _smelt_tmp_11 = JsString::from("caught it");
+    _smelt_tmp_11 = smelt_text!("caught it").clone();
     } else {
-    _smelt_tmp_11 = JsString::from("wrong value");
+    _smelt_tmp_11 = smelt_text!("wrong value").clone();
     }
     seen = _smelt_tmp_11;
     }

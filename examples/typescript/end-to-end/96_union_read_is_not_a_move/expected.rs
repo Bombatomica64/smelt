@@ -5274,6 +5274,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5750,10 +5763,10 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_1: JsString;
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_8: ();
-    let _smelt_tmp_0 = SmeltFuture::from_future_primed(Box::pin(label(SmeltUnion2::M0(JsString::from("here")))));
+    let _smelt_tmp_0 = SmeltFuture::from_future_primed(Box::pin(label(SmeltUnion2::M0(smelt_text!("here").clone()))));
     _smelt_tmp_1 = _smelt_tmp_0.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_1)); };
-    let _smelt_tmp_3: SmeltFuture<JsString> = SmeltFuture::resolved(JsString::from("later"));
+    let _smelt_tmp_3: SmeltFuture<JsString> = SmeltFuture::resolved(smelt_text!("later").clone());
     let _smelt_tmp_4 = SmeltFuture::from_future_primed(Box::pin(label(SmeltUnion2::M1(_smelt_tmp_3))));
     _smelt_tmp_5 = _smelt_tmp_4.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
@@ -5778,12 +5791,12 @@ pub(crate) async fn label(value: SmeltUnion2) -> Result<JsString, Box<dyn std::e
     let _smelt_tmp_1: bool = matches!(&value, SmeltUnion2::M0(_));
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match value { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("string", "object") };
-    _smelt_tmp_3 = JsString::from("direct:") + &_smelt_tmp_2;
+    _smelt_tmp_3 = smelt_text!("direct:").clone() + &_smelt_tmp_2;
     return Ok(_smelt_tmp_3);
     } else {
     let _smelt_tmp_4: SmeltFuture<JsString> = match value { SmeltUnion2::M0(value) => SmeltFuture::<JsString>::resolved(value), SmeltUnion2::M1(value) => value };
     _smelt_tmp_5 = _smelt_tmp_4.await?;
-    _smelt_tmp_6 = JsString::from("deferred:") + &_smelt_tmp_5;
+    _smelt_tmp_6 = smelt_text!("deferred:").clone() + &_smelt_tmp_5;
     return Ok(_smelt_tmp_6);
     }
 }

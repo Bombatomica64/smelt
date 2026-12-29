@@ -5300,6 +5300,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6078,12 +6091,12 @@ fn main() {
     let _smelt_tmp_32: JsString;
     let _smelt_tmp_2: JsString = encode(&(SmeltUnion3::M0(7.0)));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_2)); };
-    let _smelt_tmp_4: JsString = encode(&(SmeltUnion3::M1(JsString::from("seven"))));
+    let _smelt_tmp_4: JsString = encode(&(SmeltUnion3::M1(smelt_text!("seven").clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
-    _smelt_tmp_6 = SmeltRecord::from([(JsString::from("a"), 1.0), (JsString::from("b"), 2.5)]);
+    _smelt_tmp_6 = SmeltRecord::from([(smelt_text!("a").clone(), 1.0), (smelt_text!("b").clone(), 2.5)]);
     let _smelt_tmp_7: JsString = encode(&(SmeltUnion3::M2(_smelt_tmp_6)));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
-    counts = SmeltRecord::from([(JsString::from("hits"), 3.0), (JsString::from("ratio"), 0.5)]);
+    counts = SmeltRecord::from([(smelt_text!("hits").clone(), 3.0), (smelt_text!("ratio").clone(), 0.5)]);
     _smelt_tmp_10 = JsString::from(smelt_json_stringify(&counts.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     _smelt_tmp_12 = JsString::from(smelt_json_stringify(&SmeltUnknown::Number(4.0 as f64)).expect("JSON serialization failed"));
@@ -6102,7 +6115,7 @@ fn main() {
     ratios = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.5, 1000000000000000000000.0]; smelt_list_items });
     _smelt_tmp_26 = JsString::from(smelt_json_text(&ratios).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
-    _smelt_tmp_28 = JsString::from(smelt_json_stringify(&SmeltUnknown::String("seven".into())).expect("JSON serialization failed"));
+    _smelt_tmp_28 = JsString::from(smelt_json_stringify(&SmeltUnknown::String(smelt_text!("seven").clone())).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
     _smelt_tmp_30 = JsString::from(smelt_json_stringify(&SmeltUnknown::Bool(true)).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
