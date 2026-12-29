@@ -705,19 +705,19 @@ impl ModuleBuilder<'_> {
         }
         // A generic class of which the type arguments are not known has no type of its own.
         let matched = (!self.holds_python_value(class_ty) && self.items.contains_key(&class_name)).then(|| narrowed.clone());
-        let positional = &class_pattern.arguments.patterns;
-        let match_args = if positional.is_empty() { Vec::new() } else { self.class_match_args(class_sym) };
-        if positional.len() > match_args.len() {
+        let positional = class_pattern.arguments.iter_positionals().count();
+        let match_args = if positional == 0 { Vec::new() } else { self.class_match_args(class_sym) };
+        if positional > match_args.len() {
             return Err(SmeltError::unsupported(
                 span,
-                format!("`{class_name}()` accepts {} positional sub-patterns ({} given)", match_args.len(), positional.len()),
+                format!("`{class_name}()` accepts {} positional sub-patterns ({positional} given)", match_args.len()),
             ));
         }
-        let mut attributes: Vec<(String, &RuffPattern)> =
-            match_args.into_iter().zip(positional.iter()).collect();
-        attributes.extend(
-            class_pattern.arguments.keywords.iter().map(|keyword| (keyword.attr.as_str().to_owned(), &keyword.pattern)),
-        );
+        let mut names = match_args.into_iter();
+        let attributes = class_pattern.arguments.items.iter().filter_map(|item| match item {
+            ruff_python_ast::PatternOrKeyword::Pattern(pattern) => names.next().map(|name| (name, pattern)),
+            ruff_python_ast::PatternOrKeyword::Keyword(keyword) => Some((keyword.attr.as_str().to_owned(), &keyword.pattern)),
+        });
         let mut ways = vec![CompiledPattern { tests, captures: Vec::new(), matched }];
         for (attribute, sub_pattern) in attributes {
             let field = self.intern_name(&attribute);
@@ -745,8 +745,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Vec<CompiledPattern<'p>>, SmeltError> {
         let span = self.span(class_pattern.range);
-        let patterns = &class_pattern.arguments.patterns;
-        if patterns.len() > 1 || !class_pattern.arguments.keywords.is_empty() {
+        let patterns = class_pattern.arguments.items.as_ref();
+        if !matches!(patterns, [] | [ruff_python_ast::PatternOrKeyword::Pattern(_)]) {
             return Err(SmeltError::unsupported(span, "the pattern of a builtin type takes one sub-pattern without a name"));
         }
         let read = self.pattern_subject_read(subject, span, body);
@@ -756,7 +756,7 @@ impl ModuleBuilder<'_> {
         let tests = self.pattern_class_tests(read, targets, subject, body)?;
         let matched = self.found_builtin(subject, targets);
         let ways = vec![CompiledPattern { tests, captures: Vec::new(), matched: Some(matched.clone()) }];
-        let [held] = patterns.as_slice() else {
+        let [ruff_python_ast::PatternOrKeyword::Pattern(held)] = patterns else {
             return Ok(ways);
         };
         let inner = self.compile_pattern(held, &matched, body)?;
@@ -808,8 +808,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Vec<CompiledPattern<'p>>, SmeltError> {
         let span = self.span(class_pattern.range);
-        if !class_pattern.arguments.patterns.is_empty() {
-            return Err(SmeltError::unsupported(span, format!("`{}()` accepts 0 positional sub-patterns ({} given)", protocol.name, class_pattern.arguments.patterns.len())));
+        let positional = class_pattern.arguments.iter_positionals().count();
+        if positional != 0 {
+            return Err(SmeltError::unsupported(span, format!("`{}()` accepts 0 positional sub-patterns ({positional} given)", protocol.name)));
         }
         let read = self.pattern_subject_read(subject, span, body);
         let tests = self.pattern_class_tests(read, &protocol.targets, subject, body)?;
@@ -821,11 +822,12 @@ impl ModuleBuilder<'_> {
             narrowed
         });
         let mut ways = vec![CompiledPattern { tests, captures: Vec::new(), matched: matched.clone() }];
-        if !class_pattern.arguments.keywords.is_empty() {
+        if !class_pattern.arguments.items.is_empty() {
             let narrowed = matched
                 .ok_or_else(|| SmeltError::unsupported(span, format!("class pattern: the attributes of the generic protocol `{}` are of no known type", protocol.name)))?;
             let protocol_ty = narrowed.ty();
-            for keyword in &class_pattern.arguments.keywords {
+            for item in &class_pattern.arguments.items {
+                let ruff_python_ast::PatternOrKeyword::Keyword(keyword) = item else { continue };
                 let field = self.intern_name(keyword.attr.as_str());
                 let field_ty = self.field_type(protocol_ty, field)?;
                 let mut attribute_subject = narrowed.clone();

@@ -857,7 +857,7 @@ impl<'ast> Visitor<'ast> for ExprWalker<'_> {
         let captured = match pattern {
             Pattern::MatchAs(capture) => capture.name.as_ref(),
             Pattern::MatchStar(star) => star.name.as_ref(),
-            Pattern::MatchMapping(mapping) => mapping.rest.as_ref(),
+            Pattern::MatchMapping(mapping) => mapping.rest(),
             _ => None,
         };
         if let Some(name) = captured {

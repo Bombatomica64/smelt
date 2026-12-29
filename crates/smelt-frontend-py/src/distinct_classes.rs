@@ -497,7 +497,7 @@ impl<'a> Visitor<'a> for Binder<'_> {
         let name = match pattern {
             Pattern::MatchAs(capture) => capture.name.as_ref(),
             Pattern::MatchStar(capture) => capture.name.as_ref(),
-            Pattern::MatchMapping(mapping) => mapping.rest.as_ref(),
+            Pattern::MatchMapping(mapping) => mapping.rest(),
             Pattern::MatchValue(_)
             | Pattern::MatchSingleton(_)
             | Pattern::MatchSequence(_)

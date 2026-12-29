@@ -321,7 +321,7 @@ impl ModuleBuilder<'_> {
                         }
                     }
                     ruff_python_ast::Pattern::MatchMapping(mapping) => {
-                        if let Some(rest) = &mapping.rest {
+                        if let Some(rest) = mapping.rest() {
                             self.store(rest.as_str());
                         }
                     }
