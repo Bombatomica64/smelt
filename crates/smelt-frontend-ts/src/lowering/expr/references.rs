@@ -1017,7 +1017,7 @@ impl ModuleBuilder<'_> {
                 outer_body,
             ),
             "Number" => self.builtin_cast_closure_expression(
-                PrimitiveCastOp::ToJsNumber,
+                PrimitiveCastOp::NumberOfAny,
                 Type::Float,
                 span,
                 outer_body,

@@ -1038,7 +1038,7 @@ impl ModuleBuilder<'_> {
         let float = self.ctx.krate.types.intern(Type::Float);
         body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast {
-                op: PrimitiveCastOp::ToJsNumber,
+                op: PrimitiveCastOp::NumberOfAny,
                 operand: key,
             },
             ty: float,

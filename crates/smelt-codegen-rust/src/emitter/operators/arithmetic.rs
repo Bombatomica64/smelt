@@ -139,7 +139,7 @@ impl FunctionEmitter<'_> {
         let is_erased = |ty, held: Option<TypeId>| self.has_dynamic_shape(held.unwrap_or(ty));
         let (is_left_erased, is_right_erased) =
             (is_erased(left, left_held), is_erased(right, right_held));
-        if op.is_ordering() && is_left_erased && is_right_erased {
+        if op.is_ordering() && self.orders_by_value(is_left_erased, is_right_erased) {
             return Ok(None);
         }
         if op.is_ordering()
@@ -198,6 +198,14 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// Whether the runtime orders the values, by which operands are erased: two
+    /// erased ones may both be texts, and one may be a `bigint`, which has an order
+    /// beside a number and no conversion to one.
+    fn orders_by_value(&self, is_left_erased: bool, is_right_erased: bool) -> bool {
+        (is_left_erased && is_right_erased)
+            || (self.context.needs_bigint() && (is_left_erased || is_right_erased))
+    }
+
     /// An order between a string and a number, or with an erased value.
     ///
     /// JavaScript compares two strings by their text and any other pair as
@@ -232,7 +240,7 @@ impl FunctionEmitter<'_> {
         let holds_erased = |ty| self.has_dynamic_shape(self.optional_inner_ty(ty).unwrap_or(ty));
         if (is_js_text(left) && holds_erased(right))
             || (is_js_text(right) && holds_erased(left))
-            || (holds_erased(left) && holds_erased(right))
+            || self.orders_by_value(holds_erased(left), holds_erased(right))
         {
             return Ok(Some(Operation::ErasedOrdering));
         }

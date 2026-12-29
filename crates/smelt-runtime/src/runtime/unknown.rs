@@ -390,13 +390,14 @@ fn smelt_erased_operand_text(value: &SmeltUnknown) -> Option<JsString> {
 //~ `ToNumber` for an erased value: numeric strings parse to their value,
 //~ non-numeric strings become `NaN`, booleans map to `0`/`1`, `null` to `0`,
 //~ `__smelt_date` objects surface their timestamp, an array is read as its
-//~ text (`[5]` is `5`, `[]` is `0`), and every remaining shape is `NaN`.
+//~ text (`[5]` is `5`, `[]` is `0`), a `bigint` is a `TypeError`, and every
+//~ remaining shape is `NaN`.
 fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
 // @smelt:end
 // @smelt:if bigint
-        SmeltUnknown::BigInt(value) => smelt_bigint_to_number(value),
+        SmeltUnknown::BigInt(_) => smelt_bigint_type_error("Cannot convert a BigInt value to a number"),
 // @smelt:end
 // @smelt:if unknown & py_value
         SmeltUnknown::Python(value) => value.to_js_number(),

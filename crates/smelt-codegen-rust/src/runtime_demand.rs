@@ -2443,7 +2443,7 @@ impl RuntimeDemand {
         // The number of an object is that of its text, which the program may
         // hold nowhere else.
         if let Rvalue::PrimitiveCast {
-            op: smelt_hir::PrimitiveCastOp::ToJsNumber,
+            op: smelt_hir::PrimitiveCastOp::ToJsNumber | smelt_hir::PrimitiveCastOp::NumberOfAny,
             operand,
         } = value
             && crate::place_types::operand_ty(mir, locals, operand)

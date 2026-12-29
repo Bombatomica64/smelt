@@ -917,7 +917,7 @@ impl Uses<'_> {
             | Rvalue::InstanceOf { value, .. }
             | Rvalue::InstanceOfValue { value, .. }
             | Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToJsNumber,
+                op: PrimitiveCastOp::ToJsNumber | PrimitiveCastOp::NumberOfAny,
                 operand: value,
             } if self.is_held(value) => vec![(value, Slot::Any)],
             Rvalue::OptionalCoalesce { optional, fallback } => {
