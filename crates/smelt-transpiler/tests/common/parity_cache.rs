@@ -1,27 +1,39 @@
-//! Content-addressed parity test result cache shared across worktrees.
+//! Content-addressed parity test results: which checks already passed.
 //!
 //! Parity tests (`node_parity_tests`, `python_parity_tests`, end-to-end
 //! examples) spend most of their time running `cargo build` on generated crates
-//! whose text did not change for the current edit. This cache stores ONLY
-//! passing runs (written after output comparison succeeded), keyed by a
+//! whose text did not change for the current edit. A check is keyed by a
 //! SHA-256 over every generated file, every project input file, toolchain
 //! identity, build profile/flags, command arguments, stdin, environment
-//! overrides and comparison mode.
+//! overrides, comparison mode and the expected output, so a key names one
+//! outcome. Only passing runs are recorded, after output comparison succeeded.
+//!
+//! Results live in two places ([`ParityStores`]):
+//!
+//! * **The local cache**, a directory shared across worktrees that every run
+//!   reads and writes. Off under `CI` and with `SMELT_PARITY_CACHE=0`.
+//! * **The manifest**, a text file: one header line, then one verified key per
+//!   line. `SMELT_PARITY_MANIFEST_WRITE=<file>` appends the key of each check
+//!   that really ran and passed; `SMELT_PARITY_MANIFEST_READ=<file>` skips the
+//!   checks a manifest lists and never writes to it. CI writes it on `main`,
+//!   where every check runs, and reads it on ordinary pull requests
+//!   (`.github/workflows/ci.yml`, `scripts/parity_manifest.py`).
+//!
+//! `smelt build` and every assertion on the emitted Rust run each time either
+//! way: only the nested `cargo build`, the run and the Node/`CPython` oracle
+//! are skipped.
 //!
 //! # Unpinned generated `Cargo.toml` dependencies
 //!
 //! Generated parity crates emit semver requirements in `dist/Cargo.toml`
 //! without a `dist/Cargo.lock`. Whenever `dist/Cargo.lock` exists it is hashed
-//! into the key; when absent, Cargo resolves semver-compatible versions from
-//! the machine's shared Cargo registry cache. Because this cache is strictly
-//! local (disabled automatically under `CI`), upstream crates.io changes are
-//! still caught by CI's uncached full and nightly runs, and any local run can
-//! bypass the cache with `SMELT_PARITY_CACHE=0`.
+//! into the key; when absent, Cargo resolves semver-compatible versions, and a
+//! recorded pass speaks for the versions of its day. Upstream crates.io changes
+//! are caught by CI's full and nightly runs, which read neither store.
 //!
 //! Programs that may read the clock, random numbers, the network, process
-//! environment, argv, stdin or files outside their project folder are never
-//! cached. Disabled automatically under `CI`, and opt-out locally via
-//! `SMELT_PARITY_CACHE=0`.
+//! environment, argv, stdin or files outside their project folder have no key:
+//! they are never looked up and never recorded.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -29,12 +41,13 @@
 )]
 
 use std::{
-    env, fs,
-    io::{self, Write as _},
+    collections::HashSet,
+    env, fmt, fs,
+    io::{self, Read as _, Seek as _, Write as _},
     path::{Path, PathBuf},
     process::Command,
     sync::{
-        OnceLock,
+        Mutex, OnceLock,
         atomic::{AtomicUsize, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
@@ -42,14 +55,19 @@ use std::{
 
 use sha2::{Digest as _, Sha256};
 
-use super::nested_rustc;
+use super::{TestResult, nested_rustc};
 
 /// Schema version mixed into generated-crate cache keys.
 ///
 /// Bump this whenever the test harness changes how generated crates are built
 /// or invoked (`build_generated_artifacts`, `BuildSlot`, `CARGO_INCREMENTAL`,
 /// default flags or environment in `tests/common/mod.rs`).
-const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v2";
+const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v3";
+
+/// The helpers that build and run generated crates, hashed into the manifest
+/// header: a pull request that edits them reads no result `main` recorded with
+/// the old ones, whether or not it bumped [`CRATE_CACHE_SCHEMA`].
+const HARNESS_SOURCE: &str = include_str!("mod.rs");
 
 /// Schema version mixed into Node/Python oracle cache keys.
 ///
@@ -157,75 +175,367 @@ const IMPURE_SOURCE_TOKENS: &[&str] = &[
     "input(",
 ];
 
-/// Process-wide cache hit/miss counters reported for worker hand-overs.
+/// What a parity check verifies.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CheckKind {
+    /// A generated crate prints the expected output.
+    Crate,
+    /// Node or `CPython` prints the expected output for the same source.
+    Oracle,
+}
+
+impl CheckKind {
+    /// The local cache directory holding this kind's entries.
+    const fn bucket(self) -> &'static str {
+        match self {
+            Self::Crate => "crates",
+            Self::Oracle => "oracles",
+        }
+    }
+}
+
+/// How a check met the stores.
+#[derive(Clone, Copy)]
+enum Outcome {
+    /// Already verified: skipped.
+    Hit,
+    /// Not verified yet: ran.
+    Miss,
+    /// No key (the purity gate refused it): ran.
+    Uncacheable,
+}
+
+/// Checks of one kind, by outcome.
+#[derive(Default)]
+struct Tally {
+    /// Checks skipped because they already passed.
+    hits: usize,
+    /// Checks that ran because no store lists them.
+    misses: usize,
+    /// Checks that ran because the purity gate gave them no key.
+    uncacheable: usize,
+}
+
+impl fmt::Display for Tally {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{} hits, {} misses, {} uncacheable",
+            self.hits, self.misses, self.uncacheable
+        )
+    }
+}
+
+/// Check counts, displayed as a single hand-over line.
+#[derive(Default)]
 struct Stats {
-    /// Generated-crate cache hits.
-    crate_hits: AtomicUsize,
-    /// Generated-crate cache misses (built and executed).
-    crate_misses: AtomicUsize,
-    /// Generated-crate runs skipped by the purity gate.
-    crate_uncacheable: AtomicUsize,
-    /// Oracle (Node / `CPython`) cache hits.
-    oracle_hits: AtomicUsize,
-    /// Oracle cache misses (spawned real runtime).
-    oracle_misses: AtomicUsize,
-    /// Oracle checks skipped by the purity gate.
-    oracle_uncacheable: AtomicUsize,
-    /// Total writes performed by this process (for periodic size pruning).
-    writes: AtomicUsize,
+    /// Generated-crate checks.
+    crates: Tally,
+    /// Oracle checks.
+    oracles: Tally,
+}
+
+impl fmt::Display for Stats {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "[parity-cache] crate: {} | oracle: {}",
+            self.crates, self.oracles
+        )
+    }
 }
 
 impl Stats {
-    /// Zero-initialized counters.
-    const fn new() -> Self {
+    /// Reads back a displayed line; anything else counts as zeros.
+    fn parse(line: &str) -> Self {
+        let mut numbers = line
+            .split(|ch: char| !ch.is_ascii_digit())
+            .filter_map(|digits| digits.parse::<usize>().ok());
+        let mut tally = || Tally {
+            hits: numbers.next().unwrap_or(0),
+            misses: numbers.next().unwrap_or(0),
+            uncacheable: numbers.next().unwrap_or(0),
+        };
         Self {
-            crate_hits: AtomicUsize::new(0),
-            crate_misses: AtomicUsize::new(0),
-            crate_uncacheable: AtomicUsize::new(0),
-            oracle_hits: AtomicUsize::new(0),
-            oracle_misses: AtomicUsize::new(0),
-            oracle_uncacheable: AtomicUsize::new(0),
-            writes: AtomicUsize::new(0),
+            crates: tally(),
+            oracles: tally(),
         }
     }
 
-    /// Formats the current counters as a single hand-over line.
-    fn summary_line(&self) -> String {
-        format!(
-            "[parity-cache] crate: {} hits, {} misses, {} uncacheable | oracle: {} hits, {} misses, {} uncacheable",
-            self.crate_hits.load(Ordering::Relaxed),
-            self.crate_misses.load(Ordering::Relaxed),
-            self.crate_uncacheable.load(Ordering::Relaxed),
-            self.oracle_hits.load(Ordering::Relaxed),
-            self.oracle_misses.load(Ordering::Relaxed),
-            self.oracle_uncacheable.load(Ordering::Relaxed),
-        )
+    /// Counts one check.
+    const fn add(&mut self, kind: CheckKind, outcome: Outcome) {
+        let tally = match kind {
+            CheckKind::Crate => &mut self.crates,
+            CheckKind::Oracle => &mut self.oracles,
+        };
+        let count = match outcome {
+            Outcome::Hit => &mut tally.hits,
+            Outcome::Miss => &mut tally.misses,
+            Outcome::Uncacheable => &mut tally.uncacheable,
+        };
+        *count = count.saturating_add(1);
+    }
+}
+
+/// The places parity results are looked up and recorded.
+#[derive(Default)]
+pub(crate) struct ParityStores {
+    /// The local mutable cache directory.
+    cache: Option<PathBuf>,
+    /// The keys of the read-only manifest.
+    verified: Option<HashSet<String>>,
+    /// The manifest file real passes are appended to.
+    record: Option<PathBuf>,
+    /// A file holding the check counts of every process that shares it.
+    stats_file: Option<PathBuf>,
+    /// This process's check counts.
+    stats: Mutex<Stats>,
+    /// Local cache writes of this process, for periodic size pruning.
+    writes: AtomicUsize,
+}
+
+/// The stores the environment names, resolved once per process.
+pub(crate) fn stores() -> &'static ParityStores {
+    static STORES: OnceLock<ParityStores> = OnceLock::new();
+    STORES.get_or_init(|| ParityStores::from_vars(|name| env::var(name).ok()))
+}
+
+impl ParityStores {
+    /// The stores named by the environment variables `var` reads.
+    fn from_vars(var: impl Fn(&str) -> Option<String>) -> Self {
+        let path = |name: &str| {
+            var(name)
+                .filter(|value| !value.trim().is_empty())
+                .map(PathBuf::from)
+        };
+        Self {
+            cache: resolve_cache_root(&var),
+            verified: path("SMELT_PARITY_MANIFEST_READ").map(|file| read_manifest(&file)),
+            record: path("SMELT_PARITY_MANIFEST_WRITE"),
+            stats_file: path("SMELT_PARITY_CACHE_STATS_FILE"),
+            ..Self::default()
+        }
     }
 
-    /// Persists the current counters to `SMELT_PARITY_CACHE_STATS_FILE` (when
-    /// set) and prints a concise milestone line to stderr.
-    fn report_after_crate_event(&self) {
-        let total = self
-            .crate_hits
-            .load(Ordering::Relaxed)
-            .saturating_add(self.crate_misses.load(Ordering::Relaxed))
-            .saturating_add(self.crate_uncacheable.load(Ordering::Relaxed));
-        let line = self.summary_line();
-        if let Some(stats_path) = env::var_os("SMELT_PARITY_CACHE_STATS_FILE") {
-            let line_bytes = format!("{line}\n");
-            drop(atomic_write(Path::new(&stats_path), line_bytes.as_bytes()));
+    /// Runs `verify` (build, run and compare a generated crate) unless the same
+    /// check already passed.
+    pub(crate) fn check_crate(
+        &self,
+        input: &CrateRunKeyInput<'_>,
+        verify: impl FnOnce() -> TestResult,
+    ) -> TestResult {
+        self.check(CheckKind::Crate, || crate_cache_key(input), verify)
+    }
+
+    /// Runs `verify` (run Node or `CPython` and compare) unless the same check
+    /// already passed.
+    pub(crate) fn check_oracle(
+        &self,
+        input: &OracleKeyInput<'_>,
+        verify: impl FnOnce() -> TestResult,
+    ) -> TestResult {
+        let key = || oracle_cache_key(input, &runtime_version_text(input.tool));
+        self.check(CheckKind::Oracle, key, verify)
+    }
+
+    /// The one path to every store: a check with no key is neither looked up
+    /// nor recorded, and only a `verify` that ran and passed is recorded.
+    fn check(
+        &self,
+        kind: CheckKind,
+        key: impl FnOnce() -> Option<String>,
+        verify: impl FnOnce() -> TestResult,
+    ) -> TestResult {
+        if self.cache.is_none() && self.verified.is_none() && self.record.is_none() {
+            return verify();
         }
-        let should_print = total == 1
+        let Some(check_key) = key() else {
+            self.count(kind, Outcome::Uncacheable);
+            return verify();
+        };
+        if self.has_passed(kind, &check_key) {
+            self.count(kind, Outcome::Hit);
+            return Ok(());
+        }
+        self.count(kind, Outcome::Miss);
+        verify()?;
+        self.record_pass(kind, &check_key)
+    }
+
+    /// Whether a store already lists `key`.
+    fn has_passed(&self, kind: CheckKind, key: &str) -> bool {
+        if self
+            .verified
+            .as_ref()
+            .is_some_and(|keys| keys.contains(key))
+        {
+            return true;
+        }
+        let Some(root) = &self.cache else {
+            return false;
+        };
+        let path = entry_path(root, kind.bucket(), key);
+        let found = path.is_file();
+        if found {
+            touch_mtime(&path);
+        }
+        found
+    }
+
+    /// Records a check that ran and passed. The local cache is best effort; a
+    /// manifest was asked for by name, so failing to write it is an error.
+    fn record_pass(&self, kind: CheckKind, key: &str) -> TestResult {
+        if let Some(root) = &self.cache
+            && atomic_write(&entry_path(root, kind.bucket(), key), b"ok\n").is_ok()
+        {
+            self.maybe_prune(root);
+        }
+        if let Some(path) = &self.record {
+            append_verified(path, key).map_err(|error| {
+                io::Error::other(format!(
+                    "cannot record a pass in the parity manifest {}: {error}",
+                    path.display()
+                ))
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Counts one check here and in the shared stats file, and prints a concise
+    /// milestone line to stderr.
+    fn count(&self, kind: CheckKind, outcome: Outcome) {
+        if let Some(path) = &self.stats_file {
+            drop(with_locked_file(path, |file, text| {
+                let mut shared = Stats::parse(text);
+                shared.add(kind, outcome);
+                file.set_len(0)?;
+                file.rewind()?;
+                writeln!(file, "{shared}")
+            }));
+        }
+        let Ok(mut stats) = self.stats.lock() else {
+            return;
+        };
+        stats.add(kind, outcome);
+        let line = stats.to_string();
+        let crates = &stats.crates;
+        let total = crates
+            .hits
+            .saturating_add(crates.misses)
+            .saturating_add(crates.uncacheable);
+        drop(stats);
+        let milestone = total == 1
             || total.checked_rem(50) == Some(0)
             || env::var_os("SMELT_PARITY_CACHE_VERBOSE").is_some();
-        if should_print {
+        if kind == CheckKind::Crate && milestone {
             let _ignored = writeln!(io::stderr(), "{line}");
+        }
+    }
+
+    /// Periodically enforces [`max_cache_bytes`] under a non-blocking lock.
+    fn maybe_prune(&self, root: &Path) {
+        let count = self
+            .writes
+            .fetch_add(1, Ordering::Relaxed)
+            .saturating_add(1);
+        if count.checked_rem(PRUNE_EVERY_WRITES) != Some(0) {
+            return;
+        }
+        let Ok(lock) = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(root.join(".prune.lock"))
+        else {
+            return;
+        };
+        if lock.try_lock().is_ok() {
+            drop(prune_to_budget(root, max_cache_bytes()));
         }
     }
 }
 
-/// Global counters for this test binary process.
-static STATS: Stats = Stats::new();
+/// First line of a manifest: its keys mean something only to a run with the
+/// same key schema, test harness and compiler.
+fn manifest_header(rustc_version: &[u8]) -> String {
+    format!(
+        "# smelt-parity-manifest {CRATE_CACHE_SCHEMA} harness:{} rustc:{}",
+        hex::encode(Sha256::digest(HARNESS_SOURCE)),
+        hex::encode(Sha256::digest(rustc_version))
+    )
+}
+
+/// The keys of the manifest at `path`. One that is missing, malformed or
+/// written under another header verifies nothing, so every check runs.
+fn read_manifest(path: &Path) -> HashSet<String> {
+    let header = manifest_header(rustc_version_text());
+    let keys = fs::read_to_string(path)
+        .map_err(|error| error.to_string())
+        .and_then(|text| parse_manifest(&text, &header));
+    keys.unwrap_or_else(|reason| {
+        let _ignored = writeln!(
+            io::stderr(),
+            "[parity-cache] manifest {} is not used: {reason}",
+            path.display()
+        );
+        HashSet::new()
+    })
+}
+
+/// The keys of manifest `text`, or why it cannot be used.
+fn parse_manifest(text: &str, header: &str) -> Result<HashSet<String>, String> {
+    let mut lines = text.lines();
+    let found = lines.next().unwrap_or("");
+    if found != header {
+        return Err(format!("its header is `{found}`, this run's is `{header}`"));
+    }
+    lines
+        .map(|key| {
+            if key.len() == 64 && key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                Ok(key.to_owned())
+            } else {
+                Err(format!("`{key}` is not a key"))
+            }
+        })
+        .collect()
+}
+
+/// Appends `key` to the manifest at `path`, starting it with this run's header.
+/// Test processes and threads share the file, so the append holds its lock.
+fn append_verified(path: &Path, key: &str) -> io::Result<()> {
+    with_locked_file(path, |file, text| {
+        let header = manifest_header(rustc_version_text());
+        if text.is_empty() {
+            return file.write_all(format!("{header}\n{key}\n").as_bytes());
+        }
+        let keys = parse_manifest(text, &header).map_err(io::Error::other)?;
+        if keys.contains(key) {
+            return Ok(());
+        }
+        file.write_all(format!("{key}\n").as_bytes())
+    })
+}
+
+/// Runs `update` on the file at `path` (created when missing) and its text,
+/// holding an exclusive lock. The file position is at the end.
+fn with_locked_file(
+    path: &Path,
+    update: impl FnOnce(&mut fs::File, &str) -> io::Result<()>,
+) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut file = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    file.lock()?;
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    update(&mut file, &text)
+}
 
 /// Unique sequence number for atomic temporary filenames within this process.
 static TMP_SEQ: AtomicUsize = AtomicUsize::new(0);
@@ -249,31 +559,15 @@ pub(crate) struct CrateRunKeyInput<'a> {
     pub(crate) env: &'a [(&'a str, &'a str)],
     /// Environment variables explicitly unset for the generated binary.
     pub(crate) unset: &'a [&'a str],
+    /// Standard output the generated binary must print.
+    pub(crate) expected: &'a str,
 }
 
-/// Cached stdout/stderr of a passing generated-crate run.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct CachedCrateOutput {
-    /// Captured standard output.
-    stdout: String,
-    /// Captured standard error.
-    stderr: String,
-}
-
-/// Resolves the shared cache root directory, or `None` when caching is disabled.
-///
-/// Disabled automatically under `CI` (unless `SMELT_PARITY_CACHE` names an
-/// explicit directory) and whenever `SMELT_PARITY_CACHE` is `0`, `false` or
-/// `off`.
-pub(crate) fn cache_root() -> Option<&'static Path> {
-    static ROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
-    ROOT.get_or_init(resolve_cache_root).as_deref()
-}
-
-/// Computes the cache root path from the process environment.
-fn resolve_cache_root() -> Option<PathBuf> {
-    if let Some(raw) = env::var_os("SMELT_PARITY_CACHE") {
-        let value = raw.to_string_lossy();
+/// The local cache directory, or `None` when it is disabled: under `CI`
+/// (unless `SMELT_PARITY_CACHE` names an explicit directory) and whenever
+/// `SMELT_PARITY_CACHE` is `0`, `false` or `off`.
+fn resolve_cache_root(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    if let Some(value) = var("SMELT_PARITY_CACHE") {
         let trimmed = value.trim();
         if trimmed.is_empty()
             || trimmed == "0"
@@ -288,14 +582,14 @@ fn resolve_cache_root() -> Option<PathBuf> {
         {
             return Some(PathBuf::from(trimmed));
         }
-    } else if env::var_os("CI").is_some() {
+    } else if var("CI").is_some() {
         return None;
     }
 
-    if let Some(xdg) = env::var_os("XDG_CACHE_HOME").filter(|value| !value.is_empty()) {
+    if let Some(xdg) = var("XDG_CACHE_HOME").filter(|value| !value.is_empty()) {
         return Some(PathBuf::from(xdg).join("smelt/parity-cache"));
     }
-    env::var_os("HOME")
+    var("HOME")
         .filter(|value| !value.is_empty())
         .map(|home| PathBuf::from(home).join(".cache/smelt/parity-cache"))
 }
@@ -335,13 +629,6 @@ fn runtime_version_text(tool: &str) -> String {
     }
 }
 
-/// Computes the content-addressed key for a generated-crate run without
-/// checking global enablement, or `None` when the crate/inputs may be
-/// non-deterministic.
-pub(crate) fn crate_cache_key_for_test(input: &CrateRunKeyInput<'_>) -> Option<String> {
-    crate_cache_key_inner(input)
-}
-
 /// A relative file path paired with its raw bytes.
 type FileEntry = (String, Vec<u8>);
 
@@ -366,9 +653,12 @@ pub(crate) struct OracleKeyInput<'a> {
     pub(crate) expected_stdout: &'a str,
 }
 
-/// Computes the crate cache key without checking global enablement (used by
-/// unit tests as well as [`crate_cache_key`]).
-fn crate_cache_key_inner(input: &CrateRunKeyInput<'_>) -> Option<String> {
+/// Computes the content-addressed key for a generated-crate run, or `None` when
+/// the crate or its inputs may be non-deterministic.
+fn crate_cache_key(input: &CrateRunKeyInput<'_>) -> Option<String> {
+    if rustc_version_text().is_empty() {
+        return None;
+    }
     let crate_files = collect_files_recursive(input.crate_dir, Some("target")).ok()?;
     let project_files = collect_files_recursive(input.project_root, Some("dist")).ok()?;
     if crate_files.is_empty() || project_files.is_empty() {
@@ -384,19 +674,15 @@ fn crate_cache_key_inner(input: &CrateRunKeyInput<'_>) -> Option<String> {
 }
 
 /// Returns whether any project source file indicates non-determinism or
-/// external I/O.
+/// external I/O. A `package.json` that names dependencies does too: what npm
+/// installs for them is not in the project. One without (`{"type":"module"}`)
+/// is an input like any other.
 fn project_files_are_impure(project_files: &[FileEntry]) -> bool {
-    for (rel, bytes) in project_files {
-        if rel == "package.json" || rel.ends_with("/package.json") {
-            return true;
-        }
-        if let Ok(text) = std::str::from_utf8(bytes)
-            && source_contains_impure_token(text)
-        {
-            return true;
-        }
-    }
-    false
+    project_files.iter().any(|(rel, bytes)| {
+        let text = String::from_utf8_lossy(bytes);
+        let is_package = rel == "package.json" || rel.ends_with("/package.json");
+        (is_package && text.contains("ependencies")) || source_contains_impure_token(&text)
+    })
 }
 
 /// Validates purity and normalizes provenance comments across all generated
@@ -468,6 +754,7 @@ fn hash_crate_key(
         hash_len_prefixed(&mut hasher, key.as_bytes());
     }
 
+    hash_len_prefixed(&mut hasher, input.expected.as_bytes());
     hash_file_list(&mut hasher, normalized_crate_files)?;
     hash_file_list(&mut hasher, project_files)?;
     Some(hex::encode(hasher.finalize()))
@@ -483,74 +770,9 @@ fn hash_file_list(hasher: &mut Sha256, files: &[FileEntry]) -> Option<()> {
     Some(())
 }
 
-/// Looks up a previously cached passing generated-crate run under `root`.
-pub(crate) fn lookup_crate_in(root: &Path, key: &str) -> Option<(String, String)> {
-    let path = entry_path(root, "crates", key, "json");
-    if let Ok(bytes) = fs::read(&path)
-        && let Ok(parsed) = serde_json::from_slice::<CachedCrateOutput>(&bytes)
-    {
-        touch_mtime(&path);
-        return Some((parsed.stdout, parsed.stderr));
-    }
-    None
-}
-
-/// Looks up a previously cached passing generated-crate run.
-pub(crate) fn lookup_crate(key: &str) -> Option<(String, String)> {
-    let root = cache_root()?;
-    if let Some(cached) = lookup_crate_in(root, key) {
-        STATS.crate_hits.fetch_add(1, Ordering::Relaxed);
-        STATS.report_after_crate_event();
-        return Some(cached);
-    }
-    STATS.crate_misses.fetch_add(1, Ordering::Relaxed);
-    STATS.report_after_crate_event();
-    None
-}
-
-/// Records that a generated-crate run could not be cached (impure or opaque).
-pub(crate) fn record_uncacheable_crate() {
-    if cache_root().is_some() {
-        STATS.crate_uncacheable.fetch_add(1, Ordering::Relaxed);
-        STATS.report_after_crate_event();
-    }
-}
-
-/// Atomically stores a passing generated-crate run under `root`.
-pub(crate) fn store_crate_pass_in(root: &Path, key: &str, stdout: &str, stderr: &str) {
-    let payload = CachedCrateOutput {
-        stdout: stdout.to_owned(),
-        stderr: stderr.to_owned(),
-    };
-    let Ok(bytes) = serde_json::to_vec(&payload) else {
-        return;
-    };
-    let path = entry_path(root, "crates", key, "json");
-    if atomic_write(&path, &bytes).is_ok() {
-        maybe_prune(root);
-    }
-}
-
-/// Atomically stores a passing generated-crate run in the shared cache.
-///
-/// Must only be called AFTER the generated binary succeeded AND its output
-/// matched the test's expectation.
-pub(crate) fn store_crate_pass(key: &str, stdout: &str, stderr: &str) {
-    let Some(root) = cache_root() else {
-        return;
-    };
-    store_crate_pass_in(root, key, stdout, stderr);
-}
-
-/// Computes the content-addressed key for a Node or Python oracle check, or
-/// `None` when disabled or the fixture may be non-deterministic.
-pub(crate) fn oracle_cache_key(input: &OracleKeyInput<'_>) -> Option<String> {
-    let _root = cache_root()?;
-    oracle_cache_key_inner(input, &runtime_version_text(input.tool))
-}
-
-/// Computes the oracle cache key from explicit version text.
-fn oracle_cache_key_inner(input: &OracleKeyInput<'_>, tool_version: &str) -> Option<String> {
+/// Computes the content-addressed key for a Node or Python oracle check run by
+/// `tool_version`, or `None` when the fixture may be non-deterministic.
+fn oracle_cache_key(input: &OracleKeyInput<'_>, tool_version: &str) -> Option<String> {
     if tool_version.is_empty() || input.files.is_empty() {
         return None;
     }
@@ -578,39 +800,6 @@ fn oracle_cache_key_inner(input: &OracleKeyInput<'_>, tool_version: &str) -> Opt
     }
     hash_len_prefixed(&mut hasher, input.expected_stdout.as_bytes());
     Some(hex::encode(hasher.finalize()))
-}
-
-/// Returns whether a passing oracle check is already cached.
-pub(crate) fn lookup_oracle(key: &str) -> bool {
-    let Some(root) = cache_root() else {
-        return false;
-    };
-    let path = entry_path(root, "oracles", key, "ok");
-    if path.is_file() {
-        touch_mtime(&path);
-        STATS.oracle_hits.fetch_add(1, Ordering::Relaxed);
-        return true;
-    }
-    STATS.oracle_misses.fetch_add(1, Ordering::Relaxed);
-    false
-}
-
-/// Records that an oracle check was skipped by the purity gate.
-pub(crate) fn record_uncacheable_oracle() {
-    if cache_root().is_some() {
-        STATS.oracle_uncacheable.fetch_add(1, Ordering::Relaxed);
-    }
-}
-
-/// Atomically records a passing oracle check after output comparison succeeded.
-pub(crate) fn store_oracle_pass(key: &str) {
-    let Some(root) = cache_root() else {
-        return;
-    };
-    let path = entry_path(root, "oracles", key, "ok");
-    if atomic_write(&path, b"ok\n").is_ok() {
-        maybe_prune(root);
-    }
 }
 
 /// Returns whether a source fixture contains any token, Python impure-module
@@ -860,10 +1049,10 @@ fn hash_len_prefixed(hasher: &mut Sha256, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
-/// Two-character sharded cache path `<root>/<bucket>/<aa>/<key>.<ext>`.
-fn entry_path(root: &Path, bucket: &str, key: &str, ext: &str) -> PathBuf {
+/// Two-character sharded cache path `<root>/<bucket>/<aa>/<key>.ok`.
+fn entry_path(root: &Path, bucket: &str, key: &str) -> PathBuf {
     let shard = key.get(..2).unwrap_or("00");
-    root.join(bucket).join(shard).join(format!("{key}.{ext}"))
+    root.join(bucket).join(shard).join(format!("{key}.ok"))
 }
 
 /// Writes `bytes` to `path` atomically via a unique sibling temp file and rename.
@@ -899,35 +1088,13 @@ fn max_cache_bytes() -> u64 {
     mb.saturating_mul(1024_u64.saturating_mul(1024))
 }
 
-/// Periodically enforces [`max_cache_bytes`] under a non-blocking lock.
-fn maybe_prune(root: &Path) {
-    let count = STATS
-        .writes
-        .fetch_add(1, Ordering::Relaxed)
-        .saturating_add(1);
-    if count.checked_rem(PRUNE_EVERY_WRITES) != Some(0) {
-        return;
-    }
-    let Ok(lock) = fs::File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(root.join(".prune.lock"))
-    else {
-        return;
-    };
-    if lock.try_lock().is_ok() {
-        drop(prune_to_budget(root, max_cache_bytes()));
-    }
-}
-
 /// Deletes the oldest cache entries under `root` until total size is within 80%
 /// of `max_bytes`.
 fn prune_to_budget(root: &Path, max_bytes: u64) -> io::Result<()> {
     let mut entries: Vec<CacheEntryMeta> = Vec::new();
     let mut total: u64 = 0;
-    for bucket in ["crates", "oracles"] {
-        let bucket_dir = root.join(bucket);
+    for kind in [CheckKind::Crate, CheckKind::Oracle] {
+        let bucket_dir = root.join(kind.bucket());
         if !bucket_dir.is_dir() {
             continue;
         }
@@ -981,7 +1148,9 @@ fn collect_cache_entries(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{TempProject, TestResult, ensure, ensure_eq};
+    use super::super::{
+        CachedCrateCheck, TempProject, ensure, ensure_eq, verify_generated_crate_stdout_in,
+    };
     use super::*;
 
     /// Builds a minimal pure project + generated crate under a fresh temp dir.
@@ -997,7 +1166,7 @@ mod tests {
 
     /// Computes a crate cache key for unit tests.
     fn test_key(root: &Path, tz: &str, mode: &str) -> Option<String> {
-        crate_cache_key_inner(&CrateRunKeyInput {
+        crate_cache_key(&CrateRunKeyInput {
             crate_dir: &root.join("dist"),
             project_root: root,
             profile: "dev",
@@ -1006,6 +1175,7 @@ mod tests {
             stdin: &[],
             env: &[("TZ", tz)],
             unset: &[],
+            expected: "3\n",
         })
     }
 
@@ -1121,6 +1291,28 @@ mod tests {
     }
 
     #[test]
+    fn a_package_json_is_cached_only_without_dependencies() -> TestResult {
+        let p = TempProject::new()?;
+        write_pure_fixture(
+            p.path(),
+            "fn main() {}\n",
+            "[package]\nname=\"test\"\n[dependencies]\n",
+        )?;
+        for (package, cacheable) in [
+            (r#"{"type":"module"}"#, true),
+            (r#"{"dependencies":{"left-pad":"1"}}"#, false),
+            (r#"{"devDependencies":{"left-pad":"1"}}"#, false),
+        ] {
+            fs::write(p.path().join("package.json"), package)?;
+            ensure(
+                test_key(p.path(), "UTC", "stdout").is_some() == cacheable,
+                format!("a project whose package.json is {package}"),
+            )?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn oracle_purity_rejects_python_imports_and_ts_clock_crypto() -> TestResult {
         let impure_cases = [
             "from os import environ\nprint(environ)\n",
@@ -1152,8 +1344,6 @@ mod tests {
 
     #[test]
     fn failing_run_is_never_stored_in_cache() -> TestResult {
-        use super::super::{CachedCrateCheck, verify_generated_crate_stdout_in};
-
         let project = TempProject::new()?;
         let cache = TempProject::new()?;
         write_pure_fixture(
@@ -1170,14 +1360,18 @@ mod tests {
             expected: "right\n",
             mismatch_label: "test mismatch",
         };
+        let stores = ParityStores {
+            cache: Some(cache.path().to_owned()),
+            ..ParityStores::default()
+        };
         let calls = AtomicUsize::new(0);
         let run_wrong = |_: &Path| {
             calls.fetch_add(1, Ordering::Relaxed);
             Ok("wrong\n".to_owned())
         };
-        let first = verify_generated_crate_stdout_in(Some(cache.path()), &check, run_wrong);
+        let first = verify_generated_crate_stdout_in(&stores, &check, run_wrong);
         ensure(first.is_err(), "first failing run must return Err")?;
-        let second = verify_generated_crate_stdout_in(Some(cache.path()), &check, run_wrong);
+        let second = verify_generated_crate_stdout_in(&stores, &check, run_wrong);
         ensure(second.is_err(), "second failing run must return Err")?;
         ensure_eq(
             &calls.load(Ordering::Relaxed),
@@ -1189,8 +1383,8 @@ mod tests {
             calls.fetch_add(1, Ordering::Relaxed);
             Ok("right\n".to_owned())
         };
-        verify_generated_crate_stdout_in(Some(cache.path()), &check, run_right)?;
-        verify_generated_crate_stdout_in(Some(cache.path()), &check, run_right)?;
+        verify_generated_crate_stdout_in(&stores, &check, run_right)?;
+        verify_generated_crate_stdout_in(&stores, &check, run_right)?;
         ensure_eq(
             &calls.load(Ordering::Relaxed),
             &3,
@@ -1198,12 +1392,215 @@ mod tests {
         )
     }
 
+    /// Stores resolved from exactly the variables in `vars`.
+    fn stores_from(vars: &[(&str, &Path)]) -> ParityStores {
+        ParityStores::from_vars(|name| {
+            vars.iter()
+                .find(|(var, _)| *var == name)
+                .map(|(_, value)| value.to_string_lossy().into_owned())
+        })
+    }
+
+    /// Checks the crate of `project` against `expected` with a run that prints
+    /// `3`; returns whether it passed and whether the run happened.
+    fn checked(stores: &ParityStores, project: &Path, expected: &str) -> (bool, bool) {
+        let check = CachedCrateCheck {
+            project_root: project,
+            profile: "dev",
+            comparison_mode: "node-parity-zone",
+            env: &[("TZ", "UTC")],
+            unset: &[],
+            expected,
+            mismatch_label: "test mismatch",
+        };
+        let mut ran = false;
+        let result = verify_generated_crate_stdout_in(stores, &check, |_| {
+            ran = true;
+            Ok("3\n".to_owned())
+        });
+        (result.is_ok(), ran)
+    }
+
+    /// A pure fixture and the manifest its passing run writes under `CI`.
+    fn recorded_manifest(project: &Path) -> TestResult<PathBuf> {
+        write_pure_fixture(
+            project,
+            "fn main() { println!(\"3\"); }\n",
+            "[package]\nname = \"p\"\n[dependencies]\n",
+        )?;
+        let manifest = project.with_extension("manifest");
+        let writer = stores_from(&[
+            ("CI", Path::new("true")),
+            ("SMELT_PARITY_MANIFEST_WRITE", &manifest),
+        ]);
+        ensure_eq(
+            &checked(&writer, project, "3\n"),
+            &(true, true),
+            "recording must run the check",
+        )?;
+        ensure_eq(
+            &checked(&writer, project, "3\n"),
+            &(true, true),
+            "a writer must not skip what it recorded itself",
+        )?;
+        Ok(manifest)
+    }
+
+    /// Stores of a pull request run: `CI` and the manifest, nothing else.
+    fn manifest_reader(manifest: &Path) -> ParityStores {
+        stores_from(&[
+            ("CI", Path::new("true")),
+            ("SMELT_PARITY_MANIFEST_READ", manifest),
+        ])
+    }
+
+    #[test]
+    fn manifest_hit_skips_the_run_under_ci() -> TestResult {
+        let project = TempProject::new()?;
+        let manifest = recorded_manifest(&project.path().join("a"))?;
+        let recorded = fs::read_to_string(&manifest)?;
+        ensure_eq(
+            &recorded.lines().count(),
+            &2,
+            "one header and one key, however often the check ran",
+        )?;
+
+        let reader = manifest_reader(&manifest);
+        ensure(
+            reader.cache.is_none(),
+            "the mutable cache must stay off under CI",
+        )?;
+        ensure_eq(
+            &checked(&reader, &project.path().join("a"), "3\n"),
+            &(true, false),
+            "a listed check must be skipped",
+        )?;
+        let stats = reader.stats.lock().map_err(|error| error.to_string())?;
+        ensure_eq(&stats.crates.hits, &1, "the skip must be counted")?;
+        drop(stats);
+
+        // Other text at the same place misses, runs, and leaves no trace.
+        fs::write(
+            project.path().join("a/dist/src/main.rs"),
+            "fn main() { println!(\"4\"); }\n",
+        )?;
+        ensure_eq(
+            &checked(&reader, &project.path().join("a"), "3\n"),
+            &(true, true),
+            "changed emitted code must run",
+        )?;
+        ensure_eq(
+            &fs::read_to_string(&manifest)?,
+            &recorded,
+            "reading must never write the manifest",
+        )
+    }
+
+    #[test]
+    fn manifest_miss_runs_the_check() -> TestResult {
+        let temp = TempProject::new()?;
+        let project = temp.path().join("a");
+        let manifest = recorded_manifest(&project)?;
+        let recorded = fs::read_to_string(&manifest)?;
+        ensure_eq(
+            &checked(&manifest_reader(&manifest), &project, "4\n"),
+            &(false, true),
+            "a changed expected output must run and fail",
+        )?;
+
+        let (header, keys) = recorded.split_once('\n').ok_or("no header")?;
+        let other_rustc = manifest_header(b"rustc 0.0.0");
+        ensure(header != other_rustc, "the header must name the compiler")?;
+        let unusable = [
+            format!("{other_rustc}\n{keys}"),
+            recorded.replace(CRATE_CACHE_SCHEMA, "smelt-parity-crate-v0"),
+            recorded.replace("harness:", "harness:0"),
+            keys.to_owned(),
+            format!("{recorded}not-a-key\n"),
+            String::new(),
+        ];
+        for text in unusable {
+            fs::write(&manifest, &text)?;
+            ensure_eq(
+                &checked(&manifest_reader(&manifest), &project, "3\n"),
+                &(true, true),
+                format!("must run under the manifest {text:?}"),
+            )?;
+        }
+        fs::remove_file(&manifest)?;
+        ensure_eq(
+            &checked(&manifest_reader(&manifest), &project, "3\n"),
+            &(true, true),
+            "must run without a manifest",
+        )
+    }
+
+    #[test]
+    fn failing_and_impure_checks_never_reach_the_manifest() -> TestResult {
+        let temp = TempProject::new()?;
+        let project = temp.path().join("a");
+        write_pure_fixture(
+            &project,
+            "fn main() { println!(\"3\"); }\n",
+            "[package]\nname = \"p\"\n[dependencies]\n",
+        )?;
+        let manifest = temp.path().join("manifest");
+        let writer = stores_from(&[
+            ("CI", Path::new("true")),
+            ("SMELT_PARITY_MANIFEST_WRITE", &manifest),
+        ]);
+        ensure_eq(
+            &checked(&writer, &project, "4\n"),
+            &(false, true),
+            "the wrong output must fail",
+        )?;
+        ensure(!manifest.exists(), "a failing check must not be recorded")?;
+
+        fs::write(project.join("src/main.ts"), "console.log(Math.random());\n")?;
+        ensure_eq(
+            &checked(&writer, &project, "3\n"),
+            &(true, true),
+            "an impure check must run",
+        )?;
+        ensure(!manifest.exists(), "an impure check must not be recorded")?;
+
+        append_verified(&manifest, &"0".repeat(64))?;
+        let reader = manifest_reader(&manifest);
+        ensure_eq(
+            &checked(&reader, &project, "3\n"),
+            &(true, true),
+            "an impure check must run beside a manifest",
+        )?;
+        let stats = reader.stats.lock().map_err(|error| error.to_string())?;
+        ensure_eq(
+            &(stats.crates.misses, stats.crates.uncacheable),
+            &(0, 1),
+            "an impure check must not be looked up",
+        )
+    }
+
+    #[test]
+    fn the_stats_file_sums_every_process() -> TestResult {
+        let temp = TempProject::new()?;
+        let file = temp.path().join("stats");
+        for outcome in [Outcome::Hit, Outcome::Miss, Outcome::Hit] {
+            let stores = stores_from(&[("SMELT_PARITY_CACHE_STATS_FILE", &file)]);
+            stores.count(CheckKind::Crate, outcome);
+            stores.count(CheckKind::Oracle, Outcome::Uncacheable);
+        }
+        ensure_eq(
+            &fs::read_to_string(&file)?.as_str(),
+            &"[parity-cache] crate: 2 hits, 1 misses, 0 uncacheable | oracle: 0 hits, 0 misses, 3 uncacheable\n",
+            "counts must add up over processes",
+        )
+    }
+
     #[test]
     fn prune_removes_oldest_entries_when_over_budget() -> TestResult {
         let p = TempProject::new()?;
         let root = p.path();
-        let old_path = entry_path(root, "crates", "aa11", "json");
-        let new_path = entry_path(root, "crates", "bb22", "json");
+        let old_path = entry_path(root, "crates", "aa11");
+        let new_path = entry_path(root, "crates", "bb22");
         atomic_write(&old_path, &[b'a'; 100])?;
         let older = SystemTime::now()
             .checked_sub(std::time::Duration::from_secs(60))

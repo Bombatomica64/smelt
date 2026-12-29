@@ -11,6 +11,7 @@ pub mod deps;
 pub mod erased_prototype_methods;
 pub mod fetch_init;
 pub mod fields;
+pub mod generated_text;
 pub mod globals;
 pub mod host_modules;
 pub mod host_object;
@@ -50,6 +51,7 @@ pub use fetch_init::{
     FetchInitKey, FetchInitKeyKind, REQUEST_INIT_KEYS, RESPONSE_INIT_KEYS, fetch_init_keys,
 };
 pub use fields::{FieldRule, typescript_field_rule};
+pub use generated_text::PRELUDE_END_MARKER;
 pub use globals::{
     ERROR_CLASS_NAMES, GLOBAL_NAMESPACES, GLOBAL_OBJECT_ALIASES, GlobalNamespace, GlobalPresence,
     NODE_PROFILE_TIMEZONE, NODE_PROFILE_VERSION, NODE_PROFILE_VERSION_STRING, global_is_absent,

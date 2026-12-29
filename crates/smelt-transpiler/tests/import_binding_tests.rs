@@ -17,8 +17,8 @@ use std::{
 
 use common::{
     NODE_ORACLE, TempProject, TestResult, build_generated_tests, cargo_run_manifest,
-    cargo_test_manifest, ensure, ensure_eq, node_runs_typescript, output_within, program_run_limit,
-    run_generated_tests, smelt_in, tool_missing, workspace_root,
+    cargo_test_manifest, ensure, ensure_eq, ensure_program_prints, node_runs_typescript,
+    output_within, program_run_limit, run_generated_tests, smelt_in, tool_missing, workspace_root,
 };
 
 /// The order of the import declarations of each module in `src`.
@@ -174,12 +174,7 @@ fn verify_against(
         }
         smelt_in(root, arguments)?;
         check(&GeneratedSources::read(root)?)?;
-        let printed = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-        ensure_eq(
-            &printed,
-            &expected,
-            format!("{case} {order:?}: generated Rust\n{printed}"),
-        )?;
+        ensure_program_prints(root, &expected, format!("{case} {order:?}: generated Rust"))?;
     }
     Ok(())
 }
@@ -901,8 +896,7 @@ fn python_modules_that_do_nothing_are_left_out() -> TestResult {
         &1,
         "functions of `quiet.py`",
     )?;
-    let printed = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(&printed, &expected, format!("{case}: generated Rust"))
+    ensure_program_prints(root, &expected, format!("{case}: generated Rust"))
 }
 
 /// The declarations of one enum merge into one object, imported or read in

@@ -261,6 +261,7 @@ sandbox and never runs in the generated program. Detail lives in:
 | `smelt-runtime` | Source of truth for the runtime code inlined into every generated crate. |
 | `smelt-stdlib` | Standard-library mapping metadata and diagnostic categories shared across frontends. |
 | `smelt-transpiler` | The `smelt` binary: manifest handling, lowering orchestration, reports. |
+| `smelt-parity-tests` | The parity suites of `smelt-transpiler` built without the compiler, for the edit loop (`scripts/parity.sh`). |
 | `smelt-gui` | GPUI desktop playground: edit TypeScript or Python and watch the Rust output. |
 
 The [architecture map](docs/architecture/index.html) shows where each concern
@@ -386,27 +387,30 @@ label.
 | Metric | Coverage |
 | --- | ---: |
 | Functions | 84.43% |
-| Lines | 87.97% |
-| Regions | 82.10% |
-| Branches | 79.21% |
+| Lines | 87.98% |
+| Regions | 82.11% |
+| Branches | 79.22% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.52% | 91.92% | 83.38% |
+| `smelt-codegen-rust` | 94.53% | 91.92% | 83.38% |
 | `smelt-frontend-py` | 93.81% | 90.59% | 81.61% |
-| `smelt-frontend-ts` | 94.90% | 90.53% | 80.48% |
+| `smelt-frontend-ts` | 94.90% | 90.53% | 80.49% |
 | `smelt-hir` | 91.74% | 86.85% | 78.90% |
 | `smelt-mir` | 96.01% | 95.24% | 85.78% |
 | `smelt-py-types` | 87.37% | 95.62% | 87.93% |
-| `smelt-runtime` | 31.71% | 36.99% | 41.59% |
-| `smelt-specialize` | 72.00% | 79.59% | 60.39% |
+| `smelt-runtime` | 31.79% | 37.20% | 41.64% |
+| `smelt-specialize` | 72.00% | 79.62% | 60.57% |
 | `smelt-stdlib` | 86.73% | 84.92% | 94.44% |
-| `smelt-transpiler` | 85.15% | 82.67% | 73.21% |
+| `smelt-transpiler` | 84.91% | 82.67% | 73.26% |
 | `smelt-ts-model` | 96.88% | 95.29% | 84.62% |
 | `smelt-ts-types` | 95.48% | 96.08% | 90.93% |
 <!-- COVERAGE:END -->
+
+
+
 
 
 

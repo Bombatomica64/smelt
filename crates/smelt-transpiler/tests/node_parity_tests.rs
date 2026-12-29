@@ -3708,7 +3708,7 @@ fn typed_loose_equality_and_flat() -> TestResult {
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .map(
-            |text| match text.split_once(smelt_codegen_rust::PRELUDE_END_MARKER) {
+            |text| match text.split_once(smelt_stdlib::PRELUDE_END_MARKER) {
                 Some((_, program)) => program.to_owned(),
                 None => text,
             },
@@ -3760,7 +3760,7 @@ fn erased_flat_walk() -> TestResult {
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .map(
-            |text| match text.split_once(smelt_codegen_rust::PRELUDE_END_MARKER) {
+            |text| match text.split_once(smelt_stdlib::PRELUDE_END_MARKER) {
                 Some((_, program)) => program.to_owned(),
                 None => text,
             },

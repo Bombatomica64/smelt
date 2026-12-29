@@ -16,12 +16,17 @@
     reason = "program construction is called from the crate root"
 )]
 
-use std::fmt::Write as _;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::fmt::{Display, Write as _};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use tsrs_ast::{SourceFile, SourceFileParseOptions};
 use tsrs_compiler::{CompilerHost, Program, ProgramOptions, new_compiler_host, new_program};
+use tsrs_contentmapper as contentmapper;
+use tsrs_core::tspath::Path as TsPath;
 use tsrs_core::{CompilerOptions, Context, P, Tristate};
-use tsrs_tsoptions::{self as tsoptions, ParseConfigHost};
+use tsrs_diagnostics::Message;
+use tsrs_tsoptions::{self as tsoptions, ParseConfigHost, ParsedCommandLine};
 use tsrs_vfs::{FS, bundled, vfstest};
 
 use crate::TsTypesError;
@@ -505,11 +510,140 @@ fn strictness(path: &str) -> CompilerOptions {
     relaxed
 }
 
+/// Immutable static declarations shared across every program in the process:
+/// the test-framework declarations and the vendored `@types/node` files.
+struct StaticBaseFiles {
+    /// Virtual file system holding all static base files.
+    fs: Arc<dyn FS>,
+    /// Program paths of every file stored in [`Self::fs`].
+    paths: HashSet<String>,
+}
+
+/// Returns the process-wide static declaration file system and its path set,
+/// constructed once on first use.
+fn static_base_files() -> &'static StaticBaseFiles {
+    static BASE: OnceLock<StaticBaseFiles> = OnceLock::new();
+    BASE.get_or_init(|| {
+        let count = crate::node_types::NODE_TYPE_FILES.len().saturating_add(1);
+        let mut entries = Vec::with_capacity(count);
+        let mut paths = HashSet::with_capacity(count);
+        entries.push((
+            TEST_FRAMEWORK_DECLARATIONS.to_owned(),
+            TEST_FRAMEWORK_TEXT.to_owned(),
+        ));
+        paths.insert(TEST_FRAMEWORK_DECLARATIONS.to_owned());
+        for (path, text) in crate::node_types::NODE_TYPE_FILES {
+            let full = format!("{ROOT}/{path}");
+            paths.insert(full.clone());
+            entries.push((full, (*text).to_owned()));
+        }
+        StaticBaseFiles {
+            fs: Arc::new(vfstest::from_map(entries, true)),
+            paths,
+        }
+    })
+}
+
+/// Whether `file_name` refers to an immutable embedded TypeScript lib or
+/// vendored static declaration whose parsed AST can be safely shared across
+/// every program in the process.
+fn is_immutable_stdlib_file(file_name: &str) -> bool {
+    bundled::embedded_file(file_name).is_some() || static_base_files().paths.contains(file_name)
+}
+
+/// One process-wide cached entry for a parsed immutable declaration file.
+type CachedSourceSlot = Arc<OnceLock<Option<P<SourceFile>>>>;
+
+/// The slots of every declaration file asked for so far.
+type SourceSlots = Mutex<HashMap<SourceFileParseOptions, CachedSourceSlot>>;
+
+/// Process-wide parse cache for immutable TypeScript stdlib (`lib.*.d.ts`) and
+/// vendored declaration (`@types/node`, test framework) [`SourceFile`]s, keyed
+/// by [`SourceFileParseOptions`].
+///
+/// Each entry holds its own [`OnceLock`], so concurrent checker threads parse
+/// distinct lib files in parallel while ensuring each file is parsed (and
+/// bound via [`SourceFile::bind_once`]) at most once per process.
+fn cached_stdlib_slot(opts: &SourceFileParseOptions) -> CachedSourceSlot {
+    static CACHE: OnceLock<SourceSlots> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(slot) = guard.get(opts) {
+        return Arc::clone(slot);
+    }
+    let slot = Arc::new(OnceLock::new());
+    guard.insert(opts.clone(), Arc::clone(&slot));
+    slot
+}
+
+/// [`CompilerHost`] wrapper that caches parsed [`SourceFile`]s for immutable
+/// TypeScript standard library and vendored Node declaration files across
+/// programs within the process.
+struct CachingCompilerHost {
+    /// Underlying tsrs compiler host.
+    inner: Arc<dyn CompilerHost>,
+}
+
+impl CompilerHost for CachingCompilerHost {
+    fn fs(&self) -> &dyn FS {
+        self.inner.fs()
+    }
+
+    fn default_library_path(&self) -> &str {
+        self.inner.default_library_path()
+    }
+
+    fn get_current_directory(&self) -> &str {
+        self.inner.get_current_directory()
+    }
+
+    fn trace(&self, msg: &'static Message, args: &[&dyn Display]) {
+        self.inner.trace(msg, args);
+    }
+
+    fn get_source_file(&self, opts: SourceFileParseOptions) -> Option<P<SourceFile>> {
+        if !is_immutable_stdlib_file(&opts.file_name) {
+            return self.inner.get_source_file(opts);
+        }
+        let slot = cached_stdlib_slot(&opts);
+        *slot.get_or_init(|| {
+            // Allocate cached stdlib ASTs in the permanent thread arena so
+            // they always outlive any per-program region.
+            let _arena = tsrs_core::arena::enter_thread_arena();
+            self.inner.get_source_file(opts)
+        })
+    }
+
+    fn get_content_mapped_source_files(
+        &self,
+        parse_options: SourceFileParseOptions,
+        mapper: &contentmapper::Mapper,
+    ) -> Result<contentmapper::SourceFiles, contentmapper::Error> {
+        self.inner
+            .get_content_mapped_source_files(parse_options, mapper)
+    }
+
+    fn content_mapper_project(&self) -> Option<Arc<dyn contentmapper::Project>> {
+        self.inner.content_mapper_project()
+    }
+
+    fn get_resolved_project_reference(
+        &self,
+        file_name: &str,
+        path: TsPath,
+    ) -> Option<P<ParsedCommandLine>> {
+        self.inner.get_resolved_project_reference(file_name, path)
+    }
+}
+
 /// Builds the program for `inputs`.
 ///
-/// The program, its config host and its file system are leaked: tsrs hands out
-/// `&'static` programs whose arena outlives every type and node it produced.
-/// Smelt builds one program per transpile run, so the leak is bounded.
+/// The program and its file system are leaked: tsrs hands out `&'static`
+/// programs whose arena outlives every type and node it produced. Immutable
+/// bundled `lib.*.d.ts` and vendored `@types/node` [`SourceFile`]s are parsed
+/// and bound once per process and reused across every program.
 ///
 /// # Errors
 ///
@@ -517,33 +651,36 @@ fn strictness(path: &str) -> CompilerOptions {
 /// not parse; option diagnostics are reported as part of the error.
 pub(crate) fn build_program(program: &CheckProgram) -> Result<&'static Program, TsTypesError> {
     let config_path = format!("{ROOT}/tsconfig.json");
-    let mut files: Vec<(String, String)> = program
-        .sources
-        .iter()
-        .chain(&program.declarations)
-        .map(|input| (input.program_path(), input.text.clone()))
-        .collect();
-    files.push((
-        TEST_FRAMEWORK_DECLARATIONS.to_owned(),
-        TEST_FRAMEWORK_TEXT.to_owned(),
-    ));
+    let mut files: Vec<(String, String)> = Vec::with_capacity(
+        program
+            .sources
+            .len()
+            .saturating_add(program.declarations.len())
+            .saturating_add(1),
+    );
     files.extend(
-        crate::node_types::NODE_TYPE_FILES
+        program
+            .sources
             .iter()
-            .map(|(path, text)| (format!("{ROOT}/{path}"), (*text).to_owned())),
+            .chain(&program.declarations)
+            .map(|input| (input.program_path(), input.text.clone())),
     );
     files.push((config_path.clone(), tsconfig_json(program)));
     let memory: Arc<dyn FS> = Arc::new(vfstest::from_map(files, true));
-    let fs: Arc<dyn FS> = Arc::new(bundled::wrap_fs(crate::layered_fs::LayeredFs::new(memory)));
-    let config_host: &'static ConfigHost = Box::leak(Box::new(ConfigHost {
+    let static_base = Arc::clone(&static_base_files().fs);
+    let fs: Arc<dyn FS> = Arc::new(bundled::wrap_fs(crate::layered_fs::LayeredFs::new(
+        static_base,
+        memory,
+    )));
+    let config_host = ConfigHost {
         fs: Arc::clone(&fs),
-    }));
+    };
     let relaxed = program.project_config.as_deref().map(strictness);
     let (config, diagnostics) = tsoptions::get_parsed_command_line_of_config_file(
         &config_path,
         relaxed.as_ref(),
         None,
-        config_host,
+        &config_host,
         None,
     );
     let Some(parsed) = config.filter(|_| diagnostics.is_empty()) else {
@@ -553,8 +690,8 @@ pub(crate) fn build_program(program: &CheckProgram) -> Result<&'static Program, 
             .collect();
         return Err(TsTypesError::Config(messages.join("; ")));
     };
-    let host: Arc<dyn CompilerHost> =
-        new_compiler_host(ROOT, fs, &bundled::lib_path(), None, None, None);
+    let inner_host = new_compiler_host(ROOT, fs, &bundled::lib_path(), None, None, None);
+    let host: Arc<dyn CompilerHost> = Arc::new(CachingCompilerHost { inner: inner_host });
     let mut options = ProgramOptions::new(P::new(parsed), host);
     options.single_threaded = Tristate::True;
     options.create_module_resolver = Some(crate::module_edges::resolver_of(
