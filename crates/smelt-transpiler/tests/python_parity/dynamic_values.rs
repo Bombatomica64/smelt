@@ -218,6 +218,13 @@ fn any_values_called() -> TestResult {
     verified_program("any_values_called").map(drop)
 }
 
+/// `int` and `float` of a value of no static type: by what it holds, by the method its
+/// class writes, or the `TypeError` of `CPython`.
+#[test]
+fn int_and_float_of_any() -> TestResult {
+    verified_program("int_and_float_of_any").map(drop)
+}
+
 /// A typed container given as one of any values is the caller's own.
 #[test]
 fn containers_of_any_given() -> TestResult {

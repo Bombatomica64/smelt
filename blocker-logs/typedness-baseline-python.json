@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 95721,
+      "concrete": 95843,
       "generic": 2825,
-      "erased": 5426
+      "erased": 5436
     },
     "reads": {
-      "concrete": 6915,
+      "concrete": 6925,
       "generic": 452,
       "erased": 161
     },
     "calls": {
-      "concrete": 23926,
+      "concrete": 23956,
       "generic": 440,
-      "erased": 1259
+      "erased": 1263
     }
   },
   "test_files": [],
@@ -9860,6 +9860,23 @@
         "concrete": 38,
         "generic": 0,
         "erased": 2
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/int_and_float_of_any.py": {
+      "values": {
+        "concrete": 122,
+        "generic": 0,
+        "erased": 10
+      },
+      "reads": {
+        "concrete": 10,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 30,
+        "generic": 0,
+        "erased": 4
       }
     }
   }

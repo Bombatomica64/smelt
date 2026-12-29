@@ -740,13 +740,7 @@ impl FunctionEmitter<'_> {
             } => self.python_extremum_call(*extremum, list, key.as_ref())?,
             Rvalue::PyValueMeasured { measure, value } => (
                 self.python_measure_call(*measure, value)?,
-                self.type_id(match measure {
-                    smelt_hir::PyValueMeasure::Len => Type::PyInt,
-                    smelt_hir::PyValueMeasure::Abs
-                    | smelt_hir::PyValueMeasure::Neg
-                    | smelt_hir::PyValueMeasure::Pos
-                    | smelt_hir::PyValueMeasure::Invert => Type::PyValue,
-                })?,
+                self.type_id(measure.answer())?,
             ),
             Rvalue::PyValueMethod {
                 receiver,

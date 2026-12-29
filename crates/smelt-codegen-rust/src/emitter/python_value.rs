@@ -582,7 +582,7 @@ impl FunctionEmitter<'_> {
         Ok(left_ty == right_ty && self.is_lifted_type_param(left_ty))
     }
 
-    /// Renders `len(value)`, `abs(value)` or a unary operator of a value that a type parameter or
+    /// Renders `len(value)`, `abs(value)`, a conversion or a unary operator of a value that a type parameter or
     /// a dynamic slot holds (`Rvalue::PyValueMeasured`).
     pub(in crate::emitter) fn python_measure_call(
         &self,
@@ -592,10 +592,19 @@ impl FunctionEmitter<'_> {
         let (method, function) = match measure {
             PyValueMeasure::Len => ("smelt_len", "smelt_py_len"),
             PyValueMeasure::Abs => ("smelt_abs", "smelt_py_abs"),
-            PyValueMeasure::Neg | PyValueMeasure::Pos | PyValueMeasure::Invert => {
+            PyValueMeasure::Neg
+            | PyValueMeasure::Pos
+            | PyValueMeasure::Invert
+            | PyValueMeasure::Int
+            | PyValueMeasure::Float => {
+                let function = match measure {
+                    PyValueMeasure::Int => "smelt_py_to_int(".to_owned(),
+                    PyValueMeasure::Float => "smelt_py_to_float(".to_owned(),
+                    _ => format!("smelt_py_unary(SmeltPyMeasure::{measure:?}, "),
+                };
                 let operand = self.python_operand(value)?;
                 return Ok(RenderedCall::propagating(RustExpr::chain(format!(
-                    "smelt_py_unary(SmeltPyMeasure::{measure:?}, {operand})",
+                    "{function}{operand})",
                     operand = operand.looked_at().delimited()
                 ))));
             }

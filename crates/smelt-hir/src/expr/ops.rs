@@ -510,9 +510,23 @@ pub enum PyValueMeasure {
     Pos,
     /// `~x`, a dynamic value.
     Invert,
+    /// `int(x)`, an `int`.
+    Int,
+    /// `float(x)`, a `float`.
+    Float,
 }
 
 impl PyValueMeasure {
+    /// The type of the answer.
+    #[must_use]
+    pub const fn answer(self) -> crate::Type {
+        match self {
+            Self::Len | Self::Int => crate::Type::PyInt,
+            Self::Float => crate::Type::Float,
+            Self::Abs | Self::Neg | Self::Pos | Self::Invert => crate::Type::PyValue,
+        }
+    }
+
     /// The builtin's name, for dumps and diagnostics.
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -522,6 +536,8 @@ impl PyValueMeasure {
             Self::Neg => "-",
             Self::Pos => "+",
             Self::Invert => "~",
+            Self::Int => "int",
+            Self::Float => "float",
         }
     }
 }

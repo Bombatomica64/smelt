@@ -310,17 +310,19 @@ impl ModuleBuilder<'_> {
     /// `len(value)` or `abs(value)`, answered by the type argument of `value`.
     fn measured_by_argument(&mut self, measure: smelt_hir::PyValueMeasure, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
         let ty = Self::expr_ty(body, value);
-        let (method, answered) = match measure {
-            smelt_hir::PyValueMeasure::Len => ("__len__", Type::PyInt),
-            smelt_hir::PyValueMeasure::Abs => ("__abs__", Type::PyValue),
-            smelt_hir::PyValueMeasure::Neg => ("__neg__", Type::PyValue),
-            smelt_hir::PyValueMeasure::Pos => ("__pos__", Type::PyValue),
-            smelt_hir::PyValueMeasure::Invert => ("__invert__", Type::PyValue),
+        let method = match measure {
+            smelt_hir::PyValueMeasure::Len => "__len__",
+            smelt_hir::PyValueMeasure::Abs => "__abs__",
+            smelt_hir::PyValueMeasure::Neg => "__neg__",
+            smelt_hir::PyValueMeasure::Pos => "__pos__",
+            smelt_hir::PyValueMeasure::Invert => "__invert__",
+            smelt_hir::PyValueMeasure::Int => "__int__",
+            smelt_hir::PyValueMeasure::Float => "__float__",
         };
         let result = self.operators_of(ty).get(method).copied()?;
         // The method may be one the program writes.
         self.program_code_ran();
-        let measured = self.intern_type(answered);
+        let measured = self.intern_type(measure.answer());
         let answer = body.push_expr(HirExpr { kind: ExprKind::PyValueMeasured { measure, value }, ty: measured, span });
         Some(Self::answered_at(answer, (ty, result), body))
     }

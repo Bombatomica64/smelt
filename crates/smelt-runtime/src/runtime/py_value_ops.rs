@@ -23,10 +23,11 @@ pub enum SmeltPySide { Left, Right, InPlace, Below }
 #[allow(dead_code)]
 pub enum SmeltPyOrder { Lt, Lte, Gt, Gte }
 
-/// What is asked of one dynamic value: `len(x)`, `abs(x)`, `-x`, `+x`, `~x`.
+/// What is asked of one dynamic value: `len(x)`, `abs(x)`, `-x`, `+x`, `~x`,
+/// `int(x)`, `float(x)`, `x.__index__()`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
-pub enum SmeltPyMeasure { Len, Abs, Neg, Pos, Invert }
+pub enum SmeltPyMeasure { Len, Abs, Neg, Pos, Invert, Int, Float, Index }
 
 /// The number an operand is; a `bool` is the `int` it counts as.
 enum SmeltPyNumber { Int(SmeltPyInt), Float(f64) }
@@ -535,6 +536,37 @@ fn smelt_py_len(value: &SmeltPyValue) -> Result<SmeltPyInt, Box<dyn ::std::error
 /// `abs(value)` of a dynamic value.
 #[allow(dead_code)]
 fn smelt_py_abs(value: &SmeltPyValue) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> { smelt_py_unary(SmeltPyMeasure::Abs, value) }
+
+/// What the class of `value` answers for a conversion, by one of `measures`.
+fn smelt_py_converted(value: &SmeltPyValue, measures: [SmeltPyMeasure; 2]) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> {
+    let SmeltPyValue::Object(object) = value else { return None };
+    measures.into_iter().find_map(|measure| object.object_measure(measure))
+}
+
+/// `int(value)` of a dynamic value.
+#[allow(dead_code)]
+fn smelt_py_to_int(value: &SmeltPyValue) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> {
+    match SmeltPyNumber::of(value) {
+        Some(SmeltPyNumber::Int(int)) => return Ok(int/*@if int_bools*/.plain()/*@end*/),
+        Some(SmeltPyNumber::Float(float)) => return SmeltPyInt::from_f64(float),
+        None => {}
+    }
+    if let Some(text) = String::from_py_value(value) { return SmeltPyInt::parse(&text, 10); }
+    smelt_py_converted(value, [SmeltPyMeasure::Int, SmeltPyMeasure::Index]).map_or_else(
+        || Err(smelt_py_type_error(&format!("int() argument must be a string, a bytes-like object or a real number, not '{}'", smelt_py_operand_name(value)))),
+        |answer| smelt_py_value_read(&answer?),
+    )
+}
+
+/// `float(value)` of a dynamic value.
+#[allow(dead_code)]
+fn smelt_py_to_float(value: &SmeltPyValue) -> Result<f64, Box<dyn ::std::error::Error>> {
+    if let Some(number) = SmeltPyNumber::of(value) { return number.to_float(); }
+    if let Some(text) = String::from_py_value(value) { return smelt_py_float_parse(&text); }
+    let answer = smelt_py_converted(value, [SmeltPyMeasure::Float, SmeltPyMeasure::Index])
+        .ok_or_else(|| smelt_py_type_error(&format!("float() argument must be a string or a real number, not '{}'", smelt_py_operand_name(value))))??;
+    SmeltPyNumber::of(&answer).map_or_else(|| smelt_py_value_read(&answer), |number| number.to_float())
+}
 
 /// `abs(value)`, `-value`, `+value` or `~value` of a dynamic value.
 #[allow(dead_code)]
