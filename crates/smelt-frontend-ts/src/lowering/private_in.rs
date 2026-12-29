@@ -15,9 +15,10 @@
 //! A class evaluated many times is another class each time, known by its statics
 //! frame (`decls::evaluation_statics`). A primitive throws, as for `key in value`.
 //!
-//! `value.#x` on an untyped value can only be a member of an instance of the
-//! class: the value is converted to it, and any other object throws
-//! ([`ModuleBuilder::private_receiver`]).
+//! `value.#x` on an untyped value can only be such a member. For an instance
+//! member the value is converted to the class ([`ModuleBuilder::private_receiver`]);
+//! for a static one it is tested to be the class, and names it from then on
+//! ([`ModuleBuilder::on_private_class`]). Any other object throws.
 
 use std::collections::HashMap;
 
@@ -27,7 +28,7 @@ use oxc::ast::ast::{
     PropertyKey,
 };
 use oxc::span::GetSpan;
-use oxc::syntax::operator::BinaryOperator;
+use oxc::syntax::operator::{AssignmentOperator, BinaryOperator};
 use smelt_hir::{
     Absence, AbsentMessage, BinOp, Body, ErasureReason, Expr, ExprKind, Literal, Stmt, Symbol,
     Type, UnaryOp,
@@ -62,6 +63,17 @@ pub(in crate::lowering) enum PrivateUse {
     Read,
     /// Writes it.
     Write,
+}
+
+impl PrivateUse {
+    /// What an assignment by `operator` does first.
+    pub(in crate::lowering) fn of_assignment(operator: AssignmentOperator) -> Self {
+        if operator == AssignmentOperator::Assign {
+            Self::Write
+        } else {
+            Self::Read
+        }
+    }
 }
 
 /// The class a private name belongs to.
@@ -177,29 +189,13 @@ impl ModuleBuilder<'_> {
         let value = self.inspected_value(body, value);
         let value = self.searched_object(value, name, body);
         let ty = self.ctx.krate.types.intern(Type::Bool);
-        let frame = self
-            .tested_frame_name(name)
-            .and_then(|frame| self.scope.lookup(&frame))
-            .map(|frame| {
-                body.push_expr(Expr {
-                    kind: ExprKind::Local(frame),
-                    ty: Self::local_ty(body, frame),
-                    span,
-                })
-            });
+        let frame = self.tested_frame(name, span, body);
         let kind = match (declarer.member.on_class, frame) {
-            (true, frame) => {
-                let at = test.left.span();
-                let class = match frame {
-                    Some(frame) => frame,
-                    None => self.class_value_expression(&declarer.text, at.start, at.end, body)?,
-                };
-                ExprKind::BinOp {
-                    op: BinOp::Eq,
-                    lhs: value,
-                    rhs: class,
-                }
-            }
+            (true, _) => ExprKind::BinOp {
+                op: BinOp::Eq,
+                lhs: value,
+                rhs: self.private_class_value(&declarer, name, test.left.span(), body)?,
+            },
             (false, Some(target)) => ExprKind::InstanceOfValue { value, target },
             (false, None) => ExprKind::InstanceOf {
                 value,
@@ -208,6 +204,156 @@ impl ModuleBuilder<'_> {
             },
         };
         Ok(body.push_expr(Expr { kind, ty, span }))
+    }
+
+    /// The statics frame that a use of `#name` tests against
+    /// ([`Self::tested_frame_name`]).
+    fn tested_frame(
+        &self,
+        name: &str,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let frame = self.scope.lookup(&self.tested_frame_name(name)?)?;
+        Some(body.push_expr(Expr {
+            kind: ExprKind::Local(frame),
+            ty: Self::local_ty(body, frame),
+            span,
+        }))
+    }
+
+    /// The class `declarer`, whose static `#name` is used at `at`, as the value a
+    /// receiver is compared with.
+    fn private_class_value(
+        &mut self,
+        declarer: &Declarer,
+        name: &str,
+        at: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        match self.tested_frame(name, self.span(at.start, at.end), body) {
+            Some(frame) => Ok(frame),
+            None => self.class_value_expression(&declarer.text, at.start, at.end, body),
+        }
+    }
+
+    /// The class `object` was tested to be, where a private static is used on it
+    /// ([`Self::on_private_class`]).
+    pub(in crate::lowering) fn tested_private_class(
+        &self,
+        object: &Expression<'_>,
+    ) -> Option<String> {
+        let (span, class) = self.tested_private_class.as_ref()?;
+        (*span == object.span()).then(|| class.clone())
+    }
+
+    /// The class whose private static `#name` is used on `object`, when only a
+    /// test tells that `object` is that class: it neither names a class nor was
+    /// tested already.
+    fn private_class_to_test(&self, object: &Expression<'_>, name: &str) -> Option<Declarer> {
+        let declarer = self
+            .private_name_declarer(name)
+            .filter(|declarer| declarer.member.on_class)?;
+        let named = self.static_method_receiver(object).is_some()
+            || self
+                .static_class_receiver(object)
+                .is_some_and(|class| class == declarer.text || self.classes.item(&class).is_some());
+        (!named && self.tested_private_class(object).is_none()).then_some(declarer)
+    }
+
+    /// What `lower` makes of a use of the private static `#name` of `object`, an
+    /// object that is no name of a class: a test that it is the class declaring
+    /// `#name`, which throws for any other value, and then the use, for which
+    /// `object` names that class. `None` when `object` needs no test.
+    pub(in crate::lowering) fn on_private_class(
+        &mut self,
+        object: &Expression<'_>,
+        (name, private_use): (&str, PrivateUse),
+        body: &mut Body,
+        lower: impl FnOnce(&mut Self, &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError>,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Some(declarer) = self.private_class_to_test(object, name) else {
+            return Ok(None);
+        };
+        let span = self.expression_span(object);
+        let block = body.push_block(span);
+        let used = self.with_stmt_block(block, |this| {
+            this.test_private_class(&declarer, object, (name, private_use), body)?;
+            let outer = this
+                .tested_private_class
+                .replace((object.span(), declarer.text.clone()));
+            let used = lower(this, body);
+            this.tested_private_class = outer;
+            used
+        })?;
+        Ok(used.map(|value| Self::block_value(block, value, span, body)))
+    }
+
+    /// Throw unless `object`, whose private static `#name` is used, is the class
+    /// `declarer`.
+    fn test_private_class(
+        &mut self,
+        declarer: &Declarer,
+        object: &Expression<'_>,
+        (name, private_use): (&str, PrivateUse),
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        let span = self.expression_span(object);
+        let mut receiver = self.expression(object, body)?;
+        let refusal = PrivateRefusal::new(declarer, name, private_use);
+        // A static method or accessor is looked for on any value.
+        if !declarer.member.is_method {
+            receiver = self.present_object(receiver, &refusal.absent, None, body);
+        }
+        let class = self.private_class_value(declarer, name, object.span(), body)?;
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let is_class = body.push_expr(Expr {
+            kind: ExprKind::BinOp {
+                op: BinOp::Eq,
+                lhs: receiver,
+                rhs: class,
+            },
+            ty: bool_ty,
+            span,
+        });
+        self.throw_unless(is_class, refusal.foreign, span, body);
+        Ok(())
+    }
+
+    /// Throw the `TypeError` with the text `message` unless `holds`.
+    fn throw_unless(
+        &mut self,
+        holds: smelt_hir::ExprId,
+        message: String,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) {
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let cond = body.push_expr(Expr {
+            kind: ExprKind::UnaryOp {
+                op: UnaryOp::Not,
+                operand: holds,
+            },
+            ty: bool_ty,
+            span,
+        });
+        let text = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::String(message)),
+            ty: string_ty,
+            span,
+        });
+        let error = self.error_object_from_message(Some(text), "TypeError", span, body);
+        let then_block = body.push_block(span);
+        body.push_stmt_to_block(then_block, Stmt::Throw(error));
+        self.push_stmt_to_sink(
+            body,
+            Stmt::If {
+                cond,
+                then_block,
+                else_block: None,
+            },
+        );
     }
 
     /// The object `receiver.#name` is used on. An untyped one is converted to the
@@ -230,26 +376,7 @@ impl ModuleBuilder<'_> {
             return receiver;
         };
         let span = Self::body_expr_span(body, receiver);
-        let shown = format!("#{}", smelt_hir::declared_private_name(name));
-        let (absent, foreign) = match private_use {
-            PrivateUse::Read => (
-                ObjectUse::Read(Some(shown.clone())),
-                format!(
-                    "Cannot read private member {shown} from an object whose class did not declare it"
-                ),
-            ),
-            PrivateUse::Write => (
-                ObjectUse::Write(Some(shown.clone())),
-                format!(
-                    "Cannot write private member {shown} to an object whose class did not declare it"
-                ),
-            ),
-        };
-        let foreign = if declarer.member.is_method {
-            format!("Receiver must be an instance of class {}", declarer.text)
-        } else {
-            foreign
-        };
+        let refusal = PrivateRefusal::new(&declarer, name, private_use);
         let args = self
             .ctx
             .class_type_params
@@ -263,10 +390,9 @@ impl ModuleBuilder<'_> {
             args,
         });
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let string_ty = self.ctx.krate.types.intern(Type::String);
         let block = body.push_block(span);
         let instance = self.with_stmt_block(block, |this| {
-            let present = this.checked_present(receiver, &absent, body);
+            let present = this.present_object(receiver, &refusal.absent, None, body);
             let held = this.stored_in_local("__smelt_private_receiver", present, span, body);
             let ty = Self::local_ty(body, held);
             let mut push = |kind, of| body.push_expr(Expr { kind, ty: of, span });
@@ -279,23 +405,7 @@ impl ModuleBuilder<'_> {
                 },
                 bool_ty,
             );
-            let cond = push(
-                ExprKind::UnaryOp {
-                    op: UnaryOp::Not,
-                    operand: is_instance,
-                },
-                bool_ty,
-            );
-            let message = push(ExprKind::Literal(Literal::String(foreign)), string_ty);
-            let error = this.error_object_from_message(Some(message), "TypeError", span, body);
-            let then_block = body.push_block(span);
-            body.push_stmt_to_block(then_block, Stmt::Throw(error));
-            let thrown = Stmt::If {
-                cond,
-                then_block,
-                else_block: None,
-            };
-            this.push_stmt_to_sink(body, thrown);
+            this.throw_unless(is_instance, refusal.foreign, span, body);
             let value = body.push_expr(Expr {
                 kind: ExprKind::Local(held),
                 ty,
@@ -327,26 +437,84 @@ impl ModuleBuilder<'_> {
         name: &str,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let ty = Self::expr_ty(body, value);
         // The source's spelling, whatever class above declares the name too.
         let key = format!("#{}", smelt_hir::declared_private_name(name));
         let searched = ObjectUse::Contains(Some(key.clone()));
+        self.present_object(value, &searched, Some(key), body)
+    }
+
+    /// `value`, used as an object: an absent one throws the `TypeError` of
+    /// `object_use` naming the one it is, an untyped one too. `searched` is the
+    /// key of a `key in value`, which refuses a primitive as well.
+    fn present_object(
+        &self,
+        value: smelt_hir::ExprId,
+        object_use: &ObjectUse,
+        searched: Option<String>,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
         if !matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown)) {
-            return self.checked_present(value, &searched, body);
+            return self.checked_present(value, object_use, body);
         }
         let span = Self::body_expr_span(body, value);
         body.push_expr(Expr {
             kind: ExprKind::PresentValue {
                 value,
                 message: AbsentMessage {
-                    message: searched.message(Absence::Undefined),
-                    null: Some(searched.message(Absence::Null)),
-                    searched: Some(key),
+                    message: object_use.message(Absence::Undefined),
+                    null: Some(object_use.message(Absence::Null)),
+                    searched,
                 },
             },
             ty,
             span,
         })
+    }
+}
+
+/// What a use of a private member says of an object that does not have it.
+struct PrivateRefusal {
+    /// The use, as the error of an absent object spells it.
+    absent: ObjectUse,
+    /// The error text for any other object.
+    foreign: String,
+}
+
+impl PrivateRefusal {
+    /// The refusal of `private_use` of the member `#name` of `declarer`.
+    fn new(declarer: &Declarer, name: &str, private_use: PrivateUse) -> Self {
+        let shown = format!("#{}", smelt_hir::declared_private_name(name));
+        let PrivateMember {
+            on_class,
+            is_method,
+        } = declarer.member;
+        // Node looks for a method by its class, and says so.
+        if is_method {
+            let kind = if on_class {
+                "class"
+            } else {
+                "an instance of class"
+            };
+            return Self {
+                absent: ObjectUse::Read(Some(declarer.text.clone())),
+                foreign: format!("Receiver must be {kind} {}", declarer.text),
+            };
+        }
+        match private_use {
+            PrivateUse::Read => Self {
+                foreign: format!(
+                    "Cannot read private member {shown} from an object whose class did not declare it"
+                ),
+                absent: ObjectUse::Read(Some(shown)),
+            },
+            PrivateUse::Write => Self {
+                foreign: format!(
+                    "Cannot write private member {shown} to an object whose class did not declare it"
+                ),
+                absent: ObjectUse::Write(Some(shown)),
+            },
+        }
     }
 }
 

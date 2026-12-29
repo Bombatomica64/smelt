@@ -703,6 +703,9 @@ impl ModuleBuilder<'_> {
         &self,
         object: &Expression<'_>,
     ) -> Option<String> {
+        if let Some(class) = self.tested_private_class(object) {
+            return Some(class);
+        }
         match object {
             Expression::Identifier(class_name) => (!matches!(
                 self.resolve_value(class_name.name.as_str()),
