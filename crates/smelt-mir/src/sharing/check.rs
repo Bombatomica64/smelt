@@ -246,8 +246,8 @@ impl Decided<'_> {
             is_fine
                 && first.is_subset(live)
                 && block.next.iter().all(|next| {
-                    let known = notes.reach.get(*next).zip(notes.live.get(*next));
-                    known.is_some_and(|(known, used)| has_all(known, used, &points))
+                    let noted = notes.reach.get(*next).zip(notes.live.get(*next));
+                    noted.is_some_and(|(known, used)| has_all(known, used, &points))
                 })
         })
     }
@@ -259,7 +259,7 @@ fn has_all(known: &Reach, used: &Live, points: &Reach) -> bool {
         .filter_map(|name| Some((name, points.get(name)?)))
         .all(|(name, cells)| {
             let noted = known.get(name);
-            noted.map_or(cells.is_empty(), |noted| cells.is_subset(noted))
+            noted.map_or(cells.is_empty(), |all| cells.is_subset(all))
         })
 }
 

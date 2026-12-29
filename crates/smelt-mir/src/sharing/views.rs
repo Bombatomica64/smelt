@@ -330,8 +330,8 @@ impl Ranges<'_> {
                 break;
             };
             open.remove(&local);
-            let inner = held.iter().filter(|(inner, _)| self.is_in(**inner, local));
-            let inner = inner.map(|(_, points)| points.as_slice()).collect();
+            let within = held.iter().filter(|(inner, _)| self.is_in(**inner, local));
+            let inner = within.map(|(_, points)| points.as_slice()).collect();
             let Some(range) = self.range(local, inner) else {
                 refused.push(local);
                 continue;
