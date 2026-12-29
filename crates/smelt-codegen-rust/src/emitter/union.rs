@@ -756,7 +756,7 @@ impl FunctionEmitter<'_> {
         let mut placed = Vec::new();
         for (index, arm) in self.placed_arms(list, item) {
             let fits = self.erased_shape_test(arm, "smelt_value", 0);
-            let extracted = self.extract_rendered(&RustExpr::path("smelt_value"), arm, scope)?;
+            let extracted = self.extract_rendered(&RustExpr::bound("smelt_value"), arm, scope)?;
             let stored = self.rendered_at_type(&extracted, arm, item, scope)?;
             placed.push(format!(
                 "{index} if {fits} => {stored}",
@@ -1030,9 +1030,21 @@ impl FunctionEmitter<'_> {
         // value of any kind, so its value answers: `Array.isArray(p)` is true
         // for a `T` that is an array, as in JavaScript, not only for the
         // tuple arm.
-        let erased_arm = RustExpr::atom("smelt_arm.clone().into_smelt_unknown()");
+        // One that is absent itself answers by which absent value it is.
+        let copied = held.cloned_value();
+        let tells_absences = matches!(
+            kind,
+            smelt_hir::UnknownKind::Null
+                | smelt_hir::UnknownKind::Undefined
+                | smelt_hir::UnknownKind::Object
+        );
         for (index, member) in members.iter().enumerate() {
             if matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. })) {
+                let erased_arm = if tells_absences {
+                    self.erase_rendered(&copied, *member)?
+                } else {
+                    RustExpr::atom("smelt_arm.clone().into_smelt_unknown()")
+                };
                 let check = self.tag_check_raw(&erased_arm, kind)?;
                 dynamic.push(format!("{union_enum_name}::M{index}(smelt_arm) => {check}"));
             }
@@ -2154,7 +2166,8 @@ impl FunctionEmitter<'_> {
             .iter()
             .enumerate()
             .map(|(index, member)| {
-                let read = self.union_arm_stored_read(*member, field)?;
+                let stored = self.union_arm_stored_read(*member, field)?;
+                let read = stored.delimited();
                 Ok(match wrapped.get(index).copied().unwrap_or(ArmReadWrap::Plain) {
                     ArmReadWrap::Plain => {
                         format!("{union_enum_name}::M{index}(smelt_union_arm) => {read}")
@@ -2167,10 +2180,11 @@ impl FunctionEmitter<'_> {
                         format!("{union_enum_name}::M{index}(_) => Some(None)")
                     }
                     ArmReadWrap::PresentInBoth => format!(
-                        "{union_enum_name}::M{index}(smelt_union_arm) => Some(Some({read}.clone()))"
+                        "{union_enum_name}::M{index}(smelt_union_arm) => Some(Some({read}))"
                     ),
                     ArmReadWrap::PresentUnderNull => format!(
-                        "{union_enum_name}::M{index}(smelt_union_arm) => {read}.clone().map(Some)"
+                        "{union_enum_name}::M{index}(smelt_union_arm) => {}.map(Some)",
+                        stored.tight()
                     ),
                     ArmReadWrap::Variant(variant) => format!(
                         "{union_enum_name}::M{index}(smelt_union_arm) => {read_union}::M{variant}({read})",
@@ -2180,15 +2194,18 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
-        Ok(Some(RustExpr::atom(format!(
-            "match &{} {{ {arms} }}",
-            self.local_value(base)?.tight()
-        ))))
+        Ok(Some(
+            RustExpr::atom(format!(
+                "match &{} {{ {arms} }}",
+                self.local_value(base)?.tight()
+            ))
+            .owned(),
+        ))
     }
 
     /// The value of the field `field` that the matched arm `smelt_union_arm`, of
     /// type `member`, stores.
-    fn union_arm_stored_read(&self, member: TypeId, field: Symbol) -> Result<String, EmitError> {
+    fn union_arm_stored_read(&self, member: TypeId, field: Symbol) -> Result<RustExpr, EmitError> {
         // A reference class keeps its fields in its shared cell.
         let place = RustExpr::chain(if self.is_reference_class_type(member) {
             self.reference_field_read_place("smelt_union_arm", member, field)?
@@ -2209,10 +2226,9 @@ impl FunctionEmitter<'_> {
                 crate::accessor_prelude::read_shared_expr(&place)
             } else {
                 crate::accessor_prelude::read_expr(&place)
-            }
-            .into_string());
+            });
         }
-        Ok(self.stored_field_value(place, member, field).into_string())
+        Ok(self.stored_field_value(place, member, field))
     }
 
     /// An erased read of `value.field` on a concrete union whose every arm is
@@ -2664,7 +2680,10 @@ impl FunctionEmitter<'_> {
                     UnionArmRead::Absent => {
                         return Ok(format!("{union_enum_name}::M{index}(_) => None"));
                     }
-                    UnionArmRead::Field(ty) => (self.union_arm_stored_read(*member, field)?, *ty),
+                    UnionArmRead::Field(ty) => {
+                        let stored = self.union_arm_stored_read(*member, field)?;
+                        (stored.into_string(), *ty)
+                    }
                     UnionArmRead::Getter(ty) => {
                         // The read can sit in a closure over the present value of
                         // an optional chain, which returns no `Result`.

@@ -1,5 +1,6 @@
 //! JavaScript optional-chaining and nullish-coalescing access: optional field, index, method, and coalesce text emission over Option-wrapped receivers.
 
+use super::operators::NullishTest;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -506,6 +507,10 @@ impl FunctionEmitter<'_> {
                     erased.tight()
                 ),
             ))
+        } else if self.may_be_absent_in_an_arm(*inner) {
+            let held = RustExpr::path("smelt_value");
+            let absent = self.absent_in_an_arm(&held, *inner, NullishTest::Undefined)?;
+            optional_text.postfix(format!(".filter(|smelt_value| !{})", absent.tight()))
         } else {
             optional_text
         };
@@ -517,7 +522,7 @@ impl FunctionEmitter<'_> {
         }
         let fallback_text = self.value_at_type(fallback, dest_ty)?;
         let value_text = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             *inner,
             dest_ty,
             &self.render_scope(),
@@ -613,7 +618,7 @@ impl FunctionEmitter<'_> {
                 RustExpr::chain("Some(smelt_value)")
             } else {
                 self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     base,
                     dest_ty,
                     &self.render_scope(),
@@ -648,7 +653,7 @@ impl FunctionEmitter<'_> {
         ) && let Some(read) = self.optional_element_read_expr(optional, optional_ty)?
         {
             let present_text = self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
+                &RustExpr::bound("smelt_value"),
                 optional_ty,
                 dest_ty,
                 &self.render_scope(),
@@ -692,7 +697,7 @@ impl FunctionEmitter<'_> {
                 if joins || self.has_dynamic_shape(dest_ty) {
                     let optional_text = self.present_optional_expr(optional, *inner)?;
                     let present_text = self.rendered_at_type(
-                        &RustExpr::path("smelt_value"),
+                        &RustExpr::bound("smelt_value"),
                         *inner,
                         dest_ty,
                         &self.render_scope(),
@@ -847,7 +852,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         self.carrier()?;
         let present_text = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             value_ty,
             dest_ty,
             &self.render_scope(),
@@ -888,6 +893,11 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(".filter(|smelt_value| !smelt_unknown_is_nullish(smelt_value))"),
             )));
+        }
+        if self.may_be_absent_in_an_arm(inner) {
+            let held = RustExpr::path("smelt_value");
+            let absent = self.absent_in_an_arm(&held, inner, NullishTest::Either)?;
+            return Ok(text.postfix(format!(".filter(|smelt_value| !{})", absent.tight())));
         }
         if !self.may_hold_absent(inner) {
             return Ok(text);

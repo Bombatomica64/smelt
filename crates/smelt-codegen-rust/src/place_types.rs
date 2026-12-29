@@ -39,6 +39,24 @@ pub(crate) fn place_ty(mir: &Mir, locals: &[LocalDecl], place: &Place) -> Option
     }
 }
 
+/// The type of the slot `place` names, where a field has the type its record's
+/// type arguments give it: the `value: V` of a `Cell<V>` is a `T` in a `Cell<T>`.
+pub(crate) fn settled_ty(mir: &Mir, locals: &[LocalDecl], place: &Place) -> Option<TypeId> {
+    let declared = place_ty(mir, locals, place)?;
+    let Some(Type::Class { name, args }) =
+        owner_ty(mir, locals, place).and_then(|owner| mir.types.get(owner))
+    else {
+        return Some(declared);
+    };
+    let given = crate::structural_views::record_type_params(mir, *name)
+        .into_iter()
+        .zip(args.iter().copied())
+        .collect();
+    Some(crate::generic_bindings::substitute_existing_type(
+        mir, declared, &given,
+    ))
+}
+
 /// The type of the value whose field `place` names.
 pub(crate) fn owner_ty(mir: &Mir, locals: &[LocalDecl], place: &Place) -> Option<TypeId> {
     match place {

@@ -1,0 +1,260 @@
+3
+7
+17
+3
+3
+18
+24
+48
+48
+140
+140
+true
+true
+{"a":49,"b":3,"c":19}
+{"a":49,"b":3,"c":19,"aa":71,"bb":142,"cc":284}
+{"b":3,"c":19}
+{"b":25,"c":63}
+{"b":63,"c":63}
+{"b":63,"c":63,"s":126}
+{"b":63,"c":63,"s":252}
+[1,1]
+1
+4
+[4,1]
+[126,126,252]
+true
+[126,8]
+{"b":8,"c":126,"s":252,"a":512}
+{"b":8,"c":126,"s":252,"a":512}
+"{\"b\":8,\"c\":126,\"s\":252,\"a\":512}898"
+5
+3
+3
+1415
+3216
+9131
+520
+520
+9132
+11840
+23680
+23680
+140
+140
+true
+true
+{"b":9,"c":1416,"s":253,"a":23681,"more":513,"u":9133}
+{"b":9,"c":1416,"s":253,"a":23681,"more":513,"u":9133,"bb":35005,"cc":70010,"ss":140020,"aa":280040,"moremore":560080,"uu":1120160}
+{"b":9}
+{"b":18}
+{"b":0}
+{"b":0,"s":0}
+{"b":0,"s":0}
+[4,1,2]
+2
+5
+TypeError: Cannot read properties of undefined (reading 'length')
+[0,0]
+true
+[0,8]
+{"b":8,"s":0,"a":8}
+{"b":8,"a":8}
+"{\"b\":8,\"s\":0,\"a\":8}16"
+4
+4
+4
+{ b: 8, s: 0, a: 8, more: 8 } { p: [ 4, 1, 2, 3, 4 ], q: [ 252, 0 ], more: undefined, u: [ 5 ] } { m: 140, k: 140, more: undefined, u: 6 }
+TypeError: Cannot add property c, object is not extensible
+TypeError: Cannot assign to read only property 'more' of object '#<Object>'
+TypeError: Cannot assign to read only property 'more' of object '#<Object>'
+TypeError: Cannot assign to read only property 'a' of object '#<Object>'
+TypeError: Cannot assign to read only property 'a' of object '#<Object>'
+TypeError: Cannot assign to read only property 'more' of object '#<Object>'
+TypeError: Cannot add property n, object is not extensible
+TypeError: Cannot assign to read only property 'a' of object '#<Object>'
+TypeError: Cannot add property z, object is not extensible
+140
+140
+TypeError: Cannot delete property 'more' of #<Object>
+TypeError: Cannot delete property 'more' of #<Object>
+TypeError: Cannot assign to read only property 'b' of object '#<Object>'
+TypeError: Cannot add property bb, object is not extensible
+{"b":8,"s":0,"a":8,"more":8}
+TypeError: Cannot assign to read only property 'b' of object '#<Object>'
+TypeError: Cannot assign to read only property 'b' of object '#<Object>'
+{"b":8,"s":0,"a":8,"more":8}
+{"b":8,"s":0,"a":8,"more":24}
+[4,1,2,3,4,5]
+3
+8
+TypeError: Cannot read properties of undefined (reading 'length')
+[16,0,16,16]
+true
+[16,16]
+{"b":16,"s":0,"a":16,"more":48}
+{"b":16,"a":16,"more":48}
+"{\"b\":16,\"s\":0,\"a\":16,\"more\":48}80"
+4
+4
+4
+{ b: 16, s: 0, a: 16, more: 16 } {
+  p: [
+    4, 1, 2, 3,
+    4, 5, 6, 4
+  ],
+  q: [ 252, 0, 24 ],
+  more: undefined,
+  u: [ 5 ]
+} { m: 140, k: 140, more: undefined, u: 6 }
+3
+7
+17
+3
+3
+18
+24
+48
+48
+140
+140
+true
+true
+{"a":49,"b":3,"c":19}
+{"a":49,"b":3,"c":19,"aa":71,"bb":142,"cc":284}
+{"b":3,"c":19}
+{"b":25,"c":63}
+{"b":63,"c":63}
+{"b":63,"c":63,"s":126}
+{"b":63,"c":63,"s":252}
+[1,1]
+1
+4
+[4,1]
+[126,126,252]
+true
+[126,8]
+{"b":8,"c":126,"s":252,"a":512}
+{"b":8,"c":126,"s":252,"a":512}
+"{\"b\":8,\"c\":126,\"s\":252,\"a\":512}898"
+8
+4
+4
+1801
+3988
+11447
+520
+520
+11448
+14928
+29856
+29856
+140
+140
+true
+true
+{"b":9,"c":1802,"s":253,"a":29857,"b_":9,"c_":127,"s_":253,"a_":513,"u":11449}
+{"b":9,"c":1802,"s":253,"a":29857,"b_":9,"c_":127,"s_":253,"a_":513,"u":11449,"bb":44272,"cc":88544,"ss":177088,"aa":354176,"b_b_":708352,"c_c_":1416704,"s_s_":2833408,"a_a_":5666816,"uu":11333632}
+{"b":9,"b_":9}
+{"b":27,"b_":45}
+{"b":45,"b_":45}
+{"b":45,"b_":45,"s":90}
+{"b":45,"b_":45,"s":180}
+[4,1,2]
+2
+5
+[5,2,2,2,1]
+[90,90,180]
+true
+[90,8]
+{"b":8,"b_":90,"s":180,"a":368}
+{"b":8,"b_":90,"s":180,"a":368}
+"{\"b\":8,\"b_\":90,\"s\":180,\"a\":368}646"
+7
+8
+8
+{ b: 8, b_: 8, s: 180, a: 368, b__: 8, s_: 180, a_: 368 } {
+  p: [ 5, 2, 2, 2, 1 ],
+  q: [ 252, 180 ],
+  p_: [ 5, 2, 2, 2, 1 ],
+  q_: [ 252, 180 ],
+  u: [ 5 ],
+  p__: [ 5, 2, 2, 2, 1 ],
+  q__: [ 252, 180 ],
+  u_: [ 5 ]
+} { m: 140, k: 140, m_: 140, k_: 140, u: 6, m__: 140, k__: 140, u_: 6 }
+TypeError: Cannot add property c, object is not extensible
+TypeError: Cannot assign to read only property 'a_' of object '#<Object>'
+TypeError: Cannot assign to read only property 'a_' of object '#<Object>'
+TypeError: Cannot assign to read only property 'a' of object '#<Object>'
+TypeError: Cannot assign to read only property 'a' of object '#<Object>'
+TypeError: Cannot assign to read only property 'a_' of object '#<Object>'
+TypeError: Cannot add property n, object is not extensible
+TypeError: Cannot assign to read only property 'a' of object '#<Object>'
+TypeError: Cannot add property z, object is not extensible
+140
+140
+TypeError: Cannot delete property 'a_' of #<Object>
+TypeError: Cannot delete property 'a_' of #<Object>
+TypeError: Cannot assign to read only property 'b' of object '#<Object>'
+TypeError: Cannot add property bb, object is not extensible
+TypeError: Cannot delete property 's' of #<Object>
+TypeError: Cannot assign to read only property 'b' of object '#<Object>'
+TypeError: Cannot assign to read only property 'b' of object '#<Object>'
+{"b":8,"b_":8,"s":180,"a":368,"b__":8,"s_":180,"a_":368}
+{"b":8,"b_":8,"s":180,"a":368,"b__":8,"s_":180,"a_":1120}
+[5,2,2,2,1,5]
+3
+8
+[8,3,5,3,1,5,3,1]
+[16,16,360,736,16,360,736]
+true
+[16,736]
+{"b":736,"b_":16,"s":360,"a":16,"b__":16,"s_":360,"a_":2240}
+{"b":736,"b_":16,"s":360,"a":16,"b__":16,"s_":360,"a_":2240}
+"{\"b\":736,\"b_\":16,\"s\":360,\"a\":16,\"b__\":16,\"s_\":360,\"a_\":2240}3744"
+10
+TypeError: Cannot add property p___, object is not extensible
+11
+{
+  b: 736,
+  b_: 736,
+  s: 360,
+  a: 16,
+  b__: 736,
+  s_: 360,
+  a_: 16,
+  b___: 736,
+  s__: 360,
+  a__: 16
+} {
+  p: [
+    8, 3, 5, 3,
+    1, 5, 3, 1
+  ],
+  q: [ 252, 180, 1120 ],
+  p_: [
+    8, 3, 5, 3,
+    1, 5, 3, 1
+  ],
+  q_: [ 252, 180, 1120 ],
+  u: [ 5 ],
+  p__: [
+    8, 3, 5, 3,
+    1, 5, 3, 1
+  ],
+  q__: [ 252, 180, 1120 ],
+  u_: [ 5 ]
+} {
+  m: 140,
+  k: 140,
+  m_: 140,
+  k_: 140,
+  u: 6,
+  m__: 140,
+  k__: 140,
+  u_: 6,
+  m___: 140,
+  k___: 140,
+  u__: 6
+}

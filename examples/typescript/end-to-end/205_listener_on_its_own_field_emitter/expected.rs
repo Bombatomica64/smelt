@@ -6348,8 +6348,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(c.0.borrow().hits))); };
     let _smelt_tmp_10: SmeltEventEmitter = detached(JsString::from("b"))?;
     e = _smelt_tmp_10;
-    _smelt_tmp_11 = { let smelt_emitter = e; smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
-    _smelt_tmp_12 = { let smelt_emitter = e; smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
+    _smelt_tmp_11 = { let smelt_emitter = &e; smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
+    _smelt_tmp_12 = { let smelt_emitter = &e; smelt_emitter.emit(&JsString::from("data"), Vec::from([]))? };
     _smelt_tmp_13 = SMELT_GLOBAL_TOTAL_0.with(::std::cell::Cell::get);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_13))); };
     i = 0;

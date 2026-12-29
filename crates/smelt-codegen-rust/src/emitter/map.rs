@@ -10,6 +10,7 @@
 //! prelude when a marker is added.
 
 use super::early_argument::{EarlyArgument, in_block};
+use super::representation::DictStorage;
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::{Absence, Language, RecordMerge};
@@ -119,7 +120,13 @@ impl FunctionEmitter<'_> {
                 // A field stored with its presence answers from the key, so
                 // `{ era: undefined }` has it and `{}` does not.
                 if crate::presence_storage::is_presence_field_of_type(self.mir, dict_ty, symbol) {
-                    let storage = self.presence_storage_place(&receiver, dict_ty, symbol, false)?;
+                    let storage = self.presence_storage_place(
+                        &receiver,
+                        crate::missing_elements::whole_local(dict),
+                        dict_ty,
+                        symbol,
+                        false,
+                    )?;
                     return Ok(Self::and_live(
                         crate::presence_storage::is_present_expr(&storage),
                         live,
@@ -177,7 +184,12 @@ impl FunctionEmitter<'_> {
                 // string's `length` and character indices, a byte view's
                 // elements) visible to the presence tests and not only to reads.
                 let helper = match lookup {
-                    PropertyLookup::Own => "smelt_has_own_property",
+                    PropertyLookup::Enumerable
+                        if self.context.demand().has(Need::DefineProperties) =>
+                    {
+                        "smelt_lists_property"
+                    }
+                    PropertyLookup::Own | PropertyLookup::Enumerable => "smelt_has_own_property",
                     PropertyLookup::PrototypeChain => "smelt_has_property",
                 };
                 let present = RustExpr::chain(format!(
@@ -213,6 +225,10 @@ impl FunctionEmitter<'_> {
         // copied the whole map for a membership test; in es-toolkit's `groupBy` that
         // ran once per element (`result.clone().contains_key(..)` inside the loop),
         // making an O(n) pass O(n^2) in the accumulated map.
+        if lookup == PropertyLookup::Enumerable && self.context.demand().has(Need::DefineProperties)
+        {
+            return self.reflect_expr("smelt_listed", &[dict, key], &[], "");
+        }
         Ok({
             let receiver = self.operand_borrow_expr(dict)?;
             receiver.postfix(format!(
@@ -793,7 +809,13 @@ impl FunctionEmitter<'_> {
                     self.reference_field_write_text(record_text, held, record_ty, field)
                 }
                 Some(_) | None => self
-                    .presence_storage_place(&RustExpr::path(record_text), record_ty, field, true)?
+                    .presence_storage_place(
+                        &RustExpr::path(record_text),
+                        local,
+                        record_ty,
+                        field,
+                        true,
+                    )?
                     .into_string(),
             };
             return Ok(format!("{storage} = {}", crate::presence_storage::ABSENT));
@@ -1099,6 +1121,23 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("a dict that changes must be a place operand"))
     }
 
+    /// The entries of `dict`, a dictionary of type `dict_ty`, each a value of
+    /// its own.
+    ///
+    /// Only an `IndexMap` lends its entries: the dictionaries of the runtime
+    /// answer copies.
+    fn owned_entries(&self, dict: &RustExpr, dict_ty: TypeId) -> RustExpr {
+        let lends = matches!(
+            self.mir.types.get(dict_ty),
+            Some(Type::Dict(key, _)) if self.dict_storage(*key) == DictStorage::IndexMap
+        );
+        dict.postfix(if lends {
+            ".iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))"
+        } else {
+            ".iter()"
+        })
+    }
+
     /// Converts a dictionary update operation to Rust text.
     pub(super) fn dict_update_expr(
         &self,
@@ -1128,10 +1167,10 @@ impl FunctionEmitter<'_> {
         let given =
             Self::argument_before_guard(place, other, self.operand_expr(other)?, "smelt_added");
         Ok(RustExpr::atom(format!(
-            "{{ {binding}{dict_text}.extend({other_text}.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); () }}",
+            "{{ {binding}{dict_text}.extend({entries}); () }}",
             binding = given.binding,
             dict_text = dict_text.tight(),
-            other_text = given.text.tight()
+            entries = self.owned_entries(&given.text, dict_ty).tight()
         )))
     }
 
@@ -1201,7 +1240,19 @@ impl FunctionEmitter<'_> {
         // then evaluate to the mutated dict. When `target` is not a place
         // (e.g. `Object.assign({}, a, b)`), fall back to merging into a fresh
         // clone since there is nothing to write back.
-        let target_place = target.local();
+        //
+        // A dictionary closures share lives in a cell. It is merged into through a
+        // handle of its own, so that no guard of the cell is open while a source is
+        // read or a key asked about: either may name the same variable.
+        let shares_cell = match target.local() {
+            Some(local) => {
+                self.local_shared_cell(local)?.is_some()
+                    && matches!(self.mir.types.get(target_ty), Some(Type::Dict(key, _))
+                        if self.map_op_uses_smelt_record(target_ty, *key))
+            }
+            None => false,
+        };
+        let target_place = target.local().filter(|_| !shares_cell);
         let (accumulator, mut steps, final_value) = if let Some(local) = target_place {
             let target_text = self.local_mut_value(local)?;
             // The answer is the record itself, which a last use gives up.
@@ -1236,9 +1287,22 @@ impl FunctionEmitter<'_> {
                     |check| format!("|smelt_key| {{ {check} }}"),
                 );
                 let source_text = self.operand_expr(source)?;
+                // A read of the source may run a getter, which may write the cell
+                // the source is in.
+                let from = if let Operand::Copy(place) | Operand::Move(place) = source
+                    && self.place_is_in_cell(place)?
+                {
+                    steps.push(format!(
+                        "let smelt_source = {handle};",
+                        handle = source_text.cloned_value().tight()
+                    ));
+                    RustExpr::path("smelt_source")
+                } else {
+                    source_text
+                };
                 steps.push(format!(
                     "{accumulator}.smelt_assign({source}, {admit});",
-                    source = source_text.looked_at().delimited()
+                    source = from.looked_at().delimited()
                 ));
                 continue;
             }
@@ -1255,9 +1319,7 @@ impl FunctionEmitter<'_> {
                         source_text.tight()
                     ))
                 } else {
-                    source_text.postfix(
-                        ".iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))",
-                    )
+                    self.owned_entries(&source_text, source_ty)
                 }
             } else if matches!(self.mir.types.get(source_ty), Some(Type::Dict(_, _)))
                 && let Some(converted) =
@@ -1331,26 +1393,19 @@ impl FunctionEmitter<'_> {
         if !is_object_key(*source_key) || !is_object_key(*target_key) {
             return Ok(None);
         }
-        let key_text =
-            self.object_key_at_key(&RustExpr::path("smelt_key"), *source_key, *target_key)?;
-        let value_text = self.rendered_at_type(
-            &RustExpr::path("smelt_value").cloned_value(),
-            *source_value,
-            *target_value,
-            &self.render_scope(),
-        )?;
+        let scope = self.render_scope();
+        let kept = self.kept_entry_at(*source_key, *source_value, *target_value, &scope)?;
+        let key = Self::entry_key(kept.as_ref());
+        let key_text = self.object_key_at_key(&key, *source_key, *target_key)?;
+        let value = RustExpr::bound("smelt_value");
+        let value_text = self.rendered_at_type(&value, *source_value, *target_value, &scope)?;
         let receiver = self.operand_expr(source)?.read_in_place();
-        if let Some(kept) = self.kept_entry_at(
-            *source_key,
-            *source_value,
-            *target_value,
-            &self.render_scope(),
-        )? {
+        if let Some(stray) = kept {
             return Ok(Some(receiver.postfix(format!(
                 ".smelt_carried().map(|(smelt_key, smelt_value)| ({key_text}, match smelt_value {{ Ok(smelt_value) => {value_text}, Err(smelt_stray) => {kept} }}))",
                 key_text = key_text.delimited(),
                 value_text = value_text.delimited(),
-                kept = kept.delimited()
+                kept = stray.delimited()
             ))));
         }
         Ok(Some(receiver.postfix(format!(
@@ -1388,6 +1443,13 @@ impl FunctionEmitter<'_> {
             key_text = self.text_from_string("smelt_index.to_string()"),
             value_text = value_text.delimited()
         ))))
+    }
+
+    /// The key `smelt_key` of an entry a dictionary hands out, taken from the entry.
+    /// Where the entry may hold another type's value, `kept` names the key again.
+    pub(super) fn entry_key(kept: Option<&RustExpr>) -> RustExpr {
+        let key = RustExpr::path("smelt_key");
+        if kept.is_some() { key } else { key.given_up() }
     }
 
     /// The value `smelt_stray`, kept for the property `smelt_key` of a
@@ -1594,6 +1656,14 @@ impl FunctionEmitter<'_> {
                 if self.dict_holds_erased_values(dict_ty) {
                     return Ok(RustExpr::chain(format!(
                         "smelt_copied_entries(&{}.shared_object()).into_iter().collect::<SmeltRecord<_, _>>()",
+                        receiver.tight()
+                    )));
+                }
+                if self.mir.types.get(*key_ty).is_some_and(Type::is_text)
+                    && self.context.demand().has(Need::DefineProperties)
+                {
+                    return Ok(receiver.postfix(format!(
+                        ".iter().filter(|(smelt_key, _)| !smelt_is_hidden_property({}.id, smelt_key.as_js_str())).collect::<SmeltRecord<_, _>>()",
                         receiver.tight()
                     )));
                 }

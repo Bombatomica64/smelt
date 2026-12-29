@@ -1076,12 +1076,13 @@ pub(crate) const fn date_read(value: &Rvalue) -> Option<&Operand> {
 
 /// The type of the slot `statement` fills: a local's, or that of the field or
 /// element it writes. `box.count = n` fills a number whatever the `Box<T>` holds.
+/// `box.value = v` fills the `T` of a `Box<T>`, however the class names its own.
 /// A member no declaration describes is read as the whole local.
 pub(crate) fn slot_ty(mir: &Mir, locals: &[LocalDecl], statement: &Statement) -> Option<TypeId> {
     let of_local = |local: LocalId| locals.get(local.index()).map(|decl| decl.ty);
     match statement {
         Statement::Assign { dest, .. } => of_local(*dest),
-        Statement::AssignPlace { place, .. } => crate::place_types::place_ty(mir, locals, place)
+        Statement::AssignPlace { place, .. } => crate::place_types::settled_ty(mir, locals, place)
             .or_else(|| place_base(place).and_then(of_local)),
         // The container the entry update writes through is what it fills.
         Statement::DictEntryUpdate { base, .. } => of_local(*base),

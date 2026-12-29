@@ -71,6 +71,7 @@ use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClass};
 
 use crate::classes::find_class;
+use crate::rust::RustExpr;
 
 /// The companion name of a widened class's converting view type.
 pub(crate) fn view_type_name(type_name: &str) -> String {
@@ -260,6 +261,10 @@ pub(crate) struct WidenedField {
     /// that does not is the same type at every instantiation, so a view hands
     /// out its source's own guards.
     pub(crate) generic: bool,
+    /// The type the struct stores a field with its key's presence at
+    /// (`crate::presence_storage`), which is what the accessors lend. A view
+    /// converts the value and keeps the presence.
+    pub(crate) presence: Option<String>,
     /// A callable field over the class's parameters whose slot takes its
     /// arguments by value: each parameter's and the answer's Rust type, with
     /// whether it mentions the class's parameters. A view hands out the
@@ -718,11 +723,11 @@ pub(crate) fn widened_fields(
         } else {
             crate::emitter::record_coercion::record_field_unknown_expr(
                 mir,
-                &crate::rust::RustExpr::path("smelt_value").cloned_value(),
+                &RustExpr::path("smelt_value").cloned_value(),
                 stored_ty,
             )
             .ok()
-            .map(crate::rust::RustExpr::into_string)
+            .map(RustExpr::into_string)
         };
         let mentions = |ty: TypeId| {
             let mut found = HashSet::new();
@@ -759,7 +764,7 @@ pub(crate) fn widened_fields(
                 } else {
                     crate::emitter::record_coercion::record_field_unknown_expr(
                         mir,
-                        &crate::rust::RustExpr::path("smelt_value").cloned_value(),
+                        &RustExpr::path("smelt_value").cloned_value(),
                         *item,
                     )?
                     .into_string()
@@ -768,11 +773,16 @@ pub(crate) fn widened_fields(
             }
             _ => None,
         };
+        let presence = crate::presence_storage::is_presence_field(mir, class.name, field.name)
+            .then(|| render(crate::presence_storage::stored_value_type(mir, stored_ty)))
+            .transpose()?
+            .map(|value_ty| crate::presence_storage::storage_type_text(&value_ty));
         fields.push(WidenedField {
             rust: context.names().field(mir, field.name).into_string(),
             ty_text,
             list_item,
             generic: mentioned.iter().any(|param| scoped.contains(param)),
+            presence,
             callable,
             record,
             erase,
@@ -972,6 +982,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             ty_text,
             list_item,
             generic,
+            presence,
             callable: held_callable,
             record: held_record,
             erase,
@@ -979,30 +990,42 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
         let read = read_accessor(rust);
         let write = write_accessor(rust);
         let (view_read, view_write) = (format!("{read}_view"), format!("{write}_view"));
+        let slot_ty = presence.as_ref().unwrap_or(ty_text);
+        // A field stored with its presence is converted inside it.
+        let converted = |held: &str, conversion: &str| {
+            if presence.is_some() {
+                format!("({held}).map(|smelt_slot| {{ {conversion} }})")
+            } else {
+                format!("let smelt_slot = {held}; {conversion}")
+            }
+        };
         // What a placeholder answers: the source's own value for a field typed
         // alike at every instantiation, a conversion through the erased
         // carrier otherwise, the gap for a callable over the parameters.
         let forwarded = if !generic {
-            declared.push(format!("fn {view_read}(&self) -> {ty_text};"));
-            declared.push(format!("fn {view_write}(&self, value: {ty_text});"));
+            declared.push(format!("fn {view_read}(&self) -> {slot_ty};"));
+            declared.push(format!("fn {view_write}(&self, value: {slot_ty});"));
             implemented.push(format!(
-                "fn {view_read}(&self) -> {ty_text} {{ self.source.{read}().clone() }}"
+                "fn {view_read}(&self) -> {slot_ty} {{ self.source.{read}().clone() }}"
             ));
             implemented.push(format!(
-                "fn {view_write}(&self, value: {ty_text}) {{ *self.source.{write}() = value; }}"
+                "fn {view_write}(&self, value: {slot_ty}) {{ *self.source.{write}() = value; }}"
             ));
             true
         } else if let Some(record) = held_record {
             // The source's record itself, seen at this view's arguments.
-            declared.push(format!("fn {view_read}(&self) -> {ty_text};"));
-            declared.push(format!("fn {view_write}(&self, value: {ty_text});"));
+            declared.push(format!("fn {view_read}(&self) -> {slot_ty};"));
+            declared.push(format!("fn {view_write}(&self, value: {slot_ty});"));
             implemented.push(format!(
-                "fn {view_read}(&self) -> {ty_text} {{ let smelt_slot = self.source.{read}().clone(); {} }}",
-                record.retarget(true, idents)
+                "fn {view_read}(&self) -> {slot_ty} {{ {} }}",
+                converted(
+                    &format!("self.source.{read}().clone()"),
+                    &record.retarget(true, idents)
+                )
             ));
             implemented.push(format!(
-                "fn {view_write}(&self, value: {ty_text}) {{ let smelt_slot = value; *self.source.{write}() = {}; }}",
-                record.retarget(false, idents)
+                "fn {view_write}(&self, value: {slot_ty}) {{ *self.source.{write}() = {{ {} }}; }}",
+                converted("value", &record.retarget(false, idents))
             ));
             true
         } else if let Some(erase_text) = erase {
@@ -1036,6 +1059,24 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
                         "if self.source.{read}().id() == value.id() {{ return; }} let smelt_stored = value.into_viewed_list({view_erase}, {own_erase}); *self.source.{write}() = smelt_stored;"
                     ),
                 )
+            } else if presence.is_some() {
+                (
+                    converted(
+                        &format!("self.source.{read}().clone()"),
+                        &format!(
+                            "{name}::{type_args}::{extract_fn}({name}::{source_args}::{erase_fn}(&smelt_slot))"
+                        ),
+                    ),
+                    format!(
+                        "*self.source.{write}() = {};",
+                        converted(
+                            "value",
+                            &format!(
+                                "{name}::{source_args}::{extract_fn}({name}::{type_args}::{erase_fn}(&smelt_slot))"
+                            )
+                        )
+                    ),
+                )
             } else {
                 (
                     format!(
@@ -1046,27 +1087,30 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
                     ),
                 )
             };
-            declared.push(format!("fn {view_read}(&self) -> {ty_text};"));
-            declared.push(format!("fn {view_write}(&self, value: {ty_text});"));
+            declared.push(format!("fn {view_read}(&self) -> {slot_ty};"));
+            declared.push(format!("fn {view_write}(&self, value: {slot_ty});"));
             implemented.push(format!(
-                "fn {view_read}(&self) -> {ty_text} {{ {read_body} }}"
+                "fn {view_read}(&self) -> {slot_ty} {{ {read_body} }}"
             ));
             implemented.push(format!(
-                "fn {view_write}(&self, value: {ty_text}) {{ {write_body} }}"
+                "fn {view_write}(&self, value: {slot_ty}) {{ {write_body} }}"
             ));
             true
         } else if let Some(callable) = held_callable {
             // The source's callable behind an adapter: each argument at this
             // view's arguments goes to the source's, the answer comes back.
-            declared.push(format!("fn {view_read}(&self) -> {ty_text};"));
-            declared.push(format!("fn {view_write}(&self, value: {ty_text});"));
+            declared.push(format!("fn {view_read}(&self) -> {slot_ty};"));
+            declared.push(format!("fn {view_write}(&self, value: {slot_ty});"));
             implemented.push(format!(
-                "fn {view_read}(&self) -> {ty_text} {{ let smelt_slot = self.source.{read}().clone(); {} }}",
-                callable.adapter(true, idents)
+                "fn {view_read}(&self) -> {slot_ty} {{ {} }}",
+                converted(
+                    &format!("self.source.{read}().clone()"),
+                    &callable.adapter(true, idents)
+                )
             ));
             implemented.push(format!(
-                "fn {view_write}(&self, value: {ty_text}) {{ let smelt_slot = value; *self.source.{write}() = {}; }}",
-                callable.adapter(false, idents)
+                "fn {view_write}(&self, value: {slot_ty}) {{ *self.source.{write}() = {{ {} }}; }}",
+                converted("value", &callable.adapter(false, idents))
             ));
             true
         } else {
@@ -1086,7 +1130,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             )
         };
         inherent.push_str(&format!(
-            "    #[allow(dead_code)]\n    fn {read}(&self) -> SmeltFieldRead<'_, {ty_text}> {{ if let Some(smelt_view) = self.smelt_view() {{ {on_read} }} SmeltFieldRead::Cell(::std::cell::Ref::map(self.0.borrow(), |smelt_inner| &smelt_inner.{rust})) }}\n    #[allow(dead_code)]\n    fn {write}(&self) -> SmeltFieldWrite<'_, {ty_text}> {{ if let Some(smelt_view) = self.smelt_view() {{ {on_write} }} SmeltFieldWrite::Cell(::std::cell::RefMut::map(self.0.borrow_mut(), |smelt_inner| &mut smelt_inner.{rust})) }}\n"
+            "    #[allow(dead_code)]\n    fn {read}(&self) -> SmeltFieldRead<'_, {slot_ty}> {{ if let Some(smelt_view) = self.smelt_view() {{ {on_read} }} SmeltFieldRead::Cell(::std::cell::Ref::map(self.0.borrow(), |smelt_inner| &smelt_inner.{rust})) }}\n    #[allow(dead_code)]\n    fn {write}(&self) -> SmeltFieldWrite<'_, {slot_ty}> {{ if let Some(smelt_view) = self.smelt_view() {{ {on_write} }} SmeltFieldWrite::Cell(::std::cell::RefMut::map(self.0.borrow_mut(), |smelt_inner| &mut smelt_inner.{rust})) }}\n"
         ));
     }
     let mut out = String::new();
@@ -1247,7 +1291,13 @@ pub(crate) fn instantiation_origins(
         let viewed = if *name == class.name {
             binder.to_owned()
         } else {
-            crate::class_polymorphism::upcast_handle_expr(context, *name, class.name, binder)?
+            crate::class_polymorphism::upcast_handle_expr(
+                mir,
+                context,
+                *name,
+                class.name,
+                &RustExpr::bound(binder),
+            )?
         };
         origins.push(crate::class_polymorphism::SubclassOrigin {
             handle,

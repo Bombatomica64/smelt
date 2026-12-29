@@ -4,34 +4,23 @@
 use crate::context::DeclaredInterface;
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::Expression;
-use oxc::syntax::operator::BinaryOperator;
 use smelt_hir::{Body, Type};
 use smelt_ts_model::TsTypeKind;
 
 impl ModuleBuilder<'_> {
-    /// Recognize `value instanceof Class` and retain matching concrete class arms.
+    /// Recognize `value instanceof Class` or `#x in value` and retain matching concrete class arms.
     pub(in crate::lowering) fn instanceof_local_guard(
         &mut self,
         expression: &Expression<'_>,
         body: &Body,
     ) -> Option<(String, smelt_hir::TypeId)> {
-        let Expression::BinaryExpression(binary) = expression else {
-            return None;
-        };
-        if binary.operator != BinaryOperator::Instanceof {
-            return None;
-        }
-        let (Expression::Identifier(identifier), Expression::Identifier(class)) =
-            (&binary.left, &binary.right)
-        else {
-            return None;
-        };
+        let (identifier, class_name) = self.instance_test(expression)?;
+        let class_name = class_name.as_str();
         let local_name = identifier.name.as_str();
         let local = self.scope.lookup(local_name)?;
         let ty = self
             .narrowed_type(local_name)
             .unwrap_or_else(|| Self::local_ty(body, local));
-        let class_name = class.name.as_str();
         // `instanceof` PROVES the value is present: `null instanceof File` and
         // `undefined instanceof File` are both `false` in JavaScript, so no
         // absent value can reach the true branch. That is what lets an OPTIONAL
@@ -288,23 +277,14 @@ impl ModuleBuilder<'_> {
         expression: &Expression<'_>,
         body: &Body,
     ) -> Option<(String, smelt_hir::TypeId)> {
-        let Expression::BinaryExpression(binary) = expression else {
-            return None;
-        };
-        if binary.operator != BinaryOperator::Instanceof {
-            return None;
-        }
-        let (Expression::Identifier(identifier), Expression::Identifier(class)) =
-            (&binary.left, &binary.right)
-        else {
-            return None;
-        };
+        let (identifier, class_name) = self.instance_test(expression)?;
+        let class_name = class_name.as_str();
         let local_name = identifier.name.as_str();
         let local = self.scope.lookup(local_name)?;
         let ty = self
             .narrowed_type(local_name)
             .unwrap_or_else(|| Self::local_ty(body, local));
-        let narrowed = self.without_instance_arms(ty, class.name.as_str(), identifier.span)?;
+        let narrowed = self.without_instance_arms(ty, class_name, identifier.span)?;
         Some((local_name.to_owned(), narrowed))
     }
 

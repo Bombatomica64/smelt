@@ -1,0 +1,10 @@
+0 {"value":"t","writable":false,"enumerable":true,"configurable":false}
+1 {"value":"e","writable":false,"enumerable":true,"configurable":false}
+2 {"value":"s","writable":false,"enumerable":true,"configurable":false}
+3 {"value":"t","writable":false,"enumerable":true,"configurable":false}
+false true object 4 t
+[ '0,1,2,3', '0,1,2,3,length' ] [ '0,1,2,3', '0,1,2,3,length' ]
+1 {"value":"b","writable":false,"enumerable":true,"configurable":false}
+length {"value":2,"writable":false,"enumerable":false,"configurable":false}
+9 undefined
+extra undefined

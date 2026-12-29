@@ -172,21 +172,23 @@ ask for:
 
 | Copies rustc does not ask for | All | Distinct texts |
 | --- | --- | --- |
-| a field held in the variable itself | 4,978 | 3,045 |
-| a name in a conversion or in the runtime | 3,898 | 1,271 |
-| a field or an element behind a shared handle | 3,285 | 1,971 |
-| a closure's own copy of what it captures | 1,707 | 513 |
-| the emitter's own, of a variable | 1,206 | 615 |
-| a value just made, or in brackets | 768 | 357 |
+| a field or an element behind a shared handle | 3,226 | 1,960 |
+| a field held in the variable itself | 2,867 | 1,602 |
+| a closure's own copy of what it captures | 1,710 | 513 |
+| a name in a conversion or in the runtime | 1,655 | 640 |
+| the emitter's own, of a variable | 1,220 | 624 |
+| a value just made, or in brackets | 695 | 303 |
 | kept by the pass: captured | 108 | 85 |
-| kept by the pass: used again | 69 | 59 |
+| kept by the pass: used again | 75 | 64 |
 | kept by the pass: referred | 21 | 16 |
 | kept by the pass: signature | 4 | 4 |
 | kept by the pass: written | 1 | 1 |
 
-Of 88,943 copies in 1,420 parity programs, 16,045 are not asked for, and no program prints anything else without
-them (29 December 2026, `scripts/forced_parity.py`). Two more programs were not run.
+Of 84,122 copies in 1,435 parity programs, 11,582 are not asked for, and no program prints anything else without
+them (29 December 2026, `scripts/forced_parity.py`).
 
+- **A name in a conversion.** The name a conversion binds is an owned value (`RustExpr::bound`): its last read gives
+  it up. What is left reads the name more than once, or binds a reference, where the copy is of what it refers to.
 - **The emitter's own.** The pass keeps no copy of the variable, and the template writes one: most often `Some(x)`
   or a `match` built only to compare, whose Rust takes a value.
 - **Used again.** An operation is one step: what it holds on to is handed over first, and what it looks at is

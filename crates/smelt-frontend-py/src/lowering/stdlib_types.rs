@@ -434,7 +434,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr) => true,
             Some(Type::Tuple(items)) => !items.is_empty() && items.iter().all(|item| self.is_python_orderable(*item)),
             Some(Type::Union(_)) => self.is_value_beside(ty),
-            Some(Type::Class { .. }) => self.data_enum_of(ty).is_some() || self.any_length_item(ty).is_some_and(|item| self.is_python_orderable(item)),
+            Some(Type::Class { .. }) => self.library_class_of(ty).is_some_and(|class| class.is_ordered) || self.data_enum_of(ty).is_some() || self.any_length_item(ty).is_some_and(|item| self.is_python_orderable(item)),
             _ => false,
         }
     }

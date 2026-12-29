@@ -366,6 +366,16 @@ declare_needs! {
     PyCollections,
     /// Python's `range` as a loop walks it (`py_range.rs`).
     PyRange,
+    /// The text encodings of files and `bytes` (`py_text.rs`).
+    PyText,
+    /// Python's `bytes` (`py_bytes.rs`).
+    PyBytes,
+    /// Python's `pathlib.Path` (`py_path.rs`).
+    PyPath,
+    /// The files Python's `open` answers (`py_file.rs`).
+    PyFile,
+    /// What an `OSError` of a failed system call tells (`py_exception.rs`).
+    PyOsError,
     /// The evaluation of a module code asks for while it runs (`SmeltModule`),
     /// or one start-up waits for (`Mir::has_module_states`).
     ModuleState,
@@ -455,6 +465,12 @@ declare_needs! {
     ConcatSpread,
     /// `Object.defineProperty`/`defineProperties`.
     DefineProperties,
+    /// `Object.getOwnPropertyDescriptor`.
+    PropertyDescriptor,
+    /// `Reflect.get` with a receiver.
+    ReflectGet,
+    /// `Reflect.set`.
+    ReflectSet,
     /// `Object.setPrototypeOf`.
     SetPrototypeOf,
     /// A host constructor held as a value (`SmeltHostConstructor`).
@@ -807,6 +823,18 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
+    (Need::PyOsError, &[Need::PyException, Need::PyRepr]),
+    (Need::PyText, &[Need::PyException, Need::PyRepr]),
+    (Need::PyBytes, &[Need::PyText, Need::PyInt]),
+    // A file or path answers lists of texts and counts in `int`s.
+    (
+        Need::PyPath,
+        &[Need::PyText, Need::PyOsError, Need::PyInt, Need::SmeltList],
+    ),
+    (
+        Need::PyFile,
+        &[Need::PyText, Need::PyOsError, Need::PyInt, Need::SmeltList],
+    ),
     (
         Need::PyTuple,
         &[
@@ -921,6 +949,9 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::CloneMemo, Need::Unknown],
     ),
     (Need::DefineProperties, &[Need::Unknown]),
+    (Need::PropertyDescriptor, &[Need::Unknown]),
+    (Need::ReflectGet, &[Need::Unknown]),
+    (Need::ReflectSet, &[Need::Unknown]),
     (Need::SetPrototypeOf, &[Need::Unknown]),
     // It erases to the interned constructor object.
     (Need::HostConstructor, &[Need::Unknown]),
@@ -1228,10 +1259,24 @@ fn writes_type_param_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]
         if let Rvalue::PyStr { value: text_of } | Rvalue::PyRepr { value: text_of } = value {
             return holds_param(text_of);
         }
-        if let Rvalue::PyExceptionNew { args, .. } | Rvalue::PyExceptionArgsNew { args } = value {
+        if let Rvalue::PyExceptionNew { args, .. } | Rvalue::PyExceptionArgsNew { args, .. } = value
+        {
             return args.iter().any(holds_param);
         }
         false
+    })
+}
+
+/// Whether a body makes an `OSError` of the number and the text of a failed
+/// system call: of two arguments at least, where one is a message.
+fn tells_of_a_system_call(mir: &Mir, blocks: &[BasicBlock]) -> bool {
+    assigned_values(blocks).any(|value| {
+        if let Rvalue::PyExceptionNew { classes, args } = value {
+            let is_os_error =
+                |class: &smelt_hir::Symbol| mir.symbols.get(*class) == Some("OSError");
+            return args.len() > 1 && classes.iter().any(is_os_error);
+        }
+        matches!(value, Rvalue::PyExceptionArgsNew { args, of_os_error: true } if args.len() > 1)
     })
 }
 
@@ -1820,6 +1865,9 @@ impl RuntimeDemand {
             self.add(Need::NullTest);
         }
         self.scan_body(mir, locals, blocks, return_ty);
+        if tells_of_a_system_call(mir, blocks) {
+            self.add(Need::PyOsError);
+        }
         self.scan_operands(language, mir, locals, blocks);
         if self.has(Need::RegexOps) {
             self.remove(Need::RegexOps);
@@ -2235,6 +2283,13 @@ impl RuntimeDemand {
             ClassRuntime::PyExceptionClass => self.add(Need::PyExceptionClass),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
             ClassRuntime::PyRange => self.add(Need::PyRange),
+            ClassRuntime::PyBytes => self.add(Need::PyBytes),
+            ClassRuntime::PyPath => self.add(Need::PyPath),
+            ClassRuntime::PyFile => self.add(Need::PyFile),
+            ClassRuntime::PyBinaryFile => {
+                self.add(Need::PyFile);
+                self.add(Need::PyBytes);
+            }
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),
@@ -2501,11 +2556,17 @@ impl RuntimeDemand {
         {
             self.add(Need::NullishTest);
         }
-        // A default of a type parameter asks whether its value is `undefined`.
-        if let Rvalue::OptionalDefault { optional, .. } = value
+        // A default of a type parameter asks whether its value is `undefined`,
+        // and so do `??` and a default of a union with one in an arm.
+        let is_param =
+            |ty: smelt_hir::TypeId| matches!(mir.types.get(ty), Some(Type::TypeParam { .. }));
+        if let Rvalue::OptionalDefault { optional, .. } | Rvalue::OptionalCoalesce { optional, .. } =
+            value
             && crate::place_types::operand_ty(mir, locals, optional).is_none_or(|ty| {
                 let (base, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, ty);
-                matches!(mir.types.get(base), Some(Type::TypeParam { .. }))
+                matches!(value, Rvalue::OptionalDefault { .. }) && is_param(base)
+                    || matches!(mir.types.get(base), Some(Type::Union(arms))
+                        if arms.iter().any(|arm| is_param(*arm)))
             })
         {
             self.add(Need::Unknown);

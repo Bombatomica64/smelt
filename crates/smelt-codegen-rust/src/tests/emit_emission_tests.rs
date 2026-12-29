@@ -383,7 +383,7 @@ out.insert(value, _smelt_tmp_12);
 _smelt_tmp_5 = _smelt_tmp_5 + 1;
 continue;
 }
-_smelt_tmp_14 = out.into_iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value)).collect::<SmeltRecord<JsString, f64>>();
+_smelt_tmp_14 = out.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value)).collect::<SmeltRecord<JsString, f64>>();
 return _smelt_tmp_14;
 }"#
     );
@@ -484,10 +484,7 @@ function addBusinessDays<DateType>(date: DateType, options?: AddBusinessDaysOpti
     );
 
     assert!(source.contains("IsWeekendOptions {"), "{source}");
-    assert!(
-        source.contains("in_: smelt_struct_value.in_.clone()"),
-        "{source}"
-    );
+    assert!(source.contains("in_: smelt_struct_value.in_"), "{source}");
     assert!(
         !source.contains("map_or(SmeltUnknown::Null, |value| value)"),
         "{source}"

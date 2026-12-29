@@ -2674,20 +2674,6 @@ macro_rules! op_group_transcribed {
                     hir: format!("url_{field:?} {url}"),
                     mir: format!("url_{} {url}", field.text()),
                 );
-            /// Read a UTF-8 text file.
-            FileReadText {
-                /// File path to read.
-                path: one,
-            }
-                => (format!("file_read_text {path}"));
-            /// Write a UTF-8 text file.
-            FileWriteText {
-                /// File path to write.
-                path: one,
-                /// Text content to write.
-                text: one,
-            }
-                => (format!("file_write_text {path}, {text}"));
             /// Construct a modeled host `Blob` or `File` record from constructor
             /// arguments (`new Blob(parts?, options?)` / `new File(parts, name, options?)`).
             ///
@@ -3041,7 +3027,62 @@ macro_rules! op_group_transcribed {
                 /// Erased object mapping property key to property descriptor.
                 descriptors: one,
             }
+                mutates(Some(target))
                 => (format!("define_properties {target} {descriptors}"));
+            /// `Reflect.defineProperty(target, key, descriptor)`: what
+            /// `Object.defineProperty` does, answering whether it could be done where
+            /// that throws.
+            ReflectDefine {
+                /// Erased view of the object the property is defined on.
+                target: one,
+                /// The property.
+                key: one,
+                /// Its descriptor.
+                descriptor: one,
+            }
+                mutates(Some(target))
+                => (format!("reflect_define {target} {key} {descriptor}"));
+            /// `Object.getOwnPropertyDescriptor(target, key)`: a record of what the own
+            /// property holds and allows, `undefined` where there is none.
+            PropertyDescriptor {
+                /// Erased view of the object asked.
+                target: one,
+                /// The property.
+                key: one,
+            }
+                => (format!("property_descriptor {target} {key}"));
+            /// `Reflect.get(target, key, receiver)`: the read `target[key]`, whose getter
+            /// runs with `receiver` as its `this`.
+            ReflectGet {
+                /// Erased view of the object read.
+                target: one,
+                /// The property.
+                key: one,
+                /// What a getter of the property reads as `this`.
+                receiver: one,
+            }
+                => (format!("reflect_get {target} {key} {receiver}"));
+            /// `Reflect.set(target, key, value)`: the write `target[key] = value`, which
+            /// answers whether it was made where the assignment throws.
+            ///
+            /// Lowers to the `smelt_reflect_set` runtime helper. A frozen property, a new
+            /// one of an object that takes none, and one with only a getter refuse it.
+            ReflectSet {
+                /// Erased view of the object written to.
+                target: one,
+                /// The property.
+                key: one,
+                /// The value written.
+                value: one,
+                /// The object that takes the value, and is `this` of a setter, where it
+                /// is not the target.
+                receiver: opt,
+            }
+                mutates(Some(target))
+                => (format!(
+                    "reflect_set {target} {key} {value}{}",
+                    receiver.map_or_else(String::new, |object| format!(" {object}"))
+                ));
             /// Set the `[[Prototype]]` of an erased object (`Object.setPrototypeOf`).
             ///
             /// Lowers to the `smelt_set_prototype_of` runtime helper, which records the
@@ -3077,6 +3118,15 @@ macro_rules! op_group_transcribed {
                 count: [Option<usize>],
             }
                 => (format!("erased_iterable_take {value}, {count:?}"));
+            /// The iterator a `for...of` over an erased value steps, of the
+            /// expression's generator type: the one the value's own
+            /// `[Symbol.iterator]()` gives, else a walk over its items. A value
+            /// that is not iterable throws.
+            ErasedIterate {
+                /// Erased iterable to step through.
+                value: one @ERASED,
+            }
+                => (format!("erased_iterate {value}"));
             /// The elements `Array.from` reads of a value whose type does not
             /// say how: what it iterates, or what lies under the indices below
             /// its `length`. The list is new; `null` and `undefined` throw.
@@ -3628,8 +3678,11 @@ macro_rules! op_group_transcribed {
             PyExceptionArgsNew {
                 /// The arguments.
                 args: many @READ,
+                /// Whether `OSError.__init__` takes them, which reads the number,
+                /// the text and the files of a failed system call in them.
+                of_os_error: [bool],
             }
-                => (format!("py_exception_args_new [{}]", args.join(", ")));
+                => (format!("py_exception_args_new{} [{}]", if *of_os_error { " (OSError)" } else { "" }, args.join(", ")));
             /// A new Python `collections` container (`deque`, `Counter`,
             /// `defaultdict`, `OrderedDict`): the runtime type's constructor,
             /// with the operands [`crate::PyCollectionCtor`] documents.
@@ -3660,6 +3713,25 @@ macro_rules! op_group_transcribed {
                 fallible(method.fallible())
                 call(format!("@py_collection_{method}"))
                 => (format!("py_collection_{method} {receiver}{}", tail(", ", ", ", &args)));
+            /// A function of Python's standard library, by its row in
+            /// `smelt_stdlib::py_library`.
+            PyLibraryCall {
+                /// The function.
+                function: [$crate::PyLibraryFunction],
+                /// One operand for each parameter the runtime's function takes,
+                /// the receiver first. What a `*args` takes comes last.
+                args: many,
+            }
+                side_effect(function.has_effect())
+                fallible(function.raises())
+                call(format!("@{}", function.row().name))
+                => (format!("py_library_call {} [{}]", function.row().name, args.join(", ")));
+            /// A Python `bytes` as the program writes it (`b"\x00a"`).
+            PyBytesLiteral {
+                /// The bytes.
+                bytes: [Vec<u8>],
+            }
+                => (format!("py_bytes {bytes:?}"));
             /// One step of a Python call whose argument count only the run
             /// tells (`f(*xs, **extra)`): a check, which answers nothing or
             /// raises `CPython`'s `TypeError`, or the call of a function value.

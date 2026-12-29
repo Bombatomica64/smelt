@@ -51,3 +51,34 @@ fn static_method_through_untyped() -> TestResult {
         "`total` borrows its list and its label",
     )
 }
+
+/// Behaviour, against Node: `Object.assign` between dictionaries that closures share
+/// and an untyped function writes, where the target is a source too, frozen or not. No
+/// guard of the shared variable is open while the entries are read or refused.
+#[test]
+fn captured_dictionaries_assigned() -> TestResult {
+    verified_program("captured_dictionaries_assigned", &[]).map(drop)
+}
+
+/// Behaviour, against Node: the other writes of such a dictionary, where the value,
+/// the key or the loop around it reads the same variable: an index and a compound
+/// assignment, `delete`, a spread, `for…in`, `Object.entries` and a destructuring,
+/// before and after an untyped function writes it, and frozen.
+#[test]
+fn shared_dictionary_writes() -> TestResult {
+    verified_program("shared_dictionary_writes", &[]).map(drop)
+}
+
+/// Behaviour, against Node: `==`, `===` and `Object.is` of parameters of every kind,
+/// which a function that only compares them borrows.
+///
+/// Types: each side of the Rust `==` is the value and not the borrow of it; mixed, the
+/// program does not compile.
+#[test]
+fn borrowed_values_compared() -> TestResult {
+    let program = verified_program("borrowed_values_compared", &[])?;
+    ensure(
+        program.contains("fn erased(a: &SmeltUnknown, b: &SmeltUnknown)"),
+        "`erased` borrows what it compares",
+    )
+}

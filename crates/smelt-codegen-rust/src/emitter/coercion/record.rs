@@ -791,7 +791,7 @@ fn erased_accessor_value(
     owner: smelt_hir::Symbol,
     field: &smelt_mir::MirField,
 ) -> RustExpr {
-    let value = RustExpr::path("smelt_value");
+    let value = RustExpr::bound("smelt_value");
     let declares_null = mir
         .interfaces
         .iter()
@@ -1201,8 +1201,10 @@ pub(crate) fn record_field_from_unknown_expr(
 ///
 /// A parameter the rendered signature borrows (`&T`) gets a reference to the
 /// converted value, one it writes to (`&mut T`) the converted value itself.
-/// Declined: rest and async signatures, an `impl` in the rendered type, and a
-/// parameter type that cannot be produced from an erased value.
+/// A rest parameter gets the arguments from its place on, each converted, and an
+/// async function answers its future, erased as the promise it is.
+/// Declined: a rest parameter that is no list, an `impl` in the rendered type,
+/// and a parameter type that cannot be produced from an erased value.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: only `Type::Optional` wraps the function type"
@@ -1226,7 +1228,17 @@ pub(crate) fn erased_function_field_expr(
     let Type::Function(function) = mir.types.get(function_ty)? else {
         return None;
     };
-    if function.rest.is_some() || function.is_async {
+    // A call gives a rest parameter every argument from its place on.
+    let rest_item = |index: usize, param: TypeId| match mir.types.get(param) {
+        Some(Type::List(item)) if function.rest == Some(index) => Some(*item),
+        _ => None,
+    };
+    if function.rest.is_some_and(|index| {
+        function
+            .params
+            .get(index)
+            .is_none_or(|param| rest_item(index, *param).is_none())
+    }) {
         return None;
     }
     let rendered = FunctionEmitter::rust_type_with_scoped_type_params(
@@ -1259,6 +1271,12 @@ pub(crate) fn erased_function_field_expr(
             } else {
                 ""
             };
+            if rest_item(index, *param).is_some() {
+                return format!(
+                    "{reference}{}.map(SmeltFromUnknown::smelt_from_unknown).collect()",
+                    taken_arguments::REMAINING
+                );
+            }
             format!(
                 "{reference}SmeltFromUnknown::smelt_from_unknown({})",
                 taken_arguments::given_or_undefined(index).delimited()
@@ -1288,8 +1306,8 @@ pub(crate) fn erased_function_field_expr(
     } else {
         format!("Ok::<SmeltUnknown, {ERROR_BOX}>(({call}).into_smelt_unknown())")
     };
-    let body =
-        taken_arguments::taking(function.params.len(), RustExpr::atom(returned)).into_string();
+    let taken = function.rest.unwrap_or(function.params.len());
+    let body = taken_arguments::taking(taken, RustExpr::atom(returned)).into_string();
     let adapter = |callable: &str| {
         format!(
             "{{ let smelt_function_value: {rendered} = {callable}; let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {body}); smelt_link_function_identity(&smelt_erased_function, &smelt_function_origin); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }}"
@@ -1409,7 +1427,7 @@ pub(crate) fn record_field_unknown_expr(
         Some(Type::String | Type::PyStr) => erased_string(value_text),
         Some(Type::Optional(inner, absence)) => {
             let inner_text =
-                record_field_unknown_expr(mir, &RustExpr::path("smelt_value"), *inner)?;
+                record_field_unknown_expr(mir, &RustExpr::bound("smelt_value"), *inner)?;
             value_text.postfix(format!(
                 ".map_or({absent}, |smelt_value| {inner_text})",
                 absent = erased_absent(*absence),

@@ -537,7 +537,7 @@ fn upcasts_share_one_object() -> TestResult {
             "`ListBox<U>` nests `Box<U[]>`'s record",
         ),
         (
-            "pb: Base = Base(_smelt_tmp_12.0.clone());",
+            "pb: Base = Base(_smelt_tmp_12.0);",
             "the upcast re-views the same cell",
         ),
     ] {

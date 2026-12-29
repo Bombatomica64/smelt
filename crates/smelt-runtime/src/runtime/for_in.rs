@@ -46,17 +46,19 @@ fn smelt_arguments_elements(object: &SmeltObject) -> Option<Vec<SmeltUnknown>> {
 //~ the one key predicate, so they cannot drift apart.
 /// The parts of an object's shape own-key enumeration depends on, read once per object.
 #[derive(Clone, Copy)]
-struct SmeltForInShape { host: bool, regexp: bool, error: bool, arguments: bool }
+struct SmeltForInShape { host: bool, regexp: bool, error: bool, arguments: bool/*@if define_properties*/, hides: Option<usize>/*@end*/ }
 /// Read an object's `for...in`-relevant markers once.
-fn smelt_for_in_object_shape(object: &SmeltObject) -> SmeltForInShape { if !object.store.borrow().has_internal_keys() { return SmeltForInShape { host: false, regexp: false, error: false, arguments: false }; } SmeltForInShape { host: smelt_object_has_host_marker(object), regexp: object.contains_key("__smelt_regexp"), error: object.contains_key("__smelt_error"), arguments: object.contains_key("__smelt_arguments") } }
+fn smelt_for_in_object_shape(object: &SmeltObject) -> SmeltForInShape { if !object.store.borrow().has_internal_keys() { return SmeltForInShape { host: false, regexp: false, error: false, arguments: false/*@if define_properties*/, hides: smelt_hides_properties(object.id)/*@end*/ }; } SmeltForInShape { host: smelt_object_has_host_marker(object), regexp: object.contains_key("__smelt_regexp"), error: object.contains_key("__smelt_error"), arguments: object.contains_key("__smelt_arguments")/*@if define_properties*/, hides: smelt_hides_properties(object.id)/*@end*/ } }
 /// Return whether `key` is visible to `for...in` on an object of this shape.
-fn smelt_is_for_in_shape_key(shape: SmeltForInShape, key: impl SmeltJsText) -> bool { let key = key.as_js_str(); if !shape.host && !shape.regexp && !shape.error && !shape.arguments && !key.eq_str_prefix("__smelt") { return true; } smelt_is_for_in_shape_key_text(shape, &key.to_string_lossy()) }
+fn smelt_is_for_in_shape_key(shape: SmeltForInShape, key: impl SmeltJsText) -> bool { let key = key.as_js_str(); /*@if define_properties*/if shape.hides.is_some_and(|id| smelt_is_hidden_property(id, key)) { return false; } /*@end*/if !shape.host && !shape.regexp && !shape.error && !shape.arguments && !key.eq_str_prefix("__smelt") { return true; } smelt_is_for_in_shape_key_text(shape, &key.to_string_lossy()) }
 /// [`smelt_is_for_in_shape_key`] over a key's UTF-8 text.
 fn smelt_is_for_in_shape_key_text(shape: SmeltForInShape, key: &str) -> bool { !(shape.host || key.starts_with("__smelt") || (shape.regexp && matches!(key, "source" | "flags" | "lastIndex")) || (shape.error && matches!(key, "message" | "cause" | "errors" | "stack")) || (shape.arguments && key == "length")) }
 /// Return whether an object key is visible to JavaScript `for...in` iteration.
-fn smelt_is_for_in_object_key(object: &SmeltObject, key: &str) -> bool { smelt_is_for_in_shape_key_text(smelt_for_in_object_shape(object), key) }
+fn smelt_is_for_in_object_key(object: &SmeltObject, key: &str) -> bool { /*@if define_properties*/if smelt_is_hidden_property(object.id, JsString::from(key).as_js_str()) { return false; } /*@end*/smelt_is_for_in_shape_key_text(smelt_for_in_object_shape(object), key) }
 /// Return whether a record key is visible to JavaScript `for...in` iteration.
-fn smelt_is_for_in_record_key<V>(record: &SmeltRecord<JsString, V>, key: impl SmeltJsText) -> bool { let key = key.as_js_str(); if smelt_record_has_host_marker(record) { return false; } if !key.eq_str_prefix("__smelt") && !record.store.borrow().has_internal_keys() { return true; } let key = &*key.to_string_lossy(); !(key.starts_with("__smelt") || (record.has_text_key("__smelt_regexp") && matches!(key, "source" | "flags" | "lastIndex")) || (record.has_text_key("__smelt_error") && matches!(key, "message" | "cause" | "errors" | "stack")) || (record.has_text_key("__smelt_arguments") && key == "length")) }
+fn smelt_is_for_in_record_key<V>(record: &SmeltRecord<JsString, V>, key: impl SmeltJsText) -> bool { let key = key.as_js_str(); /*@if define_properties*/if smelt_is_hidden_property(record.id, key) { return false; } /*@end*/smelt_is_own_record_key(record, key) }
+/// Return whether a record key names a property of the record, enumerable or not.
+fn smelt_is_own_record_key<V>(record: &SmeltRecord<JsString, V>, key: JsStr<'_>) -> bool { if smelt_record_has_host_marker(record) { return false; } if !key.eq_str_prefix("__smelt") && !record.store.borrow().has_internal_keys() { return true; } let key = &*key.to_string_lossy(); !(key.starts_with("__smelt") || (record.has_text_key("__smelt_regexp") && matches!(key, "source" | "flags" | "lastIndex")) || (record.has_text_key("__smelt_error") && matches!(key, "message" | "cause" | "errors" | "stack")) || (record.has_text_key("__smelt_arguments") && key == "length")) }
 //~ `for...in` walks the PROTOTYPE CHAIN; `Object.keys` does not. The two
 //~ therefore cannot share one key list. Inherited members live behind the
 //~ `__smelt_proto:` prefix, which the own-key filters above exclude — right
@@ -137,10 +139,10 @@ fn smelt_key_symbol_value_text(key: &str) -> Option<SmeltUnknown> { if let Some(
 //~
 //~ DYNAMIC BOUNDARY: a key is `string | symbol` in the source type of
 //~ `Reflect.ownKeys`, and callers discriminate with `typeof`.
-fn smelt_own_keys<V>(record: &SmeltRecord<JsString, V>) -> Vec<SmeltUnknown> { let mut strings = Vec::new(); let mut symbols = Vec::new(); for key in record.keys() { if let Some(symbol) = smelt_key_symbol_value(&key) { symbols.push(symbol); } else if smelt_is_for_in_record_key(record, &key) && !key.eq_str_prefix("__smelt_proto:") { strings.push(SmeltUnknown::String(key)); } } strings.extend(symbols); strings }
+fn smelt_own_keys<V>(record: &SmeltRecord<JsString, V>) -> Vec<SmeltUnknown> { let mut strings = Vec::new(); let mut symbols = Vec::new(); for key in record.keys() { if let Some(symbol) = smelt_key_symbol_value(&key) { symbols.push(symbol); } else if smelt_is_own_record_key(record, key.as_js_str()) && !key.eq_str_prefix("__smelt_proto:") { strings.push(SmeltUnknown::String(key)); } } strings.extend(symbols); strings }
 
 /// `Reflect.ownKeys` over an erased object: string keys, then symbol keys.
-fn smelt_own_object_keys(map: &SmeltObject) -> Vec<SmeltUnknown> { /*@if construct*/if let Some(keys) = smelt_proxy_own_keys(map) { return keys; } smelt_proxy_sync(map);/*@end*//*@if class_value*/ if let Some(view) = smelt_class_value_view(map) { return smelt_own_keys(&view); }/*@end*/ let mut strings = Vec::new(); let mut symbols = Vec::new(); let shape = smelt_for_in_object_shape(map); for key in map.keys() { if let Some(symbol) = smelt_key_symbol_value(&key) { symbols.push(symbol); } else if smelt_is_for_in_shape_key(shape, &key) && !key.eq_str_prefix("__smelt_proto:") { strings.push(SmeltUnknown::String(key)); } } strings.extend(symbols); strings }
+fn smelt_own_object_keys(map: &SmeltObject) -> Vec<SmeltUnknown> { /*@if construct*/if let Some(keys) = smelt_proxy_own_keys(map) { return keys; } smelt_proxy_sync(map);/*@end*//*@if class_value*/ if let Some(view) = smelt_class_value_view(map) { return smelt_own_keys(&view); }/*@end*/ let mut strings = Vec::new(); let mut symbols = Vec::new(); let shape = smelt_for_in_object_shape(map); /*@if define_properties*/let shape = SmeltForInShape { hides: None, ..shape };/*@end*/ for key in map.keys() { if let Some(symbol) = smelt_key_symbol_value(&key) { symbols.push(symbol); } else if smelt_is_for_in_shape_key(shape, &key) && !key.eq_str_prefix("__smelt_proto:") { strings.push(SmeltUnknown::String(key)); } } strings.extend(symbols); strings }
 
 /// `Reflect.ownKeys` over a `SmeltJsMap` backing: string keys, then symbol keys.
 fn smelt_own_js_map_keys<V: Clone>(map: &SmeltJsMap<SmeltUnknown, V>) -> Vec<SmeltUnknown> { let mut strings = Vec::new(); let mut symbols = Vec::new(); for (key, _) in smelt_own_js_map_entries(map) { if matches!(key, SmeltUnknown::Symbol(_)) { symbols.push(key); } else { strings.push(key); } } strings.extend(symbols); strings }
@@ -184,7 +186,7 @@ fn smelt_own_property_keys(value: &SmeltUnknown) -> Vec<SmeltUnknown> {
         SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_builtin_error("TypeError", "Cannot convert undefined or null to object".to_owned()),
         SmeltUnknown::String(held) => return (0..held.len()).map(|index| text(&index.to_string())).chain([text("length")]).collect(),
         SmeltUnknown::Array(items) => {
-            let mut keys = items.own_keys();
+            let mut keys = (0..items.len()).map(|index| index.to_string()).chain(items.named_keys()).collect::<Vec<_>>();
             let named = keys.iter().position(|key| smelt_canonical_array_index(key).is_none()).unwrap_or(keys.len());
             keys.insert(named, "length".to_owned());
             return keys.iter().map(|key| text(key)).collect();

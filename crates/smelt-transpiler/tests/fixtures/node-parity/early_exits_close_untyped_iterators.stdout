@@ -1,0 +1,17 @@
+break 1 1
+2
+return 1 1
+two
+throw 1 1
+8
+end 1 0
+5
+nested 4 4
+unknown 1 1
+finally 1
+left
+finally 1 1
+short 1 0
+next failed
+next throws 0 0
+no return method 0 0

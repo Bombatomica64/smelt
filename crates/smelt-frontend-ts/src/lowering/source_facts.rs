@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::program_facts::declared_private_names;
 use oxc::ast::ast::{
     BindingPattern, Class, Declaration, Expression, Function, IdentifierReference,
     MethodDefinition, MethodDefinitionKind, ObjectProperty, Program, PropertyDefinition,
@@ -64,6 +65,12 @@ pub(super) struct SourceFacts {
     /// The start of each bare name and class expression whose value is used
     /// (see [`Self::uses_class_value`]).
     used_values: HashSet<u32>,
+    /// The start of each class whose body tests a value for a private name it
+    /// declares (`#x in value`): a test against the class, which it does not name.
+    tested_classes: HashSet<u32>,
+    /// The classes around the current node, innermost last: where each starts,
+    /// and the private names it declares.
+    open_classes: Vec<(u32, HashSet<String>)>,
     /// The start of each bare name and class expression that is only gone
     /// through: the callee of a `new`, the object of a member, a class's base.
     gone_through: HashSet<u32>,
@@ -433,7 +440,8 @@ impl SourceFacts {
     /// class expression initializes.
     pub(super) fn uses_class_value(&self, class: &Class<'_>, binding: Option<&str>) -> bool {
         let own = class.id.as_ref().map(|id| id.name.as_str());
-        (binding.is_none() && self.used_values.contains(&class.span.start))
+        self.tested_classes.contains(&class.span.start)
+            || (binding.is_none() && self.used_values.contains(&class.span.start))
             || own.into_iter().chain(binding).any(|name| {
                 let declared = self.declaring_scope(name, class.span);
                 self.references.get(name).is_some_and(|positions| {
@@ -630,7 +638,22 @@ impl<'a> Visit<'a> for SourceFacts {
         if let Some(heritage) = &class.heritage {
             self.record_gone_through(&heritage.expression);
         }
+        self.open_classes
+            .push((class.span.start, declared_private_names(class)));
         walk::walk_class(self, class);
+        self.open_classes.pop();
+    }
+
+    fn visit_private_in_expression(&mut self, test: &oxc::ast::ast::PrivateInExpression<'a>) {
+        let declarer = self
+            .open_classes
+            .iter()
+            .rev()
+            .find(|(_, names)| names.contains(test.left.name.as_str()));
+        if let Some((class, _)) = declarer {
+            self.tested_classes.insert(*class);
+        }
+        walk::walk_private_in_expression(self, test);
     }
 
     fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {

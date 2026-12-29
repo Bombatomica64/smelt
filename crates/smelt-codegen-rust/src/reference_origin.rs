@@ -69,10 +69,11 @@
 use crate::class_polymorphism::SubclassOrigin;
 use crate::rust::RustExpr;
 
-/// Stamp `handle` (an expression yielding the typed reference handle) as the
-/// origin of the erased object built by `object_ctor`.
-pub(crate) fn with_origin_expr(object_ctor: &str, handle: &str) -> RustExpr {
-    RustExpr::atom(object_ctor).postfix(format!(".smelt_with_origin({handle}.clone())"))
+/// Stamp the typed reference handle `handle` as the origin of the erased object
+/// built by `object_ctor`.
+pub(crate) fn with_origin_expr(object_ctor: &str, handle: &RustExpr) -> RustExpr {
+    let owned = handle.cloned_value();
+    RustExpr::atom(object_ctor).postfix(format!(".smelt_with_origin({})", owned.delimited()))
 }
 
 /// Recover a reference record from the record view `record`: the live handle

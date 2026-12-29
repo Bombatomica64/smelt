@@ -485,8 +485,6 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::DateSetTime { .. }
             | Rvalue::DateSetPart { .. }
             | Rvalue::UrlField { .. }
-            | Rvalue::FileReadText { .. }
-            | Rvalue::FileWriteText { .. }
             | Rvalue::BlobFromParts { .. }
             | Rvalue::BlobOp { .. }
             | Rvalue::BuiltinNamespace { .. }
@@ -497,9 +495,14 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::FunctionTableLookup { .. }
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::DefineProperties { .. }
+            | Rvalue::PropertyDescriptor { .. }
+            | Rvalue::ReflectDefine { .. }
+            | Rvalue::ReflectGet { .. }
+            | Rvalue::ReflectSet { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::ErasedIterate { .. }
             | Rvalue::UriTranscode { .. }
             | Rvalue::HostModuleCall { .. }
             | Rvalue::UrlOp { .. }
@@ -536,6 +539,8 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
             | Rvalue::PyCallBinding { .. }
+            | Rvalue::PyLibraryCall { .. }
+            | Rvalue::PyBytesLiteral { .. }
             | Rvalue::GlobalTextPush { .. } => Self::new(Answer::Reads),
         }
     }

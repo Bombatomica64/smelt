@@ -39,6 +39,9 @@ impl<T> SmeltPresence<T> {
     }
     /// The field's value, moved out.
     fn into_value(self) -> Option<T> { match self { Self::Absent => None, Self::Present(value) => value } }
+    /// The same presence with its value converted: how a view at other type
+    /// arguments sees the field.
+    fn map<U>(self, convert: impl FnOnce(Option<T>) -> Option<U>) -> SmeltPresence<U> { match self { Self::Absent => SmeltPresence::Absent, Self::Present(value) => SmeltPresence::Present(convert(value)) } }
     /// Whether the record carries the key (`'f' in record`).
     const fn is_present(&self) -> bool { matches!(self, Self::Present(_)) }
     /// This key when present, else `earlier`: a spread source over what an

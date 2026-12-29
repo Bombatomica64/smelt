@@ -676,9 +676,12 @@ impl ModuleBuilder<'_> {
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))
         })?;
-        let compound = match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
-            Some(dynamic) => self.at_dynamic_slot(dynamic, ty, body)?,
-            None => self.updated_value(op, (current, rhs), span, body)?,
+        let compound = match self.library_operator(aug.op, current, rhs, span, body)? {
+            Some(answer) => answer,
+            None => match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
+                Some(dynamic) => self.at_dynamic_slot(dynamic, ty, body)?,
+                None => self.updated_value(op, (current, rhs), span, body)?,
+            },
         };
         let held = self.read_at_type(compound, ty, body)?;
         let refused = || SmeltError::unsupported(span, format!("this augmented assignment changes the type of a {what}; declare its wider type"));

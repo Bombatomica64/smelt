@@ -74,6 +74,7 @@ macro_rules! holds_no_types {
 
 holds_no_types!(
     bool,
+    u8,
     usize,
     String,
     crate::AbsentMessage,
@@ -109,6 +110,7 @@ holds_no_types!(
     crate::PyCallStep,
     crate::PyCollectionCtor,
     crate::PyCollectionMethod,
+    crate::PyLibraryFunction,
     crate::HostModuleOp,
     crate::HttpServerOp,
     crate::IncomingMessageOp,

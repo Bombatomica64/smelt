@@ -404,6 +404,8 @@ struct FnScope {
     /// The block that checks the arguments of the call being lowered, when it
     /// passes none that the block could come with.
     check_before_call: Option<smelt_hir::BlockId>,
+    /// The calls whose arguments are let go (`lowering/let_go.rs`).
+    letting_go: LettingGo,
 }
 
 /// What the `break`s of a loop being lowered tell the code after it.
@@ -1169,6 +1171,10 @@ include!("lowering/str_format.rs");
 include!("lowering/map.rs");
 // Python's `collections` containers (`deque`, `Counter`, `defaultdict`, `OrderedDict`).
 include!("lowering/stdlib_py_collections.rs");
+// The functions and classes of the library table (`pathlib`, `open`).
+include!("lowering/library.rs");
+// Values that act when the last name of them goes.
+include!("lowering/let_go.rs");
 // `typing.NamedTuple` classes: tuple indexing, unpacking, `_replace`, `_asdict`.
 include!("lowering/named_tuple.rs");
 // Member access and constant import lowering helpers.

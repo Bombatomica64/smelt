@@ -102,6 +102,31 @@ pub(in crate::lowering) enum ClassState {
     Lowered(ItemId),
 }
 
+/// The static methods and accessors of a class still being lowered, by which
+/// its own bodies call them before the class has an item.
+#[derive(Debug, Clone)]
+pub(in crate::lowering) struct StaticMethodsInFlight {
+    /// The class's registry key.
+    pub(in crate::lowering) name: String,
+    /// The class's symbol.
+    pub(in crate::lowering) symbol: Symbol,
+    /// Its non-generic static methods.
+    pub(in crate::lowering) methods: Vec<MethodSig>,
+    /// Its static getters and setters.
+    pub(in crate::lowering) accessors: Vec<StaticAccessorSig>,
+}
+
+/// One half of a static accessor (`static get x()` or `static set x(v)`).
+#[derive(Debug, Clone)]
+pub(in crate::lowering) struct StaticAccessorSig {
+    /// The accessor's source key (`x`, or the private name `#x`).
+    pub(in crate::lowering) key: Symbol,
+    /// Which half it is: `__smelt_get_` or `__smelt_set_`.
+    pub(in crate::lowering) prefix: &'static str,
+    /// The static method the half lowers to.
+    pub(in crate::lowering) sig: MethodSig,
+}
+
 /// Everything the lowering pass knows about the classes visible to one module.
 ///
 /// See the module docs for the constructor-function invariant this owns.
@@ -119,7 +144,7 @@ pub(in crate::lowering) struct ClassRegistry {
     /// their `statics_in_flight` entry: the class symbol and each method's
     /// signature, so a method body calls a sibling static (`C.m()`, `C.#m()`)
     /// before the class has an item.
-    static_methods_in_flight: Vec<(String, Symbol, Vec<MethodSig>)>,
+    static_methods_in_flight: Vec<StaticMethodsInFlight>,
     /// The class scopes local declarations shadowed, innermost last.
     shadows: Vec<ClassScopeSnapshot>,
     /// How many function and closure bodies enclose the code being lowered.
@@ -262,16 +287,14 @@ impl ClassRegistry {
         self.statics_in_flight.push((name, fields));
     }
 
-    /// Publish the static method signatures of class `name` (symbol
-    /// `class`) for its own method bodies, until the matching
+    /// Publish the static methods and accessors of a class for its own
+    /// method bodies, until the matching
     /// [`Self::truncate_statics_in_flight`].
     pub(in crate::lowering) fn push_static_methods_in_flight(
         &mut self,
-        name: String,
-        class: Symbol,
-        methods: Vec<MethodSig>,
+        class: StaticMethodsInFlight,
     ) {
-        self.static_methods_in_flight.push((name, class, methods));
+        self.static_methods_in_flight.push(class);
     }
 
     /// The class symbol of `name` and its static method signature whose
@@ -281,16 +304,43 @@ impl ClassRegistry {
         name: &str,
         method: impl Fn(Symbol) -> bool,
     ) -> Option<(Symbol, &MethodSig)> {
-        let name = self.alias_target(name);
-        let (_, class, methods) = self
-            .static_methods_in_flight
-            .iter()
-            .rev()
-            .find(|(class, _, _)| class == name)?;
-        methods
+        let class = self.class_in_flight(name)?;
+        class
+            .methods
             .iter()
             .find(|sig| method(sig.name))
-            .map(|sig| (*class, sig))
+            .map(|sig| (class.symbol, sig))
+    }
+
+    /// The class symbol of `name` and the half `prefix` of its static
+    /// accessor whose source key is `key`, when `name` is a class still being
+    /// lowered.
+    pub(in crate::lowering) fn static_accessor_in_flight(
+        &self,
+        name: &str,
+        prefix: &str,
+        key: impl Fn(Symbol) -> bool,
+    ) -> Option<(Symbol, &MethodSig)> {
+        let class = self.class_in_flight(name)?;
+        class
+            .accessors
+            .iter()
+            .find(|accessor| accessor.prefix == prefix && key(accessor.key))
+            .map(|accessor| (class.symbol, &accessor.sig))
+    }
+
+    /// Whether the bodies of the class `name` are being lowered.
+    pub(in crate::lowering) fn is_in_flight(&self, name: &str) -> bool {
+        self.class_in_flight(name).is_some()
+    }
+
+    /// What the class `name` published for its own bodies, while it lowers.
+    fn class_in_flight(&self, name: &str) -> Option<&StaticMethodsInFlight> {
+        let name = self.alias_target(name);
+        self.static_methods_in_flight
+            .iter()
+            .rev()
+            .find(|class| class.name == name)
     }
 
     /// How many classes are publishing their statics.

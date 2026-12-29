@@ -433,7 +433,9 @@ impl FunctionEmitter<'_> {
                 classes,
                 catches_unclassified,
             } => self.py_exception_caught_by_expr(exception, classes, *catches_unclassified),
-            Rvalue::PyExceptionArgsNew { args } => self.py_exception_args_new_expr(args),
+            Rvalue::PyExceptionArgsNew { args, of_os_error } => {
+                self.py_exception_args_new_expr(args, *of_os_error)
+            }
             Rvalue::PyExceptionFromInstance { instance } => {
                 self.py_exception_from_instance_expr(instance)
             }
@@ -613,6 +615,11 @@ impl FunctionEmitter<'_> {
             }
             Rvalue::ResponseOp { op, response, args } => self.response_op_expr(*op, response, args),
             Rvalue::PyCallBinding { step, args } => self.py_call_binding_expr(step, args),
+            Rvalue::PyBytesLiteral { bytes } => Ok(RustExpr::atom(format!(
+                "SmeltPyBytes::new(b\"{}\")",
+                bytes.escape_ascii()
+            ))),
+            Rvalue::PyLibraryCall { function, args } => self.py_library_call_expr(*function, args),
             Rvalue::PyCollectionNew { ctor, args } => {
                 let (text, source_ty) = self.py_collection_new_expr(*ctor, args, Some(dest_ty))?;
                 self.rendered_at_type(&text, source_ty, dest_ty, &self.render_scope())
@@ -685,6 +692,31 @@ impl FunctionEmitter<'_> {
                 target,
                 descriptors,
             } => self.define_properties_expr(target, descriptors),
+            Rvalue::ReflectDefine {
+                target,
+                key,
+                descriptor,
+            } => self.reflect_expr("smelt_reflect_define", &[target, descriptor, key], &[], ""),
+            Rvalue::PropertyDescriptor { target, key } => {
+                self.reflect_expr("smelt_own_property_descriptor", &[target, key], &[], "")
+            }
+            Rvalue::ReflectGet {
+                target,
+                key,
+                receiver,
+            } => self.reflect_expr("smelt_reflect_get", &[target, key], &[receiver], ""),
+            Rvalue::ReflectSet {
+                target,
+                key,
+                value,
+                receiver,
+            } => {
+                let holder = match receiver {
+                    Some(object) => format!(", Some({})", self.erased_argument(object)?),
+                    None => ", None".to_owned(),
+                };
+                self.reflect_expr("smelt_reflect_set", &[target, key], &[value], &holder)
+            }
             Rvalue::SetPrototypeOf { target, prototype } => {
                 let call = self.set_prototype_of_expr(target, prototype)?;
                 // Lowered as an effect with no value: the source reads the
@@ -1056,8 +1088,16 @@ impl FunctionEmitter<'_> {
                 value: source,
                 count,
             } => {
+                let present = RustExpr::chain(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "smelt_not_null({}, \"array\")",
+                        self.operand_expr(source)?.cloned_value().delimited()
+                    ),
+                ))
+                .owned();
                 let list = coercion::erased_to_bounded_list_expr(
-                    &self.operand_expr(source)?,
+                    &present,
                     None,
                     &self.carrier_expr(
                         self.carrier()?,
@@ -1077,6 +1117,7 @@ impl FunctionEmitter<'_> {
                 }
                 Ok(list)
             }
+            Rvalue::ErasedIterate { value: source } => self.erased_iterate_expr(source, dest_ty),
             Rvalue::ErasedArrayLike { value: source } => {
                 let items = RustExpr::atom(self.carrier_format(
                     self.carrier()?,
@@ -1339,8 +1380,6 @@ impl FunctionEmitter<'_> {
                 self.date_setter_result_expr(&text, dest_ty, date)
             }
             Rvalue::UrlField { field, url } => self.url_field_expr(*field, url),
-            Rvalue::FileReadText { path } => self.file_read_expr(path),
-            Rvalue::FileWriteText { path, text } => self.file_write_expr(path, text),
             Rvalue::BlobFromParts {
                 parts,
                 blob_type,
@@ -1396,7 +1435,6 @@ fn rvalue_answers_host_text(value: &Rvalue) -> bool {
             | Rvalue::HeadersOp { .. }
             | Rvalue::HttpGetText { .. }
             | Rvalue::UrlField { .. }
-            | Rvalue::FileReadText { .. }
             | Rvalue::BlobOp { .. }
             | Rvalue::NumericToStringRadix { .. }
             | Rvalue::NumericFormat { .. }

@@ -1668,7 +1668,7 @@ impl FunctionEmitter<'_> {
                         self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
                     )
                 } else {
-                    self.erased_to_inspect(&RustExpr::path("smelt_value"), *inner)?
+                    self.erased_to_inspect(&RustExpr::bound("smelt_value"), *inner)?
                 };
                 // The absent arm carries no runtime tag, so it takes the
                 // language's absent word; the present arms still distinguish

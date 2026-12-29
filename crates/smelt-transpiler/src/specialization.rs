@@ -12,11 +12,11 @@ use std::{
 
 use sha2::{Digest as _, Sha256};
 use smelt_specialize::{
-    CacheKeyInput, HashInputs, HostLanguage, ModuleInput, NodeModule, NodeSpecializationRequest,
-    NodeSpecializer, OciSandboxBackend, ProjectRoot, PythonModule, PythonSpecializationRequest,
-    PythonSpecializer, SandboxBackend, SandboxPolicyRecord, SpecializationArtifactStore,
-    SpecializationCacheKey, SpecializationManifest, detect_specialization_modules,
-    platform_backend,
+    CacheKeyInput, HashInputs, HostLanguage, ModuleDetection, ModuleInput, NodeModule,
+    NodeSpecializationRequest, NodeSpecializer, OciSandboxBackend, ProjectRoot, PythonModule,
+    PythonSpecializationRequest, PythonSpecializer, SandboxBackend, SandboxPolicyRecord,
+    SpecializationArtifactStore, SpecializationCacheKey, SpecializationManifest,
+    detect_specialization_modules, platform_backend,
 };
 
 use crate::{
@@ -140,7 +140,12 @@ fn prepare_in(
     host: &Host,
     sources: &[&ManifestSource],
 ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>> {
-    let candidate_paths = detect_specialization_modules(&detection_inputs(sources))
+    let detected = detect_specialization_modules(&detection_inputs(sources));
+    let guessed = detected
+        .iter()
+        .filter(|detection| detection.language == HostLanguage::Python)
+        .all(ModuleDetection::is_a_guess);
+    let candidate_paths = detected
         .into_iter()
         .map(|detection| (detection.path, detection.language))
         .collect::<BTreeSet<_>>();
@@ -150,7 +155,7 @@ fn prepare_in(
     let python = if python_sources.is_empty() {
         Batch::NotNeeded
     } else {
-        prepare_python(host, sources, &python_sources)?
+        prepare_python(host, sources, &python_sources, guessed)?
     };
     let typescript = if typescript_sources.is_empty() {
         Batch::NotNeeded
@@ -286,10 +291,16 @@ fn oci_fallback(config: &Config) -> Option<OciSandboxBackend> {
 }
 
 /// Resolves one Python batch from cache or a sandboxed `CPython` process.
+///
+/// `guessed` says that nothing in the batch is known to run at definition
+/// time. When such code raises in the sandbox, it does at run time what the
+/// sandbox does not let it do (it reads a file, it asks for an argument): it is
+/// ordinary code, and the frontend lowers it as such.
 fn prepare_python(
     host: &Host,
     graph: &[&ManifestSource],
     candidates: &[&ManifestSource],
+    guessed: bool,
 ) -> Result<Batch, Box<dyn std::error::Error>> {
     let project_root = host.project_root.as_path();
     let python = find_executable("python3")?;
@@ -321,16 +332,19 @@ fn prepare_python(
             })
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
-    let manifest =
-        PythonSpecializer::new(host.backend()).specialize(&PythonSpecializationRequest {
-            smelt_version: env!("CARGO_PKG_VERSION").to_owned(),
-            python_executable: python,
-            project_root: project_root.to_path_buf(),
-            import_paths,
-            modules,
-            hashes,
-            sandbox_policy: policy,
-        })?;
+    let answer = PythonSpecializer::new(host.backend()).specialize(&PythonSpecializationRequest {
+        smelt_version: env!("CARGO_PKG_VERSION").to_owned(),
+        python_executable: python,
+        project_root: project_root.to_path_buf(),
+        import_paths,
+        modules,
+        hashes,
+        sandbox_policy: policy,
+    });
+    let manifest = match answer {
+        Err(error) if guessed && error.raised_by_the_program() => return Ok(Batch::NotNeeded),
+        answered => answered?,
+    };
     persist_artifact(&host.cache, &host.package, &key, &manifest)?;
     Ok(Batch::Fresh(manifest))
 }

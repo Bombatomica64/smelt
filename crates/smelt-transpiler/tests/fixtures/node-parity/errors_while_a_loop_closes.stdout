@@ -1,0 +1,42 @@
+return
+threw body 1
+return
+threw from return
+return
+threw from return
+gave 5
+inner 1
+inner 2
+inner 3
+gave caught
+return
+return
+threw nested 11
+return
+threw from return
+closed typed
+threw body 1
+closed left
+threw finally left
+closed calm
+threw range 1
+threw from next
+return
+gave true
+return
+gave text 1
+closed finally
+outer finally
+threw body 1
+return
+threw from return
+closed calm
+threw relay 1
+closed body
+threw body 1
+1
+closed break
+threw async break
+return
+threw awaited 1
+done

@@ -778,8 +778,7 @@ impl FunctionEmitter<'_> {
             }
             Rvalue::ListCheck { list } => self.list_check_call(list)?,
             Rvalue::PropertyWriteCheck { receiver, key } => {
-                let key_text = self
-                    .property_key_to_string_expr(&self.operand_expr(key)?, self.operand_ty(key)?)?;
+                let key_text = self.property_key_reference_expr(key)?;
                 let receiver_text = self.operand_borrow_expr(receiver)?;
                 (
                     RenderedCall::plain(RustExpr::atom(format!(
@@ -862,6 +861,13 @@ impl FunctionEmitter<'_> {
             } => (
                 RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
                 self.py_call_binding_answer(step, bound_args)?,
+            ),
+            Rvalue::PyLibraryCall {
+                function,
+                args: operands,
+            } => (
+                RenderedCall::propagating(self.py_library_call_expr(*function, operands)?),
+                dest_ty.map_or_else(|| self.type_id(Type::UNDEFINED), Ok)?,
             ),
             Rvalue::PyCollectionNew {
                 ctor,

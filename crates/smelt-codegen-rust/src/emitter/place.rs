@@ -1408,7 +1408,8 @@ impl<'mir> FunctionEmitter<'mir> {
                 }
                 let base_text = self.local_value(*base)?;
                 let key_text = self.dict_key_reference_expr(index, key_ty)?;
-                let erased_value = self.erase_rendered(&RustExpr::path("smelt_value"), value_ty)?;
+                let erased_value =
+                    self.erase_rendered(&RustExpr::bound("smelt_value"), value_ty)?;
                 Ok(Some(base_text.postfix(self.carrier_format(self.carrier()?, format_args!(
                     ".get({key_text}).map(|smelt_value| {erased_value}).unwrap_or(SmeltUnknown::Undefined)", key_text = key_text.delimited(), erased_value = erased_value.delimited()
                 )))))

@@ -1,12 +1,13 @@
 {
   "version": 1,
   "places": {
-    "Captured": 690,
-    "Container": 808,
-    "Referred": 228,
-    "Signature": 157,
-    "UsedAgain": 896
+    "Captured": 695,
+    "Container": 813,
+    "Referred": 227,
+    "Signature": 153,
+    "UsedAgain": 896,
+    "Written": 2
   },
-  "runs": 6707237,
-  "written": 6373
+  "runs": 6707170,
+  "written": 6603
 }

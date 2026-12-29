@@ -1,0 +1,80 @@
+read 0 5
+write 0 7
+plus 0 9
+step 0 9,11,11
+fill 0 set
+call 0 13
+field 0 8
+getter 0 14
+setter 0 20
+optional 0 1
+own 0 true Cannot read private member #own from an object whose class did not declare it
+read 1 true Cannot read private member #count from an object whose class did not declare it
+write 1 true Cannot write private member #count to an object whose class did not declare it
+plus 1 true Cannot read private member #count from an object whose class did not declare it
+step 1 true Cannot read private member #count from an object whose class did not declare it
+fill 1 true Cannot read private member #label from an object whose class did not declare it
+call 1 true Receiver must be class Counter
+field 1 true Cannot read private member #double from an object whose class did not declare it
+getter 1 true Receiver must be class Counter
+setter 1 true Receiver must be class Counter
+optional 1 none
+own 1 3
+read 2 true Cannot read private member #count from an object whose class did not declare it
+write 2 true Cannot write private member #count to an object whose class did not declare it
+plus 2 true Cannot read private member #count from an object whose class did not declare it
+step 2 true Cannot read private member #count from an object whose class did not declare it
+fill 2 true Cannot read private member #label from an object whose class did not declare it
+call 2 true Receiver must be class Counter
+field 2 true Cannot read private member #double from an object whose class did not declare it
+getter 2 true Receiver must be class Counter
+setter 2 true Receiver must be class Counter
+optional 2 true Cannot read private member #level from an object whose class did not declare it
+own 2 true Cannot read private member #own from an object whose class did not declare it
+read 3 true Cannot read private member #count from an object whose class did not declare it
+write 3 true Cannot write private member #count to an object whose class did not declare it
+plus 3 true Cannot read private member #count from an object whose class did not declare it
+step 3 true Cannot read private member #count from an object whose class did not declare it
+fill 3 true Cannot read private member #label from an object whose class did not declare it
+call 3 true Receiver must be class Counter
+field 3 true Cannot read private member #double from an object whose class did not declare it
+getter 3 true Receiver must be class Counter
+setter 3 true Receiver must be class Counter
+optional 3 none
+own 3 true Cannot read private member #own from an object whose class did not declare it
+read 4 true Cannot read properties of null (reading '#count')
+write 4 true Cannot set properties of null (setting '#count')
+plus 4 true Cannot read properties of null (reading '#count')
+step 4 true Cannot read properties of null (reading '#count')
+fill 4 true Cannot read properties of null (reading '#label')
+call 4 true Receiver must be class Counter
+field 4 true Cannot read properties of null (reading '#double')
+getter 4 true Receiver must be class Counter
+setter 4 true Receiver must be class Counter
+optional 4 none
+own 4 true Cannot read properties of null (reading '#own')
+read 5 true Cannot read properties of undefined (reading '#count')
+write 5 true Cannot set properties of undefined (setting '#count')
+plus 5 true Cannot read properties of undefined (reading '#count')
+step 5 true Cannot read properties of undefined (reading '#count')
+fill 5 true Cannot read properties of undefined (reading '#label')
+call 5 true Receiver must be class Counter
+field 5 true Cannot read properties of undefined (reading '#double')
+getter 5 true Receiver must be class Counter
+setter 5 true Receiver must be class Counter
+optional 5 none
+own 5 true Cannot read properties of undefined (reading '#own')
+read 6 true Cannot read private member #count from an object whose class did not declare it
+write 6 true Cannot write private member #count to an object whose class did not declare it
+plus 6 true Cannot read private member #count from an object whose class did not declare it
+step 6 true Cannot read private member #count from an object whose class did not declare it
+fill 6 true Cannot read private member #label from an object whose class did not declare it
+call 6 true Receiver must be class Counter
+field 6 true Cannot read private member #double from an object whose class did not declare it
+getter 6 true Receiver must be class Counter
+setter 6 true Receiver must be class Counter
+optional 6 none
+own 6 true Cannot read private member #own from an object whose class did not declare it
+typed 20
+once 21
+1

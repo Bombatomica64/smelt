@@ -41,13 +41,31 @@ impl crate::generic_bindings::UnionStorage for FunctionEmitter<'_> {
     }
 }
 
-/// Which of the `Option`s of `absences` keeps the value `absent`: the outermost,
-/// if none is its own.
-fn layer_of(absences: &[smelt_hir::Absence], absent: smelt_hir::Absence) -> usize {
-    absences
-        .iter()
-        .position(|own| *own == absent)
-        .unwrap_or_default()
+/// Where a parameter keeps an absent value it is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AbsentPlace {
+    /// The `None` of this one of its `Option`s, counted from the outermost.
+    Layer(usize),
+    /// The arm at this position, whose type at the call is absent itself: `null`
+    /// for a `Set<T> | T | undefined` at `T = number | null`.
+    Arm(usize),
+}
+
+impl UnionArgument {
+    /// The type of the arm at `position`.
+    fn arm(&self, position: usize) -> Result<TypeId, EmitError> {
+        self.arms
+            .get(position)
+            .copied()
+            .ok_or_else(|| EmitError::new("a generic union has no such arm"))
+    }
+}
+
+/// `value` in `depth` layers of `Some`.
+fn present_in(depth: usize, value: &RustExpr) -> RustExpr {
+    (0..depth).fold(value.clone(), |inner, _| {
+        RustExpr::opaque(format!("Some({})", inner.delimited()))
+    })
 }
 
 impl FunctionEmitter<'_> {
@@ -228,8 +246,48 @@ impl FunctionEmitter<'_> {
             .map(Some)
     }
 
+    /// Where `parameter`, with the `Option`s of `absences` left, keeps `absent`:
+    /// in its own `Option`, else in the arm that can be it, else in the outermost
+    /// `Option`.
+    fn absent_place(
+        &self,
+        parameter: &UnionArgument,
+        absences: &[smelt_hir::Absence],
+        absent: smelt_hir::Absence,
+    ) -> Option<AbsentPlace> {
+        let own = absences.iter().position(|own| *own == absent);
+        let arm = || {
+            let mut arms = parameter.arms.iter();
+            arms.position(|arm| self.admits_absence(*arm, absent))
+        };
+        own.map(AbsentPlace::Layer)
+            .or_else(|| arm().map(AbsentPlace::Arm))
+            .or_else(|| (!absences.is_empty()).then_some(AbsentPlace::Layer(0)))
+    }
+
+    /// The absent value `absent` as `parameter`, with the `Option`s of `absences`
+    /// left.
+    fn absent_argument(
+        &self,
+        (parameter, absences): (&UnionArgument, &[smelt_hir::Absence]),
+        absent: smelt_hir::Absence,
+    ) -> Result<RustExpr, EmitError> {
+        match self.absent_place(parameter, absences, absent) {
+            Some(AbsentPlace::Layer(depth)) => Ok(present_in(depth, &RustExpr::path("None"))),
+            Some(AbsentPlace::Arm(position)) => {
+                let held = self.absent_value_at(parameter.arm(position)?, absent)?;
+                let enum_name = self.union_name(parameter.union_ty);
+                let wrapped =
+                    RustExpr::opaque(format!("{enum_name}::M{position}({})", held.delimited()));
+                Ok(present_in(absences.len(), &wrapped))
+            }
+            None => Err(EmitError::new("an absent argument enters no arm")),
+        }
+    }
+
     /// `value`, of type `actual`, in the `Option`s of `absences` around the enum
-    /// of `parameter`: an absent value in the one it is the absence of.
+    /// of `parameter`: an absent value in the one it is the absence of, or in the
+    /// arm it is a value of.
     fn in_absences(
         &self,
         value: &RustExpr,
@@ -237,23 +295,58 @@ impl FunctionEmitter<'_> {
         (parameter, absences): (&UnionArgument, &[smelt_hir::Absence]),
         bindings: &CalleeTypeParamBindings,
     ) -> Result<RustExpr, EmitError> {
+        let left = (parameter, absences);
+        let present_value = RustExpr::path("smelt_present");
+        match self.mir.types.get(actual) {
+            Some(Type::None(absent)) => return self.absent_argument(left, *absent),
+            Some(&Type::Optional(present, absent)) => {
+                match self.absent_place(parameter, absences, absent) {
+                    Some(AbsentPlace::Layer(0)) => {
+                        let within = (parameter, absences.get(1..).unwrap_or_default());
+                        let converted =
+                            self.in_absences(&present_value, present, within, bindings)?;
+                        return Ok(value
+                            .postfix(format!(".map(|smelt_present| {})", converted.delimited())));
+                    }
+                    Some(AbsentPlace::Arm(_)) if !self.is_held_whole(left, actual) => {
+                        let converted =
+                            self.in_absences(&present_value, present, left, bindings)?;
+                        return Ok(RustExpr::atom(format!(
+                            "match {} {{ None => {}, Some(smelt_present) => {} }}",
+                            value.delimited(),
+                            self.absent_argument(left, absent)?.delimited(),
+                            converted.delimited()
+                        )));
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
         let Some((_, inner)) = absences.split_first() else {
             return self.wrapped_in_arm(value, actual, parameter, bindings);
         };
         let within = (parameter, inner);
-        let held = self.mir.types.get(actual);
-        if let Some(Type::None(absent) | Type::Optional(_, absent)) = held
-            && layer_of(absences, *absent) == 0
-        {
-            let Some(Type::Optional(present, _)) = held else {
-                return Ok(RustExpr::path("None"));
-            };
-            let present_value = RustExpr::path("smelt_present");
-            let converted = self.in_absences(&present_value, *present, within, bindings)?;
-            return Ok(value.postfix(format!(".map(|smelt_present| {})", converted.delimited())));
-        }
         let converted = self.in_absences(value, actual, within, bindings)?;
         Ok(RustExpr::opaque(format!("Some({})", converted.delimited())))
+    }
+
+    /// Whether `actual`, an optional, enters one arm of `parameter` as it is, and
+    /// none of its absent values has an `Option` of its own in `absences`.
+    fn is_held_whole(
+        &self,
+        (parameter, absences): (&UnionArgument, &[smelt_hir::Absence]),
+        actual: TypeId,
+    ) -> bool {
+        let (_, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.mir.types, actual);
+        let has_layer = absences.iter().any(|own| match own {
+            smelt_hir::Absence::Undefined => undefined,
+            smelt_hir::Absence::Null => null,
+            // `NotImplemented` is an answer, which `peel_optional` leaves in place.
+            smelt_hir::Absence::Declined => false,
+        });
+        !has_layer && self.arm_entered(parameter, actual).is_some()
     }
 
     /// The parameter `declared` at `bindings`, when it is a generic union of its
@@ -302,11 +395,18 @@ impl FunctionEmitter<'_> {
         actual: TypeId,
     ) -> bool {
         match self.mir.types.get(actual) {
-            Some(Type::None(_)) => !absences.is_empty(),
-            Some(Type::Optional(present, absent)) => absences
-                .get(layer_of(absences, *absent)..)
-                .and_then(<[_]>::split_first)
-                .is_some_and(|(_, inner)| self.enters_within(parameter, inner, *present)),
+            Some(Type::None(absent)) => self.absent_place(parameter, absences, *absent).is_some(),
+            Some(Type::Optional(present, absent)) => {
+                let left = match self.absent_place(parameter, absences, *absent) {
+                    Some(AbsentPlace::Layer(depth)) => {
+                        absences.get(depth.saturating_add(1)..).unwrap_or_default()
+                    }
+                    Some(AbsentPlace::Arm(_)) => absences,
+                    None => return self.present_enters(parameter, actual),
+                };
+                self.enters_within(parameter, left, *present)
+                    || self.is_held_whole((parameter, absences), actual)
+            }
             _ => self.present_enters(parameter, actual),
         }
     }

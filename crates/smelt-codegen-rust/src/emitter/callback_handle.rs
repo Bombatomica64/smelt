@@ -343,7 +343,7 @@ impl FunctionEmitter<'_> {
             return Ok(length);
         }
 
-        Ok(match self.mir.types.get(self.operand_ty(operand)?) {
+        Ok(match self.mir.types.get(self.present_ty(operand)?) {
             Some(Type::Function(function)) => function_name::signature_length(function),
             _ => 1,
         })
@@ -477,10 +477,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         callee_bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<RustExpr, EmitError> {
-        if !matches!(
-            self.mir.types.get(self.operand_ty(operand)?),
-            Some(Type::Function(_))
-        ) {
+        if !self.holds_function(self.operand_ty(operand)?) {
             // A dynamically-typed source (e.g. a `SmeltUnknown` element spread
             // from a `...args` rest array) still carries a callable at runtime.
             // Recover the owned `Rc<dyn Fn>` through checked extraction and
@@ -520,7 +517,12 @@ impl FunctionEmitter<'_> {
         }
         match operand {
             Operand::Copy(place) | Operand::Move(place) => {
-                let place_expr = self.place_expr(place)?;
+                let held = self.place_expr(place)?;
+                let ty = self.operand_ty(operand)?;
+                let place_expr = match self.mir.types.get(ty) {
+                    Some(Type::Optional(..)) => self.present_function(held.cloned_value(), ty),
+                    _ => held,
+                };
                 Ok(RustExpr::loose(format!(
                     "&*{place_expr}",
                     place_expr = place_expr.tight()

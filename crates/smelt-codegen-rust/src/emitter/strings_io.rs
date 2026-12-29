@@ -736,31 +736,6 @@ impl FunctionEmitter<'_> {
             "url::quirks::{getter}(&{parsed}).to_owned()"
         )))
     }
-
-    /// Converts a text-file read to Rust text.
-    pub(super) fn file_read_expr(&self, path: &Operand) -> Result<RustExpr, EmitError> {
-        self.require_string_operands(&[path], "file read")?;
-        Ok(RustExpr::atom(format!(
-            "std::fs::read_to_string(&{}).expect(\"file read failed\")",
-            self.operand_expr(path)?.tight()
-        )))
-    }
-
-    /// Converts a text-file write to Rust text, returning bytes written.
-    pub(super) fn file_write_expr(
-        &self,
-        path: &Operand,
-        text: &Operand,
-    ) -> Result<RustExpr, EmitError> {
-        self.require_string_operands(&[path, text], "file write")?;
-        let path_text = self.operand_expr(path)?;
-        let text_text = self.operand_expr(text)?;
-        Ok(RustExpr::atom(format!(
-            "{{ let smelt_contents = {text_text}; std::fs::write(&{path_text}, &smelt_contents).expect(\"file write failed\"); smelt_contents.len() as i64 }}",
-            text_text = text_text.delimited(),
-            path_text = path_text.tight()
-        )))
-    }
 }
 
 /// `LocalTime(t)` of the time value `timestamp_text` (any numeric Rust type):
