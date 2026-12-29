@@ -19,12 +19,32 @@ Liveness is a backward dataflow over the CFG of every function **and every closu
   spells (`gen.throw()` resumes in `catch`, `gen.return()` runs `finally`);
 * loop back-edges (a value read by the next iteration stays live).
 
-A parameter is convertible like any other local. A local is never moved when it is a
-closure capture source in the creating body, or a capture of a closure body (the
-environment outlives one call: the next call reads it again). The operand must be a bare
-local read exactly once in its statement.
+A parameter is convertible like any other local. A capture of a closure body is never
+moved: the environment outlives one call, and the next call reads it again. The operand
+must be a bare local read exactly once in its statement.
+
+**A captured variable**, in the body that makes the closure. What the closure has of it
+depends on what happens to it once the closure is made:
+
+| After the closure is made | The closure has | The closure's own copy | The body's last read |
+| --- | --- | --- | --- |
+| nobody assigns it | the value | goes, if the body does not read it again | a move |
+| a closure assigns it (`SharedLocals`) | a cell, shared with the body | goes, if the body does not read it again | a copy of what the cell holds |
+| the body assigns it (`capture_paths::reassigned_after`) | the same cell | stays: the body needs its handle | a copy of what the cell holds |
+
+The first row rests on the proof that a closure may copy the variable at all
+(`copied_sound` in `Captures.antt`): from then on it is the closure's own, and the body's
+variable is one more local. Only the settled run says so, the last one: an earlier pass
+that takes a move for the end of a variable would forget the closure.
 
 **The emitter honours it** (`crates/smelt-codegen-rust/src/emitter`):
+
+* a closure starts with a line for each variable it copies (`let x = x.clone();`), and
+  none for one it takes, or for a number, which `move` copies (`taken_captures.rs`);
+* a list operation, or a text's replacer, writes the closure it calls in its own place,
+  and the closure has no variable then. What it captured is read there, later than MIR
+  says. If the body can have given one of them up by then, the operation names the
+  closure's variable;
 
 * an owned use takes the owned read `operand_expr`: a `move` is the place itself, a `copy`
   one `.clone()` and never two (`RustExpr::cloned_value` collapses a second copy). The
@@ -78,7 +98,7 @@ compared, never borrowed twice.
 
 * `smelt-mir` unit tests (`move_on_last_use_*` in `crates/smelt-mir/src/lib.rs`): earlier
   reads stay copies, loop-carried values stay copies, a closure temporary moves, a closure
-  capture never moves, a call argument its `catch` reads stays a copy, a value a `yield`'s
+  body never moves what it captured, a call argument its `catch` reads stays a copy, a value a `yield`'s
   `catch` reads stays a copy, a parameter moves at its last read.
 * Planted defect (2026-12-04): dropping the `yield` catch/finally edges from liveness makes
   `move_on_last_use_keeps_a_value_a_yields_catch_block_reads` fail (`len move %0` before
@@ -88,6 +108,9 @@ compared, never borrowed twice.
   own argument inside `try`, a generator resumed into `catch`, `await`, short-circuit,
   switch fallthrough, aliasing through a field and an element, `this`, narrowed
   optionals — compiled and diffed line by line against Node.
+* Node parity fixture `closure_captures`: a closure that is the last reader, that is not,
+  that shares a variable with the body or a sibling, made in a loop, a branch or a `try`,
+  inside another, async or a generator, called by a list or a replacer.
 * Node parity fixture `given_up_parts`: each row of the table above, with the text of the Rust.
 
 ## Not covered yet
