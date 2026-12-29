@@ -47,3 +47,19 @@ fn a_bound_generic_method_shares_the_list_of_callbacks() -> TestResult {
         format!("no list of functions is linked in:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: a method taken as a value runs on the receiver its
+/// call names (`call`, `apply`, `bind`, a function it is passed to, `any`), a
+/// method a subclass overrides, one of a generic class and one of a class
+/// without shared state included; and on the instance it was read from where
+/// the call names none.
+///
+/// Type preservation, on the same source: the value keeps its own type.
+#[test]
+fn a_method_value_runs_on_the_receiver_of_its_call() -> TestResult {
+    let program = verified_program("method_values_on_receivers", &[])?;
+    ensure(
+        program.contains("let add: ::std::rc::Rc<dyn Fn(f64, JsString) -> JsString>"),
+        format!("a method value is erased in:\n{program}"),
+    )
+}

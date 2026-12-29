@@ -1,6 +1,8 @@
 //! Virtual method slots: the storage fields that carry a class method through a
 //! record, and the closures that dispatch them on a receiver.
 
+use std::borrow::Cow;
+
 use super::*;
 use crate::rust::RustExpr;
 use crate::structural_views::cases::Method;
@@ -635,7 +637,7 @@ impl FunctionEmitter<'_> {
                 whole: None,
                 receiver: "smelt_struct_value.clone()".to_owned(),
                 erased: None,
-                rebound: "smelt_virtual_receiver.clone()",
+                rebound: Cow::Borrowed("smelt_virtual_receiver.clone()"),
                 receiver_mut: "",
                 params,
                 param_types,
@@ -814,9 +816,16 @@ impl FunctionEmitter<'_> {
         };
         let receiver_rebind = match receiver {
             SlotReceiver::WeakSelf { .. } => {
-                "Self(smelt_virtual_receiver.upgrade().expect(\"a virtual method slot outlived its instance\"))"
+                let own = "Self(smelt_virtual_receiver.upgrade().expect(\"a virtual method slot outlived its instance\"))";
+                if self.context.program_reads_this()
+                    && record_coercion::type_round_trips_unknown(self.mir, self.context, target)
+                {
+                    Cow::Owned(format!("smelt_called_on(|| {own})"))
+                } else {
+                    Cow::Borrowed(own)
+                }
             }
-            SlotReceiver::SourceValue => "smelt_virtual_receiver.clone()",
+            SlotReceiver::SourceValue => Cow::Borrowed("smelt_virtual_receiver.clone()"),
         };
         let call = if dispatches_to_source_field {
             if args.is_empty() {
@@ -1046,7 +1055,7 @@ struct BoundMethod {
     /// What the closure captures.
     receiver: String,
     /// The receiver of one call, made of the captured one.
-    rebound: &'static str,
+    rebound: Cow<'static, str>,
     /// `mut ` when the method changes the receiver's handle.
     receiver_mut: &'static str,
     /// The parameters, each with its type.

@@ -47,7 +47,10 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{ClosureThis, Symbol, Type, TypeId};
 
-use crate::{BasicBlock, Callee, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator};
+use crate::traversal::MirBody;
+use crate::{
+    BasicBlock, Callee, HirOrigin, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator,
+};
 
 /// Whether `blocks` read the `this` of the frame they belong to.
 ///
@@ -109,6 +112,64 @@ fn rvalue_needs_enclosing_this(mir: &Mir, value: &Rvalue, depth: usize) -> bool 
         }
         _ => false,
     }
+}
+
+/// Whether the program reads the receiver a call installs: a body does
+/// ([`Rvalue::ThisRead`], a builtin's receiver check), or a method is taken as
+/// a value, which a later `f.call(other)` runs on another instance.
+#[must_use]
+pub fn program_reads_receiver(mir: &Mir) -> bool {
+    let read_in_a_body = mir.bodies().any(|body| {
+        body.blocks.iter().any(|block| {
+            block
+                .statements
+                .iter()
+                .filter_map(Statement::value)
+                .any(|value| {
+                    matches!(
+                        value,
+                        Rvalue::ThisRead
+                            | Rvalue::RequirePromiseReceiver { .. }
+                            | Rvalue::BindOwnThis { .. }
+                    )
+                })
+        })
+    });
+    read_in_a_body || takes_a_method_as_a_value(mir)
+}
+
+/// Whether a body reads a method off an instance without calling it.
+fn takes_a_method_as_a_value(mir: &Mir) -> bool {
+    let methods = mir
+        .functions
+        .iter()
+        .filter_map(|function| match function.origin {
+            HirOrigin::ClassMethod { method, .. } => Some(method),
+            _ => None,
+        })
+        .collect::<HashSet<_>>();
+    let is_method_read = |body: MirBody<'_>, operand: &Operand| {
+        let Some(Place::Field { base, field }) = operand.place() else {
+            return false;
+        };
+        let held = body.local_decl(*base).map(|decl| decl.ty);
+        methods.contains(field)
+            && matches!(held.and_then(|ty| mir.types.get(ty)), Some(Type::Class { name, .. })
+                if mir.classes.iter().any(|class| class.name == *name
+                    && class.fields.iter().all(|stored| stored.name != *field)))
+    };
+    mir.bodies().any(|body| {
+        body.blocks.iter().any(|block| {
+            let mut read = false;
+            for value in block.statements.iter().filter_map(Statement::value) {
+                value.reads(|operand| read = read || is_method_read(body, operand));
+            }
+            if let Some(terminator) = &block.terminator {
+                terminator.reads(|operand| read = read || is_method_read(body, operand));
+            }
+            read
+        })
+    })
 }
 
 /// The program-wide facts [`Self::frame_needs_reset`] reads: which functions

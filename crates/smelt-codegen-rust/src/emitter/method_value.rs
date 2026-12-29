@@ -27,6 +27,9 @@ struct InstanceMethod<'mir> {
     function: Cow<'mir, MirFunction>,
     /// The function a call of it is, with the types the instance gives it.
     written: smelt_hir::FunctionType,
+    /// Whether an instance comes back from its erasure, as a receiver a call
+    /// installs does.
+    recoverable: bool,
 }
 
 /// The statements that make a method's closure one function with every other
@@ -201,6 +204,11 @@ impl FunctionEmitter<'_> {
             class,
             function,
             written,
+            recoverable: record_coercion::type_round_trips_unknown(
+                self.mir,
+                self.context,
+                receiver_ty,
+            ),
         }))
     }
 
@@ -216,7 +224,13 @@ impl FunctionEmitter<'_> {
         let name = self.method_rust_name(method)?;
         let turbofish = self.absence_turbofish(function, &[], function.params.len())?;
         let args = self.passed_to_method(function, &found.written.params, owned)?;
-        Ok(RustExpr::chain(format!("{RECEIVER}.{name}{turbofish}({args})")).owned())
+        // Taken before the arguments convert, which may call something.
+        let receiver = if self.context.program_reads_this() && found.recoverable {
+            format!("smelt_called_on(|| {RECEIVER}.clone())")
+        } else {
+            RECEIVER.to_owned()
+        };
+        Ok(RustExpr::chain(format!("{receiver}.{name}{turbofish}({args})")).owned())
     }
 
     /// The instance `receiver_text` of `class`, for a closure to keep.

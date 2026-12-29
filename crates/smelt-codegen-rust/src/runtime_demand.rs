@@ -1547,6 +1547,10 @@ impl RuntimeDemand {
                 demand.add(Need::StringToNumber);
             }
         }
+        // A method taken as a value runs on the receiver its call names.
+        if demand.has(Need::ThisChannel) && smelt_mir::this_channel::program_reads_receiver(mir) {
+            demand.add(Need::ThisRead);
+        }
         if crate::int_enums::has_data_enum(mir) {
             demand.add(Need::PyIntEnum);
         }
