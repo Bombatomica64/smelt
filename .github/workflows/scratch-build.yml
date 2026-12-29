@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/field-places, name: bin-fp }
+          - { ref: scratch/part-moves, name: bin-pm }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -71,7 +71,7 @@ jobs:
           cargo test -q -p smelt-transpiler --test node_parity_tests -- --list 2>/dev/null | sed -n 's/: test$//p' | awk 'NR % 6 == ${{ matrix.shard }}' > shard.txt
           wc -l shard.txt
           cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- --exact $(cat shard.txt)
-# build 105
+# build 106
 # build 1798470364
 # bm 1
 # bm 5
