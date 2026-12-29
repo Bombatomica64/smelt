@@ -902,7 +902,6 @@ impl FunctionEmitter<'_> {
         haystack: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let pattern_text = self.regexp_operand_expr(pattern)?;
         let haystack_text = self.string_like_operand_expr(haystack, "regex find")?;
         // The frontend types `String.prototype.match` `string[] | null` only
         // where the regex is statically GLOBAL; that answer is the list of
@@ -911,19 +910,23 @@ impl FunctionEmitter<'_> {
             && let Some(Type::List(item)) = self.mir.types.get(*inner)
             && self.mir.types.get(*item).is_some_and(Type::is_text)
         {
-            return Ok(pattern_text.postfix(format!(
-                ".match_all_strings({haystack_text}).map(SmeltList::from)",
-                haystack_text = haystack_text.looked_at().delimited()
-            )));
+            return self.on_regexp(pattern, haystack, |regexp| {
+                regexp.postfix(format!(
+                    ".match_all_strings({haystack_text}).map(SmeltList::from)",
+                    haystack_text = haystack_text.looked_at().delimited()
+                ))
+            });
         }
         // Everywhere else `SmeltRegExp::match_string` answers the typed
         // `Option<SmeltMatch>` the frontend declares (the same value `exec`
         // answers), so the present arm needs no projection. As for `exec`,
         // only an erased result slot takes the explicit adapter.
-        let call = pattern_text.postfix(format!(
-            ".match_string({haystack_text})",
-            haystack_text = haystack_text.looked_at().delimited()
-        ));
+        let call = self.on_regexp(pattern, haystack, |regexp| {
+            regexp.postfix(format!(
+                ".match_string({haystack_text})",
+                haystack_text = haystack_text.looked_at().delimited()
+            ))
+        })?;
         if self.optional_inner_is_erased_boundary(dest_ty) {
             return Ok(call.postfix(self.carrier_format(
                 self.carrier()?,
@@ -948,12 +951,13 @@ impl FunctionEmitter<'_> {
         haystack: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let regex_text = self.regexp_operand_expr(regex)?;
         let haystack_text = self.string_like_operand_expr(haystack, "regex exec")?;
-        let call = regex_text.postfix(format!(
-            ".exec({haystack_text})",
-            haystack_text = haystack_text.looked_at().delimited()
-        ));
+        let call = self.on_regexp(regex, haystack, |regexp| {
+            regexp.postfix(format!(
+                ".exec({haystack_text})",
+                haystack_text = haystack_text.looked_at().delimited()
+            ))
+        })?;
         if self.optional_inner_is_erased_boundary(dest_ty) {
             return Ok(call.postfix(self.carrier_format(
                 self.carrier()?,
@@ -976,12 +980,13 @@ impl FunctionEmitter<'_> {
         regex: &Operand,
         haystack: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let regex_text = self.regexp_operand_expr(regex)?;
         let haystack_text = self.string_like_operand_expr(haystack, "regex test")?;
-        Ok(regex_text.read_in_place().postfix(format!(
-            ".test({haystack_text})",
-            haystack_text = haystack_text.looked_at().delimited()
-        )))
+        self.on_regexp(regex, haystack, |regexp| {
+            regexp.read_in_place().postfix(format!(
+                ".test({haystack_text})",
+                haystack_text = haystack_text.looked_at().delimited()
+            ))
+        })
     }
 
     /// Converts JavaScript `String.prototype.matchAll` to concrete match results.
@@ -998,12 +1003,13 @@ impl FunctionEmitter<'_> {
         haystack: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let regex_text = self.regexp_operand_expr(regex)?;
         let haystack_text = self.string_like_operand_expr(haystack, "regex matchAll")?;
-        let call = regex_text.postfix(format!(
-            ".match_all_indices({haystack_text})",
-            haystack_text = haystack_text.looked_at().delimited()
-        ));
+        let call = self.on_regexp(regex, haystack, |regexp| {
+            regexp.postfix(format!(
+                ".match_all_indices({haystack_text})",
+                haystack_text = haystack_text.looked_at().delimited()
+            ))
+        })?;
         if self.list_item_is_erased_boundary(dest_ty) {
             return Ok(RustExpr::atom_on(&call, self.carrier_format(self.carrier()?, format_args!(
                 "{call}.into_iter().map(SmeltMatch::into_smelt_unknown).collect::<Vec<_>>()", call = call.tight()
@@ -1037,7 +1043,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Render a value as a `SmeltRegExp`.
-    fn regexp_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+    pub(super) fn regexp_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         let text = self.operand_expr(operand)?;
         match self.mir.types.get(self.operand_ty(operand)?) {
             Some(Type::Class { name, .. }) if self.is_regexp_class_symbol(*name)? => {

@@ -132,6 +132,7 @@ mod records_in_containers;
 mod records_of_functions;
 mod recursive_aliases;
 mod refused_writes;
+mod regexp_in_a_union;
 mod regexp_patterns;
 mod regexp_state;
 mod repeated_container_arguments;
