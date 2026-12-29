@@ -743,6 +743,11 @@ impl ModuleBuilder<'_> {
         let packed = solution.pack.iter().flatten().map(|parameter| parameter.ty);
         let types = solution.types.values().chain(solution.slots.values()).copied().chain(packed);
         let mut words = types.map(|ty| self.type_word(ty)).chain(solution.classes.values().map(|class| snake_name(class))).collect::<Vec<_>>();
+        // Even a copy with no argument types (e.g. a nullary generator)
+        // must not resolve back to the original call during lowering.
+        if words.is_empty() && base == function {
+            words.push("instance".to_owned());
+        }
         words.dedup();
         words.truncate(COPY_NAME_WORDS);
         let stem = std::iter::once(base).chain(words).collect::<Vec<_>>().join("$");

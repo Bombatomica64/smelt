@@ -194,3 +194,10 @@ fn arguments_without_annotations() -> TestResult {
     }
     Ok(())
 }
+
+/// A loop yields typed pairs. A second generator with no arguments must
+/// still get a distinct copy, and both of its yields must agree.
+#[test]
+fn inferred_generator_items() -> TestResult {
+    verified_program("inferred_generators").map(|_| ())
+}

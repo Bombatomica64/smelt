@@ -179,10 +179,12 @@ impl ModuleBuilder<'_> {
 
         // A per-call copy can know more than the checker did at the
         // declaration. Its parameters are concrete and its body lowers now.
-        let generator = self.generator_signature(func)?;
+        let infer_yield = self.defer_bodies == BodyLowering::Eager
+            && func.returns.is_none() && !func.is_async && is_generator_function(func);
+        let generator = if infer_yield { None } else { self.generator_signature(func)? };
         let declared = if let Some((generator_ty, _)) = generator {
             Some(generator_ty)
-        } else if self.is_pytest_test_function(func) && func.returns.is_none() {
+        } else if infer_yield || (self.is_pytest_test_function(func) && func.returns.is_none()) {
             Some(self.intern_type(Type::UNDEFINED))
         } else {
             self.resolve_return_ty(func, func.returns.as_deref(), ReturnOwner::Function)
@@ -201,12 +203,12 @@ impl ModuleBuilder<'_> {
         // exit -- including a failed parameter annotation -- so nothing of this
         // function leaks into the items and module statements lowered after it.
         let generator_scope = generator.map(|(_, scope)| scope);
-        let (fn_body, params, variadics, deferred) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
+        let (fn_body, params, variadics, deferred, signature) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
             this.scope.qualname = Some(name_str.to_owned());
             let mut fn_body = Body::new(None, func_span);
             this.scope.generator = generator_scope;
             this.scope.returned = declared;
-            if generator_scope.is_some() {
+            if infer_yield || generator_scope.is_some() {
                 fn_body.set_generator(true);
             }
             let mut params: Vec<Param> = Vec::new();
@@ -325,10 +327,18 @@ impl ModuleBuilder<'_> {
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
             let deferred = this.lower_or_defer_statements(func, &mut fn_body)?;
-            Ok((fn_body, params, variadics, deferred))
+            Ok((fn_body, params, variadics, deferred, this.scope.generator))
         })?;
 
-        let result = if let Some(ty) = declared {
+        let result = if infer_yield {
+            let inferred = signature.ok_or_else(missing_result)?;
+            self.intern_type(Type::Generator {
+                is_async: false,
+                yield_ty: inferred.yielded,
+                return_ty: inferred.returned,
+                next_ty: inferred.sent,
+            })
+        } else if let Some(ty) = declared {
             ty
         } else {
             // A final return rules out falling through. Each earlier return

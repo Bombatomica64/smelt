@@ -442,6 +442,7 @@ impl ModuleBuilder<'_> {
     /// depend on a `ParamSpec`: its own body need not lower then.
     fn is_open_function(&self, function: &StmtFunctionDef) -> bool {
         function.parameters.iter_non_variadic_params().any(|param| param.annotation().is_none())
+            || (function.returns.is_none() && !function.is_async && is_generator_function(function))
             || !self.fixed_type_params(function).is_empty()
             || function.parameters.iter().filter_map(|param| param.annotation()).any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
     }

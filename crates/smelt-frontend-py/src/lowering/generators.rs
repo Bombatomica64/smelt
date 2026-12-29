@@ -189,14 +189,14 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(yield_expr.range);
-        let Some(generator) = self.scope.generator else {
+        if !body.is_generator() && self.scope.generator.is_none() {
             return Err(SmeltError::unsupported(
                 span,
                 "`yield` outside a generator function is not supported",
             ));
-        };
+        }
         let value = if let Some(yielded) = yield_expr.value.as_deref() {
-            self.expression_with_hint(yielded, body, Some(generator.yielded))?
+            self.expression_with_hint(yielded, body, self.scope.generator.map(|g| g.yielded))?
         } else {
             let none_ty = self.intern_type(Type::UNDEFINED);
             body.push_expr(HirExpr {
@@ -204,6 +204,18 @@ impl ModuleBuilder<'_> {
                 ty: none_ty,
                 span,
             })
+        };
+        // A concrete copy without an annotation learns its item type at
+        // the first suspension. Later yields use the same conversion checks
+        // as an explicit Iterator annotation.
+        let generator = match self.scope.generator {
+            Some(known) => known,
+            None => {
+                let none = self.intern_type(Type::UNDEFINED);
+                let inferred = GeneratorScope { yielded: Self::expr_ty(body, value), sent: none, returned: none };
+                self.scope.generator = Some(inferred);
+                inferred
+            }
         };
         let yielded = self
             .read_at_type(value, generator.yielded, body)?
