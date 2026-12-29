@@ -133,7 +133,7 @@ console.log(JSON.stringify(report({ tag: "numbers" })));
     for needle in [
         "pub(crate) fn empty_of<T: ",
         "(tagged: &Tagged) -> SmeltList<T> {",
-        "SmeltList<f64> = empty_of::<f64>(&tagged);",
+        "SmeltList<f64> = empty_of::<f64>(tagged);",
     ] {
         ensure(
             generated.contains(needle),

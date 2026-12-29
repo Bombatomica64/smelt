@@ -124,11 +124,11 @@ fn a_dynamic_caller_erases_its_own_call_only() -> TestResult {
     ensure_declared(
         &program,
         &[
-            "largest<T>(items: SmeltList<T>, measure: Option<::std::rc::Rc<dyn Fn(&T) -> f64>>) -> Option<T>",
-            "relay<T>(items: SmeltList<T>, measure: Option<::std::rc::Rc<dyn Fn(&T) -> f64>>) -> Option<T>",
-            "passes<T>(value: T, mut tests: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> bool",
-            "chosen<T>(items: SmeltList<T>, mut tests: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> SmeltList<T>",
-            "through<V>(shelf: Shelf<V>, read: Option<::std::rc::Rc<dyn Fn(&V) -> JsString>>) -> JsString",
+            "largest<T>(items: &SmeltList<T>, measure: Option<::std::rc::Rc<dyn Fn(&T) -> f64>>) -> Option<T>",
+            "relay<T>(items: &SmeltList<T>, measure: Option<::std::rc::Rc<dyn Fn(&T) -> f64>>) -> Option<T>",
+            "passes<T>(value: T, tests: &SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> bool",
+            "chosen<T>(items: &SmeltList<T>, mut tests: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> SmeltList<T>",
+            "through<V>(shelf: &Shelf<V>, read: Option<::std::rc::Rc<dyn Fn(&V) -> JsString>>) -> JsString",
         ],
     )
 }
@@ -251,7 +251,7 @@ fn a_union_of_generic_records_is_mapped_at_its_own_types() -> TestResult {
         &program,
         &[
             "map<T, U, E, F0: Fn(&T) -> U + ?Sized>(result: SmeltUnion<T, E>, change: &F0) -> SmeltUnion<E, U>",
-            "or<T, E>(result: SmeltUnion<T, E>, fallback: T) -> T",
+            "or<T, E>(result: &SmeltUnion<T, E>, fallback: &T) -> T",
         ],
     )
 }
@@ -274,7 +274,7 @@ fn a_callback_answers_the_generic_union_of_its_slot() -> TestResult {
     ensure_declared(
         &program,
         &[
-            "drained<T, F0: Fn(&T, f64, &SmeltList<T>) -> SmeltUnion<T> + ?Sized>(items: SmeltList<T>, take: &F0) -> SmeltList<T>",
+            "drained<T, F0: Fn(&T, f64, &SmeltList<T>) -> SmeltUnion<T> + ?Sized>(items: &SmeltList<T>, take: &F0) -> SmeltList<T>",
         ],
     )?;
     ensure(
@@ -304,7 +304,7 @@ fn an_overload_is_typed_where_the_arguments_leave_it_open() -> TestResult {
     let program = verified_program("overload_results", &[])?;
     ensure_declared(
         &program,
-        &["average_at(data: SmeltList<f64>) -> Option<f64>"],
+        &["average_at(data: &SmeltList<f64>) -> Option<f64>"],
     )?;
     for typed in [
         ": Option<f64> = average_at_0(",
@@ -370,9 +370,9 @@ fn a_result_is_as_narrow_as_the_call_makes_it() -> TestResult {
     ensure_declared(
         &program,
         &[
-            "first_left_at(data: SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> Option<f64>",
-            "halves_at(data: SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> Halves<JsString, f64>",
-            "parts_at(data: SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> (SmeltList<JsString>, SmeltList<f64>)",
+            "first_left_at(data: &SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> Option<f64>",
+            "halves_at(data: &SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> Halves<JsString, f64>",
+            "parts_at(data: &SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> (SmeltList<JsString>, SmeltList<f64>)",
         ],
     )?;
     for named in ["pub(crate) fn grouped_at_", "pub(crate) async fn later_at_"] {

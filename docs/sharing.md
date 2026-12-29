@@ -170,7 +170,22 @@ twice:
 signatures above. It says nothing of a copy that is no such site, and those are most of what rustc does not
 ask for:
 
-@TABLE@
+| Copies rustc does not ask for | All | Distinct texts |
+| --- | --- | --- |
+| a field held in the variable itself | 4,978 | 3,045 |
+| a name in a conversion or in the runtime | 3,898 | 1,271 |
+| a field or an element behind a shared handle | 3,285 | 1,971 |
+| a closure's own copy of what it captures | 1,707 | 513 |
+| the emitter's own, of a variable | 1,206 | 615 |
+| a value just made, or in brackets | 768 | 357 |
+| kept by the pass: captured | 108 | 85 |
+| kept by the pass: used again | 69 | 59 |
+| kept by the pass: referred | 21 | 16 |
+| kept by the pass: signature | 4 | 4 |
+| kept by the pass: written | 1 | 1 |
+
+Of 88,943 copies in 1,420 parity programs, 16,045 are not asked for, and no program prints anything else without
+them (29 December 2026, `scripts/forced_parity.py`). Two more programs were not run.
 
 - **The emitter's own.** The pass keeps no copy of the variable, and the template writes one: most often `Some(x)`
   or a `match` built only to compare, whose Rust takes a value.
@@ -181,4 +196,5 @@ ask for:
   say of a closure whether it took a copy of its own or shares a cell with the variable.
 - **Referred.** A value that is only lent, given to a conversion written for a value of one's own.
 - **Signature.** A function of the runtime, or one that code out of view may call, says how it takes the value.
+- **Written.** A parameter taken by a reference that writes: the function hands on a copy of it.
 - **A field held in the variable itself** is next: the same clauses, about a path of a name instead of a name.

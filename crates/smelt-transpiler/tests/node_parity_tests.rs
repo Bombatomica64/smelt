@@ -5150,10 +5150,6 @@ fn purry_folding() -> TestResult {
         "-> (SmeltList<JsString>, SmeltList<SmeltUnion",
         "fn partition_at_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
         "fn find_at_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
-        "fn partition_implementation_bound_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
-        "fn find_implementation_bound_1(data: &SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
-        "fn partition_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
-        "fn find_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
     ] {
         ensure(
             program.contains(signature),
