@@ -517,7 +517,7 @@ impl FunctionEmitter<'_> {
         }
         let fallback_text = self.value_at_type(fallback, dest_ty)?;
         let value_text = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             *inner,
             dest_ty,
             &self.render_scope(),
@@ -613,7 +613,7 @@ impl FunctionEmitter<'_> {
                 RustExpr::chain("Some(smelt_value)")
             } else {
                 self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     base,
                     dest_ty,
                     &self.render_scope(),
@@ -648,7 +648,7 @@ impl FunctionEmitter<'_> {
         ) && let Some(read) = self.optional_element_read_expr(optional, optional_ty)?
         {
             let present_text = self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
+                &RustExpr::bound("smelt_value"),
                 optional_ty,
                 dest_ty,
                 &self.render_scope(),
@@ -692,7 +692,7 @@ impl FunctionEmitter<'_> {
                 if joins || self.has_dynamic_shape(dest_ty) {
                     let optional_text = self.present_optional_expr(optional, *inner)?;
                     let present_text = self.rendered_at_type(
-                        &RustExpr::path("smelt_value"),
+                        &RustExpr::bound("smelt_value"),
                         *inner,
                         dest_ty,
                         &self.render_scope(),
@@ -847,7 +847,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         self.carrier()?;
         let present_text = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             value_ty,
             dest_ty,
             &self.render_scope(),

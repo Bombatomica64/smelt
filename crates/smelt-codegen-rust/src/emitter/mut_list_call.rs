@@ -480,7 +480,7 @@ impl FunctionEmitter<'_> {
             )
         {
             let erase = self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
+                &RustExpr::bound("smelt_value"),
                 arg_item,
                 self.list_element_ty(target_ty)?,
                 &self.callee_parameter_render_scope(function),

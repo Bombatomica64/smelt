@@ -6304,7 +6304,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltLi
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> IntoSmeltUnknown for Base<T> {
-    fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Base<T> {
     fn __smelt_project_into_smelt_unknown(self) -> SmeltUnknown {
@@ -6401,7 +6401,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltLi
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> IntoSmeltUnknown for Middle<T> {
-    fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<T> {
     fn __smelt_project_into_smelt_unknown(self) -> SmeltUnknown {
@@ -6650,7 +6650,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltLi
     fn smelt_fields_always_present(&self) -> bool { true }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> IntoSmeltUnknown for Parser<T> {
-    fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.0.into_smelt_unknown_as_concrete() }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Parser<T> {
     fn __smelt_project_into_smelt_unknown(self) -> SmeltUnknown {
@@ -6811,7 +6811,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_20 = JsString::join(_smelt_tmp_19.borrow().iter(), &JsString::from(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     let _smelt_tmp_22: YearParser = YearParser::new();
-    parser = Parser::<f64>(_smelt_tmp_22.0.clone());
+    parser = Parser::<f64>(_smelt_tmp_22.0);
     let _smelt_tmp_23: f64 = parser.run(JsString::from("2016"))?;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_23))); };
     return Ok(());

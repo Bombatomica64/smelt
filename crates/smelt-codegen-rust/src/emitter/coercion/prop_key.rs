@@ -77,7 +77,7 @@ impl FunctionEmitter<'_> {
             .enumerate()
             .map(|(index, member)| {
                 let key =
-                    self.property_key_to_string_expr(&RustExpr::path("smelt_value"), *member)?;
+                    self.property_key_to_string_expr(&RustExpr::bound("smelt_value"), *member)?;
                 Ok(format!(
                     "{union_name}::M{index}(smelt_value) => {key}",
                     key = key.delimited()

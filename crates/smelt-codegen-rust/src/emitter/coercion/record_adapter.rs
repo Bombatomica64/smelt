@@ -6,7 +6,7 @@
 
 use super::record_plan::{
     BuiltObject, CopiedProperty, EntryProperty, EntryValue, KeptInstance, PresenceSource,
-    PropertySource,
+    PropertySource, RecordCopy,
 };
 use super::*;
 use crate::structural_views::cases;
@@ -85,10 +85,15 @@ impl FunctionEmitter<'_> {
         let copy = self.record_copy(source, target, scope)?;
         self.trace_record_copy(source, target);
         let guard = self.enter_type_expansion(source, target);
+        let record = if self.is_taken_apart(&copy, source) {
+            RustExpr::bound("smelt_struct_value")
+        } else {
+            RustExpr::path("smelt_struct_value")
+        };
         let mut field_text = copy
             .properties
             .iter()
-            .map(|property| self.copied_property(property, source, target, scope))
+            .map(|property| self.copied_property(property, &record, (source, target), scope))
             .collect::<Result<Vec<_>, _>>()?;
         drop(guard);
         self.push_phantom_field(&mut field_text, *name, args.len());
@@ -158,6 +163,38 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// Whether `copy` is built of fields of a plain record of type `source`, each
+    /// read once: its own copy of the record is then taken apart, and no field is
+    /// copied again. A record in a cell lends its fields only, and a method, a
+    /// getter or a token of the instance reads the whole.
+    fn is_taken_apart(&self, copy: &RecordCopy, source: TypeId) -> bool {
+        let mut read = HashSet::new();
+        !self.is_reference_class_type(source)
+            && self.instance_token(source).is_none()
+            && matches!(copy.kept, KeptInstance::None)
+            && copy.properties.iter().all(|property| match &property.from {
+                PropertySource::Value {
+                    field,
+                    is_call: false,
+                    ..
+                }
+                | PropertySource::WithPresence(
+                    PresenceSource::Key(field)
+                    | PresenceSource::OfOption(field)
+                    | PresenceSource::Always(field),
+                ) => read.insert(field.name),
+                PropertySource::WithPresence(PresenceSource::NoKey)
+                | PropertySource::Nothing
+                | PropertySource::Absent => true,
+                PropertySource::Value { is_call: true, .. }
+                | PropertySource::WithPresence(PresenceSource::KeyConverted(_))
+                | PropertySource::Getter
+                | PropertySource::SameAccessor(_)
+                | PropertySource::Method
+                | PropertySource::BoundCallable(_) => false,
+            })
+    }
+
     /// The token of a record built from `smelt_struct_value`, an instance of
     /// type `source`: the instance's identity, and the instance itself in a
     /// program that asks for it (`crate::protocol_objects`).
@@ -176,21 +213,23 @@ impl FunctionEmitter<'_> {
     }
 
     /// `name: value` for `property` of a new record of type `target`, built from
-    /// the record `smelt_struct_value` of type `source`.
+    /// `record`, the binding `smelt_struct_value` of type `source`.
     fn copied_property(
         &self,
         property: &CopiedProperty,
-        source: TypeId,
-        target: TypeId,
+        record: &RustExpr,
+        (source, target): (TypeId, TypeId),
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
         let field = &property.field;
         let stored = match &property.from {
             PropertySource::WithPresence(from) => {
-                self.copied_presence(from, source, field, scope)?
+                self.copied_presence(from, (record, source), field, scope)?
             }
             PropertySource::Getter => self.class_getter_slot_expr(source, field, scope)?,
-            PropertySource::SameAccessor(own) => self.copied_place(source, own)?.cloned_value(),
+            PropertySource::SameAccessor(own) => {
+                self.copied_place(record, source, own)?.cloned_value()
+            }
             PropertySource::Method => {
                 let method = self
                     .virtual_method_storage_field_expr(source, target, field.name)?
@@ -208,7 +247,7 @@ impl FunctionEmitter<'_> {
                 at_slot_abi,
                 is_call,
             } => {
-                let held = self.copied_value(source, own)?;
+                let held = self.copied_value(record, source, own)?;
                 let read = if *at_slot_abi {
                     held
                 } else {
@@ -278,9 +317,14 @@ impl FunctionEmitter<'_> {
         Ok(self.accessor_storage(*name, field, value, has_key))
     }
 
-    /// Where the property `own` of the record `smelt_struct_value` of type `source`
-    /// is stored. A reference class keeps its fields inside the shared cell.
-    fn copied_place(&self, source: TypeId, own: &MirField) -> Result<RustExpr, EmitError> {
+    /// Where the property `own` of `record`, the binding `smelt_struct_value` of type
+    /// `source`, is stored. A reference class keeps its fields inside the shared cell.
+    fn copied_place(
+        &self,
+        record: &RustExpr,
+        source: TypeId,
+        own: &MirField,
+    ) -> Result<RustExpr, EmitError> {
         Ok(if self.is_reference_class_type(source) {
             RustExpr::chain(self.reference_field_read_place(
                 "smelt_struct_value",
@@ -289,18 +333,19 @@ impl FunctionEmitter<'_> {
             )?)
         } else {
             let name = self.context.names().field_text(self.mir, own.name);
-            RustExpr::path("smelt_struct_value").postfix(format!(".{name}"))
+            record.part(name)
         })
     }
 
-    /// The value of the property `own` of the record `smelt_struct_value` of type
-    /// `source`; a getter runs.
+    /// The value of the property `own` of `record`, the binding `smelt_struct_value`
+    /// of type `source`; a getter runs.
     pub(in crate::emitter) fn copied_value(
         &self,
+        record: &RustExpr,
         source: TypeId,
         own: &MirField,
     ) -> Result<RustExpr, EmitError> {
-        let place = self.copied_place(source, own)?;
+        let place = self.copied_place(record, source, own)?;
         let is_accessor = self.reads_accessor(source, own.name);
         Ok(if self.is_reference_class_type(source) {
             if is_accessor {
@@ -317,23 +362,16 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The presence storage of the property `field` taken `from` the record
-    /// `smelt_struct_value` of type `source`.
+    /// The presence storage of the property `field` taken `from` `record`, the
+    /// binding `smelt_struct_value` of type `source`.
     fn copied_presence(
         &self,
         from: &PresenceSource,
-        source: TypeId,
+        (record, source): (&RustExpr, TypeId),
         field: &MirField,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let storage = |own: &MirField| {
-            self.presence_storage_place(
-                &RustExpr::path("smelt_struct_value"),
-                source,
-                own.name,
-                false,
-            )
-        };
+        let storage = |own: &MirField| self.presence_storage_place(record, source, own.name, false);
         let converted = |own: &MirField, value: &RustExpr| {
             self.rendered_at_type(value, own.ty, field.ty, scope)
         };
@@ -406,7 +444,7 @@ impl FunctionEmitter<'_> {
                     .ok_or_else(|| EmitError::new("internal: a copy between no two records"))?;
                 self.write_record_step(
                     step,
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     (source, target),
                     &module_scope,
                 )
@@ -864,7 +902,7 @@ impl FunctionEmitter<'_> {
             Some(spelling) => {
                 RustExpr::atom(self.hoisted_value_conversion(source_value, spelling)?)
             }
-            None => self.extract_rendered(&RustExpr::path("smelt_value"), source_value, scope)?,
+            None => self.extract_rendered(&RustExpr::bound("smelt_value"), source_value, scope)?,
         };
         let unwrap = match &hoists {
             Some(spelling) => RustExpr::atom(self.hoisted_value_erasure(source_value, spelling)?),
@@ -904,7 +942,7 @@ impl FunctionEmitter<'_> {
             spelling.to_owned(),
             || {
                 let module_scope = self.render_scope();
-                self.extract_rendered(&RustExpr::path("smelt_value"), value, &module_scope)
+                self.extract_rendered(&RustExpr::bound("smelt_value"), value, &module_scope)
             },
         )?;
         Ok(format!(
@@ -922,7 +960,7 @@ impl FunctionEmitter<'_> {
         let ordinal = self.hoisted_helper(
             &self.context.minted.record_adapter_helpers,
             (spelling.to_owned(), "SmeltUnknown".to_owned()),
-            || self.erase_rendered(&RustExpr::path("smelt_value"), value),
+            || self.erase_rendered(&RustExpr::bound("smelt_value"), value),
         )?;
         Ok(format!(
             "{}{ordinal}(smelt_typed.clone())",

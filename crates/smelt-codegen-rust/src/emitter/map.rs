@@ -10,6 +10,7 @@
 //! prelude when a marker is added.
 
 use super::early_argument::{EarlyArgument, in_block};
+use super::representation::DictStorage;
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::{Absence, Language, RecordMerge};
@@ -1099,6 +1100,23 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("a dict that changes must be a place operand"))
     }
 
+    /// The entries of `dict`, a dictionary of type `dict_ty`, each a value of
+    /// its own.
+    ///
+    /// Only an `IndexMap` lends its entries: the dictionaries of the runtime
+    /// answer copies.
+    fn owned_entries(&self, dict: &RustExpr, dict_ty: TypeId) -> RustExpr {
+        let lends = matches!(
+            self.mir.types.get(dict_ty),
+            Some(Type::Dict(key, _)) if self.dict_storage(*key) == DictStorage::IndexMap
+        );
+        dict.postfix(if lends {
+            ".iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))"
+        } else {
+            ".iter()"
+        })
+    }
+
     /// Converts a dictionary update operation to Rust text.
     pub(super) fn dict_update_expr(
         &self,
@@ -1128,10 +1146,10 @@ impl FunctionEmitter<'_> {
         let given =
             Self::argument_before_guard(place, other, self.operand_expr(other)?, "smelt_added");
         Ok(RustExpr::atom(format!(
-            "{{ {binding}{dict_text}.extend({other_text}.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); () }}",
+            "{{ {binding}{dict_text}.extend({entries}); () }}",
             binding = given.binding,
             dict_text = dict_text.tight(),
-            other_text = given.text.tight()
+            entries = self.owned_entries(&given.text, dict_ty).tight()
         )))
     }
 
@@ -1280,9 +1298,7 @@ impl FunctionEmitter<'_> {
                         source_text.tight()
                     ))
                 } else {
-                    source_text.postfix(
-                        ".iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))",
-                    )
+                    self.owned_entries(&source_text, source_ty)
                 }
             } else if matches!(self.mir.types.get(source_ty), Some(Type::Dict(_, _)))
                 && let Some(converted) =
@@ -1356,26 +1372,19 @@ impl FunctionEmitter<'_> {
         if !is_object_key(*source_key) || !is_object_key(*target_key) {
             return Ok(None);
         }
-        let key_text =
-            self.object_key_at_key(&RustExpr::path("smelt_key"), *source_key, *target_key)?;
-        let value_text = self.rendered_at_type(
-            &RustExpr::path("smelt_value").cloned_value(),
-            *source_value,
-            *target_value,
-            &self.render_scope(),
-        )?;
+        let scope = self.render_scope();
+        let kept = self.kept_entry_at(*source_key, *source_value, *target_value, &scope)?;
+        let key = Self::entry_key(kept.as_ref());
+        let key_text = self.object_key_at_key(&key, *source_key, *target_key)?;
+        let value = RustExpr::bound("smelt_value");
+        let value_text = self.rendered_at_type(&value, *source_value, *target_value, &scope)?;
         let receiver = self.operand_expr(source)?.read_in_place();
-        if let Some(kept) = self.kept_entry_at(
-            *source_key,
-            *source_value,
-            *target_value,
-            &self.render_scope(),
-        )? {
+        if let Some(stray) = kept {
             return Ok(Some(receiver.postfix(format!(
                 ".smelt_carried().map(|(smelt_key, smelt_value)| ({key_text}, match smelt_value {{ Ok(smelt_value) => {value_text}, Err(smelt_stray) => {kept} }}))",
                 key_text = key_text.delimited(),
                 value_text = value_text.delimited(),
-                kept = kept.delimited()
+                kept = stray.delimited()
             ))));
         }
         Ok(Some(receiver.postfix(format!(
@@ -1413,6 +1422,13 @@ impl FunctionEmitter<'_> {
             key_text = self.text_from_string("smelt_index.to_string()"),
             value_text = value_text.delimited()
         ))))
+    }
+
+    /// The key `smelt_key` of an entry a dictionary hands out, taken from the entry.
+    /// Where the entry may hold another type's value, `kept` names the key again.
+    pub(super) fn entry_key(kept: Option<&RustExpr>) -> RustExpr {
+        let key = RustExpr::path("smelt_key");
+        if kept.is_some() { key } else { key.given_up() }
     }
 
     /// The value `smelt_stray`, kept for the property `smelt_key` of a

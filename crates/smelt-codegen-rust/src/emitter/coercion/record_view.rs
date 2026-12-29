@@ -54,7 +54,7 @@ impl EntryRead {
         emitter: &FunctionEmitter<'_>,
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
-        let entry = RustExpr::path("smelt_value");
+        let entry = RustExpr::bound("smelt_value");
         let present = emitter.rendered_at_type(&entry, self.from, self.to, scope)?;
         let read = format!("Some({})", present.delimited());
         Ok(self.absences.iter().rev().fold(read, |read, absence| match absence {
@@ -194,7 +194,7 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("internal: a view of no record"));
         };
         let unknown = self.type_id(Type::Unknown)?;
-        let entry = RustExpr::path("smelt_value");
+        let entry = RustExpr::bound("smelt_value");
         let converted = |from, to| {
             self.rendered_at_type(&entry, from, to, scope)
                 .map(|text| format!("move |smelt_value| Some({})", text.delimited()))
@@ -276,7 +276,7 @@ impl FunctionEmitter<'_> {
         } else {
             ""
         };
-        let erased = self.erase_rendered(&RustExpr::path("smelt_value"), storage)?;
+        let erased = self.erase_rendered(&RustExpr::bound("smelt_value"), storage)?;
         Ok(format!(
             ".{method}{both_ways}({conversions}, {})",
             Self::dict_live_erase_closure(&erased)

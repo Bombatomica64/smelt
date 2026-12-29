@@ -330,7 +330,7 @@ impl FunctionEmitter<'_> {
         let Some(&Type::Optional(payload, absence)) = self.mir.types.get(source) else {
             return Err(EmitError::new("an optional value has an optional type"));
         };
-        let held = RustExpr::path("smelt_value");
+        let held = RustExpr::bound("smelt_value");
         if step == OptionalStep::OneAbsence {
             let flat = owned.postfix(".flatten()");
             return if payload == target {
@@ -399,7 +399,7 @@ impl FunctionEmitter<'_> {
             _ => ty,
         };
         let mapped = |from: TypeId, to: TypeId| {
-            let item = RustExpr::path("smelt_value");
+            let item = RustExpr::bound("smelt_value");
             if from == to {
                 Ok(item)
             } else {
