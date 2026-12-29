@@ -31,3 +31,37 @@ fn field_used_in_place() -> TestResult {
         format!("the argument may replace the field, so its array is kept:\n{refill}"),
     )
 }
+
+/// Behaviour, against Node: an element read into a name keeps the value it was
+/// read as when the list is written afterwards, by the function itself, by a
+/// callback, by a `catch`, or by giving the name of the list another list.
+///
+/// On the same source: where every write comes after the last use, the element
+/// is read in place and its borrow is given back before the write. Where a use
+/// follows a write that can reach the list, the element is copied.
+#[test]
+fn elements_read_until_the_last_use() -> TestResult {
+    let program = verified_program("elements_read_until_the_last_use", &[])?;
+    for name in ["straight", "looped", "switched", "called", "rebound", "named"] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            body.contains("SmeltElementRef<'_,") && body.contains("drop("),
+            format!("`{name}` must read the element in place and give it back:\n{body}"),
+        )?;
+    }
+    for name in [
+        "before",
+        "across_rounds",
+        "both_use",
+        "called_between",
+        "used_by_the_handler",
+        "rebound_before",
+    ] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            body.contains(".cloned()") && !body.contains("drop("),
+            format!("`{name}` uses the element after a write, so it must copy it:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
