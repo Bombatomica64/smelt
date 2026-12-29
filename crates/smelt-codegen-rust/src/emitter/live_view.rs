@@ -871,8 +871,7 @@ impl FunctionEmitter<'_> {
             } else {
                 "self.0".to_owned()
             };
-            let held =
-                crate::structural_views::cases::held_text(self.context, name, name, "smelt_cell")?;
+            let held = cases::held_text(self.context, name, name, "smelt_cell")?;
             let taken = crate::accessor_prelude::of_adopted_expr(
                 &cell,
                 &format!("{rust_name}({held})"),
