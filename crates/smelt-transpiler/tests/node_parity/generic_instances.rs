@@ -681,6 +681,42 @@ fn a_number_is_a_key_of_a_pattern() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: an options record is read, tested and called.
+///
+/// Type preservation: a record that only has functions which give a `T`, and
+/// fields that name none, has no `T` in it that could be missing. So the
+/// functions that read it keep their type parameter.
+#[test]
+fn options_that_hold_no_value_of_a_parameter_keep_it() -> TestResult {
+    let program = verified_program("options_of_a_kept_parameter", &[])?;
+    for name in ["start", "named", "reader"] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            !body.contains("SmeltUnknown>") && !body.contains("&SmeltUnknown"),
+            format!("`{name}` erases its parameter in:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a function made in a generic body is called with an
+/// element past the end of a list, by the body or by a function it is given to,
+/// and tells that it is not there. Wherever it was put in between: a variable, a
+/// record, a list, an object literal, another function.
+#[test]
+fn a_function_made_here_is_called_with_a_missing_element() -> TestResult {
+    verified_program("functions_called_with_a_missing_element", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: an element past the end of a `T[]` is `undefined`
+/// where any value is taken: a variable, an item, an argument.
+#[test]
+fn a_missing_element_is_undefined_in_an_erased_place() -> TestResult {
+    verified_program("missing_elements_in_erased_places", &[])?;
+    Ok(())
+}
+
 /// Behaviour, against Node: a value of a type parameter is a key, an index, a
 /// separator, and an object whose keys, values and properties are read.
 ///

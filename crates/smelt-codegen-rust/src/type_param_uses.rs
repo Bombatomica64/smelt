@@ -30,10 +30,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId, UnaryOp};
+use smelt_hir::{PrimitiveCastOp, Symbol, Type, TypeId, UnaryOp};
 use smelt_mir::{
-    BasicBlock, BodyOwner, Callee, FuncId, LocalDecl, LocalId, Mir, MirFunction, Operand, Place,
-    Rvalue, Statement, Terminator,
+    BasicBlock, BodyOwner, Callee, FuncId, LocalDecl, LocalId, Mir, MirBody, MirFunction, Operand,
+    Place, Rvalue, Statement, Terminator,
 };
 
 use crate::generic_bindings::type_param_occurs;
@@ -194,6 +194,11 @@ pub(crate) fn inspections<'held>(
             inspected: InspectedBody::of(mir, body.owner, (body.locals, body.blocks), missing),
         };
         walk.blocks(body.blocks, &mut found);
+        let return_ty = match body.owner {
+            BodyOwner::Function(_) => Some(function.return_ty),
+            BodyOwner::Closure(id) => mir.closure(id).map(|closure| closure.return_ty),
+        };
+        found.extend(return_ty.and_then(|ty| walk.lost_in_erased_slot(body, ty)));
         for id in closures_made(body.blocks) {
             if seen.insert(id)
                 && let Some(closure) = mir.body(BodyOwner::Closure(id))
@@ -345,6 +350,41 @@ impl BodyWalk<'_> {
         }
     }
 
+    /// The first value of the parameter that may be missing and that a slot of the
+    /// erased type takes in `body`, which returns a `return_ty`: as an argument, an
+    /// item or a property. It would hold the type argument's default there, where
+    /// JavaScript has `undefined`.
+    fn lost_in_erased_slot(&self, body: MirBody<'_>, return_ty: TypeId) -> Option<TypeParamUse> {
+        let mut lost = None;
+        crate::classify::for_each_operand_flow(
+            self.mir,
+            (body.locals, body.blocks),
+            return_ty,
+            true,
+            |operand, slot, _| {
+                let is_erased = matches!(self.payload_of(slot), Some(Type::Unknown));
+                if lost.is_none() && is_erased && self.is_missing_bare(operand) {
+                    lost = base_local(operand);
+                }
+            },
+        );
+        lost.map(|operand| TypeParamUse {
+            param: self.param,
+            site: Some(UseSite {
+                owner: self.owner,
+                block: 0,
+                statement: None,
+                operand: Some(operand),
+            }),
+            reason: UseReason::Inspected,
+        })
+    }
+
+    /// Whether `operand` is a bare value of the parameter that may be missing.
+    fn is_missing_bare(&self, operand: &Operand) -> bool {
+        self.is_bare(operand) && self.inspected.may_be_missing(operand, Question::Presence)
+    }
+
     /// The type of `local`.
     fn local_ty(&self, local: LocalId) -> Option<TypeId> {
         self.locals.get(local.index()).map(|decl| decl.ty)
@@ -393,6 +433,20 @@ impl BodyWalk<'_> {
         })
     }
 
+    /// Whether `value` is `record?.name` of a field that holds none
+    /// ([`Self::field_holds_none`]): whether the record is there is all it asks.
+    fn chains_past_none(&self, value: &Rvalue) -> bool {
+        let Rvalue::OptionalField { receiver, field } = value else {
+            return false;
+        };
+        receiver.local().is_some_and(|base| {
+            self.field_holds_none(&Operand::Copy(Place::Field {
+                base,
+                field: *field,
+            }))
+        })
+    }
+
     /// The declared type of the field `operand` reads, if it reads one that
     /// every arm of its owner declares alike.
     fn field_ty(&self, operand: &Operand) -> Option<TypeId> {
@@ -433,7 +487,18 @@ impl BodyWalk<'_> {
 
     /// The payload of a whole local's type, past every optional layer.
     fn payload(&self, operand: &Operand) -> Option<&Type> {
-        let ty = self.local_ty(operand.local()?)?;
+        self.payload_of(self.local_ty(operand.local()?)?)
+    }
+
+    /// [`Self::payload`] of a field too, as its record declares it. A parameter of
+    /// the record is no type of what it holds here.
+    fn read_payload(&self, operand: &Operand) -> Option<&Type> {
+        self.payload(operand)
+            .or_else(|| self.payload_of(self.field_ty(operand)?))
+    }
+
+    /// `ty` past every optional layer.
+    fn payload_of(&self, ty: TypeId) -> Option<&Type> {
         self.mir
             .types
             .get(smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0)
@@ -453,7 +518,7 @@ impl BodyWalk<'_> {
     /// `!x` and a branch on `x` never read into a `T` it holds.
     fn truthiness_is_presence(&self, operand: &Operand) -> bool {
         matches!(
-            self.payload(operand),
+            self.read_payload(operand),
             Some(
                 Type::List(_)
                     | Type::Set(_)
@@ -481,7 +546,7 @@ impl BodyWalk<'_> {
                     .is_some_and(|local| self.absent.contains(&local))
         };
         let never_nullish = |operand: &Operand| {
-            self.payload(operand).is_some_and(|kind| {
+            self.read_payload(operand).is_some_and(|kind| {
                 if let Type::Union(arms) = kind {
                     arms.iter()
                         .all(|arm| self.mir.types.get(*arm).is_some_and(is_never_nullish))
@@ -597,6 +662,9 @@ impl BodyWalk<'_> {
         if let Some(found) = self.fills_argument_list(value) {
             return Some(found);
         }
+        if let Some(given) = self.lost_in_erased_call(value) {
+            return Some((UseReason::Inspected, Some(given)));
+        }
         if generic_inspection::reinterprets_type_param(self.mir, self.locals, value, self.param) {
             return Some((
                 UseReason::Reinterpreted,
@@ -633,6 +701,21 @@ impl BodyWalk<'_> {
         let (_, name) = crate::generic_bindings::argument_list_slot(self.mir, signature)?;
         let given = list.is_some_and(|operand| self.is_bare(operand));
         (name == self.param && !given).then_some((UseReason::ArgumentList, base_local(callee)))
+    }
+
+    /// The value of the parameter that may be missing among the arguments of a call
+    /// of an erased function, which takes each of them erased.
+    fn lost_in_erased_call(&self, value: &Rvalue) -> Option<LocalId> {
+        let called = smelt_mir::list_escape::rvalue_called_operands(value);
+        // What an erased object has under a name has no type of its own.
+        let is_erased = called.iter().any(|callee| {
+            crate::place_types::operand_ty(self.mir, self.locals, callee)
+                .is_none_or(|ty| matches!(self.mir.types.get(ty), Some(Type::Unknown)))
+        });
+        if !is_erased {
+            return None;
+        }
+        Self::first_read(value, |operand| self.is_missing_bare(operand))
     }
 
     /// Whether `value` asks what a `T` holds, or fills a slot of it with
@@ -754,8 +837,8 @@ impl BodyWalk<'_> {
         if matches!(used.answer, Answer::Makes)
             || (!into_own && self.asks_nothing(used))
             || self.is_absence_test(value)
-            || matches!(value, Rvalue::Unary { op: UnaryOp::Not, operand }
-                if self.truthiness_is_presence(operand))
+            || truthiness_asked(value).is_some_and(|asked| self.truthiness_is_presence(asked))
+            || self.chains_past_none(value)
             || (into_own && dest.is_some_and(|ty| self.is_whole_in(ty, value)))
             || dest.is_some_and(|ty| {
                 generic_inspection::takes_union_arm(self.mir, self.locals, ty, value)
@@ -798,12 +881,7 @@ impl BodyWalk<'_> {
         // A missing one is lost there, but for an element read in place, which
         // gives the slot its own `undefined`.
         let lost = into_erased
-            .then(|| {
-                Self::first_read(value, |operand| {
-                    self.is_bare(operand)
-                        && self.inspected.may_be_missing(operand, Question::Presence)
-                })
-            })
+            .then(|| Self::first_read(value, |operand| self.is_missing_bare(operand)))
             .flatten();
         (!into_erased)
             .then_some(read)
@@ -1016,6 +1094,23 @@ fn type_argument_answers(used: &ItemUse<'_>, value: &Rvalue) -> bool {
                 | Rvalue::PyExtremum { .. }
         ),
         Answer::Makes | Answer::Moves | Answer::Keyed(_) | Answer::Passes | Answer::Reads => false,
+    }
+}
+
+/// The value `value` asks the truthiness of: `!x` or `Boolean(x)`.
+const fn truthiness_asked(value: &Rvalue) -> Option<&Operand> {
+    if let Rvalue::Unary {
+        op: UnaryOp::Not,
+        operand,
+    }
+    | Rvalue::PrimitiveCast {
+        op: PrimitiveCastOp::ToBool,
+        operand,
+    } = value
+    {
+        Some(operand)
+    } else {
+        None
     }
 }
 

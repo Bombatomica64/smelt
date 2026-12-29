@@ -37,6 +37,7 @@ pub mod Settled
 pub mod Sharing
 pub mod Shrink
 pub mod Store
+pub mod StoredParams
 pub mod Sum
 pub mod Table
 pub mod Tuples

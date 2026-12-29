@@ -6,6 +6,11 @@
 //! out of either. A variable the walk does not reach holds a value of its
 //! declared type, so a question about it has the answer of that value.
 //!
+//! A variable whose type has no value of a parameter in it, only functions that take
+//! or give one (`{ make?: (value: Date) => T }`), holds no missing one either
+//! ([`crate::stored_params`]). One is passed through it all the same when it holds a
+//! function made here, which may be called with it.
+//!
 //! Every operation counts, one this module knows nothing of included: a write to a
 //! property, a `Map`, a variable a closure captures, a call of a function another
 //! one returned. A function whose body is not known here is a maker of its own
@@ -28,7 +33,10 @@ use smelt_mir::{
     BodyOwner, Callee, LocalId, Mir, MirBody, Operand, Read, Rvalue, Statement, Terminator,
 };
 
-use crate::generic_bindings::visit_type_params;
+use crate::{
+    generic_bindings::visit_type_params,
+    stored_params::{may_hold_function, stores_type_param},
+};
 
 /// A variable of one body of a function: its own, or a closure's.
 pub(crate) type Variable = (BodyOwner, LocalId);
@@ -38,12 +46,32 @@ pub(crate) type Variable = (BodyOwner, LocalId);
 pub(crate) struct MissingFlow {
     /// The variables each one passes its value to.
     passes: HashMap<Variable, Vec<Variable>>,
+    /// Those whose type has a value of a type parameter in it.
+    storing: HashSet<Variable>,
+    /// Those a function can be in, by their type.
+    calling: HashSet<Variable>,
+    /// Those that hold a function made here, as it is made.
+    made: Vec<Variable>,
+    /// Those that may hold one ([`Self::settle`]).
+    own_functions: HashSet<Variable>,
+}
+
+/// Which variables a walk goes through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Through {
+    /// Those that may hold a missing value: what is asked of a variable, and what
+    /// a function answers.
+    Holding,
+    /// Every one that names a type parameter: which of the functions it is given a
+    /// function may call with a missing value.
+    All,
 }
 
 impl MissingFlow {
     /// Add what `body`, whose closures are made in it, passes.
     pub(crate) fn add_body(&mut self, mir: &Mir, body: MirBody<'_>) {
         let walk = Walk { mir, body };
+        walk.variables(self);
         for block in body.blocks {
             for statement in &block.statements {
                 walk.statement(self, statement);
@@ -54,15 +82,53 @@ impl MissingFlow {
         }
     }
 
-    /// The variables that `sources` reach, themselves included.
+    /// Find where the functions made here are, once every body is added. A call
+    /// through any variable one is in calls it, so what reaches that variable
+    /// reaches the function.
+    pub(crate) fn settle(&mut self) {
+        for made in std::mem::take(&mut self.made) {
+            let held_by = self.walk([made], |variable| self.calling.contains(variable));
+            for variable in held_by {
+                self.pass(variable, made);
+                self.own_functions.insert(variable);
+            }
+        }
+    }
+
+    /// Whether `variable` may hold a function made here.
+    pub(crate) fn holds_own_function(&self, variable: &Variable) -> bool {
+        self.own_functions.contains(variable)
+    }
+
+    /// The variables that `sources` reach `through` others, themselves included.
     pub(crate) fn reached_from(
         &self,
         sources: impl IntoIterator<Item = Variable>,
+        through: Through,
+    ) -> HashSet<Variable> {
+        self.walk(sources, |variable| match through {
+            Through::All => true,
+            // One of a type that is neither is where an element read in place was
+            // used up (`${items[i]}`), and is passed no further.
+            Through::Holding => {
+                self.storing.contains(variable)
+                    || self.holds_own_function(variable)
+                    || !self.calling.contains(variable)
+            }
+        })
+    }
+
+    /// The variables that `sources` reach through those that `keep`, which each
+    /// one of them does.
+    fn walk(
+        &self,
+        sources: impl IntoIterator<Item = Variable>,
+        keep: impl Fn(&Variable) -> bool,
     ) -> HashSet<Variable> {
         let mut pending: Vec<Variable> = sources.into_iter().collect();
         let mut reached = HashSet::new();
         while let Some(variable) = pending.pop() {
-            if reached.insert(variable) {
+            if keep(&variable) && reached.insert(variable) {
                 pending.extend(self.passes.get(&variable).into_iter().flatten().copied());
             }
         }
@@ -86,18 +152,39 @@ struct Walk<'mir> {
 }
 
 impl Walk<'_> {
-    /// The variable `local` of the body, when its type mentions a type
-    /// parameter.
+    /// Record what the types of the body's locals say of them.
+    fn variables(&self, flow: &mut MissingFlow) {
+        for index in 0..self.body.locals.len() {
+            let Ok(local) = u32::try_from(index).map(LocalId) else {
+                continue;
+            };
+            let Some(ty) = self.mentioned_type(local) else {
+                continue;
+            };
+            if stores_type_param(self.mir, ty) {
+                flow.storing.insert((self.body.owner, local));
+            }
+            if may_hold_function(self.mir, ty) {
+                flow.calling.insert((self.body.owner, local));
+            }
+        }
+    }
+
+    /// The variable `local` of the body, when a missing value or a function that
+    /// is called with one can be in it.
     fn variable(&self, local: LocalId) -> Option<Variable> {
         self.mentioned_type(local).map(|_| (self.body.owner, local))
     }
 
-    /// The type of `local`, when it mentions a type parameter.
+    /// The type of `local`, when it mentions a type parameter or can hold a
+    /// function that takes one, as an erased value can.
     fn mentioned_type(&self, local: LocalId) -> Option<TypeId> {
         self.body
             .local_decl(local)
             .map(|decl| decl.ty)
-            .filter(|ty| visit_type_params(self.mir, *ty, &mut |_| true))
+            .filter(|ty| {
+                visit_type_params(self.mir, *ty, &mut |_| true) || may_hold_function(self.mir, *ty)
+            })
     }
 
     /// Whether `local` may hold a value it is given later: a container, or a
@@ -178,6 +265,7 @@ impl Walk<'_> {
         let Some(held) = dest.and_then(|local| self.variable(local)) else {
             return;
         };
+        flow.made.push(held);
         for param in inner.body.params {
             if let Some(given) = inner.variable(*param) {
                 flow.pass(held, given);

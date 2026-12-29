@@ -46,7 +46,7 @@ use crate::{
     classify::SlotOwner,
     generic_bindings::visit_type_params,
     id_index,
-    missing_flow::{MissingFlow, Variable},
+    missing_flow::{MissingFlow, Through, Variable},
     type_param_uses::UseReason,
 };
 
@@ -56,10 +56,10 @@ use crate::{
 pub(crate) struct MissingElements {
     /// The variables that may hold one, of each such function: it makes one, or
     /// calls a function that does.
-    variables: HashMap<FuncId, HashSet<Variable>>,
+    variables: Reached,
     /// The same with those that may hold a slot a write past the end of a list
     /// filled ([`Question::Text`]).
-    with_filled: HashMap<FuncId, HashSet<Variable>>,
+    with_filled: Reached,
     /// The functions that ask something of a value of a type parameter they are
     /// given: one that only stores it, or hands it back, asks nothing.
     asking: HashSet<FuncId>,
@@ -234,39 +234,59 @@ fn asks(mir: &Mir, function: &MirFunction, asking: &HashSet<FuncId>) -> bool {
 enum Part {
     /// In what it returns.
     Result,
-    /// In the container given as the parameter at this position.
+    /// In the container given as the parameter at this position, or in what it
+    /// calls a function given there with.
     Param(usize),
 }
+
+/// Variables of each function.
+type Reached = HashMap<FuncId, HashSet<Variable>>;
 
 /// The variables of each function that may hold a missing value, to a fixpoint
 /// over the calls between functions, as far as `asked` is concerned. A function
 /// without any is not named.
-fn reached_in(
+fn reached_in(mir: &Mir, searched: &[(FuncId, Search<'_>)], asked: Question) -> Reached {
+    let called = settle_reached(mir, searched, asked, None);
+    settle_reached(mir, searched, asked, Some(&called))
+}
+
+/// [`reached_in`] where `called` names the parameters through which a function may
+/// call one it was given with a missing value; without it, those very parameters,
+/// among all that the missing values pass through.
+fn settle_reached(
     mir: &Mir,
     searched: &[(FuncId, Search<'_>)],
     asked: Question,
-) -> HashMap<FuncId, HashSet<Variable>> {
+    called: Option<&Reached>,
+) -> Reached {
+    let through = called.map_or(Through::All, |_| Through::Holding);
     let by_id: HashMap<FuncId, &Search<'_>> =
         searched.iter().map(|(id, search)| (*id, search)).collect();
-    let mut found: HashMap<FuncId, HashSet<Variable>> = HashMap::new();
+    let mut found = Reached::new();
     let mut grows = true;
     while grows {
         grows = false;
         for (id, search) in searched {
-            let reached = search.reached(asked, |callee, part| {
-                let holds = |variable: &Variable| {
-                    found
+            let reached = search.reached(asked, through, |callee, part, given| {
+                let is_in = |within: &Reached, variable: &Variable| {
+                    within
                         .get(&callee)
                         .is_some_and(|variables| variables.contains(variable))
                 };
+                let holds = |variable: &Variable| is_in(&found, variable);
                 match part {
-                    Part::Result => by_id.get(&callee).is_some_and(|called| {
-                        called.returns_missing || called.returned.iter().any(holds)
+                    Part::Result => by_id.get(&callee).is_some_and(|function| {
+                        function.returns_missing || function.returned.iter().any(holds)
                     }),
                     Part::Param(at) => mir
                         .function(callee)
                         .and_then(|function| function.params.get(at))
-                        .is_some_and(|param| holds(&(BodyOwner::Function(callee), *param))),
+                        .is_some_and(|param| {
+                            let received = (BodyOwner::Function(callee), *param);
+                            holds(&received)
+                                || (search.flow.holds_own_function(given)
+                                    && called.is_some_and(|within| is_in(within, &received)))
+                        }),
                 }
             });
             if found.get(id).map_or(0, HashSet::len) < reached.len() {
@@ -358,12 +378,18 @@ impl<'mir> Search<'mir> {
             }
         }
         search.returns_missing |= search.returns_element(function.return_ty, body.blocks);
+        search.flow.settle();
         search
     }
 
     /// The variables that may hold a missing value, when the callees leave one in
     /// the parts `leaves` says, as far as `asked` is concerned.
-    fn reached(&self, asked: Question, leaves: impl Fn(FuncId, Part) -> bool) -> HashSet<Variable> {
+    fn reached(
+        &self,
+        asked: Question,
+        through: Through,
+        leaves: impl Fn(FuncId, Part, &Variable) -> bool,
+    ) -> HashSet<Variable> {
         let filled: &[Variable] = match asked {
             Question::Presence => &[],
             Question::Text => &self.filled,
@@ -371,10 +397,10 @@ impl<'mir> Search<'mir> {
         let given = self
             .left_by
             .iter()
-            .filter(|(callee, part, _)| leaves(*callee, *part))
+            .filter(|(callee, part, variable)| leaves(*callee, *part, variable))
             .map(|(_, _, variable)| *variable);
-        self.flow
-            .reached_from(self.left_in.iter().chain(filled).copied().chain(given))
+        let sources = self.left_in.iter().chain(filled).copied().chain(given);
+        self.flow.reached_from(sources, through)
     }
 
     /// Record that a missing value is left in `local` of `body` when `made`.
@@ -663,6 +689,7 @@ impl<'mir> Search<'mir> {
                 self.left_in.push((body.owner, dest));
             }
         }
+        let called = smelt_mir::list_escape::rvalue_called_operands(value);
         let runs_unknown_code = matches!(
             value,
             Rvalue::UnionMethod { .. }
@@ -670,12 +697,17 @@ impl<'mir> Search<'mir> {
                 | Rvalue::BoundField { .. }
                 | Rvalue::ExternalClassInstance { .. }
                 | Rvalue::GeneratorYield { .. }
-        ) || smelt_mir::list_escape::rvalue_called_operands(value)
-            .into_iter()
+        ) || called
+            .iter()
             .any(|operand| self.unknown_function(body, operand, own));
         if runs_unknown_code {
+            // The function called is not given to itself.
             let mut given = Vec::new();
-            value.reads(|operand| given.extend(self.container(body, operand)));
+            value.reads(|operand| {
+                if !called.iter().any(|callee| std::ptr::eq(*callee, operand)) {
+                    given.extend(self.container(body, operand));
+                }
+            });
             self.unknown_code(body, given, dest);
         }
         // An element put into a container as it is read (`held.push(items[i])`).
@@ -818,8 +850,9 @@ impl<'mir> Search<'mir> {
         crate::type_param_uses::base_local(operand).filter(|_| self.fillable(body, operand))
     }
 
-    /// Whether a callee can leave a missing value in `operand`: a container that
-    /// mentions a type parameter, not a bare value of one.
+    /// Whether a callee can leave a missing value in `operand`, or call it with
+    /// one: a container or a function that mentions a type parameter, not a bare
+    /// value of one. One that can hold none is no part of the flow.
     fn fillable(&self, body: MirBody<'_>, operand: &Operand) -> bool {
         let Some(place) = operand.place() else {
             return false;
@@ -829,10 +862,7 @@ impl<'mir> Search<'mir> {
             found |= body.local_decl(local).is_some_and(|decl| {
                 let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, decl.ty).0;
                 self.mentions(payload)
-                    && !matches!(
-                        self.mir.types.get(payload),
-                        Some(Type::TypeParam { .. } | Type::Function(_))
-                    )
+                    && !matches!(self.mir.types.get(payload), Some(Type::TypeParam { .. }))
             });
         });
         found

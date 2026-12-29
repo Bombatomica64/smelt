@@ -1,0 +1,272 @@
+-- Which variables can have a missing element in them, by their type alone?
+--
+-- A list read past its end gives `undefined`, which is no value of the type parameter the list is of. A function that
+-- takes or gives a `T` has no value of `T` in it, and nor has a record all of whose fields are such functions.
+-- `stores_type_param` in stored_params.rs reads the fields of a record to tell. A record it is reading already, and one
+-- whose fields it does not know, it takes to hold every parameter its arguments mention.
+--
+-- `free_sound`: where the answer is no, every value is one of the type as far as missing elements go, so whatever
+-- is passed to such a variable leaves it whole. `passed_sound`: so `MissingFlow::reached_from`, which stops at such a
+-- variable, still reaches all that a missing element can be in, in every run and in any order.
+--
+-- A function made in the body can be called with a missing element. That is a definition of its parameter, which the
+-- Rust finds by reaching the variable the function is in, so it goes through such a variable whatever its type
+-- (`MissingFlow::holds_own_function`). That it finds each is trusted, as it is that every definition is there.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Default use In
+from smelt.HeldValues use Fine, Gives, Program, Runs, Source, assign, either, element, first, given, gives_sound, gives_typed, held, name, put, read, second, start
+from smelt.TypeTests use Value
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub data Ty : Type 0 where
+  plain : Ty                      -- a number, a text, an object without a parameter
+  function : Ty                   -- whatever it takes and gives
+  param : ℕ → Ty
+  one : Ty → Ty                   -- a list, a set, an optional
+  both : Ty → Ty → Ty             -- a map, a union, a tuple
+  record_ : ℕ → (ℕ → Ty) → Ty     -- a record at the arguments of its parameters
+
+-- the types of the fields of each record, and the parameters it declares
+abbrev pub Fields : Type 0
+Fields = ℕ → List Ty
+
+abbrev pub Declared : Type 0
+Declared = ℕ → List ℕ
+
+unfoldable pub any : {A : Type 0} → (A → Bool) → List A → Bool
+any f [] = false
+any f (x ∷ xs) = f x || any f xs
+
+-- where a type is written: in the function, or in a record at these arguments
+pub data Env : Type 0 where
+  top : Env
+  under : (ℕ → Ty) → Env → Env
+
+-- a value of the type has one of the parameter q of the function in it
+pub data Holds (F : Fields) : Env → Ty → ℕ → Type 0 where
+  here : {q : ℕ} → Holds F top (param q) q
+  up : {b : ℕ → Ty} {e : Env} {p q : ℕ} → Holds F e (b p) q → Holds F (under b e) (param p) q
+  item : {e : Env} {t : Ty} {q : ℕ} → Holds F e t q → Holds F e (one t) q
+  key : {e : Env} {t u : Ty} {q : ℕ} → Holds F e t q → Holds F e (both t u) q
+  value : {e : Env} {t u : Ty} {q : ℕ} → Holds F e u q → Holds F e (both t u) q
+  field : {e : Env} {r : ℕ} {b : ℕ → Ty} {t : Ty} {q : ℕ}
+    → In t (F r) → Holds F (under b e) t q → Holds F e (record_ r b) q
+
+-- is the parameter p mentioned outside a function type, the arguments of every record included?
+unfoldable pub occurs : Declared → Ty → ℕ → Bool
+occurs P plain p = false
+occurs P function p = false
+occurs P (param q) p = eqb q p
+occurs P (one t) p = occurs P t p
+occurs P (both t u) p = occurs P t p || occurs P u p
+occurs P (record_ r b) p = any (λ x. occurs P (b x) p) (P r)
+
+unfoldable pub member : ℕ → List ℕ → Bool
+member r rs = any (λ x. eqb x r) rs
+
+-- the walk: `inside` are the records being read, n bounds how deep it goes
+unfoldable pub names : Fields → Declared → ℕ → List ℕ → Ty → ℕ → Bool
+names F P n inside plain p = false
+names F P n inside function p = false
+names F P n inside (param q) p = eqb q p
+names F P n inside (one t) p = names F P n inside t p
+names F P n inside (both t u) p = names F P n inside t p || names F P n inside u p
+names F P zero inside (record_ r b) p = occurs P (record_ r b) p
+names F P (suc n) inside (record_ r b) p =
+    cond (member r inside) (occurs P (record_ r b) p)
+      (any (λ x. any (λ t. names F P n (r ∷ inside) t x) (F r) && names F P (suc n) inside (b x) p) (P r))
+
+left_true : (a b : Bool) → a ≡ true → (a || b) ≡ true
+left_true true b e = refl
+left_true false b e = absurd (grind_qf e)
+
+right_true : (a b : Bool) → b ≡ true → (a || b) ≡ true
+right_true true b e = refl
+right_true false b e = e
+
+both_true : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+both_true true b e h = h
+both_true false b e h = absurd (grind_qf e)
+
+split : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+split true b e = (refl, e)
+split false b e = absurd (grind_qf e)
+
+one_of : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+one_of true b e = inl refl
+one_of false b e = inr e
+
+or_wider : (a b c d : Bool) → (a ≡ true → c ≡ true) → (b ≡ true → d ≡ true) → (a || b) ≡ true → (c || d) ≡ true
+or_wider a b c d f g e = go (one_of a b e)
+  where
+    go : (a ≡ true) ⊎ (b ≡ true) → (c || d) ≡ true
+    go (inl h) = left_true c d (f h)
+    go (inr h) = right_true c d (g h)
+
+itself : (x : ℕ) → eqb x x ≡ true
+itself x = (eqb-eq-true_iff x x).1 refl
+
+found_any : {A : Type 0} (f : A → Bool) (xs : List A) (x : A) → In x xs → f x ≡ true → any f xs ≡ true
+unfolding any
+found_any f [] x i e = absurd i
+found_any f (y ∷ ys) x (inl p) e =
+    left_true (f y) (any f ys) (subst (λ z. f z ≡ true) (sym p) e)
+found_any f (y ∷ ys) x (inr i) e = right_true (f y) (any f ys) (found_any f ys x i e)
+
+wider : {A : Type 0} (f g : A → Bool) → ((x : A) → f x ≡ true → g x ≡ true)
+    → (xs : List A) → any f xs ≡ true → any g xs ≡ true
+unfolding any
+wider f g h [] e = absurd (grind_qf e)
+wider f g h (x ∷ xs) e =
+    or_wider (f x) (any f xs) (g x) (any g xs) (h x) (wider f g h xs) e
+
+-- the walk finds no parameter that is not written there
+names_occurs : (F : Fields) (P : Declared) (n : ℕ) (inside : List ℕ) (t : Ty) (p : ℕ)
+    → names F P n inside t p ≡ true → occurs P t p ≡ true
+unfolding names occurs
+names_occurs F P n inside plain p e = e
+names_occurs F P n inside function p e = e
+names_occurs F P n inside (param q) p e = e
+names_occurs F P n inside (one t) p e = names_occurs F P n inside t p e
+names_occurs F P n inside (both t u) p e =
+    or_wider (names F P n inside t p) (names F P n inside u p) (occurs P t p) (occurs P u p)
+      (names_occurs F P n inside t p) (names_occurs F P n inside u p) e
+names_occurs F P zero inside (record_ r b) p e = e
+names_occurs F P (suc n) inside (record_ r b) p e =
+    go (λ x. names_occurs F P (suc n) inside (b x) p) (member r inside) e
+  where
+    reads : ℕ → Bool
+    reads x = any (λ t. names F P n (r ∷ inside) t x) (F r)
+    go : ((x : ℕ) → names F P (suc n) inside (b x) p ≡ true → occurs P (b x) p ≡ true)
+        → (c : Bool)
+        → cond c (occurs P (record_ r b) p) (any (λ x. reads x && names F P (suc n) inside (b x) p) (P r)) ≡ true
+        → any (λ x. occurs P (b x) p) (P r) ≡ true
+    go ih true h = h
+    go ih false h =
+        wider (λ x. reads x && names F P (suc n) inside (b x) p) (λ x. occurs P (b x) p)
+          (λ x k. ih x (split (reads x) (names F P (suc n) inside (b x) p) k).1) (P r) h
+
+-- the fields of a record mention its own parameters
+abbrev pub Closed : Fields → Declared → Type 0
+Closed F P = (r : ℕ) (t : Ty) (p : ℕ) → In t (F r) → occurs P t p ≡ true → In p (P r)
+
+-- how deep the walk was, and what it was reading, at each record around the place
+Notes : Env → Type 0
+Notes top = Unit
+Notes (under b e) = (ℕ × List ℕ) × Notes e
+
+-- the parameter p there is the parameter q of the function, as the walk sees it
+Meets : (F : Fields) (P : Declared) (e : Env) → Notes e → ℕ → ℕ → Type 0
+unfolding Notes
+Meets F P top ν p q = p ≡ q
+Meets F P (under b e) ν p q = (x : ℕ) × (names F P ν.0.0 ν.0.1 (b p) x ≡ true) × Meets F P e ν.1 x q
+
+found : (F : Fields) (P : Declared) → Closed F P → {e : Env} {t : Ty} {q : ℕ} → Holds F e t q
+    → (n : ℕ) (inside : List ℕ) (ν : Notes e) → (p : ℕ) × (names F P n inside t p ≡ true) × Meets F P e ν p q
+unfolding names occurs Notes Meets
+found F P c (here {q = q}) n inside ν = (q, itself q, refl)
+found F P c (up {p = p} h) n inside ν = (p, itself p, found F P c h ν.0.0 ν.0.1 ν.1)
+found F P c (item h) n inside ν = found F P c h n inside ν
+found F P c (key {t = t} {u = u} h) n inside ν =
+    let r = found F P c h n inside ν in
+    (r.0, left_true (names F P n inside t r.0) (names F P n inside u r.0) r.1, r.2)
+found F P c (value {t = t} {u = u} h) n inside ν =
+    let r = found F P c h n inside ν in
+    (r.0, right_true (names F P n inside t r.0) (names F P n inside u r.0) r.1, r.2)
+found F P c (field {e = e} {r = r} {b = b} {t = t} {q = q} i h) n inside ν = go (λ m o μ. found F P c h m o μ) n
+  where
+    Inner : Type 0
+    Inner = (m : ℕ) (o : List ℕ) (μ : Notes (under b e)) → (p : ℕ) × (names F P m o t p ≡ true) × Meets F P (under b e) μ p q
+    -- a record the walk does not go into
+    whole : Inner → (x : ℕ) × (occurs P (record_ r b) x ≡ true) × Meets F P e ν x q
+    whole ih =
+        let k = ih zero [] ((zero, []), ν) in
+        (k.2.0,
+          found_any (λ x. occurs P (b x) k.2.0) (P r) k.0
+            (c r t k.0 i (names_occurs F P zero [] t k.0 k.1)) (names_occurs F P zero [] (b k.0) k.2.0 k.2.1),
+          k.2.2)
+    go : Inner → (m : ℕ) → (x : ℕ) × (names F P m inside (record_ r b) x ≡ true) × Meets F P e ν x q
+    go ih zero = whole ih
+    go ih (suc m) = pick (member r inside) refl
+      where
+        pick : (d : Bool) → member r inside ≡ d
+            → (x : ℕ) × (names F P (suc m) inside (record_ r b) x ≡ true) × Meets F P e ν x q
+        pick true s = (let w = whole ih in (w.0, subst (λ d. cond d (occurs P (record_ r b) w.0) (any (λ x. any (λ t. names F P m (r ∷ inside) t x) (F r) && names F P (suc m) inside (b x) w.0) (P r)) ≡ true) (sym s) w.1, w.2))
+        pick false s =
+            let k = ih m (r ∷ inside) ((suc m, inside), ν) in
+            let l = found_any (λ x. any (λ t. names F P m (r ∷ inside) t x) (F r) && names F P (suc m) inside (b x) k.2.0) (P r) k.0
+                  (c r t k.0 i (names_occurs F P m (r ∷ inside) t k.0 k.1))
+                  (both_true (any (λ t. names F P m (r ∷ inside) t k.0) (F r)) (names F P (suc m) inside (b k.0) k.2.0)
+                    (found_any (λ t. names F P m (r ∷ inside) t k.0) (F r) t i k.1) k.2.1) in
+            (k.2.0, subst (λ d. cond d (occurs P (record_ r b) k.2.0) (any (λ x. any (λ t. names F P m (r ∷ inside) t x) (F r) && names F P (suc m) inside (b x) k.2.0) (P r)) ≡ true) (sym s) l, k.2.2)
+
+-- does a value of type t have one of a parameter in it, of those the function has?
+unfoldable pub stores : Fields → Declared → ℕ → List ℕ → Ty → Bool
+stores F P n Q t = any (λ q. names F P n [] t q) Q
+
+-- where the answer is no, it has none
+pub free_sound : (F : Fields) (P : Declared) → Closed F P → (n : ℕ) (Q : List ℕ) (t : Ty)
+    → stores F P n Q t ≡ false → (q : ℕ) → In q Q → Holds F top t q → ⊥
+unfolding stores Meets Notes
+free_sound F P c n Q t e q i h =
+    let k = found F P c h n [] tt in
+    absurd (grind_qf (e, found_any (λ x. names F P n [] t x) Q q i (subst (λ x. names F P n [] t x ≡ true) k.2 k.1)))
+
+-- A value fits a type when each part of it that is of a parameter is there. `Fit q v` is that for the parts of q.
+abbrev pub Fits : Fields → List ℕ → (ℕ → Value → Type 0) → (ℕ → Ty) → ℕ → Value → Type 0
+Fits F Q Fit T ty v = (q : ℕ) → In q Q → Holds F top (T ty) q → Fit q v
+
+-- the walk stops at a variable of a type that stores none: a definition of it needs no look
+unfoldable pub stopped : (ℕ → Bool) → (ℕ → Bool) → Program → Bool
+stopped stored s [] = true
+stopped stored s (d ∷ ds) = (not (s d.0) || (not (stored d.0) || gives_typed s d.1)) && stopped stored s ds
+
+either_way : (a b c : Bool) → (not a || (not b || c)) ≡ true → a ≡ true → (b ≡ false) ⊎ (c ≡ true)
+either_way true false c e h = inl refl
+either_way true true c e h = inr e
+either_way false b c e h = absurd (grind_qf h)
+
+defined : (stored s : ℕ → Bool) (p : Program) (d : ℕ × Source) → stopped stored s p ≡ true → In d p
+    → s d.0 ≡ true → (stored d.0 ≡ false) ⊎ (gives_typed s d.1 ≡ true)
+unfolding stopped
+defined stored s [] d c i h = absurd i
+defined stored s (x ∷ xs) d c (inl q) h =
+    subst (λ y. (stored y.0 ≡ false) ⊎ (gives_typed s y.1 ≡ true)) q
+      (either_way (s x.0) (stored x.0) (gives_typed s x.1)
+        (split (not (s x.0) || (not (stored x.0) || gives_typed s x.1)) (stopped stored s xs) c).0
+        (subst (λ y. s y.0 ≡ true) (sym q) h))
+defined stored s (x ∷ xs) d c (inr i) h =
+    defined stored s xs d (split (not (s x.0) || (not (stored x.0) || gives_typed s x.1)) (stopped stored s xs) c).1 i h
+
+-- What the walk does not reach fits its type, at every point of every run.
+pub passed_sound : (F : Fields) (P : Declared) → Closed F P → (n : ℕ) (Q : List ℕ)
+    (Fit : ℕ → Value → Type 0) (T : ℕ → Ty) (D : ℕ → ℕ) (s : ℕ → Bool) (p : Program)
+    → stopped (λ x. stores F P n Q (T (D x))) s p ≡ true
+    → (σ : ℕ → Option Value) → Runs (Fits F Q Fit T) D p σ
+    → (x : ℕ) → s x ≡ true → Fine (Fits F Q Fit T) (D x) (σ x)
+unfolding Fine put
+passed_sound F P c n Q Fit T D s p e σ start x h = tt
+passed_sound F P c n Q Fit T D s p e σ (assign {σ = τ} {x = y} {m = m} {o = o} r i g) x h =
+    go (eqb x y) refl (passed_sound F P c n Q Fit T D s p e τ r)
+  where
+    Has : ℕ → Value → Type 0
+    Has = Fits F Q Fit T
+    whatever : (w : Option Value) → stores F P n Q (T (D y)) ≡ false → Fine Has (D y) w
+    whatever none k = tt
+    whatever (some v) k = λ q j a. absurd (free_sound F P c n Q (T (D y)) k q j a)
+    pick : ((z : ℕ) → s z ≡ true → Fine Has (D z) (τ z))
+        → (stores F P n Q (T (D y)) ≡ false) ⊎ (gives_typed s m ≡ true) → Fine Has (D y) o
+    pick old (inl k) = whatever o k
+    pick old (inr k) = gives_sound Has D s τ (D y) old m o k g
+    go : (b : Bool) → eqb x y ≡ b → ((z : ℕ) → s z ≡ true → Fine Has (D z) (τ z))
+        → Fine Has (D x) (cond b o (τ x))
+    go false k old = old x h
+    go true k old =
+        let q : x ≡ y = (eqb-eq-true_iff x y).0 k in
+        subst (λ z. Fine Has (D z) o) (sym q)
+          (pick old (defined (λ z. stores F P n Q (T (D z))) s p (y, m) e i (subst (λ z. s z ≡ true) q h)))
