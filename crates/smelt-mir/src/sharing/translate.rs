@@ -24,7 +24,7 @@ use smelt_hir::{Symbol, Type, TypeId, UnknownKind};
 
 use super::signatures::{Signatures, Taken, is_handle};
 use super::uses::{Held, converts_a_parameter};
-use super::{Block, Body, Key, Name, Site, Step};
+use super::{Block, Body, Name, Site, Step};
 use crate::absent_locals::{Absent, absent_only_locals, operand_absence};
 use crate::borrow_region::{BodyNames, FieldNames};
 use crate::definite_assignment::yield_edges;
@@ -425,7 +425,12 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     fn site(&mut self, to: Name, from: Name) {
         let site: Site = self.model.sites.len();
         self.model.sites.push(self.spot);
-        self.step(Step::Site { site, to, from });
+        self.step(Step::Site {
+            site,
+            to,
+            from,
+            path: Vec::new(),
+        });
     }
 
     /// Whether `place` is an element of a list that can be read where it is: its
@@ -463,7 +468,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             site,
             to,
             from,
-            path: vec![Key::Behind],
+            path: Vec::new(),
         });
     }
 

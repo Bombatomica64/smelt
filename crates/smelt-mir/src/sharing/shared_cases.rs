@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::check::settled;
 use super::decide_tests::{compare, open_model};
 use super::search::Cost;
-use super::{Answer, Block, Body, Key, Name, Step};
+use super::{Answer, Block, Body, Name, Path, Step};
 
 /// The cases, as `AnTT` reads them.
 const CASES: &str = include_str!(concat!(
@@ -65,6 +65,20 @@ fn number(value: &Value) -> Result<usize, String> {
         .ok_or_else(|| format!("{value} is no number"))
 }
 
+/// A part of the value of a name: the name and the fields, with a point before
+/// each. A field is written as its number.
+fn part(entry: &Value, names: &mut Numbers) -> Result<(Name, Path), String> {
+    let text = entry
+        .as_str()
+        .ok_or_else(|| format!("{entry} is no name"))?;
+    let (name, fields) = text.split_once('.').unwrap_or((text, ""));
+    let path = fields.split_terminator('.').map(str::parse::<usize>);
+    let path = path
+        .collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())?;
+    Ok((names.of(&Value::from(name))?, path))
+}
+
 /// One step. `places` counts the values made so far.
 fn step(
     entry: &Value,
@@ -81,19 +95,35 @@ fn step(
                 name: names.of(name)?,
             })
         }
-        (Some("change"), Some([name])) => Ok(Step::Change(names.of(name)?, Vec::new())),
-        (Some("look"), Some([name])) => Ok(Step::Look(names.of(name)?, Vec::new())),
-        (Some("site"), Some([site, to, from])) => Ok(Step::Site {
-            site: sites.of(site)?,
-            to: names.of(to)?,
-            from: names.of(from)?,
-        }),
-        (Some("part"), Some([site, to, from])) => Ok(Step::Part {
-            site: sites.of(site)?,
-            to: names.of(to)?,
-            from: names.of(from)?,
-            path: vec![Key::Behind],
-        }),
+        (Some("change"), Some([name])) => {
+            part(name, names).map(|(name, path)| Step::Change(name, path))
+        }
+        (Some("store"), Some([name])) => {
+            part(name, names).map(|(name, path)| Step::Store(name, path))
+        }
+        (Some("look"), Some([name])) => {
+            part(name, names).map(|(name, path)| Step::Look(name, path))
+        }
+        (Some(kind @ ("site" | "part")), Some([site, filled, read])) => {
+            let site = sites.of(site)?;
+            let to = names.of(filled)?;
+            let (from, path) = part(read, names)?;
+            Ok(if kind == "site" {
+                Step::Site {
+                    site,
+                    to,
+                    from,
+                    path,
+                }
+            } else {
+                Step::Part {
+                    site,
+                    to,
+                    from,
+                    path,
+                }
+            })
+        }
         (Some("ends"), Some([parts])) => Ok(Step::Ends(sites.all(parts)?)),
         (Some("call"), Some([function, args])) => Ok(Step::Call {
             function: number(function)?,

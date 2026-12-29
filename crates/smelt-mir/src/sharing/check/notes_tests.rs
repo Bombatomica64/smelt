@@ -1,8 +1,9 @@
 //! Notes that say too little: [`Notes::of`] never gives them, so no program
 //! shows that [`Decided::settles`] refuses them.
 
+use super::super::region::Later;
 use super::super::{Answer, Block, Body, Step};
-use super::{Decided, Live, Notes, Reach};
+use super::{Decided, Notes, Reach};
 
 /// The name filled first, which owns its value.
 const FIRST: usize = 0;
@@ -21,6 +22,7 @@ fn handed_on(rest: Vec<Step>, second_owns: bool) -> (Body, Answer) {
             site: 0,
             to: SECOND,
             from: FIRST,
+            path: Vec::new(),
         },
     ];
     let body = Body {
@@ -66,6 +68,6 @@ fn a_later_use_that_the_block_does_not_know_is_refused() {
         function: 0,
     };
     let mut notes = Notes::of(&body, decided);
-    notes.live = vec![Live::new(); 2];
+    notes.live = vec![Later::default(); 2];
     assert!(!decided.settles(&body, &notes));
 }

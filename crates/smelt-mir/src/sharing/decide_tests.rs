@@ -12,7 +12,7 @@ use super::runs::Prices;
 use super::search::{Cost, Method};
 use super::table::witness_of;
 use super::translate::{Model, Spot};
-use super::{Answer, Block, Body, Key, Step};
+use super::{Answer, Block, Body, Path, Step};
 use crate::{BlockId, BodyOwner, FuncId};
 
 /// The first number of a place that makes a value.
@@ -155,6 +155,11 @@ impl Numbers {
         [1, 2, 3][self.below(3)]
     }
 
+    /// Fewer than `end` fields, each one of two.
+    fn path(&mut self, end: usize) -> Path {
+        (0..self.below(end)).map(|_| self.below(2)).collect()
+    }
+
     /// The next number below `end`.
     fn below(&mut self, end: usize) -> usize {
         self.0 = self
@@ -191,8 +196,8 @@ fn body(
                     place: FIRST_PLACE + 100 * (index + 1) + block.steps.len(),
                     name,
                 },
-                1 => Step::Change(name, Vec::new()),
-                2 => Step::Look(name, Vec::new()),
+                1 => Step::Change(name, numbers.path(3)),
+                2 => Step::Look(name, numbers.path(3)),
                 3 if callee.is_some() => Step::Call {
                     function: callee.unwrap_or(0),
                     args: vec![name, other],
@@ -203,19 +208,23 @@ fn body(
                         site: *sites - 1,
                         to: name,
                         from: other,
-                        path: vec![Key::Behind],
+                        path: numbers.path(3),
                     }
                 }
                 5 if *sites > 0 => Step::Ends(vec![numbers.below(*sites)]),
-                _ if *sites < 5 && name != other => {
+                6 if numbers.below(2) == 0 => Step::Store(name, numbers.path(3)),
+                // No value holds one of its own type: as many fields lead from
+                // one name to another as there are between their types.
+                _ if *sites < 5 && name != other && name % 3 >= other % 3 => {
                     *sites += 1;
                     Step::Site {
                         site: *sites - 1,
                         to: name,
                         from: other,
+                        path: (other % 3..name % 3).map(|_| numbers.below(2)).collect(),
                     }
                 }
-                _ => Step::Look(name, Vec::new()),
+                _ => Step::Look(name, numbers.path(3)),
             });
         }
         block
@@ -300,11 +309,13 @@ fn either_copies(first: usize) -> Body {
             site: first,
             to: 1,
             from: 0,
+            path: Vec::new(),
         },
         Step::Site {
             site: first + 1,
             to: 2,
             from: 1,
+            path: Vec::new(),
         },
         Step::Change(2, Vec::new()),
         Step::Change(0, Vec::new()),
@@ -328,6 +339,7 @@ fn has_to_copy(site: usize) -> Body {
             site,
             to: 1,
             from: 0,
+            path: Vec::new(),
         },
         Step::Change(1, Vec::new()),
         Step::Change(0, Vec::new()),
