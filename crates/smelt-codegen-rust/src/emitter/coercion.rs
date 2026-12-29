@@ -1265,16 +1265,11 @@ impl FunctionEmitter<'_> {
             // An erased value is no function, so `extract_function` below does
             // not apply.
             Some(Type::Function(function)) if self.is_iterable_thunk(function) => {
-                let Some(Type::Generator { yield_ty, .. }) = self.mir.types.get(function.return_ty) else {
-                    return Err(EmitError::new("an iterable thunk answers a generator"));
-                };
-                let steps = self.extract_generator(
-                    &RustExpr::path("smelt_iterator"),
+                let (steps, items) = self.erased_iteration(
+                    &RustExpr::path("smelt_erased_iterable").postfix(".clone()").owned(),
                     function.return_ty,
                     scope,
                 )?;
-                let items_ty = self.type_id(Type::List(*yield_ty))?;
-                let items = self.extract_rendered(&RustExpr::path("smelt_erased_iterable.clone()"), items_ty, scope)?;
                 let thunk_ty = self.rendered_type(target)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "{{ let smelt_erased_iterable = ({text}).into_smelt_unknown(); ::std::rc::Rc::new(move || {{ if let Some(smelt_iterator) = smelt_own_iterator(&smelt_erased_iterable) {{ return {steps}; }} let smelt_items: SmeltList<_> = {items}; smelt_live_iterator(move |smelt_at| smelt_items.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item))) }}) as {thunk_ty} }}",
@@ -1315,6 +1310,43 @@ impl FunctionEmitter<'_> {
                 "checked extraction from unknown expression `{text}` to {other:?} is not implemented yet", text = text.delimited()
             ))),
         }
+    }
+
+    /// [`Rvalue::ErasedIterate`]: the iterator of type `target` a loop over the
+    /// erased `value` steps. The value is read once, so its items are taken out
+    /// of it.
+    pub(super) fn erased_iterate_expr(
+        &self,
+        value: &Operand,
+        target: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let (steps, items) = self.erased_iteration(
+            &RustExpr::path("smelt_erased_iterable").owned(),
+            target,
+            &self.render_scope(),
+        )?;
+        Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+            "{{ let smelt_erased_iterable = {value}; if let Some(smelt_iterator) = smelt_own_iterator(&smelt_erased_iterable) {{ {steps} }} else {{ let smelt_items: SmeltList<_> = {items}; smelt_live_iterator(move |smelt_at| smelt_items.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item))) }} }}",
+            value = self.erase(value)?.delimited(), items = items.delimited(), steps = steps.delimited()
+        ))))
+    }
+
+    /// The two ways to step an erased iterable as the generator `target`: by the
+    /// iterator of its own, bound to `smelt_iterator`, and over the list of the
+    /// items of `iterable`.
+    fn erased_iteration(
+        &self,
+        iterable: &RustExpr,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<(RustExpr, RustExpr), EmitError> {
+        let Some(&Type::Generator { yield_ty, .. }) = self.mir.types.get(target) else {
+            return Err(EmitError::new("an erased value is iterated by a generator"));
+        };
+        let steps =
+            self.extract_generator(&RustExpr::path("smelt_iterator").owned(), target, scope)?;
+        let items = self.extract_rendered(iterable, self.type_id(Type::List(yield_ty))?, scope)?;
+        Ok((steps, items))
     }
 
     /// The erased `text` read as the iterator `target`: its protocol methods are

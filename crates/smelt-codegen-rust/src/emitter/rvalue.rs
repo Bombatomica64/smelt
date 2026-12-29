@@ -1115,6 +1115,7 @@ impl FunctionEmitter<'_> {
                 }
                 Ok(list)
             }
+            Rvalue::ErasedIterate { value: source } => self.erased_iterate_expr(source, dest_ty),
             Rvalue::ErasedArrayLike { value: source } => {
                 let items = RustExpr::atom(self.carrier_format(
                     self.carrier()?,
