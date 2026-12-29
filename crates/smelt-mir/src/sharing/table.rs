@@ -18,6 +18,7 @@ use super::signatures::{Exports, Signatures};
 use super::translate::{Model, Outside, Source, Spot};
 use super::views::{self, Views};
 use super::{Body, Name, Site};
+use crate::arm_fields::ArmFields;
 use crate::borrow_region::FieldNames;
 use crate::list_borrow::ListWrites;
 use crate::written_parameters::Parameter;
@@ -200,12 +201,14 @@ impl Program {
         let signatures = Signatures::of(mir, handles, exports);
         let writes = ListWrites::compute(mir);
         let fields = FieldNames::compute(mir);
+        let arms = ArmFields::compute(mir, handles);
         let model = Model::of(Source {
             mir,
             shared: handles,
             signatures: &signatures,
             writes: &writes,
             fields: &fields,
+            arms: &arms,
         });
         Self {
             model,

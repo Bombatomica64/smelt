@@ -150,3 +150,33 @@ fn a_value_is_lent_to_a_generic_function() {
     function f(item: string | number[]): string | number[] { return same(item) ? 'x' : item; }";
     assert_eq!(obstacles(erased), [Obstacle::UsedAgain]);
 }
+
+/// The two records of a union, and what `body` does with each `event` of a list.
+fn of_each_event(body: &str) -> String {
+    format!(
+        "interface Paid {{ kind: 'paid'; amount: number; tags: string[] }}
+        interface Left {{ kind: 'left'; after: number; tags: string[] }}
+        function f(events: (Paid | Left)[]) {{
+            let total = 0;
+            const kept: Paid[] = [];
+            for (const event of events) {{ {body} }}
+            return [total, kept.length];
+        }}"
+    )
+}
+
+/// A union that is narrowed to read a number of the arm is looked at where it is.
+#[test]
+fn a_union_that_is_narrowed_to_read_a_field_is_lent() {
+    let read = of_each_event(
+        "if (event.kind === 'paid') { total += event.amount; } else { total += event.after; }",
+    );
+    assert_eq!(obstacles(&read), []);
+}
+
+/// It is copied where the arm itself is kept.
+#[test]
+fn a_union_that_is_narrowed_to_keep_the_arm_is_copied() {
+    let kept = of_each_event("if (event.kind === 'paid') { kept.push(event); }");
+    assert_eq!(obstacles(&kept).len(), 1);
+}

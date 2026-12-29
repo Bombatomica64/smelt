@@ -28,6 +28,7 @@ use super::signatures::{Signatures, Taken, is_handle};
 use super::uses::{Held, converts_a_parameter, takes_contents};
 use super::{Block, Body, Key, Name, Site, Step};
 use crate::absent_locals::{Absent, absent_only_locals, operand_absence};
+use crate::arm_fields::{ArmFields, BodyArmFields};
 use crate::borrow_region::{BodyNames, FieldNames};
 use crate::definite_assignment::yield_edges;
 use crate::flow_graph::liveness::private_locals;
@@ -119,6 +120,9 @@ pub(super) struct Source<'mir> {
     /// The temporaries that only name a field: the generated code reads the field
     /// where the temporary is used.
     pub fields: &'mir FieldNames,
+    /// The narrowings that only serve to read a field: the generated code takes
+    /// the field where the union is.
+    pub arms: &'mir ArmFields,
 }
 
 impl Model {
@@ -249,6 +253,8 @@ struct Translation<'mir, 'model> {
     guards: HashSet<LocalId>,
     /// The temporaries that only name a field.
     fields: Option<&'mir BodyNames>,
+    /// The temporaries that hold one field of an arm, and not the arm.
+    arms: Option<&'mir BodyArmFields>,
     /// The lists that no name of the model holds, each with the name that stands
     /// for it.
     captured: HashMap<LocalId, Name>,
@@ -270,6 +276,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         Self {
             guards: guards(source, row, body),
             fields: source.fields.of(body.owner),
+            arms: source.arms.of(body.owner),
             captured: HashMap::new(),
             parts: Vec::new(),
             ended: Vec::new(),
@@ -722,7 +729,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             Statement::StorageLive(_) => {}
             Statement::Assign { dest, value } => {
                 if !self.names_again(*dest, value) && !self.names_element(*dest, value) {
-                    self.operation(value, Vec::new());
+                    if !self.reads_an_arm(*dest, value) {
+                        self.operation(value, Vec::new());
+                    }
                     if let Some(name) = self.named(*dest) {
                         self.fresh(name);
                     }
@@ -743,6 +752,19 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         self.leads_to(rest);
         self.blocks.push(Block::default());
         self.at = rest;
+    }
+
+    /// Whether `dest = value` narrows a union to read a field of it. The union is
+    /// looked at where it is, and the field is a value of its own.
+    fn reads_an_arm(&mut self, dest: LocalId, value: &Rvalue) -> bool {
+        if !self.arms.is_some_and(|arms| arms.contains_key(&dest)) {
+            return false;
+        }
+        let mut looks = Vec::new();
+        value.reads(|operand| self.operand(operand, false, &mut looks));
+        self.ends();
+        self.look(looks);
+        true
     }
 
     /// Whether `dest = value` names the value of another local, of the same type.

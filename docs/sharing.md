@@ -31,6 +31,7 @@ reached through itself (`node = node.children[0]` in a loop copies the handle).
 | --- | --- |
 | `y = x`, same type | a site from `x` to `y` |
 | `y = xs[i]`, an element of the type of `y` | a part from `xs` to `y`, at a site |
+| `y = x` narrowed to some records of its union, only to read one plain field (`arm_fields.rs`) | a look at `x`, then a new value for `y`: the field |
 | any other `y = op(..)` | what the operands say, then a new value for `y` |
 | an operand the operation holds on to, or makes its result of | a site into a name of its own that owns |
 | a value of a type parameter that the operation asks about | the same: the question is put to the erased value, and the conversion takes it |
