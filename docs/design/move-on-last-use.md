@@ -45,7 +45,6 @@ that takes a move for the end of a variable would forget the closure.
   and the closure has no variable then. What it captured is read there, later than MIR
   says. If the body can have given one of them up by then, the operation names the
   closure's variable;
-
 * an owned use takes the owned read `operand_expr`: a `move` is the place itself, a `copy`
   one `.clone()` and never two (`RustExpr::cloned_value` collapses a second copy). The
   optional unwrap after narrowing (`x.expect(..)`), `??` (`x.unwrap_or(..)`, `x.or(..)`) go

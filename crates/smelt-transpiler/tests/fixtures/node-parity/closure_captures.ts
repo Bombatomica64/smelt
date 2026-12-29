@@ -223,6 +223,33 @@ function searched(xs: string[], refused: string): string {
   return found.join();
 }
 
+// What the `try` handed on is still there for the closure of its `finally`.
+function finallyCloses(word: string, fails: boolean): string {
+  const text = word + "^";
+  const kept: string[] = [];
+  const later: Array<() => string> = [];
+  try {
+    kept.push(text);
+    if (fails) throw new Error(text);
+    kept.push(text + "2");
+  } catch (error) {
+    kept.push((error as Error).message + "c");
+  } finally {
+    later.push(() => text + kept.length);
+  }
+  return later.map((f) => f()).join() + kept.join();
+}
+
+// The next operation of the chain takes what the callback before it reads.
+function chained(xs: string[], word: string): string {
+  const take = (one: string) => [one, one + "2"];
+  const mark = word + "=";
+  const all = xs.map((x) => x + mark).concat(take(mark));
+  const last = word + ";";
+  const more = xs.map((x) => last + x).concat(last).filter((x) => x !== last);
+  return all.join() + more.join();
+}
+
 // Maps and sets given up by the body, still held by a closure.
 function collections(): string {
   const m = new Map<string, string>([["a", "1"], ["b", "2"]]);
@@ -259,6 +286,7 @@ async function main() {
   console.log(names.length, more(), more(), names.join());
   console.log(sorted(["c", "a", "b"], "b"), collections());
   console.log(searched(["a", "b", "c"], "b"), searched(["a", "b"], "z"));
+  console.log(finallyCloses("f", false), finallyCloses("f", true), chained(["a", "b"], "c"));
   const own = owner();
   console.log(own(), own(), own());
   const [put, show] = together();
