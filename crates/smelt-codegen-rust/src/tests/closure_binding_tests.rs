@@ -11,13 +11,13 @@
 
 use super::*;
 
-/// The local the push reads, from `let smelt_push_item = <local>.clone();`.
+/// The local the push takes, from `let smelt_push_item = <local>;`.
 fn pushed_local(body: &str) -> &str {
     let (_, rest) = body
         .split_once("let smelt_push_item = ")
         .unwrap_or_else(|| panic!("the push renders its item: {body}"));
-    rest.split_once(".clone()")
-        .unwrap_or_else(|| panic!("the push clones its item: {body}"))
+    rest.split_once(';')
+        .unwrap_or_else(|| panic!("the push takes its item: {body}"))
         .0
 }
 

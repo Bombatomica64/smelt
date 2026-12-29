@@ -149,3 +149,26 @@ fn callbacks_of_a_bounded_parameter() -> TestResult {
 fn bounded_subclasses_at_a_base() -> TestResult {
     verified_program("bounded_subclasses_at_a_base", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a dictionary handed to an untyped function is the object
+/// the caller holds, by itself, absent, in a list or in a record, and whether the
+/// function writes it at once, writes it later or only reads it.
+#[test]
+fn dictionaries_handed_to_untyped_functions() -> TestResult {
+    verified_program("dictionaries_handed_to_untyped_functions", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a dictionary an untyped function answers is the object the
+/// function holds. Each way of answering is a program of its own, because one of them
+/// makes the dictionaries of the whole program shared.
+#[test]
+fn dictionaries_answered_by_untyped_functions() -> TestResult {
+    for program in [
+        "dictionaries_answered_by_untyped_functions",
+        "dictionaries_promised_by_untyped_functions",
+        "dictionaries_yielded_by_untyped_functions",
+    ] {
+        verified_program(program, &[])?;
+    }
+    Ok(())
+}

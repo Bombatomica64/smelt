@@ -97,17 +97,18 @@ impl FunctionEmitter<'_> {
             ));
         }
         let key_text = self.dict_key_reference_expr(key, *key_ty)?;
-        // A key converted to the dict's own type is made once, for the read
-        // and for the error. A function has no `repr` of its own to raise with.
+        // A key that is made for this read, converted to the dict's own type or
+        // a function's handle, is made once, for the read and for the error.
         if self.operand_ty(key)? != *key_ty
-            && !self.text_needs_type_argument(*key_ty)
-            && !matches!(self.mir.types.get(*key_ty), Some(Type::Function(_)))
+            || matches!(self.mir.types.get(*key_ty), Some(Type::Function(_)))
         {
             return Ok((
                 RenderedCall::propagating(RustExpr::atom(format!(
-                    "{{ let smelt_key = {key_text}; {dict_text}.get(smelt_key){cloned}.ok_or_else(|| smelt_py_key_error(smelt_key)) }}",
-                    key_text = key_text.tight(),
+                    "{{ let smelt_key{key_type} = {key_text}; {dict_text}.get(smelt_key){cloned}.ok_or_else(|| smelt_py_key_error({raised})) }}",
+                    key_type = self.held_key_type("&", *key_ty)?,
+                    key_text = key_text.delimited(),
                     dict_text = dict_text.tight(),
+                    raised = self.raised_key_text(&RustExpr::path("smelt_key"), *key_ty)?,
                 ))),
                 *value_ty,
             ));
@@ -220,6 +221,16 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The annotation of a key that is held before the dict is asked for it,
+    /// with `reference` before its type. A function's handle is made as the
+    /// closure it holds, so only its binding names the dict's own type.
+    fn held_key_type(&self, reference: &str, key_ty: TypeId) -> Result<String, EmitError> {
+        if !matches!(self.mir.types.get(key_ty), Some(Type::Function(_))) {
+            return Ok(String::new());
+        }
+        Ok(format!(": {reference}{}", self.rendered_type(key_ty)?))
+    }
+
     /// The mutable place a dict-mutating fallible op works on.
     fn dict_receiver_text(&self, dict: &Operand) -> Result<RustExpr, EmitError> {
         self.assignment_place_expr(Self::changed_dict_place(dict)?)
@@ -259,7 +270,8 @@ impl FunctionEmitter<'_> {
         };
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
-                "{{ let smelt_key = {key_text}; {dict_text}.{remove}(&smelt_key).ok_or_else(|| smelt_py_key_error({raised})) }}",
+                "{{ let smelt_key{key_type} = {key_text}; {dict_text}.{remove}(&smelt_key).ok_or_else(|| smelt_py_key_error({raised})) }}",
+                key_type = self.held_key_type("", *key_ty)?,
                 key_text = key_text.delimited(),
                 dict_text = dict_text.tight(),
                 raised = self.raised_key_text(&RustExpr::loose("&smelt_key"), *key_ty)?
@@ -851,6 +863,13 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
                 self.py_call_binding_answer(step, bound_args)?,
             ),
+            Rvalue::PyLibraryCall {
+                function,
+                args: operands,
+            } => (
+                RenderedCall::propagating(self.py_library_call_expr(*function, operands)?),
+                dest_ty.map_or_else(|| self.type_id(Type::UNDEFINED), Ok)?,
+            ),
             Rvalue::PyCollectionNew {
                 ctor,
                 args: ctor_args,
@@ -1006,7 +1025,7 @@ impl FunctionEmitter<'_> {
                 (
                     RenderedCall::propagating(
                         RustExpr::atom(adapter)
-                            .postfix(format!("(&{value_text})", value_text = value_text.tight())),
+                            .postfix(format!("({})", value_text.looked_at().delimited())),
                     ),
                     self.type_id(Type::String)?,
                 )
@@ -1082,7 +1101,7 @@ impl FunctionEmitter<'_> {
                 (
                     RenderedCall::propagating(
                         RustExpr::atom(adapter)
-                            .postfix(format!("(&{value_text})", value_text = value_text.tight())),
+                            .postfix(format!("({})", value_text.looked_at().delimited())),
                     ),
                     self.type_id(Type::String)?,
                 )
@@ -1147,16 +1166,16 @@ impl FunctionEmitter<'_> {
         }
         if let Some(decoded) = self.json_decode_target(target) {
             let call = format!(
-                "{}(&{})",
+                "{}({})",
                 super::json_decode::json_decode_entry_name(decoded),
-                self.operand_expr(text)?.tight()
+                self.operand_expr(text)?.looked_at().delimited()
             );
             return Ok((RenderedCall::propagating(RustExpr::atom(call)), decoded));
         }
         let call = format!(
-            "{}(&{})",
+            "{}({})",
             crate::thrown::JSON_PARSE_FN,
-            self.operand_expr(text)?.tight()
+            self.operand_expr(text)?.looked_at().delimited()
         );
         Ok((
             RenderedCall::propagating(RustExpr::atom(call)),

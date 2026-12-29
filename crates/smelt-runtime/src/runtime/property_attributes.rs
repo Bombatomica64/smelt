@@ -76,7 +76,7 @@ fn smelt_lists_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized
 }
 /// [`smelt_lists_property`] of a value whose static type says how it is stored.
 #[allow(dead_code)]
-fn smelt_listed(value: &SmeltUnknown, key: SmeltUnknown) -> bool { smelt_lists_property(value, &*smelt_property_key(key)) }
+fn smelt_listed(value: &SmeltUnknown, key: &SmeltUnknown) -> bool { smelt_lists_property(value, &*smelt_property_key(key)) }
 // @smelt:item-end
 
 // @smelt:item smelt_define_properties when define_properties
@@ -97,7 +97,7 @@ fn smelt_define_property(target: &SmeltUnknown, key: &JsString, descriptor: &Sme
     let attributes = SmeltPropertyAttributes { writable: accessor || asks("writable", held.writable), enumerable: asks("enumerable", held.enumerable), configurable: asks("configurable", held.configurable) };
     let value = entry.contains_key("value").then(|| smelt_get_object_field(entry, "value"));
     if known && !held.configurable {
-        let rewrites = !held.writable && (attributes.writable || value.as_ref().is_some_and(|value| !smelt_js_same_value(value, &smelt_index_key(target, SmeltUnknown::String(key.clone())))));
+        let rewrites = !held.writable && (attributes.writable || value.as_ref().is_some_and(|value| !smelt_js_same_value(value, &smelt_index_key(target, &SmeltUnknown::String(key.clone())))));
         if accessor || attributes.configurable || attributes.enumerable != held.enumerable || rewrites { return Err(format!("Cannot redefine property: {}", key.to_string_lossy())); }
     }
     let stored = if accessor { Some(smelt_defined_accessor(target, key, entry, known)) } else if known { value } else { Some(value.unwrap_or(SmeltUnknown::Undefined)) };
@@ -162,7 +162,7 @@ fn smelt_define_properties(target: SmeltUnknown, descriptors: &SmeltUnknown) -> 
 /// Define the property `key` of `target` and answer whether that could be done
 /// (`Reflect.defineProperty`).
 #[allow(dead_code)]
-fn smelt_reflect_define(target: &SmeltUnknown, descriptor: &SmeltUnknown, key: SmeltUnknown) -> bool {
+fn smelt_reflect_define(target: &SmeltUnknown, descriptor: &SmeltUnknown, key: &SmeltUnknown) -> bool {
     if !matches!(target, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_)) { smelt_throw_builtin_error("TypeError", "Reflect.defineProperty called on non-object".to_owned()); }
     if !matches!(descriptor, SmeltUnknown::Object(_)) { smelt_throw_builtin_error("TypeError", format!("Property description must be an object: {descriptor}")); }
     smelt_define_property(target, &JsString::from(smelt_property_key(key)), descriptor).is_ok()
@@ -172,7 +172,7 @@ fn smelt_reflect_define(target: &SmeltUnknown, descriptor: &SmeltUnknown, key: S
 // @smelt:item smelt_own_property_descriptor when property_descriptor
 /// `Object.getOwnPropertyDescriptor(value, key)`: what the own property `key` holds and
 /// allows; `None` where `value` has no such property.
-fn smelt_own_property_descriptor(value: &SmeltUnknown, key: SmeltUnknown) -> Option<SmeltRecord<JsString, SmeltUnknown>> {
+fn smelt_own_property_descriptor(value: &SmeltUnknown, key: &SmeltUnknown) -> Option<SmeltRecord<JsString, SmeltUnknown>> {
     let key = JsString::from(smelt_property_key(key));
     let name = key.to_string_lossy();
     if !smelt_has_own_property(value, &*name) { return None; }
@@ -198,7 +198,7 @@ fn smelt_own_property_descriptor(value: &SmeltUnknown, key: SmeltUnknown) -> Opt
     let accessor = match value { SmeltUnknown::Object(object) => match object.get(&key) { Some(SmeltUnknown::Object(held)) if smelt_is_accessor(&held) => Some(held), _ => None }, _ => None };
     let holds = match accessor {
         Some(accessor) => [("get", accessor.get("__smelt_get").unwrap_or(SmeltUnknown::Undefined)), ("set", accessor.get("__smelt_setter").unwrap_or(SmeltUnknown::Undefined))],
-        None => [("value", smelt_index_key(value, SmeltUnknown::String(key))), ("writable", SmeltUnknown::Bool(writable))],
+        None => [("value", smelt_index_key(value, &SmeltUnknown::String(key))), ("writable", SmeltUnknown::Bool(writable))],
     };
     Some(holds.into_iter().chain([("enumerable", SmeltUnknown::Bool(enumerable)), ("configurable", SmeltUnknown::Bool(configurable))]).map(|(name, held)| (JsString::from(name), held)).collect())
 }

@@ -34,7 +34,7 @@ fn absent_object_parameters() -> TestResult {
     }
     let checked = generated_fn(&program, "only_checked")?;
     ensure(
-        checked.contains("p: Part"),
+        checked.contains("p: &Part"),
         format!("a parameter only checked values reach is optional:\n{checked}"),
     )
 }
@@ -62,7 +62,7 @@ fn absent_union_parameters() -> TestResult {
         ("part", "p: Option<Option<SmeltUnion"),
         ("measure", "p: Option<Option<SmeltUnion"),
         ("only_null", "p: Option<SmeltUnion"),
-        ("only_checked", "p: SmeltUnion"),
+        ("only_checked", "p: &SmeltUnion"),
     ] {
         let function = generated_fn(&program, name)?;
         ensure(

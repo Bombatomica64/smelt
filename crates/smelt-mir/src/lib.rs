@@ -32,6 +32,7 @@
 )]
 
 /// Which temporaries only name a field for the operation after them.
+pub mod absent_locals;
 pub mod borrow_region;
 /// Whether a variable can be assigned after a closure captured it.
 pub mod capture_paths;
@@ -71,8 +72,10 @@ pub mod reachability;
 pub mod record_storage;
 /// Which types share their storage when a value of them is copied.
 pub mod shared_storage;
+pub mod sharing;
 /// Properties that may hold a value their declared type does not have.
 pub mod stray_properties;
+pub mod strong_components;
 /// Which frames must clear the `this` receiver channel at entry.
 pub mod this_channel;
 /// The IR's own read/define traversal.
@@ -90,6 +93,7 @@ mod unused_records;
 mod validate;
 /// Whether a Python container can be given a value of another type.
 pub mod wide_stores;
+pub mod written_parameters;
 
 pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
@@ -114,6 +118,8 @@ pub use validate::{ValidationError, validate};
 
 #[cfg(test)]
 mod test_programs;
+#[cfg(test)]
+mod testing;
 #[cfg(test)]
 mod tests {
     use super::*;

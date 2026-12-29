@@ -87,9 +87,9 @@ impl FunctionEmitter<'_> {
         let equal = match rule {
             LooseRule::Erased => {
                 let call = format!(
-                    "smelt_js_loose_eq(&{}, &{})",
-                    self.erase(lhs)?.tight(),
-                    self.erase(rhs)?.tight()
+                    "smelt_js_loose_eq({}, {})",
+                    self.erase(lhs)?.looked_at().delimited(),
+                    self.erase(rhs)?.looked_at().delimited()
                 );
                 return Ok(if negated {
                     RustExpr::loose(format!("!{call}"))
@@ -108,7 +108,7 @@ impl FunctionEmitter<'_> {
                     {
                         text.as_binary_operand()
                     } else {
-                        format!("&{}", text.tight())
+                        text.looked_at().into_string()
                     }
                 };
                 RustExpr::loose(pair_equality(

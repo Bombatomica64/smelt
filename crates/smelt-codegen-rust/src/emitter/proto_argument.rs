@@ -52,6 +52,7 @@ impl FunctionEmitter<'_> {
             ParameterPassing::BorrowedCallback => {
                 self.lent_function(&value, ty, &scope)?.into_string()
             }
+            ParameterPassing::Reference => value.lent().into_string(),
             ParameterPassing::Owned => value.into_string(),
         })
     }

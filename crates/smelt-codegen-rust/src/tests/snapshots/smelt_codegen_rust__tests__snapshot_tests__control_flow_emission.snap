@@ -8,7 +8,7 @@ expression: emitted
 // ... shared generated runtime prelude omitted from selective snapshot ...
 
 @smelt:prelude-end — generated program below
-fn count_positive(values: SmeltList<f64>) -> f64 {
+fn count_positive(values: &SmeltList<f64>) -> f64 {
     let mut value: f64;
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;

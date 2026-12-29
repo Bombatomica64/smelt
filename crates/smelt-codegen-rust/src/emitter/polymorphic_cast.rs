@@ -179,9 +179,9 @@ impl FunctionEmitter<'_> {
         let target_type = self.type_rust_name(to)?;
         let method = crate::class_polymorphism::upcast_method_name(&target_type);
         let direct = if self.context.is_polymorphic_class(from) {
-            format!("{}.0.clone().{method}()", value.tight())
+            format!("{}.0.clone().{method}()", value.read_in_place().tight())
         } else {
-            format!("{}.0.clone()", value.tight())
+            format!("{}.0.clone()", value.read_in_place().tight())
         };
         Ok(
             if crate::class_widening::handle_may_be_view(self.mir, self.context, source) {
@@ -1104,9 +1104,9 @@ impl FunctionEmitter<'_> {
     /// `int`, and rustc has to be told.
     fn at_fixed_type(&self, value: &RustExpr, ty: TypeId) -> Result<String, EmitError> {
         Ok(format!(
-            "<dyn ::std::any::Any>::downcast_ref::<{}>(&{}).cloned().expect(\"the class fixes the type\")",
+            "<dyn ::std::any::Any>::downcast_ref::<{}>({}).cloned().expect(\"the class fixes the type\")",
             self.rendered_type(ty)?,
-            value.tight()
+            value.looked_at().delimited()
         ))
     }
 }

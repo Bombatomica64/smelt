@@ -3205,7 +3205,7 @@ mod tests {
     /// A position says nothing of the length the callback leaves the list with.
     #[test]
     fn index_of_a_callback_is_not_in_bounds() {
-        let output = format_compact(&opt::testing::optimized(
+        let output = format_compact(&crate::testing::optimized(
             "export function f(xs: number[]): number[] { \
              return xs.map((x, i) => { xs.length = 1; return xs[i]! + x; }); }\n",
         ));

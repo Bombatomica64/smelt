@@ -288,7 +288,7 @@ pub(crate) fn callee_reads_captured_variable(n: f64) -> f64 {
     (*smelt_capture_i.borrow())
     }
 });
-    let peek = _smelt_tmp_5.clone();
+    let peek = _smelt_tmp_5;
     let __smelt_update_tmp: f64 = (*smelt_capture_i.borrow());
     { let smelt_next_value = (*smelt_capture_i.borrow()) + 1.0; (*smelt_capture_i.borrow_mut()) = smelt_next_value; }
     let _smelt_tmp_7: f64 = __smelt_update_tmp * 10.0;

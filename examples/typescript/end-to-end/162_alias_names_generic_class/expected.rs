@@ -1048,9 +1048,9 @@ impl<P> PartialEq for GCtx<P> where P: PartialEq {
 
 fn main() {
     let _smelt_tmp_0: GCtx<JsString> = GCtx::new(JsString::from("/b"));
-    let _smelt_tmp_1: JsString = via_alias(_smelt_tmp_0);
+    let _smelt_tmp_1: JsString = via_alias(&_smelt_tmp_0);
     let _smelt_tmp_2: GCtx<JsString> = GCtx::new(JsString::from("/:id"));
-    let _smelt_tmp_3: JsString = via_id_alias(_smelt_tmp_2);
+    let _smelt_tmp_3: JsString = via_id_alias(&_smelt_tmp_2);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Text(&_smelt_tmp_3)]); };
     return;
 }
@@ -1074,12 +1074,12 @@ impl<P: Clone + Default + 'static> GCtx<P> {
 
 use super::*;
 
-pub(crate) fn via_alias(c: GCtx<JsString>) -> JsString {
+pub(crate) fn via_alias(c: &GCtx<JsString>) -> JsString {
     let _smelt_tmp_1: JsString = c.text(JsString::from("alias"));
     return _smelt_tmp_1;
 }
 
-pub(crate) fn via_id_alias(c: GCtx<JsString>) -> JsString {
+pub(crate) fn via_id_alias(c: &GCtx<JsString>) -> JsString {
     let _smelt_tmp_1: JsString = c.text(JsString::from("id"));
     return _smelt_tmp_1;
 }

@@ -108,7 +108,10 @@ pub(crate) fn build_rust_crate_with_erasure(
     let settled = smelt_codegen_rust::SettledProgram::of(&mir)?;
     // The one representation decision of the build: the sidecar measures it,
     // the crate is emitted from it.
-    let program = timing::measure("rust.representation_plan", || settled.prepare())?;
+    let crate_kind = codegen_crate_kind(config.output_kind());
+    let program = timing::measure("rust.representation_plan", || {
+        settled.prepare_for(crate_kind)
+    })?;
     let manifest_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
     // Measured before emitting: a failure here must not leave a fresh crate
     // beside the previous build's typedness sidecar.
@@ -126,7 +129,7 @@ pub(crate) fn build_rust_crate_with_erasure(
             &modules,
             &output_dir,
             &smelt_codegen_rust::EmitOptions::new(crate_name)
-                .with_crate_kind(codegen_crate_kind(config.output_kind()))
+                .with_crate_kind(crate_kind)
                 .with_allocator(codegen_allocator(config.rust_allocator()))
                 .with_release_profile(codegen_release_profile(config.rust_release_profile()))
                 .with_package(generated_package(config))
@@ -226,7 +229,7 @@ fn generated_package(config: &Config) -> smelt_codegen_rust::PackageMetadata {
 }
 
 /// Converts manifest output kind to the Rust codegen crate kind.
-fn codegen_crate_kind(output_kind: OutputKind) -> smelt_codegen_rust::CrateKind {
+pub(crate) fn codegen_crate_kind(output_kind: OutputKind) -> smelt_codegen_rust::CrateKind {
     match output_kind {
         OutputKind::Program => smelt_codegen_rust::CrateKind::Program,
         OutputKind::Library => smelt_codegen_rust::CrateKind::Library,

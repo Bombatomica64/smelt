@@ -144,9 +144,9 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160393 | 7726 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3312 | 30110 | 11141 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 2783 | 46380 | 11229 | blocking, may only fall |
-| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 55 | 3099 | 34022 | 5866 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3313 | 30014 | 11058 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 2784 | 46307 | 11291 | blocking, may only fall |
+| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 55 | 3099 | 34028 | 5854 | blocking, may only fall |
 <!-- results:unknown:end -->
 
 Every erasure site in the frontends names an `ErasureReason`
@@ -284,6 +284,8 @@ JSON Schema in [`smelt-schema.json`](smelt-schema.json)). Every command takes
 | `smelt smelt-unknown-report <src>` | Classify `SmeltUnknown` in generated Rust; same flags. |
 | `smelt ts7-parity-report <path>...` | Compare Smelt's TypeScript types with the TypeScript 7 checker's. Method: [`blocker-logs/ts7-parity.md`](blocker-logs/ts7-parity.md). |
 | `smelt list-escape-report <Smelt.toml>` | Classify list-typed MIR locals as escaping, aliased or frame-local. |
+| `smelt sharing-report <Smelt.toml>` | Count the places that hand a value on with a copy, today and at best; `--library`. See [`docs/sharing.md`](docs/sharing.md). |
+| `smelt copies-report <Smelt.toml> <src>` | Count the copies of a program and of its crate; `--baseline`, `--fail-on-regression`, `--update-baseline`. |
 | `smelt dump-ast` / `dump-hir` / `dump-mir <file>` | Print an intermediate form of one file. `dump-mir` without a file prints the manifest's project. |
 | `smelt dump-schema` | Print the JSON Schema for `Smelt.toml`. |
 | `smelt clean` | Remove the output directory. |
@@ -383,28 +385,29 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 84.84% |
-| Lines | 87.93% |
-| Regions | 82.14% |
-| Branches | 78.69% |
+| Functions | 85.13% |
+| Lines | 88.13% |
+| Regions | 82.41% |
+| Branches | 79.04% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.41% | 91.65% | 82.88% |
-| `smelt-frontend-py` | 93.68% | 90.13% | 81.17% |
-| `smelt-frontend-ts` | 94.79% | 90.27% | 79.94% |
-| `smelt-hir` | 91.88% | 86.01% | 78.11% |
-| `smelt-mir` | 96.06% | 95.25% | 85.51% |
-| `smelt-py-types` | 86.05% | 94.94% | 84.78% |
-| `smelt-runtime` | 33.91% | 39.27% | 41.82% |
+| `smelt-codegen-rust` | 94.54% | 91.82% | 83.19% |
+| `smelt-frontend-py` | 93.87% | 90.52% | 81.59% |
+| `smelt-frontend-ts` | 94.81% | 90.39% | 80.28% |
+| `smelt-hir` | 91.66% | 86.72% | 78.75% |
+| `smelt-mir` | 96.07% | 95.27% | 85.69% |
+| `smelt-py-types` | 87.37% | 95.62% | 87.93% |
+| `smelt-runtime` | 34.03% | 39.40% | 42.02% |
 | `smelt-specialize` | 71.82% | 79.54% | 60.25% |
 | `smelt-stdlib` | 90.44% | 88.05% | 94.15% |
 | `smelt-transpiler` | 84.66% | 82.23% | 72.50% |
 | `smelt-ts-model` | 96.88% | 95.29% | 84.62% |
-| `smelt-ts-types` | 95.50% | 96.17% | 90.86% |
+| `smelt-ts-types` | 95.50% | 96.20% | 90.86% |
 <!-- COVERAGE:END -->
+
 
 
 

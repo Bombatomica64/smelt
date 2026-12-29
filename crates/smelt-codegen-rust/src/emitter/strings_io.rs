@@ -107,7 +107,9 @@ impl FunctionEmitter<'_> {
                 receiver_text = receiver_text.delimited(),
                 time_value = time_value.delimited()
             ))
-        } else if let Some(handle) = self.date_handle_expr(&receiver_text, receiver_ty) {
+        } else if let Some(handle) =
+            self.date_handle_expr(&receiver_text.read_in_place(), receiver_ty)
+        {
             RustExpr::chain(format!(
                 "{handle}.set_time({time_value}).get_time()",
                 handle = handle.tight(),
@@ -219,7 +221,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let ty = self.operand_ty(date)?;
-        let value = self.operand_expr(date)?;
+        let value = self.operand_expr(date)?.read_in_place();
         if let Some(handle) = self.date_handle_expr(&value, ty) {
             return Ok(Some(handle.postfix(".zone()")));
         }
@@ -261,7 +263,7 @@ impl FunctionEmitter<'_> {
         timestamp_ms: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let ty = self.operand_ty(timestamp_ms)?;
-        let value_text = self.operand_expr(timestamp_ms)?;
+        let value_text = self.operand_expr(timestamp_ms)?.read_in_place();
         if let Some(handle) = self.date_handle_expr(&value_text, ty) {
             return Ok(handle.postfix(".to_iso_string()"));
         }
@@ -407,7 +409,7 @@ impl FunctionEmitter<'_> {
         value_text: &RustExpr,
         ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        if let Some(handle) = self.date_handle_expr(value_text, ty) {
+        if let Some(handle) = self.date_handle_expr(&value_text.read_in_place(), ty) {
             return Ok(handle.postfix(".get_time()"));
         }
         // A concrete union (`Date | number | string` once `Date` is concrete)
@@ -442,7 +444,7 @@ impl FunctionEmitter<'_> {
                     ) =>
             {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match &{value_text} {{ SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => {{ let smelt_value = smelt_value.to_string_lossy(); {erased_parse} }}, SmeltUnknown::Bool(smelt_value) => if *smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", erased_parse = date_string_parse_text("smelt_value"), smelt_bigint_arm = self.bigint_unknown_arm("SmeltUnknown::BigInt(value) => smelt_bigint_to_number(value),"), value_text = value_text.tight()
+                    "match {value_text} {{ SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => {{ let smelt_value = smelt_value.to_string_lossy(); {erased_parse} }}, SmeltUnknown::Bool(smelt_value) => if *smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", erased_parse = date_string_parse_text("smelt_value"), smelt_bigint_arm = self.bigint_unknown_arm("SmeltUnknown::BigInt(value) => smelt_bigint_to_number(value),"), value_text = value_text.looked_at().delimited()
                 ))))
             }
             _ => Ok(RustExpr::atom("f64::NAN")),
@@ -732,31 +734,6 @@ impl FunctionEmitter<'_> {
         };
         Ok(RustExpr::opaque(format!(
             "url::quirks::{getter}(&{parsed}).to_owned()"
-        )))
-    }
-
-    /// Converts a text-file read to Rust text.
-    pub(super) fn file_read_expr(&self, path: &Operand) -> Result<RustExpr, EmitError> {
-        self.require_string_operands(&[path], "file read")?;
-        Ok(RustExpr::atom(format!(
-            "std::fs::read_to_string(&{}).expect(\"file read failed\")",
-            self.operand_expr(path)?.tight()
-        )))
-    }
-
-    /// Converts a text-file write to Rust text, returning bytes written.
-    pub(super) fn file_write_expr(
-        &self,
-        path: &Operand,
-        text: &Operand,
-    ) -> Result<RustExpr, EmitError> {
-        self.require_string_operands(&[path, text], "file write")?;
-        let path_text = self.operand_expr(path)?;
-        let text_text = self.operand_expr(text)?;
-        Ok(RustExpr::atom(format!(
-            "{{ let smelt_contents = {text_text}; std::fs::write(&{path_text}, &smelt_contents).expect(\"file write failed\"); smelt_contents.len() as i64 }}",
-            text_text = text_text.delimited(),
-            path_text = path_text.tight()
         )))
     }
 }

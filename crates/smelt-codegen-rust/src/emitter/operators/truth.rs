@@ -87,10 +87,10 @@ fn tag_arms(open: &str, close: &str, big_integer: &str) -> String {
     let arm = |pattern: &str, test: &str| format!("{open}{pattern}{close} => {test}");
     format!(
         "{}, {}, {}, {big_integer}{open}SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_){close} => true",
-        arm("SmeltUnknown::Bool(smelt_value)", "smelt_value"),
+        arm("SmeltUnknown::Bool(smelt_value)", "*smelt_value"),
         arm(
             "SmeltUnknown::Number(smelt_value)",
-            "smelt_value != 0.0 && !smelt_value.is_nan()"
+            "*smelt_value != 0.0 && !smelt_value.is_nan()"
         ),
         arm(
             "SmeltUnknown::String(smelt_value)",
@@ -270,9 +270,14 @@ impl FunctionEmitter<'_> {
                 } else {
                     ""
                 };
+                let read = if *is_union {
+                    value.cloned_value()
+                } else {
+                    value.read_in_place()
+                };
                 RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {}{erased} {{ None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, {} }}",
-                    value.cloned_value().tight(),
+                    "match &{}{erased} {{ None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, {} }}",
+                    read.tight(),
                     tag_arms("Some(", ")", &self.present_tag_arms(TagReading::Truth)),
                 )))
             }
@@ -342,7 +347,7 @@ impl FunctionEmitter<'_> {
                     self.carrier()?,
                     format_args!(
                         "match {} {{ SmeltUnknown::Null | SmeltUnknown::Undefined => false, {} }}",
-                        erased.delimited(),
+                        erased.looked_at().delimited(),
                         tag_arms("", "", &self.optional_tag_arms(TagReading::Truth)),
                     ),
                 ))

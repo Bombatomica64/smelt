@@ -46,7 +46,7 @@ fn a_wider_view_may_store_a_value_of_another_type() -> TestResult {
         "the record's own property keeps its type",
     )?;
     ensure(
-        program.contains("put(Slot::<SmeltUnion"),
+        program.contains("put(&Slot::<SmeltUnion"),
         "a call stating `number | string` keeps it for a record seen in place",
     )
 }
@@ -74,9 +74,12 @@ fn a_generic_record_and_its_dictionary_are_one_object() -> TestResult {
             format!("`{name}` keeps its type parameter"),
         )?;
     }
+    let join = program.lines().find(|line| line.contains("fn join<T: "));
     ensure(
-        program.contains("fn join<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(left: SmeltList<SmeltRecord")
-            && !program.contains("(left: SmeltList<SmeltRecord<JsString, T>>, right: SmeltList<SmeltRecord<JsString, T>>)"),
+        join.is_some_and(|line| {
+            line.contains("(left: SmeltList<SmeltRecord")
+                && !line.contains("(left: SmeltList<SmeltRecord<")
+        }),
         "`join` takes its records as structs",
     )?;
     ensure(
@@ -123,7 +126,7 @@ fn a_list_of_literals_is_not_copied_for_a_call_beside_an_unknown() -> TestResult
 #[test]
 fn a_literal_may_be_answered_by_an_empty_object() -> TestResult {
     let program = verified_program("literals_answered_empty", &[])?;
-    for name in ["s", "m", "mut e"] {
+    for name in ["s", "m", "e"] {
         ensure(
             program.contains(&format!("let {name}: SmeltRecord<JsString, f64>")),
             format!("`{name}` is a typed dictionary"),

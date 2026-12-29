@@ -1,0 +1,872 @@
+//! The program as steps of the model.
+//!
+//! A local whose value Rust would clone is a [`Name`], and so is every place that
+//! keeps a value: an operand an operation holds on to ([`Held`]), what a `return`
+//! gives, an argument of a call. Handing a local's value to one is a [`Step::Site`].
+//!
+//! # What stays outside
+//!
+//! The model knows a function's own variables. A value read from anywhere else is
+//! a copy the answer does not decide, and [`Outside`] says from where. So is one
+//! read from a variable that something else can write while the function runs: a
+//! variable a closure shares, a parameter taken by a reference that writes, one
+//! that may be read before it is assigned.
+
+use std::collections::{HashMap, HashSet};
+
+use smelt_hir::type_normalize::peel_optional;
+use smelt_hir::{Symbol, Type, TypeId, UnknownKind};
+
+use super::signatures::{Signatures, Taken, is_handle};
+use super::uses::{Held, converts_a_parameter};
+use super::{Block, Body, Name, Site, Step};
+use crate::absent_locals::{Absent, absent_only_locals, operand_absence};
+use crate::definite_assignment::yield_edges;
+use crate::flow_graph::liveness::private_locals;
+use crate::int_bools::place_ty;
+use crate::{
+    BlockId, BodyOwner, BuiltinFn, Callee, Edge, FuncId, LocalId, LocalInit, Mir, MirBody, Operand,
+    Place, Read, Rvalue, Statement, Terminator,
+};
+
+/// Why a value handed on is a copy whatever the answer says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum Outside {
+    /// It is read out of a field or an element, which keeps it.
+    Container,
+    /// It is read out of a variable of the module.
+    Global,
+    /// A closure holds the variable too.
+    Captured,
+    /// The variable is a parameter taken by a reference that writes.
+    Written,
+    /// The variable may be read before it is assigned.
+    Unbound,
+}
+
+/// Where a site or a copy is in the program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Spot {
+    /// The body.
+    pub owner: BodyOwner,
+    /// The block.
+    pub block: BlockId,
+    /// The statement, or `None` for the terminator.
+    pub statement: Option<usize>,
+    /// Which of the operands it reads, in the order of evaluation.
+    pub operand: usize,
+    /// The variable that has the value, or the one with the field or the element.
+    pub local: Option<LocalId>,
+    /// Whether the program copies there now: nothing has made it a move.
+    pub copies: bool,
+}
+
+/// Where the steps of a body are: by block, as the steps are.
+pub(super) type Places = Vec<Vec<Spot>>;
+
+/// A choice between an owner and a reference. The names of an argument and of
+/// the parameter it fills share one: a signature says it for both.
+pub(super) type Kind = usize;
+
+/// A program as the model sees it.
+#[derive(Debug, Default)]
+pub(super) struct Model {
+    /// Its functions, then its closures.
+    pub program: Vec<Body>,
+    /// The choice of each name, by body.
+    pub kind: Vec<Vec<Kind>>,
+    /// How many of the choices are parameters'. They come first.
+    pub parameters: usize,
+    /// The choices that are settled: whether the name owns its value.
+    pub settled: Vec<Option<bool>>,
+    /// Where each site is.
+    pub sites: Vec<Spot>,
+    /// Where each step is: by body and block, as the steps are.
+    pub places: Vec<Places>,
+    /// The copies the answer does not decide.
+    pub outside: Vec<(Spot, Outside)>,
+    /// The body in each row.
+    pub owners: Vec<BodyOwner>,
+    /// The name of each local that has one, by body.
+    pub names: Vec<HashMap<LocalId, Name>>,
+}
+
+/// The program that is translated.
+#[derive(Clone, Copy)]
+pub(super) struct Source<'mir> {
+    /// It.
+    pub mir: &'mir Mir,
+    /// The classes whose instances are handles.
+    pub shared: &'mir HashSet<Symbol>,
+    /// How its parameters are taken.
+    pub signatures: &'mir Signatures,
+}
+
+impl Model {
+    /// The model of a program.
+    pub(super) fn of(source: Source<'_>) -> Self {
+        let mut model = Self::default();
+        let bodies: Vec<_> = source.mir.bodies().collect();
+        for (row, body) in bodies.iter().enumerate() {
+            let taken = source.signatures.parameters(row);
+            let first = model.settled.len();
+            let closed = closed_locals(source, row, *body);
+            let is_closed =
+                |local: &LocalId| closed.get(local.index()).is_some_and(Option::is_some);
+            let is_free = |local: &LocalId| {
+                let decl = body.local_decl(*local);
+                decl.is_none_or(|it| is_plain(source.mir, it.ty))
+            };
+            let settle = |(how, local): (&Taken, &LocalId)| match how {
+                // What the function does with it is not all in the model, or Rust
+                // copies it for nothing.
+                Taken::Free => (is_closed(local) || is_free(local)).then_some(true),
+                Taken::Owned | Taken::Written => Some(true),
+                Taken::Lent => Some(false),
+            };
+            model
+                .settled
+                .extend(taken.iter().zip(body.params).map(settle));
+            model.owners.push(body.owner);
+            model.kind.push((first..model.settled.len()).collect());
+            model
+                .names
+                .push(body.params.iter().copied().zip(0..).collect());
+        }
+        model.parameters = model.settled.len();
+        let counts: Vec<usize> = bodies.iter().map(|body| body.params.len()).collect();
+        let mut made = 0;
+        for (row, body) in bodies.into_iter().enumerate() {
+            let (translated, places) =
+                Translation::of(source, &mut model, &mut made, row, body).run();
+            model.program.push(translated);
+            model.places.push(places);
+        }
+        model.settle_assigned(&counts);
+        // A temporary has a number no site has.
+        let sites = model.sites.len();
+        for step in model
+            .program
+            .iter_mut()
+            .flat_map(|body| &mut body.blocks)
+            .flat_map(|block| &mut block.steps)
+        {
+            if let Step::Fresh { place, .. } = step {
+                *place = place.saturating_add(sites);
+            }
+        }
+        model
+    }
+}
+
+impl Model {
+    /// Settles that a parameter the function assigns owns its values.
+    /// `counts` has how many parameters each body has: its first names.
+    fn settle_assigned(&mut self, counts: &[usize]) {
+        for ((body, kinds), count) in self.program.iter().zip(&self.kind).zip(counts) {
+            let steps = body.blocks.iter().flat_map(|block| &block.steps);
+            for kind in steps
+                .filter_map(Step::fills)
+                .filter(|name| name < count)
+                .filter_map(|name| kinds.get(name))
+            {
+                if let Some(open @ None) = self.settled.get_mut(*kind) {
+                    *open = Some(true);
+                }
+            }
+        }
+    }
+}
+
+/// What reading a local gives.
+#[derive(Clone, Copy)]
+#[expect(
+    variant_size_differences,
+    reason = "one is made for each read and none is stored"
+)]
+enum Content {
+    /// A value that Rust copies for nothing.
+    Plain,
+    /// What a name of the model holds.
+    Name(Name),
+    /// A copy, whatever the answer says.
+    Copy(Outside),
+}
+
+/// The translation of one body.
+struct Translation<'mir, 'model> {
+    /// The program.
+    source: Source<'mir>,
+    /// What is made of it.
+    model: &'model mut Model,
+    /// How many values the program makes so far.
+    made: &'model mut usize,
+    /// The position of the body.
+    row: usize,
+    /// The body.
+    body: MirBody<'mir>,
+    /// What reading each local gives, where the body does not decide it.
+    closed: Vec<Option<Outside>>,
+    /// Its temporaries that stand for `null` or `undefined`.
+    absent: HashMap<LocalId, Absent>,
+    /// The blocks made so far.
+    blocks: Vec<Block>,
+    /// Where each of their steps is.
+    places: Places,
+    /// The block that is written.
+    at: usize,
+    /// Where the program is.
+    spot: Spot,
+}
+
+impl<'mir, 'model> Translation<'mir, 'model> {
+    /// The translation of `body`, the one at `row`.
+    fn of(
+        source: Source<'mir>,
+        model: &'model mut Model,
+        made: &'model mut usize,
+        row: usize,
+        body: MirBody<'mir>,
+    ) -> Self {
+        Self {
+            absent: absent_only_locals(body.locals, body.blocks),
+            closed: closed_locals(source, row, body),
+            blocks: vec![Block::default(); body.blocks.len().saturating_add(1)],
+            places: Vec::new(),
+            spot: Spot {
+                owner: body.owner,
+                block: body.entry,
+                statement: None,
+                operand: 0,
+                local: None,
+                copies: false,
+            },
+            source,
+            model,
+            made,
+            row,
+            body,
+            at: 0,
+        }
+    }
+
+    /// Writes every block, and says where its steps are. The first only leads to
+    /// the entry.
+    fn run(mut self) -> (Body, Places) {
+        let entry = self.block(self.body.entry);
+        self.leads_to(entry);
+        for block in self.body.blocks {
+            self.at = self.block(block.id);
+            self.spot.block = block.id;
+            for (index, statement) in block.statements.iter().enumerate() {
+                self.spot.statement = Some(index);
+                self.spot.operand = 0;
+                self.statement(statement);
+            }
+            self.spot.statement = None;
+            self.spot.operand = 0;
+            if let Some(terminator) = &block.terminator {
+                self.terminator(terminator);
+            }
+        }
+        self.places.resize_with(self.blocks.len(), Vec::new);
+        let body = Body {
+            blocks: self.blocks,
+        };
+        (body, self.places)
+    }
+
+    /// The model's block of a block.
+    fn block(&self, id: BlockId) -> usize {
+        self.body
+            .blocks
+            .iter()
+            .position(|block| block.id == id)
+            .map_or(0, |index| index.saturating_add(1))
+    }
+
+    /// Adds a step to the block that is written.
+    fn step(&mut self, step: Step) {
+        if self.places.len() <= self.at {
+            self.places.resize_with(self.at.saturating_add(1), Vec::new);
+        }
+        if let (Some(block), Some(places)) =
+            (self.blocks.get_mut(self.at), self.places.get_mut(self.at))
+        {
+            block.steps.push(step);
+            places.push(self.spot);
+        }
+    }
+
+    /// Lets `next` come after the block that is written.
+    fn leads_to(&mut self, next: usize) {
+        if let Some(block) = self.blocks.get_mut(self.at) {
+            block.next.push(next);
+        }
+    }
+
+    /// Leaves the block along `edge`, which gives its local a value on the way.
+    fn leaves(&mut self, edge: &Edge) {
+        let target = self.block(edge.target);
+        let given = edge.defines.and_then(|local| self.named(local));
+        let Some(name) = given else {
+            self.leads_to(target);
+            return;
+        };
+        let from = self.at;
+        let between = self.blocks.len();
+        self.leads_to(between);
+        self.blocks.push(Block::default());
+        self.at = between;
+        self.fresh(name);
+        self.leads_to(target);
+        self.at = from;
+    }
+
+    /// A name that no local has.
+    fn name(&mut self, kind: Kind) -> Name {
+        let Some(kinds) = self.model.kind.get_mut(self.row) else {
+            return 0;
+        };
+        kinds.push(kind);
+        kinds.len().saturating_sub(1)
+    }
+
+    /// A choice of its own.
+    fn choice(&mut self, settled: Option<bool>) -> Kind {
+        self.model.settled.push(settled);
+        self.model.settled.len().saturating_sub(1)
+    }
+
+    /// What reading `local` gives.
+    fn read(&mut self, local: LocalId) -> Content {
+        if let Some(Some(outside)) = self.closed.get(local.index()) {
+            return Content::Copy(*outside);
+        }
+        let is_plain = self
+            .body
+            .local_decl(local)
+            .is_none_or(|decl| is_plain(self.source.mir, decl.ty));
+        if is_plain {
+            return Content::Plain;
+        }
+        let known = self
+            .model
+            .names
+            .get(self.row)
+            .and_then(|names| names.get(&local))
+            .copied();
+        Content::Name(known.unwrap_or_else(|| {
+            // A local that would be a reference where the program makes a value
+            // for it needs a second variable to hold that value.
+            let kind = self.choice(Some(true));
+            let name = self.name(kind);
+            if let Some(names) = self.model.names.get_mut(self.row) {
+                names.insert(local, name);
+            }
+            name
+        }))
+    }
+
+    /// The name of `local`, if it has one.
+    fn named(&mut self, local: LocalId) -> Option<Name> {
+        match self.read(local) {
+            Content::Name(name) => Some(name),
+            Content::Plain | Content::Copy(_) => None,
+        }
+    }
+
+    /// The program makes a value for `name`.
+    fn fresh(&mut self, name: Name) {
+        let place = *self.made;
+        *self.made = place.saturating_add(1);
+        self.step(Step::Fresh { place, name });
+    }
+
+    /// `to = from`.
+    fn site(&mut self, to: Name, from: Name) {
+        let site: Site = self.model.sites.len();
+        self.model.sites.push(self.spot);
+        self.step(Step::Site { site, to, from });
+    }
+
+    /// The value of `from` goes to a place that keeps it.
+    fn keep(&mut self, from: Name) {
+        let kind = self.choice(Some(true));
+        let to = self.name(kind);
+        self.site(to, from);
+    }
+
+    /// Goes on to `operand`, the next one the program reads.
+    fn reads(&mut self, operand: &Operand) {
+        self.spot.operand = self.spot.operand.saturating_add(1);
+        self.spot.local = operand.place().and_then(|place| match place {
+            Place::Local(local) => Some(*local),
+            Place::Field { base, .. } | Place::Index { base, .. } => Some(*base),
+            Place::Global { .. } => None,
+        });
+        self.spot.copies = matches!(operand, Operand::Copy(_));
+    }
+
+    /// Reads `operand`: a value that is `held` goes to a place that keeps it, and
+    /// `looks` gets the names to look at.
+    fn operand(&mut self, operand: &Operand, held: bool, looks: &mut Vec<Name>) {
+        self.reads(operand);
+        let Some(place) = operand.place() else {
+            return;
+        };
+        if let Place::Local(local) = place {
+            match self.read(*local) {
+                Content::Plain => {}
+                Content::Name(name) if held => self.keep(name),
+                Content::Name(name) => looks.push(name),
+                Content::Copy(outside) if held => self.model.outside.push((self.spot, outside)),
+                Content::Copy(_) => {}
+            }
+            return;
+        }
+        let mut through = Vec::new();
+        place.read_locals(&mut |local| through.push(local));
+        for local in through {
+            looks.extend(self.named(local));
+        }
+        let is_plain = place_ty(self.source.mir, self.body, place)
+            .is_some_and(|ty| is_plain(self.source.mir, ty));
+        if held && !is_plain {
+            let outside = match place {
+                Place::Global { .. } => Outside::Global,
+                Place::Local(_) | Place::Field { .. } | Place::Index { .. } => Outside::Container,
+            };
+            self.model.outside.push((self.spot, outside));
+        }
+    }
+
+    /// Reads what an operation works on. The value it writes into and gives back
+    /// is the answer: it leaves its variable after the write.
+    fn operands(&mut self, value: &Rvalue, looks: &mut Vec<Name>) -> Option<(Name, Spot)> {
+        let held = Held::by(value);
+        let written = Self::written(value).filter(|operand| operand.local().is_some());
+        let mut given_back = None;
+        let converts = converts_a_parameter(value) && !self.asks_absence(value);
+        value.reads(|operand| {
+            let is_written = written.is_some_and(|other| std::ptr::eq(other, operand));
+            if is_written
+                && held.holds(operand)
+                && let Some(name) = operand.local().and_then(|local| self.named(local))
+            {
+                self.reads(operand);
+                given_back = Some((name, self.spot));
+            } else {
+                let takes = held.holds(operand) && self.is_used_up(value, operand)
+                    || converts && self.is_of_a_parameter(operand);
+                self.operand(operand, takes, looks);
+            }
+        });
+        given_back
+    }
+
+    /// Whether `operation`, which can make its result of what `operand` holds, does
+    /// so for a value of this type: a `Map` gives its values up where a record is
+    /// read, as is a `Map` of texts, whose hidden keys are passed over; and a text
+    /// grows where two numbers are added.
+    fn is_used_up(&self, operation: &Rvalue, operand: &Operand) -> bool {
+        let ty = operand
+            .local()
+            .and_then(|local| self.body.local_decl(local))
+            .and_then(|decl| self.source.mir.types.get(decl.ty));
+        if let Rvalue::DictProjection { .. } = operation {
+            return matches!(ty, Some(Type::JsMap(key, _))
+                if !self.source.mir.types.get(*key).is_some_and(Type::is_text));
+        }
+        !matches!(operation, Rvalue::Binary { .. }) || ty.is_some_and(Type::is_text)
+    }
+
+    /// Whether `operation` is a test for `null` or `undefined`: a value of a type
+    /// parameter answers it where it is.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "recognises the two forms of the test; any other operation asks something else"
+    )]
+    fn asks_absence(&self, operation: &Rvalue) -> bool {
+        match operation {
+            Rvalue::Binary { op, lhs, rhs } => {
+                op.is_equality()
+                    && [lhs, rhs]
+                        .into_iter()
+                        .any(|operand| operand_absence(operand, &self.absent).is_some())
+            }
+            Rvalue::UnknownIs { kind, .. } => {
+                matches!(kind, UnknownKind::Null | UnknownKind::Undefined)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `operand` is a local of a type parameter, or of an optional of one.
+    fn is_of_a_parameter(&self, operand: &Operand) -> bool {
+        let types = &self.source.mir.types;
+        operand
+            .local()
+            .and_then(|local| self.body.local_decl(local))
+            .is_some_and(|decl| {
+                let (held, ..) = peel_optional(types, decl.ty);
+                matches!(types.get(held), Some(Type::TypeParam { .. }))
+            })
+    }
+
+    /// The local whose variable `value` may write into, through a name.
+    const fn written(value: &Rvalue) -> Option<&Operand> {
+        if let Rvalue::UnionMethod { receiver, .. }
+        | Rvalue::BoundMethod { receiver, .. }
+        | Rvalue::OptionalMethod { receiver, .. } = value
+        {
+            Some(receiver)
+        } else {
+            value.mutated_receiver()
+        }
+    }
+
+    /// A write through `base`. A holder of the same handle sees it; any other
+    /// value changes where the name holds it. So does a value of no known type: a
+    /// write of a property to one that holds none puts another value there.
+    fn write_through(&mut self, base: LocalId, looks: &mut Vec<Name>) {
+        let Some(name) = self.named(base) else {
+            return;
+        };
+        let is_shared = self.body.local_decl(base).is_some_and(|decl| {
+            let is_erased = self.source.mir.types.get(decl.ty) == Some(&Type::Unknown);
+            !is_erased && is_handle(self.source.mir, self.source.shared, decl.ty)
+        });
+        if is_shared {
+            looks.push(name);
+        } else {
+            self.step(Step::Change(name));
+        }
+    }
+
+    /// Does `value`, and gives `into` what it gives.
+    fn operation(&mut self, value: &Rvalue, mut looks: Vec<Name>) {
+        let given_back = self.operands(value, &mut looks);
+        if let Some(place) = Self::written(value).and_then(Operand::place)
+            && let Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. } =
+                place
+        {
+            self.write_through(*base, &mut looks);
+        }
+        self.look(looks);
+        if let Some((name, spot)) = given_back {
+            self.spot = spot;
+            self.keep(name);
+        }
+    }
+
+    /// Looks at every one of `names`.
+    ///
+    /// After the write of the same operation: Rust holds what an operation looks
+    /// at while it writes.
+    fn look(&mut self, names: Vec<Name>) {
+        for name in names {
+            self.step(Step::Look(name));
+        }
+    }
+
+    /// Writes one statement.
+    fn statement(&mut self, statement: &Statement) {
+        match statement {
+            Statement::StorageLive(_) => {}
+            Statement::Assign { dest, value } => {
+                if !self.names_again(*dest, value) {
+                    self.operation(value, Vec::new());
+                    if let Some(name) = self.named(*dest) {
+                        self.fresh(name);
+                    }
+                }
+            }
+            Statement::AssignPlace { .. } | Statement::DictEntryUpdate { .. } => {
+                self.store(statement);
+            }
+        }
+        let edges = yield_edges(statement);
+        if edges.is_empty() {
+            return;
+        }
+        for edge in &edges {
+            self.leaves(edge);
+        }
+        let rest = self.blocks.len();
+        self.leads_to(rest);
+        self.blocks.push(Block::default());
+        self.at = rest;
+    }
+
+    /// Whether `dest = value` names the value of another local, of the same type.
+    /// Then it is a site.
+    fn names_again(&mut self, dest: LocalId, value: &Rvalue) -> bool {
+        let Rvalue::Use(operand) = value else {
+            return false;
+        };
+        let Some(source) = operand
+            .local()
+            .filter(|local| self.is_same_type(dest, *local))
+        else {
+            return false;
+        };
+        let (Some(to), Some(from)) = (self.named(dest), self.named(source)) else {
+            return false;
+        };
+        self.reads(operand);
+        self.site(to, from);
+        true
+    }
+
+    /// Whether two locals hold the same type.
+    fn is_same_type(&self, left: LocalId, right: LocalId) -> bool {
+        match (self.body.local_decl(left), self.body.local_decl(right)) {
+            (Some(one), Some(other)) => one.ty == other.ty,
+            _ => false,
+        }
+    }
+
+    /// Writes a statement that stores into a place.
+    fn store(&mut self, statement: &Statement) {
+        let mut looks = Vec::new();
+        let mut bases = Vec::new();
+        let mut keys = Vec::new();
+        let value = statement.value();
+        let mut parts = 0_usize;
+        if let Some(stored) = value {
+            stored.reads(|_| parts = parts.saturating_add(1));
+        }
+        let mut read = 0_usize;
+        statement.reads(|_| read = read.saturating_add(1));
+        // The operands of the value come last.
+        let own = read.saturating_sub(parts);
+        let mut index = 0_usize;
+        statement.reads(|part| {
+            match part {
+                Read::Base(base) => bases.push(base),
+                Read::Operand(operand) if index < own => keys.push(operand.clone()),
+                Read::Operand(_) => {}
+            }
+            index = index.saturating_add(1);
+        });
+        for key in &keys {
+            self.operand(key, true, &mut looks);
+        }
+        let given_back = value.and_then(|stored| self.operands(stored, &mut looks));
+        for base in bases {
+            self.write_through(base, &mut looks);
+        }
+        self.look(looks);
+        if let Some((name, spot)) = given_back {
+            self.spot = spot;
+            self.keep(name);
+        }
+        if let Statement::AssignPlace {
+            place: Place::Local(dest),
+            ..
+        } = statement
+            && let Some(name) = self.named(*dest)
+        {
+            self.fresh(name);
+        }
+    }
+
+    /// Writes the end of a block.
+    fn terminator(&mut self, terminator: &Terminator) {
+        let mut looks = Vec::new();
+        match terminator {
+            Terminator::Goto(_) => {}
+            Terminator::Switch { cond: operand, .. }
+            | Terminator::Match {
+                scrutinee: operand, ..
+            } => self.operand(operand, false, &mut looks),
+            Terminator::Await {
+                future: operand, ..
+            }
+            | Terminator::Return(operand)
+            | Terminator::Throw(operand) => self.operand(operand, true, &mut looks),
+            Terminator::Call { callee, args, .. } => self.call(callee, args, &mut looks),
+        }
+        self.look(looks);
+        for edge in &terminator.edges() {
+            self.leaves(edge);
+        }
+    }
+
+    /// Hands `args` to `callee` and calls it.
+    fn call(&mut self, callee: &Callee, args: &[Operand], looks: &mut Vec<Name>) {
+        let holds = match callee {
+            Callee::Static(function, _) => {
+                self.static_call(*function, args, looks);
+                return;
+            }
+            Callee::Op(value, _) => {
+                self.operation(value, std::mem::take(looks));
+                return;
+            }
+            Callee::Indirect(function) => {
+                self.operand(function, false, looks);
+                true
+            }
+            Callee::BaseInit(_) => true,
+            Callee::Builtin(builtin) => match builtin {
+                BuiltinFn::ConsoleLog { .. }
+                | BuiltinFn::ConsoleWrite
+                | BuiltinFn::ConsoleErrorWrite
+                | BuiltinFn::PanicThrow
+                | BuiltinFn::RemovePrototypeMember
+                | BuiltinFn::ListedPrototypeMembers => false,
+                BuiltinFn::ErasedListWriteBack | BuiltinFn::AddPrototypeMember => true,
+            },
+        };
+        for arg in args {
+            self.operand(arg, holds, looks);
+        }
+    }
+
+    /// Calls a function of the program. Each parameter has an argument, one that
+    /// the call leaves out has a value made for it.
+    fn static_call(&mut self, callee: FuncId, args: &[Operand], looks: &mut Vec<Name>) {
+        let function = callee.index();
+        let taken: Vec<Taken> = self.source.signatures.parameters(function).to_vec();
+        if args.len() > taken.len() {
+            for arg in args {
+                self.operand(arg, true, looks);
+            }
+            return;
+        }
+        let mut given = Vec::with_capacity(taken.len());
+        let mut written = Vec::new();
+        for (index, how) in taken.iter().enumerate() {
+            let kind = self
+                .model
+                .kind
+                .get(function)
+                .and_then(|kinds| kinds.get(index))
+                .copied()
+                .unwrap_or_default();
+            let name = self.name(kind);
+            given.push(name);
+            let arg = args.get(index);
+            let direct = arg
+                .and_then(Operand::local)
+                .filter(|local| self.is_parameter_type(callee, index, *local))
+                .and_then(|local| Some((local, self.named(local)?)));
+            if let (Some(_), Some(read)) = (direct, arg) {
+                self.reads(read);
+            }
+            match (direct, arg) {
+                (Some((_, from)), _) if *how != Taken::Written => {
+                    self.site(name, from);
+                }
+                (Some((local, _)), _) => {
+                    written.push(local);
+                    self.fresh(name);
+                }
+                (None, Some(other)) => {
+                    self.operand(other, matches!(how, Taken::Free | Taken::Owned), looks);
+                    self.fresh(name);
+                }
+                (None, None) => self.fresh(name),
+            }
+        }
+        for local in written {
+            self.write_through(local, looks);
+        }
+        self.look(std::mem::take(looks));
+        self.step(Step::Call {
+            function,
+            args: given,
+        });
+    }
+
+    /// Whether a parameter of `callee` holds the value of `local` as it is: they
+    /// have one type, once the type parameters of `callee` are what the call makes
+    /// them. A union given for a bare type parameter is erased on the way.
+    fn is_parameter_type(&self, callee: FuncId, index: usize, local: LocalId) -> bool {
+        let mir = self.source.mir;
+        let Some(function) = mir.function(callee) else {
+            return false;
+        };
+        let taken = function.params.get(index);
+        let (Some(parameter), Some(argument)) = (
+            taken.and_then(|own| function.as_mir_body().local_decl(*own)),
+            self.body.local_decl(local),
+        ) else {
+            return false;
+        };
+        let (wanted, given) = (parameter.ty, argument.ty);
+        if wanted == given {
+            return true;
+        }
+        let is_erased = matches!(mir.types.get(wanted), Some(Type::TypeParam { .. }))
+            && matches!(mir.types.get(given), Some(Type::Union(_)));
+        let own: Vec<Symbol> = mir
+            .own_type_params(function)
+            .iter()
+            .map(|declared| declared.name)
+            .collect();
+        !is_erased && mir.types.unify(wanted, given, &own, &mut HashMap::new())
+    }
+}
+
+/// Why each local of `body` is outside the model, where it is.
+fn closed_locals(source: Source<'_>, row: usize, body: MirBody<'_>) -> Vec<Option<Outside>> {
+    let captures: Vec<LocalId> = body
+        .captures
+        .iter()
+        .filter_map(|capture| capture.target_local)
+        .collect();
+    let private = private_locals(body.blocks, body.locals.len(), &captures);
+    let taken = source.signatures.parameters(row);
+    let updated: HashSet<LocalId> = body
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter_map(|statement| match statement {
+            Statement::DictEntryUpdate { current, .. } => Some(*current),
+            Statement::Assign { .. }
+            | Statement::AssignPlace { .. }
+            | Statement::StorageLive(_) => None,
+        })
+        .collect();
+    let is_written = |local: LocalId| {
+        body.params
+            .iter()
+            .zip(taken)
+            .any(|(param, how)| *param == local && *how == Taken::Written)
+    };
+    body.locals
+        .iter()
+        .zip(0..)
+        .map(|(decl, index)| {
+            let local = LocalId(index);
+            if !private.contains(local) {
+                Some(Outside::Captured)
+            } else if is_written(local) {
+                Some(Outside::Written)
+            } else if decl.init == LocalInit::MaybeUnbound {
+                Some(Outside::Unbound)
+            } else if updated.contains(&local) {
+                Some(Outside::Container)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Whether Rust copies a value of this type for nothing.
+fn is_plain(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(
+            Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::None(_) | Type::Never,
+        ) => true,
+        Some(Type::Optional(item, _)) => is_plain(mir, *item),
+        Some(Type::Tuple(items) | Type::Union(items)) => {
+            items.iter().all(|item| is_plain(mir, *item))
+        }
+        _ => false,
+    }
+}

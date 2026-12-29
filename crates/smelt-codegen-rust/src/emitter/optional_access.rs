@@ -1,5 +1,6 @@
 //! JavaScript optional-chaining and nullish-coalescing access: optional field, index, method, and coalesce text emission over Option-wrapped receivers.
 
+use super::operators::NullishTest;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -506,6 +507,10 @@ impl FunctionEmitter<'_> {
                     erased.tight()
                 ),
             ))
+        } else if self.may_be_absent_in_an_arm(*inner) {
+            let held = RustExpr::path("smelt_value");
+            let absent = self.absent_in_an_arm(&held, *inner, NullishTest::Undefined)?;
+            optional_text.postfix(format!(".filter(|smelt_value| !{})", absent.tight()))
         } else {
             optional_text
         };
@@ -889,6 +894,11 @@ impl FunctionEmitter<'_> {
                 format_args!(".filter(|smelt_value| !smelt_unknown_is_nullish(smelt_value))"),
             )));
         }
+        if self.may_be_absent_in_an_arm(inner) {
+            let held = RustExpr::path("smelt_value");
+            let absent = self.absent_in_an_arm(&held, inner, NullishTest::Either)?;
+            return Ok(text.postfix(format!(".filter(|smelt_value| !{})", absent.tight())));
+        }
         if !self.may_hold_absent(inner) {
             return Ok(text);
         }
@@ -932,12 +942,13 @@ impl FunctionEmitter<'_> {
     /// `expect("index out of bounds")` used by normal element access.
     fn optional_index_access_expr(
         &self,
-        receiver_text: &RustExpr,
+        receiver: &RustExpr,
         receiver_ty: TypeId,
         index: &Operand,
         from_end: bool,
         result_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        let receiver_text = &receiver.read_in_place();
         // A numbered group read (`match[n]`) has an `Optional(String)` result, so
         // MIR routes it through `OptionalIndex`; `group_owned` already yields the
         // `Option<String>` this path expects.

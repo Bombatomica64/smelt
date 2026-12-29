@@ -618,7 +618,8 @@ fn overridden_methods_keep_their_generics() -> TestResult {
     )?;
     ensure(
         !all.contains("fn map(&self, f: &dyn Fn(f64) -> SmeltUnknown)")
-            && !all.contains("fn first(&self, xs: SmeltList<SmeltUnknown>) -> SmeltUnknown"),
+            && !all.contains("fn first(&self, xs: SmeltList<SmeltUnknown>) -> SmeltUnknown")
+            && !all.contains("fn first(&self, xs: &SmeltList<SmeltUnknown>) -> SmeltUnknown"),
         "no override erases its type parameter",
     )
 }

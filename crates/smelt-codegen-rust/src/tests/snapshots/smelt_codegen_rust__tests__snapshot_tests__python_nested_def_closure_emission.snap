@@ -15,15 +15,15 @@ fn make_adder(base: SmeltPyInt) -> ::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyIn
     _smelt_tmp_2
     }
 });
-    let add = _smelt_tmp_2.clone();
-    return add.clone();
+    let add = _smelt_tmp_2;
+    return add;
 }
 
 fn run() -> () {
     let adder: ::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyInt>;
     let result: SmeltPyInt;
     let _smelt_tmp_2 = make_adder(SmeltPyInt::Small(5));
-    adder = _smelt_tmp_2.clone();
+    adder = _smelt_tmp_2;
     result = (adder)(SmeltPyInt::Small(6));
     return;
 }

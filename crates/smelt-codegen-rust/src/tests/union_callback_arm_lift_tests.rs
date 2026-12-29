@@ -92,7 +92,9 @@ fn a_type_parameter_arm_answers_typeof_and_array_tests_from_its_value() {
     let source = source_for(FIXTURE);
     let body = rust_fn(&source, "describe_choice");
     assert!(
-        body.contains("(smelt_arm) => smelt_typeof(&smelt_arm.clone().into_smelt_unknown())"),
+        body.contains(
+            "(smelt_arm) => smelt_typeof(&(smelt_arm.clone()).smelt_into_shared_unknown())"
+        ),
         "`typeof` asks the `T` arm's value:\n{body}"
     );
     assert!(

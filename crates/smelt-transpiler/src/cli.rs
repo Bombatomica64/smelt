@@ -20,9 +20,10 @@ use crate::{
     CliResult, call_attribution_report,
     cli_parser::{Args, Command, GateArgs, HirMode, MessageFormat, ReportArgs},
     config::Config,
-    config_parser, diagnostics, erasure, erasure_origins_report, list_escape_report, pipeline,
-    probe,
+    config_parser, copies_report, diagnostics, erasure, erasure_origins_report, list_escape_report,
+    pipeline, probe,
     report::{self, ReportFormat, write_report},
+    sharing_report,
     source_files::SourceLang,
     test_report, typedness_report, unknown_report,
 };
@@ -88,6 +89,31 @@ pub fn run() -> CliResult<()> {
                 ReportFormat::Json => json,
             };
             write_report(output.as_deref(), &rendered)?;
+        }
+        Command::SharingReport { manifest, library } => {
+            let report = sharing_report::sharing_report(&PathBuf::from(manifest), library)?;
+            write_report(None, &report)?;
+        }
+        Command::CopiesReport {
+            manifest,
+            source,
+            gate:
+                GateArgs {
+                    format,
+                    baseline,
+                    fail_on_regression,
+                    update_baseline,
+                    output,
+                },
+        } => {
+            let outcome = copies_report::copies_report(&copies_report::CopiesReportOptions {
+                manifest: Path::new(&manifest),
+                source: Path::new(&source),
+                format,
+                baseline: baseline.as_deref().map(Path::new),
+                update_baseline,
+            })?;
+            report::finish_gated(&outcome, output.as_deref(), fail_on_regression)?;
         }
         Command::ListEscapeReport {
             manifest,

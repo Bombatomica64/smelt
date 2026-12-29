@@ -328,8 +328,8 @@ impl FunctionEmitter<'_> {
             return_ty,
         })?;
         // The body the resume runs may reach the generator again, so no borrow
-        // of where it is held may last through it.
-        let receiver = self.operand_expr(generator)?;
+        // of a cell that holds it may last through it.
+        let receiver = self.operand_expr(generator)?.read_in_place();
         if is_async {
             let resume = self.generator_next_expr(generator, value, kind, &receiver, "resume")?;
             let future_ty = self.type_id(Type::Future(result_ty))?;

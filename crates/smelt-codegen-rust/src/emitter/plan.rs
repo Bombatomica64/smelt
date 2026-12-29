@@ -21,7 +21,7 @@ use std::ops::Deref;
 use std::rc::Rc;
 
 use smelt_hir::Symbol;
-use smelt_mir::{Mir, MirFunction};
+use smelt_mir::{FuncId, HirOrigin, LocalId, Mir, MirFunction, sharing};
 
 use super::EmitContext;
 use super::absence_policy::AbsencePolicies;
@@ -29,12 +29,12 @@ use super::body_analyses::BodyAnalyses;
 use super::call_decision::{self, CallDecisions};
 use super::carrier_use;
 use super::generic_decision::{GenericCandidates, GenericDecision};
-use crate::EmitError;
 use crate::list_links::{self, SettledLinks};
 use crate::prepared::PreparedProgram;
 use crate::runtime_demand::{self, Need, RuntimeDemand};
 use crate::startup::Startup;
 use crate::stored_shapes::StoredShapes;
+use crate::{CrateKind, EmitError};
 
 /// The final representation decision of one settled program.
 #[derive(Clone)]
@@ -59,6 +59,8 @@ pub(crate) struct RepresentationPlan {
     candidates: GenericCandidates,
     /// What was worked out about the program's bodies.
     body_analyses: Rc<BodyAnalyses>,
+    /// The parameters taken as a `&T`.
+    lent_parameters: Rc<HashSet<(FuncId, LocalId)>>,
     /// What each call decided under that set.
     calls: Rc<CallDecisions>,
     /// The type parameters told which absent value their `None` is.
@@ -79,7 +81,7 @@ impl RepresentationPlan {
     ///    through it.
     /// 4. Everything that depends on whether the program carries it: the live
     ///    views, the linked lists, how an argument crosses a call.
-    pub(crate) fn decide(mir: &Mir) -> Result<Self, EmitError> {
+    pub(crate) fn decide(mir: &Mir, kind: CrateKind) -> Result<Self, EmitError> {
         let mut undecided = EmitContext::new_with(mir, RuntimeDemand::default())?;
         undecided.decide_generics(mir)?;
         let has_generics = runtime_demand::has_type_parameters(mir);
@@ -99,7 +101,8 @@ impl RepresentationPlan {
         };
         let is_carried = context.demand.has(Need::Unknown);
         context.absences = Rc::default();
-        let plan = Self::settle(mir, context, known)?;
+        let mut plan = Self::settle(mir, context, known)?;
+        plan.lent_parameters = Rc::new(lent_parameters(mir, kind));
         if has_generics && !plan.absences.agree_on_the_absent(&absences) {
             return Err(EmitError::new(
                 "internal: the settled plan gives other type parameters an absent value than the \
@@ -197,6 +200,7 @@ impl RepresentationPlan {
             adopts_arguments,
             stored_shapes,
             body_analyses: context.body_analyses,
+            lent_parameters: Rc::default(),
         })
     }
 
@@ -228,6 +232,24 @@ impl RepresentationPlan {
     pub(crate) const fn generics(&self) -> &GenericDecision {
         &self.generics
     }
+}
+
+/// The parameters the cheapest answer lends ([`smelt_mir::sharing`]), of the
+/// functions whose every call is written by [`super::FunctionEmitter::given_to`]: free
+/// ones and static methods.
+fn lent_parameters(mir: &Mir, kind: CrateKind) -> HashSet<(FuncId, LocalId)> {
+    let handles = crate::classify::reference_classes(mir);
+    let mut lent =
+        sharing::lent_parameters(mir, &handles, kind == CrateKind::Library).unwrap_or_default();
+    lent.retain(|(id, _)| {
+        mir.function(*id).is_some_and(|function| {
+            matches!(
+                function.origin,
+                HirOrigin::Body(_) | HirOrigin::ClassStaticMethod { .. }
+            )
+        })
+    });
+    lent
 }
 
 /// With `SMELT_GENERIC_DECISION_TRACE` set, print one line per decision made.
@@ -286,6 +308,7 @@ impl PlannedContext {
         context.generics.get_mut().clone_from(&plan.generics);
         context.generic_candidates = Rc::clone(&plan.candidates);
         context.body_analyses = Rc::clone(&plan.body_analyses);
+        context.lent_parameters = Rc::clone(&plan.lent_parameters);
         context.demand = context.demand.union(plan.settled_needs());
         context
             .linked_functions

@@ -574,6 +574,7 @@ impl ModuleBuilder<'_> {
     /// `Outer.Broken`, `shop.NotFound`.
     fn exception_class_denoted(&self, expr: &Expr) -> Option<Vec<String>> {
         match expr {
+            _ if let Some(chain) = self.library_exception_chain(expr) => Some(chain),
             Expr::Name(name) => self.exception_class_chain(name.id.as_str()),
             other => self.exception_classes.get(&self.attribute_class(other)?).cloned(),
         }
@@ -592,7 +593,7 @@ impl ModuleBuilder<'_> {
     fn is_python_only_type(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::PyInt | Type::PyStr) => true,
-            Some(Type::Class { .. }) => self.class_text_method(ty, true).is_some() || self.user_exception_class_of(ty).is_some(),
+            Some(Type::Class { .. }) => self.library_class_of(ty).is_some() || self.class_text_method(ty, true).is_some() || self.user_exception_class_of(ty).is_some(),
             Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => self.is_python_only_type(*item),
             Some(Type::Dict(key, value)) => self.is_python_only_type(*key) || self.is_python_only_type(*value),
             Some(Type::Tuple(items)) => items.iter().any(|item| self.is_python_only_type(*item)),
@@ -632,7 +633,7 @@ impl ModuleBuilder<'_> {
             }
             Some(Type::Class { name, .. }) if self.repr_being_written == Some(*name) => true,
             // The object held at a protocol writes it.
-            Some(Type::Class { .. }) if self.is_protocol_value(ty) => true,
+            Some(Type::Class { .. }) if self.is_protocol_value(ty) || self.library_class_of(ty).is_some() => true,
             Some(Type::Class { .. }) if self.class_text_method(ty, true).is_some() || self.has_object_text(ty) => true,
             Some(Type::Class { name, .. }) => matches!(
                 self.ctx.krate.symbols.get(*name),
@@ -885,7 +886,7 @@ impl ModuleBuilder<'_> {
         names
             .into_iter()
             .map(|name| {
-                if let Some(chain) = self.asyncio_exception_chain(name) {
+                if let Some(chain) = self.library_exception_chain(name) {
                     return Ok(chain);
                 }
                 let class = match name {
@@ -907,23 +908,11 @@ impl ModuleBuilder<'_> {
             .collect()
     }
 
-    /// The chain of an exception class of `asyncio` that `name` spells.
-    fn asyncio_exception_chain(&self, name: &Expr) -> Option<Vec<String>> {
-        let Expr::Attribute(attr) = name else {
-            return None;
-        };
-        let Expr::Name(module) = attr.value.as_ref() else {
-            return None;
-        };
-        if !self.name_denotes_module(module.id.as_str(), "asyncio") {
-            return None;
-        }
-        match attr.attr.as_str() {
-            "CancelledError" => Some(vec!["CancelledError".to_owned(), "BaseException".to_owned()]),
-            // The builtin class under another name.
-            "TimeoutError" => builtin_exception_chain("TimeoutError"),
-            _ => None,
-        }
+    /// The chain of an exception class of a library module that `name` spells:
+    /// `asyncio.CancelledError`, `io.UnsupportedOperation`.
+    fn library_exception_chain(&self, name: &Expr) -> Option<Vec<String>> {
+        let chain = smelt_stdlib::py_library_exception_chain(&self.qualified_reference(name)?)?;
+        Some(chain.iter().map(|class| (*class).to_owned()).collect())
     }
 
     /// Lower a Python `try` statement to [`HirStmt::TryCatch`].
@@ -1183,6 +1172,9 @@ impl ModuleBuilder<'_> {
         }
         if let Some(answer) = self.exception_own_attribute(exception, attr, body) {
             return Ok(answer);
+        }
+        if let Some(function) = smelt_stdlib::py_library_functions(&format!("builtins.OSError.{}", attr.attr)).next() {
+            return self.library_method_op(function, vec![exception], span, body);
         }
         if attr.attr.as_str() != "args" {
             return Err(SmeltError::unsupported(

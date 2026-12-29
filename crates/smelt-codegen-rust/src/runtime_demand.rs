@@ -366,6 +366,16 @@ declare_needs! {
     PyCollections,
     /// Python's `range` as a loop walks it (`py_range.rs`).
     PyRange,
+    /// The text encodings of files and `bytes` (`py_text.rs`).
+    PyText,
+    /// Python's `bytes` (`py_bytes.rs`).
+    PyBytes,
+    /// Python's `pathlib.Path` (`py_path.rs`).
+    PyPath,
+    /// The files Python's `open` answers (`py_file.rs`).
+    PyFile,
+    /// What an `OSError` of a failed system call tells (`py_exception.rs`).
+    PyOsError,
     /// The evaluation of a module code asks for while it runs (`SmeltModule`),
     /// or one start-up waits for (`Mir::has_module_states`).
     ModuleState,
@@ -548,8 +558,10 @@ declare_needs! {
     /// (`Option<Option<T>>` members), which it tells apart by their layer.
     NestedAbsence,
     /// `IntoSmeltUnknown::smelt_is_nullish`: whether a value of a type
-    /// parameter is `null` or `undefined`, for `??`.
+    /// parameter is `null` or `undefined`, for `??` and `== null`.
     NullishTest,
+    /// `IntoSmeltUnknown::smelt_is_null`: which of the two it is, for `===`.
+    NullTest,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
@@ -814,6 +826,18 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
+    (Need::PyOsError, &[Need::PyException, Need::PyRepr]),
+    (Need::PyText, &[Need::PyException, Need::PyRepr]),
+    (Need::PyBytes, &[Need::PyText, Need::PyInt]),
+    // A file or path answers lists of texts and counts in `int`s.
+    (
+        Need::PyPath,
+        &[Need::PyText, Need::PyOsError, Need::PyInt, Need::SmeltList],
+    ),
+    (
+        Need::PyFile,
+        &[Need::PyText, Need::PyOsError, Need::PyInt, Need::SmeltList],
+    ),
     (
         Need::PyTuple,
         &[
@@ -1830,6 +1854,13 @@ impl RuntimeDemand {
         {
             self.add(Need::PyTypedParams);
         }
+        let asked = crate::generic_inspection::absences_asked_of_params(mir, locals, blocks);
+        if asked.any {
+            self.add(Need::NullishTest);
+        }
+        if asked.tells_apart && language != smelt_hir::Language::Python {
+            self.add(Need::NullTest);
+        }
         self.scan_body(mir, locals, blocks, return_ty);
         self.scan_operands(language, mir, locals, blocks);
         if self.has(Need::RegexOps) {
@@ -2246,6 +2277,13 @@ impl RuntimeDemand {
             ClassRuntime::PyExceptionClass => self.add(Need::PyExceptionClass),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
             ClassRuntime::PyRange => self.add(Need::PyRange),
+            ClassRuntime::PyBytes => self.add(Need::PyBytes),
+            ClassRuntime::PyPath => self.add(Need::PyPath),
+            ClassRuntime::PyFile => self.add(Need::PyFile),
+            ClassRuntime::PyBinaryFile => {
+                self.add(Need::PyFile);
+                self.add(Need::PyBytes);
+            }
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),
@@ -2512,11 +2550,17 @@ impl RuntimeDemand {
         {
             self.add(Need::NullishTest);
         }
-        // A default of a type parameter asks whether its value is `undefined`.
-        if let Rvalue::OptionalDefault { optional, .. } = value
+        // A default of a type parameter asks whether its value is `undefined`,
+        // and so do `??` and a default of a union with one in an arm.
+        let is_param =
+            |ty: smelt_hir::TypeId| matches!(mir.types.get(ty), Some(Type::TypeParam { .. }));
+        if let Rvalue::OptionalDefault { optional, .. } | Rvalue::OptionalCoalesce { optional, .. } =
+            value
             && crate::place_types::operand_ty(mir, locals, optional).is_none_or(|ty| {
                 let (base, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, ty);
-                matches!(mir.types.get(base), Some(Type::TypeParam { .. }))
+                matches!(value, Rvalue::OptionalDefault { .. }) && is_param(base)
+                    || matches!(mir.types.get(base), Some(Type::Union(arms))
+                        if arms.iter().any(|arm| is_param(*arm)))
             })
         {
             self.add(Need::Unknown);

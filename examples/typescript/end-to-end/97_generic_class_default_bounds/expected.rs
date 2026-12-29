@@ -1006,11 +1006,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     numbers = _smelt_tmp_2;
     let _smelt_tmp_3: Chain<f64> = numbers.push(2.0);
     let _smelt_tmp_4: Chain<f64> = numbers.push(3.0);
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(numbers.0.borrow().value.clone()))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(numbers.0.borrow().value))); };
     _smelt_tmp_6 = JsString::join(({ let smelt_field = numbers.0.borrow().history.clone(); smelt_field }).borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     _smelt_tmp_9 = ({ let smelt_field = numbers.0.borrow().rewind.clone(); smelt_field })();
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9.0.borrow().value.clone()))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9.0.borrow().value))); };
     let _smelt_tmp_11: Chain<JsString> = Chain::new(JsString::from("a"));
     let _smelt_tmp_12: Track<JsString> = Track::new(_smelt_tmp_11);
     words = _smelt_tmp_12;
@@ -1027,7 +1027,7 @@ impl<T: Clone + Default + 'static> Chain<T> {
     fn new(value: T) -> Self {
     let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<Chain<T>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(Chain(::std::rc::Rc::new(::std::cell::RefCell::new(ChainInner { value: Default::default(), history: SmeltList::new(Vec::<T>::new()), rewind: { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> Chain<T>> = ::std::rc::Rc::new(move || -> Chain<T> { Default::default() }); smelt_default_callback }, _smelt_phantom: ::std::marker::PhantomData })))));
     (*smelt_capture_this.borrow()).0.borrow_mut().value = value.clone();
-    let _smelt_tmp_2: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![value.clone()]; smelt_list_items });
+    let _smelt_tmp_2: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![value]; smelt_list_items });
     (*smelt_capture_this.borrow()).0.borrow_mut().history = _smelt_tmp_2;
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
@@ -1037,7 +1037,7 @@ impl<T: Clone + Default + 'static> Chain<T> {
     ((*smelt_capture_this.smelt_receiver_cell().borrow())).clone()
     }
 });
-    (*smelt_capture_this.borrow()).0.borrow_mut().rewind = _smelt_tmp_3.clone();
+    (*smelt_capture_this.borrow()).0.borrow_mut().rewind = _smelt_tmp_3;
     return ((*smelt_capture_this.borrow())).clone();
     }
     fn push(&self, next: T) -> Chain<T> {

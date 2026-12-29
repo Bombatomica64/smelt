@@ -218,7 +218,7 @@ impl ModuleBuilder<'_> {
         let keeps_null = admits_null
             || still_optional
             || self.holds_undefined(base)
-            || matches!(self.ctx.krate.types.get(base), Some(Type::TypeParam { .. }));
+            || self.holds_type_param(base);
         let kind = if keeps_null {
             ExprKind::OptionalDefault { optional, fallback }
         } else {

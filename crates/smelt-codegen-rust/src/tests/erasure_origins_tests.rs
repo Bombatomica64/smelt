@@ -470,3 +470,29 @@ fn tracing_changes_neither_the_counts_nor_the_program() {
     assert!(view.is_ok());
     assert_eq!(read(&mir), before);
 }
+
+/// The value untyped code calls in place of a generic function is no body of
+/// the program: neither the metric nor the trace counts it.
+#[test]
+fn the_declared_value_of_a_generic_function_is_not_counted() {
+    let program = typescript(include_str!(
+        "../../../smelt-transpiler/tests/fixtures/node-parity/erased_generic_values.ts"
+    ));
+    let mut mir = smelt_mir::lower_hir(&program.krate).expect("MIR");
+    smelt_mir::opt::optimize(&mut mir);
+    crate::settle_declared_values(&mut mir);
+    assert!(
+        mir.closures
+            .iter()
+            .any(|closure| mir.is_declared_value(closure))
+    );
+    let view = program.traced();
+    let measured = measure_typedness(&mir).expect("measured").files;
+    for file in view.totals.keys() {
+        assert_eq!(
+            Some(view.counted(file)),
+            measured.get(file).copied(),
+            "{file}"
+        );
+    }
+}

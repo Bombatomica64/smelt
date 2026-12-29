@@ -31,6 +31,15 @@ fn text_of_changed_parameters() -> TestResult {
     verified_program("text_of_changed_parameters").map(drop)
 }
 
+/// Behaviour, against `CPython`: `self`, and a container that the function takes
+/// and changes, beside `==`, `!=`, `<` and `in`, on either side.
+///
+/// Rule: a comparison is one of the values, whatever refers to them.
+#[test]
+fn compared_references() -> TestResult {
+    verified_program("compared_references").map(drop)
+}
+
 /// Behaviour, against `CPython`: a comparison that raises ends a sort with the
 /// items in the order they had reached, in short lists, long ones and in the
 /// middle of a merge; the list is empty while it is sorted, and one that got

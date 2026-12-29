@@ -203,7 +203,7 @@ fn smelt_own_property_keys(value: &SmeltUnknown) -> Vec<SmeltUnknown> {
         }
         _ => (Vec::new(), Vec::new()),
     };
-    let owns = |key: &SmeltUnknown| hidden.contains(&smelt_property_key(key.clone()).as_str());
+    let owns = |key: &SmeltUnknown| hidden.contains(&smelt_property_key(key).as_str());
     let (mut keys, mut symbols): (Vec<_>, Vec<_>) = (Vec::new(), Vec::new());
     for key in hidden.iter().map(|name| smelt_key_symbol_value_text(name).unwrap_or_else(|| text(name))).chain(listed.into_iter().filter(|key| !owns(key))) {
         if matches!(key, SmeltUnknown::Symbol(_)) { symbols.push(key); } else { keys.push(key); }

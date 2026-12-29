@@ -337,7 +337,7 @@ impl FunctionEmitter<'_> {
         let declared = self.nested_slot_declaration(operand)?;
         let _declared_abi = self.enter_declared_slot_abi(declared.is_some());
         let from = declared.as_ref().unwrap_or(at_site);
-        let place_text = self.place_expr(place)?;
+        let place_text = self.operand_expr(operand)?;
         let is_parameter = self.is_function_parameter_place(place)?;
         let wrapped = Wrapped {
             abi: from,
@@ -494,7 +494,8 @@ impl FunctionEmitter<'_> {
             callee.postfix(format!(".call({arguments})"))
         } else {
             RustExpr::atom(format!("({})({arguments})", callee.delimited()))
-        };
+        }
+        .owned();
         self.write_adapter_answer(plan, &call, wanted.answered_union.as_ref(), scope)
     }
 
@@ -528,26 +529,30 @@ impl FunctionEmitter<'_> {
         let erased = self.erased_callable_type(may_fail)?;
         let wanted = Wanted::erased(&erased);
         let plan = self.adapter_plan(wrapped, &wanted)?;
-        self.adapter_body(&plan, (wrapped.held, callee), &wanted, &self.render_scope())
+        let body =
+            self.adapter_body(&plan, (wrapped.held, callee), &wanted, &self.render_scope())?;
+        Ok(taken_arguments::taking(plan.read_singly(), body))
     }
 
     /// The arguments an erased call of the method `wrapped` passes to it, each
-    /// owned.
+    /// owned, and how many of them it reads singly ([`taken_arguments`]).
     ///
     /// # Errors
     /// When one cannot be written.
     pub(in crate::emitter) fn erased_call_arguments(
         &self,
         wrapped: Wrapped<'_>,
-    ) -> Result<Vec<RustExpr>, EmitError> {
+    ) -> Result<(usize, Vec<RustExpr>), EmitError> {
         let erased = self.erased_callable_type(true)?;
         let wanted = Wanted::erased(&erased);
-        self.adapter_plan(wrapped, &wanted)?
+        let plan = self.adapter_plan(wrapped, &wanted)?;
+        let arguments = plan
             .arguments
             .iter()
             .map(|argument| self.write_adapter_argument(argument, &wanted, &self.render_scope()))
             .map(|written| written.map(RustExpr::atom))
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((plan.read_singly(), arguments))
     }
 
     /// A shared closure of the function type `target` that calls the method
@@ -678,20 +683,22 @@ impl FunctionEmitter<'_> {
             CallErrors::None => self.write_answer_value(plan.answer, call, union, scope)?,
             CallErrors::Propagated => self.write_answer_value(
                 plan.answer,
-                &RustExpr::atom(format!("{}?", call.tight())),
+                &RustExpr::atom(format!("{}?", call.tight())).owned(),
                 union,
                 scope,
             )?,
             CallErrors::Thrown => self.write_answer_value(
                 plan.answer,
-                &call.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))"),
+                &call
+                    .postfix(".unwrap_or_else(|error| smelt_panic_throw(error))")
+                    .owned(),
                 union,
                 scope,
             )?,
             CallErrors::Rejected => {
                 let settled = self.write_answer_value(
                     plan.answer,
-                    &RustExpr::path("smelt_value"),
+                    &RustExpr::bound("smelt_value"),
                     union,
                     scope,
                 )?;
@@ -752,8 +759,13 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The adapter's parameter `index` as an owned value.
+    /// The adapter's parameter `index` as an owned value, for its one use.
     fn received_argument(&self, wanted: &Wanted<'_>, index: usize) -> RustExpr {
+        self.held_argument(wanted, index).given_up()
+    }
+
+    /// The adapter's parameter `index` as an owned value, which may be read again.
+    fn held_argument(&self, wanted: &Wanted<'_>, index: usize) -> RustExpr {
         let name = format!("smelt_arg{index}");
         let declared = wanted.abi.params.get(index);
         match declared.map(|param| self.parameter_passed(wanted.abi, index, *param)) {
@@ -780,7 +792,8 @@ impl FunctionEmitter<'_> {
         }
         let unknown = self.type_id(Type::Unknown)?;
         let items = self.mir.types.intern_late(Type::List(unknown));
-        self.rendered_at_type(&self.received_argument(wanted, list), unknown, items, scope)
+        // Each parameter it stands for reads the list.
+        self.rendered_at_type(&self.held_argument(wanted, list), unknown, items, scope)
     }
 
     /// The text of `argument`, as the wrapped function takes it.
@@ -823,12 +836,12 @@ impl FunctionEmitter<'_> {
             }
             ArgumentSource::Element { list, offset, item } => {
                 let read = if wanted.takes_vector {
-                    format!("smelt_args.get({offset}).cloned()")
+                    taken_arguments::given(offset)
                 } else {
-                    let rest = self.received_rest(wanted, list, scope)?;
-                    format!("{}.get_index({offset})", rest.tight())
+                    self.received_rest(wanted, list, scope)?
+                        .postfix(format!(".get_index({offset})"))
                 };
-                self.element_argument(argument, &RustExpr::chain(read), item, scope)?
+                self.element_argument(argument, &read, item, scope)?
             }
             ArgumentSource::Tail {
                 list,
@@ -837,7 +850,7 @@ impl FunctionEmitter<'_> {
                 wanted: element,
             } => {
                 let taken = if wanted.takes_vector {
-                    format!("smelt_args.iter().skip({offset}).cloned()")
+                    taken_arguments::REMAINING.to_owned()
                 } else {
                     let rest = self.received_rest(wanted, list, scope)?;
                     format!("{}.to_vec().into_iter().skip({offset})", rest.tight())
@@ -918,7 +931,7 @@ impl FunctionEmitter<'_> {
         item: TypeId,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let element = RustExpr::path("smelt_value");
+        let element = RustExpr::path("smelt_value").given_up();
         let held = self.held_absence(argument.param, smelt_hir::Absence::Undefined, scope)?;
         // The program is wrong about the arguments given: it reads what a list
         // reads past its end. And only Rust knows what a type parameter without
@@ -926,11 +939,13 @@ impl FunctionEmitter<'_> {
         let is_inferred = argument.is_inferred && self.is_erased_here(item);
         if is_inferred || held.is_none() && !argument.may_be_omitted {
             let missing = self.element_missing_value(item)?;
-            let owned = read.postfix(if self.is_erased_here(item) {
-                format!(".unwrap_or({})", missing.delimited())
-            } else {
-                format!(".unwrap_or_else(|| {})", missing.delimited())
-            });
+            let owned = read
+                .postfix(if self.is_erased_here(item) {
+                    format!(".unwrap_or({})", missing.delimited())
+                } else {
+                    format!(".unwrap_or_else(|| {})", missing.delimited())
+                })
+                .owned();
             return self.argument_converted(argument, &owned, item, scope);
         }
         let converted = self.argument_converted(argument, &element, item, scope)?;

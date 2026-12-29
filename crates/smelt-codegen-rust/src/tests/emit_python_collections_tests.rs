@@ -58,7 +58,7 @@ def run() -> None:
         rust_fn(&source, "run"),
         r#"fn run() -> () {
 let values: SmeltList<SmeltPyInt> = SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2)]; smelt_list_items });
-let copied_values: SmeltList<SmeltPyInt> = values.clone().fresh_copy();
+let copied_values: SmeltList<SmeltPyInt> = values.fresh_copy();
 let value_tuple: (SmeltPyInt, SmeltPyInt) = { let smelt_tuple_items = values.clone(); if smelt_tuple_items.len() != 2 { panic!("tuple() length mismatch"); } (smelt_tuple_items.borrow()[0].clone(), smelt_tuple_items.borrow()[1].clone()) };
 let empty_values: SmeltList<SmeltPyInt> = SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![]; smelt_list_items });
 let value_set: SmeltPrimSet<SmeltPyInt> = values.borrow().iter().cloned().collect::<SmeltPrimSet<_>>();
@@ -69,7 +69,7 @@ let names: SmeltRecord<String, SmeltPyInt> = SmeltRecord::from([("Ada".to_owned(
 let copied_names: SmeltRecord<String, SmeltPyInt> = names.iter().collect::<SmeltRecord<_, _>>();
 let empty_names: SmeltRecord<String, SmeltPyInt> = SmeltRecord::from([]);
 let _smelt_tmp_29: (String, SmeltPyInt) = ("Ada".to_owned(), SmeltPyInt::Small(1));
-let pairs: SmeltList<(String, SmeltPyInt)> = SmeltList::from({ let smelt_list_items: Vec<(String, SmeltPyInt)> = vec![_smelt_tmp_29.clone()]; smelt_list_items });
+let pairs: SmeltList<(String, SmeltPyInt)> = SmeltList::from({ let smelt_list_items: Vec<(String, SmeltPyInt)> = vec![_smelt_tmp_29]; smelt_list_items });
 let pair_names: SmeltRecord<String, SmeltPyInt> = pairs.borrow().iter().cloned().collect::<SmeltRecord<String, SmeltPyInt>>();
 let item_list: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(items.into_iter().collect::<Vec<_>>());
 let name_keys: SmeltList<String> = Into::<SmeltList<_>>::into(names.keys().collect::<Vec<_>>());
@@ -145,7 +145,7 @@ def run() -> None:
     assert_eq!(
         rust_fn(&source, "run"),
         r#"fn run() -> () {
-let mut mapping: SmeltRecord<String, SmeltPyInt> = SmeltRecord::from([("a".to_owned(), SmeltPyInt::Small(1))]);
+let mapping: SmeltRecord<String, SmeltPyInt> = SmeltRecord::from([("a".to_owned(), SmeltPyInt::Small(1))]);
 let value: SmeltPyInt = { if let Some(smelt_value) = mapping.get(&"b".to_owned()) { smelt_value } else { let smelt_default = SmeltPyInt::Small(2); mapping.insert("b".to_owned(), smelt_default.clone()); smelt_default } };
 return;
 }"#

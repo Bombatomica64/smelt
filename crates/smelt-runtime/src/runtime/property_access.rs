@@ -43,8 +43,8 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
 // @smelt:item smelt_reflect_get when reflect_get
 /// `Reflect.get(target, key, receiver)`: the read `target[key]`, a getter with
 /// `receiver` as its `this`.
-fn smelt_reflect_get(target: &SmeltUnknown, key: SmeltUnknown, receiver: SmeltUnknown) -> SmeltUnknown {
-    if let SmeltUnknown::Object(object) = target && let Some(accessor) = smelt_written_accessor(object, &JsString::from(smelt_property_key(key.clone()))) {
+fn smelt_reflect_get(target: &SmeltUnknown, key: &SmeltUnknown, receiver: SmeltUnknown) -> SmeltUnknown {
+    if let SmeltUnknown::Object(object) = target && let Some(accessor) = smelt_written_accessor(object, &JsString::from(smelt_property_key(key))) {
         return smelt_resolve_accessor(SmeltUnknown::Object(accessor), || receiver);
     }
     smelt_index_key(target, key)
@@ -57,7 +57,7 @@ fn smelt_reflect_get(target: &SmeltUnknown, key: SmeltUnknown, receiver: SmeltUn
 /// whether it was made. A property that refuses it answers `false` where the
 /// assignment throws. A setter gets `receiver` as its `this`; a value is stored in
 /// it, which is the target unless the call names another object.
-fn smelt_reflect_set(target: &SmeltUnknown, key: SmeltUnknown, value: SmeltUnknown, receiver: Option<SmeltUnknown>) -> bool {
+fn smelt_reflect_set(target: &SmeltUnknown, key: &SmeltUnknown, value: SmeltUnknown, receiver: Option<SmeltUnknown>) -> bool {
     let key = JsString::from(smelt_property_key(key));
     let receiver = receiver.unwrap_or_else(|| target.clone());
     if !matches!(target, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_)/*@if py_value*/ | SmeltUnknown::Python(_)/*@end*/) {
@@ -68,7 +68,7 @@ fn smelt_reflect_set(target: &SmeltUnknown, key: SmeltUnknown, value: SmeltUnkno
     //~ target: a trap that hands its own receiver on writes the object it traps.
     if let Some((held, handler)) = smelt_proxy_parts(target) {
         let Some(answer) = smelt_proxy_trap(&handler, "set", Vec::from([held.clone(), smelt_proxy_key(&key.to_string_lossy()), value.clone(), receiver])) else {
-            return smelt_reflect_set(&held, SmeltUnknown::String(key), value, None);
+            return smelt_reflect_set(&held, &SmeltUnknown::String(key), value, None);
         };
         if let SmeltUnknown::Object(proxy) = target { smelt_proxy_sync(proxy); }
         return smelt_erased_truthy(&answer);
@@ -142,9 +142,9 @@ fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<S
             ("string", text.to_string())
         }
         SmeltUnknown::Symbol(symbol) => ("symbol", smelt_symbol_to_string(symbol)),
-        SmeltUnknown::Bool(_) => ("boolean", smelt_property_key(target.clone())),
-        SmeltUnknown::Number(_) => ("number", smelt_property_key(target.clone())),
-        /*@if bigint*/SmeltUnknown::BigInt(_) => ("bigint", smelt_property_key(target.clone())),/*@end*/
+        SmeltUnknown::Bool(_) => ("boolean", smelt_property_key(target)),
+        SmeltUnknown::Number(_) => ("number", smelt_property_key(target)),
+        /*@if bigint*/SmeltUnknown::BigInt(_) => ("bigint", smelt_property_key(target)),/*@end*/
         _ => return None,
     };
     Some(format!("Cannot create property '{name}' on {kind} '{primitive}'"))
@@ -216,7 +216,7 @@ fn smelt_string_has_method(method: &str) -> bool {
 // form symbol-keyed properties use, so a symbol round-trips as a distinct
 // key rather than colliding with its own description string.
 // @smelt:item smelt_property_key when unknown
-fn smelt_property_key(value: SmeltUnknown) -> String { /*@if object_to_primitive*/if let SmeltUnknown::Object(object) = &value && let Some(primitive) = smelt_object_to_primitive(object, "string") { return smelt_property_key(primitive); } /*@end*/match value { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), /*@if bigint*/SmeltUnknown::BigInt(value) => value.to_string(), /*@end*//*@if py_value*/SmeltUnknown::Python(value) => value.to_string(), /*@end*/SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(values) => values.into_vec().into_iter().map(|value| if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { String::new() } else { smelt_property_key(value) }).collect::<Vec<_>>().join(","), SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } }
+fn smelt_property_key(value: &SmeltUnknown) -> String { /*@if object_to_primitive*/if let SmeltUnknown::Object(object) = value && let Some(primitive) = smelt_object_to_primitive(object, "string") { return smelt_property_key(&primitive); } /*@end*/match value { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(value), SmeltUnknown::Number(value) => smelt_number_to_string(*value), /*@if bigint*/SmeltUnknown::BigInt(value) => value.to_string(), /*@end*//*@if py_value*/SmeltUnknown::Python(value) => value.to_string(), /*@end*/SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(values) => values.clone().into_vec().iter().map(|value| if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { String::new() } else { smelt_property_key(value) }).collect::<Vec<_>>().join(","), SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } }
 
 // @smelt:item-end
 
@@ -679,7 +679,7 @@ fn smelt_object_prototype_apply(member: &str, args: Vec<SmeltUnknown>) -> SmeltU
     match member {
         "Object.prototype.toString" | "Object.prototype.toLocaleString" => SmeltUnknown::String(smelt_object_to_string_tag(&receiver).into()),
         "Object.prototype.valueOf" => smelt_unbox_primitive(receiver),
-        "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)/*@if define_properties*/ && (member == "Object.prototype.hasOwnProperty" || smelt_lists_property(&receiver, &*key))/*@end*/) }
+        "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(&args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)/*@if define_properties*/ && (member == "Object.prototype.hasOwnProperty" || smelt_lists_property(&receiver, &*key))/*@end*/) }
         //~ `isPrototypeOf` asks whether the receiver appears on the argument's
         //~ prototype CHAIN: walk `smelt_prototype_sentinel` from the argument,
         //~ comparing each link with the receiver by identity (an object) or by
@@ -871,9 +871,9 @@ fn smelt_index_number(value: &SmeltUnknown, index: f64) -> SmeltUnknown {
 }
 
 /// Read the property `key` of an erased value (JS `value[key]`, `key` of any type).
-fn smelt_index_key(value: &SmeltUnknown, key: SmeltUnknown) -> SmeltUnknown {
+fn smelt_index_key(value: &SmeltUnknown, key: &SmeltUnknown) -> SmeltUnknown {
     match key {
-        SmeltUnknown::Number(index) => smelt_index_number(value, index),
+        SmeltUnknown::Number(index) => smelt_index_number(value, *index),
         key => smelt_get_unknown_field(value, &smelt_property_key(key)),
     }
 }
@@ -905,7 +905,7 @@ fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Siz
     match value {
         SmeltUnknown::Object(map) if let Some(marker) = smelt_host_buffer_marker(map) => smelt_host_buffer_element_kind(marker).is_some() && smelt_host_buffer_element(map, key).is_some(),
 // @smelt:if class_own_names
-        SmeltUnknown::Object(map) if smelt_class_own_names(map).is_some() => smelt_own_property_keys(value).into_iter().any(|owned| smelt_property_key(owned) == key),
+        SmeltUnknown::Object(map) if smelt_class_own_names(map).is_some() => smelt_own_property_keys(value).into_iter().any(|owned| smelt_property_key(&owned) == key),
 // @smelt:end
 // @smelt:if own_names
         SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_builtin_error("TypeError", "Cannot convert undefined or null to object".to_owned()),

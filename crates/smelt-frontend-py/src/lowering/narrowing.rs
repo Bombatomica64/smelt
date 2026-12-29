@@ -903,6 +903,9 @@ impl ModuleBuilder<'_> {
         if let Some(protocol) = self.tested_protocol(target) {
             return Ok(protocol.targets);
         }
+        if let Some(class) = self.library_class_named(target) {
+            return Ok(vec![PyInstanceTarget::Class(self.intern_synthesized_name(class.symbol))]);
+        }
         // `Outer.Inner`, or a class of an imported module, `shop.Order`.
         if let Some(path) = self.attribute_class(target) {
             return Ok(vec![PyInstanceTarget::Class(self.intern_name(&path))]);

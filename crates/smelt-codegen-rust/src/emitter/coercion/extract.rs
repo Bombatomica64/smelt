@@ -226,7 +226,7 @@ impl FunctionEmitter<'_> {
                 {
                     RustExpr::path(format!("smelt_arg{index}")).cloned_value()
                 } else {
-                    RustExpr::path(format!("smelt_arg{index}"))
+                    RustExpr::path(format!("smelt_arg{index}")).given_up()
                 };
                 // A list parameter whose elements are already `SmeltUnknown`
                 // here erases by ALIASING the array, not by rebuilding it. In

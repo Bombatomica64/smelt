@@ -1,5 +1,7 @@
 //! Synthetic standard-library class recognition shared by frontends and codegen.
 
+use crate::py_library::{PyLibraryClass, py_library_class_of_symbol};
+
 /// Standard-library class modeled with dedicated runtime support instead of
 /// user-defined struct emission.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -71,6 +73,9 @@ pub enum StdlibClass {
     /// Python's `range`, backed by the generated concrete `SmeltPyRange`
     /// runtime type: the immutable sequence a `for` loop over one walks.
     PyRange,
+    /// A class of the table of Python's standard library
+    /// ([`crate::py_library`]), as `pathlib.Path`.
+    PyLibrary(PyLibraryClass),
     /// A Python tuple whose length only the run tells (`*args`,
     /// `tuple[T, ...]`), backed by the generated concrete `SmeltPyTuple<T>`
     /// runtime type. The class's one type argument is the item type. A tuple
@@ -401,6 +406,7 @@ impl StdlibClass {
                     | Self::PyDefaultDict
                     | Self::PyOrderedDict
                     | Self::PyRange
+                    | Self::PyLibrary(_)
                     | Self::PyTuple
             )
     }
@@ -436,6 +442,12 @@ impl StdlibClass {
                 ClassRuntime::PyCollections
             }
             Self::PyRange => ClassRuntime::PyRange,
+            Self::PyLibrary(class) => match class {
+                PyLibraryClass::Path | PyLibraryClass::Stat => ClassRuntime::PyPath,
+                PyLibraryClass::Bytes => ClassRuntime::PyBytes,
+                PyLibraryClass::TextFile => ClassRuntime::PyFile,
+                PyLibraryClass::BinaryFile => ClassRuntime::PyBinaryFile,
+            },
             Self::PyTuple => ClassRuntime::PyTuple,
             Self::Response => ClassRuntime::Response,
             Self::Request => ClassRuntime::Request,
@@ -663,7 +675,7 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         "CryptoKey" => Some(StdlibClass::CryptoKey),
         "Blob" => Some(StdlibClass::Blob),
         "File" => Some(StdlibClass::File),
-        _ => None,
+        _ => py_library_class_of_symbol(name).map(|row| StdlibClass::PyLibrary(row.class)),
     }
 }
 
@@ -813,6 +825,14 @@ pub enum ClassRuntime {
     PyCollections,
     /// Python's `range`.
     PyRange,
+    /// Python's `bytes`.
+    PyBytes,
+    /// Python's `pathlib.Path`.
+    PyPath,
+    /// The text files Python's `open` answers.
+    PyFile,
+    /// The binary files Python's `open` answers, which read `bytes`.
+    PyBinaryFile,
     /// A Python tuple of any length (`*args`, `tuple[T, ...]`).
     PyTuple,
     /// WHATWG `Response`.

@@ -1,0 +1,51 @@
+[
+  '  BANANA 7:CHERRY  ',
+  '  banana 7:cherry  ',
+  'Banana 7:Cherry',
+  'Banana 7:Cherry  ',
+  '  Banana 7:Cherry'
+]
+true false [ '  Banana 7', 'Cherry  ' ] [ '  B', '', 'a 7:Cherry  ' ]
+[ 'a', '😀', 'b' ] true false  B 9
+3€ true false [ 'apple', 'pear', 'pear' ]
+%20%20Banana%207%3ACherry%20%20 a b   B<a>nana 7:Cherry  
+[
+  '  BANANA 7:CHERRY  ',
+  '  banana 7:cherry  ',
+  'Banana 7:Cherry',
+  'Banana 7:Cherry  ',
+  '  Banana 7:Cherry'
+]
+true false [ '  Banana 7', 'Cherry  ' ] [ '  B', '', 'a 7:Cherry  ' ]
+[ 'a', '😀', 'b' ] true false  B 9
+3€ true false [ 'apple', 'pear', 'pear' ]
+%20%20Banana%207%3ACherry%20%20 a b   B<a>nana 7:Cherry  
+1-a---2,3 21 2 6
+[ 'x', 'y' ] [ '2', 'b', 'a' ] 3
+1-a---2,3 21 2 6
+[ 'x', 'y' ] [ '2', 'b', 'a' ] 3
+[ 'x', 'y', 'z' ] 3 5 [ 1, 2, 3 ]
+true false false false false true true false false true
+false true false false false true true false false true
+false false true false false true true false false true
+false false false true false true true false false true
+false false false false true true true false false true
+false false false false false false false false false false
+false false false false false true true false false true
+false false false false false false false false false false
+false false false false false true true false false true
+false false false false false false false true false false
+false false false false false false false false false false
+false false false false false false false false true false
+false false false false false true true false false true
+false false false false false true true false false true
+false false false false false true true false false true
+false false false false false false false false false false
+false false false false false false false false false false
+false false false false false true true false false true
+false
+true true { kind: 'dot', x: 1 }
+false false { kind: 'text', words: 'w' }
+true s
+false [ 1 ]
+true false true false { id: 1 }

@@ -12,14 +12,14 @@ use crate::verified_program;
 fn later_classes() -> TestResult {
     let program = verified_program("later_classes", &["reads.ts", "shapes.ts"])?;
     let typed = [
-        "fn sides(shape: Option<Shape>) -> f64",
-        "fn count(shape: Option<Shape>) -> f64",
-        "fn named(shape: Option<Shape>) -> f64",
-        "fn beside(shape: Option<Shape>) -> f64",
-        "fn half(shape: Option<Shape>) -> f64",
-        "fn title(shape: Option<Named>) -> JsString",
-        "fn inherited(shape: Option<Named>) -> f64",
-        "fn sum(shape: Shape) -> f64",
+        "fn sides(shape: &Option<Shape>) -> f64",
+        "fn count(shape: &Option<Shape>) -> f64",
+        "fn named(shape: &Option<Shape>) -> f64",
+        "fn beside(shape: &Option<Shape>) -> f64",
+        "fn half(shape: &Option<Shape>) -> f64",
+        "fn title(shape: &Option<Named>) -> JsString",
+        "fn inherited(shape: &Option<Named>) -> f64",
+        "fn sum(shape: &Shape) -> f64",
     ];
     ensure(
         typed.iter().all(|signature| program.contains(signature)),

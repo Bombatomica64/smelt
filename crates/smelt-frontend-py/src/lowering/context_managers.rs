@@ -135,7 +135,7 @@ impl ModuleBuilder<'_> {
     fn manager_call(&mut self, manager: &EnteredManager, method: &str, args: &[&str], body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let ty = Self::local_ty(body, manager.local);
         let is_union = matches!(self.ctx.krate.types.get(ty), Some(Type::Union(_)));
-        if !is_union && self.class_method_dispatch(ty, method).is_none() && self.protocol_method_sig(ty, method).is_none() {
+        if !is_union && self.class_method_dispatch(ty, method).is_none() && self.protocol_method_sig(ty, method).is_none() && !self.has_library_method(ty, method) {
             return Err(SmeltError::unsupported(self.span(manager.range), format!("class method '{method}' is not statically known")));
         }
         let [name, ..] = EXIT_NAMES;

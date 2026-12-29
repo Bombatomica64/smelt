@@ -1,19 +1,18 @@
 //! The strongly connected components of a graph.
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "crate-visible items are shared with the crate root and the emitter"
-)]
 
 use std::collections::HashMap;
 use std::hash::Hash;
 
-/// The strongly connected component of each of `nodes` (Tarjan, iteratively: a
-/// graph of types or calls can be deep), numbered so that no edge leads to a
-/// higher number: a component is finished after all it leads to.
+/// The strongly connected component of each of `nodes`, numbered so that no edge
+/// leads to a higher number.
+///
+/// Tarjan's algorithm, iteratively: a graph of types or calls can be deep. A
+/// component is finished after all it leads to.
 ///
 /// `successors` answers the nodes one leads to, in a fixed order. One that is
 /// not among `nodes` is numbered too.
-pub(crate) fn strong_components<N: Copy + Eq + Hash>(
+#[must_use]
+pub fn strong_components<N: Copy + Eq + Hash>(
     nodes: impl IntoIterator<Item = N>,
     successors: impl Fn(N) -> Vec<N>,
 ) -> HashMap<N, usize> {

@@ -137,7 +137,7 @@ impl SmeltPyParts {
             // @smelt:if py_collections
             Self::Deque(items, _) => Self::List(items).into_js(),
             // @smelt:end
-            Self::Dict(entries) => SmeltUnknown::Object(SmeltObject::new(entries.into_iter().map(|(key, value)| (smelt_property_key(key.into_js()), value.into_js())).collect())),
+            Self::Dict(entries) => SmeltUnknown::Object(SmeltObject::new(entries.into_iter().map(|(key, value)| (smelt_property_key(&key.into_js()), value.into_js())).collect())),
         }
     }
     // @smelt:end
@@ -1183,6 +1183,56 @@ impl SmeltPyTyped for SmeltPyTraceback {
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Object(::std::rc::Rc::new(self)) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
 }
+// @smelt:end
+#[allow(unused_macros)]
+macro_rules! smelt_py_library_value {
+    ($class:ty, $name:expr, $identity:expr, { $($answers:item)* }) => {
+        impl SmeltPyObject for $class {
+            // @smelt:if unknown
+            fn js_value(&self) -> SmeltUnknown { SmeltUnknown::String(self.py_str().into()) }
+            // @smelt:end
+            fn stored(&self) -> &dyn ::std::any::Any { self }
+            fn type_name(&self) -> &'static str { ($name)(self) }
+            fn object_repr(&self) -> String { self.py_repr() }
+            fn object_str(&self) -> String { self.py_str() }
+            fn class_names(&self) -> &'static [&'static str] { &[concat!("__", stringify!($class))] }
+            fn identity(&self) -> Option<usize> { ($identity)(self) }
+            fn object_eq(&self, other: &dyn SmeltPyObject) -> bool { other.stored().downcast_ref::<Self>() == Some(self) }
+            $($answers)*
+        }
+        impl SmeltPyTyped for $class {
+            fn py_type_name() -> &'static str { stringify!($class).trim_start_matches("SmeltPy") }
+            fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Object(::std::rc::Rc::new(self)) }
+            fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
+        }
+    };
+}
+// @smelt:if py_path
+smelt_py_library_value!(SmeltPyPath, |_: &SmeltPyPath| "PosixPath", |_: &SmeltPyPath| None, {
+    // @smelt:if py_value_ops
+    fn object_order(&self, order: SmeltPyOrder, other: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> { Self::from_py_value(other).map(|right| Ok(order.holds(self.partial_cmp(&right)))) }
+    // @smelt:end
+    // @smelt:if py_object_hash
+    fn hashed_as(&self) -> SmeltPyHashed { SmeltPyHashed::Answer(self.py_str().into_py_value()) }
+    // @smelt:end
+});
+smelt_py_library_value!(SmeltPyStat, |_: &SmeltPyStat| "os.stat_result", |_: &SmeltPyStat| None, {});
+// @smelt:end
+// @smelt:if py_bytes
+smelt_py_library_value!(SmeltPyBytes, |_: &SmeltPyBytes| "bytes", |_: &SmeltPyBytes| None, {
+    fn object_truthy(&self) -> bool { !self.0.is_empty() }
+    // @smelt:if py_value_ops
+    fn object_order(&self, order: SmeltPyOrder, other: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> { Self::from_py_value(other).map(|right| Ok(order.holds(self.partial_cmp(&right)))) }
+    fn object_measure(&self, measure: SmeltPyMeasure) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { (measure == SmeltPyMeasure::Len).then(|| Ok(self.len().into_py_value())) }
+    // @smelt:end
+    // @smelt:if py_object_hash
+    fn hashed_as(&self) -> SmeltPyHashed { SmeltPyHashed::Answer(self.py_repr().into_py_value()) }
+    // @smelt:end
+});
+// @smelt:end
+// @smelt:if py_file
+smelt_py_library_value!(SmeltPyTextFile, |_: &SmeltPyTextFile| "TextIOWrapper", |file: &SmeltPyTextFile| Some(::std::rc::Rc::as_ptr(&file.0).addr()), {});
+smelt_py_library_value!(SmeltPyBinaryFile, |file: &SmeltPyBinaryFile| file.0.class_name, |file: &SmeltPyBinaryFile| Some(::std::rc::Rc::as_ptr(&file.0).addr()), {});
 // @smelt:end
 // @smelt:if iterator_result
 // @smelt:if py_value_methods

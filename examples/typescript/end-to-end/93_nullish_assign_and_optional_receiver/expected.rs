@@ -1855,7 +1855,7 @@ fn main() {
     __smelt_logical_2 = maybe.clone().expect("optional value was absent after narrowing");
     }
     ensured = __smelt_logical_2;
-    _smelt_tmp_25 = ensured.clone().set(&JsString::from("y"), &JsString::from("3"));
+    _smelt_tmp_25 = ensured.set(&JsString::from("y"), &JsString::from("3"));
     _smelt_tmp_26 = (ensured.get(&JsString::from("y"))).map(JsString::from);
     _smelt_tmp_27 = _smelt_tmp_26.unwrap_or(JsString::from("absent"));
     _smelt_tmp_28 = maybe.clone().expect("optional value was absent after narrowing");

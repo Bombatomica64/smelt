@@ -12,12 +12,12 @@ use crate::verified_program;
 /// Requirements: Node's output for an array, `Map`, `Record`, `Set`, tuple and
 /// promise, instance identity in each, and `T` bound to a union, `| null` and
 /// `| undefined`. A `Set` result did not compile before. Type preservation:
-/// an array enters `grown` as itself.
+/// an array is lent to `grown` as itself.
 #[test]
 fn generic_union_containers() -> TestResult {
     let program = verified_program("generic_union_containers", &[])?;
     ensure(
-        program.contains("grown(mine.clone(), 5.0)"),
+        program.contains("grown(&mine, 5.0)"),
         "an array is passed to `grown` as itself",
     )
 }

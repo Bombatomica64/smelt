@@ -50,6 +50,12 @@ pub trait IntoSmeltUnknown {
     //~ type argument.
     fn smelt_is_nullish(&self) -> bool { false }
 // @smelt:end
+// @smelt:if null_test
+    //~ Whether this value erases to `null`, as `=== null` asks, on the same
+    //~ terms; the other absent value is `undefined`.
+    fn smelt_is_null(&self) -> bool { false }
+    fn smelt_is_undefined_tag(&self) -> bool { self.smelt_is_nullish() && !self.smelt_is_null() }
+// @smelt:end
 // @smelt:if nested_absence
     //~ Whether this value is `undefined`, the `None` of an `Option` around it,
     //~ on the same terms.
@@ -79,7 +85,7 @@ pub trait IntoSmeltUnknown {
 //~ rather than an owned value. Erasing a borrowed value clones it, which the
 //~ erasure would have done anyway when it built the `SmeltArray`; the saving
 //~ is on the ARGUMENT, which does not deep-copy the list per element.
-impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() }/*@if nullish_test*/ fn smelt_is_nullish(&self) -> bool { SmeltUnknown::smelt_is_nullish(self) }/*@end*//*@if nested_absence*/ fn smelt_is_undefined(&self) -> bool { SmeltUnknown::smelt_is_undefined(self) }/*@end*/ }
+impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() }/*@if nullish_test*/ fn smelt_is_nullish(&self) -> bool { SmeltUnknown::smelt_is_nullish(self) }/*@end*//*@if null_test*/ fn smelt_is_null(&self) -> bool { SmeltUnknown::smelt_is_null(self) }/*@end*//*@if nested_absence*/ fn smelt_is_undefined(&self) -> bool { SmeltUnknown::smelt_is_undefined(self) }/*@end*/ }
 
 impl IntoSmeltUnknown for SmeltUnknown {
 // @smelt:if object_integrity
@@ -90,6 +96,9 @@ impl IntoSmeltUnknown for SmeltUnknown {
     }
 // @smelt:if nullish_test
     fn smelt_is_nullish(&self) -> bool { matches!(self, Self::Null | Self::Undefined) }
+// @smelt:end
+// @smelt:if null_test
+    fn smelt_is_null(&self) -> bool { matches!(self, Self::Null) }
 // @smelt:end
 // @smelt:if nested_absence
     fn smelt_is_undefined(&self) -> bool { matches!(self, Self::Undefined) }
@@ -131,6 +140,9 @@ impl IntoSmeltUnknown for f64 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         if smelt_is_number_hole(self) { SmeltUnknown::Undefined } else { SmeltUnknown::Number(self) }
     }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { smelt_is_number_hole(*self) }
+// @smelt:end
     //~ A hole is `undefined`, equal only to another hole; any other number
     //~ compares as SameValueZero (`NaN` equals `NaN`, `+0` equals `-0`).
     fn smelt_same_member(&self, other: &Self) -> bool {
@@ -662,6 +674,9 @@ impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknow
 // @smelt:end
 // @smelt:if nullish_test
     fn smelt_is_nullish(&self) -> bool { self.as_ref().is_none_or(T::smelt_is_nullish) }
+// @smelt:end
+// @smelt:if null_test
+    fn smelt_is_null(&self) -> bool { self.as_ref().is_some_and(T::smelt_is_null) }
 // @smelt:end
 // @smelt:if optional_members
     //~ `T | null | undefined` is `Option<Option<T>>`: the outer `None` is
