@@ -354,6 +354,7 @@ impl ModuleBuilder<'_> {
             this.scope.narrowed = narrowed;
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
+            this.scope.puts = puts_of(&func.body);
             this.scope.local_callbacks = callbacks;
             this.scope.returned = Some(result.returned);
             this.scope.generator = result.generator;

@@ -1,0 +1,10 @@
+True False False
+True True False
+RED A
+color text text
+(True, False) (False, True)
+True False
+True False
+(False, True, 'Red') (False, False, 'None')
+False
+True RED

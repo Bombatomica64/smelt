@@ -169,8 +169,18 @@ impl FunctionEmitter<'_> {
             // An optional LOCAL is the function's own state, filled before
             // the source asserts it (`let result: R | undefined` of a
             // memoizing wrapper), and unwraps as a hand port would. One that
-            // may be absent where a lifted `T` is asserted keeps the `T`
-            // erased (`super::type_param_seams`).
+            // may be absent where a lifted `T` is asserted is what the `T`
+            // spells absence as.
+            if let Some(Type::TypeParam { name }) = self.mir.types.get(dest_ty)
+                && self.is_lifted_type_param(dest_ty)
+                && self.may_be_asserted_absent(operand)
+            {
+                let absence = self.optional_absence(self.operand_ty(operand)?);
+                let absent = self.absence_of_type_param(*name, absence)?;
+                return Ok(self
+                    .operand_expr(operand)?
+                    .postfix(format!(".unwrap_or_else(|| {})", absent.delimited())));
+            }
             return Ok(self
                 .operand_expr(operand)?
                 .postfix(absent_value::PRESENT_AFTER_NARROWING));

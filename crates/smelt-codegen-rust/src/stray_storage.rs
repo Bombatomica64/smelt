@@ -1416,7 +1416,7 @@ fn fits_text(
 /// The erased value that is `absence`.
 pub(crate) const fn absent_text(absence: Absence) -> &'static str {
     match absence {
-        Absence::Null => "SmeltUnknown::Null",
+        Absence::Null | Absence::Declined => "SmeltUnknown::Null",
         Absence::Undefined => "SmeltUnknown::Undefined",
     }
 }

@@ -1343,6 +1343,24 @@ mod host_family {
         assert!(SmeltDate::new(9e15).get_time().is_nan(), "past the range clips to NaN");
     }
 
+    /// A setter through `DateLike` writes the date an erased value holds: the
+    /// `Date` it was made from, or the marker record of a `Date` subclass.
+    #[test]
+    fn an_erased_date_is_written_where_it_keeps_its_time() {
+        let date = SmeltDate::new(1.0);
+        let erased = date.clone().into_smelt_unknown();
+        assert_eq!(erased.set_smelt_time(5.0), 5.0, "the setter answers the time value");
+        assert_eq!(date.get_time(), 5.0, "the date sees it");
+        let record = SmeltUnknown::Object(SmeltObject::new(Vec::from([
+            ("__smelt_date".to_owned(), SmeltUnknown::Number(1.0)),
+            ("crop".to_owned(), SmeltUnknown::Number(2.0)),
+        ])));
+        let same = record.clone();
+        assert!(same.set_smelt_time(9e15).is_nan(), "past the range clips to NaN");
+        record.set_smelt_time(7.0);
+        assert_eq!(same.smelt_date().get_time(), 7.0, "a clone of the record is the same date");
+    }
+
     /// `node:path` normalizes like POSIX `path`.
     #[test]
     fn paths_normalize_like_node() {

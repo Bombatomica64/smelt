@@ -545,13 +545,19 @@ impl FunctionEmitter<'_> {
             }
             // As in `rendered_at_type`: erase the `void` value, but run the
             // expression that produced it.
-            // A bare `null` or `undefined` erases to its own tag; `never` and
-            // a missing type have no value and keep `null`.
+            // A bare `null` or `undefined` erases to its own tag; a missing type
+            // and the unit of a call that never returns keep `null`.
             Some(Type::None(absence)) if !value_text.is_unit() => {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("{{ let _ = {value_text}; {tag} }}", value_text = value_text.delimited(), tag = Self::absent_tag(*absence)))))
             }
             Some(Type::None(absence)) => Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom(Self::absent_tag(*absence)))),
-            Some(Type::Never) | None if !value_text.is_unit() => {
+            // A slot of type `never` is stored erased, so a value that reached one
+            // through `any` is that value: the `4` of `(fn as any)(4)` for an
+            // `fn: (...args: never) => unknown`.
+            Some(Type::Never) if !value_text.is_unit() => {
+                Ok(self.carrier_expr(self.carrier()?, &smelt_owned_value))
+            }
+            None if !value_text.is_unit() => {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("{{ let _ = {value_text}; SmeltUnknown::Null }}", value_text = value_text.delimited()))))
             }
             Some(Type::Never) | None => Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null"))),
@@ -694,6 +700,15 @@ impl FunctionEmitter<'_> {
                     value.expr().cloned_value().tight()
                 ))))
             }
+            // Each position reads the tuple, and what makes it runs once.
+            Some(Type::Tuple(_)) if !value.expr().is_trivial_place() && !value.expr().has_clone_tail() => {
+                let erased = self.erase_rendered(&RustExpr::path("smelt_tuple"), ty)?;
+                Ok(RustExpr::atom(format!(
+                    "{{ let smelt_tuple = {}; {} }}",
+                    value.expr().delimited(),
+                    erased.delimited()
+                )))
+            }
             Some(Type::Tuple(items)) => {
                 let values = items
                     .iter()
@@ -772,7 +787,7 @@ impl FunctionEmitter<'_> {
     pub(in crate::emitter) const fn absent_tag(absence: smelt_hir::Absence) -> &'static str {
         match absence {
             smelt_hir::Absence::Undefined => "SmeltUnknown::Undefined",
-            smelt_hir::Absence::Null => "SmeltUnknown::Null",
+            smelt_hir::Absence::Null | smelt_hir::Absence::Declined => "SmeltUnknown::Null",
         }
     }
 

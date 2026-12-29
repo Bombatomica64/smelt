@@ -10,12 +10,15 @@
 //! would hold none of the keys: a member of it is no field, and a write to a key
 //! only the running program knows finds nothing to write to.
 //!
+//! An interface without a member or a parent is another name of `{}`, the type of
+//! every value but `null` and `undefined`.
+//!
 //! An interface over `number` keys alone also admits an array
 //! (`ClassRegistry::is_array_like`), which a dictionary is not.
 
 use oxc::ast::ast::{TSIndexSignature, TSInterfaceDeclaration, TSInterfaceHeritage, TSSignature};
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
-use smelt_hir::{Body, Expr, ExprId, ExprKind, Item, Literal, Symbol, Type, TypeId};
+use smelt_hir::{Body, ErasureReason, Expr, ExprId, ExprKind, Item, Literal, Symbol, Type, TypeId};
 use std::collections::{HashMap, HashSet};
 
 use crate::SmeltError;
@@ -24,9 +27,9 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::resolve::TypeBinding;
 
 impl ModuleBuilder<'_> {
-    /// The dictionary `interface` declares, its type parameters in scope; `None`
-    /// for one with a member that has a name, or with a parent that is no
-    /// dictionary.
+    /// The dictionary `interface` declares, its type parameters in scope, or `{}`
+    /// for one that asks for no member; `None` for one with a member that has a
+    /// name, or with a parent that is no dictionary.
     pub(in crate::lowering) fn interface_dictionary(
         &mut self,
         name: Symbol,
@@ -41,6 +44,11 @@ impl ModuleBuilder<'_> {
                 .all(|member| matches!(member, TSSignature::TSIndexSignature(_)))
         {
             return None;
+        }
+        // It asks for nothing. Another declaration of the name, an interface with
+        // members or a class, is found before this alias.
+        if interface.body.body.is_empty() && interface.extends.is_empty() {
+            return Some(Ok(self.erase(ErasureReason::OpenLayout)));
         }
         let mut parents = Vec::new();
         for heritage in &interface.extends {

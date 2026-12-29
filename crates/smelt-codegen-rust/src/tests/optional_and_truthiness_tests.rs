@@ -130,12 +130,16 @@ return _smelt_tmp_6;
     );
 }
 
-/// An optional read at a type parameter that renders erased maps absence onto
-/// `SmeltUnknown::Undefined` rather than panicking.
+/// An optional read at a type parameter keeps an absent value rather than
+/// panicking: what the instantiation spells `undefined` as, bound or not.
 #[test]
-fn an_optional_read_at_an_erased_type_parameter_keeps_undefined() {
+fn an_optional_read_at_a_type_parameter_keeps_undefined() {
     let source = source_for(
         r"
+export function orHeld<TDefault extends { size: number }>(value: any, defaultValue?: TDefault): TDefault {
+  if (value === null) return defaultValue as TDefault
+  return value
+}
 export function orDefault<TDefault = unknown>(value: any, defaultValue?: TDefault): TDefault {
   if (value === null) return defaultValue as TDefault
   return value
@@ -144,14 +148,25 @@ export function orDefault<TDefault = unknown>(value: any, defaultValue?: TDefaul
     );
     assert_eq!(
         rust_fn(&source, "or_default"),
-        r"fn or_default(value: SmeltUnknown, default_value: Option<SmeltUnknown>) -> SmeltUnknown {
-let _smelt_tmp_3: SmeltUnknown;
+        r"fn or_default<TDefault: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: SmeltUnknown, default_value: Option<TDefault>) -> TDefault {
+let _smelt_tmp_3: TDefault;
 let _smelt_tmp_2: bool = matches!(value, SmeltUnknown::Null);
 if _smelt_tmp_2 {
-_smelt_tmp_3 = smelt_optional_unknown_or_undefined(default_value);
+_smelt_tmp_3 = default_value.unwrap_or_else(|| <TDefault as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Undefined));
 return _smelt_tmp_3;
 } else {
-return value;
+return <TDefault as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown());
+}
+}"
+    );
+    assert_eq!(
+        rust_fn(&source, "or_held"),
+        r"fn or_held<TDefault: SmeltRecordacfcf51f0cb339dbLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: SmeltUnknown, default_value: Option<TDefault>) -> TDefault {
+let _smelt_tmp_2: bool = matches!(value, SmeltUnknown::Null);
+if _smelt_tmp_2 {
+return default_value.unwrap_or_else(|| <TDefault as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Undefined));
+} else {
+return <TDefault as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown());
 }
 }"
     );

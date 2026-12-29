@@ -1709,13 +1709,11 @@ pub(crate) fn for_each_operand_flow(
     let local_ty = declared_local_type;
     for block in blocks {
         for statement in &block.statements {
-            if let Statement::Assign {
-                dest,
-                value: Rvalue::Use(operand),
-            } = statement
-                && let Some(slot) = local_ty(locals, *dest)
+            if let Some(Rvalue::Use(operand)) = statement.value()
+                && let Some(dest) = statement.assigned_local()
+                && let Some(slot) = local_ty(locals, dest)
             {
-                hand(operand, slot, SlotOwner::Local(*dest));
+                hand(operand, slot, SlotOwner::Local(dest));
             }
             if let Some(value) = statement.value() {
                 for_each_closure_argument(mir, locals, value, |operand, slot| {
@@ -1726,7 +1724,11 @@ pub(crate) fn for_each_operand_flow(
                 continue;
             }
             match statement {
-                Statement::Assign { dest, value } => {
+                Statement::Assign { dest, value }
+                | Statement::AssignPlace {
+                    place: Place::Local(dest),
+                    value,
+                } => {
                     for_each_stored_operand(mir, locals, value, local_ty(locals, *dest), &mut hand);
                 }
                 Statement::AssignPlace {

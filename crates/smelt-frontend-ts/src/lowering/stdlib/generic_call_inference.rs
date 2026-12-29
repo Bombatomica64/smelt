@@ -12,26 +12,18 @@ pub(in crate::lowering) type Bindable<'a> =
     &'a dyn Fn(&ModuleBuilder<'_>, smelt_hir::Symbol, Option<smelt_hir::TypeId>) -> bool;
 
 impl ModuleBuilder<'_> {
-    /// Instantiate a generic METHOD's declared result type for one call.
+    /// The declared result `return_ty` of a generic method whose parameters
+    /// the receiver's type does not say, at one call.
     ///
-    /// Used by the class-method and static-method call paths, which resolve a
-    /// concrete method item. Typing the call with its declared return verbatim
-    /// would leak a method-level type parameter (`list<U = number>(): U[]`,
-    /// `static bag<T>(): Record<string, T>`) into the caller as a raw `TypeParam`,
-    /// aliasing any same-named caller parameter.
+    /// With no parameters to read arguments against, each of the method's own
+    /// `type_params` is `unknown`: the declared return as it is would leak a
+    /// `T` of the method into the caller, aliasing a parameter of that name
+    /// there. A method whose parameters are known is typed as a function is
+    /// ([`Self::instantiated_call_return`]).
     ///
-    /// `type_params` are the method's OWN type parameters (recorded in
-    /// `HirCtx::erased_item_type_params`). Only these are instantiated:
-    /// `return_ty` may still mention the enclosing class's parameters (already
-    /// substituted from the receiver's arguments by `resolve_method`, or
-    /// deliberately left as the caller's own `this` parameters), and those must
-    /// never be rebound here.
-    ///
-    /// DYNAMIC BOUNDARY: every own parameter becomes `unknown`, without
-    /// argument inference. Codegen emits a method's own type parameters as
-    /// `SmeltUnknown` (methods are never generic over them in Rust), so typing
-    /// the result from the arguments would promise a concrete container the
-    /// erased definition does not return.
+    /// `return_ty` may also mention the enclosing class's parameters, which
+    /// `resolve_method` substituted from the receiver or left as the caller's
+    /// own; those are never bound here.
     ///
     /// Returns `return_ty` unchanged for a non-generic method, and keeps the
     /// declared return where instantiation would turn it into a function that
@@ -487,18 +479,57 @@ impl ModuleBuilder<'_> {
             .checker_call_type_id(start, end)
             .and_then(|id| self.checker_type_spelled(id));
         let mut found = HashMap::new();
+        if resolved.is_none_or(|resolved| {
+            !self.infer_callee_type_bindings(type_params, return_ty, resolved, &mut found)
+        }) {
+            found.clear();
+        }
+        // Inference takes nothing from the parameters of a function, which
+        // bound a type from above. The checker's result is no candidate but
+        // this very return at the types of the call, so what stands where the
+        // return names a parameter is that parameter, there too: `allPass(fns)`
+        // is `(data: number) => boolean` for `(data: T) => boolean`.
         if let Some(resolved) = resolved
-            && self.infer_callee_type_bindings(type_params, return_ty, resolved, &mut found)
+            && matches!(self.ctx.krate.types.get(return_ty), Some(Type::Function(_)))
         {
-            for name in open {
-                if let Some(bound) = found.get(&name)
-                    && self.settles_open_type_param(*bound, type_params)
-                {
-                    let bound = self.inferred_tuple_as_list(*bound, false);
-                    substitutions.insert(name, bound);
-                }
+            self.collect_instance_bindings(return_ty, resolved, &mut found);
+        }
+        for name in open {
+            let bound = found
+                .get(&name)
+                .copied()
+                .filter(|bound| self.settles_open_type_param(*bound, type_params))
+                .or_else(|| self.type_param_of_caller(name, call));
+            if let Some(bound) = bound {
+                let bound = self.inferred_tuple_as_list(bound, false);
+                substitutions.insert(name, bound);
             }
         }
+    }
+
+    /// The type the checker says the callee's parameter `name` is in `call`,
+    /// where that names a type parameter of the caller: the `T` of `none<T>()`
+    /// in `hold<T>`, another one than the `T` `none` declares.
+    fn type_param_of_caller(
+        &mut self,
+        name: smelt_hir::Symbol,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> Option<smelt_hir::TypeId> {
+        let instantiation =
+            self.ts_facts?
+                .instantiation(&self.path, call.span.start, call.span.end)?;
+        if instantiation.overload {
+            return None;
+        }
+        let source = self.ctx.krate.symbols.get(name)?;
+        let (_, id) = instantiation
+            .arguments
+            .iter()
+            .find(|(param, _)| param.as_str() == source)?;
+        let bound = self.checker_type_spelled(*id)?;
+        (self.overload_constraint_contains_unresolved_type_param(bound)
+            && self.settles_open_type_param(bound, &[]))
+        .then_some(bound)
     }
 
     /// Whether `bound`, the checker's answer for a type parameter no argument

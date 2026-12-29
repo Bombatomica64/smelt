@@ -1,0 +1,11 @@
+got text
+[ 'k', 7 ]
+5 { id: 1, none: 5 }
+text object number undefined
+{ value: 'a' } { value: [ 1 ] }
+1 o
+true false 2
+true [ 1, 'x' ]
+text { value: [ 2 ] } 1
+a [ 1, 'x' ] { a: 1 }
+no

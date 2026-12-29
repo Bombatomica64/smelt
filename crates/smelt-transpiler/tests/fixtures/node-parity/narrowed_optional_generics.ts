@@ -85,4 +85,9 @@ function assertPresent<T>(v: T | null): T {
 function assertGiven<T>(v?: T): T {
   return v as T;
 }
+// An absent value is what the type it is asserted to be spells it as.
+console.log(assertPresent<number | null>(null), assertGiven<string | undefined>(), assertGiven<{ id: number } | undefined>()?.id);
+const given = { id: 1 };
+assertGiven(given).id = 2;
+console.log(given.id, assertPresent(given) === given);
 console.log(assertPresent<unknown>(null), assertPresent(6), assertGiven<unknown>(), assertGiven("s"));

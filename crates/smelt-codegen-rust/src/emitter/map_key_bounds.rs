@@ -3,15 +3,16 @@
 //! A parameter that keys a map the function is given carries it
 //! ([`parameters_keyed_by`]).
 //!
-//! Keep a callback-produced Map key generic when every caller can supply
-//! SameValueZero equality. A forwarding function needs the same bound, even
+//! So does one that keys a map the function makes, when every caller can supply
+//! SameValueZero equality: a string, a number or a boolean. A record may have no
+//! identity to compare by. A forwarding function needs the same bound, even
 //! though it never touches the Map. Commit the entire chain together so an
 //! unsupported instantiation leaves the original erased path intact.
 
 use super::*;
 use crate::generic_bindings::{self, TypeParamBinding};
 
-/// Find direct map-key parameters and their transitive callback suppliers.
+/// Find direct map-key parameters and the callers that supply them.
 /// A call inside a closure has its own local table, outside `static_callers`.
 /// Leave those chains unchanged until the binding analysis handles that table.
 pub(super) fn plan(mir: &Mir) -> HashSet<(FuncId, Symbol)> {
@@ -86,11 +87,8 @@ fn key_chain(
         if !seen.insert((function.id, name)) {
             continue;
         }
-        // Only a direct callback result supplies this capability. In
-        // particular a list element T may be a record without key identity.
         if closure_calls.contains(&function.id)
             || !function.type_params.iter().any(|p| p.name == name)
-            || !has_callback_result(mir, function, name)
         {
             return None;
         }
@@ -129,18 +127,4 @@ fn key_chain(
         }
     }
     Some(seen)
-}
-
-/// A bare result can carry the bound directly. A nested result such as
-/// `Option<K>` would require equality on a different type.
-fn has_callback_result(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
-    function.params.iter().any(|id| {
-        let Some(local) = usize::try_from(id.0).ok().and_then(|index| function.locals.get(index)) else {
-            return false;
-        };
-        let Some(Type::Function(callback)) = mir.types.get(local.ty) else {
-            return false;
-        };
-        matches!(mir.types.get(callback.return_ty), Some(Type::TypeParam { name: result }) if *result == name)
-    })
 }

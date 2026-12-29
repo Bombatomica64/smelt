@@ -1508,8 +1508,7 @@ impl<'mir> FunctionEmitter<'mir> {
                         Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
                     ) =>
             {
-                let scrutinee =
-                    self.erase_concrete_union_expr(&index_text.cloned_value(), index_ty)?;
+                let scrutinee = self.erased_to_inspect(&index_text.cloned_value(), index_ty)?;
                 RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "match {scrutinee} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Number), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), scrutinee = scrutinee.delimited()
                 )))
@@ -1559,7 +1558,7 @@ impl<'mir> FunctionEmitter<'mir> {
             return Ok(element_read);
         }
         let key_value =
-            self.erase_concrete_union_expr(&self.operand_expr(index)?.cloned_value(), index_ty)?;
+            self.erased_to_inspect(&self.operand_expr(index)?.cloned_value(), index_ty)?;
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
             "{{ let smelt_index_base = {base_text}; match {key_value} {{ SmeltUnknown::String(smelt_name) if smelt_name.to_string().parse::<usize>().map_or(true, |smelt_position| smelt_position.to_string() != smelt_name.to_string()) => smelt_get_unknown_field(&smelt_index_base, &smelt_name), _ => {element_read} }} }}",
             base_text = base_text.delimited(),
@@ -1700,7 +1699,7 @@ impl FunctionEmitter<'_> {
             let receiver = Operand::Copy(Place::Local(base));
             let scrutinee = match self.lifted_param_copy(&receiver)? {
                 Some(copy) => copy,
-                None => self.erase_concrete_union_expr(&base_text.cloned_value(), base_ty)?,
+                None => self.erased_to_inspect(&base_text.cloned_value(), base_ty)?,
             };
             if let Some(read) = self.erased_member_field_read_expr(&scrutinee, field_name)? {
                 return Ok(read);
@@ -2261,8 +2260,7 @@ impl FunctionEmitter<'_> {
                 // the INDEX operand of the same read already does.
                 // Without it the arms read `expected SmeltUnion127,
                 // found SmeltUnknown` (6 of the router slice's errors).
-                let base_text =
-                    self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
+                let base_text = self.erased_to_inspect(&self.local_value(base)?, base_ty)?;
                 self.unknown_index_expr(&base_text, index)
             }
             // A narrowed optional union or `unknown` holds the value

@@ -79,21 +79,9 @@ fn status_of (FuncId(1)) -> Float
     %4 temp: Bool
     %5 temp: Bool
     %6 temp: Bool
-    %7 temp: InitLike<Float> | Response
+    %7 temp: InitLike<Float>
     %8 temp: Bool
-    %9 temp: Optional<Float>
-    %10 temp: Response
-    %11 temp: Float
-    %12 temp: InitLike<Float>
-    %13 temp: Optional<Float>
-    %14 temp: Bool
-    %15 temp: InitLike<Float> | Response
-    %16 temp: Bool
-    %17 temp: Optional<Float>
-    %18 temp: Response
-    %19 temp: Float
-    %20 temp: InitLike<Float>
-    %21 temp: Optional<Float>
+    %9 temp: InitLike<Float>
   bb0:
     %1 = unknown_is Object copy %0
     switch move %1 ? bb1 : bb2
@@ -108,43 +96,19 @@ fn status_of (FuncId(1)) -> Float
   bb3:
     switch move %2 ? bb4 : bb5
   bb4:
-    %7 = unknown_cast copy %0 as t13
-    %8 = instanceof copy %7, class11
-    switch move %8 ? bb6 : bb7
+    %7 = unknown_cast copy %0 as t11
+    %6 = primitive_cast_bool copy %7.field7
+    goto bb6
   bb5:
     %6 = false
-    goto bb9
+    goto bb6
   bb6:
-    %10 = move %7
-    %11 = response_status move %10
-    %9 = move %11
-    goto bb8
+    switch move %6 ? bb7 : bb8
   bb7:
-    %12 = move %7
-    %9 = copy %12.field7
-    goto bb8
+    %9 = unknown_cast move %0 as t11
+    return copy %9.field7
   bb8:
-    %6 = primitive_cast_bool move %9
-    goto bb9
-  bb9:
-    switch move %6 ? bb10 : bb11
-  bb10:
-    %15 = unknown_cast move %0 as t13
-    %16 = instanceof copy %15, class11
-    switch move %16 ? bb12 : bb13
-  bb11:
     return 0.0
-  bb12:
-    %18 = move %15
-    %19 = response_status move %18
-    %17 = move %19
-    goto bb14
-  bb13:
-    %20 = move %15
-    %17 = copy %20.field7
-    goto bb14
-  bb14:
-    return move %17
 
 fn main (FuncId(2)) -> None
   locals

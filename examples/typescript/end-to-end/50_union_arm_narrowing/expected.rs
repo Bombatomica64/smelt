@@ -6658,13 +6658,10 @@ fn main() {
     let _smelt_tmp_22: ();
     let _smelt_tmp_23: ();
     let _smelt_tmp_25: bool;
-    let _smelt_tmp_26: SmeltUnion6;
     let _smelt_tmp_27: SmeltBlob;
     let _smelt_tmp_28: JsString;
-    let _smelt_tmp_29: SmeltUnion6;
     let _smelt_tmp_30: SmeltBlob;
     let _smelt_tmp_31: JsString;
-    let _smelt_tmp_32: SmeltUnion6;
     let _smelt_tmp_33: SmeltBlob;
     let _smelt_tmp_34: f64;
     let _smelt_tmp_38: bool;
@@ -6677,6 +6674,7 @@ fn main() {
     let mut _smelt_tmp_50: SmeltBlob;
     let mut _smelt_tmp_51: JsString;
     let mut _smelt_tmp_53: JsString;
+    let _smelt_tmp_55: SmeltUnion6;
     let _smelt_tmp_6: SmeltUnion2 = pick(true);
     let _smelt_tmp_7: JsString = label(_smelt_tmp_6);
     let _smelt_tmp_8: SmeltUnion2 = pick(false);
@@ -6699,14 +6697,12 @@ fn main() {
     entry = form.clone().get(&JsString::from("doc")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
     _smelt_tmp_25 = match &entry.clone() { Some(SmeltUnion6::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };
     if _smelt_tmp_25 {
-    _smelt_tmp_26 = entry.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_27 = match _smelt_tmp_26 { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("File", "string") };
+    _smelt_tmp_55 = entry.expect("optional value was absent after narrowing");
+    _smelt_tmp_27 = match _smelt_tmp_55.clone() { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_28 = JsString::from(_smelt_tmp_27.file_name());
-    _smelt_tmp_29 = entry.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_30 = match _smelt_tmp_29 { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("File", "string") };
+    _smelt_tmp_30 = match _smelt_tmp_55.clone() { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_31 = JsString::from(_smelt_tmp_30.blob_type());
-    _smelt_tmp_32 = entry.expect("optional value was absent after narrowing");
-    _smelt_tmp_33 = match _smelt_tmp_32 { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("File", "string") };
+    _smelt_tmp_33 = match _smelt_tmp_55 { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_34 = _smelt_tmp_33.size();
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_28), SmeltFormatArg::Text(&_smelt_tmp_31), SmeltFormatArg::Number(_smelt_tmp_34)]); };
     } else {

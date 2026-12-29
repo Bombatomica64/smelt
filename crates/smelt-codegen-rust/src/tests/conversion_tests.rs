@@ -156,7 +156,7 @@ fn a_value_at_a_boolean_is_its_truthiness_but_an_erased_one_is_not() {
         ("number[]", "boolean", "Truth"),
         ("boolean", "boolean", "Same"),
         ("unknown", "boolean", "Recover"),
-        ("T", "boolean", "Recover"),
+        ("T", "boolean", "ThroughErased"),
     ]);
 }
 

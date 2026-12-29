@@ -142,10 +142,17 @@ impl ModuleBuilder<'_> {
         // The empty object literal of a literal binding being retyped from the
         // checker (`ModuleBuilder::empty_literal_lowering`) is a record with no
         // field: one JavaScript object of known, empty, layout.
-        if self.empty_literal_lowering == crate::lowering::EmptyLiteralLowering::NoFieldRecord
-            && literal.members.is_empty()
-        {
-            return Ok(self.mint_anonymous_record(Vec::new(), Vec::new()));
+        // Written in the source, `{}` asks for no member at all: a number, a list and
+        // a function are of that type, and only `null` and `undefined` are not.
+        if literal.members.is_empty() {
+            return Ok(match self.empty_literal_lowering {
+                crate::lowering::EmptyLiteralLowering::NoFieldRecord => {
+                    self.mint_anonymous_record(Vec::new(), Vec::new())
+                }
+                crate::lowering::EmptyLiteralLowering::OpenType => {
+                    self.erase(ErasureReason::OpenLayout)
+                }
+            });
         }
         if Self::type_literal_is_object_prototype_surface(literal) {
             return Ok(self.erase(ErasureReason::OpenLayout));
@@ -373,7 +380,9 @@ impl ModuleBuilder<'_> {
                 if let Some(Type::None(absence)) = self.ctx.krate.types.get(arm) {
                     match absence {
                         smelt_hir::Absence::Undefined => admits_undefined = true,
-                        smelt_hir::Absence::Null => admits_null = true,
+                        smelt_hir::Absence::Null | smelt_hir::Absence::Declined => {
+                            admits_null = true;
+                        }
                     }
                     nullable = true;
                 } else if !value_tys.contains(&arm) {

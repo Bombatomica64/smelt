@@ -1188,8 +1188,8 @@ export function clear(xs: number[]): void { xs.length = 0; }
     }
 }
 
-/// One call gives `h` a function, which no Rust type parameter stands for, so
-/// it is emitted erased. It asks whether the value is an `int`: a JavaScript number, which is what an `int` erases to
+/// `T` is inside a callback of a callback, which no Rust bound states, so `h`
+/// is emitted erased. It asks whether the value is an `int`: a JavaScript number, which is what an `int` erases to
 /// elsewhere, would answer that it is a `float`.
 #[test]
 fn an_int_argument_of_an_erased_parameter_stays_a_python_int() {
@@ -1199,24 +1199,19 @@ from typing import Callable, TypeVar
 
 T = TypeVar("T")
 
-def h(v: T) -> T:
+def h(v: T, visit: Callable[[Callable[[T], int]], int] | None = None) -> T:
     if isinstance(v, int):
         print("int")
     return v
 
-def same(n: int) -> int:
-    return n
-
 def run() -> None:
-    f: Callable[[int], int] = same
-    h(f)
     h(3)
     h("a")
 "#,
     );
 
     assert!(
-        rust_fn(&source, "h").starts_with("fn h(v: SmeltUnknown)"),
+        rust_fn(&source, "h").starts_with("fn h(v: SmeltUnknown,"),
         "{}",
         rust_fn(&source, "h")
     );
@@ -1241,15 +1236,12 @@ class Shape:
     def __init__(self, sides: int) -> None:
         self.sides = sides
 
-def h(v: T) -> T:
+def h(v: T, visit: Callable[[Callable[[T], int]], int] | None = None) -> T:
     if isinstance(v, Shape):
         print(v.sides)
     if isinstance(v, list):
         return v
     return v
-
-def same(n: int) -> int:
-    return n
 
 def shape(v: Shape) -> Shape | None:
     return h(v)
@@ -1258,8 +1250,6 @@ def numbers(v: list[int]) -> list[int] | None:
     return h(v)
 
 def run() -> None:
-    f: Callable[[int], int] = same
-    h(f)
     shape(Shape(3))
     numbers([1])
 "#,
