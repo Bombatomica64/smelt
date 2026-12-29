@@ -71,8 +71,8 @@ jobs:
           cargo test -q -p smelt-transpiler --test node_parity_tests -- --list 2>/dev/null | sed -n 's/: test$//p' | awk 'NR % 6 == ${{ matrix.shard }}' > shard.txt
           wc -l shard.txt
           cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- --exact $(cat shard.txt)
-# build 107
+# build 108
 # build 1798470364
 # bm 1
 # bm 5
-# bm 36
+# bm 37
