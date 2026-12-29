@@ -1,0 +1,60 @@
+OSError None None None None
+     | OSError() | ()
+OSError None None None None
+    only text | OSError('only text') | ('only text',)
+FileNotFoundError 2 gone None None
+    [Errno 2] gone | FileNotFoundError(2, 'gone') | (2, 'gone')
+FileNotFoundError 2 gone 'f.txt' None
+    [Errno 2] gone: 'f.txt' | FileNotFoundError(2, 'gone') | (2, 'gone')
+FileNotFoundError 2 gone None None
+    [Errno 2] gone | FileNotFoundError(2, 'gone', None) | (2, 'gone', None)
+PermissionError 13 kept 'a' 'b'
+    [Errno 13] kept: 'a' -> 'b' | PermissionError(13, 'kept') | (13, 'kept')
+OSError None None None None
+    (1, 2, 3, 4, 5, 6) | OSError(1, 2, 3, 4, 5, 6) | (1, 2, 3, 4, 5, 6)
+OSError None no number None None
+    [Errno None] no number | OSError(None, 'no number') | (None, 'no number')
+[Errno a] b b
+OSError 9 bad 3 None
+    [Errno 9] bad: 3 | OSError(9, 'bad') | (9, 'bad')
+OSError 99999 no such number None None
+    [Errno 99999] no such number | OSError(99999, 'no such number') | (99999, 'no such number')
+FileNotFoundError None None None None
+    only text | FileNotFoundError('only text') | ('only text',)
+FileExistsError 2 keeps its class None None
+    [Errno 2] keeps its class | FileExistsError(2, 'keeps its class') | (2, 'keeps its class')
+BlockingIOError 11 a count None None
+    [Errno 11] a count | BlockingIOError(11, 'a count', 5) | (11, 'a count', 5)
+BlockingIOError 11 a file 'f' None
+    [Errno 11] a file: 'f' | BlockingIOError(11, 'a file') | (11, 'a file')
+1 PermissionError
+3 ProcessLookupError
+4 InterruptedError
+10 ChildProcessError
+11 BlockingIOError
+13 PermissionError
+17 FileExistsError
+20 NotADirectoryError
+21 IsADirectoryError
+32 BrokenPipeError
+103 ConnectionAbortedError
+104 ConnectionResetError
+108 BrokenPipeError
+110 TimeoutError
+111 ConnectionRefusedError
+114 BlockingIOError
+115 BlockingIOError
+Bare 2 gone 'f' None
+    [Errno 2] gone: 'f' | Bare(2, 'gone') | (2, 'gone')
+Bare None None None None
+    only text | Bare('only text') | ('only text',)
+Below 13 kept None None
+    [Errno 13] kept | Below(13, 'kept') | (13, 'kept')
+Quiet None None None None
+     | Quiet() | ()
+Told 2 gone 'p' None
+    [Errno 2] gone: 'p' | Told(2, 'gone') | (2, 'gone')
+2 gone q 2 q q (2, 'gone')
+own words 5
+missing f.txt | refused 1 | refused 111 | other [Errno 28] full
+other [Errno 2] gone | other [Errno 2] gone: 'r'

@@ -2047,6 +2047,11 @@ impl ModuleBuilder<'_> {
         if let Some(read) = self.instance_class_variable_read(attr, receiver, body)? {
             return Ok(read);
         }
+        if matches!(attr.ctx, ruff_python_ast::ExprContext::Load)
+            && let Some(told) = self.os_error_attribute(receiver, attr, body)?
+        {
+            return Ok(told);
+        }
         let field = self.intern_name(attr.attr.as_str());
         if matches!(attr.ctx, ruff_python_ast::ExprContext::Store) {
             return self.attribute_place(receiver, field, span, body);
