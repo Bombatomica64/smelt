@@ -91,7 +91,7 @@ name of a generator owns.
 
 Each of these is a copy whatever the answer says, or keeps the treatment it has:
 
-- a value read out of a **field or an element**, or out of a **module variable**, which go on holding it;
+- a value read out of a **field or an element** (`xs[0]`, `xs?.[0]` and an item of a pattern alike), or out of a **module variable**, which go on holding it;
 - a variable that a **closure** holds too: the closure may write it whenever it runs. This is stricter than Rust
   where nothing uses the variable after the closure is made, and the closure could take it. The MIR of a closure
   does not say so, and the emitter may write one closure twice;

@@ -35,7 +35,7 @@ use crate::{
 use super::checked_reads::push_temp;
 use super::wide_reads::{
     ABSENCES, Arms, DeclaredTypes, KeptProperties, Records, Slot, Uses, accepted_reads, body_mut,
-    result_type,
+    result_type, yielded_type,
 };
 
 /// How a use takes what a property holds.
@@ -162,6 +162,7 @@ fn uses_of<'mir>(
         records,
         locals: body.locals,
         result: result_type(mir, body.owner)?,
+        yielded: yielded_type(mir, body.owner),
         reads: DeclaredTypes::new(),
         kept,
     })

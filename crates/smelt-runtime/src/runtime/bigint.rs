@@ -98,6 +98,8 @@ impl SmeltFromUnknown for ::num_bigint::BigInt { /*@if list_links*/const LIST_IT
 impl SmeltJsKeyEq for ::num_bigint::BigInt { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsStrictEq for ::num_bigint::BigInt { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 
+/// `Number(value)` of an erased value: a bigint is the number nearest to it.
+fn smelt_number_of_any(value: &SmeltUnknown) -> f64 { if let SmeltUnknown::BigInt(value) = value { smelt_bigint_to_number(value) } else { smelt_unknown_to_number(value) } }
 //~ ECMA-262 `ApplyStringOrNumericBinaryOperator` over two erased values:
 //~ a string operand of `+` concatenates, two bigints take the bigint
 //~ operator, two numbers the number one, and a bigint mixed with anything

@@ -116,3 +116,36 @@ fn untyped_values_that_do_not_iterate() -> TestResult {
 fn errors_while_a_loop_closes() -> TestResult {
     verified_program("errors_while_a_loop_closes", &[]).map(drop)
 }
+
+/// `yield*` over an untyped value steps its iterator, passes it what the
+/// generator is sent, closes it on `return()` and gives the value it completes with.
+#[test]
+fn delegates_to_an_untyped_iterator() -> TestResult {
+    verified_program("delegates_to_an_untyped_iterator", &[]).map(drop)
+}
+
+/// The same in an asynchronous generator, over synchronous and asynchronous iterators.
+#[test]
+fn delegates_in_an_async_generator() -> TestResult {
+    verified_program("delegates_in_an_async_generator", &[]).map(drop)
+}
+
+/// A loop over an untyped `Map` or `Set` walks it as it is at each step.
+#[test]
+fn untyped_collections_that_change_while_walked() -> TestResult {
+    verified_program("untyped_collections_that_change_while_walked", &[]).map(drop)
+}
+
+/// The names an untyped value is taken apart into are untyped operands: `+`, `<`
+/// and `**` decide by what they hold.
+#[test]
+fn operators_on_parts_of_untyped_values() -> TestResult {
+    verified_program("operators_on_parts_of_untyped_values", &[]).map(drop)
+}
+
+/// An untyped list taken apart: an item it lacks is `undefined`, takes the default
+/// and counts as an untyped value for every operator after.
+#[test]
+fn patterns_over_untyped_values() -> TestResult {
+    verified_program("patterns_over_untyped_values", &[]).map(drop)
+}

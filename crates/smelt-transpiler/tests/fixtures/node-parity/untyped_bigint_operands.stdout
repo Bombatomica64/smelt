@@ -1,0 +1,10 @@
+two bigints false,false,false,false,false,false,false,false,false,false,false,false,false,false
+assignments false,false,false,false,false,false
+mixed TypeError,TypeError,TypeError,TypeError,TypeError,TypeError,TypeError,TypeError,TypeError,TypeError,TypeError,TypeError
+orders false true true false true false true
+exact true false true
+converted 4 3,4,5 9007199254740992
+keys 4 4 4 4 undefined d
+read yes 33 5n 3
+3n 3n 3n
+numbers 4 -2 5 8 3 true 2

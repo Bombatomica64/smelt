@@ -162,15 +162,19 @@ impl FunctionEmitter<'_> {
         thrown: &str,
     ) -> Result<String, EmitError> {
         let Some(Type::Generator {
-            is_async: false,
+            is_async,
             return_ty,
             next_ty,
             ..
         }) = self.mir.types.get(self.operand_ty(delegate)?).cloned()
         else {
-            return Err(EmitError::new(
-                "a yield* step delegates to a synchronous generator",
-            ));
+            return Err(EmitError::new("a yield* step delegates to a generator"));
+        };
+        // An asynchronous delegate answers a promise of each step.
+        let (method, settled) = if is_async {
+            ("resume", ".await")
+        } else {
+            ("try_resume", "")
         };
         let Some(&Type::Generator {
             next_ty: outer_next_ty,
@@ -210,12 +214,12 @@ impl FunctionEmitter<'_> {
             )
         } else {
             format!(
-                "{{ let _ = {}.try_resume(SmeltGeneratorCommand::Return(None)); let smelt_value = smelt_value.unwrap_or_default(); {returned} }}",
+                "{{ let _ = {}.{method}(SmeltGeneratorCommand::Return(None)){settled}; let smelt_value = smelt_value.unwrap_or_default(); {returned} }}",
                 delegate_text.parenthesized_if_needed()
             )
         };
         Ok(format!(
-            "let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command {{ SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: {outer_next}| {sent})), SmeltGeneratorCommand::Return(smelt_value) => {forward_return}, SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }}; match {receiver}.try_resume(smelt_command) {{ Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => {{ {answered}let smelt_value = {completed}; {returned} }}, Ok(smelt_step) => smelt_step, Err(smelt_error) => {thrown} }}",
+            "let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command {{ SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: {outer_next}| {sent})), SmeltGeneratorCommand::Return(smelt_value) => {forward_return}, SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }}; match {receiver}.{method}(smelt_command){settled} {{ Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => {{ {answered}let smelt_value = {completed}; {returned} }}, Ok(smelt_step) => smelt_step, Err(smelt_error) => {thrown} }}",
             sent = sent.delimited(),
             outer_next = self.rendered_type(outer_next_ty)?,
             receiver = delegate_text.parenthesized_if_needed(),
@@ -1089,10 +1093,10 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let Some(&Type::Generator {
-            is_async,
             yield_ty,
             return_ty,
             next_ty,
+            ..
         }) = self.mir.types.get(ty)
         else {
             return Err(EmitError::new("an erased generator is a generator"));
@@ -1108,12 +1112,12 @@ impl FunctionEmitter<'_> {
                 converted.delimited()
             ))
         };
-        let mut conversions = vec![crossing(unknown, next_ty)?];
-        if !is_async {
-            conversions.push(crossing(unknown, return_ty)?);
-        }
-        conversions.push(crossing(yield_ty, unknown)?);
-        conversions.push(crossing(return_ty, unknown)?);
+        let conversions = [
+            crossing(unknown, next_ty)?,
+            crossing(unknown, return_ty)?,
+            crossing(yield_ty, unknown)?,
+            crossing(return_ty, unknown)?,
+        ];
         Ok(value.postfix(self.carrier_format(
             self.carrier()?,
             format_args!(".into_erased({})", conversions.join(", ")),

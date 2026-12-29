@@ -1490,16 +1490,20 @@ impl<'a> oxc::ast_visit::Visit<'a> for IntegrityLevelCollector {
     }
 }
 
-/// Scan one TypeScript source for code that makes an iterator of its own: a
-/// `yield`, or the name `iterator` (`[Symbol.iterator]`, `const { iterator } =
-/// Symbol`).
+/// Scan one TypeScript source for code that makes an iterator of its own.
+///
+/// That is a `yield`, or the name `iterator` (`[Symbol.iterator]`, `const {
+/// iterator } = Symbol`). `Map` and `Set` count too: a walk of one sees what is
+/// added and removed on the way, so it is stepped as well.
 ///
 /// The per-file half of the crate-level pre-pass behind
 /// `HirCtx::makes_iterators`. Parse failures answer `false`, so scanning never
 /// blocks a build.
 #[must_use]
 pub fn scan_makes_iterators(source: &str, path: &str) -> bool {
-    let named = source.contains("yield") || source.contains("iterator");
+    let named = ["yield", "iterator", "asyncIterator", "Map", "Set"]
+        .into_iter()
+        .any(|name| source.contains(name));
     if !named || is_generated_declaration_file(path, source) || is_typescript_declaration_path(path)
     {
         return false;
@@ -1520,7 +1524,9 @@ pub fn scan_makes_iterators(source: &str, path: &str) -> bool {
     collector.found
 }
 
-/// Finds a `yield`, or the name `iterator` read, declared or written as a key.
+/// Finds a `yield`, the name `iterator` or `asyncIterator` read, declared or
+/// written as a key, or the constructor of a `Map` or a `Set`, whose walk sees what
+/// the loop changes.
 struct IteratorCollector {
     /// Whether one was found.
     found: bool,
@@ -1532,12 +1538,21 @@ impl<'a> oxc::ast_visit::Visit<'a> for IteratorCollector {
     }
 
     fn visit_identifier_name(&mut self, name: &oxc::ast::ast::IdentifierName<'a>) {
-        self.found |= name.name == "iterator";
+        self.found |= is_iterator_symbol(&name.name);
+    }
+
+    fn visit_identifier_reference(&mut self, name: &oxc::ast::ast::IdentifierReference<'a>) {
+        self.found |= matches!(name.name.as_str(), "Map" | "Set");
     }
 
     fn visit_string_literal(&mut self, literal: &oxc::ast::ast::StringLiteral<'a>) {
-        self.found |= js_str_text(literal.value) == "iterator";
+        self.found |= is_iterator_symbol(&js_str_text(literal.value));
     }
+}
+
+/// Whether `name` is that of a well-known symbol an iterator is looked for under.
+fn is_iterator_symbol(name: &str) -> bool {
+    matches!(name, "iterator" | "asyncIterator")
 }
 
 /// Return whether an assignment-target member names a reassigned modeled host

@@ -746,9 +746,9 @@ pub struct HirCtx {
     /// (`ExprKind::ObjectIntegrityGuard`).
     pub sets_integrity_levels: bool,
     /// Whether any source of the crate makes an iterator of its own (a
-    /// generator, a `[Symbol.iterator]()`); see `scan_makes_iterators`. Without
-    /// one, every value that can be iterated holds its items, so a `for...of`
-    /// over an untyped value walks a list.
+    /// generator, a `[Symbol.iterator]()`) or names `Map` or `Set`; see
+    /// `scan_makes_iterators`. Without them, every value that can be iterated
+    /// holds its items in a list, which a `for...of` over an untyped value walks.
     pub makes_iterators: bool,
     /// Those of the members `stdout`, `stderr`, `env` and `argv` that some source of
     /// the crate names: only these does `process` read as a value carry, which a

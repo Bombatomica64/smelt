@@ -150,3 +150,17 @@ fn a_value_is_lent_to_a_generic_function() {
     function f(item: string | number[]): string | number[] { return same(item) ? 'x' : item; }";
     assert_eq!(obstacles(erased), [Obstacle::UsedAgain]);
 }
+
+/// An item read out of a list is copied, whether or not the read says that the list
+/// may lack it. A number costs nothing to copy.
+#[test]
+fn an_item_a_list_may_lack_is_copied_as_any_other() {
+    let sure = "function f(xs: string[]) { const a = xs[0]; return a; }";
+    let unsure = "function f(xs: string[]) { const [a] = xs; return a; }";
+    let stored = "function f(xs: string[], o: { a?: string }) { [o.a] = xs; }";
+    let number = "function f(xs: number[]) { const [a] = xs; return a; }";
+    assert_eq!(obstacles(sure), [Obstacle::Container]);
+    assert_eq!(obstacles(unsure), [Obstacle::Container]);
+    assert_eq!(obstacles(stored), [Obstacle::Container]);
+    assert_eq!(obstacles(number), []);
+}
