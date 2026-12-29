@@ -1097,14 +1097,15 @@ impl FunctionEmitter<'_> {
                     .optional_inner_ty(self.operand_ty(option)?)
                     .ok_or_else(|| EmitError::new("an optional side is not optional"))?;
                 let optional = self.operand_value_place_expr(option)?;
-                let (compared, present) = if let Some(held) = self.held_in_place(other, inner)? {
+                let (compared, held_value) = if let Some(held) = self.held_in_place(other, inner)? {
                     (optional.read_in_place().postfix(".as_ref()"), held)
                 } else {
                     let value = self.value_at_type(other, inner)?;
                     let held = RustExpr::chain(format!("Some({})", value.delimited()));
                     (optional, held)
                 };
-                let (place, present) = (compared.as_binary_operand(), present.as_binary_operand());
+                let (place, present) =
+                    (compared.as_binary_operand(), held_value.as_binary_operand());
                 RustExpr::loose(match side {
                     Side::Left => format!("{place} == {present}"),
                     Side::Right => format!("{present} == {place}"),

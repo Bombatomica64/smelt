@@ -5925,10 +5925,6 @@ pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnk
 }
 
 pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> SmeltList<T> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
-    let _smelt_tmp_1: bool = !closure_arg_0.smelt_is_nullish();
-    _smelt_tmp_1
-    });
     let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
     let _smelt_tmp_1: bool = !closure_arg_0.smelt_is_nullish();
     _smelt_tmp_1

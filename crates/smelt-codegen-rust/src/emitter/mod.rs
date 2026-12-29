@@ -262,6 +262,7 @@ mod string_units;
 mod strings;
 mod strings_io;
 mod structural_view;
+mod taken_captures;
 mod text_codec;
 mod this_frame;
 mod throw;

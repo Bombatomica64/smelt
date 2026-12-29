@@ -358,7 +358,7 @@ mod tests {
 
         assert!(output.contains(" = copy %"), "{output}");
         let captured = output
-            .split_once("closure ClosureId(0) [copy ")
+            .split_once("closure ClosureId(0) [move ")
             .and_then(|(_, rest)| rest.split_once(']'))
             .map_or("", |(local, _)| local);
         assert!(captured.starts_with('%'), "{output}");

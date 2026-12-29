@@ -75,7 +75,7 @@ closure ClosureId(2) -> fn(Float) -> Float
     %0 param y: Float
     %1 temp: fn(Float) -> Float
   bb0:
-    %1 = closure ClosureId(3) [copy %0]
+    %1 = closure ClosureId(3) [move %0]
     return move %1
 
 closure ClosureId(3) -> Float
@@ -131,7 +131,7 @@ closure ClosureId(6) -> fn(Float) -> Float
     %0 param y: Float
     %1 temp: fn(Float) -> Float
   bb0:
-    %1 = closure ClosureId(7) [copy %0]
+    %1 = closure ClosureId(7) [move %0]
     return move %1
 
 closure ClosureId(7) -> Float

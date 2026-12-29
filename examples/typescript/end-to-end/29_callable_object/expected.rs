@@ -5656,13 +5656,10 @@ pub(crate) fn make_counter() -> Counter {
     }
 });
     let __smelt_callable_prop_1 = _smelt_tmp_8;
-    let _smelt_tmp_9 = ::std::rc::Rc::new({
-    let smelt_capture_count = smelt_capture_count.clone();
-    move || {
+    let _smelt_tmp_9 = ::std::rc::Rc::new(move || {
     (*smelt_capture_count.borrow_mut()) = 0.0;
     ()
-    }
-});
+    });
     let __smelt_callable_prop_2 = _smelt_tmp_9;
     let _smelt_tmp_10: Counter = Counter { bump: __smelt_callable_prop, current: __smelt_callable_prop_1, reset: __smelt_callable_prop_2, __smelt_call: counter_1 };
     return _smelt_tmp_10;

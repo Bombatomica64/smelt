@@ -35,13 +35,11 @@ export function localize(enNumber: number): string {
 let suffix: JsString = JsString::from("!");
 let _smelt_tmp_2: SmeltRegExp = smelt_regex!("\\d", "g");
 let _smelt_tmp_3: JsString = JsString::from(smelt_number_to_string(en_number));
-let _smelt_tmp_5: JsString = _smelt_tmp_2.replace_with(&_smelt_tmp_3, |smelt_match: &SmeltMatch| ({
-let suffix = suffix.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_4 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: JsString = closure_arg_0 + &suffix;
 _smelt_tmp_2
-}
-})(smelt_match.group_owned(0).unwrap_or_default()));
+});
+let _smelt_tmp_5: JsString = _smelt_tmp_2.replace_with(&_smelt_tmp_3, |smelt_match: &SmeltMatch| (_smelt_tmp_4)(smelt_match.group_owned(0).unwrap_or_default()));
 return _smelt_tmp_5;
 }"#
     );
@@ -62,13 +60,11 @@ export function replaceAll(str: string, table: unknown): string {
         rust_fn(&source, "replace_all"),
         r#"fn replace_all(str: JsString, table: SmeltUnknown) -> JsString {
 let _smelt_tmp_2: SmeltRegExp = smelt_regex!("[&<>\"']", "g");
-let _smelt_tmp_4: JsString = _smelt_tmp_2.replace_with(&str, |smelt_match: &SmeltMatch| smelt_erased_to_js_string(&(({
-let table = table.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_3 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = match (smelt_not_null(table.clone(), "object")).into_smelt_unknown() { SmeltUnknown::Object(smelt_value) => smelt_value.smelt_shared_record(), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => smelt_function_record(smelt_value), _ => SmeltRecord::new() };
 smelt_record_property(&_smelt_tmp_2, &closure_arg_0)
-}
-})(smelt_match.group_owned(0).unwrap_or_default()))));
+});
+let _smelt_tmp_4: JsString = _smelt_tmp_2.replace_with(&str, |smelt_match: &SmeltMatch| smelt_erased_to_js_string(&((_smelt_tmp_3)(smelt_match.group_owned(0).unwrap_or_default()))));
 return _smelt_tmp_4;
 }"#
     );

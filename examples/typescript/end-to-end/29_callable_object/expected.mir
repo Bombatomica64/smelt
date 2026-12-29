@@ -21,7 +21,7 @@ fn make_counter (FuncId(0)) -> Counter
     %3 = move %7
     %8 = closure ClosureId(2) [copy %0]
     %4 = move %8
-    %9 = closure ClosureId(3) [copy %0]
+    %9 = closure ClosureId(3) [move %0]
     %5 = move %9
     %10 = callable_object_assign move %2, {Symbol(0): move %3, Symbol(1): move %4, Symbol(2): move %5}
     return move %10

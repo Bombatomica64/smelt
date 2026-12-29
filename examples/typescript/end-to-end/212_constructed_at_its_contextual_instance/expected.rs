@@ -6095,7 +6095,6 @@ fn main() {
     let _smelt_tmp_16: None_;
     let _smelt_tmp_19: SmeltUnion8;
     let _smelt_tmp_22: SmeltUnion8;
-    let _smelt_tmp_25: ::std::rc::Rc<dyn Fn(SmeltUnion10, f64, &SmeltList<SmeltUnion10>) -> JsString>;
     let _smelt_tmp_26: SmeltList<JsString>;
     let _smelt_tmp_27: JsString;
     let _smelt_tmp_3: SmeltUnion8 = SmeltUnion8::M1(12.0);
@@ -6122,10 +6121,6 @@ fn main() {
     _smelt_tmp_22 = SmeltUnion8::M0(JsString::from("b"));
     let _smelt_tmp_23: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_22);
     options = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion10> = vec![SmeltUnion10::M1(_smelt_tmp_20), SmeltUnion10::M0(_smelt_tmp_21), SmeltUnion10::M1(_smelt_tmp_23)]; smelt_list_items });
-    _smelt_tmp_25 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion10, _arg0: f64, _arg1: &SmeltList<SmeltUnion10>| {
-    let _smelt_tmp_1: JsString = match closure_arg_0 { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
-    _smelt_tmp_1
-    });
     _smelt_tmp_26 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion10, _arg0: f64, _arg1: &SmeltList<SmeltUnion10>| {
     let _smelt_tmp_1: JsString = match closure_arg_0 { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
     _smelt_tmp_1

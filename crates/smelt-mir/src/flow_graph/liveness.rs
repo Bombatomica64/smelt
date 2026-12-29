@@ -13,8 +13,9 @@
 
 use super::LocalSet;
 use super::parts::Parts;
+use crate::capture_paths::reassigned_after;
 use crate::definite_assignment::yield_edges;
-use crate::{BasicBlock, BlockId, Edge, LocalId, Rvalue, Statement, Terminator};
+use crate::{BasicBlock, BlockId, Edge, LocalId, Operand, Rvalue, Statement, Terminator};
 
 #[cfg(test)]
 mod tests;
@@ -225,19 +226,102 @@ pub(crate) fn private_locals(
     local_count: usize,
     captures: &[LocalId],
 ) -> LocalSet {
-    let mut private = LocalSet::all(local_count);
-    for local in captures {
-        private.remove(*local);
-    }
-    for statement in blocks.iter().flat_map(|block| &block.statements) {
-        if let Some(Rvalue::Closure {
-            captures: sources, ..
-        }) = statement.value()
-        {
-            for capture in sources {
-                capture.read_locals(&mut |local| private.remove(local));
-            }
+    let mut private = own_locals(local_count, captures);
+    closure_sources(blocks, &mut |local, _| private.remove(local));
+    private
+}
+
+/// The locals a body gives up where it reads them for the last time.
+#[derive(Debug)]
+pub(crate) struct GivenUp {
+    /// At any read.
+    by_reads: LocalSet,
+    /// Where a closure captures them.
+    by_captures: LocalSet,
+}
+
+impl GivenUp {
+    /// The locals `private`, wherever they are read.
+    pub(crate) fn only(private: &LocalSet) -> Self {
+        Self {
+            by_reads: private.clone(),
+            by_captures: private.clone(),
         }
     }
-    private
+
+    /// [`private_locals`], and the variables closures capture that the body does
+    /// not assign again. A closure has the value of such a one for itself, so
+    /// what the body does with its own later is nothing to it. If a closure
+    /// writes it (`shared`), the two hold one cell: the last closure takes the
+    /// body's handle, and a read copies what is in the cell.
+    pub(crate) fn of(
+        blocks: &[BasicBlock],
+        local_count: usize,
+        captures: &[LocalId],
+        shared: impl Fn(LocalId) -> bool,
+    ) -> Self {
+        let mut given_up = Self::only(&own_locals(local_count, captures));
+        let mut asked = LocalSet::with_room(local_count);
+        closure_sources(blocks, &mut |local, whole| {
+            if asked.contains(local) {
+                return;
+            }
+            asked.insert(local);
+            let again = !whole
+                || reassigned_after(blocks, local, |statement| {
+                    captured_by(statement)
+                        .iter()
+                        .any(|capture| capture.local() == Some(local))
+                });
+            if again {
+                given_up.by_captures.remove(local);
+            }
+            if again || shared(local) {
+                given_up.by_reads.remove(local);
+            }
+        });
+        given_up
+    }
+
+    /// Those of them that `statement` gives up.
+    pub(crate) const fn by(&self, statement: &Statement) -> &LocalSet {
+        if matches!(statement.value(), Some(Rvalue::Closure { .. })) {
+            &self.by_captures
+        } else {
+            &self.by_reads
+        }
+    }
+
+    /// Those of them that a terminator gives up.
+    pub(crate) const fn by_terminators(&self) -> &LocalSet {
+        &self.by_reads
+    }
+}
+
+/// Every local of a body but `captures`.
+fn own_locals(local_count: usize, captures: &[LocalId]) -> LocalSet {
+    let mut own = LocalSet::all(local_count);
+    for local in captures {
+        own.remove(*local);
+    }
+    own
+}
+
+/// Calls `found` with each local a closure made in `blocks` captures, and with
+/// whether it captures the variable itself, not a part of it.
+fn closure_sources(blocks: &[BasicBlock], found: &mut dyn FnMut(LocalId, bool)) {
+    for statement in blocks.iter().flat_map(|block| &block.statements) {
+        for capture in captured_by(statement) {
+            let whole = capture.local().is_some();
+            capture.read_locals(&mut |local| found(local, whole));
+        }
+    }
+}
+
+/// What the closure that `statement` makes captures.
+fn captured_by(statement: &Statement) -> &[Operand] {
+    match statement.value() {
+        Some(Rvalue::Closure { captures, .. }) => captures,
+        _ => &[],
+    }
 }

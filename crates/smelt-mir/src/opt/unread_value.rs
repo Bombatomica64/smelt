@@ -77,8 +77,8 @@ use crate::flow_graph::LocalSet;
 use crate::flow_graph::liveness::{Liveness, Point};
 use crate::stored_fields::StoredFields;
 use crate::{
-    BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place, Rvalue,
-    Statement,
+    BasicBlock, BodyOwner, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place,
+    Rvalue, Statement,
 };
 
 /// Drops the unread assignments of one body. Returns whether there were any;
@@ -235,6 +235,8 @@ pub(super) struct Effects<'a> {
     pub(super) locals: &'a [LocalDecl],
     /// The body's language.
     pub(super) language: Language,
+    /// The body.
+    pub(super) owner: BodyOwner,
 }
 
 /// Runs `run` on the blocks of every body, with what computing a value does there
@@ -258,17 +260,22 @@ pub(super) fn for_each_body(
         .iter()
         .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
         .collect();
-    let effects = |locals, language| Effects {
+    let effects = |locals, language, owner| Effects {
         types,
         symbols,
         captures: &captures,
         fields: &fields,
         locals,
         language,
+        owner,
     };
     let mut changed = false;
     for function in functions {
-        let body = effects(&function.locals, function.language);
+        let body = effects(
+            &function.locals,
+            function.language,
+            BodyOwner::Function(function.id),
+        );
         changed |= run(&mut function.blocks, &body, &[]);
     }
     for closure in closures {
@@ -277,7 +284,11 @@ pub(super) fn for_each_body(
             .iter()
             .filter_map(|capture| capture.target_local)
             .collect();
-        let body = effects(&closure.locals, closure.language);
+        let body = effects(
+            &closure.locals,
+            closure.language,
+            BodyOwner::Closure(closure.id),
+        );
         changed |= run(&mut closure.blocks, &body, &outliving);
     }
     changed

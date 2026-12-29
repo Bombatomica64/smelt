@@ -131,3 +131,23 @@ fn handles_read_in_place() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a closure over an element has the element as it was when
+/// the closure was made, although the list is written before the closure runs.
+///
+/// On the same source: such a variable owns the element, which the closure takes
+/// where nothing else reads it. A closure never holds a borrow of the list.
+#[test]
+fn closures_over_elements() -> TestResult {
+    let program = verified_program("closures_over_elements", &[])?;
+    for name in ["reduced", "named", "kept"] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            body.matches("].clone();").count() == 1
+                && !body.contains("let item = item.clone();")
+                && !body.contains("Ref<'_,"),
+            format!("`{name}` must copy the element once and give it to the closure:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
