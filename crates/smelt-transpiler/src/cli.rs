@@ -14,6 +14,7 @@ use clap::Parser as _;
 use crate::clean;
 use crate::lowering::ManifestLowering;
 use crate::scaffold;
+use crate::serve;
 use crate::ts7_parity_report;
 use crate::type_gate::TypeErrorPolicy;
 use crate::{
@@ -34,12 +35,17 @@ use crate::{
 ///
 /// Returns the failure of whichever subcommand ran.
 pub fn run() -> CliResult<()> {
-    let args = Args::parse();
+    run_command(Args::parse())
+}
+
+/// Runs the subcommand `args` names.
+fn run_command(args: Args) -> CliResult<()> {
     let manifest_path = PathBuf::from(
         args.manifest_path
             .unwrap_or_else(|| "Smelt.toml".to_owned()),
     );
     match args.command {
+        Command::Serve => serve::serve(run_command)?,
         Command::DumpSchema => {
             let schema = schemars::schema_for!(Config);
             let mut stdout = io::stdout().lock();

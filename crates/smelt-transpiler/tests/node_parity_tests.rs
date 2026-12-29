@@ -13,9 +13,9 @@ mod node_parity;
 use std::fs;
 
 use common::{
-    CachedCrateCheck, TempProject, TestResult, cargo_run_manifest, cargo_run_manifest_with_env,
-    ensure, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn, smelt_in,
-    verify_generated_crate_stdout, workspace_root,
+    CachedCrateCheck, TempProject, TestResult, cargo_run_manifest_with_env, ensure,
+    ensure_build_prints, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn,
+    smelt_in, verify_generated_crate_stdout, with_generated_binary, workspace_root,
 };
 
 /// Build fixture `name` and check its stdout against the golden and Node.
@@ -729,22 +729,19 @@ build = false
 "#,
         )?;
         smelt_in(root, &["build"])?;
-        let output = std::process::Command::new("cargo")
-            .args(["run", "--quiet", "--manifest-path", "dist/Cargo.toml"])
-            .current_dir(root)
-            .env("RUSTFLAGS", "-Awarnings")
-            .output()?;
-        ensure_eq(
-            &output.status.code(),
-            &Some(1_i32),
-            format!("{name}: exit status"),
-        )?;
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        ensure_eq(
-            &stderr.contains(message),
-            &true,
-            format!("{name}: stderr was {stderr}"),
-        )?;
+        with_generated_binary(root, |binary| {
+            let output = std::process::Command::new(binary).output()?;
+            ensure_eq(
+                &output.status.code(),
+                &Some(1_i32),
+                format!("{name}: exit status"),
+            )?;
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            ensure(
+                stderr.contains(message),
+                format!("{name}: stderr was {stderr}"),
+            )
+        })?;
     }
     Ok(())
 }
@@ -1918,11 +1915,9 @@ fn entry_modules_run_in_order() -> TestResult {
                 "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\n{sources}\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"entries\"\nbuild = false\n"
             ),
         )?;
-        smelt_in(root, &["build"])?;
-        let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-        ensure_eq(
-            &stdout,
-            &expected.to_owned(),
+        ensure_build_prints(
+            root,
+            expected,
             format!("entries `{sources}`: generated Rust stdout"),
         )?;
     }
@@ -1980,11 +1975,9 @@ fn python_entry_runs_imported_module_body() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"pymods\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"app.py\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"pymods\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"helper body\napp body 2\n".to_owned(),
+    ensure_build_prints(
+        root,
+        "helper body\napp body 2\n",
         "a Python entry's import ran its module body",
     )
 }
