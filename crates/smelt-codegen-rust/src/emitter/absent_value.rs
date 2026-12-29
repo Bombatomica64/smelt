@@ -154,7 +154,7 @@ impl FunctionEmitter<'_> {
             return self.rendered_at_type(&erased, payload, target, scope);
         }
         let present =
-            self.rendered_at_type(&RustExpr::path("smelt_value"), payload, target, scope)?;
+            self.rendered_at_type(&RustExpr::bound("smelt_value"), payload, target, scope)?;
         let mapped = present.delimited();
         Ok(match absent {
             Some(absent) => owned.postfix(format!(
@@ -183,7 +183,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let element = RustExpr::path("smelt_value");
+        let element = RustExpr::bound("smelt_value");
         let types = &self.mir.types;
         let is_group = matches!(types.get(source),
             Some(Type::Optional(group, smelt_hir::Absence::Undefined))

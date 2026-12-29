@@ -742,11 +742,11 @@ impl FunctionEmitter<'_> {
             value.cloned_value().into_string()
         } else {
             crate::structural_views::upcast_handle_expr(
+                self.mir,
                 self.context,
-                *from,
-                *to,
+                (*from, *to),
                 &self.rendered_type(own_record)?.argument_list(),
-                &value.read_in_place().tight(),
+                value,
             )?
         };
         let handle = self.retargeted_type(target, spelled)?.expression_path();
@@ -814,7 +814,7 @@ impl FunctionEmitter<'_> {
         // A slot holds its callable at the declared ABI (`record_slot_abi`).
         let between = |from: (TypeId, TypeId), to: (TypeId, TypeId)| {
             let read =
-                self.slot_read_at_substituted_abi(RustExpr::path("smelt_value"), from.0, field)?;
+                self.slot_read_at_substituted_abi(RustExpr::bound("smelt_value"), from.0, field)?;
             let converted = self.rendered_at_type(&read, from.1, to.1, scope)?;
             let stored = self.slot_write_at_declared_abi(converted, to.0, field)?;
             self.same_function(stored, from.1, to.1)
@@ -870,7 +870,7 @@ impl FunctionEmitter<'_> {
         if !mentions_null(self.mir, ty) {
             return Ok(crate::view_retarget::DEFAULT_CODEC.to_owned());
         }
-        let value = RustExpr::path("smelt_value");
+        let value = RustExpr::bound("smelt_value");
         Ok(format!(
             "SmeltCodec {{ erase: |smelt_value| {}, take: |smelt_value| {} }}",
             self.erase_rendered(&value, ty)?.delimited(),
@@ -947,11 +947,11 @@ impl FunctionEmitter<'_> {
             }
         }
         Ok(RustExpr::atom(crate::structural_views::upcast_handle_expr(
+            self.mir,
             self.context,
-            from,
-            to,
+            (from, to),
             &self.rendered_type(target)?.argument_list(),
-            &value.read_in_place().tight(),
+            value,
         )?))
     }
 

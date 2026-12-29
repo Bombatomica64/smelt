@@ -378,7 +378,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
-        let key_text = self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *key)?;
+        let key_text = self.property_key_to_string_expr(&RustExpr::bound("smelt_key"), *key)?;
         let text = if self.indexes_utf16() {
             format!("&{}.to_string_lossy()", key_text.read_in_place().tight())
         } else {

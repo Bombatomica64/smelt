@@ -1347,7 +1347,7 @@ impl FunctionEmitter<'_> {
             _ => value_ty,
         };
         let fulfilled = self.rendered_at_type(
-            &RustExpr::path("smelt_value"),
+            &RustExpr::bound("smelt_value"),
             *value_ty,
             *output_ty,
             &self.render_scope(),

@@ -791,7 +791,7 @@ fn erased_accessor_value(
     owner: smelt_hir::Symbol,
     field: &smelt_mir::MirField,
 ) -> RustExpr {
-    let value = RustExpr::path("smelt_value");
+    let value = RustExpr::bound("smelt_value");
     let declares_null = mir
         .interfaces
         .iter()
@@ -1409,7 +1409,7 @@ pub(crate) fn record_field_unknown_expr(
         Some(Type::String | Type::PyStr) => erased_string(value_text),
         Some(Type::Optional(inner, absence)) => {
             let inner_text =
-                record_field_unknown_expr(mir, &RustExpr::path("smelt_value"), *inner)?;
+                record_field_unknown_expr(mir, &RustExpr::bound("smelt_value"), *inner)?;
             value_text.postfix(format!(
                 ".map_or({absent}, |smelt_value| {inner_text})",
                 absent = erased_absent(*absence),

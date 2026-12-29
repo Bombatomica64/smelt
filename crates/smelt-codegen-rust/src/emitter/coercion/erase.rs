@@ -1135,7 +1135,7 @@ impl FunctionEmitter<'_> {
                             field_place(field.name, &field_name)?
                         };
                         let present_ty = crate::presence_storage::stored_value_type(self.mir, field.ty);
-                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), present_ty)?;
+                        let field_value = self.erase_rendered(&RustExpr::bound("smelt_value"), present_ty)?;
                         let present = format!(
                             "if {}",
                             crate::presence_storage::is_present_expr(&storage).delimited()
@@ -1148,7 +1148,7 @@ impl FunctionEmitter<'_> {
                         return Ok(FieldEntry::when(own_key, present, held));
                     }
                     if let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty) {
-                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
+                        let field_value = self.erase_rendered(&RustExpr::bound("smelt_value"), inner)?;
                         // A `p: T | null` field holds `null` when its `Option` is
                         // empty, so its key is present with a `null` value; an
                         // absent `undefined` is omitted, as JavaScript omits it.
@@ -1430,11 +1430,12 @@ impl FunctionEmitter<'_> {
         // The reference view also holds the live handle, so narrowing it back
         // yields this instance rather than a rebuilt copy (`reference_origin`).
         let object_id =
-            crate::function_identity::reference_object_id(self.context, name, "smelt_struct_value");
-        let object_ctor = if self.is_reference_class_type(target) {
+            crate::function_identity::reference_object_id(self.context, name, "smelt_object_value");
+        let is_shared = self.is_reference_class_type(target);
+        let object_ctor = if is_shared {
             crate::reference_origin::with_origin_expr(
                 &format!("SmeltObject::with_id({object_id}, smelt_object_entries)"),
-                "smelt_struct_value",
+                &RustExpr::bound("smelt_object_value"),
             )
         } else if crate::json_extras::has_field(self.mir, self.context, name) {
             // The record's undeclared properties follow its declared ones
@@ -1493,23 +1494,27 @@ impl FunctionEmitter<'_> {
         // erased ABI and narrowed straight back never reads the snapshot at
         // all (`lazy_view`). A generic one stays eager, because the `'static`
         // boxed builder could not name its type parameters.
-        if self.is_reference_class_type(target)
-            && self.rust_shape(target)? != RustShape::GenericClass
-        {
+        if is_shared && self.rust_shape(target)? != RustShape::GenericClass {
             let lazy = crate::lazy_view::lazy_reference_object_expr(
                 &RustExpr::chain(object_id),
                 &format!(
                     "{entries} {host_markers}{class_marker}{own_and_proto_entries}{write_through}",
                     write_through = write_through.delimited()
                 ),
-                "smelt_struct_value",
             );
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_object_value = {value_text}; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object({lazy}) }}", value_text = value_text.delimited(), lazy = lazy.delimited()
-            ))));
+            return Ok(RustExpr::atom(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "{{ let smelt_object_value = {value_text}; SmeltUnknown::Object({lazy}) }}",
+                    value_text = value_text.delimited(),
+                    lazy = lazy.delimited()
+                ),
+            )));
         }
         let whole = if self.erasure_takes_fields(target, name)? {
             ""
+        } else if is_shared {
+            crate::lazy_view::WHOLE_BY_REFERENCE
         } else {
             "let smelt_struct_value = smelt_object_value.clone(); "
         };

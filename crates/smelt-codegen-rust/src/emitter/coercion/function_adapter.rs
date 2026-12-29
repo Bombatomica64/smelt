@@ -977,7 +977,7 @@ impl FunctionEmitter<'_> {
         is_inferred: bool,
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
-        let item = RustExpr::path("smelt_value");
+        let item = RustExpr::bound("smelt_value");
         let converted = if is_inferred && self.is_erased_here(from) {
             self.erased_argument_at_param_expr(&item, to)?
         } else {

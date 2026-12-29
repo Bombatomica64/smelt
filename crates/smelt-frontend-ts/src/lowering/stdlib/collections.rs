@@ -195,7 +195,7 @@ impl ModuleBuilder<'_> {
             ty: self.ctx.krate.types.intern(Type::UNDEFINED),
             span: self.span(span.start, span.end),
         });
-        let is_absent = self.comparison_expr(smelt_hir::BinOp::Eq, receiver, none, span, body);
+        let is_absent = self.absence_test(smelt_hir::BinOp::Eq, receiver, none, span, body);
         let present = self.unary_bool_expr(smelt_hir::UnaryOp::Not, is_absent, span, body);
         body.push_expr(Expr {
             kind: ExprKind::Conditional {

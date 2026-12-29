@@ -3,32 +3,26 @@ class Box fields [Public size: Float] constructor Some(FuncId(12)) methods []
 fn is_nil (FuncId(0)) -> Bool
   locals
     %0 param value: T
-    %1 temp: T
-    %2 temp: Bool
+    %1 temp: Bool
   bb0:
-    %1 = none
-    %2 = move %0 == move %1
-    return move %2
+    %1 = move %0 == none
+    return move %1
 
 fn is_missing (FuncId(1)) -> Bool
   locals
     %0 param value: T
-    %1 temp: T
-    %2 temp: Bool
+    %1 temp: Bool
   bb0:
-    %1 = undefined
-    %2 = move %0 == move %1
-    return move %2
+    %1 = move %0 == undefined
+    return move %1
 
 fn is_null (FuncId(2)) -> Bool
   locals
     %0 param value: T
-    %1 temp: T
-    %2 temp: Bool
+    %1 temp: Bool
   bb0:
-    %1 = none
-    %2 = move %0 == move %1
-    return move %2
+    %1 = move %0 == none
+    return move %1
 
 fn kind (FuncId(3)) -> String
   locals
@@ -179,15 +173,13 @@ fn append_if_present (FuncId(10)) -> List<T>
   locals
     %0 param items: List<T>
     %1 param value: T
-    %2 temp: T
-    %3 temp: Bool
-    %4 temp: Float
+    %2 temp: Bool
+    %3 temp: Float
   bb0:
-    %2 = none
-    %3 = copy %1 != move %2
-    switch move %3 ? bb1 : bb2
+    %2 = copy %1 != none
+    switch move %2 ? bb1 : bb2
   bb1:
-    %4 = list_push copy %0, move %1
+    %3 = list_push copy %0, move %1
     goto bb2
   bb2:
     return move %0
@@ -450,10 +442,8 @@ fn main (FuncId(14)) -> None
 closure ClosureId(0) -> Bool
   locals
     %0 param item: T
-    %1 temp: T
-    %2 temp: Bool
+    %1 temp: Bool
   bb0:
-    %1 = none
-    %2 = move %0 != move %1
-    return move %2
+    %1 = move %0 != none
+    return move %1
 
