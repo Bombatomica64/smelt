@@ -208,14 +208,13 @@ impl ModuleBuilder<'_> {
         // A concrete copy without an annotation learns its item type at
         // the first suspension. Later yields use the same conversion checks
         // as an explicit Iterator annotation.
-        let generator = match self.scope.generator {
-            Some(known) => known,
-            None => {
-                let none = self.intern_type(Type::UNDEFINED);
-                let inferred = GeneratorScope { yielded: Self::expr_ty(body, value), sent: none, returned: none };
-                self.scope.generator = Some(inferred);
-                inferred
-            }
+        let generator = if let Some(known) = self.scope.generator {
+            known
+        } else {
+            let none = self.intern_type(Type::UNDEFINED);
+            let inferred = GeneratorScope { yielded: Self::expr_ty(body, value), sent: none, returned: none };
+            self.scope.generator = Some(inferred);
+            inferred
         };
         let yielded = self
             .read_at_type(value, generator.yielded, body)?

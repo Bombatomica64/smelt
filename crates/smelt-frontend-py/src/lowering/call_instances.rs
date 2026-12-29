@@ -745,7 +745,7 @@ impl ModuleBuilder<'_> {
         let mut words = types.map(|ty| self.type_word(ty)).chain(solution.classes.values().map(|class| snake_name(class))).collect::<Vec<_>>();
         // Even a copy with no argument types (e.g. a nullary generator)
         // must not resolve back to the original call during lowering.
-        if words.is_empty() && base == function {
+        if words.is_empty() && base == function && self.generic_functions.contains_key(function) {
             words.push("instance".to_owned());
         }
         words.dedup();

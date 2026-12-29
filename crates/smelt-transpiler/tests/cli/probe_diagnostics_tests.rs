@@ -368,11 +368,11 @@ build = false
     )?;
     fs::write(
         project_path.join("src/main.py"),
-        "import smelt_package_that_is_not_installed as missing\n\nfrom other import unannotated\n\nprint(unannotated(1))\n\n\n@missing.decorate\ndef decorated(value: int) -> int:\n    return value\n",
+        "import smelt_package_that_is_not_installed as missing\n\nimport other\n\n\n@missing.decorate\ndef decorated(value: int) -> int:\n    return value\n",
     )?;
     fs::write(
         project_path.join("src/other.py"),
-        "def unannotated(value) -> int:\n    return 1\n",
+        "class Record:\n    def read(self, value) -> int:\n        return 1\n",
     )?;
     let manifest = utf8_path(&project_path.join("Smelt.toml"))?;
     let json = smelt(&[
@@ -392,9 +392,16 @@ build = false
         abort.starts_with("(specialization: ") && !abort.contains("importlib"),
         format!("the abort names the specialization failure: {abort}"),
     )?;
+    ensure(
+        report
+            .get("files_with_blockers")
+            .and_then(serde_json::Value::as_u64)
+            == Some(2),
+        format!("the scan must reach both modules:\n{json}"),
+    )?;
     for blocker in [
         "smelt::specialization-required",
-        "must have an explicit type annotation",
+        "must have a type annotation",
     ] {
         ensure(
             json.contains(blocker),
