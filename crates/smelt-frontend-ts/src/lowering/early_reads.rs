@@ -216,13 +216,8 @@ impl ModuleBuilder<'_> {
             .krate
             .types
             .intern(Type::Function(smelt_hir::FunctionType {
-                params: Vec::new(),
-                rest: None,
                 required_params: Some(0),
-                mutable_params: Vec::new(),
-                return_ty: none,
-                is_async: false,
-                may_throw: false,
+                ..smelt_hir::FunctionType::new(Vec::new(), none)
             }));
         let callee = body.push_expr(Expr {
             kind: ExprKind::Item(check, smelt_hir::TypeArguments::SYNTHESIZED_USE),
@@ -360,12 +355,7 @@ impl ModuleBuilder<'_> {
             .types
             .intern(Type::Function(smelt_hir::FunctionType {
                 required_params: Some(params.len()),
-                params,
-                rest: None,
-                mutable_params: Vec::new(),
-                return_ty,
-                is_async: false,
-                may_throw: false,
+                ..smelt_hir::FunctionType::new(params, return_ty)
             }));
         let callee = body.push_expr(Expr {
             kind: ExprKind::Item(builtin, smelt_hir::TypeArguments::SYNTHESIZED_USE),

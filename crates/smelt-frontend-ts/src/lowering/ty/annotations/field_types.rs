@@ -333,13 +333,10 @@ impl ModuleBuilder<'_> {
             let return_ty = self.substitute_type_params(method.return_ty, &method_substitutions);
             let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
             Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
                 rest: method.rest,
-                required_params: None,
                 mutable_params,
-                return_ty,
                 is_async: method.is_async,
-                may_throw: false,
+                ..FunctionType::new(params, return_ty)
             })))
         });
         // The one member read, not a copy of the interface: this runs for each
@@ -374,13 +371,9 @@ impl ModuleBuilder<'_> {
             let return_ty = self.substitute_type_params(method.return_ty, &substitutions);
             let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
             Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
-                rest: None,
-                required_params: None,
                 mutable_params,
-                return_ty,
                 is_async: method.is_async,
-                may_throw: false,
+                ..FunctionType::new(params, return_ty)
             })))
         });
         // The one field read, not a copy of every field: this runs
@@ -459,13 +452,10 @@ impl ModuleBuilder<'_> {
         let mutable_params =
             self.mutable_params_from_returned_tuple_state(&params, method.return_ty);
         Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
             rest: method.rest,
-            required_params: None,
             mutable_params,
-            return_ty: method.return_ty,
             is_async: method.is_async,
-            may_throw: false,
+            ..FunctionType::new(params, method.return_ty)
         })))
     }
 

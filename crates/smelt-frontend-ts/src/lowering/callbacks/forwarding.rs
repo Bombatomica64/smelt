@@ -145,15 +145,14 @@ impl ModuleBuilder<'_> {
             root.tail = Some(tail);
         }
         let body_id = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: params.to_vec(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let closure_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(
+                params.to_vec(),
+                return_ty,
+            )));
         Ok(body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params: closure_params,

@@ -1908,13 +1908,9 @@ impl ModuleBuilder<'_> {
             let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             let mut callee = self.arrow_closure_body_expr(arrow, &[], none_ty, body)?;
             let function = FunctionType {
-                params: Vec::new(),
-                rest: None,
                 required_params: Some(0),
-                mutable_params: Vec::new(),
-                return_ty: none_ty,
-                is_async: false,
                 may_throw: true,
+                ..FunctionType::new(Vec::new(), none_ty)
             };
             let throwing_function_ty = self.ctx.krate.types.intern(Type::Function(function));
             callee = body.push_expr(Expr {
@@ -1959,13 +1955,9 @@ impl ModuleBuilder<'_> {
                 // it throws, so adapt it through a synthesized throwing signature
                 // rather than rejecting the matcher.
                 Some(Type::Unknown) => FunctionType {
-                    params: Vec::new(),
-                    rest: None,
                     required_params: Some(0),
-                    mutable_params: Vec::new(),
-                    return_ty: self.ctx.krate.types.intern(Type::UNDEFINED),
-                    is_async: false,
                     may_throw: true,
+                    ..FunctionType::new(Vec::new(), self.ctx.krate.types.intern(Type::UNDEFINED))
                 },
                 _ => {
                     return Err(SmeltError::unsupported(

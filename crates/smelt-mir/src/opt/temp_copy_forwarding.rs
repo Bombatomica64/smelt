@@ -811,15 +811,9 @@ mod tests {
     fn declines_function_typed_locals() {
         let mut mir = mir(vec![define_temp(), consume_temp()]);
         let float = mir.functions[0].locals[0].ty;
-        let callable: TypeId = mir.types.intern(Type::Function(FunctionType {
-            params: Vec::new(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: float,
-            is_async: false,
-            may_throw: false,
-        }));
+        let callable: TypeId = mir
+            .types
+            .intern(Type::Function(FunctionType::new(Vec::new(), float)));
         mir.functions[0].locals[0].ty = callable;
         mir.functions[0].locals[1].ty = callable;
         assert_declined(mir);

@@ -98,13 +98,13 @@ impl ModuleBuilder<'_> {
     /// The function type of a method signature.
     pub(in crate::lowering) fn signature_function_type(&mut self, method: &MethodSig) -> TypeId {
         self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: method.params.iter().map(|param| param.ty).collect(),
             rest: method.rest,
             required_params: method.required_params,
-            mutable_params: Vec::new(),
-            return_ty: method.return_ty,
             is_async: method.is_async,
-            may_throw: false,
+            ..FunctionType::new(
+                method.params.iter().map(|param| param.ty).collect(),
+                method.return_ty,
+            )
         }))
     }
 

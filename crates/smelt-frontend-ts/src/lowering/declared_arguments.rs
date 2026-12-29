@@ -116,13 +116,8 @@ impl ModuleBuilder<'_> {
         };
         if spread {
             let function = FunctionType {
-                params: params.types.clone(),
                 rest: params.rest,
-                required_params: None,
-                mutable_params: Vec::new(),
-                return_ty: list_ty,
-                is_async: false,
-                may_throw: false,
+                ..FunctionType::new(params.types.clone(), list_ty)
             };
             return self.spread_closure_call_arguments(
                 &function,
@@ -202,13 +197,9 @@ impl ModuleBuilder<'_> {
         inner.push_stmt(Stmt::Return(Some(built)));
         let inner = self.ctx.krate.push_body(inner);
         let ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: expected.params.clone(),
             rest: expected.rest,
             required_params: expected.required_params,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(expected.params.clone(), return_ty)
         }));
         Ok(body.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {
