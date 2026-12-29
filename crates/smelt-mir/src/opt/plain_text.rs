@@ -31,6 +31,7 @@ fn is_plain(made: &Made<'_>, plain: &HashSet<Slot>) -> bool {
         Made::Of(sources) => sources.iter().all(|source| match source {
             Source::Slot(slot) => plain.contains(slot),
             Source::Text(text) => !text.contains('%'),
+            Source::Tested(_) => true,
             Source::Caller => false,
         }),
         Made::Anything => false,

@@ -12,6 +12,9 @@
 //! enum of its union when it holds only texts of it; otherwise it stays a string
 //! (`variants_sound` in `proofs/src/Variants.antt`).
 //!
+//! What a test found to be one of some texts is one of those, whatever the variable that
+//! was tested holds.
+//!
 //! # Which union
 //!
 //! The one its declaration states ([`smelt_hir::literal_texts`]). A variable without an
@@ -162,17 +165,15 @@ impl<T: Ord + Clone> Spread for BTreeSet<T> {
 }
 
 /// The least `found` in which each variable also has what the variables that define it
-/// have. One that is `settled` takes nothing from others.
+/// have. `reads` answers which variable a variable has something of by one source.
 fn spread<S: Spread>(
     mut found: HashMap<Slot, S>,
     definitions: &Definitions<'_>,
-    settled: impl Fn(Slot) -> bool,
+    reads: impl Fn(Slot, Source<'_>) -> Option<Slot>,
 ) -> HashMap<Slot, S> {
     let mut readers = HashMap::<Slot, Vec<Slot>>::new();
     for (slot, source) in sources(definitions) {
-        if let Source::Slot(read) = source
-            && !settled(slot)
-        {
+        if let Some(read) = reads(slot, source) {
             readers.entry(read).or_default().push(slot);
         }
     }
@@ -221,7 +222,12 @@ fn with_given_unions<'mir>(
         .iter()
         .map(|(slot, texts)| (*slot, BTreeSet::from([*texts])))
         .collect();
-    let given = spread(stated, definitions, |slot| declared.contains_key(&slot));
+    let given = spread(stated, definitions, |slot, source| match source {
+        Source::Slot(read) | Source::Tested(read) => {
+            (!declared.contains_key(&slot)).then_some(read)
+        }
+        Source::Text(_) | Source::Caller => None,
+    });
     let whole = |unions: &BTreeSet<Texts<'mir>>| {
         let largest = unions.iter().copied().max_by_key(|texts| texts.len())?;
         let includes = |part: &&[String]| part.iter().all(|text| has(largest, text));
@@ -292,7 +298,7 @@ fn held_texts<'mir>(
                         Some(union) => texts.extend(union.iter().map(String::as_str)),
                         None => return Held::Any,
                     },
-                    Source::Slot(_) => {}
+                    Source::Slot(_) | Source::Tested(_) => {}
                 }
             }
         }
@@ -300,7 +306,10 @@ fn held_texts<'mir>(
     };
     let stated = definitions.0.iter();
     let stated = stated.map(|(slot, made)| (*slot, own(*slot, made)));
-    spread(stated.collect(), definitions, |_| false)
+    spread(stated.collect(), definitions, |_, source| match source {
+        Source::Slot(read) => Some(read),
+        Source::Text(_) | Source::Tested(_) | Source::Caller => None,
+    })
 }
 
 #[cfg(test)]

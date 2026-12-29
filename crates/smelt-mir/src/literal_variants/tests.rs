@@ -164,3 +164,83 @@ export function f(mode: Mode, also: Also): boolean { return mode === also; }
     let texts = ["fast".to_owned(), "slow".to_owned()];
     assert_eq!(LiteralVariants::of(&mir).name(&texts), Some("Also"));
 }
+
+/// Any text may come in, and one that passed the tests is one of the union.
+#[test]
+fn a_tested_text_goes_into_the_enum() {
+    let source = "export function f(given: string, n: number): void {
+  let mode: Mode = 'fast';
+  if (given === 'fast' || given === 'slow') mode = given;
+  console.log(mode, n);
+}
+";
+    check(source, "mode", "fast|slow");
+    check(source, "given", "string");
+    let stored = "if (given === 'fast' || given === 'slow') mode = given;";
+    for (step, expected) in [
+        ("if (given !== 'slow') return; mode = given;", "fast|slow"),
+        (
+            "if (given !== 'fast' && given !== 'slow') throw new Error(given); mode = given;",
+            "fast|slow",
+        ),
+        (
+            "switch (given) { case 'fast': case 'slow': mode = given; }",
+            "fast|slow",
+        ),
+        // A text the union does not have.
+        (
+            "if (given === 'fast' || given === 'other') mode = given as Mode;",
+            "string",
+        ),
+        // Written after the test.
+        (
+            "if (given === 'slow') { given = String(n); mode = given as Mode; }",
+            "string",
+        ),
+        // One way to the store has no test.
+        (
+            "if (given === 'slow' || n > 1) mode = given as Mode;",
+            "string",
+        ),
+        (
+            "if (given === 'slow') console.log(n); mode = given as Mode;",
+            "string",
+        ),
+        (
+            "switch (given) { case 'fast': console.log(n); default: mode = given as Mode; }",
+            "string",
+        ),
+        // A closure writes it between the test and the store.
+        (
+            "const other = (): void => { given = String(n); }; if (given === 'slow') { other(); mode = given; }",
+            "string",
+        ),
+    ] {
+        check(&source.replace(stored, step), "mode", expected);
+    }
+}
+
+/// `const` without a type, of a value a test narrowed.
+#[test]
+fn a_tested_variable_hands_on_its_union() {
+    check(
+        "export function f(mode: Mode): void { if (mode === 'fast') { const kept = mode; console.log(kept, kept); } }
+export function g(mode: Mode): void { let kept = mode; if (mode === 'fast') kept = mode; console.log(kept, 1); }
+",
+        "kept",
+        "fast|slow",
+    );
+}
+
+/// A generic function that makes a value of its parameter's type by a cast.
+#[test]
+fn a_generic_body_can_bring_another_text() {
+    let source =
+        "function pick<T>(value: unknown, or: T): T { return value === 1 ? or : value as T; }
+export function f(mode: Mode, given: unknown): void {
+  const mine: Mode = pick(given, mode);
+  console.log(mine, 1);
+}
+";
+    check(source, "mine", "string");
+}

@@ -5,6 +5,8 @@
 //! run, and how often, is not in them: what a pass concludes from them holds for every
 //! run.
 //!
+//! A read after a test for some texts gives one of those ([`tested_texts`]).
+//!
 //! A variable is a local, what a function returns, or a module's `let`. A property is
 //! none: whoever writes it is not followed.
 
@@ -15,11 +17,18 @@ use smelt_hir::{
     StringNormalizeForm, Type, TypeId,
 };
 
+use crate::branch_facts::At;
 use crate::closure_sites::SiteLookup;
+use crate::opt::shared_locals::SharedLocals;
 use crate::{
     BodyOwner, Callee, Constant, FuncId, HirOrigin, LocalId, Mir, MirBody, MirFunction,
     MirGlobalInit, Operand, Place, Rvalue, Statement, Terminator,
 };
+
+/// Which texts a test found a local to be one of.
+mod tested_texts;
+
+use tested_texts::{TestedTexts, tested_texts};
 
 /// The encodings of a digest whose alphabet has no `%`. Node has others, `latin1`
 /// among them, that write any character.
@@ -43,6 +52,9 @@ pub(crate) enum Source<'mir> {
     Slot(Slot),
     /// A text written in the program.
     Text(&'mir str),
+    /// Nothing more: the texts are given beside it, and the value is one of this
+    /// variable, with the union that is declared for it.
+    Tested(Slot),
     /// Code outside the program, which gives a parameter a value of its declared type.
     Caller,
 }
@@ -97,6 +109,8 @@ impl<'mir> Definitions<'mir> {
 /// Every definition of the variables of `mir`, with texts followed as `follow` says.
 pub(crate) fn of_mir(mir: &Mir, follow: Follow) -> Definitions<'_> {
     let mut found = Definitions::default();
+    // A test compares whole texts.
+    let shared = (follow == Follow::Whole).then(|| SharedLocals::of(mir));
     let called: HashSet<FuncId> = mir
         .functions
         .iter()
@@ -114,13 +128,27 @@ pub(crate) fn of_mir(mir: &Mir, follow: Follow) -> Definitions<'_> {
     }
     for body in mir.bodies() {
         define_parameters(mir, body, &called, &mut found);
-        let reader = Reader::new(mir, body, follow);
+        let mut reader = Reader::new(mir, body, follow);
+        let tests = shared
+            .as_ref()
+            .and_then(|shared| tested_texts(mir, body, shared));
+        let mut define = |reader: &Reader<'mir>, at| match at {
+            At::Statement(statement) => define_by_statement(reader, statement, &mut found),
+            At::End(terminator) => define_by_terminator(reader, terminator, &called, &mut found),
+        };
         for block in body.blocks {
+            if let Some(tests) = &tests {
+                tests.walk(block, &mut |at, tested| {
+                    reader.tested.clone_from(tested);
+                    define(&reader, at);
+                });
+                continue;
+            }
             for statement in &block.statements {
-                define_by_statement(&reader, statement, &mut found);
+                define(&reader, At::Statement(statement));
             }
             if let Some(terminator) = &block.terminator {
-                define_by_terminator(&reader, terminator, &called, &mut found);
+                define(&reader, At::End(terminator));
             }
         }
     }
@@ -339,6 +367,8 @@ pub(crate) struct Reader<'mir> {
     follow: Follow,
     /// What each temporary that is assigned once and read once is assigned.
     temps: HashMap<LocalId, &'mir Rvalue>,
+    /// What tests found where the reader is.
+    tested: TestedTexts<'mir>,
 }
 
 impl<'mir> Reader<'mir> {
@@ -362,6 +392,7 @@ impl<'mir> Reader<'mir> {
             body,
             follow,
             temps,
+            tested: TestedTexts::default(),
         }
     }
 
@@ -402,10 +433,20 @@ impl<'mir> Reader<'mir> {
             return Made::NO_TEXT;
         }
         match place {
-            Place::Local(local) => of_slot(self.slot(*local)),
+            Place::Local(local) => self.local(*local),
             Place::Index { base, .. } => self.element(*base),
             Place::Field { .. } | Place::Global { .. } => Made::Anything,
         }
+    }
+
+    /// Where the text of `local` comes from.
+    fn local(&self, local: LocalId) -> Made<'mir> {
+        let slot = self.slot(local);
+        let Some(tested) = self.tested.of(local) else {
+            return of_slot(slot);
+        };
+        let texts = tested.iter().map(|text| Source::Text(text));
+        Made::Of(texts.chain([Source::Tested(slot)]).collect())
     }
 
     /// Where the text of an element of `base` comes from: a character of a string is
