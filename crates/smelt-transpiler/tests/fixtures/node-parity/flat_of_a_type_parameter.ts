@@ -16,8 +16,9 @@ console.log(once([["a", "b"], ["c"]]).length, once(["ab", "c"]).join("|"));
 console.log(once<number | number[]>([1, [2, 3], []]).join("|"));
 
 // An item that is no array stays the same object.
-const point = { x: 1 };
-const kept = once([[point], [{ x: 5 }]]) as { x: number }[];
+class Point { constructor(public x: number) {} }
+const point = new Point(1);
+const kept = once([[point], [new Point(5)]]) as Point[];
 point.x = 2;
 console.log(kept[0] === point, kept.map((item) => item.x).join("|"));
 
