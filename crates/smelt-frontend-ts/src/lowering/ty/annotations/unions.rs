@@ -538,6 +538,7 @@ impl ModuleBuilder<'_> {
                 | Type::BigInt
                 | Type::Float
                 | Type::String
+                | Type::Variants(_)
                 | Type::PyStr
                 | Type::PyInt
                 | Type::PyValue

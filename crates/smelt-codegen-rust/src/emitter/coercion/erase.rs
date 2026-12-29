@@ -598,6 +598,7 @@ impl FunctionEmitter<'_> {
                 ))))
             }
             Some(Type::String | Type::PyStr) => Ok(crate::rust::erased_string(value_text)),
+            Some(Type::Variants(_)) => Ok(value_text.postfix(".into_smelt_unknown()")),
             Some(Type::List(item)) if self.list_items_render_as_unknown(ty, &self.render_scope()) => {
                 // Keep the rendered-value and operand erasure paths in agreement:
                 // an already-erased generic array aliases the same backing buffer.

@@ -724,7 +724,7 @@ impl FunctionEmitter<'_> {
             Conversion::Python(step) => self.write_python_step(step, value, ends, scope),
             Conversion::Truth => self.value_truthy_expr(value, source),
             Conversion::Number(step) => Ok(write_number(step, value)),
-            Conversion::Text(step) => self.write_text(step, value),
+            Conversion::Text(step) => self.write_text_step(step, value),
             Conversion::Present { layers } => {
                 let text = value.cloned_value().delimited().to_owned();
                 Ok(RustExpr::chain(
@@ -771,7 +771,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Write a conversion of text.
-    fn write_text(&self, step: TextStep, value: &RustExpr) -> Result<RustExpr, EmitError> {
+    fn write_text_step(&self, step: TextStep, value: &RustExpr) -> Result<RustExpr, EmitError> {
         let names = self.context.names();
         Ok(match step {
             TextStep::JsToPython => value.cloned_value().postfix(".to_string_lossy()"),

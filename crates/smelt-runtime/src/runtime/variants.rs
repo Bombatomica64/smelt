@@ -13,6 +13,8 @@ macro_rules! smelt_variants {
             pub const fn as_str(self) -> &'static str {
                 match self { Self::$first => $first_text, $(Self::$arm => $text),* }
             }
+            /// Whether that is the empty text.
+            pub const fn is_empty(self) -> bool { self.as_str().is_empty() }
             // @smelt:if js_string
             /// Its text, as the program holds one.
             fn text(self) -> JsString {

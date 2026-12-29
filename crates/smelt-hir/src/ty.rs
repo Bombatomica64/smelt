@@ -304,6 +304,7 @@ impl Type {
             | Self::FixedInt(_)
             | Self::BigInt
             | Self::String
+            | Self::Variants(_)
             | Self::PyStr
             | Self::Symbol
             | Self::PropKey
@@ -361,6 +362,7 @@ impl Type {
             | Self::FixedInt(_)
             | Self::BigInt
             | Self::String
+            | Self::Variants(_)
             | Self::PyStr
             | Self::Symbol
             | Self::PropKey
@@ -434,7 +436,7 @@ impl Type {
             Self::Bool => Some(UnknownKind::Bool),
             Self::Int | Self::PyInt | Self::Float | Self::FixedInt(_) => Some(UnknownKind::Number),
             Self::BigInt => Some(UnknownKind::BigInt),
-            Self::String | Self::PyStr => Some(UnknownKind::String),
+            Self::String | Self::Variants(_) | Self::PyStr => Some(UnknownKind::String),
             Self::Symbol => Some(UnknownKind::Symbol),
             Self::Function(_) => Some(UnknownKind::Function),
             Self::List(_) | Self::Tuple(_) => Some(UnknownKind::Array),

@@ -355,17 +355,22 @@ impl Rewriter<'_> {
         }
     }
 
+    /// Makes `operand`, if it is a constant, the arm of `union` it is the text of.
+    /// Answers whether it now fits the enum.
+    fn is_named(&self, operand: &mut Operand, union: u32) -> bool {
+        match operand {
+            Operand::Const(constant) => self.program.name_text(constant, union),
+            Operand::Copy(_) | Operand::Move(_) => false,
+        }
+    }
+
     /// Two operands that are compared: as enums when both are of one union, else as
     /// text.
     fn compared(&mut self, lhs: &mut Operand, rhs: &mut Operand, before: &mut Vec<Statement>) {
         let is_one = match (self.operand_union(lhs), self.operand_union(rhs)) {
             (Some(left), Some(right)) => left == right,
-            (Some(union), None) => {
-                matches!(rhs, Operand::Const(constant) if self.program.name_text(constant, union))
-            }
-            (None, Some(union)) => {
-                matches!(lhs, Operand::Const(constant) if self.program.name_text(constant, union))
-            }
+            (Some(union), None) => self.is_named(rhs, union),
+            (None, Some(union)) => self.is_named(lhs, union),
             (None, None) => false,
         };
         if !is_one {
@@ -465,14 +470,14 @@ impl Rewriter<'_> {
                     Callee::Static(function, _) => {
                         self.program.unions.get(&Slot::Answer(*function)).copied()
                     }
-                    Callee::Op(Rvalue::GlobalGet { global }, _) => {
-                        self.program.unions.get(&Slot::Global(*global)).copied()
-                    }
-                    Callee::Op(Rvalue::PresentValue { value, .. }, _) => self.operand_union(value),
-                    Callee::Op(..)
-                    | Callee::Indirect(_)
-                    | Callee::Builtin(_)
-                    | Callee::BaseInit(_) => None,
+                    Callee::Op(value, _) => match &**value {
+                        Rvalue::GlobalGet { global } => {
+                            self.program.unions.get(&Slot::Global(*global)).copied()
+                        }
+                        Rvalue::PresentValue { value, .. } => self.operand_union(value),
+                        _ => None,
+                    },
+                    Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => None,
                 };
                 (dest, gives)
             }
