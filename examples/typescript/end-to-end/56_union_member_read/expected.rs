@@ -5903,7 +5903,7 @@ impl IntoSmeltUnknown for SmeltUnion6 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
             Self::M0(value) => SmeltUnknown::Number(value as f64),
-            Self::M1(value) => { let smelt_object_value = value; let mut smelt_object_entries = Vec::<(String, _)>::new(); if let Some(smelt_value) = smelt_object_value.headers { smelt_object_entries.push(("headers".to_owned(), smelt_value.clone().into_smelt_unknown())); } if let Some(smelt_value) = smelt_object_value.status { smelt_object_entries.push(("status".to_owned(), SmeltUnknown::Number(smelt_value as f64))); } SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) },
+            Self::M1(value) => { let smelt_object_value = value; let mut smelt_object_entries = Vec::<(String, _)>::new(); if let Some(smelt_value) = smelt_object_value.headers { smelt_object_entries.push(("headers".to_owned(), smelt_value.into_smelt_unknown())); } if let Some(smelt_value) = smelt_object_value.status { smelt_object_entries.push(("status".to_owned(), SmeltUnknown::Number(smelt_value as f64))); } SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) },
             Self::M2(value) => value.into_smelt_unknown(),
         }
     }
@@ -5949,7 +5949,7 @@ pub enum SmeltUnion9 {
 impl IntoSmeltUnknown for SmeltUnion9 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
-            Self::M0(value) => { let smelt_object_value = value; let mut smelt_object_entries = Vec::<(String, _)>::new(); if let Some(smelt_value) = smelt_object_value.headers { smelt_object_entries.push(("headers".to_owned(), smelt_value.clone().into_smelt_unknown())); } if let Some(smelt_value) = smelt_object_value.status { smelt_object_entries.push(("status".to_owned(), SmeltUnknown::Number(smelt_value as f64))); } SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) },
+            Self::M0(value) => { let smelt_object_value = value; let mut smelt_object_entries = Vec::<(String, _)>::new(); if let Some(smelt_value) = smelt_object_value.headers { smelt_object_entries.push(("headers".to_owned(), smelt_value.into_smelt_unknown())); } if let Some(smelt_value) = smelt_object_value.status { smelt_object_entries.push(("status".to_owned(), SmeltUnknown::Number(smelt_value as f64))); } SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) },
             Self::M1(value) => value.into_smelt_unknown(),
         }
     }

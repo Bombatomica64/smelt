@@ -7179,7 +7179,7 @@ pub(crate) async fn body_text(init: SmeltUnion6) -> Result<JsString, Box<dyn std
 
 pub(crate) fn retag(mut value: SmeltUnion3, next: JsString) -> JsString {
     match &value { SmeltUnion3::M0(smelt_union_arm) => { smelt_union_arm.0.borrow_mut().tag = next; }, SmeltUnion3::M1(smelt_union_arm) => { smelt_union_arm.0.borrow_mut().tag = next; } }
-    return (match &value { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.0.borrow().tag.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.0.borrow().tag.clone() }).clone();
+    return match &value { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.0.borrow().tag.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.0.borrow().tag.clone() };
 }
 
 pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {

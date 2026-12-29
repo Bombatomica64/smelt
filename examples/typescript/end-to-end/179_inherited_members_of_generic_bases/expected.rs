@@ -6811,7 +6811,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_20 = JsString::join(_smelt_tmp_19.borrow().iter(), &JsString::from(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     let _smelt_tmp_22: YearParser = YearParser::new();
-    parser = Parser::<f64>(_smelt_tmp_22.0.clone());
+    parser = Parser::<f64>(_smelt_tmp_22.0);
     let _smelt_tmp_23: f64 = parser.run(JsString::from("2016"))?;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_23))); };
     return Ok(());
