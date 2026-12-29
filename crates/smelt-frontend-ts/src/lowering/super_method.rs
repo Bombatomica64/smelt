@@ -365,8 +365,9 @@ impl ModuleBuilder<'_> {
         let ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
             rest,
             required_params,
-            is_async: function.is_async,
-            ..FunctionType::new(params.iter().map(|param| param.ty).collect(), return_ty)
+            params: params.iter().map(|param| param.ty).collect(),
+            return_ty,
+            ..function.function_type()
         }));
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {

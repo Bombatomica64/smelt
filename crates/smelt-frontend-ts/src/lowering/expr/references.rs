@@ -2303,18 +2303,10 @@ impl ModuleBuilder<'_> {
             function.required_params
         };
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
+            params: closure_params.iter().map(|param| param.ty).collect(),
             rest,
             required_params,
-            is_async: function.is_async,
-            ..FunctionType::new(
-                function
-                    .params
-                    .iter()
-                    .take(wrapped_params_len)
-                    .map(|param| param.ty)
-                    .collect(),
-                function.return_ty,
-            )
+            ..function.function_type()
         }));
         Ok(outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {

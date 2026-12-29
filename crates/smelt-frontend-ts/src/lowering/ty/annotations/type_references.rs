@@ -7,7 +7,7 @@ use crate::context::QualifiedExport;
 use crate::lowering::resolve::TypeBinding;
 use crate::lowering::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
 use oxc::ast::ast::TSTypeName;
-use smelt_hir::{ErasureReason, FunctionType, Item, Type};
+use smelt_hir::{ErasureReason, Item, Type};
 use std::collections::HashMap;
 
 impl ModuleBuilder<'_> {
@@ -842,19 +842,7 @@ impl ModuleBuilder<'_> {
         if has_other_members {
             return None;
         }
-        let params = signature
-            .params
-            .iter()
-            .map(|param| self.substitute_type_params(*param, substitutions))
-            .collect::<Vec<_>>();
-        let return_ty = self.substitute_type_params(signature.return_ty, substitutions);
-        let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
-        Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-            rest: signature.rest,
-            required_params: signature.required_params,
-            mutable_params,
-            ..FunctionType::new(params, return_ty)
-        })))
+        Some(self.instantiate_signature(signature, substitutions))
     }
 
     /// The function type an interface names when a function has every member it

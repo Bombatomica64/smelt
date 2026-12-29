@@ -199,25 +199,19 @@ impl ModuleBuilder<'_> {
     }
 
     /// Apply interface type-argument substitutions to a call signature.
-    fn substituted_function_type(
+    pub(in crate::lowering) fn substituted_function_type(
         &mut self,
         signature: &FunctionType,
         substitutions: &std::collections::HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
     ) -> FunctionType {
         FunctionType {
-            rest: signature.rest,
-            required_params: signature.required_params,
-            mutable_params: signature.mutable_params.clone(),
-            is_async: signature.is_async,
-            may_throw: signature.may_throw,
-            ..FunctionType::new(
-                signature
-                    .params
-                    .iter()
-                    .map(|param| self.substitute_type_params(*param, substitutions))
-                    .collect(),
-                self.substitute_type_params(signature.return_ty, substitutions),
-            )
+            params: signature
+                .params
+                .iter()
+                .map(|param| self.substitute_type_params(*param, substitutions))
+                .collect(),
+            return_ty: self.substitute_type_params(signature.return_ty, substitutions),
+            ..signature.clone()
         }
     }
 

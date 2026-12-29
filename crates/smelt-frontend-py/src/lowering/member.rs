@@ -244,12 +244,7 @@ impl ModuleBuilder<'_> {
 
     /// Return the first-class function type for a HIR function item reference.
     fn function_item_type(&mut self, function: &Function) -> TypeId {
-        self.intern_type(Type::Function(FunctionType {
-rest: function.rest,
-required_params: function.required_params,
-is_async: function.is_async,
-..FunctionType::new(function.params.iter().map(|param| param.ty).collect(), function.return_ty)
-}))
+        self.intern_type(Type::Function(function.function_type()))
     }
 
     /// Inline an importable constant expression into the current body when supported.
