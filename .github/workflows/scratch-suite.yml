@@ -34,4 +34,4 @@ jobs:
             [ -s shard.txt ] && { cargo test --no-fail-fast -p smelt-transpiler --test $bin -- --exact $(cat shard.txt) || status=1; }
           done
           exit $status
-# suite 22
+# suite 23
