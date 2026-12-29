@@ -40,6 +40,15 @@ impl FunctionEmitter<'_> {
             }
             return self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope());
         }
+        if self.mir.types.get(present_ty) == Some(&Type::Unknown)
+            && let Some(key) = &message.searched
+        {
+            let present = RustExpr::atom(format!(
+                "{{ let smelt_value = {}; smelt_check_in_operand(&smelt_value, {key:?}); smelt_value }}",
+                self.operand_expr(value)?.cloned_value().delimited(),
+            ));
+            return self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope());
+        }
         if self.mir.types.get(present_ty) == Some(&Type::Unknown) {
             let present = self.carrier_expr(
                 self.carrier()?,

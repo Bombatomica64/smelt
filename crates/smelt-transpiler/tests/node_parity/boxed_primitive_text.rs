@@ -1,7 +1,7 @@
 //! The text of a `String` or `Number` object with properties of its own.
 
 use crate::common::TestResult;
-use crate::verify_node_parity;
+use crate::{verified_program, verify_node_parity};
 
 /// Behaviour, against Node: `String(e)`, a template, `+`, `toString`, `join` and
 /// the text of a list give the text the object holds, for an `e` typed as an
@@ -17,4 +17,11 @@ fn boxed_primitive_text() -> TestResult {
 #[test]
 fn boxed_primitive_reads() -> TestResult {
     verify_node_parity("boxed_primitive_reads")
+}
+
+/// `Object("ab")` is a `String` object as `new String("ab")` is: its `typeof`,
+/// `in`, keys, items and methods. It was the plain string.
+#[test]
+fn boxed_strings() -> TestResult {
+    verified_program("boxed_strings", &[]).map(drop)
 }

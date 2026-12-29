@@ -932,10 +932,17 @@ fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Siz
 //~ `smelt_get_object_field`), `Symbol.iterator` is on `Array.prototype`
 //~ and `String.prototype`, and every object -- array and string wrapper
 //~ included -- inherits `Object.prototype`'s members.
+// @smelt:if own_names
+/// Throw JavaScript's `TypeError` for `key in value` when `value` is no object.
+fn smelt_check_in_operand(value: &SmeltUnknown, key: &str) {
+    if !matches!(value, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) { smelt_throw_builtin_error("TypeError", format!("Cannot use 'in' operator to search for '{key}' in {}", smelt_erased_to_js_string(value))); }
+}
+
+// @smelt:end
 /// Whether `value` has `key` as an own OR inherited property (JS `key in value`).
 fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized)) -> bool { let key = key.host_text(); let key: &str = &key;
 // @smelt:if own_names
-    if smelt_unknown_is_nullish(value) { smelt_throw_builtin_error("TypeError", format!("Cannot use 'in' operator to search for '{key}' in {}", if matches!(value, SmeltUnknown::Null) { "null" } else { "undefined" })); }
+    smelt_check_in_operand(value, key);
 // @smelt:end
     /*@if construct*/if let Some(answer) = smelt_proxy_has(value, key) { return answer; }/*@end*/
     if smelt_has_own_property(value, key) { return true; }

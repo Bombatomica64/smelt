@@ -1,0 +1,30 @@
+5 false
+9 9
+10
+1 2 2 0 now 3
+true false false 2
+true Cannot read private member #total from an object whose class did not declare it
+true Cannot write private member #total to an object whose class did not declare it
+true Cannot read private member #total from an object whose class did not declare it
+true Receiver must be an instance of class Account
+true Receiver must be an instance of class Account
+true Cannot read private member #total from an object whose class did not declare it
+true Cannot write private member #total to an object whose class did not declare it
+true Cannot read private member #total from an object whose class did not declare it
+true Receiver must be an instance of class Account
+true Receiver must be an instance of class Account
+true Cannot read private member #total from an object whose class did not declare it
+true Cannot write private member #total to an object whose class did not declare it
+true Cannot read private member #total from an object whose class did not declare it
+true Receiver must be an instance of class Account
+true Receiver must be an instance of class Account
+true
+true
+true
+true
+true
+true
+true
+true
+true
+true

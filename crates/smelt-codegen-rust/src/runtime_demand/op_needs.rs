@@ -471,8 +471,13 @@ impl RuntimeDemand {
             Rvalue::SetPrototypeOf { .. } => {
                 self.add(Need::SetPrototypeOf);
             }
-            Rvalue::PresentValue { .. }
-            | Rvalue::DictEntryPush {
+            Rvalue::PresentValue { message, .. } => {
+                self.add(Need::AbsentRead);
+                if message.searched.is_some() {
+                    self.add(Need::OwnNames);
+                }
+            }
+            Rvalue::DictEntryPush {
                 absent: Some(_), ..
             } => {
                 self.add(Need::AbsentRead);
