@@ -122,7 +122,9 @@ impl FunctionEmitter<'_> {
                     });
                 }
             }
-            if let (None, Some(terminator)) = (last, &block.terminator) {
+            if let Some(terminator) = &block.terminator
+                && on_the_way(block.statements.len())
+            {
                 terminator.reads(look);
             }
             keeps
@@ -163,7 +165,7 @@ fn gives_up(operand: &Operand, local: LocalId) -> bool {
     )
 }
 
-/// A statement of a body.
+/// A statement of a body, or the terminator of a block, past its last statement.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct StatementPlace {
     /// Its block.

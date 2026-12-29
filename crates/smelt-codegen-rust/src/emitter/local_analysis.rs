@@ -15,6 +15,27 @@ impl FunctionEmitter<'_> {
             .get_or_init(|| self.build_local_write_index())
     }
 
+    /// Adds to `index` the closures that `value`, computed at `place`, writes in
+    /// place of their variables.
+    fn note_callbacks_in_place(
+        &self,
+        value: &Rvalue,
+        place: StatementPlace,
+        index: &mut LocalWriteIndex,
+    ) {
+        // A text is searched with its replacer written at each match.
+        let repeats = matches!(value, Rvalue::RegexReplaceCallback { .. });
+        for callback in local_use::inlined_callback_operands(value) {
+            if let Some(local) = callback.local() {
+                index
+                    .callbacks_in_place
+                    .entry(self.closure_source_local(local))
+                    .or_default()
+                    .push((!repeats).then_some(place));
+            }
+        }
+    }
+
     /// Scan every block once and record the write facts the per-local
     /// mutability queries need (see [`LocalWriteIndex`]).
     fn build_local_write_index(&self) -> LocalWriteIndex {
@@ -62,23 +83,11 @@ impl FunctionEmitter<'_> {
                                 index.mutated.insert(mutated);
                             }
                         }
-                        // A text is searched with its replacer written at each
-                        // match.
-                        let place = (!matches!(value, Rvalue::RegexReplaceCallback { .. }))
-                            .then_some(StatementPlace {
-                                block: block.id,
-                                statement: at,
-                            });
-                        for callback in local_use::inlined_callback_operands(value) {
-                            if let Some(local) = callback.local() {
-                                let made = self.closure_source_local(local);
-                                index
-                                    .callbacks_in_place
-                                    .entry(made)
-                                    .or_default()
-                                    .push(place);
-                            }
-                        }
+                        let place = StatementPlace {
+                            block: block.id,
+                            statement: at,
+                        };
+                        self.note_callbacks_in_place(value, place, &mut index);
                     }
                     // It reaches the object through the handle, whose binding
                     // needs no `mut`.
@@ -128,6 +137,17 @@ impl FunctionEmitter<'_> {
                         index.storage_live.insert(*local);
                     }
                 }
+            }
+            if let Some(Terminator::Call {
+                callee: Callee::Op(value, _),
+                ..
+            }) = &block.terminator
+            {
+                let place = StatementPlace {
+                    block: block.id,
+                    statement: block.statements.len(),
+                };
+                self.note_callbacks_in_place(value, place, &mut index);
             }
             if let Some(
                 Terminator::Call {

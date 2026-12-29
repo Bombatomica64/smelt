@@ -35,8 +35,8 @@ fn values_converted_by_parts() -> TestResult {
 }
 
 /// A field or a tuple item leaves its variable at its last read, although the
-/// variable is read again. It stays where the next turn, a handler or a closure
-/// reads it, and in an object other names reach, one with a destructor included.
+/// variable is read again. It stays where the next turn or a handler reads
+/// it, and in an object other names reach, one with a destructor included.
 ///
 /// Layout, on the same source: each function with what it takes out and leaves.
 #[test]
@@ -49,7 +49,7 @@ fn given_up_parts() -> TestResult {
         ("same_each_turn", "first = pair.0.clone();"),
         ("dealt_again", "title = one.title.clone();"),
         ("handled", "first = pair.0.clone();"),
-        ("captured", "first = pair.0.clone();"),
+        ("captured", "first = pair.0;"),
         ("captured_card", "title = one.title.clone();"),
         ("knotted", "parts = knot.0.borrow().parts.clone();"),
     ];
@@ -76,7 +76,7 @@ fn given_up_parts() -> TestResult {
 fn closure_captures() -> TestResult {
     let program = verified_program("closure_captures", &[])?;
     let keeps = program
-        .split_once("fn keeps(")
+        .split_once("fn keeps(name")
         .and_then(|(_, rest)| rest.split_once("\n}\n"))
         .map_or("", |(body, _)| body);
     let copies = ["prefix", "box_", "count"].map(|name| format!("let {name} = {name}"));

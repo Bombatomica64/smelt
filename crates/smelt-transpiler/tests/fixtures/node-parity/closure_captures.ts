@@ -199,6 +199,30 @@ function sorted(xs: string[], first: string): string {
   return [...xs].sort(by).join() + [...xs].reverse().sort(by).join("") + top;
 }
 
+// The list calls the closure where a throw is caught, in a loop.
+function searched(xs: string[], refused: string): string {
+  const found: string[] = [];
+  for (const x of xs) {
+    const mark = x + "&";
+    try {
+      const at = xs.findIndex((y) => {
+        if (y === refused) throw new Error(mark + y);
+        return y + "&" === mark;
+      });
+      found.push("at" + at);
+    } catch (error) {
+      found.push((error as Error).message);
+    }
+  }
+  const last = refused + "$";
+  try {
+    found.push(...xs.map((x) => { if (x === last) throw new Error(x); return x + last; }));
+  } catch {
+    found.push("no");
+  }
+  return found.join();
+}
+
 // Maps and sets given up by the body, still held by a closure.
 function collections(): string {
   const m = new Map<string, string>([["a", "1"], ["b", "2"]]);
@@ -234,6 +258,7 @@ async function main() {
   const [names, more] = listAndClosure();
   console.log(names.length, more(), more(), names.join());
   console.log(sorted(["c", "a", "b"], "b"), collections());
+  console.log(searched(["a", "b", "c"], "b"), searched(["a", "b"], "z"));
   const own = owner();
   console.log(own(), own(), own());
   const [put, show] = together();

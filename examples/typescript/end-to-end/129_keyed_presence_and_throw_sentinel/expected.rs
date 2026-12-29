@@ -7123,7 +7123,6 @@ impl Router {
     let _smelt_tmp_7: bool;
     let _smelt_tmp_8: TrieNode;
     let _smelt_tmp_9: SmeltList<JsString>;
-    let _smelt_tmp_10: ::std::rc::Rc<dyn Fn(JsString, f64, &SmeltList<JsString>) -> bool>;
     let _smelt_tmp_13: bool;
     smelt_optional_link = self.0.borrow().tries.clone().get(&method);
     _smelt_tmp_6 = smelt_optional_link.is_none();
@@ -7131,10 +7130,6 @@ impl Router {
     if _smelt_tmp_7 {
     _smelt_tmp_8 = smelt_optional_link.expect("optional value was absent after narrowing");
     _smelt_tmp_9 = Into::<SmeltList<_>>::into({ let smelt_haystack = &path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
-    _smelt_tmp_10 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: bool = closure_arg_0 != "";
-    _smelt_tmp_1
-    });
     let e;
     'smelt_catch_3: {
     'smelt_try_3: {

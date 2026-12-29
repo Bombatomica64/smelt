@@ -236,31 +236,39 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(self.local_decl(local)?.ty),
             Some(Type::Function(_))
         );
-        let statement_names_local = |statement: &Statement| {
-            let inlined = if is_function {
-                statement.value().map_or_default(inlined_callback_operands)
-            } else {
-                Vec::new()
-            };
-            let mut named = false;
-            statement.reads(|read| {
-                let skipped = matches!(
-                    read,
-                    Read::Operand(operand)
-                        if inlined.iter().any(|callback| std::ptr::eq(*callback, operand))
-                );
-                if !skipped {
-                    read.read_locals(&mut |candidate| named |= candidate == local);
-                }
-            });
-            named
+        // The operands `value` reads that are not a closure it writes itself.
+        let named_by = |value: Option<&Rvalue>, operand: &Operand| {
+            operand.reads_local(local)
+                && !(is_function
+                    && value.is_some_and(|op| {
+                        inlined_callback_operands(op)
+                            .iter()
+                            .any(|callback| std::ptr::eq(*callback, operand))
+                    }))
         };
         Ok(self.function.blocks.iter().any(|block| {
-            block.statements.iter().any(statement_names_local)
-                || block
-                    .terminator
-                    .as_ref()
-                    .is_some_and(|terminator| terminator.reads_local(local))
+            let mut named = false;
+            for statement in &block.statements {
+                statement.reads(|read| {
+                    named |= match read {
+                        Read::Operand(operand) => named_by(statement.value(), operand),
+                        Read::Base(base) => base == local,
+                    };
+                });
+            }
+            if let Some(terminator) = &block.terminator {
+                let op = if let Terminator::Call {
+                    callee: Callee::Op(value, _),
+                    ..
+                } = terminator
+                {
+                    Some(value.as_ref())
+                } else {
+                    None
+                };
+                terminator.reads(|operand| named |= named_by(op, operand));
+            }
+            named
         }))
     }
 
