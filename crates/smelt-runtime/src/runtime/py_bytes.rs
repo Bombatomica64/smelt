@@ -25,11 +25,12 @@ impl SmeltPyBytes {
         while let Some((i, first)) = input.next() {
             if first.is_ascii_whitespace() || first == 0x0b { continue; }
             if !first.is_ascii_hexdigit() { return Err(invalid(i)); }
-            let Some((j, second)) = input.next() else {
+            let Some((j, _)) = input.next() else {
                 return Err(smelt_py_value_error("fromhex() arg must contain an even number of hexadecimal digits"));
             };
-            if !second.is_ascii_hexdigit() { return Err(invalid(j)); }
-            bytes.push(u8::from_str_radix(&text[i..=j], 16).map_err(|_| invalid(i))?);
+            // The first digit was checked above, so only the second can fail.
+            let Ok(byte) = u8::from_str_radix(&text[i..=j], 16) else { return Err(invalid(j)); };
+            bytes.push(byte);
         }
         Ok(Self(bytes.into()))
     }

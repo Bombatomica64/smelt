@@ -14,3 +14,8 @@ for separator in ["", "xx", "é"]:
         print(payload.hex(separator))
     except ValueError:
         print("invalid separator")
+for malformed in ["ff z0", "ff 0z", "ff 0 ", "+a"]:
+    try:
+        print(bytes.fromhex(malformed).hex())
+    except ValueError as error:
+        print(str(error))

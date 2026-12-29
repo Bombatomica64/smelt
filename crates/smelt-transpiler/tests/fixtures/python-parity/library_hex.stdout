@@ -12,3 +12,7 @@ invalid hex
 invalid separator
 invalid separator
 invalid separator
+non-hexadecimal number found in fromhex() arg at position 3
+non-hexadecimal number found in fromhex() arg at position 4
+non-hexadecimal number found in fromhex() arg at position 4
+non-hexadecimal number found in fromhex() arg at position 0
