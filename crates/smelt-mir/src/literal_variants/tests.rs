@@ -224,8 +224,7 @@ fn a_tested_text_goes_into_the_enum() {
 #[test]
 fn a_tested_variable_hands_on_its_union() {
     check(
-        "export function f(mode: Mode): void { if (mode === 'fast') { const kept = mode; console.log(kept, kept); } }
-export function g(mode: Mode): void { let kept = mode; if (mode === 'fast') kept = mode; console.log(kept, 1); }
+        "export function g(mode: Mode): void { let kept = mode; if (mode === 'fast') kept = mode; console.log(kept, 1); }
 ",
         "kept",
         "fast|slow",

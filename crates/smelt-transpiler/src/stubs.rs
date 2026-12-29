@@ -912,7 +912,7 @@ fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
         Some(Type::Bool) => "boolean".to_owned(),
         Some(Type::Int | Type::PyInt | Type::FixedInt(_) | Type::Float) => "number".to_owned(),
         Some(Type::BigInt) => "bigint".to_owned(),
-        Some(Type::String | Type::PyStr) => "string".to_owned(),
+        Some(Type::String | Type::Variants(_) | Type::PyStr) => "string".to_owned(),
         Some(Type::Symbol) => "symbol".to_owned(),
         Some(Type::PropKey) => "string | symbol".to_owned(),
         Some(Type::Unknown | Type::PyValue | Type::IndexedAccess { .. }) | None => {
@@ -1055,7 +1055,7 @@ fn py_type_as(krate: &Crate, ty: smelt_hir::TypeId, detail: PyDetail) -> String 
         // Python's `int` is already arbitrary-precision.
         Some(Type::Int | Type::PyInt | Type::FixedInt(_) | Type::BigInt) => "int".to_owned(),
         Some(Type::Float) => "float".to_owned(),
-        Some(Type::String | Type::PyStr) => "str".to_owned(),
+        Some(Type::String | Type::Variants(_) | Type::PyStr) => "str".to_owned(),
         // Python has no symbols; an opaque value is the closest stub.
         Some(Type::Symbol | Type::PropKey) => "object".to_owned(),
         Some(Type::Unknown | Type::PyValue | Type::IndexedAccess { .. }) | None => {

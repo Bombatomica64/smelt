@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use smelt_hir::literal_texts::TextUnion;
-use smelt_hir::{BinOp, Span, Type, TypeId, TypeInterner};
+use smelt_hir::{BinOp, PrimitiveCastOp, Span, Type, TypeId, TypeInterner};
 
 use super::{LiteralVariants, has};
 use crate::definitions::Slot;
@@ -78,6 +78,15 @@ fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>) {
             global.ty = with_union(&mut mir.types, global.ty, *union);
             if let crate::MirGlobalInit::Constant(constant) = &mut global.init {
                 program.name_text(constant, *union);
+            }
+        }
+    }
+    for closure in &mut mir.closures {
+        let owner = BodyOwner::Closure(closure.id);
+        for capture in &mut closure.captures {
+            let inside = capture.target_local.map(|local| Slot::Local(owner, local));
+            if let Some(union) = inside.and_then(|slot| unions.get(&slot)) {
+                capture.ty = with_union(&mut mir.types, capture.ty, *union);
             }
         }
     }
@@ -340,6 +349,14 @@ impl Rewriter<'_> {
             Rvalue::GlobalSet { global, value } => {
                 let union = self.program.unions.get(&Slot::Global(*global)).copied();
                 self.given(value, union, before);
+                union
+            }
+            // Whether it is the empty text, or absent.
+            Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToBool,
+                operand,
+            } => {
+                self.given(operand, self.operand_union(operand), before);
                 None
             }
             // A captured variable is the variable itself.
@@ -471,7 +488,7 @@ impl Rewriter<'_> {
                         self.program.unions.get(&Slot::Answer(*function)).copied()
                     }
                     Callee::Op(value, _) => match &**value {
-                        Rvalue::GlobalGet { global } => {
+                        Rvalue::GlobalGet { global } | Rvalue::GlobalSet { global, .. } => {
                             self.program.unions.get(&Slot::Global(*global)).copied()
                         }
                         Rvalue::PresentValue { value, .. } => self.operand_union(value),

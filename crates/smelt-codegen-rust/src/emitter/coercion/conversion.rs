@@ -645,7 +645,7 @@ impl FunctionEmitter<'_> {
 
     /// The conversion of text between two languages. A frontend marks each
     /// crossing with a `TypeAssert` to the receiving language's type.
-    fn text_step(&self, source: TypeId, target: TypeId) -> Option<TextStep> {
+    pub(super) fn text_step(&self, source: TypeId, target: TypeId) -> Option<TextStep> {
         let types = &self.mir.types;
         match (types.get(source)?, types.get(target)?) {
             (Type::String, Type::PyStr) => Some(TextStep::JsToPython),

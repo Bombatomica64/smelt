@@ -22,6 +22,7 @@ impl FunctionEmitter<'_> {
             || self.record_reads_as_dict(source, inner)
             || self.host_value_reads_erased(source, inner)
             || self.callable_object_and_function(source, inner)
+            || self.text_step(source, inner).is_some()
             || matches!(
                 (self.mir.types.get(source), self.mir.types.get(inner)),
                 (Some(Type::Int), Some(Type::Float))

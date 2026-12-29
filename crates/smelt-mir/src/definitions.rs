@@ -520,6 +520,7 @@ impl<'mir> Reader<'mir> {
     fn value(&self, value: &'mir Rvalue) -> Made<'mir> {
         if let Rvalue::Use(operand)
         | Rvalue::Await(operand)
+        | Rvalue::GlobalSet { value: operand, .. }
         | Rvalue::PresentValue { value: operand, .. } = value
         {
             return self.operand(operand);
