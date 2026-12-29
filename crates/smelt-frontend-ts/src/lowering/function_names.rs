@@ -121,13 +121,19 @@ impl crate::lowering::ModuleBuilder<'_> {
         }
     }
 
-    /// The name JavaScript gives what this module declares as `declared`.
+    /// The name JavaScript gives what this module declares or imports as
+    /// `declared`.
     pub(in crate::lowering) fn js_name(&self, declared: &str) -> String {
-        self.ctx
-            .module_graph
-            .module(&self.module_key)
-            .and_then(|record| record.js_names().get(declared))
-            .map_or_else(|| declared.to_owned(), Clone::clone)
+        let graph = &self.ctx.module_graph;
+        let imported = graph.imported_declaration(&self.module_key, declared);
+        let (module, name) = imported.as_ref().map_or_else(
+            || (&self.module_key, declared),
+            |export| (&export.module, export.name.as_str()),
+        );
+        graph
+            .module(module)
+            .and_then(|record| record.js_names().get(name))
+            .map_or_else(|| name.to_owned(), Clone::clone)
     }
 
     /// Record that function `item`, lifted from a `const declared = () => ..`

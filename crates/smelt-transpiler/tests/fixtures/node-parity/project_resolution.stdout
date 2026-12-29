@@ -1,0 +1,15 @@
+3.1.4 6 true null
+0.9.0 A,B
+{"list":[1,2,3],"on":true,"none":null} 7
+2
+b
+{"a":2,"b":"last","__proto__":{"own":true},"in":{"__proto__":3,"x":"two"}} a,b,__proto__,in
+3 last two true false
+{"a":2,"b":"last","__proto__":{"own":true},"in":{"__proto__":3,"x":"two"}}
+tool part import 4 7.0 42 4
+require
+6
+1 8 1
+3 ab
+1
+caught

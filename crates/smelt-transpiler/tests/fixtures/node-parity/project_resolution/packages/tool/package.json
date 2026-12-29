@@ -1,0 +1,6 @@
+{
+  "name": "@w/tool",
+  "version": "0.9.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./part": "./src/section.ts", "./package.json": "./package.json" }
+}

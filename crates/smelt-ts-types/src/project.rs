@@ -20,12 +20,13 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use tsrs_compiler::{CompilerHost, Program, ProgramOptions, new_compiler_host, new_program};
-use tsrs_core::{Context, P, Tristate};
+use tsrs_core::{CompilerOptions, Context, P, Tristate};
 use tsrs_tsoptions::{self as tsoptions, ParseConfigHost};
 use tsrs_vfs::{FS, bundled, vfstest};
 
 use crate::TsTypesError;
 use crate::layered_fs::ROOT;
+use crate::module_edges::ModuleEdge;
 
 /// Path of the declaration of the test frameworks Smelt models itself.
 const TEST_FRAMEWORK_DECLARATIONS: &str = "/smelt/__smelt_test_frameworks.d.ts";
@@ -174,10 +175,10 @@ pub fn declares_module(specifier: &str) -> bool {
 }
 
 /// A whole program for the checker: the sources it walks, declarations it
-/// only reads, and how bare specifiers resolve.
+/// only reads, and what its imports name.
 ///
-/// The transpiler builds one from the module graph it lowers, so each bare
-/// specifier names the very file Smelt resolved it to (`module_paths`), and a
+/// The transpiler builds one from the module graph it lowers, so each import
+/// names the very file Smelt resolved it to (`module_edges`), and a
 /// module Smelt provides without TypeScript source (a Python module imported
 /// from TypeScript) is a `declarations` entry at the path the import names.
 #[derive(Clone, Debug, Default)]
@@ -187,9 +188,11 @@ pub struct CheckProgram {
     pub sources: Vec<SourceInput>,
     /// Files in the program that are only read (generated declarations).
     pub declarations: Vec<SourceInput>,
-    /// Bare specifier → the location (or path) of the source or declaration
-    /// it resolves to.
-    pub module_paths: std::collections::BTreeMap<String, String>,
+    /// The imports whose module is a source or declaration of the program.
+    pub module_edges: Vec<ModuleEdge>,
+    /// The `tsconfig.json` of the project on disk, which says how strictly its
+    /// sources are written ([`strictness`]).
+    pub project_config: Option<String>,
 }
 
 impl CheckProgram {
@@ -209,13 +212,17 @@ impl CheckProgram {
         self
     }
 
-    /// This program with bare specifiers resolving through `module_paths`.
+    /// This program with its imports resolving through `module_edges`.
     #[must_use]
-    pub fn with_module_paths(
-        mut self,
-        module_paths: std::collections::BTreeMap<String, String>,
-    ) -> Self {
-        self.module_paths = module_paths;
+    pub fn with_module_edges(mut self, module_edges: Vec<ModuleEdge>) -> Self {
+        self.module_edges = module_edges;
+        self
+    }
+
+    /// This program as strict as the `tsconfig.json` at `path` says.
+    #[must_use]
+    pub fn with_project_config(mut self, path: impl Into<String>) -> Self {
+        self.project_config = Some(path.into());
         self
     }
 }
@@ -329,6 +336,7 @@ impl ParseConfigHost for ConfigHost {
 
 /// Renders the `tsconfig.json` for `program`.
 ///
+/// What the project itself says of strictness goes over these ([`strictness`]).
 /// The options are the strict profile Smelt's check pipeline requires
 /// (`specs/check-pipeline.md`): `strict` (exact optional properties off, as
 /// in `tsc --strict`), the newest ECMAScript lib (Smelt models ES2024 APIs
@@ -337,10 +345,10 @@ impl ParseConfigHost for ConfigHost {
 /// globals Smelt models (`URL`, `fetch`, `TextEncoder`) and Node's own
 /// declarations (`types: ["node"]`, the vendored `@types/node`) for the host
 /// globals and `node:` modules, bundler resolution so extensionless and `.ts`
-/// relative imports between inputs resolve, `module: preserve` so that a file
-/// may have both `import` declarations and `import x = require(..)`, `paths`
-/// for every bare specifier the transpiler resolved, and `moduleDetection:
-/// force` because Smelt treats every file as a module (an import-free file is
+/// relative imports between inputs resolve where no edge of the program says
+/// what they name ([`crate::module_edges`]), `module: preserve` so that a file
+/// may have both `import` declarations and `import x = require(..)`, and
+/// `moduleDetection: force` because Smelt treats every file as a module (an import-free file is
 /// not a global script whose declarations collide).
 ///
 /// `preserve` differs from `esnext` here in one thing: `import x =
@@ -363,18 +371,7 @@ fn tsconfig_json(program: &CheckProgram) -> String {
             input.root_relative_path().replace('"', "\\\"")
         );
     }
-    let paths = program
-        .module_paths
-        .iter()
-        .map(|(specifier, location)| {
-            format!(
-                "{}: [{}]",
-                json_string(specifier),
-                json_string(&program_path_of(location))
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
+    let node = json_string(NODE_CONDITION);
     format!(
         r#"{{
   "compilerOptions": {{
@@ -388,7 +385,7 @@ fn tsconfig_json(program: &CheckProgram) -> String {
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["node"],
-    "paths": {{ {paths} }}
+    "customConditions": [{node}]
   }},
   "files": [{files}]
 }}"#
@@ -407,6 +404,105 @@ fn json_string(text: &str) -> String {
     }
     quoted.push('"');
     quoted
+}
+
+/// The compiler options of the `tsconfig.json` at `path`, with all it extends.
+fn project_options(path: &str) -> Option<P<CompilerOptions>> {
+    let host = ConfigHost {
+        fs: Arc::new(tsrs_vfs::osvfs::fs()),
+    };
+    // An empty list of files, so that nothing is searched for them.
+    let text = format!("{{\"extends\": {}, \"files\": []}}", json_string(path));
+    let directory = path
+        .rsplit_once('/')
+        .map_or("/", |(directory, _)| directory);
+    let name = format!("{directory}/smelt.tsconfig.json");
+    let source = tsoptions::new_tsconfig_source_file_from_file_path(
+        &name,
+        tsrs_core::tspath::to_path(&name, directory, true),
+        &text,
+    );
+    let parsed = tsoptions::parse_json_source_file_config_file_content(
+        source,
+        &host,
+        directory,
+        None,
+        None,
+        &name,
+        &[],
+        None,
+    );
+    parsed.parsed_config.compiler_options
+}
+
+/// The condition packages are read under because the program is one of Node's.
+/// The checker leaves it to the project where a bundler resolves.
+const NODE_CONDITION: &str = "node";
+
+/// The `customConditions` of the project whose `tsconfig.json` is at `path`:
+/// the conditions its packages are read under besides Node's own.
+#[must_use]
+pub fn custom_conditions(path: &str) -> Vec<String> {
+    let options = project_options(path);
+    options
+        .and_then(|found| found.custom_conditions.clone())
+        .unwrap_or_default()
+}
+
+/// The checks of the strict family that the project's `tsconfig.json` at `path`,
+/// with all it extends, turns off.
+///
+/// A project written without one of them has code that check refuses, and that
+/// `tsc` accepts: a parameter without a type is `any` where `noImplicitAny` is
+/// off. The one that stays on whatever the project says is `strictNullChecks`:
+/// without it a type does not say where `null` and `undefined` are, and the
+/// generated program would be wrong about them. The other options of the
+/// project are not read here. They say where output goes, or report more, or
+/// are Smelt's to fix (the library, the module kind). Its `customConditions` are
+/// taken, since lowering resolves packages under them too.
+///
+/// A file that is missing or is no configuration turns nothing off.
+fn strictness(path: &str) -> CompilerOptions {
+    let mut relaxed = CompilerOptions::default();
+    let Some(options) = project_options(path) else {
+        return relaxed;
+    };
+    let is_off = |own: Tristate| {
+        own == Tristate::False || own == Tristate::Unknown && options.strict == Tristate::False
+    };
+    for (own, taken) in [
+        (options.no_implicit_any, &mut relaxed.no_implicit_any),
+        (options.no_implicit_this, &mut relaxed.no_implicit_this),
+        (
+            options.strict_bind_call_apply,
+            &mut relaxed.strict_bind_call_apply,
+        ),
+        (
+            options.strict_builtin_iterator_return,
+            &mut relaxed.strict_builtin_iterator_return,
+        ),
+        (
+            options.strict_function_types,
+            &mut relaxed.strict_function_types,
+        ),
+        (
+            options.strict_property_initialization,
+            &mut relaxed.strict_property_initialization,
+        ),
+        (
+            options.use_unknown_in_catch_variables,
+            &mut relaxed.use_unknown_in_catch_variables,
+        ),
+    ] {
+        if is_off(own) {
+            *taken = Tristate::False;
+        }
+    }
+    if let Some(own) = &options.custom_conditions {
+        let node = std::iter::once(NODE_CONDITION.to_owned());
+        relaxed.custom_conditions = Some(node.chain(own.iter().cloned()).collect());
+    }
+    relaxed
 }
 
 /// Builds the program for `inputs`.
@@ -442,9 +538,10 @@ pub(crate) fn build_program(program: &CheckProgram) -> Result<&'static Program, 
     let config_host: &'static ConfigHost = Box::leak(Box::new(ConfigHost {
         fs: Arc::clone(&fs),
     }));
+    let relaxed = program.project_config.as_deref().map(strictness);
     let (config, diagnostics) = tsoptions::get_parsed_command_line_of_config_file(
         &config_path,
-        None,
+        relaxed.as_ref(),
         None,
         config_host,
         None,
@@ -460,6 +557,76 @@ pub(crate) fn build_program(program: &CheckProgram) -> Result<&'static Program, 
         new_compiler_host(ROOT, fs, &bundled::lib_path(), None, None, None);
     let mut options = ProgramOptions::new(P::new(parsed), host);
     options.single_threaded = Tristate::True;
+    options.create_module_resolver = Some(crate::module_edges::resolver_of(
+        &program.module_edges,
+        program_path_of,
+    ));
     new_program(&Context::background(), options)
         .map_err(|error| TsTypesError::Checker(format!("building the program: {error:?}")))
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "tests assert on the options and use `?` for setup failures"
+)]
+mod tests {
+    use std::{fs, io};
+
+    use super::{custom_conditions, strictness};
+
+    /// What a project changes, in text, and its conditions.
+    type Changed = (String, Vec<String>);
+
+    /// What a project changes whose `tsconfig.json` has the options `own`, over a
+    /// file it extends with the options `base`.
+    fn changed(base: &str, own: &str) -> io::Result<Changed> {
+        let directory = tempfile::tempdir()?;
+        let file = directory.path().join("tsconfig.json");
+        let options = |text: &str| format!("\"compilerOptions\": {{{text}}}");
+        fs::write(
+            directory.path().join("base.json"),
+            format!("{{{}}}", options(base)),
+        )?;
+        fs::write(
+            &file,
+            format!("{{\"extends\": \"./base.json\", {}}}", options(own)),
+        )?;
+        let path = file.display().to_string();
+        Ok((format!("{:?}", strictness(&path)), custom_conditions(&path)))
+    }
+
+    #[test]
+    fn each_check_of_the_strict_family_is_the_projects_to_turn_off() -> io::Result<()> {
+        let (nothing, _) = changed("", "")?;
+        for option in tsrs_tsoptions::OPTIONS_DECLARATIONS.iter() {
+            if !option.strict_flag {
+                continue;
+            }
+            let off = format!("\"{}\": false", option.name);
+            let on = format!("\"{}\": true", option.name);
+            // Without it a type does not say where `null` is.
+            let kept = option.name == "strictNullChecks";
+            assert_eq!(changed(&off, "")?.0 == nothing, kept, "{off}");
+            assert_eq!(changed("\"strict\": false", &on)?.0, {
+                let others = tsrs_tsoptions::OPTIONS_DECLARATIONS
+                    .iter()
+                    .filter(|other| other.strict_flag && other.name != option.name)
+                    .map(|other| format!("\"{}\": false", other.name))
+                    .collect::<Vec<_>>();
+                changed("", &others.join(", "))?.0
+            });
+            assert_eq!(changed(&off, &on)?.0, nothing, "{on}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_project_says_its_conditions_where_its_configuration_is_whole() -> io::Result<()> {
+        let (_, own) = changed("\"customConditions\": [\"source\"]", "")?;
+        assert_eq!(own, ["source"]);
+        let missing = custom_conditions("/not/there/tsconfig.json");
+        assert_eq!(missing, Vec::<String>::new());
+        Ok(())
+    }
 }

@@ -197,7 +197,7 @@ fn is_installed_package_path(path: &str) -> bool {
 }
 
 /// Return whether a path is already a declaration/stub file.
-fn is_declaration_path(path: &str) -> bool {
+pub(crate) fn is_declaration_path(path: &str) -> bool {
     Path::new(path)
         .file_name()
         .and_then(|name| name.to_str())

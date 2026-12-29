@@ -588,6 +588,9 @@ impl ModuleBuilder<'_> {
                                             .ok_or(error)?
                                     }
                                 }
+                            } else if let Some(ty) = this.unwritten_binding_type(property.key.span()) {
+                                // The constructor says it, or nothing does.
+                                ty
                             } else {
                                 return Err(SmeltError::unsupported(
                                     this.span(property.span.start, property.span.end),

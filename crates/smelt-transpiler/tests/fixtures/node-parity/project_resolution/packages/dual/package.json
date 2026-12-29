@@ -1,0 +1,9 @@
+{
+  "name": "dual",
+  "type": "module",
+  "exports": {
+    ".": { "browser": "./src/browser.ts", "node": { "import": "./src/imported.ts" } },
+    "./asked": { "import": "./src/plain.ts", "require": "./src/required.cts" },
+    "./condition": { "source": "./src/source.ts", "default": "./src/plain.ts" }
+  }
+}
