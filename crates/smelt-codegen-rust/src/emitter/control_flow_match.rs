@@ -362,8 +362,9 @@ impl FunctionEmitter<'_> {
     ///
     /// Rust keeps what the head borrows until the last arm ends, and an arm may
     /// write the very field the head read (`switch (box.text) { case "a":
-    /// box.text = "b" }`). A value read through a cell is therefore bound in a
-    /// statement of its own, which ends that borrow.
+    /// box.text = "b" }`), or the list or dictionary (`switch (rows[0])`). A value
+    /// read through a cell is therefore bound in a statement of its own, which
+    /// ends that borrow. So is an element, whose read builds an owned value.
     pub(super) fn open_match(
         &self,
         scrutinee: &Operand,
@@ -374,7 +375,10 @@ impl FunctionEmitter<'_> {
             scrutinee_ty: self.operand_ty(scrutinee)?,
             by_units: self.match_reads_units(scrutinee, arms)?,
         };
-        let held = if self.operand_reads_through_ref_cell(scrutinee) {
+        let reads_element = scrutinee
+            .place()
+            .is_some_and(|place| self.index_place_read_is_owned(place));
+        let held = if reads_element || self.operand_reads_through_ref_cell(scrutinee) {
             out.push_str(&format!(
                 "    let smelt_matched = {};\n",
                 self.operand_expr(scrutinee)?.delimited()
