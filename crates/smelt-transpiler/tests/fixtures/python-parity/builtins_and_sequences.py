@@ -101,6 +101,8 @@ def json_round_trip() -> None:
 
 def regex() -> None:
     text: str = "abc123"
+    print(re.escape("a+b [c]#d/e~f&g-ñ"))
+    print(repr(re.escape("\t\n\r\\$^")))
     print(bool(re.search("\\d+", text)))
     print(bool(re.match("\\d+", text)), bool(re.match("[a-z]+", text)))
     print(bool(re.fullmatch("[a-z]+", text)), bool(re.fullmatch("[a-z0-9]+", text)))

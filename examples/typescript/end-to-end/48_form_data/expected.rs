@@ -8146,8 +8146,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_39 = _smelt_tmp_37 < _smelt_tmp_38;
     if !(_smelt_tmp_39) { break; }
     __smelt_for_item = _smelt_tmp_36[_smelt_tmp_37].clone();
-    name = __smelt_for_item.0.clone();
-    value = __smelt_for_item.1.clone();
+    name = __smelt_for_item.0;
+    value = __smelt_for_item.1;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&name), match &value { SmeltUnion12::M0(smelt_value) => SmeltFormatArg::Text(smelt_value), smelt_value => SmeltFormatArg::Value(smelt_value) }]); };
     _smelt_tmp_37 = _smelt_tmp_37 + 1;
     }
@@ -8205,8 +8205,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_84 = _smelt_tmp_82 < _smelt_tmp_83;
     if !(_smelt_tmp_84) { break; }
     __smelt_for_item_1 = _smelt_tmp_81[_smelt_tmp_82].clone();
-    name_1 = __smelt_for_item_1.0.clone();
-    value_1 = __smelt_for_item_1.1.clone();
+    name_1 = __smelt_for_item_1.0;
+    value_1 = __smelt_for_item_1.1;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&name_1), match &value_1 { SmeltUnion12::M0(smelt_value) => SmeltFormatArg::Text(smelt_value), smelt_value => SmeltFormatArg::Value(smelt_value) }]); };
     _smelt_tmp_82 = _smelt_tmp_82 + 1;
     }
@@ -8231,8 +8231,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_104 = _smelt_tmp_102 < _smelt_tmp_103;
     if !(_smelt_tmp_104) { break; }
     __smelt_for_item_2 = _smelt_tmp_101[_smelt_tmp_102].clone();
-    name_2 = __smelt_for_item_2.0.clone();
-    value_2 = __smelt_for_item_2.1.clone();
+    name_2 = __smelt_for_item_2.0;
+    value_2 = __smelt_for_item_2.1;
     _smelt_tmp_107 = matches!(&value_2, SmeltUnion12::M0(_));
     if _smelt_tmp_107 {
     _smelt_tmp_108 = match value_2 { SmeltUnion12::M0(value) => value, SmeltUnion12::M1(_) => smelt_throw_union_arm("string", "File") };

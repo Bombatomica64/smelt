@@ -6055,14 +6055,14 @@ fn main() {
     let _smelt_tmp_3: HTTPExceptionOptions = HTTPExceptionOptions { message: Some(JsString::from("not found")) };
     let _smelt_tmp_4: HTTPException = HTTPException::new(404.0, Some(_smelt_tmp_3));
     described = _smelt_tmp_4;
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(described.status), described.message.clone(), described.name.clone())); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(described.status), described.message, described.name)); };
     let _smelt_tmp_6: HTTPException = HTTPException::new(500.0, None::<HTTPExceptionOptions>);
     bare = _smelt_tmp_6;
-    _smelt_tmp_7 = JsString::from(smelt_json_text(&bare.message.clone()).expect("JSON serialization failed"));
+    _smelt_tmp_7 = JsString::from(smelt_json_text(&bare.message).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(bare.status), _smelt_tmp_7)); };
     let _smelt_tmp_9: GatewayError = GatewayError::new(None::<HTTPExceptionOptions>);
     gateway = _smelt_tmp_9;
-    _smelt_tmp_10 = JsString::from(smelt_json_text(&gateway.message.clone()).expect("JSON serialization failed"));
+    _smelt_tmp_10 = JsString::from(smelt_json_text(&gateway.message).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(gateway.status), _smelt_tmp_10)); };
     return;
 }

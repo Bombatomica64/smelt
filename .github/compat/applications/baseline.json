@@ -1,41 +1,39 @@
 {
   "smelt": {
     "scripts/ci_affected_packages.py": {
-      "checker": {},
-      "lowering": {
-        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 5
-      }
+      "compiled": true
     },
     "scripts/erasure_ranking.py": {
-      "checker": {},
-      "lowering": {
-        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 14,
-        "unsupported-lowering: an `X` clause must name exception classes": 1,
-        "unsupported-lowering: function call argument type does not match parameter": 1,
-        "unsupported-lowering: json.loads() destination type must be JSON-compatible": 1,
-        "unsupported-lowering: lambda expressions need an expected `X` type from their context (…)": 1,
-        "unsupported-lowering: only calls to top-level functions, class constructors, and print() are supported": 1,
-        "type-constraint: parameter 'X' must have an explicit type annotation": 1
-      }
+      "compiled": true
     }
   },
   "labeler": {
     "src/main.ts": {
-      "checker": {},
+      "checker": {
+        "TS7053": 6,
+        "TS7006": 5
+      },
       "lowering": {
         "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 5
       }
     },
     "src/branch.ts": {
-      "compiled": true
+      "checker": {
+        "TS7053": 3
+      },
+      "lowering": {}
     }
   },
   "changesets": {
     "packages/cli/src/index.ts": {
-      "checker": {},
+      "checker": {
+        "TS1192": 2,
+        "TS2307": 1
+      },
       "lowering": {
         "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 95,
         "missing-stdlib: `X` is not modeled": 10,
+        "missing-stdlib: `X` has no export named `X`": 3,
         "unsupported-lowering: `X` of a specifier that is not a literal": 2,
         "unsupported-lowering: array forEach statement receiver must be an array": 1,
         "unsupported-lowering: array push argument must match the array element type": 1,
@@ -46,7 +44,9 @@
       }
     },
     "packages/cli/src/commands/status/index.ts": {
-      "checker": {},
+      "checker": {
+        "TS2307": 1
+      },
       "lowering": {
         "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 40,
         "missing-stdlib: `X` is not modeled": 2,
@@ -64,28 +64,21 @@
   },
   "rsshub": {
     "lib/index.ts": {
-      "checker": {
-        "TS2307": 1
-      },
+      "checker": {},
       "lowering": {
-        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 40,
-        "unresolved-reference: unresolved identifier `X`": 4,
-        "unsupported-lowering: the module binding `X` is read where Smelt has neither a slot nor an item for its value": 3,
-        "missing-stdlib: `X` from `X` is declared but not implemented: import {…} from 'X' rather than the default export": 2,
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 7,
         "missing-stdlib: `X` from `X` is declared but not implemented: only `X` of a fetch-server adapter is modeled": 1,
-        "unresolved-reference: unresolved class `X`": 1
+        "unresolved-reference: unresolved identifier `X`": 1
       }
     },
     "lib/routes/github/issue.ts": {
-      "checker": {},
+      "checker": {
+        "TS2709": 1,
+        "TS7006": 4
+      },
       "lowering": {
-        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 14,
-        "unsupported-lowering: array/string at requires exactly one numeric index": 4,
-        "unsupported-lowering: the module binding `X` is read where Smelt has neither a slot nor an item for its value": 3,
-        "unresolved-reference: unresolved identifier `X`": 2,
-        "missing-stdlib: `X` is not modeled": 1,
-        "missing-stdlib: modeled host module `X` does not model the export `X`": 1,
-        "unsupported-lowering: number.toString radix argument must be numeric": 1
+        "unsupported-lowering: function parameters must have explicit type annotations or default initializers": 2,
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 2
       }
     }
   },

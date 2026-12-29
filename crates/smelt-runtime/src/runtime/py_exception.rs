@@ -21,6 +21,10 @@ struct SmeltPyException {
     //~ The class's own name first, then each base up to `BaseException`. Empty
     //~ for an error the runtime raised without naming a Python class.
     classes: &'static [&'static str],
+// @smelt:if py_system_exit
+    //~ The numeric status, distinct from a string with the same spelling.
+    exit_status: Option<u8>,
+// @smelt:end
     //~ `str` and `repr` of each constructor argument, in order (a builtin
     //~ exception; a user instance keeps its own live `args`).
     args: ::std::rc::Rc<[SmeltPyExceptionArg]>,
@@ -120,12 +124,29 @@ impl SmeltPyException {
         // @smelt:if py_os_error
         if classes.contains(&"OSError") { return Self::of_os_error(classes, args); }
         // @smelt:end
-        Self { classes, args: args.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*/}
+        Self { /*@if py_system_exit*/exit_status: None, /*@end*/classes, args: args.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*/}
     }
+
+// @smelt:if py_system_exit
+    fn with_status(mut self, status: u8) -> Self {
+        self.exit_status = Some(status);
+        self
+    }
+
+    fn finish(result: Result<(), Box<dyn ::std::error::Error>>) -> Result<::std::process::ExitCode, Box<dyn ::std::error::Error>> {
+        let Err(error) = result else { return Ok(::std::process::ExitCode::SUCCESS) };
+        let exception = Self::from_error(error.as_ref());
+        if !exception.classes.contains(&"SystemExit") { return Err(error); }
+        if let Some(status) = exception.exit_status { return Ok(status.into()); }
+        if exception.args().0.is_empty() { return Ok(::std::process::ExitCode::SUCCESS); }
+        eprintln!("{exception}");
+        Ok(::std::process::ExitCode::FAILURE)
+    }
+// @smelt:end
 
     //~ The exception a `raise` of a user exception class's instance raises.
     fn from_instance(instance: ::std::rc::Rc<dyn SmeltPyExceptionObject>) -> Self {
-        Self { classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), /*@if py_exception_context*/context: instance.py_context(), /*@end*//*@if py_os_error*/system: None, /*@end*/instance: Some(instance) }
+        Self { /*@if py_system_exit*/exit_status: None, /*@end*/classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), /*@if py_exception_context*/context: instance.py_context(), /*@end*//*@if py_os_error*/system: None, /*@end*/instance: Some(instance) }
     }
 
     //~ The instance `downcast` finds, when it is one.
@@ -181,7 +202,7 @@ impl SmeltPyException {
     //~ is its message.
     fn from_message(text: String) -> Self {
         let repr = text.py_repr();
-        Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*/}
+        Self { /*@if py_system_exit*/exit_status: None, /*@end*/classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*/}
     }
 
     //~ Whether an `except` clause naming `classes` catches this exception.
@@ -520,7 +541,7 @@ impl SmeltPyException {
         let (kept, system) = SmeltPySystemError::told_by(args, classes.first() == Some(&"BlockingIOError"));
         let number = system.as_ref().and_then(|system| system.number.whole());
         let own = number.filter(|_| classes.first() == Some(&"OSError")).and_then(smelt_py_os_error_class);
-        Self { classes: own.unwrap_or(classes), args: kept.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*/system: system.map(::std::rc::Rc::new) }
+        Self { /*@if py_system_exit*/exit_status: None, /*@end*/classes: own.unwrap_or(classes), args: kept.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*/system: system.map(::std::rc::Rc::new) }
     }
 
     //~ `e.errno`, `e.strerror`, `e.filename` and `e.filename2`: `None` for an

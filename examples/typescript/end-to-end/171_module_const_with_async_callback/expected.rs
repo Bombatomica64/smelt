@@ -6019,9 +6019,9 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_2: Job = Job { run: _smelt_tmp_1, label: JsString::from("upper") };
     let _smelt_tmp_3: Job = make_job(_smelt_tmp_2);
     job = _smelt_tmp_3;
-    let _smelt_tmp_4: SmeltFuture<JsString> = (job.run.clone())(JsString::from("  hello  "));
+    let _smelt_tmp_4: SmeltFuture<JsString> = (job.run)(JsString::from("  hello  "));
     _smelt_tmp_5 = _smelt_tmp_4.await?;
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&job.label.clone()), SmeltFormatArg::Text(&_smelt_tmp_5)]); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&job.label), SmeltFormatArg::Text(&_smelt_tmp_5)]); };
     let _smelt_tmp_7: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
     _smelt_tmp_8 = _smelt_tmp_7.await?;
     return Ok(());

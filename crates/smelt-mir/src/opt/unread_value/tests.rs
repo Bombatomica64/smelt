@@ -3,7 +3,6 @@
 //! `smelt-transpiler`.
 
 use crate::testing::{dump_of_f, optimized};
-use std::collections::HashSet;
 
 use smelt_hir::{BinOp, FileId, Language, Span, SymbolInterner, Type, TypeInterner};
 
@@ -361,7 +360,7 @@ fn python_hashes_and_operators_stay() {
         })
         .collect();
     let symbols = SymbolInterner::default();
-    let fields = StoredFields(HashSet::new());
+    let fields = StoredFields::of(&[], &[], &[]);
     let goes = |language: Language, dest: u32, value: &Rvalue| {
         let effects = Effects {
             types: &types,

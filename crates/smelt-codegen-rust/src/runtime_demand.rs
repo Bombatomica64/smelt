@@ -290,6 +290,16 @@ declare_needs! {
     StreamWrite,
     /// `process.stdout` and `process.stderr` as values.
     ProcessStream,
+    /// Python command-line arguments.
+    PyArgv,
+    /// A command with inherited or captured streams.
+    PyProcessRun,
+    /// Python argument declarations lowered to clap.
+    PyParseArgs,
+    /// A text read from standard input.
+    PyStdinRead,
+    /// Python's os.environ, including the host's TZ.
+    PyEnviron,
     /// `process.env` as a value.
     ProcessEnv,
     /// The global `console` as a value.
@@ -319,6 +329,8 @@ declare_needs! {
     SlotWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
+    /// A Python exit escaping the program body sets its process status.
+    PySystemExit,
     /// The `__context__` of Python exceptions.
     PyExceptionContext,
     /// The class and the traceback of a Python exception as values.
@@ -1089,6 +1101,12 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
     ),
+    (
+        Need::PyParseArgs,
+        &[Need::PyArgv, Need::PyException, Need::PySystemExit],
+    ),
+    (Need::PyArgv, &[Need::SmeltList]),
+    (Need::PyEnviron, &[Need::Record]),
     (Need::ProcessEnv, &[Need::JsString, Need::Record]),
     (
         Need::ConsoleObject,
@@ -2431,6 +2449,13 @@ impl RuntimeDemand {
         value: &Rvalue,
     ) {
         self.scan_rvalue(value);
+        if let Rvalue::PyExceptionNew { classes, .. } = value
+            && classes
+                .iter()
+                .any(|class| mir.symbols.get(*class) == Some("SystemExit"))
+        {
+            self.add(Need::PySystemExit);
+        }
         self.scan_loose_equality(mir, locals, value);
         self.scan_list_order(mir, locals, value);
         self.scan_js_order(mir, locals, value);
@@ -2902,6 +2927,7 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
     [
         (Need::DepReqwest, BackendDependency::Reqwest),
         (Need::DepSerdeJson, BackendDependency::SerdeJson),
+        (Need::PyParseArgs, BackendDependency::Clap),
         (Need::DepRegex, BackendDependency::Regex),
         (Need::DepRegress, BackendDependency::Regress),
         (Need::LocaleCompare, BackendDependency::IcuCollator),

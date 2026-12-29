@@ -5610,16 +5610,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_11: f64;
     let _smelt_tmp_1: Counter = make_counter();
     c = _smelt_tmp_1;
-    _smelt_tmp_2 = (c.bump.clone())();
+    _smelt_tmp_2 = (c.bump)();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_2))); };
-    _smelt_tmp_4 = (c.bump.clone())();
+    _smelt_tmp_4 = (c.bump)();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_4))); };
-    _smelt_tmp_6 = (c.current.clone())();
+    _smelt_tmp_6 = (c.current)();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
-    _smelt_tmp_8 = (c.reset.clone())();
-    _smelt_tmp_9 = (c.current.clone())();
+    _smelt_tmp_8 = (c.reset)();
+    _smelt_tmp_9 = (c.current)();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9))); };
-    _smelt_tmp_11 = (c.bump.clone())();
+    _smelt_tmp_11 = (c.bump)();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_11))); };
     return Ok(());
 }
