@@ -1201,7 +1201,19 @@ impl FunctionEmitter<'_> {
         // then evaluate to the mutated dict. When `target` is not a place
         // (e.g. `Object.assign({}, a, b)`), fall back to merging into a fresh
         // clone since there is nothing to write back.
-        let target_place = target.local();
+        //
+        // A dictionary closures share lives in a cell. It is merged into through a
+        // handle of its own, so that no guard of the cell is open while a source is
+        // read or a key asked about: either may name the same variable.
+        let shares_cell = match target.local() {
+            Some(local) => {
+                self.local_shared_cell(local)?.is_some()
+                    && matches!(self.mir.types.get(target_ty), Some(Type::Dict(key, _))
+                        if self.map_op_uses_smelt_record(target_ty, *key))
+            }
+            None => false,
+        };
+        let target_place = target.local().filter(|_| !shares_cell);
         let (accumulator, mut steps, final_value) = if let Some(local) = target_place {
             let target_text = self.local_mut_value(local)?;
             // The answer is the record itself, which a last use gives up.
@@ -1236,9 +1248,22 @@ impl FunctionEmitter<'_> {
                     |check| format!("|smelt_key| {{ {check} }}"),
                 );
                 let source_text = self.operand_expr(source)?;
+                // A read of the source may run a getter, which may write the cell
+                // the source is in.
+                let from = if let Operand::Copy(place) | Operand::Move(place) = source
+                    && self.place_is_in_cell(place)?
+                {
+                    steps.push(format!(
+                        "let smelt_source = {handle};",
+                        handle = source_text.cloned_value().tight()
+                    ));
+                    RustExpr::path("smelt_source")
+                } else {
+                    source_text
+                };
                 steps.push(format!(
                     "{accumulator}.smelt_assign({source}, {admit});",
-                    source = source_text.looked_at().delimited()
+                    source = from.looked_at().delimited()
                 ));
                 continue;
             }

@@ -179,7 +179,7 @@ impl FunctionEmitter<'_> {
     /// Whether `place`, a local or a field, is read through a cell's guard: a
     /// binding that closures share, here or in the function around this one, or
     /// a field of a reference class.
-    fn place_is_in_cell(&self, place: &Place) -> Result<bool, EmitError> {
+    pub(super) fn place_is_in_cell(&self, place: &Place) -> Result<bool, EmitError> {
         let root = match place {
             Place::Local(local) | Place::Field { base: local, .. } => *local,
             Place::Index { .. } | Place::Global { .. } => return Ok(false),

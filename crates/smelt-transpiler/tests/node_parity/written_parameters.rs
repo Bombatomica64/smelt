@@ -51,3 +51,11 @@ fn static_method_through_untyped() -> TestResult {
         "`total` borrows its list and its label",
     )
 }
+
+/// Behaviour, against Node: `Object.assign` between dictionaries that closures share
+/// and an untyped function writes, where the target is a source too, frozen or not. No
+/// guard of the shared variable is open while the entries are read or refused.
+#[test]
+fn captured_dictionaries_assigned() -> TestResult {
+    verified_program("captured_dictionaries_assigned", &[]).map(drop)
+}

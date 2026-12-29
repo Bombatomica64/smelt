@@ -1,0 +1,16 @@
+{"a":1}
+{"a":1,"b":2}
+{"b":2,"a":1,"c":3}
+true
+{"a":1,"b":2,"c":3}
+{"a":1,"b":2,"c":3,"d":4}
+{"w":"x","v":"y"}
+{ a: 1, b: 2, c: 3, u: 5 } { b: 2, a: 1, c: 3 } { w: 'x', v: 'y' }
+TypeError: Cannot assign to read only property 'a' of object '#<Object>'
+TypeError: Cannot assign to read only property 'b' of object '#<Object>'
+{"b":2,"a":1,"c":3,"u":5}
+TypeError: Cannot assign to read only property 'b' of object '#<Object>'
+{"a":1,"b":2,"c":3,"u":5}
+{"a":1,"b":2,"c":3,"u":5,"d":4}
+{"w":"x","v":"y"}
+{ a: 1, b: 2, c: 3, u: 5 } { b: 2, a: 1, c: 3, u: 5 } { w: 'x', v: 'y' }
