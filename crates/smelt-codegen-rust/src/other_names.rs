@@ -13,6 +13,11 @@
 //! copy takes the values of its properties. Where a record meets a type that is none, it
 //! counts as reached without a type.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "`prepared` asks it for the whole program"
+)]
+
 use std::collections::HashSet;
 use std::mem::discriminant;
 

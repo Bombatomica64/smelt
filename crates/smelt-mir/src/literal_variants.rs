@@ -67,7 +67,7 @@ impl<'mir> LiteralVariants<'mir> {
         let definitions = definitions::of_mir(mir, Follow::Whole(fields));
         let declared = declared_unions(mir, fields);
         let held = held_texts(&declared, &definitions);
-        let unions = with_given_unions(mir, declared, &definitions, &held);
+        let unions = with_given_unions(mir, &declared, &definitions, &held);
         let enums = unions
             .into_iter()
             .filter(|(slot, texts)| holds_only(&held, *slot, texts) && has_own_type(mir, *slot))
@@ -266,7 +266,7 @@ fn sources<'all, 'mir>(
 /// value of `n > 1 ? "fast" : "slow"` has the union of what it is stored in.
 fn with_given_unions<'mir>(
     mir: &Mir,
-    declared: HashMap<Slot, Texts<'mir>>,
+    declared: &HashMap<Slot, Texts<'mir>>,
     definitions: &Definitions<'mir>,
     held: &HashMap<Slot, Held<'mir>>,
 ) -> HashMap<Slot, Texts<'mir>> {
@@ -275,7 +275,7 @@ fn with_given_unions<'mir>(
         Source::Text(_) | Source::Caller => None,
     });
     let given = given.filter(|(_, slot)| !declared.contains_key(slot));
-    let mut unions = joined_unions(mir, &declared, given);
+    let mut unions = joined_unions(mir, declared, given);
     unions.retain(|slot, texts| declared.contains_key(slot) || holds_only(held, *slot, texts));
     let taken = copies(definitions).filter(|(read, _)| !unions.contains_key(read));
     joined_unions(mir, &unions, taken.map(|(read, slot)| (slot, read)))

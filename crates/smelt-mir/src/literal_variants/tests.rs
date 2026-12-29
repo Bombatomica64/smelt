@@ -1,5 +1,7 @@
 //! Which variables of a program can be enums.
 
+use std::collections::BTreeMap;
+
 use smelt_frontend_ts::{FrontendOptions, HirCtx, to_hir_with_options};
 use smelt_hir::FileId;
 use smelt_ts_types::{SourceInput, analyze};
@@ -393,6 +395,32 @@ export function f(a: A): B { return a; }
     );
 }
 
+/// What a generic function answers is an enum only where it is what it was given.
+#[test]
+fn a_generic_function_brings_in_any_text_by_a_cast() {
+    let of = |body: &str| {
+        format!(
+            "function pass<T>(value: T, other: unknown): T {{ {body} }}
+export function f(mode: Mode, other: unknown): void {{
+  const text: Mode = pass<Mode>(mode, other);
+  console.log(text, text, mode);
+}}
+"
+        )
+    };
+    check(
+        &of("console.log(other); return value;"),
+        "text",
+        "fast|slow",
+    );
+    for body in [
+        "console.log(value); return other as T;",
+        "return other === 1 ? value : JSON.parse(String(other)) as T;",
+    ] {
+        check(&of(body), "text", "string");
+    }
+}
+
 /// What a constructor is given and what it leaves unset.
 #[test]
 fn a_property_a_constructor_sets_is_an_enum() {
@@ -415,4 +443,143 @@ export function g(v: string): Car { return new Bus(v); }";
 export function f(): void { const car = new Car(); console.log(car.mode); car.mode = 'slow'; }
 ";
     assert_eq!(property_enums(unset, "mode", &[]), ["string"]);
+}
+
+/// Where a definition of `variants.json` takes its text from; `None` is elsewhere.
+type Source = Option<Named>;
+
+/// A variable, or texts.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Named {
+    /// The variable of this name.
+    Variable(String),
+    /// A text.
+    Made(Shape),
+}
+
+/// A text of `variants.json`.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Shape {
+    /// One written in the program.
+    Text(String),
+    /// One from elsewhere that a test found to be one of these.
+    Tested(Vec<String>),
+}
+
+/// A case of `variants.json`.
+#[derive(serde::Deserialize)]
+struct Case {
+    /// Its name.
+    name: String,
+    /// The union of each variable; `a.mode` is a property of a record of its own.
+    unions: BTreeMap<String, Vec<String>>,
+    /// What each assignment of its program stores.
+    definitions: Vec<(String, Source)>,
+    /// The records an object goes between.
+    #[serde(default)]
+    views: Vec<(String, String)>,
+    /// The variable asked about.
+    asked: String,
+    /// `variants` or `text`.
+    answer: String,
+}
+
+/// The file `variants.json`.
+#[derive(serde::Deserialize)]
+struct Cases {
+    /// Its cases.
+    cases: Vec<Case>,
+}
+
+/// The program of `case`. Its assignments run in any order: each is under a test of its
+/// own in a loop.
+fn written(case: &Case) -> String {
+    let mut before = String::new();
+    let mut lines = String::new();
+    for (name, union) in &case.unions {
+        let union = format!("'{}'", union.join("' | '"));
+        if let Some((record, field)) = name.split_once('.') {
+            before += &format!("interface R{record} {{ {field}?: {union}; {record}: number }}\n");
+            lines += &format!("  const {record}: R{record} = {{ {record}: n }};\n");
+        } else {
+            lines += &format!("  let {name}: {union} | undefined;\n");
+        }
+    }
+    lines += "  for (const next of order) {\n";
+    for (index, (name, source)) in case.definitions.iter().enumerate() {
+        let own = case.unions.get(name).map_or(&[][..], Vec::as_slice);
+        // The checker takes a text of the union as it is.
+        let cast = |texts: &[String]| {
+            let fits = texts.iter().all(|text| own.contains(text));
+            let asserted = format!(" as '{}'", own.join("' | '"));
+            if fits { String::new() } else { asserted }
+        };
+        let any = ["any".to_owned()];
+        let (test, text) = match source {
+            None => (String::new(), format!("given{}", cast(&any))),
+            Some(Named::Variable(read)) => {
+                let texts = case.unions.get(read).map_or(&any[..], Vec::as_slice);
+                (String::new(), format!("{read}{}", cast(texts)))
+            }
+            Some(Named::Made(Shape::Text(text))) => {
+                let asserted = cast(std::slice::from_ref(text));
+                let any = if asserted.is_empty() {
+                    ""
+                } else {
+                    " as string"
+                };
+                (String::new(), format!("'{text}'{any}{asserted}"))
+            }
+            Some(Named::Made(Shape::Tested(texts))) => (
+                format!("if (given === '{}') ", texts.join("' || given === '")),
+                format!("given{}", cast(texts)),
+            ),
+        };
+        lines += &format!("    if (next === {index}) {test}{name} = {text};\n");
+    }
+    let names: Vec<&str> = case.unions.keys().map(String::as_str).collect();
+    format!(
+        "{before}export function f(given: string, n: number, order: number[]): void {{
+{lines}  }}
+  console.log({}, n);
+}}
+",
+        names.join(", ")
+    )
+}
+
+/// The shared cases of `proofs/cases/variants.json`, which `AnTT` runs on the model that
+/// `proofs/src/Variants.antt` proves.
+#[test]
+fn the_enums_are_those_of_the_shared_cases() {
+    let text = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/variants.json"
+    ));
+    let file: Cases = serde_json::from_str(text).unwrap_or_else(|error| fail(error.to_string()));
+    for case in &file.cases {
+        let source = written(case);
+        let found = if let Some((record, field)) = case.asked.split_once('.') {
+            let named = |(from, to): &(String, String)| (format!("R{from}"), format!("R{to}"));
+            let views: Vec<_> = case.views.iter().map(named).collect();
+            let views: Vec<_> = views
+                .iter()
+                .map(|(a, b)| (a.as_str(), b.as_str()))
+                .collect();
+            let records = case.unions.keys().filter_map(|name| name.split_once('.'));
+            let at = records.into_iter().position(|(own, _)| own == record);
+            let mut all = property_enums(&source, field, &views);
+            vec![all.swap_remove(at.unwrap_or_default())]
+        } else {
+            answers(&program(&source), &case.asked)
+        };
+        let union = case.unions.get(&case.asked).map(|union| union.join("|"));
+        let expected = match case.answer.as_str() {
+            "variants" => union.unwrap_or_default(),
+            _ => "string".to_owned(),
+        };
+        assert_eq!(found, [expected], "{}:\n{source}", case.name);
+    }
 }

@@ -35,7 +35,7 @@
 pub mod absent_locals;
 pub mod borrow_region;
 /// What the branches a run took say of the locals.
-mod branch_facts;
+pub mod branch_facts;
 /// Whether a variable can be assigned after a closure captured it.
 pub mod capture_paths;
 /// Closure construction sites, the source of capture `source_local`s.
@@ -47,7 +47,7 @@ mod compile;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
 /// What defines the text in each variable.
-mod definitions;
+pub mod definitions;
 pub mod flow_graph;
 /// Compact MIR formatting utilities.
 mod format;
@@ -85,7 +85,7 @@ pub mod sharing;
 pub mod stray_properties;
 pub mod strong_components;
 /// Which text properties of records are followed as variables.
-mod text_fields;
+pub mod text_fields;
 /// Which frames must clear the `this` receiver channel at entry.
 pub mod this_channel;
 /// The IR's own read/define traversal.

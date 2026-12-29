@@ -58,9 +58,9 @@ pub fn settle_literal_variants(mir: &mut Mir, names: &OtherNames) -> bool {
         let union = numbers.get(found.of_field(variable)?)?;
         Some((own, *union))
     });
-    let properties = properties.collect();
+    let properties: HashMap<Field, u32> = properties.collect();
     mir.variants = variants;
-    retype(mir, &unions, properties);
+    retype(mir, &unions, &properties);
     // The default of a match that names every text is reached no more.
     crate::reachability::remove_unreachable_blocks(mir);
     true
@@ -68,9 +68,9 @@ pub fn settle_literal_variants(mir: &mut Mir, names: &OtherNames) -> bool {
 
 /// Gives each variable of `unions` and each of `properties` the type of its enum, and
 /// every body the conversions that takes.
-fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>, properties: HashMap<Field, u32>) {
+fn retype(mir: &mut Mir, unions: &HashMap<Slot, u32>, properties: &HashMap<Field, u32>) {
     let globals: Vec<TypeId> = mir.globals.iter().map(|global| global.ty).collect();
-    let properties = retype_properties(mir, &properties);
+    let properties = retype_properties(mir, properties);
     let spelled = properties.keys().filter_map(|(_, field)| {
         let text = mir.names.get(*field).or_else(|| mir.symbols.get(*field))?;
         Some((text.to_owned(), *field))
@@ -178,7 +178,7 @@ fn retype_properties(mir: &mut Mir, properties: &HashMap<Field, u32>) -> HashMap
         settle(interface.name, &mut interface.fields);
     }
     // What a class inherits is declared by the class it extends.
-    for (own @ (record, field), _) in properties {
+    for own @ (record, field) in properties.keys() {
         if !found.contains_key(own)
             && let Some(declared) = mir
                 .class_mro(*record)

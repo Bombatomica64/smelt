@@ -154,20 +154,29 @@ pub(crate) enum At<'mir> {
     End(&'mir Terminator),
 }
 
+/// What is known on entry to a block, `None` for one no edge reaches.
+type Entry<K> = Option<Facts<K>>;
+
+/// Is handed a place, with what is known there.
+type Visit<'own, 'mir, K> = dyn FnMut(At<'mir>, &K) + 'own;
+
+/// Is handed a block an edge goes to, with the facts it carries.
+type Edge<'own, K> = dyn FnMut(BlockId, Facts<K>) + 'own;
+
 /// The facts of one body.
 pub(crate) struct BranchFacts<'mir, T: Test<'mir>> {
     /// The body.
     body: MirBody<'mir>,
     /// What its statements prove.
     test: T,
-    /// The facts on entry to each block, `None` for one no edge reaches.
-    entry: Vec<Option<Facts<T::Known>>>,
+    /// The facts on entry to each block.
+    entry: Vec<Entry<T::Known>>,
 }
 
 impl<'mir, T: Test<'mir>> BranchFacts<'mir, T> {
     /// Those of `body`.
     pub(crate) fn of(body: MirBody<'mir>, test: T) -> Self {
-        let mut entry: Vec<Option<Facts<T::Known>>> = vec![None; body.blocks.len()];
+        let mut entry: Vec<Entry<T::Known>> = vec![None; body.blocks.len()];
         if let Some(slot) = entry.get_mut(body.entry.index()) {
             *slot = Some(Facts::default());
         }
@@ -210,7 +219,7 @@ impl<'mir, T: Test<'mir>> BranchFacts<'mir, T> {
 
     /// Hands `visit` each place of `block` with what is known there. A block no edge
     /// reaches has none.
-    pub(crate) fn walk(&self, block: &'mir BasicBlock, visit: &mut dyn FnMut(At<'mir>, &T::Known)) {
+    pub(crate) fn walk(&self, block: &'mir BasicBlock, visit: &mut Visit<'_, 'mir, T::Known>) {
         if let Some(Some(facts)) = self.entry.get(block.id.index()) {
             self.step(block, facts.clone(), visit, &mut |_, _| {});
         }
@@ -222,8 +231,8 @@ impl<'mir, T: Test<'mir>> BranchFacts<'mir, T> {
         &self,
         block: &'mir BasicBlock,
         mut facts: Facts<T::Known>,
-        visit: &mut dyn FnMut(At<'mir>, &T::Known),
-        edge: &mut dyn FnMut(BlockId, Facts<T::Known>),
+        visit: &mut Visit<'_, 'mir, T::Known>,
+        edge: &mut Edge<'_, T::Known>,
     ) {
         for statement in &block.statements {
             visit(At::Statement(statement), &facts.now);

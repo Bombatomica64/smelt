@@ -37,6 +37,10 @@ mod reads;
 #[cfg(test)]
 mod tests;
 
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared with an analysis of the finished program, and with no other crate"
+)]
 pub(crate) use construction::settled_fields;
 
 use std::collections::{HashMap, HashSet};

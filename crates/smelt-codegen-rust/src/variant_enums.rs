@@ -13,6 +13,11 @@
 //! each gets its Rust names and its declaration; what an enum can do is the runtime's
 //! `smelt_variants`.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the emitter and the prelude both spell these enums"
+)]
+
 use smelt_hir::literal_texts::TextUnion;
 use smelt_mir::Mir;
 

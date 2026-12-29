@@ -4,6 +4,11 @@
 //! has to be behind a `Box` is the caller's to say, and so are the impls beyond the
 //! derives it asks for.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "every part of the generator that declares an enum writes it with this"
+)]
+
 /// A Rust enum to declare.
 pub(crate) struct EnumDecl<'text> {
     /// Its Rust name.

@@ -74,6 +74,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
 | `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `fallback_sound` and `fallback_typed`: `o.v ?? other`, or a default, of a value read at the answer's type and the absences it replaces (`Uses::fallback_slots`) answers what JavaScript does, of the answer's type, and `default_keeps_null`: the two differ where a `null` is kept; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read. A `TypedDict` (`typed_dicts.rs` of the Python front end) rests on `named_key_sound`, `open_key_sound` and `part_stays_open` with nothing beside the record: a declared key is its field and any other is in `smelt_rest`. `order_sound`: whatever keys were added and removed, `smelt_order` lists each key the fields say is there once, and no other, so its text and a loop agree with a read. `opens_sound`: a record whose signature holds exactly the property's type needs the question only where the program deletes by a key that may be the name (`OpenKeys::leave_stray`), since every other computed write then fits the field |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
+| `Variants` | `held_texts` and `holds_only` in `literal_variants.rs`: which variables and properties of a union of string literals may be a Rust enum | `variants_sound`: where the plan answers `variants`, whatever is stored there, under any other name it has, is one of the texts of its union, at every point of every run, for any run-time data and whatever order the statements run in and however often. `decide_sound`: the same for the texts the compiler finds. A text a program casts, reads from outside or writes through a wider type is not taken on trust: it makes the variable a string. `spelled_back`: an enum value gives its text back, and `same_variant`: two are the same exactly where the texts are, so `===`, `switch` and keys may use the enum |
 | `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels |
 | `Moved` | `move_to_row` and `giving_back` in `py_wide.rs`: a dictionary with no static type that is read as a `TypedDict` leaves its entries in the struct and works on them there | `one_sound`: whatever is read and written, through either name, both find the entries CPython's one dictionary has, and a write that raises changes nothing. `row_sound`: the struct always holds a value of the declared type for each required key, so a typed read needs no check |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
@@ -171,10 +172,15 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `Seen`, how each property is answered: that `slot_of` says `Stored` only where an accessor reads and writes the
   property itself, and that the program is given every view a property needs (`structural_views/nested.rs`). The bound
   on the number of pairs only ever answers `copied`;
-- for `Plain`, the reading of the program (`plain_text/definitions.rs`): that every assignment, call, `return`, capture
+- for `Plain`, the reading of the program (`definitions.rs`): that every assignment, call, `return`, capture
   and global write that gives a variable a text is among its definitions, and which operand the characters of a result
   come from (`slice`, `trim`, `repeat`, `toUpperCase`, `join`, NFC and NFD add no `%` of their own; NFKC can, so it
   counts as a text from elsewhere, and so does everything that is not listed);
+- for `Variants`, the reading of the program: that every assignment, call, `return`, capture, literal, spread and
+  constructor that gives a variable or a property a text is among its definitions (`definitions.rs`,
+  `definitions/record_fields.rs`), that a test finds what `definitions/tested_texts.rs` says, and that `other_names.rs` in
+  codegen names every other type an object is seen at. Whoever calls an exported function gives a parameter a value of its
+  Rust type;
 - for `Requests`, Kruskal's theorem: among endlessly many types made by finitely many constructors, one is embedded in
   a later one. The theorem takes it as its premise `Full`, so it is not an axiom. Also trusted: that a program has
   finitely many constructors (`same_label` counts a record the compiler made by the names of its fields), and that a
@@ -379,6 +385,23 @@ The Rust test is `the_records_seen_in_place_are_those_of_the_shared_cases` in `s
   **wrong value**.
 
 The Rust test is `the_calls_that_print_are_those_of_the_shared_cases` in `plain_text/tests.rs`.
+
+### `variants.json`
+
+```json
+{"name": "property_given_in_the_other", "unions": {"a.mode": ["fast", "slow"], "b.mode": ["fast", "slow"]},
+ "definitions": [["a.mode", {"text": "fast"}], ["b.mode", null]], "views": [["a", "b"]], "asked": "a.mode", "answer": "text"}
+```
+
+- `unions`: the variables, each with the texts of its declared union. `a.mode` is a property of a record of its own.
+- `definitions`: `[variable, text]`, the assignments of the program, which run in any order. A text is
+  `{"text": "..."}` as written, the name of a variable, `{"tested": [...]}` for one from elsewhere that a test found to be
+  one of these, or `null` for one from elsewhere.
+- `views` (optional): two records that an object goes between.
+- `answer`: `"variants"` if `asked` may be an enum of its union, `"text"` if it stays a string. `"variants"` where the file
+  says `"text"` is a **wrong value**.
+
+The Rust test is `the_enums_are_those_of_the_shared_cases` in `literal_variants/tests.rs`.
 
 ### `int32.json`
 
@@ -657,6 +680,18 @@ In `Plain` (2026-12-25):
 | the set is not checked at the end | `plain_sound` | 0: enough rounds ran |
 | only the first definition of a variable takes it out, which the check at the end makes sound | none | 2 |
 | one round, which the check at the end makes sound | none | 1: `given_two_away_from_another`, added for it |
+
+In `Variants` (2026-12-30):
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| a text from elsewhere counts as one of the union | `gives_sound` | 0: the rounds find it |
+| a tested text without what the test found | `gives_sound` | 0: the rounds find it |
+| a read whose texts are not compared with the union | `fits_at` | 4 |
+| a new object whose text is not checked | `made_fine` | 0: the rounds find it |
+| a write under another name of the object, not counted | `written_fine` | 0: the rounds find it |
+| an object handed on without its new name | `handed_fine` | 0: the rounds find it |
+| an answer that is always `variants` | `variants_sound` | 11 |
 
 In `Requests` (2026-12-27). What `embeds` says is not what the theorem is about, so only the cases see the first five:
 

@@ -65,6 +65,10 @@ mod function_slots;
 /// Whole-program MIR analyses that run after core HIR lowering.
 mod passes;
 pub use passes::read_kept_values;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared with an analysis of the finished program, and with no other crate"
+)]
 pub(crate) use passes::unset_fields::settled_fields;
 
 use context::{FunctionSpec, LoweringCtx, LoweringShared};

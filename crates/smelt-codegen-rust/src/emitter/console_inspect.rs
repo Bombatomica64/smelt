@@ -634,7 +634,7 @@ pub(crate) fn emit_console_inspect_support(
         let names = context
             .names()
             .variants(compact_index(union, "literal union")?)?;
-        writer.line(&format!("smelt_inspect_variants!({});", names.name));
+        writer.line(format!("smelt_inspect_variants!({});", names.name));
     }
     let mut text = writer.finish();
     let records = inspect_records(mir, context);

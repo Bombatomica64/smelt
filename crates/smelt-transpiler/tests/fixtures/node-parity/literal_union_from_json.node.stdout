@@ -1,4 +1,6 @@
-dot dot
-line line
-other other
-line dot { kind: 'line', from: { kind: 'dot', x: 1 }, length: 2 }
+line 1 a line
+other 2 false
+square 1
+slow,none
+a line line { kind: 'line', x: 1, to: 2 }
+true { mode: 'fast', n: 3 }
