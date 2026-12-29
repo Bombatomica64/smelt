@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 15496,
+      "concrete": 15442,
       "generic": 680,
-      "erased": 5814
+      "erased": 5815
     },
     "reads": {
       "concrete": 373,
@@ -12,7 +12,7 @@
       "erased": 737
     },
     "calls": {
-      "concrete": 3044,
+      "concrete": 3062,
       "generic": 77,
       "erased": 1506
     }
@@ -4973,7 +4973,7 @@
     },
     "packages/remeda/src/randomBigInt.test.ts": {
       "values": {
-        "concrete": 232,
+        "concrete": 196,
         "generic": 0,
         "erased": 41
       },
@@ -4983,14 +4983,14 @@
         "erased": 2
       },
       "calls": {
-        "concrete": 39,
+        "concrete": 51,
         "generic": 0,
         "erased": 14
       }
     },
     "packages/remeda/src/randomBigInt.ts": {
       "values": {
-        "concrete": 62,
+        "concrete": 59,
         "generic": 0,
         "erased": 4
       },
@@ -5000,14 +5000,14 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 12,
+        "concrete": 13,
         "generic": 0,
         "erased": 0
       }
     },
     "packages/remeda/src/randomInteger.test.ts": {
       "values": {
-        "concrete": 105,
+        "concrete": 90,
         "generic": 0,
         "erased": 19
       },
@@ -5017,7 +5017,7 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 17,
+        "concrete": 22,
         "generic": 0,
         "erased": 8
       }
@@ -5842,7 +5842,7 @@
       "values": {
         "concrete": 217,
         "generic": 0,
-        "erased": 1
+        "erased": 2
       },
       "reads": {
         "concrete": 45,
