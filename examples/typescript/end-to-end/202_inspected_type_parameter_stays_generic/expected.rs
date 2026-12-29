@@ -5838,21 +5838,18 @@ impl Box_ {
 use super::*;
 
 pub(crate) fn is_nil<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T) -> bool {
-    let _smelt_tmp_1: T = Default::default();
-    let _smelt_tmp_2: bool = value.smelt_is_nullish();
-    return _smelt_tmp_2;
+    let _smelt_tmp_1: bool = value.smelt_is_nullish();
+    return _smelt_tmp_1;
 }
 
 pub(crate) fn is_missing<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T) -> bool {
-    let _smelt_tmp_1: T = Default::default();
-    let _smelt_tmp_2: bool = value.smelt_is_undefined_tag();
-    return _smelt_tmp_2;
+    let _smelt_tmp_1: bool = value.smelt_is_undefined_tag();
+    return _smelt_tmp_1;
 }
 
 pub(crate) fn is_null<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T) -> bool {
-    let _smelt_tmp_1: T = Default::default();
-    let _smelt_tmp_2: bool = value.smelt_is_null();
-    return _smelt_tmp_2;
+    let _smelt_tmp_1: bool = value.smelt_is_null();
+    return _smelt_tmp_1;
 }
 
 pub(crate) fn kind<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> JsString {
@@ -5913,14 +5910,12 @@ pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnk
 
 pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> SmeltList<T> {
     let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
-    let _smelt_tmp_1: T = Default::default();
-    let _smelt_tmp_2: bool = !closure_arg_0.smelt_is_nullish();
-    _smelt_tmp_2
+    let _smelt_tmp_1: bool = !closure_arg_0.smelt_is_nullish();
+    _smelt_tmp_1
     });
     let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
-    let _smelt_tmp_1: T = Default::default();
-    let _smelt_tmp_2: bool = !closure_arg_0.smelt_is_nullish();
-    _smelt_tmp_2
+    let _smelt_tmp_1: bool = !closure_arg_0.smelt_is_nullish();
+    _smelt_tmp_1
     }); let smelt_array = items; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_2;
 }
@@ -5939,11 +5934,10 @@ pub(crate) fn tally<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
 }
 
 pub(crate) fn append_if_present<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(mut items: &mut SmeltList<T>, value: T) -> SmeltList<T> {
-    let _smelt_tmp_4: f64;
-    let _smelt_tmp_2: T = Default::default();
-    let _smelt_tmp_3: bool = !value.smelt_is_nullish();
-    if _smelt_tmp_3 {
-    _smelt_tmp_4 = { let smelt_push_item = value; items.borrow_mut().push(smelt_push_item); items.len() as f64 };
+    let _smelt_tmp_3: f64;
+    let _smelt_tmp_2: bool = !value.smelt_is_nullish();
+    if _smelt_tmp_2 {
+    _smelt_tmp_3 = { let smelt_push_item = value; items.borrow_mut().push(smelt_push_item); items.len() as f64 };
     }
     return items.clone();
 }

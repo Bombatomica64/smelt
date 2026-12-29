@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Crate, FileId, ItemId, ModuleId};
+use smelt_ts_model::AskedBy;
 
 use crate::lowering::ManifestDiagnostic;
 use crate::manifest::{ManifestImport, ManifestSource};
@@ -306,6 +307,7 @@ pub(crate) fn scan_imports(source: &str) -> Result<Vec<ManifestImport>, String> 
                     python_relative_level: None,
                     type_only: false,
                     on_demand: false,
+                    by: AskedBy::Import,
                 });
             }
         }
@@ -321,6 +323,7 @@ pub(crate) fn scan_imports(source: &str) -> Result<Vec<ManifestImport>, String> 
                 python_relative_level: (stmt.level > 0).then_some(stmt.level),
                 type_only: false,
                 on_demand: false,
+                by: AskedBy::Import,
             });
         }
     }

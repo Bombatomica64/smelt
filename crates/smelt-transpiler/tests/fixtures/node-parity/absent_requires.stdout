@@ -1,0 +1,9 @@
+Error MODULE_NOT_FOUND Cannot find module './gone' 1 true
+Error MODULE_NOT_FOUND Cannot find module 'no-such-package' 1 true
+Error MODULE_NOT_FOUND Cannot find module 'no-such-package' 1 true
+Error ERR_UNKNOWN_BUILTIN_MODULE No such built-in module: node:nothing undefined true
+fallback
+<a>
+MODULE_NOT_FOUND
+6
+main

@@ -132,6 +132,18 @@ impl EvaluationStatics {
         self.binding.as_deref() == Some(name)
             || self.base.as_ref().is_some_and(|base| base.names(name))
     }
+
+    /// The names a member that mentions `named` ([`IdentifierCollector`]) reads
+    /// this evaluation's frame by: the class's own, and the frame's for a test
+    /// for a private name (`#x in value`), which names no class.
+    fn frame_names(&self, named: &HashSet<String>) -> Vec<String> {
+        let binding = self.binding.iter().filter(|name| named.contains(*name));
+        let tested = named.iter().any(|name| name.starts_with('#'));
+        binding
+            .chain(tested.then_some(&self.frame_text))
+            .cloned()
+            .collect()
+    }
 }
 
 /// One binding of the body a per-evaluation class is declared in that the
@@ -631,11 +643,8 @@ impl ModuleBuilder<'_> {
                     })
                 },
             );
-            if let Some(binding) = evaluation
-                .binding
-                .as_ref()
-                .filter(|binding| named.contains(binding.as_str()))
-            {
+            let frame_names = evaluation.frame_names(named);
+            if !frame_names.is_empty() {
                 let receiver = body.push_expr(Expr {
                     kind: ExprKind::Local(this_local),
                     ty: evaluation.frame_ty,
@@ -651,7 +660,7 @@ impl ModuleBuilder<'_> {
                     ty: evaluation.frame_ty,
                     span,
                 });
-                let symbol = self.intern_source_name(binding);
+                let symbol = self.frame_symbol(&evaluation);
                 let local = body.push_local(LocalDecl {
                     name: Some(symbol),
                     ty: evaluation.frame_ty,
@@ -664,7 +673,9 @@ impl ModuleBuilder<'_> {
                     ty: evaluation.frame_ty,
                     value: Some(level),
                 });
-                self.scope.bind(binding.clone(), local);
+                for name in frame_names {
+                    self.scope.bind(name, local);
+                }
             }
             return None;
         }
@@ -682,6 +693,7 @@ impl ModuleBuilder<'_> {
             if let Some(binding) = &evaluation.binding {
                 self.scope.bind(binding.clone(), local);
             }
+            self.scope.bind(evaluation.frame_text.clone(), local);
             bind_captures(self, local, None, body);
             // `super(...)` passes the base class's frame, which this frame
             // links to (`Self::base_frame_argument`).
@@ -750,11 +762,8 @@ impl ModuleBuilder<'_> {
                 })
             },
         );
-        if let Some(binding) = evaluation
-            .binding
-            .as_ref()
-            .filter(|binding| named.contains(binding.as_str()))
-        {
+        let frame_names = evaluation.frame_names(named);
+        if !frame_names.is_empty() {
             let receiver = body.push_expr(Expr {
                 kind: ExprKind::Local(this_local),
                 ty: class_ty,
@@ -768,7 +777,7 @@ impl ModuleBuilder<'_> {
                 ty: evaluation.frame_ty,
                 span,
             });
-            let symbol = self.intern_source_name(binding);
+            let symbol = self.frame_symbol(&evaluation);
             let local = body.push_local(LocalDecl {
                 name: Some(symbol),
                 ty: evaluation.frame_ty,
@@ -781,7 +790,9 @@ impl ModuleBuilder<'_> {
                 ty: evaluation.frame_ty,
                 value: Some(frame),
             });
-            self.scope.bind(binding.clone(), local);
+            for name in frame_names {
+                self.scope.bind(name, local);
+            }
         }
         None
     }
@@ -798,9 +809,6 @@ impl ModuleBuilder<'_> {
         span: Span,
     ) -> Option<crate::lowering::state::local_scope::LocalBindings> {
         let evaluation = self.lowering_evaluation_statics.clone()?;
-        if evaluation.binding.is_none() && evaluation.captures.is_empty() {
-            return None;
-        }
         let saved = self.scope.snapshot_bindings();
         let local = body.push_local(LocalDecl {
             name: Some(evaluation.frame_field),
@@ -811,6 +819,7 @@ impl ModuleBuilder<'_> {
         if let Some(binding) = evaluation.binding {
             self.scope.bind(binding, local);
         }
+        self.scope.bind(evaluation.frame_text.clone(), local);
         for capture in &evaluation.captures {
             self.bind_frame_capture(capture, local, None, span, body);
         }
@@ -824,6 +833,14 @@ impl ModuleBuilder<'_> {
     ) {
         if let Some(saved) = saved {
             self.scope.restore_bindings(saved);
+        }
+    }
+
+    /// The name of a local that holds a frame of `evaluation`.
+    fn frame_symbol(&mut self, evaluation: &EvaluationStatics) -> smelt_hir::Symbol {
+        match &evaluation.binding {
+            Some(binding) => self.intern_source_name(binding),
+            None => self.intern_synthesized_name(STATICS_FRAME_FIELD),
         }
     }
 
@@ -1619,17 +1636,30 @@ impl ModuleBuilder<'_> {
         class: &oxc::ast::ast::Class<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::LocalId>, SmeltError> {
+        self.with_private_names(class, |this| this.evaluated_statics(item, class, body))
+    }
+
+    /// [`Self::evaluate_class_statics`], with the private names of the class in
+    /// scope.
+    fn evaluated_statics(
+        &mut self,
+        item: smelt_hir::ItemId,
+        class: &oxc::ast::ast::Class<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::LocalId>, SmeltError> {
         let Item::Class(owner) = self.item_ref(item) else {
             return Ok(None);
         };
-        let Some(evaluation) = self.ctx.evaluation_statics.get(&owner.name).cloned() else {
+        let owner_name = owner.name;
+        let Some(evaluation) = self.ctx.evaluation_statics.get(&owner_name).cloned() else {
             return Ok(None);
         };
         let span = self.span(class.span.start, class.span.end);
-        let local_name = match &evaluation.binding {
-            Some(binding) => self.intern_source_name(binding),
-            None => self.intern_synthesized_name(STATICS_FRAME_FIELD),
-        };
+        self.name_private_scope(
+            evaluation.binding.as_deref().unwrap_or_default(),
+            owner_name,
+        );
+        let local_name = self.frame_symbol(&evaluation);
         let frame_local = body.push_local(LocalDecl {
             name: Some(local_name),
             ty: evaluation.frame_ty,
@@ -1768,6 +1798,7 @@ impl ModuleBuilder<'_> {
         if let Some(binding) = &evaluation.binding {
             self.scope.bind(binding.clone(), frame_local);
         }
+        self.scope.bind(evaluation.frame_text.clone(), frame_local);
         let fields = self
             .classes
             .fields(&evaluation.frame_text)
@@ -2348,7 +2379,8 @@ impl<'a> oxc::ast_visit::Visit<'a> for IdentifierSpanCollector<'_> {
     }
 }
 
-/// Every identifier reference under a node, by name.
+/// Every identifier reference under a node, by name, and every private name it
+/// tests a value for (`#x in value`), as `#x`.
 struct IdentifierCollector<'names> {
     /// The referenced names.
     names: &'names mut HashSet<String>,
@@ -2358,5 +2390,11 @@ impl<'a> oxc::ast_visit::Visit<'a> for IdentifierCollector<'_> {
     /// Records one identifier reference.
     fn visit_identifier_reference(&mut self, identifier: &oxc::ast::ast::IdentifierReference<'a>) {
         self.names.insert(identifier.name.to_string());
+    }
+
+    /// Records the private name of a test, then what it looks at.
+    fn visit_private_in_expression(&mut self, test: &oxc::ast::ast::PrivateInExpression<'a>) {
+        self.names.insert(format!("#{}", test.left.name));
+        oxc::ast_visit::walk::walk_private_in_expression(self, test);
     }
 }

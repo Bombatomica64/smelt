@@ -1,0 +1,15 @@
+3 [ 1, 'x', null ]
+3 [ 1, 'x', null ]
+4 [ 1, 'two', null, [ 1 ] ]
+[ 'x', 1, true ]
+[ 1, 'x' ]
+[ 1, null ]
+4 [ 1, 'x', null, 'y' ]
+4 [ 1, 'x', null, 'y' ]
+2 [ 1, 'y' ]
+2 [ [ 'a', 1 ], [ 2, 'y' ] ]
+true
+true
+true
+true
+[ 1, 2, 'x' ]

@@ -77,6 +77,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::ErasedIterate { .. }
             | Rvalue::PresentValue { .. }
             | Rvalue::PyValueRead { .. }
             | Rvalue::BoundValue { .. }
@@ -148,6 +149,8 @@ impl<'mir> Held<'mir> {
             Rvalue::ListSlice { list, .. } | Rvalue::ListCopy { list } => {
                 Self::These([list].into())
             }
+            // The item of a step that is not read again is taken out of it.
+            Rvalue::GeneratorValue { result } => Self::These([result].into()),
             Rvalue::ListWith { list, value, .. } => Self::These([list, value].into()),
             Rvalue::SetProjection {
                 op: SetProjectionOp::Values,
@@ -230,7 +233,6 @@ impl<'mir> Held<'mir> {
             | Rvalue::GeneratorTake { .. }
             | Rvalue::GeneratorDone { .. }
             | Rvalue::GeneratorStarted { .. }
-            | Rvalue::GeneratorValue { .. }
             | Rvalue::OptionalField { .. }
             | Rvalue::OptionalIndex { .. }
             | Rvalue::Len { .. }

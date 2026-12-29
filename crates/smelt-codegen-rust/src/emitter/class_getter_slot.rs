@@ -69,7 +69,7 @@ impl FunctionEmitter<'_> {
         record: smelt_hir::Symbol,
         field: &MirField,
     ) -> Result<RustExpr, EmitError> {
-        let value = RustExpr::path("smelt_value");
+        let value = RustExpr::bound("smelt_value");
         let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty) else {
             return self.erase_rendered(&value, field.ty);
         };
@@ -100,7 +100,7 @@ impl FunctionEmitter<'_> {
         let conversions = crate::accessor_prelude::AccessorConversions {
             value_ty: self.rendered_type(field.ty)?.to_string(),
             erase: self.erased_accessor_value(record, field)?,
-            recover: self.extract_rendered(&RustExpr::path("smelt_value"), field.ty, scope)?,
+            recover: self.extract_rendered(&RustExpr::bound("smelt_value"), field.ty, scope)?,
         };
         let live = crate::accessor_prelude::of_object_expr(
             object,

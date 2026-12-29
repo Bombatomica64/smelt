@@ -226,3 +226,21 @@ fn function_records_loosely_absent() -> TestResult {
         format!("`records` erases a side to compare it:\n{text}"),
     )
 }
+
+/// Behaviour, against Node: `== null` and `== undefined` hold for both absences where
+/// the type is a union with `object`, as `===`, `??`, `?.`, `!`, `typeof` and `switch`
+/// tell them apart.
+///
+/// The literal used to be converted to the type of the value beside it, and `null` was
+/// then compared with an `undefined` as two values: the guard was skipped.
+#[test]
+fn absences_of_a_union_with_object() -> TestResult {
+    verified_program("absences_of_a_union_with_object", &[]).map(drop)
+}
+
+/// Behaviour, against Node: the same of a type parameter, a list, a map, a function, a
+/// field, an element, a result and an omitted argument.
+#[test]
+fn absences_of_wider_unions() -> TestResult {
+    verified_program("absences_of_wider_unions", &[]).map(drop)
+}

@@ -28,8 +28,8 @@ use smelt_hir::{FileId, Item, ModuleId};
 
 use super::{
     ManifestDiagnostic, SourceLang, manifest_declared_type_names, manifest_diagnostics,
-    manifest_module_identities, manifest_type_renames, scan_sets_integrity_levels,
-    scan_written_host_globals,
+    manifest_module_identities, manifest_type_renames, scan_makes_iterators,
+    scan_sets_integrity_levels, scan_written_host_globals,
 };
 use crate::manifest::ManifestSource;
 use crate::python::{PyEnumClasses, PyModuleNamespaces, PyProgramClasses};
@@ -42,6 +42,9 @@ pub(super) struct ManifestSeed {
     /// Whether any source sets an object integrity level; see
     /// `HirCtx::sets_integrity_levels`.
     sets_integrity_levels: bool,
+    /// Whether any source makes an iterator of its own; see
+    /// `HirCtx::makes_iterators`.
+    makes_iterators: bool,
     /// The members of `process` the sources name; see
     /// `HirCtx::named_process_members`.
     named_process_members: HashSet<&'static str>,
@@ -73,6 +76,7 @@ impl ManifestSeed {
         Self {
             written_host_globals: scan_written_host_globals(sources),
             sets_integrity_levels: scan_sets_integrity_levels(sources),
+            makes_iterators: scan_makes_iterators(sources),
             named_process_members: ["stdout", "stderr", "env", "argv"]
                 .into_iter()
                 .filter(|name| {
@@ -118,6 +122,7 @@ impl SeededLowering {
         let mut ts = smelt_frontend_ts::HirCtx::new();
         ts.written_host_globals = seed.written_host_globals;
         ts.sets_integrity_levels = seed.sets_integrity_levels;
+        ts.makes_iterators = seed.makes_iterators;
         ts.named_process_members = seed.named_process_members;
         ts.project_sources_outside_crate = seed.project_sources_outside_crate;
         ts.type_renames = seed.type_renames;
@@ -175,7 +180,7 @@ impl SeededLowering {
                     .iter()
                     .map(|import| {
                         let target = self.ts.module_key(&import.target.display().to_string());
-                        (import.specifier.as_str(), target)
+                        (import.specifier.as_str(), import.by, target)
                     })
                     .collect::<Vec<_>>();
                 let absent = source.absent_modules.iter().cloned();

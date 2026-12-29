@@ -879,10 +879,11 @@ pub(crate) fn python_typed_class_impl_text(
                 continue;
             }
             let upcast = crate::class_polymorphism::upcast_handle_expr(
+                mir,
                 context,
                 concrete,
                 class.name,
-                "smelt_value",
+                &RustExpr::path("smelt_value"),
             )?;
             for DescendantHandle {
                 name, args, is_own, ..

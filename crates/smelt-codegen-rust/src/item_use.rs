@@ -502,6 +502,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::ErasedIterate { .. }
             | Rvalue::UriTranscode { .. }
             | Rvalue::HostModuleCall { .. }
             | Rvalue::UrlOp { .. }

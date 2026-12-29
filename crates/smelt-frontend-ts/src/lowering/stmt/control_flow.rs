@@ -5,10 +5,11 @@ use crate::lowering::js_text::js_str_literal;
 use crate::lowering::stmt::destructured_pattern::DestructuringPattern;
 use oxc::span::GetSpan;
 
+use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::{
     BindingPattern, Body, DictProjectionOp, Expr, ExprKind, Expression, ForStatementInit,
     ForStatementLeft, Literal, LocalDecl, ModuleBuilder, Pattern, SetProjectionOp, SmeltError,
-    Statement, Stmt, Type,
+    Span, Statement, Stmt, Type,
 };
 use smelt_hir::ErasureReason;
 
@@ -602,27 +603,27 @@ impl ModuleBuilder<'_> {
             this.statement_into_block(&for_stmt.body, body, loop_body)
         })?;
 
-        // Condition: continue while the primed step has not completed.
-        let done_step_expr = body.push_expr(Expr {
-            kind: ExprKind::Local(step_local),
-            ty: result_ty,
-            span: iter_span,
-        });
-        let done_expr = body.push_expr(Expr {
-            kind: ExprKind::GeneratorDone {
-                result: done_step_expr,
-            },
-            ty: bool_ty,
-            span: iter_span,
-        });
-        let cond = body.push_expr(Expr {
-            kind: ExprKind::UnaryOp {
-                op: smelt_hir::UnaryOp::Not,
-                operand: done_expr,
-            },
-            ty: bool_ty,
-            span: iter_span,
-        });
+        // The loop goes on while a step has not completed.
+        let goes_on = |arena: &mut Body, step: smelt_hir::LocalId| {
+            let read = arena.push_expr(Expr {
+                kind: ExprKind::Local(step),
+                ty: result_ty,
+                span: iter_span,
+            });
+            let done = arena.push_expr(Expr {
+                kind: ExprKind::GeneratorDone { result: read },
+                ty: bool_ty,
+                span: iter_span,
+            });
+            arena.push_expr(Expr {
+                kind: ExprKind::UnaryOp {
+                    op: smelt_hir::UnaryOp::Not,
+                    operand: done,
+                },
+                ty: bool_ty,
+                span: iter_span,
+            })
+        };
 
         // Latch: resume the generator into the step local before re-testing.
         let update_target = body.push_expr(Expr {
@@ -633,6 +634,7 @@ impl ModuleBuilder<'_> {
         // A built-in iterator has no `return()` for `IteratorClose` to call, so
         // leaving the loop early only stops stepping it.
         if Self::builtin_iterator(iter, body) {
+            let cond = goes_on(body, step_local);
             let update_value =
                 self.generator_resume_expr(generator_local, generator_ty, iter_span, body);
             body.push_stmt_to_block(
@@ -647,11 +649,13 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
 
-        // Whether the loop is inside its body: cleared around each resume, so
-        // a `next()` that throws leaves the iterator unclosed, as
-        // `IteratorClose` specifies (only an abrupt exit of the body closes
-        // it). A generator that threw is finished anyway, but a hand-written
-        // iterator's `return()` would run.
+        // Whether the iterator has a step for the body, which is also what the
+        // loop runs on: cleared around each resume, so a `next()` that throws
+        // leaves the iterator unclosed, as `IteratorClose` specifies (only an
+        // abrupt exit of the body closes it). A generator that threw is
+        // finished anyway, but a hand-written iterator's `return()` would run.
+        // Leaving the loop asks this flag, not the step, whose value the body
+        // has taken.
         let open_symbol = self.intern_synthesized_name("__smelt_generator_open");
         let open_local = body.push_local(LocalDecl {
             name: Some(open_symbol),
@@ -660,11 +664,7 @@ impl ModuleBuilder<'_> {
             span: iter_span,
         });
         let open_pat = body.push_pattern(Pattern::Binding(open_local));
-        let open_init = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::Bool(true)),
-            ty: bool_ty,
-            span: iter_span,
-        });
+        let open_init = goes_on(body, step_local);
         body.push_stmt_to_block(
             block,
             Stmt::Let {
@@ -673,27 +673,27 @@ impl ModuleBuilder<'_> {
                 value: Some(open_init),
             },
         );
-        let set_open = |arena: &mut Body, into: smelt_hir::BlockId, open: bool| {
-            let target = arena.push_expr(Expr {
+        let read_open = |arena: &mut Body| {
+            arena.push_expr(Expr {
                 kind: ExprKind::Local(open_local),
                 ty: bool_ty,
                 span: iter_span,
-            });
-            let flag = arena.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Bool(open)),
-                ty: bool_ty,
-                span: iter_span,
-            });
-            arena.push_stmt_to_block(
-                into,
-                Stmt::Assign {
-                    target,
-                    value: flag,
-                },
-            );
+            })
         };
         let resume_block = body.push_block(iter_span);
-        set_open(body, resume_block, false);
+        let resuming = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Bool(false)),
+            ty: bool_ty,
+            span: iter_span,
+        });
+        let closed = read_open(body);
+        body.push_stmt_to_block(
+            resume_block,
+            Stmt::Assign {
+                target: closed,
+                value: resuming,
+            },
+        );
         let resumed = self.generator_resume_expr(generator_local, generator_ty, iter_span, body);
         let next_symbol = self.intern_synthesized_name("__smelt_generator_next");
         let next_local = body.push_local(LocalDecl {
@@ -711,7 +711,15 @@ impl ModuleBuilder<'_> {
                 value: Some(resumed),
             },
         );
-        set_open(body, resume_block, true);
+        let stepped = goes_on(body, next_local);
+        let reopened = read_open(body);
+        body.push_stmt_to_block(
+            resume_block,
+            Stmt::Assign {
+                target: reopened,
+                value: stepped,
+            },
+        );
         let next_read = body.push_expr(Expr {
             kind: ExprKind::Local(next_local),
             ty: result_ty,
@@ -735,6 +743,7 @@ impl ModuleBuilder<'_> {
         // `finally` blocks. The loop is the protected block of a `try` whose
         // `finally` resumes the generator with `Return` unless the last step
         // was its completion.
+        let cond = read_open(body);
         let protected = body.push_block(self.statement_span(&for_stmt.body));
         body.push_stmt_to_block(
             protected,
@@ -746,38 +755,7 @@ impl ModuleBuilder<'_> {
             },
         );
         let close = body.push_block(self.statement_span(&for_stmt.body));
-        let close_step = body.push_expr(Expr {
-            kind: ExprKind::Local(step_local),
-            ty: result_ty,
-            span: iter_span,
-        });
-        let close_done = body.push_expr(Expr {
-            kind: ExprKind::GeneratorDone { result: close_step },
-            ty: bool_ty,
-            span: iter_span,
-        });
-        let not_done = body.push_expr(Expr {
-            kind: ExprKind::UnaryOp {
-                op: smelt_hir::UnaryOp::Not,
-                operand: close_done,
-            },
-            ty: bool_ty,
-            span: iter_span,
-        });
-        let still_open = body.push_expr(Expr {
-            kind: ExprKind::Local(open_local),
-            ty: bool_ty,
-            span: iter_span,
-        });
-        let close_cond = body.push_expr(Expr {
-            kind: ExprKind::BinOp {
-                op: smelt_hir::BinOp::And,
-                lhs: still_open,
-                rhs: not_done,
-            },
-            ty: bool_ty,
-            span: iter_span,
-        });
+        let still_open = read_open(body);
         let returning = body.push_block(self.statement_span(&for_stmt.body));
         let generator_expr = body.push_expr(Expr {
             kind: ExprKind::Local(generator_local),
@@ -795,7 +773,7 @@ impl ModuleBuilder<'_> {
         body.push_stmt_to_block(
             close,
             Stmt::If {
-                cond: close_cond,
+                cond: still_open,
                 then_block: returning,
                 else_block: None,
             },
@@ -965,7 +943,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         op: DictProjectionOp,
         collection: smelt_hir::ExprId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let types = &mut self.ctx.krate.types;
@@ -1002,7 +980,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         name: &'static str,
         value: smelt_hir::ExprId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> smelt_hir::LocalId {
@@ -1046,7 +1024,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         generator_local: smelt_hir::LocalId,
         generator_ty: smelt_hir::TypeId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let result_ty = match self.ctx.krate.types.get(generator_ty) {
@@ -1087,7 +1065,7 @@ impl ModuleBuilder<'_> {
         generator: smelt_hir::ExprId,
         kind: smelt_hir::GeneratorResumeKind,
         result_ty: smelt_hir::TypeId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let is_async = matches!(
@@ -1216,12 +1194,7 @@ impl ModuleBuilder<'_> {
                     ErasureReason::ByName,
                     "for-of iterable",
                 );
-                let ty = self.ctx.krate.types.intern(Type::List(item_ty));
-                body.push_expr(Expr {
-                    kind: ExprKind::TypeAssert { value: iter },
-                    ty,
-                    span: self.expression_span(source),
-                })
+                self.untyped_items(iter, item_ty, span, body)
             }
             // A union with an arm no typed iterator steps
             // (`ModuleBuilder::union_iterator`) and one that has no index is
@@ -1235,15 +1208,47 @@ impl ModuleBuilder<'_> {
                 }) =>
             {
                 let item_ty = self.erase_with(ErasureReason::ByName, "for-of iterable");
-                let ty = self.ctx.krate.types.intern(Type::List(item_ty));
-                body.push_expr(Expr {
-                    kind: ExprKind::TypeAssert { value: iter },
-                    ty,
-                    span: self.expression_span(source),
-                })
+                self.untyped_items(iter, item_ty, span, body)
             }
             _ => iter,
         }
+    }
+
+    /// What a `for...of` over the untyped `value` walks: the list of its items,
+    /// or, in a program that makes iterators of its own, the iterator it gives.
+    ///
+    /// Such an iterator is stepped once per pass and closed when the loop is
+    /// left early, so an endless one ends with its `break`.
+    fn untyped_items(
+        &mut self,
+        value: smelt_hir::ExprId,
+        item_ty: smelt_hir::TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let assert = |asserted, ty, into: &mut Body| {
+            into.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: asserted },
+                ty,
+                span,
+            })
+        };
+        if !self.ctx.makes_iterators {
+            let items_ty = self.ctx.krate.types.intern(Type::List(item_ty));
+            return assert(value, items_ty, body);
+        }
+        let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
+        let untyped = if Self::expr_ty(body, value) == unknown {
+            value
+        } else {
+            assert(value, unknown, body)
+        };
+        let ty = self.collection_iterator_type(item_ty);
+        body.push_expr(Expr {
+            kind: ExprKind::ErasedIterate { value: untyped },
+            ty,
+            span,
+        })
     }
 
     /// Lower a TypeScript `for...in` object into an iterable list of keys.
@@ -1503,5 +1508,5 @@ struct PerIterationCopy {
     /// The binding's type, shared by both locals.
     ty: smelt_hir::TypeId,
     /// The head declarator's span.
-    span: smelt_hir::Span,
+    span: Span,
 }

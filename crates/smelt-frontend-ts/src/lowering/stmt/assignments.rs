@@ -6,6 +6,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::checker_types::MemberRead;
 use crate::lowering::compound_operators::PlaceOperator;
+use crate::lowering::private_in::PrivateUse;
 use crate::lowering::specialization::StaticWriteTarget;
 use crate::lowering::stmt::destructured_pattern::DestructuringPattern;
 use oxc::ast::ast::{AssignmentTarget, Expression, SimpleAssignmentTarget};
@@ -332,7 +333,12 @@ impl ModuleBuilder<'_> {
         assign: &oxc::ast::ast::AssignmentExpression<'_>,
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
-        let target = self.assignment_target_expr(&assign.left, body)?;
+        let private_use = if assign.operator == AssignmentOperator::Assign {
+            PrivateUse::Write
+        } else {
+            PrivateUse::Read
+        };
+        let target = self.assignment_target_expr(&assign.left, private_use, body)?;
         let value = self.assignment_value(assign, target, body)?;
         Ok((target, value))
     }
@@ -876,7 +882,7 @@ impl ModuleBuilder<'_> {
             let span = self.span(place.span().start, place.span().end);
             Stmt::Expr(self.static_target_store(storage, value, ty, span, body)?)
         } else {
-            let target = self.assignment_target_expr(place, body)?;
+            let target = self.assignment_target_expr(place, PrivateUse::Write, body)?;
             self.keep_missing_element(value, Self::expr_ty(body, target), body);
             self.store_statement(target, value, body)
         };
@@ -1358,7 +1364,7 @@ impl ModuleBuilder<'_> {
         want_value: bool,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let span = self.span(assign.span.start, assign.span.end);
-        let target = self.assignment_target_expr(&assign.left, body)?;
+        let target = self.assignment_target_expr(&assign.left, PrivateUse::Read, body)?;
         let target_ty = Self::expr_ty(body, target);
         let current = self.logical_assignment_current_read(target, body);
         let current_ty = Self::expr_ty(body, current);
@@ -1603,6 +1609,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn assignment_target_expr(
         &mut self,
         target: &AssignmentTarget<'_>,
+        private_use: PrivateUse,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         match target {
@@ -1617,7 +1624,7 @@ impl ModuleBuilder<'_> {
             }
             AssignmentTarget::PrivateFieldExpression(member) => self.private_field_member(
                 &member.object,
-                member.field.name.as_str(),
+                (member.field.name.as_str(), private_use),
                 member.span,
                 body,
             ),
@@ -1648,7 +1655,7 @@ impl ModuleBuilder<'_> {
             }
             SimpleAssignmentTarget::PrivateFieldExpression(member) => self.private_field_member(
                 &member.object,
-                member.field.name.as_str(),
+                (member.field.name.as_str(), PrivateUse::Read),
                 member.span,
                 body,
             ),
@@ -1669,7 +1676,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn private_field_member(
         &mut self,
         object: &Expression<'_>,
-        field_name: &str,
+        (field_name, private_use): (&str, PrivateUse),
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
@@ -1681,6 +1688,7 @@ impl ModuleBuilder<'_> {
             return Ok(read);
         }
         let receiver = self.expression(object, body)?;
+        let receiver = self.private_receiver(receiver, field_name, private_use, body);
         let receiver_ty = Self::expr_ty(body, receiver);
         // A private name is not the property of the same spelling; see
         // `intern_private_name`.

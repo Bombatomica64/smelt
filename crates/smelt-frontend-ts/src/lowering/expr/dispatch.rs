@@ -599,6 +599,7 @@ impl ModuleBuilder<'_> {
             }
             Expression::TemplateLiteral(tpl) => self.template_literal_expression(tpl, body),
             Expression::PrivateFieldExpression(member) => self.private_member_value(member, body),
+            Expression::PrivateInExpression(test) => self.private_in_expression(test, body),
             Expression::TaggedTemplateExpression(tagged) => {
                 self.tagged_template_expression(tagged, body)
             }

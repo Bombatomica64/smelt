@@ -75,6 +75,7 @@ mod reflect_calls;
 pub mod test_support;
 mod type_declarations;
 mod type_imports;
+mod untyped_declarations;
 mod untyped_imports;
 pub use program_facts::{
     AbstractMembers, ClassObjects, OwnMethodFields, PrivateNames, TypeOnlyBrands,
@@ -96,10 +97,10 @@ pub use lowering::{
     predeclare_program_types, predeclare_type_declarations_with_facts,
     predeclare_type_declarations_with_path, record_loaded_modules, record_module_declarations,
     record_module_references, record_prototype_members, scan_declared_type_names,
-    scan_sets_integrity_levels, scan_written_host_globals, to_hir, to_hir_with_options,
-    to_hir_with_path,
+    scan_makes_iterators, scan_sets_integrity_levels, scan_written_host_globals, to_hir,
+    to_hir_with_options, to_hir_with_path,
 };
-pub use module_graph::{AbsentModule, ModuleGraph, ModuleRecord};
+pub use module_graph::{AbsentError, AbsentModule, ModuleGraph, ModuleRecord};
 pub use module_requests::{ModuleRequest, ReExport, scan_module_requests, scan_re_exports};
 
 #[cfg(test)]

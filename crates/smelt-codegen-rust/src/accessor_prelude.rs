@@ -232,7 +232,7 @@ pub(crate) fn of_object_expr(
 
 /// Reads an accessor field: runs the getter.
 pub(crate) fn read_expr(field_text: &RustExpr) -> RustExpr {
-    field_text.postfix(".get()")
+    field_text.postfix(".get()").owned()
 }
 
 /// Reads the accessor field `slot` of a record behind a shared cell: the
@@ -243,4 +243,5 @@ pub(crate) fn read_shared_expr(slot: &RustExpr) -> RustExpr {
         "{{ let smelt_accessor = {slot}; smelt_accessor.into_read() }}",
         slot = slot.cloned_value().delimited()
     ))
+    .owned()
 }
