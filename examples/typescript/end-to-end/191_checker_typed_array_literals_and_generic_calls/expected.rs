@@ -6536,7 +6536,6 @@ fn main() {
     let _smelt_tmp_22: JsString;
     let _smelt_tmp_23: f64;
     let _smelt_tmp_25: SmeltList<f64>;
-    let _smelt_tmp_26: ::std::rc::Rc<dyn Fn(f64) -> bool>;
     let _smelt_tmp_28: JsString;
     let _smelt_tmp_31: f64;
     let _smelt_tmp_32: bool;
@@ -6544,7 +6543,6 @@ fn main() {
     let _smelt_tmp_34: f64;
     let _smelt_tmp_35: JsString;
     let _smelt_tmp_37: SmeltList<SmeltUnion10>;
-    let _smelt_tmp_38: ::std::rc::Rc<dyn Fn(SmeltUnion10, f64, &SmeltList<SmeltUnion10>) -> SmeltUnion10>;
     let _smelt_tmp_40: JsString;
     let _smelt_tmp_42: SmeltList<f64>;
     let _smelt_tmp_43: SmeltList<SmeltUnion13>;
@@ -6590,24 +6588,6 @@ fn main() {
     _smelt_tmp_35 = JsString::join(mixed.borrow().iter().map(|smelt_item| JsString::from({ match smelt_item { SmeltUnion8::M0(smelt_item) => if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) }, SmeltUnion8::M1(smelt_item) => smelt_item.to_string_lossy(), SmeltUnion8::M2(smelt_item) => smelt_item.to_string() } })), &JsString::from("|"));
     let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_console_number(_smelt_tmp_31), _smelt_tmp_32, _smelt_tmp_33, smelt_console_number(_smelt_tmp_34), _smelt_tmp_35)); };
     _smelt_tmp_37 = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion10> = vec![SmeltUnion10::M0(1.0), SmeltUnion10::M1(JsString::from("a")), SmeltUnion10::M0(3.0)]; smelt_list_items });
-    _smelt_tmp_38 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion10, _arg0: f64, _arg1: &SmeltList<SmeltUnion10>| {
-    let mut _smelt_tmp_2: SmeltUnion10;
-    let _smelt_tmp_3: f64;
-    let _smelt_tmp_4: f64;
-    let _smelt_tmp_5: JsString;
-    let _smelt_tmp_6: JsString;
-    let _smelt_tmp_1: bool = matches!(&closure_arg_0, SmeltUnion10::M0(_));
-    if _smelt_tmp_1 {
-    _smelt_tmp_3 = match closure_arg_0 { SmeltUnion10::M0(value) => value, SmeltUnion10::M1(_) => smelt_throw_union_arm("number", "string") };
-    _smelt_tmp_4 = _smelt_tmp_3 + 1.0;
-    _smelt_tmp_2 = SmeltUnion10::M0(_smelt_tmp_4);
-    } else {
-    _smelt_tmp_5 = match closure_arg_0 { SmeltUnion10::M1(value) => value, SmeltUnion10::M0(_) => smelt_throw_union_arm("string", "number") };
-    _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from("!");
-    _smelt_tmp_2 = SmeltUnion10::M1(_smelt_tmp_6);
-    }
-    _smelt_tmp_2
-    });
     bumped = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion10, _arg0: f64, _arg1: &SmeltList<SmeltUnion10>| {
     let mut _smelt_tmp_2: SmeltUnion10;
     let _smelt_tmp_3: f64;

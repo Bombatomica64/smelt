@@ -223,6 +223,15 @@ impl FunctionEmitter<'_> {
     /// use site, so a binding for it would be dead. An optional-typed callback is
     /// matched by name at runtime, so only a `Function`-typed local can skip it.
     pub(super) fn closure_binding_is_read(&self, local: LocalId) -> Result<bool, EmitError> {
+        Ok(
+            (self.closure_is_named(local)? || !self.closure_is_written_in_place(local)?)
+                && self.borrowed_callback(local)?.is_none(),
+        )
+    }
+
+    /// Whether anything reads the closure in `local` but the operations that can
+    /// write it in its place.
+    pub(super) fn closure_is_named(&self, local: LocalId) -> Result<bool, EmitError> {
         let is_function = matches!(
             self.mir.types.get(self.local_decl(local)?.ty),
             Some(Type::Function(_))
@@ -287,16 +296,16 @@ impl FunctionEmitter<'_> {
 /// the use site (`closure_operand_expr` and its declared-type sibling) rather than
 /// by naming the closure's local.
 ///
-/// `ListCallback` inlines too, but is left out: its closures keep a binding.
 /// Anything not listed counts as naming the local, so a new callback rvalue costs
 /// at most a dead binding, never a missing one.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: the documented catch-all counts every other rvalue as naming the closure local"
 )]
-fn inlined_callback_operands(value: &Rvalue) -> Vec<&Operand> {
+pub(super) fn inlined_callback_operands(value: &Rvalue) -> Vec<&Operand> {
     match value {
-        Rvalue::ListReduce { callback, .. }
+        Rvalue::ListCallback { callback, .. }
+        | Rvalue::ListReduce { callback, .. }
         | Rvalue::ListFromLengthMap { callback, .. }
         | Rvalue::RegexReplaceCallback { callback, .. } => vec![callback],
         Rvalue::ListSort {

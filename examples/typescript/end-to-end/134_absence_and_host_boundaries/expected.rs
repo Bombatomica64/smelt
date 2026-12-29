@@ -7321,7 +7321,6 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_54: SmeltList<f64>;
     let _smelt_tmp_55: f64;
     let _smelt_tmp_57: SmeltList<f64>;
-    let _smelt_tmp_58: ::std::rc::Rc<dyn Fn(f64, f64, &SmeltList<f64>) -> JsString>;
     let _smelt_tmp_59: SmeltList<JsString>;
     let _smelt_tmp_60: JsString;
     let _smelt_tmp_62: SmeltList<JsString>;
@@ -7382,10 +7381,6 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_55 = { let smelt_needle = 171.0; _smelt_tmp_54.borrow().iter().position(|smelt_item| *smelt_item == smelt_needle).map_or(-1.0, |smelt_idx| smelt_idx as f64) };
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_53, smelt_console_number(_smelt_tmp_55))); };
     _smelt_tmp_57 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![10.0, 255.0]; smelt_list_items });
-    _smelt_tmp_58 = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
-    let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string_radix(closure_arg_0, 16.0 as u32));
-    _smelt_tmp_1
-    });
     _smelt_tmp_59 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string_radix(closure_arg_0, 16.0 as u32));
     _smelt_tmp_1

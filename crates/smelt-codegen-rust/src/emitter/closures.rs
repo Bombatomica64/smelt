@@ -1229,12 +1229,12 @@ impl FunctionEmitter<'_> {
                 }
                 cloned_captures.insert(name.clone().into_string()).then(|| {
                     if self.is_weak_emitter_capture(id, capture) {
-                        return weak_receiver::emitter_prelude_text(name.as_str(), &source_name);
+                        return Some(weak_receiver::emitter_prelude_text(name.as_str(), &source_name));
                     }
                     if self.is_weak_receiver_capture(id, capture) {
                         let shared = self.closure_capture_needs_shared_access(closure, capture)
                             || self.local_uses_shared_capture_storage(capture.source_local);
-                        return weak_receiver::capture_prelude_text(name.as_str(), &source_name, shared);
+                        return Some(weak_receiver::capture_prelude_text(name.as_str(), &source_name, shared));
                     }
                     if self.closure_capture_needs_shared_access(closure, capture)
                         || self.local_uses_shared_capture_storage(capture.source_local)
@@ -1247,11 +1247,12 @@ impl FunctionEmitter<'_> {
                             self.closure_capture_is_non_escaping_self_reference(closure, capture);
                         // An alias is another name for the binding's one cell.
                         if self_reference {
-                            return format!(
+                            return Some(format!(
                                 "let smelt_capture_{name} = ::std::rc::Rc::downgrade(&smelt_capture_{source_name});", name = name.as_str()
-                            );
+                            ));
                         }
-                        return format!("let smelt_capture_{name} = smelt_capture_{source_name}.clone();", name = name.as_str());
+                        let (cell, held) = (format!("smelt_capture_{}", name.as_str()), format!("smelt_capture_{source_name}"));
+                        return self.capture_line(id, capture.source_local, ("", &cell), &held).ok()?;
                     }
                     // `self` cannot be a `let` binding in Rust, so a captured
                     // receiver takes `SELF_CAPTURE_NAME`, as
@@ -1261,7 +1262,7 @@ impl FunctionEmitter<'_> {
                             .local_binding(capture.source_local)
                             .is_ok_and(|binding| *binding == LocalBinding::Receiver)
                     {
-                        return format!("let {SELF_CAPTURE_NAME} = {source_name}.clone();");
+                        return Some(format!("let {SELF_CAPTURE_NAME} = {source_name}.clone();"));
                     }
                     // See the sibling capture-prelude above: mutability follows
                     // real writes only, no blanket `mut` for collection types.
@@ -1272,8 +1273,8 @@ impl FunctionEmitter<'_> {
                     } else {
                         ""
                     };
-                    format!("let {mutability}{name} = {source_name}.clone();", name = name.delimited())
-                })
+                    self.capture_line(id, capture.source_local, (mutability, name.delimited()), &source_name).ok()?
+                }).flatten()
             })
             .collect::<Vec<_>>();
         if needs_frame_this {
@@ -1470,6 +1471,9 @@ impl FunctionEmitter<'_> {
                 "list callback must be a non-escaping closure local",
             ));
         };
+        if !self.closure_is_written_in_place(local)? {
+            return Err(EmitError::new("list callback is read by name"));
+        }
         for block in &self.function.blocks {
             for statement in &block.statements {
                 if let Statement::Assign {
@@ -1488,7 +1492,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Resolve a local to the closure local it aliases, following simple copy assignments.
-    fn closure_source_local(&self, local: LocalId) -> LocalId {
+    pub(super) fn closure_source_local(&self, local: LocalId) -> LocalId {
         let mut current = local;
         for _ in 0_u8..8 {
             if self.local_write_count(current) > 1 {
@@ -1524,7 +1528,7 @@ impl FunctionEmitter<'_> {
 
     /// How many statements write `local`; a value it holds is only statically
     /// known when this is at most one.
-    fn local_write_count(&self, local: LocalId) -> usize {
+    pub(super) fn local_write_count(&self, local: LocalId) -> usize {
         self.function
             .blocks
             .iter()
@@ -1568,6 +1572,9 @@ impl FunctionEmitter<'_> {
         // construction to inline: the caller renders the local's runtime value.
         if self.local_write_count(source_local) > 1 {
             return Err(EmitError::new("list callback is selected at runtime"));
+        }
+        if !self.closure_is_written_in_place(source_local)? {
+            return Err(EmitError::new("list callback is read by name"));
         }
         self.constructed_closure(source_local).map_or_else(
             || {

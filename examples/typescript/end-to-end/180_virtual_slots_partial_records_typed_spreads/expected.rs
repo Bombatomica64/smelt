@@ -1897,10 +1897,6 @@ impl Lists {
     return this;
     }
     fn map(&self, fn_: &dyn Fn(&SmeltList<JsString>) -> JsString) -> SmeltList<JsString> {
-    let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: f64, _arg1: &SmeltList<SmeltList<JsString>>| {
-    let _smelt_tmp_2: JsString = fn_(closure_arg_0);
-    _smelt_tmp_2
-    });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: f64, _arg1: &SmeltList<SmeltList<JsString>>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
@@ -1925,7 +1921,7 @@ pub(crate) fn make_pair<T: Clone + Default + 'static>(left: T, right: T) -> Pair
     _smelt_tmp_2
     }
 });
-    let _smelt_tmp_3: Pair<T> = Pair { left: left.clone(), right: right.clone(), swap: _smelt_tmp_2, _smelt_phantom: ::std::marker::PhantomData };
+    let _smelt_tmp_3: Pair<T> = Pair { left: left, right: right, swap: _smelt_tmp_2, _smelt_phantom: ::std::marker::PhantomData };
     return _smelt_tmp_3;
 }
 

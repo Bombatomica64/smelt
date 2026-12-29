@@ -3,6 +3,7 @@
 use smelt_mir::flow_graph::{FlowGraph, LocalSet};
 
 use super::core::flow_successors;
+use super::taken_captures::StatementPlace;
 use super::*;
 use smelt_hir::FunctionType;
 
@@ -19,7 +20,7 @@ impl FunctionEmitter<'_> {
     fn build_local_write_index(&self) -> LocalWriteIndex {
         let mut index = LocalWriteIndex::default();
         for block in &self.function.blocks {
-            for statement in &block.statements {
+            for (at, statement) in block.statements.iter().enumerate() {
                 match statement {
                     Statement::Assign { dest, value } => {
                         if let Rvalue::Closure { id, .. } = value
@@ -59,6 +60,23 @@ impl FunctionEmitter<'_> {
                         for mutated in self.rvalue_mutable_locals(value) {
                             if mutated != *dest {
                                 index.mutated.insert(mutated);
+                            }
+                        }
+                        // A text is searched with its replacer written at each
+                        // match.
+                        let place = (!matches!(value, Rvalue::RegexReplaceCallback { .. }))
+                            .then_some(StatementPlace {
+                                block: block.id,
+                                statement: at,
+                            });
+                        for callback in local_use::inlined_callback_operands(value) {
+                            if let Some(local) = callback.local() {
+                                let made = self.closure_source_local(local);
+                                index
+                                    .callbacks_in_place
+                                    .entry(made)
+                                    .or_default()
+                                    .push(place);
                             }
                         }
                     }
@@ -956,6 +974,10 @@ pub(super) struct LocalWriteIndex {
     /// (`closure_capture_needs_shared_access`), whatever the closure's own
     /// destination.
     pub(super) shared_capture_locals: HashSet<LocalId>,
+    /// The operations that write a closure in place of its variable
+    /// ([`local_use::inlined_callback_operands`]), by that variable: where
+    /// each is, `None` for one that writes it where it runs more than once.
+    pub(super) callbacks_in_place: HashMap<LocalId, Vec<Option<StatementPlace>>>,
     /// Blocks that lie on a CFG cycle or are reachable from one: the blocks
     /// for which `block_can_repeat || block_is_reached_from_repeating_region`
     /// holds (see [`repeat_reachable_blocks`]).

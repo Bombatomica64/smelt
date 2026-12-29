@@ -7561,7 +7561,6 @@ smelt_local.block_on(&smelt_runtime, async move {
     let pair: (JsString, bool);
     let counts: SmeltList<f64>;
     let _smelt_tmp_9: bool;
-    let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(Option<Option<SmeltUnion4>>) -> f64>;
     let _smelt_tmp_12: SmeltList<f64>;
     let _smelt_tmp_13: JsString;
     let _smelt_tmp_15: SmeltList<JsString>;
@@ -7587,7 +7586,6 @@ smelt_local.block_on(&smelt_runtime, async move {
     order = _smelt_tmp_8;
     _smelt_tmp_9 = order.note.is_none();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(order.id), order.priority, _smelt_tmp_9)); };
-    _smelt_tmp_11 = __smelt_fn_typed_12_0();
     _smelt_tmp_12 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion4>>| {
     let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
@@ -7629,20 +7627,6 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_44 = _smelt_tmp_43.await?;
     return Ok(());
 })
-}
-
-fn __smelt_fn_identity_12() -> SmeltFunctionIdentity {
-    thread_local! { static SMELT_FN_IDENTITY: SmeltFunctionIdentity = SmeltFunctionIdentity::constructor().named("area"); }
-    SMELT_FN_IDENTITY.with(Clone::clone)
-}
-
-type SmeltFnTyped12_0 = ::std::rc::Rc<dyn Fn(Option<Option<SmeltUnion4>>) -> f64>;
-fn __smelt_fn_typed_12_0() -> SmeltFnTyped12_0 {
-    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped12_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped12_0 = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion4>>| {
-    let _smelt_tmp_1: f64 = area(closure_arg_0);
-    _smelt_tmp_1
-    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_12()); smelt_function }).clone())
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Circle {

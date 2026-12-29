@@ -6045,17 +6045,12 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_1: JsString;
-    let _smelt_tmp_4: ::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn(f64) -> f64>, f64, &SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>>) -> f64>;
     let _smelt_tmp_5: SmeltList<f64>;
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_0: SmeltList<f64> = countdowns()?;
     _smelt_tmp_1 = JsString::join(_smelt_tmp_0.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_1)); };
     let mut _smelt_tmp_3: SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>> = kept();
-    _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: ::std::rc::Rc<dyn Fn(f64) -> f64>, _arg0: f64, _arg1: &SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>>| {
-    let _smelt_tmp_1: f64 = (closure_arg_0)(3.0);
-    _smelt_tmp_1
-    });
     _smelt_tmp_5 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: ::std::rc::Rc<dyn Fn(f64) -> f64>, _arg0: f64, _arg1: &SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>>| {
     let _smelt_tmp_1: f64 = (closure_arg_0)(3.0);
     _smelt_tmp_1
@@ -6091,7 +6086,6 @@ pub(crate) fn countdowns() -> Result<SmeltList<f64>, Box<dyn std::error::Error>>
     smelt_capture_down = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltBinding::unbound()));
     _smelt_tmp_6 = ::std::rc::Rc::new({
     let smelt_capture_down = ::std::rc::Rc::downgrade(&smelt_capture_down);
-    let i_1 = i_1.clone();
     move |closure_arg_0: f64| -> Result<f64, Box<dyn std::error::Error>> {
     let mut _smelt_tmp_4: f64;
     let _smelt_tmp_5: f64;
@@ -6129,7 +6123,6 @@ pub(crate) fn kept() -> SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>> {
     i_1 = i;
     smelt_capture_sum = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltBinding::unbound()));
     _smelt_tmp_6 = { let smelt_cc_captures = smelt_cc_capture(|smelt_cc| { smelt_cc.cell(&smelt_capture_sum); }); smelt_cc_closure(smelt_cc_captures, ::std::rc::Rc::new({
-    let i_1 = i_1.clone();
     let smelt_capture_sum = smelt_capture_sum.clone();
     move |closure_arg_0: f64| -> Result<f64, Box<dyn std::error::Error>> {
     let mut _smelt_tmp_4: f64;

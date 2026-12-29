@@ -6256,7 +6256,6 @@ fn main() {
     let yes: bool;
     let by_mode: SmeltRecord<JsString, f64>;
     let literal: JsString;
-    let _smelt_tmp_19: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
     let _smelt_tmp_20: SmeltList<JsString>;
     let _smelt_tmp_21: JsString;
     let _smelt_tmp_34: f64;
@@ -6280,7 +6279,6 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     let _smelt_tmp_18: SmeltList<JsString> = wrap(&mode);
     modes = _smelt_tmp_18;
-    _smelt_tmp_19 = __smelt_fn_typed_13_0();
     _smelt_tmp_20 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: JsString = describe(&closure_arg_0);
     _smelt_tmp_1
@@ -6331,20 +6329,6 @@ fn main() {
     _smelt_tmp_58 = JsString::join(_smelt_tmp_57.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_58)); };
     return;
-}
-
-fn __smelt_fn_identity_13() -> SmeltFunctionIdentity {
-    thread_local! { static SMELT_FN_IDENTITY: SmeltFunctionIdentity = SmeltFunctionIdentity::constructor().named("describe"); }
-    SMELT_FN_IDENTITY.with(Clone::clone)
-}
-
-type SmeltFnTyped13_0 = ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
-fn __smelt_fn_typed_13_0() -> SmeltFnTyped13_0 {
-    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped13_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped13_0 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = describe(&closure_arg_0);
-    _smelt_tmp_1
-    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_13()); smelt_function }).clone())
 }
 
 // ==== source_main.rs
@@ -6459,21 +6443,10 @@ pub(crate) fn bump(value: &::num_bigint::BigInt) -> ::num_bigint::BigInt {
 }
 
 pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, tag: JsString) -> SmeltList<JsString> {
-    let _smelt_tmp_2 = ::std::rc::Rc::new({
-    let tag = tag.clone();
-    move |closure_arg_0: &T, closure_arg_1: f64, _arg0: &SmeltList<T>| {
+    let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &T, closure_arg_1: f64, _arg0: &SmeltList<T>| {
     let _smelt_tmp_3: JsString = JsString::new() + &tag;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_1));
     _smelt_tmp_4
-    }
-});
-    let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
-    let tag = tag.clone();
-    move |closure_arg_0: &T, closure_arg_1: f64, _arg0: &SmeltList<T>| {
-    let _smelt_tmp_3: JsString = JsString::new() + &tag;
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_1));
-    _smelt_tmp_4
-    }
-}); let smelt_array = items; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = items; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
 }

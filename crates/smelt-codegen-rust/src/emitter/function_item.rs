@@ -398,6 +398,7 @@ impl FunctionEmitter<'_> {
                 || self.is_local_declared(local)
                 || self.enumeration().is_some_and(|plan| plan.replaces(local))
                 || self.discarded_map_result(local)?
+                || (self.holds_one_closure(local) && !self.closure_binding_is_read(local)?)
             {
                 continue;
             }

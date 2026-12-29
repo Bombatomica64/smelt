@@ -1,0 +1,248 @@
+// What a closure holds: a variable the function is done with, one it reads again, one
+// it assigns later, and one that several closures share.
+class Box {
+  constructor(public label: string, public items: string[]) {}
+}
+
+const later: Array<() => string> = [];
+
+// The closure is the last reader of `name`, `box` and `count`.
+function keeps(name: string, count: number): () => string {
+  const box = new Box(name + "!", [name, name + "2"]);
+  const prefix = "p:" + name;
+  return () => `${prefix} ${box.label} ${box.items.join("+")} ${count}`;
+}
+
+// The function reads `text` after the closure is made, and hands it on.
+function readsAgain(text: string): [() => string, string] {
+  const both = text + text;
+  const f = () => both + "?";
+  return [f, both];
+}
+
+// Assigned after the closure: the two share the variable.
+function sharedLater(): [string, string] {
+  let state = "before";
+  const read = () => state;
+  const first = read();
+  state = "after";
+  return [first, read()];
+}
+
+// Written by the closure and read by a sibling: one variable for three.
+function counter(start: number) {
+  let n = start;
+  const log: string[] = [];
+  const up = () => { n += 1; log.push("up" + n); };
+  const get = () => n;
+  const all = () => log.join(",");
+  return { up, get, all };
+}
+
+// A fresh variable each turn; the list outlives the loop.
+function perTurn(words: string[]): string[] {
+  const made: Array<() => string> = [];
+  const shared = words.join("");
+  for (const word of words) {
+    const own = word + shared.length;
+    made.push(() => own + shared);
+  }
+  return made.map((f) => f());
+}
+
+// A closure in a closure, called more than once: the outer one keeps what it holds.
+function nested(a: string): () => () => string {
+  const b = a + "b";
+  return () => {
+    const c = b + "c";
+    return () => a + b + c;
+  };
+}
+
+// The closure is written where the list calls it, once and twice.
+function callbacks(xs: string[], tail: string): string[] {
+  const mark = tail + ".";
+  const add = (x: string) => x + mark;
+  const once = xs.map((x) => mark + x);
+  return [...once, ...xs.map(add), ...xs.filter((x) => add(x) !== "a!."), add("z")];
+}
+
+function oneCallback(xs: string[], tail: string): string {
+  const mark = tail + ";";
+  return xs.map((x) => x + mark).join("");
+}
+
+function replacer(text: string, by: string): string {
+  const put = "<" + by + ">";
+  return text.replace(/o/g, (m) => put + m);
+}
+
+// The same name in two branches; only one of them makes the closure.
+function branches(up: boolean, word: string): string {
+  const text = word + "~";
+  if (up) {
+    const f = () => text.toUpperCase();
+    return f() + f();
+  }
+  return text;
+}
+
+// Handlers: the closure is made in a `try` whose `catch` reads the variable.
+function guarded(word: string): string {
+  const text = word + "#";
+  try {
+    const f = () => { if (text.length > 2) throw new Error(text); return text; };
+    return f();
+  } catch (error) {
+    return text + (error as Error).message;
+  }
+}
+
+function* parts(word: string): Generator<string> {
+  const text = word + "*";
+  const twice = () => text + text;
+  yield twice();
+  yield twice() + "end";
+}
+
+const source = (word: string) => {
+  const text = word + "g";
+  return function* (): Generator<string> { yield text; yield text + text; };
+};
+
+async function waits(word: string): Promise<string> {
+  const text = word + "w";
+  const f = async () => { await Promise.resolve(); return text + text; };
+  return (await f()) + (await f());
+}
+
+// The closure changes what it alone holds.
+function owner(): () => number {
+  const seen: number[] = [];
+  let sum = 0;
+  return () => { seen.push(seen.length); sum += seen.length; return sum; };
+}
+
+// An object two closures hold stays one object.
+function together(): [() => void, () => string] {
+  const box = new Box("t", []);
+  const put = () => { box.items.push("i" + box.items.length); };
+  const show = () => box.label + box.items.length;
+  return [put, show];
+}
+
+function recursive(n: number): number {
+  const step = 2;
+  const go = (k: number): number => (k <= 0 ? 0 : step + go(k - 1));
+  return go(n) + go(1);
+}
+
+// The body hands the variable on between the closure and the list that calls it.
+function givenAwayBetween(xs: string[], word: string): string {
+  const text = word + "=";
+  const add = (x: string) => x + text;
+  const box = new Box(text, xs);
+  return xs.map(add).join() + box.label;
+}
+
+// The same with a replacer, which runs once per match.
+function replacerGivenAway(word: string): string {
+  const mark = word + "/";
+  const put = (m: string) => m + mark;
+  const kept = [mark];
+  return "a1b2".replace(/[0-9]/g, put) + kept.join();
+}
+
+// A captured list that the body changes, and one that only the closure changes.
+function lists(xs: number[]): string {
+  const seen: number[] = [];
+  const doubled = xs.map((x) => { seen.push(x); return x * 2; });
+  const total = [...xs];
+  const sum = () => total.reduce((a, b) => a + b, 0);
+  total.push(100);
+  return doubled.join() + "|" + seen.join() + "|" + sum();
+}
+
+// Handed on after the closure that changes it was made: both see one list.
+function listAndClosure(): [string[], () => number] {
+  const names: string[] = [];
+  const add = () => names.push("n" + names.length);
+  add();
+  return [names, add];
+}
+
+// The value read before the closure writes the variable.
+function snapshot(): string {
+  let state = "s0";
+  const change = () => { state = state + "+"; };
+  const before = state;
+  change();
+  const between = state;
+  change();
+  return [before, between, state].join();
+}
+
+// The closure is made on one path only, and in a loop that ends with it.
+function untilFound(words: string[]): () => string {
+  let k = 0;
+  while (true) {
+    const word = words[k] + "@";
+    k += 1;
+    if (k === words.length) return () => word + k;
+  }
+}
+
+function sorted(xs: string[], first: string): string {
+  const top = first + "";
+  const rank = (x: string) => (x === top ? 0 : 1);
+  const by = (a: string, b: string) => rank(a) - rank(b) || a.localeCompare(b);
+  return [...xs].sort(by).join() + [...xs].reverse().sort(by).join("") + top;
+}
+
+// Maps and sets given up by the body, still held by a closure.
+function collections(): string {
+  const m = new Map<string, string>([["a", "1"], ["b", "2"]]);
+  const s = new Set<string>(["x", "y"]);
+  const size = () => m.size + s.size;
+  const change = () => { m.set("c", "3"); s.add("z"); };
+  const values = [...m.values(), ...s];
+  change();
+  return values.join() + size();
+}
+
+async function main() {
+  const kept = keeps("a", 3);
+  console.log(kept(), kept());
+  const [f, both] = readsAgain("r");
+  console.log(f(), both, f());
+  console.log(sharedLater().join());
+  const c = counter(4);
+  c.up(); c.up();
+  console.log(c.get(), c.all());
+  console.log(perTurn(["x", "yy"]).join());
+  const inner = nested("a");
+  console.log(inner()(), inner()());
+  console.log(callbacks(["a", "b"], "!").join(" "), oneCallback(["a", "b"], "!"));
+  console.log(replacer("foo", "x"), branches(true, "w"), branches(false, "w"));
+  console.log(guarded("a"), guarded("abc"));
+  console.log([...parts("p")].join(), [...source("s")()].join());
+  const make = source("t");
+  console.log([...make()].join(), [...make()].join());
+  console.log(await waits("w"));
+  console.log(givenAwayBetween(["a", "b"], "w"), replacerGivenAway("r"));
+  console.log(lists([1, 2]), snapshot(), untilFound(["p", "q"])());
+  const [names, more] = listAndClosure();
+  console.log(names.length, more(), more(), names.join());
+  console.log(sorted(["c", "a", "b"], "b"), collections());
+  const own = owner();
+  console.log(own(), own(), own());
+  const [put, show] = together();
+  put(); put();
+  console.log(show(), recursive(3));
+  for (const word of ["l1", "l2"]) {
+    const text = word + "?";
+    later.push(() => text);
+  }
+  console.log(later.map((g) => g()).join());
+}
+main();

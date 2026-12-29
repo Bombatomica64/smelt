@@ -65,3 +65,23 @@ fn given_up_parts() -> TestResult {
     }
     Ok(())
 }
+
+/// A closure has what it captures: it takes a variable the body is done with, copies
+/// one the body or another closure still reads, and shares a cell with it for one that
+/// changes. A closure that a list operation or a replacer calls is written there, or
+/// named where a variable it captured is gone by then.
+///
+/// Layout, on the same source: the function `keeps` returns takes all four variables.
+#[test]
+fn closure_captures() -> TestResult {
+    let program = verified_program("closure_captures", &[])?;
+    let keeps = program
+        .split_once("fn keeps(")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map_or("", |(body, _)| body);
+    let copies = ["prefix", "box_", "count"].map(|name| format!("let {name} = {name}"));
+    ensure(
+        keeps.contains("move ||") && !copies.iter().any(|copy| keeps.contains(copy.as_str())),
+        format!("the closure is the last reader of its variables:\n{keeps}"),
+    )
+}
