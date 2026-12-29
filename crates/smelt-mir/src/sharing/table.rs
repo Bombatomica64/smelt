@@ -343,6 +343,7 @@ impl Decided<'_> {
     /// What goes wrong when `site` alone does without its copy. The answer has the
     /// fewest copies, so something does.
     fn witness(self, body: &Body, site: Site) -> Option<Witness> {
+        let uses = self.model.uses().get(self.function)?;
         let mut copies = self.decision.answer.copies.clone();
         *copies.get_mut(site)? = false;
         let judged = Judged {
@@ -351,7 +352,7 @@ impl Decided<'_> {
             copies: &copies,
             kinds: &self.model.kind,
         };
-        let clash = judged.clashes(body).into_iter().next()?;
+        let clash = judged.clashes(body, uses).into_iter().next()?;
         let is_settled = |(choice, _): &(Choice, bool)| match choice {
             Choice::Owns(kind) => {
                 *kind < self.model.parameters
