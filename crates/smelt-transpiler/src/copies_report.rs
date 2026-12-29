@@ -5,7 +5,8 @@
 //! ([`smelt_mir::sharing::Table`]): the places that hand a value on with a copy, by
 //! what is in the way of doing without. `written` is what the generated crate says:
 //! the `.clone()` calls after its runtime, which also sees a copy that an emitter
-//! adds. A baseline refuses a rise of either, and of how often the places are
+//! adds. The one that keeps a string literal is no copy of a value of the program:
+//! it stands where the text would be built. A baseline refuses a rise of either, and of how often the places are
 //! estimated to run, each for the whole program: between answers that cost the same
 //! a copy may sit in another function.
 
@@ -126,9 +127,31 @@ fn written(source: &Path) -> CliResult<usize> {
         let program = text
             .split_once(smelt_codegen_rust::PRELUDE_END_MARKER)
             .map_or(text.as_str(), |(_, program)| program);
-        count = count.saturating_add(program.matches(".clone()").count());
+        let copies = program.matches(".clone()").count();
+        count = count.saturating_add(copies.saturating_sub(kept_literals(program)));
     }
     Ok(count)
+}
+
+/// How many string literals (`smelt_text!("x").clone()`) `program` keeps.
+fn kept_literals(program: &str) -> usize {
+    program
+        .split("smelt_text!(")
+        .skip(1)
+        .filter(|rest| {
+            let mut chars = rest.chars();
+            // A list of code units ends at its `]`, a text at its closing quote.
+            let end = if chars.next() == Some('"') { '"' } else { ']' };
+            while let Some(next) = chars.next() {
+                if next == '\\' {
+                    chars.next();
+                } else if next == end {
+                    break;
+                }
+            }
+            chars.as_str().starts_with(").clone()")
+        })
+        .count()
 }
 
 /// The totals of a report, by name.
@@ -183,6 +206,12 @@ mod tests {
             written,
             ..Copies::default()
         }
+    }
+
+    #[test]
+    fn a_kept_literal_is_found_past_its_escapes() {
+        let program = r#"a(smelt_text!("q\").clone()").clone()); b(smelt_text!("x")); c.clone(); d(smelt_text!([0xD83D]).clone())"#;
+        assert_eq!(kept_literals(program), 2);
     }
 
     #[test]

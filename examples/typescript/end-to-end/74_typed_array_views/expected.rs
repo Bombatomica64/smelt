@@ -5366,6 +5366,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6542,6 +6555,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_102: SmeltList<f64>;
     let mut _smelt_tmp_103: JsString;
     let mut _smelt_tmp_105: SmeltList<(JsString, f64)>;
+    let mut _smelt_tmp_106: ::std::rc::Rc<dyn Fn((JsString, f64), f64, &SmeltList<(JsString, f64)>) -> JsString>;
     let mut _smelt_tmp_107: SmeltList<JsString>;
     let mut _smelt_tmp_108: JsString;
     let mut _smelt_tmp_110: SmeltList<JsString>;
@@ -6645,7 +6659,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_75)); };
     _smelt_tmp_77 = JsString::from(from_elements.to_js_string());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_77)); };
-    _smelt_tmp_79 = JsString::new() + &JsString::from(wide.to_js_string());
+    _smelt_tmp_79 = smelt_text!("").clone() + &JsString::from(wide.to_js_string());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_79)); };
     collected = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
     _smelt_tmp_82 = SmeltList::new(wide.to_elements());
@@ -6658,37 +6672,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_86 = { let smelt_push_item = element; collected.borrow_mut().push(smelt_push_item); collected.len() as f64 };
     _smelt_tmp_83 = _smelt_tmp_83 + 1;
     }
-    _smelt_tmp_87 = JsString::join(collected.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
+    _smelt_tmp_87 = JsString::join(collected.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!("-"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_87)); };
     _smelt_tmp_89 = SmeltList::new(wide.to_elements());
-    _smelt_tmp_90 = JsString::join(_smelt_tmp_89.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
+    _smelt_tmp_90 = JsString::join(_smelt_tmp_89.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!("-"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_90)); };
     _smelt_tmp_92 = SmeltList::new(wide.to_elements());
-    _smelt_tmp_93 = JsString::join(_smelt_tmp_92.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
+    _smelt_tmp_93 = JsString::join(_smelt_tmp_92.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!("-"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_93)); };
     _smelt_tmp_95 = JsString::from(smelt_json_stringify(&from_elements.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_95)); };
     _smelt_tmp_97 = JsString::from(smelt_json_stringify(&buffer.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_97)); };
     _smelt_tmp_99 = SmeltList::new((0..from_elements.length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
-    _smelt_tmp_100 = JsString::join(_smelt_tmp_99.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_100 = JsString::join(_smelt_tmp_99.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_100)); };
     _smelt_tmp_102 = SmeltList::new(from_elements.to_elements());
-    _smelt_tmp_103 = JsString::join(_smelt_tmp_102.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    _smelt_tmp_103 = JsString::join(_smelt_tmp_102.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_103)); };
     _smelt_tmp_105 = SmeltList::new(wide.to_elements().into_iter().enumerate().map(|(smelt_index, smelt_element)| (JsString::from(smelt_index.to_string()), smelt_element)).collect::<Vec<_>>());
+    _smelt_tmp_106 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: f64, _arg1: &SmeltList<(JsString, f64)>| {
+    let key: JsString = closure_arg_0.0;
+    let value: f64 = closure_arg_0.1;
+    let _smelt_tmp_5: JsString = smelt_text!("").clone() + &key;
+    let _smelt_tmp_6: JsString = _smelt_tmp_5 + smelt_text!("=");
+    let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(value));
+    _smelt_tmp_7
+    });
     _smelt_tmp_107 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: f64, _arg1: &SmeltList<(JsString, f64)>| {
     let key: JsString = closure_arg_0.0;
     let value: f64 = closure_arg_0.1;
-    let _smelt_tmp_5: JsString = JsString::new() + &key;
-    let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from("=");
+    let _smelt_tmp_5: JsString = smelt_text!("").clone() + &key;
+    let _smelt_tmp_6: JsString = _smelt_tmp_5 + smelt_text!("=");
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(value));
     _smelt_tmp_7
     }); let smelt_array = &_smelt_tmp_105; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_108 = JsString::join(_smelt_tmp_107.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_108 = JsString::join(_smelt_tmp_107.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_108)); };
     _smelt_tmp_110 = SmeltList::new((0..wide.length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
-    _smelt_tmp_111 = JsString::join(_smelt_tmp_110.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_111 = JsString::join(_smelt_tmp_110.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_111)); };
     _smelt_tmp_113 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_114 = JsString::from(smelt_json_text(&_smelt_tmp_113).expect("JSON serialization failed"));
@@ -6715,11 +6737,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_134)); };
     _smelt_tmp_136 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![9.0]; smelt_list_items });
     _smelt_tmp_137 = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint8, &_smelt_tmp_136.to_vec());
-    _smelt_tmp_138 = SmeltRecord::from([(JsString::from("payload"), _smelt_tmp_137)]);
+    _smelt_tmp_138 = SmeltRecord::from([(smelt_text!("payload").clone(), _smelt_tmp_137)]);
     _smelt_tmp_139 = JsString::from(smelt_json_stringify(&_smelt_tmp_138.into_smelt_unknown_with(|smelt_value| smelt_value.into_smelt_unknown())).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_139)); };
     encoder = SmeltTextEncoder::new();
-    encoded = encoder.encode(&JsString::from("hi"));
+    encoded = encoder.encode(smelt_text!("hi"));
     _smelt_tmp_143 = encoded.clone().class_name() == "Uint8Array";
     _smelt_tmp_144 = encoded.length();
     _smelt_tmp_145 = encoded.byte_length();

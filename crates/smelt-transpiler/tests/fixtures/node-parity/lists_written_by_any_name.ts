@@ -3466,12 +3466,12 @@ function runs_cloned_getter(xs: Item[]): string {
     const first = xs[i];
     out += show(first) + show(first);
     {
-    n += structuredClone(g).at;
+    n += structuredClone(g as any).at;
     }
     const second = xs[i];
     out += show(second);
     {
-    n += structuredClone(g).at;
+    n += structuredClone(g as any).at;
     }
     out += show(second) + show(xs[i]);
   }

@@ -5316,6 +5316,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6039,14 +6052,14 @@ fn smelt_global_init__replacement__11() -> SmeltList<f64> {
 }
 
 fn smelt_global_init__paths__4() -> SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> {
-    let _smelt_tmp_0: (JsString, f64) = (JsString::from("id"), 0.0);
-    let _smelt_tmp_1: (JsString, f64) = (JsString::from("post"), 1.0);
+    let _smelt_tmp_0: (JsString, f64) = (smelt_text!("id").clone(), 0.0);
+    let _smelt_tmp_1: (JsString, f64) = (smelt_text!("post").clone(), 1.0);
     let _smelt_tmp_2: SmeltList<(JsString, f64)> = SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_0, _smelt_tmp_1]; smelt_list_items });
     let _smelt_tmp_3: (f64, SmeltList<(JsString, f64)>) = (0.0, _smelt_tmp_2);
-    let _smelt_tmp_4: (JsString, f64) = (JsString::from("tag"), 2.0);
+    let _smelt_tmp_4: (JsString, f64) = (smelt_text!("tag").clone(), 2.0);
     let _smelt_tmp_5: SmeltList<(JsString, f64)> = SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_4]; smelt_list_items });
     let _smelt_tmp_6: (f64, SmeltList<(JsString, f64)>) = (1.0, _smelt_tmp_5);
-    let _smelt_tmp_7: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SmeltRecord::from([(JsString::from("/users/:id/posts/:post"), _smelt_tmp_3), (JsString::from("/tags/:tag"), _smelt_tmp_6)]);
+    let _smelt_tmp_7: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SmeltRecord::from([(smelt_text!("/users/:id/posts/:post").clone(), _smelt_tmp_3), (smelt_text!("/tags/:tag").clone(), _smelt_tmp_6)]);
     return _smelt_tmp_7;
 }
 
@@ -6060,28 +6073,28 @@ fn main() {
     let _smelt_tmp_22: JsString;
     SMELT_GLOBAL_PATHS_0.with(|_| ());
     let replacement: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items });
-    let _smelt_tmp_3: SmeltRecord<JsString, f64> = param_index_map(&JsString::from("/users/:id/posts/:post"));
+    let _smelt_tmp_3: SmeltRecord<JsString, f64> = param_index_map(smelt_text!("/users/:id/posts/:post"));
     _smelt_tmp_4 = JsString::from(smelt_json_stringify(&_smelt_tmp_3.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
-    let _smelt_tmp_6: SmeltRecord<JsString, f64> = param_index_map(&JsString::from("/tags/:tag"));
+    let _smelt_tmp_6: SmeltRecord<JsString, f64> = param_index_map(smelt_text!("/tags/:tag"));
     _smelt_tmp_7 = JsString::from(smelt_json_stringify(&_smelt_tmp_6.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
-    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("b").clone(), smelt_text!("c").clone()]; smelt_list_items });
     let _smelt_tmp_10: JsString = visit_order(&_smelt_tmp_9);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
-    _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
+    _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("b").clone(), smelt_text!("c").clone()]; smelt_list_items });
     let _smelt_tmp_13: JsString = forward_order(&_smelt_tmp_12);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 10.0]; smelt_list_items });
     let _smelt_tmp_16: f64 = last_minus_rest(&_smelt_tmp_15);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_16))); };
-    let _smelt_tmp_18: f64 = handler_index(&JsString::from("/tags/:tag"));
+    let _smelt_tmp_18: f64 = handler_index(smelt_text!("/tags/:tag"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_18))); };
     _smelt_tmp_21 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64, _arg0: &SmeltList<f64>| {
     let _smelt_tmp_2: f64 = closure_arg_0 + closure_arg_1;
     _smelt_tmp_2
     }); let smelt_array = &replacement; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_22 = JsString::join(_smelt_tmp_21.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    _smelt_tmp_22 = JsString::join(_smelt_tmp_21.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     return;
 }
@@ -6119,7 +6132,7 @@ pub(crate) fn visit_order(items: &SmeltList<JsString>) -> JsString {
     let _smelt_tmp_3: JsString = closure_arg_0 + &closure_arg_1;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2));
     _smelt_tmp_4
-    }); items.borrow().iter().enumerate().rev().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &items; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
+    }); items.borrow().iter().enumerate().rev().fold(smelt_text!("").clone(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &items; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
     return _smelt_tmp_2;
 }
 
@@ -6128,7 +6141,7 @@ pub(crate) fn forward_order(items: &SmeltList<JsString>) -> JsString {
     let _smelt_tmp_3: JsString = closure_arg_0 + &closure_arg_1;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2));
     _smelt_tmp_4
-    }); items.borrow().iter().enumerate().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &items; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
+    }); items.borrow().iter().enumerate().fold(smelt_text!("").clone(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &items; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
     return _smelt_tmp_2;
 }
 

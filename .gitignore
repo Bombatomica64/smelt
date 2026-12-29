@@ -119,3 +119,7 @@ __pycache__/
 # The pinned AnTT library and the rendered shared cases, both put here by scripts/check_proofs.py.
 /proofs/.antt/
 /proofs/src/Cases.antt
+
+# Declarations that `smelt build` writes beside an example's source.
+/examples/**/input.d.ts
+/examples/**/input.pyi

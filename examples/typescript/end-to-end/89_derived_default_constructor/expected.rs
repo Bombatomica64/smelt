@@ -784,6 +784,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -1072,7 +1085,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_7), smelt_console_number(point.x), smelt_console_number(point.y), smelt_console_number(point.z))); };
     let _smelt_tmp_9: Labelled = Labelled::new(None::<JsString>);
     _smelt_tmp_10 = _smelt_tmp_9.tag.clone();
-    let _smelt_tmp_11: Labelled = Labelled::new(Some(JsString::from("here")));
+    let _smelt_tmp_11: Labelled = Labelled::new(Some(smelt_text!("here").clone()));
     _smelt_tmp_12 = _smelt_tmp_11.tag.clone();
     let _smelt_tmp_13: Labelled = Labelled::new(None::<JsString>);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_10), SmeltFormatArg::Text(&_smelt_tmp_12), SmeltFormatArg::Bool(_smelt_tmp_13.seen)]); };
@@ -1090,12 +1103,12 @@ fn main() {
 impl Base {
     fn new() -> Self {
     let mut this: Self = Base { label: JsString::new() };
-    this.label = JsString::from("base");
+    this.label = smelt_text!("base").clone();
     return this;
     }
     fn describe(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from("Base(") + &self.label;
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(")");
+    let _smelt_tmp_1: JsString = smelt_text!("Base(").clone() + &self.label;
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!(")");
     return _smelt_tmp_2;
     }
 }
@@ -1110,12 +1123,12 @@ impl Derived {
     }
     fn __smelt_init_Base(smelt_receiver: Self) -> Self {
     let mut this: Self = smelt_receiver;
-    this.label = JsString::from("base");
+    this.label = smelt_text!("base").clone();
     return this;
     }
     fn describe(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from("Base(") + &self.label;
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(")");
+    let _smelt_tmp_1: JsString = smelt_text!("Base(").clone() + &self.label;
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!(")");
     return _smelt_tmp_2;
     }
 }
@@ -1156,7 +1169,7 @@ impl Point3 {
 impl Tagged {
     fn new(tag: Option<JsString>) -> Self {
     let mut this: Self = Tagged { tag: JsString::new() };
-    let tag_1: JsString = tag.unwrap_or(JsString::from("none"));
+    let tag_1: JsString = tag.unwrap_or(smelt_text!("none").clone());
     this.tag = tag_1;
     return this;
     }
@@ -1172,7 +1185,7 @@ impl Labelled {
     }
     fn __smelt_init_Tagged(smelt_receiver: Self, tag: Option<JsString>) -> Self {
     let mut this: Self = smelt_receiver;
-    let tag_1: JsString = tag.unwrap_or(JsString::from("none"));
+    let tag_1: JsString = tag.unwrap_or(smelt_text!("none").clone());
     this.tag = tag_1;
     return this;
     }

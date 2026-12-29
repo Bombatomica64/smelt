@@ -5356,6 +5356,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5900,44 +5913,44 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_43: JsString;
     let _smelt_tmp_44: JsString;
     let _smelt_tmp_51: ();
-    let mut buffer: SmeltList<SmeltUnion2> = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion2> = vec![SmeltUnion2::M0(JsString::from("head"))]; smelt_list_items });
+    let mut buffer: SmeltList<SmeltUnion2> = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion2> = vec![SmeltUnion2::M0(smelt_text!("head").clone())]; smelt_list_items });
     let __smelt_held: SmeltUnion2 = buffer.borrow()[0].clone();
     let _smelt_tmp_8: bool = matches!(&__smelt_held, SmeltUnion2::M0(_));
     if _smelt_tmp_8 {
     _smelt_tmp_10 = match __smelt_held { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("string", "object") };
-    _smelt_tmp_9 = _smelt_tmp_10 + &JsString::from("-tail");
+    _smelt_tmp_9 = _smelt_tmp_10 + smelt_text!("-tail");
     } else {
     let _smelt_tmp_12: SmeltFuture<JsString> = match __smelt_held { SmeltUnion2::M0(value) => SmeltFuture::<JsString>::resolved(value), SmeltUnion2::M1(value) => value };
     _smelt_tmp_13 = JsString::from("[object Promise]".to_owned());
-    _smelt_tmp_9 = _smelt_tmp_13 + &JsString::from("-tail");
+    _smelt_tmp_9 = _smelt_tmp_13 + smelt_text!("-tail");
     }
     { let smelt_assign_value = SmeltUnion2::M0(_smelt_tmp_9); buffer.borrow_mut()[0] = smelt_assign_value; }
     __smelt_held_1 = buffer.borrow()[0].clone();
     _smelt_tmp_15 = matches!(&__smelt_held_1, SmeltUnion2::M0(_));
     if _smelt_tmp_15 {
     _smelt_tmp_17 = match __smelt_held_1 { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("string", "object") };
-    _smelt_tmp_16 = _smelt_tmp_17 + &JsString::from("!");
+    _smelt_tmp_16 = _smelt_tmp_17 + smelt_text!("!");
     } else {
     let _smelt_tmp_19: SmeltFuture<JsString> = match __smelt_held_1 { SmeltUnion2::M0(value) => SmeltFuture::<JsString>::resolved(value), SmeltUnion2::M1(value) => value };
     _smelt_tmp_20 = JsString::from("[object Promise]".to_owned());
-    _smelt_tmp_16 = _smelt_tmp_20 + &JsString::from("!");
+    _smelt_tmp_16 = _smelt_tmp_20 + smelt_text!("!");
     }
     { let smelt_assign_value = SmeltUnion2::M0(_smelt_tmp_16); buffer.borrow_mut()[0] = smelt_assign_value; }
     _smelt_tmp_22 = (usize::try_from(0_i64).ok()).and_then(|smelt_index| buffer.borrow().get(smelt_index).cloned());
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_22 { Some(smelt_value) => format!("{}", smelt_value.clone().into_smelt_unknown()), None => "undefined".to_owned() })); };
     _smelt_tmp_24 = (usize::try_from(0_i64).ok()).and_then(|smelt_index| buffer.borrow().get(smelt_index).cloned());
-    joined = JsString::from(_smelt_tmp_24.map_or_else(|| "undefined".to_owned(), |smelt_value| match smelt_value.into_smelt_unknown() { SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() })) + &JsString::from(" and more");
+    joined = JsString::from(_smelt_tmp_24.map_or_else(|| "undefined".to_owned(), |smelt_value| match smelt_value.into_smelt_unknown() { SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() })) + smelt_text!(" and more");
     let _ = { smelt_console_log(format_args!("{}", joined)); };
     _smelt_tmp_27 = (usize::try_from(0_i64).ok()).and_then(|smelt_index| buffer.borrow().get(smelt_index).cloned());
-    _smelt_tmp_28 = JsString::from("prefix:") + &JsString::from(_smelt_tmp_27.map_or_else(|| "undefined".to_owned(), |smelt_value| match smelt_value.into_smelt_unknown() { SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }));
+    _smelt_tmp_28 = smelt_text!("prefix:").clone() + &JsString::from(_smelt_tmp_27.map_or_else(|| "undefined".to_owned(), |smelt_value| match smelt_value.into_smelt_unknown() { SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
-    let _smelt_tmp_30: SmeltFuture<JsString> = SmeltFuture::resolved(JsString::from("second"));
-    with_promise = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion2> = vec![SmeltUnion2::M0(JsString::from("first")), SmeltUnion2::M1(_smelt_tmp_30)]; smelt_list_items });
+    let _smelt_tmp_30: SmeltFuture<JsString> = SmeltFuture::resolved(smelt_text!("second").clone());
+    with_promise = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion2> = vec![SmeltUnion2::M0(smelt_text!("first").clone()), SmeltUnion2::M1(_smelt_tmp_30)]; smelt_list_items });
     _smelt_tmp_32 = (usize::try_from(1_i64).ok()).and_then(|smelt_index| with_promise.borrow().get(smelt_index).cloned());
-    _smelt_tmp_33 = JsString::from("tagged:") + &JsString::from(_smelt_tmp_32.map_or_else(|| "undefined".to_owned(), |smelt_value| match smelt_value.into_smelt_unknown() { SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }));
+    _smelt_tmp_33 = smelt_text!("tagged:").clone() + &JsString::from(_smelt_tmp_32.map_or_else(|| "undefined".to_owned(), |smelt_value| match smelt_value.into_smelt_unknown() { SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
-    acc = SmeltUnion5::M0(JsString::from("n="));
-    _smelt_tmp_36 = match &acc { SmeltUnion5::M0(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion5::M1(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)) } + &JsString::from("1");
+    acc = SmeltUnion5::M0(smelt_text!("n=").clone());
+    _smelt_tmp_36 = match &acc { SmeltUnion5::M0(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion5::M1(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)) } + smelt_text!("1");
     acc = SmeltUnion5::M0(_smelt_tmp_36);
     _smelt_tmp_37 = match acc { SmeltUnion5::M0(value) => value, SmeltUnion5::M1(_) => smelt_throw_union_arm("string", "number") };
     _smelt_tmp_38 = _smelt_tmp_37 + &JsString::from(smelt_number_to_string(2.0));
@@ -5948,7 +5961,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_41 = match acc { SmeltUnion5::M0(value) => value, SmeltUnion5::M1(_) => smelt_throw_union_arm("string", "number") };
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_41)); };
     mixed = SmeltUnion5::M1(10.0);
-    _smelt_tmp_43 = match &mixed { SmeltUnion5::M0(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion5::M1(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)) } + &JsString::from("x");
+    _smelt_tmp_43 = match &mixed { SmeltUnion5::M0(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion5::M1(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)) } + smelt_text!("x");
     mixed = SmeltUnion5::M0(_smelt_tmp_43);
     _smelt_tmp_44 = match mixed { SmeltUnion5::M0(value) => value, SmeltUnion5::M1(_) => smelt_throw_union_arm("string", "number") };
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_44)); };
@@ -5971,7 +5984,7 @@ use super::*;
 
 pub(crate) fn describe(parts: &SmeltList<SmeltUnion2>, index: f64) -> JsString {
     let _smelt_tmp_2: Option<SmeltUnion2> = (usize::try_from({ let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }).ok()).and_then(|smelt_index| (*parts).borrow().get(smelt_index).cloned());
-    let _smelt_tmp_3: JsString = JsString::from("[") + &JsString::from(_smelt_tmp_2.map_or_else(|| "undefined".to_owned(), |smelt_value| match smelt_value.into_smelt_unknown() { SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }));
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from("]");
+    let _smelt_tmp_3: JsString = smelt_text!("[").clone() + &JsString::from(_smelt_tmp_2.map_or_else(|| "undefined".to_owned(), |smelt_value| match smelt_value.into_smelt_unknown() { SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }));
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + smelt_text!("]");
     return _smelt_tmp_4;
 }

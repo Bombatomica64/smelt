@@ -754,6 +754,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -910,14 +923,14 @@ fn main() {
     let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(Session) -> JsString>;
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_19: f64;
-    let _smelt_tmp_4: Route = Route::new(JsString::from("/users"));
+    let _smelt_tmp_4: Route = Route::new(smelt_text!("/users").clone());
     route = _smelt_tmp_4;
     let _smelt_tmp_5: JsString = route.describe();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    let _smelt_tmp_7: Session = Session::new(JsString::from("s1"));
+    let _smelt_tmp_7: Session = Session::new(smelt_text!("s1").clone());
     session = _smelt_tmp_7;
     _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: Session| {
-    let _smelt_tmp_1: JsString = JsString::from("renewed ") + &closure_arg_0.0.borrow().name;
+    let _smelt_tmp_1: JsString = smelt_text!("renewed ").clone() + &closure_arg_0.0.borrow().name;
     _smelt_tmp_1
     });
     session.0.borrow_mut().renew = Some(_smelt_tmp_8);
@@ -926,11 +939,11 @@ fn main() {
     _smelt_tmp_11 = session.0.borrow().renew.clone().unwrap_or_else(|| smelt_throw_absent("session.renew is not a function"));
     _smelt_tmp_12 = (_smelt_tmp_11)(session);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
-    let _smelt_tmp_14: Cell<JsString> = Cell::new(JsString::from("held"));
+    let _smelt_tmp_14: Cell<JsString> = Cell::new(smelt_text!("held").clone());
     cell = _smelt_tmp_14;
     let _smelt_tmp_15: JsString = cell.get();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
-    let _smelt_tmp_17: Pair<f64> = Pair::new(41.0, JsString::from("/posts"));
+    let _smelt_tmp_17: Pair<f64> = Pair::new(41.0, smelt_text!("/posts").clone());
     pair = _smelt_tmp_17;
     let _smelt_tmp_18: f64 = pair.carried();
     _smelt_tmp_19 = _smelt_tmp_18 + 1.0;
@@ -947,7 +960,7 @@ impl Route {
     return this;
     }
     fn describe(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from("route ") + &self.path;
+    let _smelt_tmp_1: JsString = smelt_text!("route ").clone() + &self.path;
     return _smelt_tmp_1;
     }
 }
@@ -960,7 +973,7 @@ impl Session {
     return this;
     }
     fn label(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from("session ") + &self.0.borrow().name;
+    let _smelt_tmp_1: JsString = smelt_text!("session ").clone() + &self.0.borrow().name;
     return _smelt_tmp_1;
     }
 }

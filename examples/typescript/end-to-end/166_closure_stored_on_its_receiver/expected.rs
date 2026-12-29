@@ -5707,6 +5707,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6276,7 +6289,7 @@ fn main() {
     field = _smelt_tmp_9;
     let _smelt_tmp_10 = escape_nested();
     nested = _smelt_tmp_10;
-    _smelt_tmp_11 = (field)(JsString::from("z"));
+    _smelt_tmp_11 = (field)(smelt_text!("z").clone());
     _smelt_tmp_12 = (nested)();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(total), _smelt_tmp_11, _smelt_tmp_12)); };
     let _smelt_tmp_14: JsString = subclass_field();
@@ -6292,8 +6305,8 @@ impl Ctx {
     return this;
     }
     fn json(&self, body: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(self.0.borrow().status));
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
+    let _smelt_tmp_2: JsString = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(self.0.borrow().status));
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + smelt_text!(":");
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &body;
     return _smelt_tmp_4;
     }
@@ -6301,7 +6314,7 @@ impl Ctx {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_self = self.clone();
     move || {
-    let _smelt_tmp_1: JsString = JsString::from("later ") + &JsString::from(smelt_number_to_string(smelt_self.0.borrow().status));
+    let _smelt_tmp_1: JsString = smelt_text!("later ").clone() + &JsString::from(smelt_number_to_string(smelt_self.0.borrow().status));
     _smelt_tmp_1
     }
 });
@@ -6337,8 +6350,8 @@ impl Sub {
     return this;
     }
     fn json(&self, body: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(self.0.borrow().status));
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
+    let _smelt_tmp_2: JsString = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(self.0.borrow().status));
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + smelt_text!(":");
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &body;
     return _smelt_tmp_4;
     }
@@ -6346,7 +6359,7 @@ impl Sub {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_self = self.clone();
     move || {
-    let _smelt_tmp_1: JsString = JsString::from("later ") + &JsString::from(smelt_number_to_string(smelt_self.0.borrow().status));
+    let _smelt_tmp_1: JsString = smelt_text!("later ").clone() + &JsString::from(smelt_number_to_string(smelt_self.0.borrow().status));
     _smelt_tmp_1
     }
 });
@@ -6378,7 +6391,7 @@ pub(crate) fn use_once(code: f64) -> JsString {
     c = _smelt_tmp_2;
     _smelt_tmp_3 = c.0.borrow().status + 1.0;
     c.0.borrow_mut().status = _smelt_tmp_3;
-    let _smelt_tmp_4: JsString = c.json(JsString::from("x"));
+    let _smelt_tmp_4: JsString = c.json(smelt_text!("x").clone());
     return _smelt_tmp_4;
 }
 
@@ -6407,9 +6420,9 @@ pub(crate) fn subclass_field() -> JsString {
     let _smelt_tmp_1: Sub = Sub::new(3.0);
     s = _smelt_tmp_1;
     s.0.borrow_mut().status = 4.0;
-    let _smelt_tmp_2: JsString = s.json(JsString::from("s"));
-    _smelt_tmp_3 = JsString::new() + &_smelt_tmp_2;
-    _smelt_tmp_4 = _smelt_tmp_3 + &JsString::from(" ");
+    let _smelt_tmp_2: JsString = s.json(smelt_text!("s").clone());
+    _smelt_tmp_3 = smelt_text!("").clone() + &_smelt_tmp_2;
+    _smelt_tmp_4 = _smelt_tmp_3 + smelt_text!(" ");
     _smelt_tmp_5 = _smelt_tmp_4 + &JsString::from(smelt_number_to_string(s.0.borrow().extra));
     return _smelt_tmp_5;
 }

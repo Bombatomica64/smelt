@@ -850,6 +850,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -1197,18 +1210,18 @@ fn main() {
     let _smelt_tmp_19: SmeltList<bool>;
     let _smelt_tmp_21: bool;
     let _smelt_tmp_23: f64;
-    let _smelt_tmp_4: Slot<bool, JsString, f64> = Slot::new(true, JsString::from("one"), 1.0);
+    let _smelt_tmp_4: Slot<bool, JsString, f64> = Slot::new(true, smelt_text!("one").clone(), 1.0);
     let _smelt_tmp_5: Holder = Holder::new(_smelt_tmp_4);
     holder = _smelt_tmp_5;
     let _smelt_tmp_6: JsString = holder.describe();
     _smelt_tmp_7 = holder.slot.clone();
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_6), SmeltFormatArg::Bool(_smelt_tmp_7.first)]); };
-    let _smelt_tmp_9: Slot<bool, JsString, f64> = relabel(&holder.slot, JsString::from("two"));
+    let _smelt_tmp_9: Slot<bool, JsString, f64> = relabel(&holder.slot, smelt_text!("two").clone());
     relabelled = _smelt_tmp_9;
     let _smelt_tmp_10: JsString = relabelled.label();
     let _smelt_tmp_11: f64 = relabelled.count();
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_10), SmeltFormatArg::Number(_smelt_tmp_11), SmeltFormatArg::Bool(relabelled.first)]); };
-    let _smelt_tmp_13: Config<JsString, f64> = Config::new(JsString::from("width"), 42.0);
+    let _smelt_tmp_13: Config<JsString, f64> = Config::new(smelt_text!("width").clone(), 42.0);
     config = _smelt_tmp_13;
     let _smelt_tmp_14: JsString = config.name();
     let _smelt_tmp_15: f64 = config.amount();
@@ -1254,7 +1267,7 @@ impl Holder {
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_2: JsString = self.slot.label();
     _smelt_tmp_3 = _smelt_tmp_2.to_upper_case();
-    _smelt_tmp_4 = _smelt_tmp_3 + &JsString::from(":");
+    _smelt_tmp_4 = _smelt_tmp_3 + smelt_text!(":");
     let _smelt_tmp_6: f64 = self.slot.count();
     _smelt_tmp_7 = _smelt_tmp_6 + 1.0;
     _smelt_tmp_8 = _smelt_tmp_4 + &JsString::from(smelt_number_to_string(_smelt_tmp_7));
@@ -1309,7 +1322,7 @@ pub(crate) fn read_config(input: &Config<JsString, f64>) -> JsString {
     let _smelt_tmp_2: JsString;
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_1: JsString = input.name();
-    _smelt_tmp_2 = _smelt_tmp_1 + &JsString::from("=");
+    _smelt_tmp_2 = _smelt_tmp_1 + smelt_text!("=");
     let _smelt_tmp_3: f64 = input.amount();
     _smelt_tmp_4 = _smelt_tmp_2 + &JsString::from(smelt_number_to_string(_smelt_tmp_3));
     return _smelt_tmp_4;

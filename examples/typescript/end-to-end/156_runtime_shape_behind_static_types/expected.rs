@@ -5289,6 +5289,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5784,7 +5797,7 @@ pub(crate) fn later() -> SmeltFuture<Reply> {
     let _smelt_tmp_0 = ::std::rc::Rc::new(|closure_arg_0: ::std::rc::Rc<dyn Fn(Reply) -> ()>| {
     let _smelt_tmp_1 = ::std::rc::Rc::new(move || {
     let _smelt_tmp_2: ();
-    let _smelt_tmp_1: Reply = Reply::new(JsString::from("late reply"));
+    let _smelt_tmp_1: Reply = Reply::new(smelt_text!("late reply").clone());
     _smelt_tmp_2 = (closure_arg_0)(_smelt_tmp_1);
     ()
     });
@@ -5846,14 +5859,14 @@ pub(crate) async fn entry() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_16 = absent.is_none();
     let _ = { smelt_console_log(format_args!("{} {}", match &present { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, _smelt_tmp_16)); };
     _smelt_tmp_18 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: Option<JsString>| {
-    let _smelt_tmp_2: JsString = JsString::from("hello ") + &closure_arg_0;
-    let _smelt_tmp_3: JsString = closure_arg_1.unwrap_or(JsString::from("!"));
+    let _smelt_tmp_2: JsString = smelt_text!("hello ").clone() + &closure_arg_0;
+    let _smelt_tmp_3: JsString = closure_arg_1.unwrap_or(smelt_text!("!").clone());
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4
     });
     _smelt_tmp_19 = { let _smelt_adapted_callback = _smelt_tmp_18; let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: JsString| (_smelt_adapted_callback)(smelt_arg0, None::<JsString>)); smelt_register_narrowed_callable(&smelt_adapted, { let smelt_function_value = smelt_identity_source; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); let smelt_given1 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_function_value)(match smelt_not_null(smelt_given0.unwrap_or(SmeltUnknown::Undefined), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }, smelt_given1.map_or(None::<JsString>, |smelt_value| if smelt_unknown_is_nullish(&smelt_value) { None } else { Some(match smelt_value { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }) }))).into())) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } }); smelt_adapted };
     greet = _smelt_tmp_19;
-    _smelt_tmp_20 = (greet)(JsString::from("smelt"));
+    _smelt_tmp_20 = (greet)(smelt_text!("smelt").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     return Ok(());
 }

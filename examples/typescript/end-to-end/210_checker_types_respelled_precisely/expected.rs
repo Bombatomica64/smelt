@@ -5939,6 +5939,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -6619,7 +6632,7 @@ pub(crate) fn apply<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
 }
 
 pub(crate) fn tag(n: f64) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from("item_") + &JsString::from(smelt_number_to_string(n));
+    let _smelt_tmp_1: JsString = smelt_text!("item_").clone() + &JsString::from(smelt_number_to_string(n));
     return _smelt_tmp_1;
 }
 
@@ -6661,8 +6674,8 @@ pub(crate) fn run() -> () {
     let _smelt_tmp_3: f64 = keep(&_smelt_tmp_2, 9.0);
     _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
     let _smelt_tmp_5: f64 = keep(&_smelt_tmp_4, 9.0);
-    _smelt_tmp_6 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items });
-    let _smelt_tmp_7: JsString = keep(&_smelt_tmp_6, JsString::from("z"));
+    _smelt_tmp_6 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone()]; smelt_list_items });
+    let _smelt_tmp_7: JsString = keep(&_smelt_tmp_6, smelt_text!("z").clone());
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_3), smelt_console_number(_smelt_tmp_5), _smelt_tmp_7)); };
     let _smelt_tmp_10: JsString = apply(41.0, &|&closure_arg_0: &f64| -> JsString {
     let _smelt_tmp_1: f64 = closure_arg_0 + 1.0;
@@ -6671,20 +6684,20 @@ pub(crate) fn run() -> () {
     });
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     let _smelt_tmp_12: JsString = tag(7.0);
-    let _smelt_tmp_13: JsString = shout(&JsString::from("hi"));
+    let _smelt_tmp_13: JsString = shout(smelt_text!("hi"));
     labelled = SmeltRecord386ec0d793bf9f3f(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord386ec0d793bf9f3fInner { label: _smelt_tmp_12, loud: _smelt_tmp_13, size: 2.0 })));
     _smelt_tmp_15 = labelled.0.borrow().size + 1.0;
     labelled.0.borrow_mut().size = _smelt_tmp_15;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&labelled.0.borrow().label.clone()), SmeltFormatArg::Text(&labelled.0.borrow().loud.clone()), SmeltFormatArg::Number(labelled.0.borrow().size)]); };
-    _smelt_tmp_17 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y"), JsString::from("x")]; smelt_list_items });
+    _smelt_tmp_17 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("x").clone(), smelt_text!("y").clone(), smelt_text!("x").clone()]; smelt_list_items });
     let _smelt_tmp_18: SmeltRecord<JsString, f64> = tally(&_smelt_tmp_17);
     counts = _smelt_tmp_18;
-    counts.insert(JsString::from("z"), 0.0);
-    _smelt_tmp_19 = counts.get(&JsString::from("x"));
-    _smelt_tmp_20 = counts.get(&JsString::from("y"));
-    _smelt_tmp_21 = counts.get(&JsString::from("z"));
+    counts.insert(smelt_text!("z").clone(), 0.0);
+    _smelt_tmp_19 = counts.get(smelt_text!("x"));
+    _smelt_tmp_20 = counts.get(smelt_text!("y"));
+    _smelt_tmp_21 = counts.get(smelt_text!("z"));
     _smelt_tmp_22 = Into::<SmeltList<_>>::into(counts.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&counts, smelt_key)).collect::<Vec<_>>());
-    _smelt_tmp_23 = JsString::join(_smelt_tmp_22.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_23 = JsString::join(_smelt_tmp_22.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{} {} {} {}", match &_smelt_tmp_19 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_20 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_21 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, _smelt_tmp_23)); };
     return;
 }

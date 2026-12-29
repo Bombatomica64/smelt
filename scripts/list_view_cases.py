@@ -130,7 +130,7 @@ RUNS = {
     "value_getter": ("const g = computed(i);", "n += Object.values(g).length;"),
     "entry_getter": ("const g = computed(i);", "n += Object.entries(g).length;"),
     "json_getter": ("const g = computed(i);", "n += JSON.stringify(g).length;"),
-    "cloned_getter": ("const g = computed(i);", "n += structuredClone(g).at;"),
+    "cloned_getter": ("const g = computed(i);", "n += structuredClone(g as any).at;"),
     "reflected_getter": (
         "const g = computed(i);",
         'n += Number(Reflect.get(g, "at"));',

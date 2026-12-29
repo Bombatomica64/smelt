@@ -120,7 +120,7 @@ use crate::list_escape::{
 };
 use crate::{
     BasicBlock, BuiltinFn, Callee, ClosureId, Constant, FuncId, GlobalProjection, LocalDecl,
-    LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
+    LocalId, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
 /// How codegen may read an element of one list local in one body.
@@ -802,8 +802,8 @@ struct Analysis<'mir> {
     stored_getters: bool,
     /// The classes and interfaces no list is an instance of.
     not_lists: HashSet<Symbol>,
-    /// The declared type of every `(class or interface, field)`. A field a
-    /// class inherits has no entry.
+    /// The declared type of every `(class or interface, field)`, inherited
+    /// ones included.
     field_types: HashMap<Member, TypeId>,
     /// Classes an instance of which may convert itself to a primitive.
     converting_classes: HashSet<Symbol>,
@@ -2426,21 +2426,36 @@ fn accessors(mir: &Mir) -> Accessors {
     found
 }
 
-/// The declared type of each field, by class or interface and field name.
+/// The declared type of each field, by class or interface and field name. An
+/// inherited field has the type that the nearest base declares.
 fn field_types(mir: &Mir) -> HashMap<Member, TypeId> {
-    let classes = mir.classes.iter().map(|class| (class.name, &class.fields));
-    let interfaces = mir
-        .interfaces
+    let classes = mir
+        .classes
         .iter()
-        .map(|interface| (interface.name, &interface.fields));
-    classes
-        .chain(interfaces)
-        .flat_map(|(owner, fields)| {
-            fields
-                .iter()
-                .map(move |field| ((owner, field.name), field.ty))
-        })
-        .collect()
+        .map(|class| (class.name, (&class.fields, class.program_bases())));
+    let interfaces = mir.interfaces.iter().map(|interface| {
+        let parents = interface.extends.iter().map(|heritage| heritage.parent);
+        (interface.name, (&interface.fields, parents.collect()))
+    });
+    let declared: HashMap<Symbol, (&Vec<MirField>, Vec<Symbol>)> =
+        classes.chain(interfaces).collect();
+    let mut found = HashMap::new();
+    for owner in declared.keys() {
+        let mut seen = HashSet::new();
+        let mut open = VecDeque::from([*owner]);
+        while let Some(name) = open.pop_front() {
+            if !seen.insert(name) {
+                continue;
+            }
+            if let Some((fields, bases)) = declared.get(&name) {
+                for field in *fields {
+                    found.entry((*owner, field.name)).or_insert(field.ty);
+                }
+                open.extend(bases);
+            }
+        }
+    }
+    found
 }
 
 /// The names of the members JavaScript and Python convert an object with.

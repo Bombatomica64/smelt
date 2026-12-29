@@ -5347,6 +5347,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5799,10 +5812,10 @@ pub(crate) async fn work(kind: JsString) -> Result<JsString, Box<dyn std::error:
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_1: bool = kind == "bad";
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = JsString::from("failed:") + &kind;
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String(_smelt_tmp_2.into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])))));
+    _smelt_tmp_2 = smelt_text!("failed:").clone() + &kind;
+    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(_smelt_tmp_2.into())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
     }
-    _smelt_tmp_5 = JsString::from("ok:") + &kind;
+    _smelt_tmp_5 = smelt_text!("ok:").clone() + &kind;
     return Ok(_smelt_tmp_5);
 }
 
@@ -5818,37 +5831,37 @@ pub(crate) async fn run() -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_19: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
     let _smelt_tmp_22: SmeltList<JsString>;
     let _smelt_tmp_23: JsString;
-    let _smelt_tmp_4 = SmeltFuture::from_future_primed(Box::pin(work(JsString::from("bad"))));
+    let _smelt_tmp_4 = SmeltFuture::from_future_primed(Box::pin(work(smelt_text!("bad").clone())));
     _smelt_tmp_5 = ::std::rc::Rc::new(|| {
-    JsString::from("typed:recovered")
+    smelt_text!("typed:recovered").clone()
     });
     let _smelt_tmp_6: SmeltFuture<JsString> = { let smelt_promise_callback = _smelt_tmp_5; let smelt_reaction_source = _smelt_tmp_4; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { match smelt_source.smelt_reaction_read().await { Ok(smelt_value) => Ok::<_, Box<dyn std::error::Error>>(smelt_value), Err(smelt_error) => { let smelt_callback_value = ({ let _ = smelt_thrown_value(&*smelt_error); (smelt_promise_callback)() }); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) } } })) };
     recovered = _smelt_tmp_6.await?;
-    let _smelt_tmp_8 = SmeltFuture::from_future_primed(Box::pin(work(JsString::from("kept"))));
+    let _smelt_tmp_8 = SmeltFuture::from_future_primed(Box::pin(work(smelt_text!("kept").clone())));
     _smelt_tmp_9 = ::std::rc::Rc::new(|| {
-    JsString::from("not reached")
+    smelt_text!("not reached").clone()
     });
     let _smelt_tmp_10: SmeltFuture<JsString> = { let smelt_promise_callback = _smelt_tmp_9; let smelt_reaction_source = _smelt_tmp_8; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { match smelt_source.smelt_reaction_read().await { Ok(smelt_value) => Ok::<_, Box<dyn std::error::Error>>(smelt_value), Err(smelt_error) => { let smelt_callback_value = ({ let _ = smelt_thrown_value(&*smelt_error); (smelt_promise_callback)() }); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) } } })) };
     untouched = _smelt_tmp_10.await?;
-    let _smelt_tmp_12 = SmeltFuture::from_future_primed(Box::pin(work(JsString::from("mapped"))));
+    let _smelt_tmp_12 = SmeltFuture::from_future_primed(Box::pin(work(smelt_text!("mapped").clone())));
     _smelt_tmp_13 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = closure_arg_0 + &JsString::from("/then");
+    let _smelt_tmp_1: JsString = closure_arg_0 + smelt_text!("/then");
     _smelt_tmp_1
     });
     let _smelt_tmp_14: SmeltFuture<JsString> = { let smelt_promise_callback = _smelt_tmp_13; let smelt_reaction_source = _smelt_tmp_12; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = (smelt_promise_callback)(smelt_value); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
     mapped = _smelt_tmp_14.await?;
-    let _smelt_tmp_16 = SmeltFuture::from_future_primed(Box::pin(work(JsString::from("bad"))));
+    let _smelt_tmp_16 = SmeltFuture::from_future_primed(Box::pin(work(smelt_text!("bad").clone())));
     _smelt_tmp_17 = ::std::rc::Rc::new(|| {
-    JsString::from("recovered")
+    smelt_text!("recovered").clone()
     });
     let _smelt_tmp_18: SmeltFuture<JsString> = { let smelt_promise_callback = _smelt_tmp_17; let smelt_reaction_source = _smelt_tmp_16; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { match smelt_source.smelt_reaction_read().await { Ok(smelt_value) => Ok::<_, Box<dyn std::error::Error>>(smelt_value), Err(smelt_error) => { let smelt_callback_value = ({ let _ = smelt_thrown_value(&*smelt_error); (smelt_promise_callback)() }); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) } } })) };
     _smelt_tmp_19 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = closure_arg_0 + &JsString::from("/chained");
+    let _smelt_tmp_1: JsString = closure_arg_0 + smelt_text!("/chained");
     _smelt_tmp_1
     });
     let _smelt_tmp_20: SmeltFuture<JsString> = { let smelt_promise_callback = _smelt_tmp_19; let smelt_reaction_source = _smelt_tmp_18; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = (smelt_promise_callback)(smelt_value); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
     chained = _smelt_tmp_20.await?;
     _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![recovered, untouched, mapped, chained]; smelt_list_items });
-    _smelt_tmp_23 = JsString::join(_smelt_tmp_22.borrow().iter(), &JsString::from(" | "));
+    _smelt_tmp_23 = JsString::join(_smelt_tmp_22.borrow().iter(), smelt_text!(" | "));
     return Ok(_smelt_tmp_23);
 }

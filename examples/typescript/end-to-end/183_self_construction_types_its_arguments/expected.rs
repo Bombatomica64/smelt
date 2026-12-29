@@ -895,6 +895,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -1257,13 +1270,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_3: App<JsString> = a.clone_();
     b = _smelt_tmp_3;
     _smelt_tmp_4 = b.router.clone();
-    _smelt_tmp_5 = (_smelt_tmp_4.add)(JsString::from("GET"), JsString::from("/x"), &JsString::from("h"));
+    _smelt_tmp_5 = (_smelt_tmp_4.add)(smelt_text!("GET").clone(), smelt_text!("/x").clone(), smelt_text!("h"));
     _smelt_tmp_6 = b.router;
-    _smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_6.match_)(JsString::from("GET"), JsString::from("/x")));
-    _smelt_tmp_8 = JsString::join(_smelt_tmp_7.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_6.match_)(smelt_text!("GET").clone(), smelt_text!("/x").clone()));
+    _smelt_tmp_8 = JsString::join(_smelt_tmp_7.borrow().iter(), smelt_text!(","));
     _smelt_tmp_9 = a.router;
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into((_smelt_tmp_9.match_)(JsString::from("GET"), JsString::from("/x")));
-    _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_10 = Into::<SmeltList<_>>::into((_smelt_tmp_9.match_)(smelt_text!("GET").clone(), smelt_text!("/x").clone()));
+    _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_8), SmeltFormatArg::Text(&_smelt_tmp_11)]); };
     return Ok(());
 }
@@ -1271,7 +1284,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl<T: Clone + Default + 'static> ListRouter<T> {
     fn new() -> Self {
     let mut this: Self = ListRouter(::std::rc::Rc::new(::std::cell::RefCell::new(ListRouterInner { name: JsString::new(), items: SmeltList::new(Vec::<T>::new()), _smelt_phantom: ::std::marker::PhantomData })));
-    this.0.borrow_mut().name = JsString::from("list");
+    this.0.borrow_mut().name = smelt_text!("list").clone();
     let _smelt_tmp_1: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items });
     this.0.borrow_mut().items = _smelt_tmp_1;
     return this;

@@ -789,6 +789,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -1047,9 +1060,9 @@ impl<P> PartialEq for GCtx<P> where P: PartialEq {
 }
 
 fn main() {
-    let _smelt_tmp_0: GCtx<JsString> = GCtx::new(JsString::from("/b"));
+    let _smelt_tmp_0: GCtx<JsString> = GCtx::new(smelt_text!("/b").clone());
     let _smelt_tmp_1: JsString = via_alias(&_smelt_tmp_0);
-    let _smelt_tmp_2: GCtx<JsString> = GCtx::new(JsString::from("/:id"));
+    let _smelt_tmp_2: GCtx<JsString> = GCtx::new(smelt_text!("/:id").clone());
     let _smelt_tmp_3: JsString = via_id_alias(&_smelt_tmp_2);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Text(&_smelt_tmp_3)]); };
     return;
@@ -1062,7 +1075,7 @@ impl<P: Clone + Default + 'static> GCtx<P> {
     return this;
     }
     fn text(&self, value: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = value + &JsString::from("!");
+    let _smelt_tmp_2: JsString = value + smelt_text!("!");
     return _smelt_tmp_2;
     }
 }
@@ -1075,11 +1088,11 @@ impl<P: Clone + Default + 'static> GCtx<P> {
 use super::*;
 
 pub(crate) fn via_alias(c: &GCtx<JsString>) -> JsString {
-    let _smelt_tmp_1: JsString = c.text(JsString::from("alias"));
+    let _smelt_tmp_1: JsString = c.text(smelt_text!("alias").clone());
     return _smelt_tmp_1;
 }
 
 pub(crate) fn via_id_alias(c: &GCtx<JsString>) -> JsString {
-    let _smelt_tmp_1: JsString = c.text(JsString::from("id"));
+    let _smelt_tmp_1: JsString = c.text(smelt_text!("id").clone());
     return _smelt_tmp_1;
 }

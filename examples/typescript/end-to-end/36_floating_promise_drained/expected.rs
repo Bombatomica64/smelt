@@ -5265,6 +5265,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5698,7 +5711,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_4: ();
     let _smelt_tmp_0 = SmeltFuture::from_future_primed(Box::pin(later()));
     _smelt_tmp_1 = { smelt_spawn_promise_task(Box::pin(async move { if let Err(smelt_error) = _smelt_tmp_0.await { smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); } })); () };
-    let _ = { smelt_console_log(format_args!("{}", JsString::from("sync tail"))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_text!("sync tail"))); };
     let _smelt_tmp_3: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
     _smelt_tmp_4 = _smelt_tmp_3.await?;
     return Ok(());
@@ -5713,13 +5726,13 @@ smelt_local.block_on(&smelt_runtime, async move {
 use super::*;
 
 pub(crate) async fn greet(name: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: JsString = JsString::from("hello ") + &name;
+    let _smelt_tmp_1: JsString = smelt_text!("hello ").clone() + &name;
     return Ok(_smelt_tmp_1);
 }
 
 pub(crate) async fn later() -> Result<(), Box<dyn std::error::Error>> {
     let message: JsString;
-    let _smelt_tmp_1 = SmeltFuture::from_future_primed(Box::pin(greet(JsString::from("queued"))));
+    let _smelt_tmp_1 = SmeltFuture::from_future_primed(Box::pin(greet(smelt_text!("queued").clone())));
     message = _smelt_tmp_1.await?;
     let _ = { smelt_console_log(format_args!("{}", message)); };
     return Ok(());

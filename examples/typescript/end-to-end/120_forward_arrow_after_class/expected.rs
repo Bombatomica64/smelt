@@ -5348,6 +5348,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5831,7 +5844,7 @@ smelt_local.block_on(&smelt_runtime, async move {
 impl Request {
     fn new() -> Self {
     let mut this: Self = Request { headers: SmeltRecord::new() };
-    let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("content-length"), JsString::from("12")), (JsString::from("accept"), JsString::from("json"))]);
+    let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("content-length").clone(), smelt_text!("12").clone()), (smelt_text!("accept").clone(), smelt_text!("json").clone())]);
     this.headers = _smelt_tmp_1;
     return this;
     }
@@ -5875,10 +5888,10 @@ pub(crate) async fn without_length(req: Request, strip: bool) -> Result<f64, Box
     let _smelt_tmp_3: SmeltRecord<JsString, JsString> = req.all();
     headers = _smelt_tmp_3;
     if strip {
-    _smelt_tmp_4 = { headers.remove(&JsString::from("content-length")); true };
+    _smelt_tmp_4 = { headers.remove(smelt_text!("content-length")); true };
     }
-    let _smelt_tmp_5: Option<JsString> = req.header(JsString::from("accept"));
-    _smelt_tmp_6 = _smelt_tmp_5.unwrap_or(JsString::from("none"));
+    let _smelt_tmp_5: Option<JsString> = req.header(smelt_text!("accept").clone());
+    _smelt_tmp_6 = _smelt_tmp_5.unwrap_or(smelt_text!("none").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     _smelt_tmp_8 = Into::<Vec<_>>::into(headers.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&headers, smelt_key)).collect::<Vec<_>>());
     _smelt_tmp_9 = _smelt_tmp_8.len() as f64;

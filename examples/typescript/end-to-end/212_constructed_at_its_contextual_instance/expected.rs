@@ -5260,6 +5260,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -6101,9 +6114,9 @@ fn main() {
     let _smelt_tmp_4: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_3);
     slot = SmeltRecord8a82cf4ec258a284 { option: SmeltUnion10::M1(_smelt_tmp_4) };
     _smelt_tmp_6 = match slot.option.clone() { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
-    let _smelt_tmp_7: JsString = unwrap_or(slot.option, JsString::from("-"));
+    let _smelt_tmp_7: JsString = unwrap_or(slot.option, smelt_text!("-").clone());
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_6), SmeltFormatArg::Text(&_smelt_tmp_7)]); };
-    _smelt_tmp_9 = SmeltUnion8::M0(JsString::from("a"));
+    _smelt_tmp_9 = SmeltUnion8::M0(smelt_text!("a").clone());
     let _smelt_tmp_10: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_9);
     other = SmeltUnion10::M1(_smelt_tmp_10);
     _smelt_tmp_11 = match other { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
@@ -6113,19 +6126,19 @@ fn main() {
     _smelt_tmp_14 = match other.clone() { SmeltUnion10::M0(value) => value, SmeltUnion10::M1(_) => smelt_throw_union_arm("None", "Some") };
     let _smelt_tmp_15: JsString = _smelt_tmp_14.describe();
     _smelt_tmp_16 = match other { SmeltUnion10::M0(value) => value, SmeltUnion10::M1(_) => smelt_throw_union_arm("None", "Some") };
-    let _smelt_tmp_17: JsString = unwrap_or(SmeltUnion10::M0(_smelt_tmp_16), JsString::from("-"));
+    let _smelt_tmp_17: JsString = unwrap_or(SmeltUnion10::M0(_smelt_tmp_16), smelt_text!("-").clone());
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_15, _smelt_tmp_17)); };
     _smelt_tmp_19 = SmeltUnion8::M1(1.0);
     let _smelt_tmp_20: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_19);
     let _smelt_tmp_21: None_ = None_::new();
-    _smelt_tmp_22 = SmeltUnion8::M0(JsString::from("b"));
+    _smelt_tmp_22 = SmeltUnion8::M0(smelt_text!("b").clone());
     let _smelt_tmp_23: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_22);
     options = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion10> = vec![SmeltUnion10::M1(_smelt_tmp_20), SmeltUnion10::M0(_smelt_tmp_21), SmeltUnion10::M1(_smelt_tmp_23)]; smelt_list_items });
     _smelt_tmp_26 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion10, _arg0: f64, _arg1: &SmeltList<SmeltUnion10>| {
     let _smelt_tmp_1: JsString = match closure_arg_0 { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
     _smelt_tmp_1
     }); let smelt_array = &options; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_27 = JsString::join(_smelt_tmp_26.borrow().iter(), &JsString::from(" "));
+    _smelt_tmp_27 = JsString::join(_smelt_tmp_26.borrow().iter(), smelt_text!(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
     return;
 }
@@ -6138,8 +6151,8 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Some_<T
     }
     fn describe(&self) -> JsString {
     let _smelt_tmp_1: JsString = match (self.value.clone()).smelt_into_shared_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
-    let _smelt_tmp_2: JsString = JsString::from("Some(") + &_smelt_tmp_1;
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(")");
+    let _smelt_tmp_2: JsString = smelt_text!("Some(").clone() + &_smelt_tmp_1;
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + smelt_text!(")");
     return _smelt_tmp_3;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -6157,7 +6170,7 @@ impl None_ {
     return this;
     }
     fn describe(&self) -> JsString {
-    return JsString::from("None");
+    return smelt_text!("None").clone();
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]

@@ -1405,6 +1405,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -1477,17 +1490,17 @@ fn main() {
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_1: Index = Index::new();
     index = _smelt_tmp_1;
-    let _ = index.add(JsString::from("a"));
-    let _ = index.add(JsString::from("c"));
-    _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
+    let _ = index.add(smelt_text!("a").clone());
+    let _ = index.add(smelt_text!("c").clone());
+    _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("b").clone(), smelt_text!("c").clone()]; smelt_list_items });
     let _smelt_tmp_5: SmeltList<JsString> = index.keep(_smelt_tmp_4);
-    _smelt_tmp_6 = JsString::join(_smelt_tmp_5.borrow().iter(), &JsString::from(","));
-    _smelt_tmp_7 = JsString::from("kept: ") + &_smelt_tmp_6;
+    _smelt_tmp_6 = JsString::join(_smelt_tmp_5.borrow().iter(), smelt_text!(","));
+    _smelt_tmp_7 = smelt_text!("kept: ").clone() + &_smelt_tmp_6;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
-    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
-    let _smelt_tmp_10: SmeltList<JsString> = index.label(_smelt_tmp_9, JsString::from("!"));
-    _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from(","));
-    _smelt_tmp_12 = JsString::from("labelled: ") + &_smelt_tmp_11;
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("b").clone()]; smelt_list_items });
+    let _smelt_tmp_10: SmeltList<JsString> = index.label(_smelt_tmp_9, smelt_text!("!").clone());
+    _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), smelt_text!(","));
+    _smelt_tmp_12 = smelt_text!("labelled: ").clone() + &_smelt_tmp_11;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     return;
 }

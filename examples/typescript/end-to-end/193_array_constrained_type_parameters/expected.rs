@@ -5191,6 +5191,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5644,10 +5657,10 @@ fn main() {
     _smelt_tmp_1
     });
     numbers = _smelt_tmp_7;
-    _smelt_tmp_8 = JsString::join(numbers.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    _smelt_tmp_8 = JsString::join(numbers.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     _smelt_tmp_9 = numbers.borrow().get(0).cloned().unwrap_or_else(|| smelt_number_hole()) + 1.0;
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_8, smelt_console_number(_smelt_tmp_9))); };
-    _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("bb"), JsString::from("ccc")]; smelt_list_items });
+    _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("bb").clone(), smelt_text!("ccc").clone()]; smelt_list_items });
     _smelt_tmp_12 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64| {
     let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + closure_arg_1;
@@ -5660,7 +5673,7 @@ fn main() {
     let _smelt_tmp_1: JsString = closure_arg_0.to_upper_case();
     _smelt_tmp_1
     }); let smelt_array = &words; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from(" "));
+    _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), smelt_text!(" "));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![5.0, 1.0, 7.0]; smelt_list_items });
     let _smelt_tmp_20: Vec<f64> = Into::<Vec<_>>::into(drop_while(_smelt_tmp_18, &|&closure_arg_0: &f64, _arg0: f64, _arg1: &SmeltList<f64>| -> bool {
@@ -5671,15 +5684,15 @@ fn main() {
     _smelt_tmp_21 = explicit.len() as f64;
     _smelt_tmp_22 = explicit.get(1).cloned().unwrap_or_else(|| smelt_number_hole()) * 2.0;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_22))); };
-    tagged = SmeltUnion13::M0(JsString::from("label"));
-    _smelt_tmp_24 = matches!(&tagged, SmeltUnion13::M0(smelt_held) if *smelt_held == JsString::from("label"));
+    tagged = SmeltUnion13::M0(smelt_text!("label").clone());
+    _smelt_tmp_24 = matches!(&tagged, SmeltUnion13::M0(smelt_held) if *smelt_held == "label");
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
-    _smelt_tmp_26 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items });
+    _smelt_tmp_26 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("x").clone(), smelt_text!("y").clone()]; smelt_list_items });
     let _smelt_tmp_27: Option<JsString> = first_item(&_smelt_tmp_26);
     first = _smelt_tmp_27;
     _smelt_tmp_28 = first.is_none();
     if _smelt_tmp_28 {
-    _smelt_tmp_29 = JsString::from("none");
+    _smelt_tmp_29 = smelt_text!("none").clone();
     } else {
     _smelt_tmp_30 = first.expect("optional value was absent after narrowing");
     _smelt_tmp_29 = _smelt_tmp_30.repeat(2.0 as usize);

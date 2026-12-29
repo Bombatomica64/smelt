@@ -430,14 +430,14 @@ impl FunctionEmitter<'_> {
         if self.has_dynamic_shape(dest_ty) {
             let callable_text = self.erase(callable)?;
             let mut entries = vec![format!(
-                "smelt_object.push((JsString::from(\"{SMELT_CALL}\"), {callable_text}));",
+                "smelt_object.push((smelt_text!(\"{SMELT_CALL}\").clone(), {callable_text}));",
                 callable_text = callable_text.delimited()
             )];
             for (key, value) in props {
                 let key_text = self.symbol_source_name(*key)?;
                 let value_text = self.erase(value)?;
                 entries.push(format!(
-                    "smelt_object.push((JsString::from({key_text:?}), {value_text}));",
+                    "smelt_object.push((smelt_text!({key_text:?}).clone(), {value_text}));",
                     value_text = value_text.delimited()
                 ));
             }
