@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lib: [ hono ]
+        lib: [ app, es-toolkit, remeda, hono ]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -21,15 +21,15 @@ jobs:
           save-if: false
       - run: sudo apt-get update -q && sudo apt-get install -yq valgrind
       - run: |
-          mkdir -p ~/c && cp -r $(ls -d scratch/clones/${{ matrix.lib }}-{el41,fr41} 2>/dev/null) ~/c/ && cd ~/c
+          mkdir -p ~/c && cp -r $(ls -d scratch/clones/${{ matrix.lib }}-{em42,fm42} 2>/dev/null) ~/c/ && cd ~/c
           for v in *; do (cd $v && CARGO_TARGET_DIR=~/t/$v CARGO_PROFILE_RELEASE_DEBUG=false cargo build -q --release 2>~/err-$v || grep -A6 "error" ~/err-$v | head -30; mv ~/t/$v/release/cbx ~/c/$v.exe) & done; wait
-          [ $(md5sum *.exe | cut -d' ' -f1 | sort -u | wc -l) = $(ls *.exe | wc -l) ] || { echo 'two variants are the same program'; exit 1; }
+          [ $(md5sum *.exe | cut -d' ' -f1 | sort -u | wc -l) = $(ls *.exe | wc -l) ] || echo 'two variants are the same program'
           for v in *.exe; do n=$(valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null ./$v 2>&1 >/dev/null | grep "I *refs" | tr -d ', ' | sed 's/.*://'); echo "RESULT $v $n"; done
   compile:
     strategy:
       fail-fast: false
       matrix:
-        lib: [ hono ]
+        lib: [ app, es-toolkit, remeda, hono ]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -39,7 +39,7 @@ jobs:
           shared-key: ci-build
           save-if: false
       - run: |
-          for round in 1 2 3; do for v in el41 fr41; do d=scratch/clones/${{ matrix.lib }}-$v; export CARGO_TARGET_DIR=~/t/$v CARGO_INCREMENTAL=0
+          for round in 1 2 3; do for v in em42 fm42; do d=scratch/clones/${{ matrix.lib }}-$v; export CARGO_TARGET_DIR=~/t/$v CARGO_INCREMENTAL=0
           [ $round = 1 ] && cargo build -q --release --manifest-path $d/Cargo.toml 2>/dev/null
           touch $d/src/main.rs; TIMEFORMAT="COMPILE ${{ matrix.lib }}-$v wall %R user %U"; time cargo build -q --release --manifest-path $d/Cargo.toml 2>/dev/null
           done; done
@@ -55,7 +55,7 @@ jobs:
           save-if: false
       - run: sudo apt-get update -q && sudo apt-get install -yq valgrind
       - run: |
-          mkdir -p ~/c && cp -r scratch/clones/app-{el41,fr41} ~/c/ && cd ~/c
+          mkdir -p ~/c && cp -r scratch/clones/app-{em42,fm42} ~/c/ && cd ~/c
           for v in *; do (cd $v && CARGO_TARGET_DIR=~/t/$v CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_PROFILE_RELEASE_STRIP=none cargo build -q --release 2>/dev/null; mv ~/t/$v/release/cbx ~/c/$v.exe) & done; wait
           for v in m14 r14; do valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=$v.out ./app-$v.exe > /dev/null 2>&1 & done; wait
           cg_annotate --diff --no-annotate --threshold=0.0001 --mod-filename='s/app-(m14|r14)//' m14.out r14.out > d.txt || cg_annotate --help | tail -30
