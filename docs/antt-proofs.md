@@ -75,6 +75,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `fallback_sound` and `fallback_typed`: `o.v ?? other`, or a default, of a value read at the answer's type and the absences it replaces (`Uses::fallback_slots`) answers what JavaScript does, of the answer's type, and `default_keeps_null`: the two differ where a `null` is kept; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read. A `TypedDict` (`typed_dicts.rs` of the Python front end) rests on `named_key_sound`, `open_key_sound` and `part_stays_open` with nothing beside the record: a declared key is its field and any other is in `smelt_rest`. `order_sound`: whatever keys were added and removed, `smelt_order` lists each key the fields say is there once, and no other, so its text and a loop agree with a read. `opens_sound`: a record whose signature holds exactly the property's type needs the question only where the program deletes by a key that may be the name (`OpenKeys::leave_stray`), since every other computed write then fits the field |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
 | `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels |
+| `Moved` | `move_to_row` and `giving_back` in `py_wide.rs`: a dictionary with no static type that is read as a `TypedDict` leaves its entries in the struct and works on them there | `one_sound`: whatever is read and written, through either name, both find the entries CPython's one dictionary has, and a write that raises changes nothing. `row_sound`: the struct always holds a value of the declared type for each required key, so a typed read needs no check |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
 | `Requests` | `grows_from` and `embeds` in `instances.rs`: a body that asks for its own function at a type one asked for before is embedded in does not get it | `asking_ends`: every way of asking ends, whatever the bodies ask for. `taken_sound`: what the check takes is what the theorem calls taken |
 
@@ -207,6 +208,10 @@ The proofs do not show that the Rust is correct. Trusted are:
   one: a **wrong value**. For a `TypedDict`: that every store of a key that may be missing goes through its `set_` method, every
   removal through `remove_`, and that a dictionary read from a value of no static type (`take_entries`) splits its keys
   the same way. `tests/python_parity/typed_dicts.rs` runs these against CPython;
+- for `Moved`: that every access to the dictionary asks the struct first or takes the entries back (`js_map.rs`), and that
+  `stores_through_a_wider_name` (`wide_stores.rs`) finds every place where a dictionary may be read as a `TypedDict`,
+  a call of the program's own code through a dynamic value included. In a program where it finds none the read makes a
+  copy, so a place it misses loses a write: a **wrong value**;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -827,6 +832,14 @@ fail too.
 And in the Rust of `check.rs`: the first six fail the shared cases, and all but the temporary fail the random programs
 of `decide_tests.rs` too. Notes that do not follow, of the references or of the later uses, are refused by
 `check/notes_tests.rs`, which hands the check notes that say too little.
+
+In `Moved` (2026-12-29):
+
+| Planted | Refused at |
+| --- | --- |
+| a write the struct cannot hold is kept; it takes the entries back out of the struct; every write through the dictionary is dropped | `given_content`, all three |
+| the read does not look at the entries | `take_content` |
+| nothing counts as refused | `given_content` |
 
 In `Open` (2026-12-27). Each was refused by the theorem named.
 
