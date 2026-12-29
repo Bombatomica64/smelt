@@ -609,15 +609,21 @@ fn rejected_typed_version_stops_the_build_naming_it() -> TestResult {
     // TypeScript rejects the parameter (TS7006), so the type gate stops the
     // build first, naming the typed version as the frontend error does.
     let run = build(root, &[])?;
-    ensure(!run.success, "the build must stop")?;
+    ensure(!run.success, "the build must stop at the type error")?;
     ensure(
         run.stderr.contains("TS7006")
             && run.stderr.contains("in the typed version of 'geom' in .sound/geom; fix it, or remove it to compile 'geom' untyped"),
         format!("expected the typed version's checker error:\n{}", run.stderr),
     )?;
-    // With type errors allowed, Smelt's frontend rejects the same text.
+    // Smelt's frontend rejects a text of its own accord too, whatever type
+    // errors are allowed: which module this loads is known only when it runs.
+    write(
+        root,
+        ".sound/geom/lay/index.ts",
+        &format!("{INDEX_TS}\nexport const load = (name: string) => import(name);\n"),
+    )?;
     let allowed = build(root, &["--allow-type-errors"])?;
-    ensure(!allowed.success, "the build must stop")?;
+    ensure(!allowed.success, "the build must stop at the frontend's")?;
     ensure(
         allowed.stderr.contains(
             "error: the typed version of 'geom' in .sound/geom is rejected by Smelt's frontend (",
