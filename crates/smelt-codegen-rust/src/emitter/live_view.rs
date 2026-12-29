@@ -840,6 +840,12 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// The Rust type of what the cell of an object of the record `name` holds.
+    fn inner_type_text(&self, name: Symbol, rust_name: &str) -> Result<String, EmitError> {
+        let generics = crate::structural_views::own_generics_text(self.mir, self.context, name)?;
+        Ok(format!("{rust_name}Inner{generics}"))
+    }
+
     /// The method by which the live record `name` (`rust_name` in Rust) takes over the
     /// getters and setters of an erased object it is about to be
     /// (`SmeltObject::smelt_adopt`). Empty for one that stores no accessor.
@@ -848,7 +854,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         (name, rust_name): (Symbol, &str),
     ) -> Result<String, EmitError> {
-        let mut takes = String::new();
+        let mut statements = String::new();
         for field in self.class_or_interface_fields(name) {
             if !field.visibility.is_own_property()
                 || !crate::accessor_prelude::is_accessor_field(self.mir, name, field.name)
@@ -856,29 +862,36 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             let conversions = self.accessor_conversions(name, &field, &self.render_scope())?;
-            let taken = crate::accessor_prelude::of_adopted_expr(rust_name, &conversions);
-            let place = if self.is_view_target_type(target) {
-                let generics =
-                    crate::structural_views::own_generics_text(self.mir, self.context, name)?;
-                let inner = format!("{rust_name}Inner{generics}");
-                format!(
-                    "::std::cell::RefCell::borrow_mut(&{}).{}",
-                    crate::accessor_prelude::own_cell_expr("self", &inner),
-                    self.context.names().field_text(self.mir, field.name)
+            // The cell of the object itself: a view's handle names one of several.
+            let cell = if self.is_view_target_type(target) {
+                crate::accessor_prelude::own_cell_expr(
+                    "self",
+                    &self.inner_type_text(name, rust_name)?,
                 )
             } else {
-                self.reference_field_write_place("self", target, field.name)?
+                "self.0".to_owned()
             };
-            takes.push_str(&format!(
+            let held =
+                crate::structural_views::cases::held_text(self.context, name, name, "smelt_cell")?;
+            let taken = crate::accessor_prelude::of_adopted_expr(
+                &cell,
+                &format!("{rust_name}({held})"),
+                &conversions,
+            );
+            let place = format!(
+                "::std::cell::RefCell::borrow_mut(&{cell}).{}",
+                self.context.names().field_text(self.mir, field.name)
+            );
+            statements.push_str(&format!(
                 " if let Some(smelt_found) = smelt_getter_of(object, {key:?}) {{ let smelt_taken = {taken}; {place} = smelt_taken; }}",
                 key = self.symbol_source_name(field.name)?,
                 taken = taken.delimited()
             ));
         }
-        Ok(if takes.is_empty() {
-            takes
+        Ok(if statements.is_empty() {
+            statements
         } else {
-            format!("    fn smelt_take_accessors(&self, object: &SmeltObject) {{{takes} }}\n")
+            format!("    fn smelt_take_accessors(&self, object: &SmeltObject) {{{statements} }}\n")
         })
     }
 
@@ -993,20 +1006,19 @@ impl FunctionEmitter<'_> {
             ) else {
                 continue;
             };
-            let converted = if class.is_some() && stored_ty == field.ty {
+            let stored = if class.is_some() && stored_ty == field.ty {
                 self.record_slot_abi_adapter(&typed, target, &field)?
                     .unwrap_or(typed)
             } else {
                 typed
             };
             // A plain value takes the place of an accessor: the object runs a setter
-            // itself.
-            let converted =
-                if crate::accessor_prelude::is_accessor_field(self.mir, name, field.name) {
-                    crate::accessor_prelude::constant_expr(&converted)
-                } else {
-                    converted
-                };
+            // itself. A view's place takes the value, whichever object is behind it.
+            let converted = if self.reads_accessor(target, field.name) {
+                crate::accessor_prelude::constant_expr(&stored)
+            } else {
+                stored
+            };
             let key = self.symbol_source_name(field.name)?;
             let place = self.reference_field_write_place("self", target, field.name)?;
             // A field that can be empty loses the property itself: the typed code that
@@ -1033,11 +1045,20 @@ impl FunctionEmitter<'_> {
                 .weak_receivers()
                 .is_weak_field(name, field.name)
             {
-                format!(
-                    "if self.0.borrow().{field_name}{slot}.smelt_closure_shared() {{ smelt_pin_receiver(self); }} ",
+                let shared = format!(
+                    "{field_name}{slot}.smelt_closure_shared()",
                     field_name = self.context.names().field_text(self.mir, field.name),
                     slot = super::weak_receiver::closure_slot(self.mir, field.ty).unwrap_or("")
-                )
+                );
+                let is_shared = if self.is_view_target_type(target) {
+                    format!(
+                        "self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{}>>().is_ok_and(|smelt_cell| smelt_cell.borrow().{shared})",
+                        self.inner_type_text(name, rust_name)?
+                    )
+                } else {
+                    format!("self.0.borrow().{shared}")
+                };
+                format!("if {is_shared} {{ smelt_pin_receiver(self); }} ")
             } else {
                 String::new()
             };

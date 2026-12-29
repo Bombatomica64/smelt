@@ -75,6 +75,7 @@ fn a_getter_of_an_untyped_object_runs_at_each_read() -> TestResult {
         let program = verified_program(&format!("untyped_getter_{use_}"), &[])?;
         ensure(
             program.contains("tag: Option<JsString>,")
+                || program.contains("tag: SmeltPresence<JsString>,")
                 || program.contains("tag: SmeltAccessor<Option<JsString>>,"),
             format!("`{use_}`: `Item` stores a text"),
         )?;
@@ -84,4 +85,21 @@ fn a_getter_of_an_untyped_object_runs_at_each_read() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// Rule: So does it where the record is also the type that a class instance and an
+/// object of another type are seen at.
+///
+/// Type preservation: the record stores the getter at the property's type.
+#[test]
+fn a_getter_of_an_untyped_object_runs_through_a_shared_view() -> TestResult {
+    let program = verified_program("untyped_getter_seen_twice", &[])?;
+    ensure(
+        program.contains("struct HasNInner {\n    n: SmeltAccessor<f64>,"),
+        "`HasN` stores the getter of a number",
+    )?;
+    ensure(
+        program.contains("struct HasN(HasNSmeltView)"),
+        "`HasN` holds the caller's object",
+    )
 }

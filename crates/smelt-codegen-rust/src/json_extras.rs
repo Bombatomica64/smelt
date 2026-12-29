@@ -159,8 +159,8 @@ pub(crate) fn undeclared<'e>(
 ) -> Vec<(&'e str, &'e Operand)> {
     let declared = declared_names(mir, name);
     let mut found: Vec<(&str, &Operand)> = Vec::new();
-    for (key, value) in entries {
-        let Operand::Const(Constant::String(key)) = key else {
+    for (written_key, value) in entries {
+        let Operand::Const(Constant::String(key)) = written_key else {
             continue;
         };
         if declared.contains(&key.as_str()) {
@@ -204,10 +204,9 @@ pub(crate) fn literal_targets(mir: &Mir) -> Vec<TypeId> {
             let Rvalue::Dict(entries) = value else {
                 continue;
             };
-            let Some(slot) = locals.get(dest.0 as usize).map(|local| local.ty) else {
+            let Some(built) = crate::place_types::local_ty(mir, locals, *dest) else {
                 continue;
             };
-            let built = smelt_hir::type_normalize::peel_optional(&mir.types, slot).0;
             if let Some(Type::Class { name, .. }) = mir.types.get(built)
                 && !targets.contains(&built)
                 && !undeclared(mir, *name, entries).is_empty()
