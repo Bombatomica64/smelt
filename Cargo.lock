@@ -3178,6 +3178,7 @@ dependencies = [
  "smelt-frontend-ts",
  "smelt-hir",
  "smelt-stdlib",
+ "smelt-ts-types",
  "workspace-hack",
 ]
 

@@ -1,0 +1,307 @@
+//! Which variables typed as a union of string literals can be a Rust enum.
+//!
+//! ```ts
+//! type Mode = "fast" | "slow";
+//! let mode: Mode = "fast";
+//! ```
+//!
+//! `mode` can be an enum of two when no other text ever gets in. TypeScript's types do
+//! not say so: a cast, or a value that was `any`, can bring one. So the program is read
+//! as definitions ([`crate::definitions`]), and the texts a variable *holds* are the
+//! least sets in which each has those of everything that defines it. A variable is an
+//! enum of its union when it holds only texts of it; otherwise it stays a string
+//! (`variants_sound` in `proofs/src/Variants.antt`).
+//!
+//! # Which union
+//!
+//! The one its declaration states ([`smelt_hir::literal_texts`]). A variable without an
+//! annotation has that of what it is given: `const picked = mode`. Where it is given
+//! values of several, it has the one that includes the others, and none when no one
+//! does. One that is only given texts written in the program declares no union, and
+//! is a string.
+//!
+//! A union is its set of texts: two aliases of one set are one enum.
+
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use smelt_hir::literal_texts::TextUnion;
+use smelt_hir::type_normalize::peel_optional;
+use smelt_hir::{Span, TypeId};
+
+use crate::definitions::{self, Definitions, Follow, Made, Slot, Source};
+use crate::{BodyOwner, FuncId, LocalId, LocalKind, Mir};
+
+/// The texts of a union, sorted.
+type Texts<'mir> = &'mir [String];
+
+/// The variables of a program that can be enums.
+#[derive(Debug, Default)]
+pub struct LiteralVariants<'mir> {
+    /// The union of each, by its texts.
+    enums: HashMap<Slot, Texts<'mir>>,
+    /// The name of each union, for those an alias names.
+    names: BTreeMap<Texts<'mir>, &'mir str>,
+}
+
+impl<'mir> LiteralVariants<'mir> {
+    /// Those of `mir`. A program that declares no literal union is not read.
+    #[must_use]
+    pub fn of(mir: &'mir Mir) -> Self {
+        if mir.literal_texts.is_empty() {
+            return Self::default();
+        }
+        let names = union_names(mir);
+        let definitions = definitions::of_mir(mir, Follow::Whole);
+        let declared = declared_unions(mir);
+        let held = held_texts(&declared, &definitions);
+        let unions = with_given_unions(mir, declared, &definitions);
+        let enums = unions
+            .into_iter()
+            .filter(|(slot, texts)| held.get(slot).is_none_or(|held| held.is_only(texts)))
+            .collect();
+        Self { enums, names }
+    }
+
+    /// The texts of the enum that `local` of the body `owner` can be.
+    #[must_use]
+    pub fn of_local(&self, owner: BodyOwner, local: LocalId) -> Option<Texts<'mir>> {
+        self.enums.get(&Slot::Local(owner, local)).copied()
+    }
+
+    /// The texts of the enum that what `function` returns can be.
+    #[must_use]
+    pub fn of_answer(&self, function: FuncId) -> Option<Texts<'mir>> {
+        self.enums.get(&Slot::Answer(function)).copied()
+    }
+
+    /// The texts of the enum that the module variable `global` can be.
+    #[must_use]
+    pub fn of_global(&self, global: u32) -> Option<Texts<'mir>> {
+        self.enums.get(&Slot::Global(global)).copied()
+    }
+
+    /// The alias that names the union of `texts`: the first by spelling, if several do.
+    #[must_use]
+    pub fn name(&self, texts: &[String]) -> Option<&'mir str> {
+        self.names.get(texts).copied()
+    }
+}
+
+/// The name of each union that an alias names.
+fn union_names(mir: &Mir) -> BTreeMap<Texts<'_>, &str> {
+    let mut names = BTreeMap::new();
+    let mut open: Vec<_> = mir.literal_texts.iter().map(|(_, noted)| noted).collect();
+    open.extend(mir.literal_answers.values());
+    while let Some(noted) = open.pop() {
+        open.extend(noted.inside.iter().map(|(_, inside)| inside));
+        let Some(union) = &noted.own else { continue };
+        if let Some(name) = &union.name {
+            names
+                .entry(union.texts())
+                .and_modify(|known: &mut &str| *known = (*known).min(name.as_str()))
+                .or_insert(name.as_str());
+        }
+    }
+    names
+}
+
+/// Whether `ty` is a string, or that beside an absent value.
+fn is_text(mir: &Mir, ty: TypeId) -> bool {
+    let held = peel_optional(&mir.types, ty).0;
+    mir.types.get(held).is_some_and(smelt_hir::Type::is_text)
+}
+
+/// The union each variable is declared with.
+fn declared_unions(mir: &Mir) -> HashMap<Slot, Texts<'_>> {
+    let noted: HashMap<Span, &TextUnion> = mir
+        .literal_texts
+        .iter()
+        .filter_map(|(span, noted)| Some((*span, noted.own.as_ref()?)))
+        .collect();
+    let locals = mir.bodies().flat_map(|body| {
+        let declared = body.locals.iter().zip(0_u32..);
+        declared.map(move |(local, index)| (Slot::Local(body.owner, LocalId(index)), local))
+    });
+    let locals = locals.filter_map(|(slot, local)| {
+        let declares = local.kind != LocalKind::Temp && is_text(mir, local.ty);
+        let union = noted.get(&local.span).filter(|_| declares)?;
+        Some((slot, union.texts()))
+    });
+    let answers = mir.literal_answers.iter().filter_map(|(function, noted)| {
+        let texts = noted.own.as_ref()?.texts();
+        is_text(mir, mir.function(*function)?.return_ty).then_some((Slot::Answer(*function), texts))
+    });
+    locals.chain(answers).collect()
+}
+
+/// The type of the values of `slot`.
+fn slot_type(mir: &Mir, slot: Slot) -> Option<TypeId> {
+    match slot {
+        Slot::Local(owner, local) => mir.body(owner)?.local_decl(local).map(|decl| decl.ty),
+        Slot::Answer(function) => mir.function(function).map(|own| own.return_ty),
+        Slot::Global(index) => mir
+            .globals
+            .get(usize::try_from(index).ok()?)
+            .map(|global| global.ty),
+    }
+}
+
+/// What variables have of each other: a set, or any at all.
+trait Spread: Clone {
+    /// Adds `more`, and answers whether that changed anything.
+    fn add(&mut self, more: &Self) -> bool;
+}
+
+impl<T: Ord + Clone> Spread for BTreeSet<T> {
+    fn add(&mut self, more: &Self) -> bool {
+        let before = self.len();
+        self.extend(more.iter().cloned());
+        self.len() != before
+    }
+}
+
+/// The least `found` in which each variable also has what the variables that define it
+/// have. One that is `settled` takes nothing from others.
+fn spread<S: Spread>(
+    mut found: HashMap<Slot, S>,
+    definitions: &Definitions<'_>,
+    settled: impl Fn(Slot) -> bool,
+) -> HashMap<Slot, S> {
+    let mut readers = HashMap::<Slot, Vec<Slot>>::new();
+    for (slot, source) in sources(definitions) {
+        if let Source::Slot(read) = source
+            && !settled(slot)
+        {
+            readers.entry(read).or_default().push(slot);
+        }
+    }
+    let mut open: Vec<Slot> = found.keys().copied().collect();
+    while let Some(read) = open.pop() {
+        let Some(given) = found.get(&read).cloned() else {
+            continue;
+        };
+        for reader in readers.get(&read).into_iter().flatten() {
+            let changed = match found.entry(*reader) {
+                Entry::Occupied(mut own) => own.get_mut().add(&given),
+                Entry::Vacant(own) => {
+                    own.insert(given.clone());
+                    true
+                }
+            };
+            if changed {
+                open.push(*reader);
+            }
+        }
+    }
+    found
+}
+
+/// Every known source of every variable.
+fn sources<'all, 'mir>(
+    definitions: &'all Definitions<'mir>,
+) -> impl Iterator<Item = (Slot, Source<'mir>)> + 'all {
+    definitions.0.iter().flat_map(|(slot, made)| {
+        let known = made.iter().filter_map(|one| match one {
+            Made::Of(sources) => Some(sources),
+            Made::Anything => None,
+        });
+        known.flatten().map(|source| (*slot, *source))
+    })
+}
+
+/// `declared`, with the union of each text variable that declares none: of those its
+/// values are declared with, the one that includes the others.
+fn with_given_unions<'mir>(
+    mir: &Mir,
+    declared: HashMap<Slot, Texts<'mir>>,
+    definitions: &Definitions<'mir>,
+) -> HashMap<Slot, Texts<'mir>> {
+    let stated = declared
+        .iter()
+        .map(|(slot, texts)| (*slot, BTreeSet::from([*texts])))
+        .collect();
+    let given = spread(stated, definitions, |slot| declared.contains_key(&slot));
+    let whole = |unions: &BTreeSet<Texts<'mir>>| {
+        let largest = unions.iter().copied().max_by_key(|texts| texts.len())?;
+        let includes = |part: &&[String]| part.iter().all(|text| has(largest, text));
+        unions.iter().all(includes).then_some(largest)
+    };
+    given
+        .into_iter()
+        .filter(|(slot, _)| slot_type(mir, *slot).is_some_and(|ty| is_text(mir, ty)))
+        .filter_map(|(slot, unions)| Some((slot, whole(&unions)?)))
+        .collect()
+}
+
+/// Whether `text` is one of `union`, which is sorted.
+fn has(union: &[String], text: &str) -> bool {
+    union.binary_search_by(|own| own.as_str().cmp(text)).is_ok()
+}
+
+/// The texts a variable holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Held<'mir> {
+    /// These.
+    Texts(BTreeSet<&'mir str>),
+    /// Any.
+    Any,
+}
+
+impl Held<'_> {
+    /// Whether they are all in `union`.
+    fn is_only(&self, union: &[String]) -> bool {
+        match self {
+            Self::Texts(texts) => texts.iter().all(|text| has(union, text)),
+            Self::Any => false,
+        }
+    }
+}
+
+impl Spread for Held<'_> {
+    fn add(&mut self, more: &Self) -> bool {
+        match (&mut *self, more) {
+            (Self::Any, _) => false,
+            (Self::Texts(_), Self::Any) => {
+                *self = Self::Any;
+                true
+            }
+            (Self::Texts(own), Self::Texts(more)) => own.add(more),
+        }
+    }
+}
+
+/// The texts each variable holds. A caller outside the program gives a parameter one of
+/// the union it is `declared` with, and any text where that is none.
+fn held_texts<'mir>(
+    declared: &HashMap<Slot, Texts<'mir>>,
+    definitions: &Definitions<'mir>,
+) -> HashMap<Slot, Held<'mir>> {
+    let own = |slot: Slot, made: &Vec<Made<'mir>>| {
+        let mut texts = BTreeSet::new();
+        for one in made {
+            let Made::Of(sources) = one else {
+                return Held::Any;
+            };
+            for source in sources {
+                match source {
+                    Source::Text(text) => {
+                        texts.insert(*text);
+                    }
+                    Source::Caller => match declared.get(&slot) {
+                        Some(union) => texts.extend(union.iter().map(String::as_str)),
+                        None => return Held::Any,
+                    },
+                    Source::Slot(_) => {}
+                }
+            }
+        }
+        Held::Texts(texts)
+    };
+    let stated = definitions.0.iter();
+    let stated = stated.map(|(slot, made)| (*slot, own(*slot, made)));
+    spread(stated.collect(), definitions, |_| false)
+}
+
+#[cfg(test)]
+mod tests;

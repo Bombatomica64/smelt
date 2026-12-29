@@ -1,4 +1,12 @@
-//! The definitions of a program's variables, read off its bodies.
+//! What defines the text in each variable of a program, read off its bodies.
+//!
+//! Every way a variable takes a value is one *definition* ([`Definitions`]), which says
+//! where the text of that value comes from ([`Made`]). In which order the definitions
+//! run, and how often, is not in them: what a pass concludes from them holds for every
+//! run.
+//!
+//! A variable is a local, what a function returns, or a module's `let`. A property is
+//! none: whoever writes it is not followed.
 
 use std::collections::{HashMap, HashSet};
 
@@ -7,7 +15,6 @@ use smelt_hir::{
     StringNormalizeForm, Type, TypeId,
 };
 
-use super::{Definitions, Made, Slot};
 use crate::closure_sites::SiteLookup;
 use crate::{
     BodyOwner, Callee, Constant, FuncId, HirOrigin, LocalId, Mir, MirBody, MirFunction,
@@ -18,19 +25,88 @@ use crate::{
 /// among them, that write any character.
 const PLAIN_ENCODINGS: [&str; 3] = ["hex", "base64", "base64url"];
 
-/// Every definition of the variables of `mir`.
-pub(super) fn of_mir(mir: &Mir) -> Definitions {
+/// A variable whose values are followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Slot {
+    /// A local of a body.
+    Local(BodyOwner, LocalId),
+    /// What a function returns, or what the promise it returns settles to.
+    Answer(FuncId),
+    /// A module-level `let`, by its index.
+    Global(u32),
+}
+
+/// One thing the text of a value comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Source<'mir> {
+    /// What a variable holds.
+    Slot(Slot),
+    /// A text written in the program.
+    Text(&'mir str),
+    /// Code outside the program, which gives a parameter a value of its declared type.
+    Caller,
+}
+
+/// Where the text of a value comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Made<'mir> {
+    /// Only from these: the value holds no text when there is none.
+    Of(Vec<Source<'mir>>),
+    /// From anywhere.
+    Anything,
+}
+
+impl Made<'_> {
+    /// A value without a text to follow.
+    const NO_TEXT: Self = Self::Of(Vec::new());
+
+    /// A value whose text comes from where that of `self` and that of `other` do.
+    fn with(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Of(mut sources), Self::Of(more)) => {
+                sources.extend(more);
+                Self::Of(sources)
+            }
+            (Self::Anything, _) | (_, Self::Anything) => Self::Anything,
+        }
+    }
+}
+
+/// How far a text is followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Follow {
+    /// By its characters: a slice of a text comes from that text, and two texts put
+    /// together come from both.
+    Characters,
+    /// As a whole: what is made of a text is another text.
+    Whole,
+}
+
+/// Every definition of every variable. One without a definition is given its value
+/// where nothing sees it.
+#[derive(Debug, Default)]
+pub(crate) struct Definitions<'mir>(pub(crate) HashMap<Slot, Vec<Made<'mir>>>);
+
+impl<'mir> Definitions<'mir> {
+    /// `slot` may be given a value that is `made`.
+    fn add(&mut self, slot: Slot, made: Made<'mir>) {
+        self.0.entry(slot).or_default().push(made);
+    }
+}
+
+/// Every definition of the variables of `mir`, with texts followed as `follow` says.
+pub(crate) fn of_mir(mir: &Mir, follow: Follow) -> Definitions<'_> {
     let mut found = Definitions::default();
     let called: HashSet<FuncId> = mir
         .functions
         .iter()
-        .filter(|function| calls_are_known(mir, function))
+        .filter(|function| calls_are_direct(function))
         .map(|function| function.id)
         .collect();
     for (index, global) in mir.globals.iter().enumerate() {
         if let Ok(slot) = u32::try_from(index) {
             let made = match &global.init {
-                MirGlobalInit::Constant(constant) => of_constant(constant),
+                MirGlobalInit::Constant(constant) => of_constant(constant, follow),
                 MirGlobalInit::Call(function) => answer(mir, *function),
             };
             found.add(Slot::Global(slot), made);
@@ -38,7 +114,7 @@ pub(super) fn of_mir(mir: &Mir) -> Definitions {
     }
     for body in mir.bodies() {
         define_parameters(mir, body, &called, &mut found);
-        let reader = Reader::new(mir, body);
+        let reader = Reader::new(mir, body, follow);
         for block in body.blocks {
             for statement in &block.statements {
                 define_by_statement(&reader, statement, &mut found);
@@ -52,46 +128,54 @@ pub(super) fn of_mir(mir: &Mir) -> Definitions {
     found
 }
 
-/// Whether every call of `function` is a direct one in the program. A method can be
-/// called through an interface or a subclass, and an exported function by another
-/// module (`integer_range::parameters`).
-fn calls_are_known(mir: &Mir, function: &MirFunction) -> bool {
+/// Whether every call of `function` in the program is a direct one. A method can be
+/// called through an interface or a subclass (`integer_range::parameters`).
+fn calls_are_direct(function: &MirFunction) -> bool {
     matches!(function.origin, HirOrigin::Body(_))
         && function.language == Language::TypeScript
         && !function.is_generator
         && !function.is_test
-        && mir.private_functions.contains(&function.id)
+}
+
+/// A value whose text is that of `slot`.
+fn of_slot<'mir>(slot: Slot) -> Made<'mir> {
+    Made::Of(vec![Source::Slot(slot)])
 }
 
 /// What `function` returns. A generator returns the object that runs it.
-fn answer(mir: &Mir, function: FuncId) -> Made {
+fn answer(mir: &Mir, function: FuncId) -> Made<'static> {
     match mir.function(function) {
-        Some(found) if !found.is_generator => Made::Of(vec![Slot::Answer(function)]),
+        Some(found) if !found.is_generator => of_slot(Slot::Answer(function)),
         _ => Made::Anything,
     }
 }
 
-/// The parameters of `body` that a call not in the program may give a value.
+/// The values the parameters of `body` get from calls that are not in the program, or
+/// not known.
 fn define_parameters(
     mir: &Mir,
     body: MirBody<'_>,
     called: &HashSet<FuncId>,
-    found: &mut Definitions,
+    found: &mut Definitions<'_>,
 ) {
     let function = match body.owner {
         BodyOwner::Function(id) if called.contains(&id) => mir.function(id),
         BodyOwner::Function(_) | BodyOwner::Closure(_) => None,
     };
     for (position, param) in body.params.iter().enumerate() {
-        if function.is_none_or(|known| known.rest == Some(position)) {
-            found.add(Slot::Local(body.owner, *param), Made::Anything);
-        }
+        let made = match function {
+            Some(known) if known.rest == Some(position) => Made::Anything,
+            Some(known) if mir.private_functions.contains(&known.id) => continue,
+            Some(_) => Made::Of(vec![Source::Caller]),
+            None => Made::Anything,
+        };
+        found.add(Slot::Local(body.owner, *param), made);
     }
 }
 
 /// A closure and the body around it share a captured variable: what one writes, the
 /// other reads.
-fn define_captures(mir: &Mir, found: &mut Definitions) {
+fn define_captures(mir: &Mir, found: &mut Definitions<'_>) {
     for (closure, site) in mir.closures.iter().zip(mir.closure_sites()) {
         for (position, capture) in closure.captures.iter().enumerate() {
             let Some(inner) = capture.target_local else {
@@ -110,14 +194,18 @@ fn define_captures(mir: &Mir, found: &mut Definitions) {
                 found.add(inside, Made::Anything);
                 continue;
             };
-            found.add(inside, Made::Of(vec![outside]));
-            found.add(outside, Made::Of(vec![inside]));
+            found.add(inside, of_slot(outside));
+            found.add(outside, of_slot(inside));
         }
     }
 }
 
 /// The definitions `statement` makes.
-fn define_by_statement(reader: &Reader<'_>, statement: &Statement, found: &mut Definitions) {
+fn define_by_statement<'mir>(
+    reader: &Reader<'mir>,
+    statement: &'mir Statement,
+    found: &mut Definitions<'mir>,
+) {
     match statement {
         Statement::Assign { dest, value }
         | Statement::AssignPlace {
@@ -135,27 +223,22 @@ fn define_by_statement(reader: &Reader<'_>, statement: &Statement, found: &mut D
 }
 
 /// The definition of a module's `let` that `value` makes.
-fn define_global(reader: &Reader<'_>, value: &Rvalue, found: &mut Definitions) {
-    if let Rvalue::GlobalSet {
-        global,
-        value: given,
-    }
-    | Rvalue::GlobalTextPush {
-        global,
-        piece: given,
-    } = value
-    {
-        found.add(Slot::Global(*global), reader.operand(given));
-    }
+fn define_global<'mir>(reader: &Reader<'mir>, value: &'mir Rvalue, found: &mut Definitions<'mir>) {
+    let (global, made) = match value {
+        Rvalue::GlobalSet { global, value } => (global, reader.operand(value)),
+        Rvalue::GlobalTextPush { global, piece } => (global, reader.part(piece)),
+        _ => return,
+    };
+    found.add(Slot::Global(*global), made);
 }
 
 /// The definitions `terminator` makes: the results of calls, the arguments they pass,
 /// and what the body returns.
-fn define_by_terminator(
-    reader: &Reader<'_>,
-    terminator: &Terminator,
+fn define_by_terminator<'mir>(
+    reader: &Reader<'mir>,
+    terminator: &'mir Terminator,
     called: &HashSet<FuncId>,
-    found: &mut Definitions,
+    found: &mut Definitions<'mir>,
 ) {
     let handler = match terminator {
         Terminator::Call {
@@ -208,11 +291,11 @@ fn define_by_terminator(
 
 /// A call of `function` with `args` gives its parameters their values. One the call
 /// leaves out is `undefined`.
-fn pass_arguments(
-    reader: &Reader<'_>,
+fn pass_arguments<'mir>(
+    reader: &Reader<'mir>,
     function: FuncId,
-    args: &[Operand],
-    found: &mut Definitions,
+    args: &'mir [Operand],
+    found: &mut Definitions<'mir>,
 ) {
     let Some(callee) = reader.mir.function(function) else {
         return;
@@ -220,40 +303,47 @@ fn pass_arguments(
     for (position, param) in callee.params.iter().enumerate() {
         let made = args
             .get(position)
-            .map_or(Made::PLAIN, |arg| reader.operand(arg));
+            .map_or(Made::NO_TEXT, |arg| reader.operand(arg));
         found.add(Slot::Local(BodyOwner::Function(function), *param), made);
     }
 }
 
-/// Where the text of a constant comes from.
-fn of_constant(constant: &Constant) -> Made {
+/// Where the text of a constant comes from. One that UTF-8 cannot spell is only told
+/// by its characters.
+fn of_constant(constant: &Constant, follow: Follow) -> Made<'_> {
     match constant {
-        Constant::String(text) if !text.contains('%') => Made::PLAIN,
-        Constant::StringUnits(units) if !units.contains(&u16::from(b'%')) => Made::PLAIN,
+        Constant::String(text) => Made::Of(vec![Source::Text(text)]),
+        Constant::StringUnits(units)
+            if follow == Follow::Characters && !units.contains(&u16::from(b'%')) =>
+        {
+            Made::NO_TEXT
+        }
         Constant::Bool(_)
         | Constant::Int(_)
         | Constant::Float(_)
         | Constant::BigInt(_)
         | Constant::PyInt(_)
         | Constant::Undefined
-        | Constant::None => Made::PLAIN,
-        Constant::String(_) | Constant::StringUnits(_) | Constant::Symbol(_) => Made::Anything,
+        | Constant::None => Made::NO_TEXT,
+        Constant::StringUnits(_) | Constant::Symbol(_) => Made::Anything,
     }
 }
 
 /// Reads the values of one body.
-pub(super) struct Reader<'mir> {
+pub(crate) struct Reader<'mir> {
     /// The program.
     mir: &'mir Mir,
     /// The body.
     body: MirBody<'mir>,
+    /// How far a text is followed.
+    follow: Follow,
     /// What each temporary that is assigned once and read once is assigned.
     temps: HashMap<LocalId, &'mir Rvalue>,
 }
 
 impl<'mir> Reader<'mir> {
     /// The reader of `body`.
-    pub(super) fn new(mir: &'mir Mir, body: MirBody<'mir>) -> Self {
+    pub(crate) fn new(mir: &'mir Mir, body: MirBody<'mir>, follow: Follow) -> Self {
         let single = body.view().single_use_temps();
         let temps = body
             .blocks
@@ -267,7 +357,12 @@ impl<'mir> Reader<'mir> {
                 | Statement::StorageLive(_) => None,
             })
             .collect();
-        Self { mir, body, temps }
+        Self {
+            mir,
+            body,
+            follow,
+            temps,
+        }
     }
 
     /// The variable `local` of the body.
@@ -277,7 +372,7 @@ impl<'mir> Reader<'mir> {
 
     /// Whether every value of `ty` is a primitive written without a `%`: all are but
     /// strings and symbols.
-    fn is_plain_type(&self, ty: TypeId) -> bool {
+    fn has_no_text(&self, ty: TypeId) -> bool {
         let types = &self.mir.types;
         match types.get(ty) {
             Some(
@@ -289,25 +384,25 @@ impl<'mir> Reader<'mir> {
                 | Type::BigInt
                 | Type::None(_),
             ) => true,
-            Some(Type::Optional(inner, _)) => self.is_plain_type(*inner),
-            Some(Type::Union(arms)) => arms.iter().all(|arm| self.is_plain_type(*arm)),
+            Some(Type::Optional(inner, _)) => self.has_no_text(*inner),
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.has_no_text(*arm)),
             _ => false,
         }
     }
 
     /// Where the text of `operand` comes from.
-    pub(super) fn operand(&self, operand: &Operand) -> Made {
+    pub(crate) fn operand(&self, operand: &'mir Operand) -> Made<'mir> {
         let place = match operand {
-            Operand::Const(constant) => return of_constant(constant),
+            Operand::Const(constant) => return of_constant(constant, self.follow),
             Operand::Copy(place) | Operand::Move(place) => place,
         };
         if crate::int_bools::place_ty(self.mir, self.body, place)
-            .is_some_and(|ty| self.is_plain_type(ty))
+            .is_some_and(|ty| self.has_no_text(ty))
         {
-            return Made::PLAIN;
+            return Made::NO_TEXT;
         }
         match place {
-            Place::Local(local) => Made::Of(vec![self.slot(*local)]),
+            Place::Local(local) => of_slot(self.slot(*local)),
             Place::Index { base, .. } => self.element(*base),
             Place::Field { .. } | Place::Global { .. } => Made::Anything,
         }
@@ -315,7 +410,7 @@ impl<'mir> Reader<'mir> {
 
     /// Where the text of an element of `base` comes from: a character of a string is
     /// one of its own, and a typed array holds numbers.
-    fn element(&self, base: LocalId) -> Made {
+    fn element(&self, base: LocalId) -> Made<'mir> {
         let types = &self.mir.types;
         let held = self
             .body
@@ -323,7 +418,9 @@ impl<'mir> Reader<'mir> {
             .map(|decl| smelt_hir::type_normalize::peel_optional(types, decl.ty).0)
             .and_then(|ty| types.get(ty));
         match held {
-            Some(ty) if ty.is_text() => Made::Of(vec![self.slot(base)]),
+            Some(ty) if ty.is_text() && self.follow == Follow::Characters => {
+                of_slot(self.slot(base))
+            }
             Some(Type::Class { name, .. })
                 if self
                     .mir
@@ -331,28 +428,28 @@ impl<'mir> Reader<'mir> {
                     .get(*name)
                     .is_some_and(smelt_stdlib::is_typed_array_class_name) =>
             {
-                Made::PLAIN
+                Made::NO_TEXT
             }
             _ => Made::Anything,
         }
     }
 
     /// Where the text of all of `operands` together comes from.
-    fn all<'op>(&self, operands: impl IntoIterator<Item = &'op Operand>) -> Made {
-        operands.into_iter().fold(Made::PLAIN, |made, operand| {
+    fn all(&self, operands: impl IntoIterator<Item = &'mir Operand>) -> Made<'mir> {
+        operands.into_iter().fold(Made::NO_TEXT, |made, operand| {
             made.with(self.operand(operand))
         })
     }
 
     /// Where the texts in the list `items` come from. A list that something else holds
     /// may be given others, so only a temporary the read uses up is followed.
-    fn items(&self, items: &Operand) -> Made {
+    fn items(&self, items: &'mir Operand) -> Made<'mir> {
         let types = &self.mir.types;
         if let Some(Type::List(item)) =
             crate::int_bools::operand_ty(self.mir, self.body, items).and_then(|ty| types.get(ty))
-            && self.is_plain_type(*item)
+            && self.has_no_text(*item)
         {
-            return Made::PLAIN;
+            return Made::NO_TEXT;
         }
         match items.local().and_then(|local| self.temps.get(&local)) {
             Some(Rvalue::List(values)) => self.all(values),
@@ -363,16 +460,38 @@ impl<'mir> Reader<'mir> {
         }
     }
 
-    /// Where the text of `value` comes from.
-    fn value(&self, value: &Rvalue) -> Made {
-        if Self::writes_plain_text(value) {
-            return Made::PLAIN;
+    /// Where the text of `operand` comes from, for a text that is made of it.
+    fn part(&self, operand: &'mir Operand) -> Made<'mir> {
+        match self.follow {
+            Follow::Characters => self.operand(operand),
+            Follow::Whole => Made::Anything,
         }
-        // Every character is one of the operand's, or none of them is a `%`.
+    }
+
+    /// Where the text of `value` comes from.
+    fn value(&self, value: &'mir Rvalue) -> Made<'mir> {
         if let Rvalue::Use(operand)
         | Rvalue::Await(operand)
-        | Rvalue::PresentValue { value: operand, .. }
-        | Rvalue::UnknownCast { value: operand, .. }
+        | Rvalue::PresentValue { value: operand, .. } = value
+        {
+            return self.operand(operand);
+        }
+        if let Rvalue::GlobalGet { global } = value {
+            return of_slot(Slot::Global(*global));
+        }
+        match self.follow {
+            Follow::Characters => self.characters(value),
+            Follow::Whole => Made::Anything,
+        }
+    }
+
+    /// Where the characters of `value`, which is made of its operands, come from.
+    fn characters(&self, value: &'mir Rvalue) -> Made<'mir> {
+        if Self::writes_plain_text(value) {
+            return Made::NO_TEXT;
+        }
+        // Every character is one of the operand's, or none of them is a `%`.
+        if let Rvalue::UnknownCast { value: operand, .. }
         | Rvalue::PrimitiveCast {
             op: PrimitiveCastOp::ToString | PrimitiveCastOp::ToPrimitive,
             operand,
@@ -410,9 +529,6 @@ impl<'mir> Reader<'mir> {
         }
         if let Rvalue::StringJoin { items, separator } = value {
             return self.items(items).with(self.operand(separator));
-        }
-        if let Rvalue::GlobalGet { global } = value {
-            return Made::Of(vec![Slot::Global(*global)]);
         }
         // `resolve` and `relative` read the working directory.
         if let Rvalue::HostModuleCall {

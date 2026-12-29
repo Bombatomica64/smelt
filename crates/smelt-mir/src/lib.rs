@@ -44,6 +44,8 @@ mod compared_lists;
 mod compile;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
+/// What defines the text in each variable.
+mod definitions;
 pub mod flow_graph;
 /// Compact MIR formatting utilities.
 mod format;
@@ -56,6 +58,8 @@ pub mod index;
 pub mod list_borrow;
 /// Escape analysis for list-typed locals.
 pub mod list_escape;
+/// Which variables can be an enum of the texts they are declared with.
+pub mod literal_variants;
 /// HIR-to-MIR lowering pipeline.
 mod lower;
 /// Which reads of an optional value a presence test proves.

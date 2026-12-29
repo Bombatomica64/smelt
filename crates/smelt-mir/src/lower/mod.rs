@@ -428,6 +428,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .iter()
         .filter_map(|item| item_functions.get(item).copied())
         .collect();
+    mir.literal_answers = declared_answers(krate, &item_functions);
     mir.python_methods = krate
         .python_methods
         .iter()
@@ -556,6 +557,38 @@ fn assign_function_ids(
         }
     }
     Ok(item_functions)
+}
+
+/// The literal unions each function declares to return. An async one declares a promise:
+/// what counts is the value that settles to.
+fn declared_answers(
+    krate: &smelt_hir::Crate,
+    functions: &FunctionIds,
+) -> std::collections::BTreeMap<FuncId, smelt_hir::literal_texts::LiteralTexts> {
+    if krate.literal_texts.is_empty() {
+        return std::collections::BTreeMap::new();
+    }
+    let noted: HashMap<_, _> = krate
+        .literal_texts
+        .iter()
+        .map(|(at, own)| (at, own))
+        .collect();
+    let items = krate.items.iter().zip(0_u32..);
+    items
+        .filter_map(|(item, index)| {
+            let smelt_hir::Item::Function(function) = item else {
+                return None;
+            };
+            let texts = noted.get(&function.span)?;
+            let answer = if function.is_async {
+                let (_, settled) = texts.inside.iter().find(|(part, _)| *part == 0)?;
+                settled
+            } else {
+                texts
+            };
+            Some((*functions.get(&smelt_hir::ItemId(index))?, answer.clone()))
+        })
+        .collect()
 }
 
 /// Item-resolution tables shared by every body lowering.

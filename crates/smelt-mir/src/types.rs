@@ -117,6 +117,9 @@ pub struct Mir {
     /// [`smelt_hir::Crate::literal_texts`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub literal_texts: smelt_hir::literal_texts::LiteralTextNotes,
+    /// Those a function declares to return, or its promise to settle to.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub literal_answers: std::collections::BTreeMap<FuncId, smelt_hir::literal_texts::LiteralTexts>,
     /// Record fields stored as accessors; see
     /// [`smelt_hir::Crate::accessor_fields`].
     #[serde(default)]
@@ -271,6 +274,8 @@ impl Mir {
             types,
             symbols,
             names,
+            literal_texts: Vec::new(),
+            literal_answers: std::collections::BTreeMap::new(),
             accessor_fields: Vec::new(),
             container_classes: Vec::new(),
             has_module_states: false,
