@@ -261,7 +261,7 @@ impl ModuleBuilder<'_> {
     /// Whether a value of `ty` is, or may be in an arm of a union, one of a type
     /// parameter.
     pub(in crate::lowering) fn holds_type_param(&self, ty: smelt_hir::TypeId) -> bool {
-        let is_param = |ty| matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { .. }));
+        let is_param = |id| matches!(self.ctx.krate.types.get(id), Some(Type::TypeParam { .. }));
         match self.ctx.krate.types.get(ty) {
             Some(Type::Union(arms)) => arms.iter().any(|arm| is_param(*arm)),
             _ => is_param(ty),
