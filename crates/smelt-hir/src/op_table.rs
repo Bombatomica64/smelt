@@ -3118,6 +3118,15 @@ macro_rules! op_group_transcribed {
                 count: [Option<usize>],
             }
                 => (format!("erased_iterable_take {value}, {count:?}"));
+            /// The iterator a `for...of` over an erased value steps, of the
+            /// expression's generator type: the one the value's own
+            /// `[Symbol.iterator]()` gives, else a walk over its items. A value
+            /// that is not iterable throws.
+            ErasedIterate {
+                /// Erased iterable to step through.
+                value: one @ERASED,
+            }
+                => (format!("erased_iterate {value}"));
             /// The elements `Array.from` reads of a value whose type does not
             /// say how: what it iterates, or what lies under the indices below
             /// its `length`. The list is new; `null` and `undefined` throw.

@@ -484,6 +484,7 @@ impl RuntimeDemand {
             }
             Rvalue::UnknownCast { .. }
             | Rvalue::ErasedIterableTake { .. }
+            | Rvalue::ErasedIterate { .. }
             | Rvalue::ErasedArrayLike { .. } => {
                 self.add(Need::Unknown);
             }

@@ -162,13 +162,13 @@ fn smelt_set_non_object_property(target: &mut SmeltUnknown, key: impl Into<JsStr
         return;
     }
     // @smelt:end
-    smelt_check_property_write(target, key.clone());
+    smelt_check_property_write(target, &key);
     *target = SmeltUnknown::Object(SmeltObject::new(Vec::from([(key, value)])));
 }
 
 /// Throw what writing `key` on `target` throws, if it does.
-fn smelt_check_property_write(target: &SmeltUnknown, key: impl Into<JsString>) {
-    if let Some(message) = smelt_property_write_error(target, &key.into()) { smelt_throw_builtin_error("TypeError", message); }
+fn smelt_check_property_write(target: &SmeltUnknown, key: &JsString) {
+    if let Some(message) = smelt_property_write_error(target, key) { smelt_throw_builtin_error("TypeError", message); }
 }
 
 /// Throw JavaScript's `TypeError` for an operation that needs an object and
@@ -317,9 +317,9 @@ fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: Smelt
 // @smelt:if guarded_write
 /// Whether a write of the property `key` of `target` may run code of the program: a
 /// setter, or the storage of an instance or a class behind the value.
-fn smelt_write_may_run_code(target: &SmeltUnknown, key: impl Into<JsString>) -> bool {
+fn smelt_write_may_run_code(target: &SmeltUnknown, key: &JsString) -> bool {
     match target {
-        SmeltUnknown::Object(object) => SmeltRecord::<JsString, SmeltUnknown> { id: object.id, store: object.store.clone() }.smelt_is_view() || object.store.borrow().has_internal_keys() || smelt_written_accessor(object, &key.into()).is_some(),
+        SmeltUnknown::Object(object) => SmeltRecord::<JsString, SmeltUnknown> { id: object.id, store: object.store.clone() }.smelt_is_view() || object.store.borrow().has_internal_keys() || smelt_written_accessor(object, key).is_some(),
         SmeltUnknown::Function(_) => true,
         _ => false,
     }

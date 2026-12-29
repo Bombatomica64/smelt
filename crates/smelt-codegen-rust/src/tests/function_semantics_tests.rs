@@ -124,3 +124,32 @@ export function joined(names?: Set<string>): string {
         "the loop must walk strings:\n{joined}"
     );
 }
+
+/// A loop over an untyped iterable reads the iterable once and each of its steps
+/// once, so neither is copied, and leaving the loop early asks its flag.
+#[test]
+fn a_loop_over_an_untyped_iterable_copies_nothing() {
+    let source = source_for(
+        r"
+export function* counted(): Generator<number> { yield 1; }
+export function first(items: any, stop: any): any {
+  for (const item of items) {
+    if (item !== stop) return item;
+  }
+  return stop;
+}
+",
+    );
+    let first = rust_fn(&source, "first");
+    assert!(
+        first.contains("smelt_own_iterator(&smelt_erased_iterable)")
+            && first.contains("= match __smelt_generator_step {")
+            && first.contains("if __smelt_generator_open {"),
+        "the loop must step the iterable and take its items:\n{first}"
+    );
+    assert!(
+        !first.contains("smelt_erased_iterable.clone()")
+            && !first.contains("__smelt_generator_step.clone()"),
+        "the loop must copy neither:\n{first}"
+    );
+}

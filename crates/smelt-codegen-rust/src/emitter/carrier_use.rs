@@ -517,6 +517,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ErasedArrayLike { .. }
             | Rvalue::ErasedFunctionMethodCall { .. }
             | Rvalue::ErasedIterableTake { .. }
+            | Rvalue::ErasedIterate { .. }
             | Rvalue::ErasedPatternCall { .. }
             | Rvalue::EventEmitterNew
             | Rvalue::EventEmitterOp { .. }
