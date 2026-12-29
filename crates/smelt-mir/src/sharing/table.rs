@@ -10,6 +10,7 @@ use std::hash::BuildHasher;
 use serde::Serialize;
 use smelt_hir::Symbol;
 
+use super::check::EXACT_FIELDS;
 use super::clauses::{Choice, Judged};
 use super::decide::{Decision, Search, decide};
 use super::runs::{Prices, copied_today, estimate, second_choice};
@@ -234,6 +235,7 @@ impl Program {
             most: MOST,
             weight: &weight,
             certify: false,
+            exact: EXACT_FIELDS,
         };
         loop {
             let decision = decide(&self.model, search)?;
@@ -403,6 +405,7 @@ impl Decided<'_> {
             owns: &self.decision.owned_kinds(self.model),
             copies: &copies,
             kinds: &self.model.kind,
+            exact: EXACT_FIELDS,
         };
         let clash = judged.clashes(body, uses).into_iter().next()?;
         let is_settled = |(choice, _): &(Choice, bool)| match choice {

@@ -6,8 +6,9 @@
     reason = "every number is small, and a body has at least one block"
 )]
 
-use super::check::settled;
+use super::check::{EXACT_FIELDS, settled};
 use super::decide::{Decision, Search, decide};
+use super::measure::copies_by_depth;
 use super::runs::Prices;
 use super::search::{Cost, Method};
 use super::table::witness_of;
@@ -84,6 +85,7 @@ pub(super) fn compare(model: &Model, weight: &[Cost]) -> Result<Option<Cost>, St
             method,
             most: 100_000,
             certify: true,
+            exact: EXACT_FIELDS,
             weight,
         };
         let decided = decide(model, search);
@@ -120,6 +122,7 @@ fn cut_short(model: &Model, weight: &[Cost], least: Cost) -> Result<usize, Strin
             most,
             weight,
             certify: false,
+            exact: EXACT_FIELDS,
         };
         let decision = decide(model, search).ok_or_else(|| format!("no answer with {most}"))?;
         let copies = decision.answer.copies.iter().zip(weight);
@@ -366,6 +369,7 @@ fn a_group_that_takes_too_long_is_cut_alone() -> Result<(), String> {
             most,
             weight: &[1, 1, 1],
             certify: false,
+            exact: EXACT_FIELDS,
         };
         let decision = decide(&model, search).ok_or("no answer")?;
         let cut = decision.groups.iter().map(|group| group.found.is_cut);
@@ -394,6 +398,7 @@ fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
                 method: Method::BranchAndBound,
                 most: 1000,
                 certify: false,
+                exact: EXACT_FIELDS,
                 weight: &weight,
             };
             let found = decide(&model, search).ok_or("no answer")?;
@@ -403,6 +408,39 @@ fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Further in than the notes are exact, a field stands for the ones beside it too.
+/// The count of what that costs says so.
+#[test]
+fn a_copy_that_only_the_depth_of_the_notes_asks_for_is_counted() {
+    let copies = |around: usize| {
+        let field = |last: usize| -> Path { [vec![0; around], vec![last]].concat() };
+        let taken = |site, last| Step::Site {
+            site,
+            to: site + 1,
+            from: 0,
+            path: field(last),
+        };
+        let steps = vec![
+            Step::Fresh {
+                place: FIRST_PLACE,
+                name: 0,
+            },
+            taken(0, 0),
+            taken(1, 1),
+            Step::Look(1, Path::new()),
+            Step::Look(0, field(0)),
+        ];
+        let next = Vec::new();
+        let body = Body {
+            blocks: vec![Block { steps, next }],
+        };
+        let mut model = open_model(vec![body], &[3], 2);
+        model.settled[2] = Some(true);
+        copies_by_depth(&model, &[1, 1])
+    };
+    assert_eq!([copies(EXACT_FIELDS - 1), copies(EXACT_FIELDS)], [0, 1]);
 }
 
 /// One test for each seed, so that they run side by side.

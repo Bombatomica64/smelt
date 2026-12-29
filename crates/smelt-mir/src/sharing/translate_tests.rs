@@ -2,7 +2,8 @@
 
 use std::collections::HashSet;
 
-use super::table::{Handed, Least, Obstacle, Table};
+use super::table::{Handed, Least, Obstacle, Program, Table};
+use super::translate::Outside;
 use crate::testing::{fail, optimized};
 use crate::{BodyOwner, Mir};
 
@@ -149,4 +150,76 @@ fn a_value_is_lent_to_a_generic_function() {
     let erased = "function same<T>(value: T): boolean { return value == null; }
     function f(item: string | number[]): string | number[] { return same(item) ? 'x' : item; }";
     assert_eq!(obstacles(erased), [Obstacle::UsedAgain]);
+}
+
+/// A plain record of two texts, and a function that keeps a text.
+const PAIR: &str = "type Pair = { left: string; right: string };
+    function keep(into: string[], text: string): void { into.push(text); }\n";
+
+/// The text of a field is handed on where nothing uses that field again, whatever
+/// is done with the ones beside it.
+#[test]
+fn a_field_leaves_its_record_while_the_one_beside_it_is_used() {
+    let beside = format!(
+        "{PAIR}function f(into: string[], p: Pair): number {{
+            const left = p.left;
+            keep(into, p.right);
+            return left.length + left.length;
+        }}"
+    );
+    assert_eq!(obstacles(&beside), []);
+    let same = format!(
+        "{PAIR}function f(into: string[], p: Pair): number {{
+            const left = p.left;
+            keep(into, p.left);
+            return left.length + left.length;
+        }}"
+    );
+    assert_eq!(obstacles(&same), [Obstacle::UsedAgain]);
+}
+
+#[test]
+fn a_record_that_is_kept_while_its_field_is_used_is_copied_once() {
+    let whole = format!(
+        "{PAIR}function f(into: Pair[], p: Pair): number {{
+            const left = p.left;
+            into.push(p);
+            return left.length + left.length;
+        }}"
+    );
+    assert_eq!(obstacles(&whole).len(), 1);
+}
+
+#[test]
+fn the_items_of_a_tuple_leave_it_one_by_one() {
+    let swapped = "function f(p: [string, string]): [string, string] {
+        const [a, b] = p;
+        return [b, a];
+    }";
+    assert_eq!(obstacles(swapped), []);
+    let twice = "function f(p: [string, string]): [string, string] {
+        const [a] = p;
+        return [a, p[0]];
+    }";
+    assert_eq!(obstacles(twice), [Obstacle::UsedAgain]);
+}
+
+/// What is behind a handle stays there: whoever else has the handle reads it. That
+/// also covers every type with a `Drop`, whose fields Rust does not let go (E0509).
+#[test]
+fn a_field_behind_a_handle_is_copied() {
+    let source =
+        format!("{PAIR}function f(into: string[], p: Pair): void {{ keep(into, p.right); }}");
+    let mir = optimized(&source);
+    let handles: HashSet<smelt_hir::Symbol> = mir
+        .classes
+        .iter()
+        .map(|class| class.name)
+        .chain(mir.interfaces.iter().map(|it| it.name))
+        .filter(|name| mir.symbols.get(*name) == Some("Pair"))
+        .collect();
+    assert_eq!(handles.len(), 1);
+    let model = Program::of(&mir, &handles, false).model;
+    let kept: Vec<Outside> = model.outside.iter().map(|(_, reason)| *reason).collect();
+    assert_eq!(kept, [Outside::Container]);
 }

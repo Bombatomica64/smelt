@@ -212,7 +212,7 @@ impl Given {
 }
 
 /// The position of each block of `body`.
-fn positions(body: MirBody<'_>) -> HashMap<crate::BlockId, usize> {
+fn positions(body: MirBody<'_>) -> HashMap<BlockId, usize> {
     body.blocks.iter().map(|block| block.id).zip(0..).collect()
 }
 

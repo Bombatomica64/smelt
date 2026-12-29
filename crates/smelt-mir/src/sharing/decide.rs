@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use super::check::settled;
+use super::check::settled_to;
 use super::clauses::{Choice, Clause, Judged};
 use super::search::{Cost, Found, Method, Problem, Reach, cheapest};
 use super::translate::{Kind, Model};
@@ -30,6 +30,8 @@ pub(super) struct Search<'a> {
     pub certify: bool,
     /// What a copy costs, by site.
     pub weight: &'a [Cost],
+    /// How many fields into a cell it is said exactly where a reference points.
+    pub exact: usize,
 }
 
 /// Choices that depend on each other, and what was found for them.
@@ -88,11 +90,13 @@ struct Standing<'a> {
     named: Vec<BTreeSet<usize>>,
     /// The function of each site.
     home: Vec<usize>,
+    /// How many fields into a cell it is said exactly where a reference points.
+    exact: usize,
 }
 
 impl<'a> Standing<'a> {
     /// No copy, and a reference wherever one is possible.
-    fn new(model: &'a Model) -> Self {
+    fn new(model: &'a Model, exact: usize) -> Self {
         let mut named = vec![BTreeSet::new(); model.settled.len()];
         for (function, kinds) in model.kind.iter().enumerate() {
             for kind in kinds {
@@ -127,6 +131,7 @@ impl<'a> Standing<'a> {
             copies: vec![false; model.sites.len()],
             named,
             home,
+            exact,
         };
         standing.owns = (0..model.settled.len())
             .map(|kind| standing.usual(Choice::Owns(kind)))
@@ -162,6 +167,7 @@ impl<'a> Standing<'a> {
             owns: &self.owns,
             copies: &self.copies,
             kinds: &self.model.kind,
+            exact: self.exact,
         };
         let is_open = |(choice, _): &(Choice, bool)| match choice {
             Choice::Owns(names) => self.model.settled.get(*names).is_some_and(Option::is_none),
@@ -254,7 +260,7 @@ impl Groups {
 /// the best answer found for it ([`Found::is_cut`]), and the others are not touched.
 /// `None` if no answer is right: then every site copies, as the source says.
 pub(super) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
-    let mut standing = Standing::new(model);
+    let mut standing = Standing::new(model, search.exact);
     let mut groups = Groups::default();
     let mut solved: BTreeMap<usize, Group> = BTreeMap::new();
     let mut open: BTreeSet<usize> = (0..model.program.len()).collect();
@@ -287,7 +293,7 @@ pub(super) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
     }
     solved.retain(|number, _| groups.clauses.contains_key(number));
     let answer = standing.answer();
-    settled(&model.program, &answer, model.uses()).then(|| Decision {
+    settled_to(search.exact, &model.program, &answer, model.uses()).then(|| Decision {
         answer,
         groups: solved.into_values().collect(),
         rounds,

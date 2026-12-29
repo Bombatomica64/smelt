@@ -17,8 +17,9 @@ mod notes_tests;
 
 /// How many fields into a cell a note says exactly where a reference points.
 /// Further in it stands for everything there. A loop that goes one field further
-/// each time round then has notes with an end.
-const EXACT_FIELDS: usize = 3;
+/// each time round then has notes with an end. What that costs is counted
+/// ([`super::measure`]).
+pub(super) const EXACT_FIELDS: usize = 3;
 
 /// Where a value is held, of what a function can write itself. A value that a
 /// caller lent is held in none of these, unless a part of it is read.
@@ -120,12 +121,12 @@ impl From<Cell> for Target {
 }
 
 impl Target {
-    /// The part at `path` of what is here.
-    pub(super) fn at(self, path: &Path) -> Self {
+    /// The part at `path` of what is here, said exactly up to `exact` fields.
+    pub(super) fn at(self, path: &Path, exact: usize) -> Self {
         if self.is_further_in {
             return self;
         }
-        let left = EXACT_FIELDS.saturating_sub(self.cell.depth());
+        let left = exact.saturating_sub(self.cell.depth());
         Self {
             cell: self.cell.at(&path.iter().take(left).copied().collect()),
             is_further_in: path.len() > left,
@@ -135,9 +136,14 @@ impl Target {
     /// What `guard` takes at `site` from behind the handle that is the part of
     /// what is here at `path`. `None` where it is reached through `guard` itself:
     /// that is a clash, and without an end in a loop.
-    pub(super) fn behind(self, path: &Path, guard: Name, site: Site) -> Option<Self> {
+    pub(super) fn behind(
+        self,
+        (path, exact): (&Path, usize),
+        guard: Name,
+        site: Site,
+    ) -> Option<Self> {
         (!self.cell.meets(&Cell::Variable(guard))).then(|| {
-            let within = Rc::new(self.at(path).cell);
+            let within = Rc::new(self.at(path, exact).cell);
             Self::from(Cell::Kept {
                 guard,
                 site,
@@ -218,6 +224,8 @@ pub(super) struct Decided<'a> {
     pub answer: &'a Answer,
     /// The function.
     pub function: Function,
+    /// How many fields into a cell its notes are exact.
+    pub exact: usize,
 }
 
 impl Decided<'_> {
@@ -270,7 +278,7 @@ impl Decided<'_> {
             }
             Step::Site { from, path, .. } => {
                 let around = self.targets(reach, *from).into_iter();
-                around.map(|target| target.at(path)).collect()
+                around.map(|target| target.at(path, self.exact)).collect()
             }
             Step::Part {
                 site,
@@ -284,7 +292,7 @@ impl Decided<'_> {
                 }
                 let around = around.into_iter();
                 around
-                    .filter_map(|target| target.behind(path, *to, *site))
+                    .filter_map(|target| target.behind((path, self.exact), *to, *site))
                     .collect()
             }
             Step::Change(..)
@@ -511,9 +519,20 @@ impl Notes {
 
 /// Whether `answer` has no clash on any path of the program. `uses` is what each
 /// function uses: too little of it is refused, as any notes are.
+#[cfg(test)]
 pub(super) fn settled(program: &[Body], answer: &Answer, uses: &[Uses]) -> bool {
+    settled_to(EXACT_FIELDS, program, answer, uses)
+}
+
+/// [`settled`], with notes that are exact up to `exact` fields into a cell. Whether
+/// it says yes is right for any number; a small one can miss an answer.
+pub(super) fn settled_to(exact: usize, program: &[Body], answer: &Answer, uses: &[Uses]) -> bool {
     program.iter().enumerate().all(|(function, body)| {
-        let decided = Decided { answer, function };
+        let decided = Decided {
+            answer,
+            function,
+            exact,
+        };
         uses.get(function).is_some_and(|known| {
             let notes = Notes::of(body, decided, known.starts.clone());
             decided.settles(body, &notes)

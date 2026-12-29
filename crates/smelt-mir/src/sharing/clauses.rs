@@ -76,6 +76,8 @@ pub(super) struct Judged<'a> {
     pub copies: &'a [bool],
     /// The choices of the names of every function.
     pub kinds: &'a [Vec<Kind>],
+    /// How many fields into a cell it is said exactly where a reference points.
+    pub exact: usize,
 }
 
 impl Judged<'_> {
@@ -120,7 +122,10 @@ impl Judged<'_> {
                 self.ways(points, *from)
                     .into_iter()
                     .map(|(target, chain)| {
-                        (target.at(path), chain.into_iter().chain(handed).collect())
+                        (
+                            target.at(path, self.exact),
+                            chain.into_iter().chain(handed).collect(),
+                        )
                     })
                     .collect()
             }
@@ -133,7 +138,7 @@ impl Judged<'_> {
                     .into_iter();
                 lent.chain(self.ways(points, *from))
                     .filter_map(|(target, chain)| {
-                        let part = target.behind(path, filled, *site)?;
+                        let part = target.behind((path, self.exact), filled, *site)?;
                         Some((part, chain.into_iter().chain(taken).collect()))
                     })
                     .collect()

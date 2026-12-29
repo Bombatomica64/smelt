@@ -7,6 +7,7 @@ use std::time::Instant;
 use serde::Serialize;
 use smelt_hir::Symbol;
 
+use super::check::EXACT_FIELDS;
 use super::decide::{Decision, Search, decide};
 use super::runs::{Prices, copied_today, estimate, second_choice};
 use super::search::{Cost, Method};
@@ -115,6 +116,9 @@ pub struct Measured {
     pub parameters: BTreeMap<String, usize>,
     /// Each way the answer was looked for.
     pub tried: Vec<Tried>,
+    /// How many places copy only because the notes are exact up to a few fields into a
+    /// value. A deeper note would show that nothing they need is touched there.
+    pub copies_by_depth: usize,
     /// How long the answer takes that a build asks for ([`References::of`]), in
     /// milliseconds.
     pub build_milliseconds: u128,
@@ -158,10 +162,32 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
         build_milliseconds: start.elapsed().as_millis(),
         sites: model.sites.len(),
         copies_now: now,
+        copies_by_depth: copies_by_depth(&model, &prices.sites_first()),
         outside,
         parameters,
         tried,
     }
+}
+
+/// Notes this deep stand for exact ones: a program would have to nest plain records
+/// further, or go down one in a loop.
+const DEEP: usize = 12;
+
+/// How many places copy that would not if the notes were exact further in.
+pub(super) fn copies_by_depth(model: &Model, weight: &[Cost]) -> usize {
+    let copies = |exact| {
+        let search = Search {
+            method: Method::BranchAndBound,
+            most: MOST,
+            weight,
+            certify: false,
+            exact,
+        };
+        decide(model, search).map_or(model.sites.len(), |found| {
+            found.answer.copies.iter().filter(|copies| **copies).count()
+        })
+    };
+    copies(EXACT_FIELDS).saturating_sub(copies(DEEP))
 }
 
 /// Counts one more `name`.
@@ -185,6 +211,7 @@ fn attempt(
             most: MOST,
             weight,
             certify: true,
+            exact: EXACT_FIELDS,
         },
     );
     let milliseconds = start.elapsed().as_millis();

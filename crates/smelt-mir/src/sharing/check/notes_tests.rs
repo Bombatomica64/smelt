@@ -3,7 +3,7 @@
 
 use super::super::region::Later;
 use super::super::{Answer, Block, Body, Path, Step};
-use super::{Decided, Notes, Reach, Uses};
+use super::{Decided, EXACT_FIELDS, Notes, Reach, Uses};
 
 /// The name filled first, which owns its value.
 const FIRST: usize = 0;
@@ -54,6 +54,7 @@ fn a_reference_that_the_next_block_does_not_know_is_refused() {
     let decided = Decided {
         answer: &answer,
         function: 0,
+        exact: EXACT_FIELDS,
     };
     let mut notes = Notes::of(&body, decided, Uses::of(&body).starts);
     notes.reach = vec![Reach::new(); 2];
@@ -70,6 +71,7 @@ fn a_reference_that_no_later_step_uses_may_be_left_out() {
     let decided = Decided {
         answer: &answer,
         function: 0,
+        exact: EXACT_FIELDS,
     };
     let notes = Notes::of(&body, decided, Uses::of(&body).starts);
     assert_eq!(notes.reach, vec![Reach::new(); 2]);
@@ -82,6 +84,7 @@ fn a_later_use_that_the_block_does_not_know_is_refused() {
     let decided = Decided {
         answer: &answer,
         function: 0,
+        exact: EXACT_FIELDS,
     };
     let mut notes = Notes::of(&body, decided, Uses::of(&body).starts);
     notes.live = vec![Later::default(); 2];
