@@ -88,12 +88,21 @@ fn is_class_annotation(annotation: &Expr) -> bool {
 /// The arguments of `call` beside the parameters of `function` that take them.
 /// `None` when an unpacked argument hides which takes what.
 fn given_arguments(function: &StmtFunctionDef, call: &ruff_python_ast::ExprCall) -> Option<Vec<GivenArgument>> {
+    arguments_for(function, call, |parameter, value, is_rest| {
+        parameter.annotation.as_deref().map(|annotation| GivenArgument { name: parameter.name.to_string(), annotation: annotation.clone(), declared: None, value: value.clone(), is_rest })
+    })
+}
+
+/// Match supplied arguments to their positional or named parameters before
+/// deciding which ones contribute type information.
+fn arguments_for<T>(
+    function: &StmtFunctionDef,
+    call: &ruff_python_ast::ExprCall,
+    mut taken: impl FnMut(&ruff_python_ast::Parameter, &Expr, bool) -> Option<T>,
+) -> Option<Vec<T>> {
     if call.arguments.args.iter().any(Expr::is_starred_expr) || call.arguments.keywords.iter().any(|keyword| keyword.arg.is_none()) {
         return None;
     }
-    let taken = |parameter: &ruff_python_ast::Parameter, value: &Expr, is_rest: bool| {
-        parameter.annotation.as_deref().map(|annotation| GivenArgument { name: parameter.name.to_string(), annotation: annotation.clone(), declared: None, value: value.clone(), is_rest })
-    };
     let mut positional = function.parameters.posonlyargs.iter().chain(&function.parameters.args);
     let mut given = Vec::new();
     for value in &call.arguments.args {
@@ -432,7 +441,8 @@ impl ModuleBuilder<'_> {
     /// Whether a call of `function` may ask for a copy of it that does not
     /// depend on a `ParamSpec`: its own body need not lower then.
     fn is_open_function(&self, function: &StmtFunctionDef) -> bool {
-        !self.fixed_type_params(function).is_empty()
+        function.parameters.iter_non_variadic_params().any(|param| param.annotation().is_none())
+            || !self.fixed_type_params(function).is_empty()
             || function.parameters.iter().filter_map(|param| param.annotation()).any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
     }
 
@@ -466,6 +476,18 @@ impl ModuleBuilder<'_> {
             }
         });
         let mut solution = CallSolution::default();
+        // Missing annotations have no declared slot to refine. Give the
+        // existing instance cache the actual type, just as for opaque slots.
+        if runs_per_call && !function.name.as_str().contains(METHOD_OF) {
+            let inferred = arguments_for(function, call, |parameter, value, rest| {
+                if rest || parameter.annotation.is_some() {
+                    return None;
+                }
+                let ty = self.supplied_type(value, None, body)?;
+                Some((parameter.name.to_string(), ty))
+            });
+            solution.slots.extend(inferred.into_iter().flatten());
+        }
         let mut open = fixed.iter().map(|(name, _)| name.clone()).collect::<std::collections::BTreeSet<_>>();
         let mut evidence = Instantiation::new(params.iter().map(|name| self.intern_name(name)).collect());
         for argument in &given {
@@ -684,18 +706,23 @@ impl ModuleBuilder<'_> {
     /// again. `None` for one that has a type only where it goes, as a lambda
     /// and an empty list.
     fn argument_type(&mut self, argument: &GivenArgument, body: &mut Body) -> Option<TypeId> {
-        if argument.value.is_lambda_expr() || is_empty_display(&argument.value) {
+        self.supplied_type(&argument.value, argument.declared, body)
+    }
+
+    /// Probe an argument without executing it or committing a caller-side cast.
+    fn supplied_type(&mut self, value: &Expr, declared: Option<TypeId>, body: &mut Body) -> Option<TypeId> {
+        if value.is_lambda_expr() || is_empty_display(value) {
             return None;
         }
-        let key = (argument.value.range(), self.local_types_in(&argument.value, body));
+        let key = (value.range(), self.local_types_in(value, body));
         if let Some(known) = self.argument_types.get(&key) {
             return Some(*known);
         }
-        let hint = argument.declared.filter(|declared| self.type_params_in(*declared).is_empty());
+        let hint = declared.filter(|ty| self.type_params_in(*ty).is_empty());
         let enclosing = std::mem::replace(&mut self.purpose, LoweringPurpose::Type);
         // One that the hint does not fit is typed by itself.
-        let hinted = self.expression_with_hint(&argument.value, body, hint);
-        let lowered = hinted.or_else(|_unfit| self.expression(&argument.value, body)).ok();
+        let hinted = self.expression_with_hint(value, body, hint);
+        let lowered = hinted.or_else(|_unfit| self.expression(value, body)).ok();
         self.purpose = enclosing;
         let ty = Self::expr_ty(body, lowered?);
         // An argument inside another one is typed again with each of them.
@@ -813,7 +840,19 @@ impl ModuleBuilder<'_> {
             }
             self.drop_body(module, name);
         }
-        self.lowered_per_call = per_call;
+        // A failed module never publishes its definitions. A standalone
+        // module has no later importer. Report unresolved signatures here
+        // in either case so another diagnostic cannot hide them.
+        if self.program_classes.module_names.is_empty() || !errors.is_empty() || !self.failed_definitions.is_empty() {
+            let copies = self.program_classes.made_copies.borrow();
+            for (name, error) in per_call {
+                if !copies.values().any(|copy| copy.slot == self.module_slot && copy.name.is_ok() && is_instance_of(&copy.function, &name)) {
+                    errors.push(error);
+                }
+            }
+        } else {
+            self.lowered_per_call = per_call;
+        }
     }
 
     /// Whether `expr` names a value of another iterable type than a list: a

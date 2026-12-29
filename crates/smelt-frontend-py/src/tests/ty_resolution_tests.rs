@@ -7,7 +7,7 @@
 //!
 //! Run with: `cargo test -p smelt-frontend-py --features ty ty_resolution`
 
-use super::{ensure, ensure_eq, item, lower_module};
+use super::{ensure, ensure_eq, item, lower_errors, lower_module};
 use crate::HirCtx;
 use smelt_hir::{Item, Type};
 
@@ -39,10 +39,8 @@ fn function_without_return_annotation_lowers() -> Result<(), String> {
 /// from their bodies and lower together.
 ///
 /// This exercises the dominant blocker family from the library probes: plain
-/// `def`s with no `-> T`. (Unannotated *parameters* are a separate, deferred
-/// case: `ty` reports an unannotated parameter as dynamic, so those still
-/// require a source annotation — see the module-level note in
-/// `smelt-py-types`.)
+/// `def`s with no `-> T`. Call-site parameter specialization is exercised
+/// separately by the Python argument parity tests.
 #[test]
 fn multiple_unannotated_functions_lower() -> Result<(), String> {
     let source = concat!(
@@ -212,4 +210,20 @@ fn unannotated_return_still_resolves_via_ty() -> Result<(), String> {
         "ty-inferred return type for unannotated function",
     )?;
     Ok(())
+}
+
+/// An unrelated failure must not make an uncalled parameter look resolved.
+#[test]
+fn unknown_parameter_survives_another_error() -> Result<(), String> {
+    let source = "def unused(value) -> int:\n    return 1\n\nprint(undefined_name)\n";
+    let errors = lower_errors(source, &mut HirCtx::new())?;
+    ensure(
+        errors
+            .iter()
+            .any(|error| error.message.contains("parameter 'value'"))
+            && errors
+                .iter()
+                .any(|error| error.message.contains("undefined_name")),
+        "expected the uncalled function and the invalid read",
+    )
 }

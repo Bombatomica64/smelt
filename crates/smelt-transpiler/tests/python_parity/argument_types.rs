@@ -180,3 +180,17 @@ fn overloads_of_fewer_parameters() -> TestResult {
         format!("the short overloads have no copy of their own:\n{program}"),
     )
 }
+
+/// Concrete calls supply both the parameter types and the missing result
+/// type, including a call inside another specialized function.
+#[test]
+fn arguments_without_annotations() -> TestResult {
+    let program = verified_program("inferred_arguments")?;
+    for signature in [
+        "fn twice_int(value: &SmeltPyInt) -> SmeltPyInt",
+        "fn twice_str(value: &String) -> String",
+    ] {
+        ensure(program.contains(signature), format!("missing {signature}"))?;
+    }
+    Ok(())
+}

@@ -29,10 +29,8 @@
 //! `ty` resolves a parameter's type from its *annotation* (or a resolvable
 //! binding); it reports an **unannotated** parameter as dynamic/`Unknown` — it
 //! does not infer a parameter type from a default value or from call sites.
-//! Such dynamic results are dropped by [`displayable_type`], so a genuinely
-//! unannotated parameter stays an explicit boundary and the frontend keeps
-//! requiring an annotation for it. The productive win from `ty` is therefore
-//! **return-type resolution**, which is the dominant blocker family.
+//! [`displayable_type`] drops dynamic results. The frontend can specialize a
+//! function separately for each concrete set of arguments at its call sites.
 //!
 //! # Return type: actual vs. declared
 //!

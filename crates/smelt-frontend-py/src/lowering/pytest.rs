@@ -177,36 +177,26 @@ impl ModuleBuilder<'_> {
         let name_str = func.name.as_str();
         let name = self.intern_name(name_str);
 
-        // Return type — required except for pytest test functions, where an
-        // omitted annotation is treated as `-> None`. `resolve_return_ty`
-        // reconciles any declared annotation with `ty`'s inferred *actual*
-        // returned type, preferring the accurate type. Only a
-        // genuinely unresolved, unannotated case falls through to the error.
+        // A per-call copy can know more than the checker did at the
+        // declaration. Its parameters are concrete and its body lowers now.
         let generator = self.generator_signature(func)?;
-        let annotated_return_ty = if let Some((generator_ty, _)) = generator {
-            generator_ty
+        let declared = if let Some((generator_ty, _)) = generator {
+            Some(generator_ty)
         } else if self.is_pytest_test_function(func) && func.returns.is_none() {
-            self.intern_type(Type::UNDEFINED)
+            Some(self.intern_type(Type::UNDEFINED))
         } else {
-            match self.resolve_return_ty(func, func.returns.as_deref(), ReturnOwner::Function) {
-                Some(ty) => ty,
-                None => {
-                    return Err(SmeltError::type_constraint(
-                        self.span(func.range),
-                        format!(
-                            "function '{name_str}' must have an explicit return type annotation"
-                        ),
-                    ));
-                }
-            }
+            self.resolve_return_ty(func, func.returns.as_deref(), ReturnOwner::Function)
         };
-        let return_ty = if func.is_async {
-            self.future_type(annotated_return_ty)
-        } else {
-            annotated_return_ty
-        };
-
         let func_span = self.span(func.range);
+        let missing_result = || SmeltError::type_constraint(
+            func_span,
+            format!("function '{name_str}' must have an explicit return type annotation"),
+        );
+        if declared.is_none() && (func.returns.is_some() || self.defer_bodies == BodyLowering::Deferred
+            || !matches!(func.body.last(), Some(Stmt::Return(_)))) {
+            return Err(missing_result());
+        }
+
         // The body is lowered in a fresh function scope, restored on every
         // exit -- including a failed parameter annotation -- so nothing of this
         // function leaks into the items and module statements lowered after it.
@@ -215,7 +205,7 @@ impl ModuleBuilder<'_> {
             this.scope.qualname = Some(name_str.to_owned());
             let mut fn_body = Body::new(None, func_span);
             this.scope.generator = generator_scope;
-            this.scope.returned = Some(annotated_return_ty);
+            this.scope.returned = declared;
             if generator_scope.is_some() {
                 fn_body.set_generator(true);
             }
@@ -338,6 +328,23 @@ impl ModuleBuilder<'_> {
             Ok((fn_body, params, variadics, deferred))
         })?;
 
+        let result = if let Some(ty) = declared {
+            ty
+        } else {
+            // A final return rules out falling through. Each earlier return
+            // must agree, including a bare return's implicit None.
+            let none = self.intern_type(Type::UNDEFINED);
+            let mut returns = fn_body.stmts.iter().filter_map(|stmt| match stmt {
+                HirStmt::Return(value) => Some(value.map_or(none, |id| Self::expr_ty(&fn_body, id))),
+                _ => None,
+            });
+            let first = returns.next().ok_or_else(missing_result)?;
+            if returns.any(|ty| ty != first) {
+                return Err(missing_result());
+            }
+            first
+        };
+        let return_ty = if func.is_async { self.future_type(result) } else { result };
         let body_id = self.ctx.krate.push_body(fn_body);
         if let Some(scope) = deferred {
             self.defer_body(func, body_id, scope, name_str);
