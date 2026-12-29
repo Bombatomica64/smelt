@@ -30,6 +30,7 @@ import time
 import traceback
 import types
 import typing
+import urllib.parse
 import zoneinfo
 
 
@@ -1001,6 +1002,7 @@ def should_materialize(
     if type(value) in (
         _thread.LockType,
         threading.Event,
+        urllib.parse.ParseResult,
         datetime.date,
         datetime.datetime,
         datetime.timedelta,

@@ -18,7 +18,6 @@ pub(super) fn call_rule(qualified: &str) -> Option<RuleId> {
         "requests.get" => Some(RuleId::PyRequestsGet),
         "datetime.datetime.now" | "datetime.datetime.utcnow" => Some(RuleId::PyDateTimeNow),
         "datetime.datetime.fromtimestamp" => Some(RuleId::PyDateTimeFromTimestamp),
-        "urllib.parse.urlparse" => Some(RuleId::PyUrlparseField),
         _ => None,
     }
 }

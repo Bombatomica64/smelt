@@ -20,6 +20,7 @@ mod calendar;
 mod files;
 mod pathlib;
 mod threading;
+mod urls;
 
 use serde::{Deserialize, Serialize};
 
@@ -177,6 +178,8 @@ pub enum PyLibraryClass {
     Lock,
     /// A Python thread notification flag.
     Event,
+    /// A parsed Python URL.
+    ParseResult,
     /// `os.stat_result`.
     Stat,
     /// `zoneinfo.ZoneInfo`.
@@ -266,6 +269,16 @@ const DATE: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// A URL broken into Python's six components.
+const PARSE_RESULT: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::ParseResult,
+    name: "urllib.parse.ParseResult",
+    symbol: "__SmeltPyParseResult",
+    rust: "SmeltPyParseResult",
+    is_ordered: false,
+    aliases: &[],
+};
+
 /// A shared notification flag.
 const EVENT: PyLibraryClassRow = PyLibraryClassRow {
     class: PyLibraryClass::Event,
@@ -324,6 +337,7 @@ pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[
     BINARY_FILE,
     LOCK,
     EVENT,
+    PARSE_RESULT,
     STAT,
     ZONE,
     DATE,
@@ -384,6 +398,7 @@ const TABLES: &[&[PyLibraryRow]] = &[
     bytes::ROWS,
     calendar::ROWS,
     threading::ROWS,
+    urls::ROWS,
 ];
 
 /// A function of the library, by its place in the tables.
@@ -479,6 +494,7 @@ impl PyLibraryClass {
             Self::BinaryFile => &BINARY_FILE,
             Self::Lock => &LOCK,
             Self::Event => &EVENT,
+            Self::ParseResult => &PARSE_RESULT,
             Self::Stat => &STAT,
             Self::ZoneInfo => &ZONE,
             Self::Date => &DATE,

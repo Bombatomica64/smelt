@@ -491,7 +491,7 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Try stdlib module / interop call handlers (datetime, urlparse,
+    /// Try stdlib module / interop call handlers (datetime,
     /// `int()` construction, class-method and module-member dispatch, asyncio).
     fn stdlib_module_call_expression(
         &mut self,
@@ -500,9 +500,6 @@ impl ModuleBuilder<'_> {
         type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         if let Some(expr) = self.datetime_call_expression(call, body)? {
-            return Ok(Some(expr));
-        }
-        if let Some(expr) = self.urlparse_call_expression(call, body)? {
             return Ok(Some(expr));
         }
         if let Some(expr) = self.class_static_method_call_expression(call, body, type_hint)? {

@@ -171,6 +171,7 @@ mod runtime {
     include!("runtime/py_bytes.rs");
     include!("runtime/py_path.rs");
     include!("runtime/py_file.rs");
+    include!("runtime/py_url.rs");
     include!("runtime/py_lock.rs");
     include!("runtime/py_tuple.rs");
     include!("runtime/py_value.rs");

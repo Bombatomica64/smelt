@@ -549,9 +549,6 @@ impl ModuleBuilder<'_> {
                 if let Some(member_expr) = self.module_member_expression(attr, body)? {
                     return Ok(member_expr);
                 }
-                if let Some(url_expr) = self.urlparse_attribute_expression(attr, body)? {
-                    return Ok(url_expr);
-                }
                 // A read through an imported module no rule above maps
                 // (`sys.version_info`) names the API rather than the module name.
                 if let Some(error) = self.unmapped_import_use(expr, self.span(attr.range)) {

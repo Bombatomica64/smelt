@@ -379,6 +379,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_path.rs"),
     },
     RuntimeModule {
+        name: "py_url",
+        source: include_str!("runtime/py_url.rs"),
+    },
+    RuntimeModule {
         name: "py_lock",
         source: include_str!("runtime/py_lock.rs"),
     },

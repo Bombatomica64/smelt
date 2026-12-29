@@ -26,6 +26,7 @@ import os
 import sys
 import tempfile
 import types
+import urllib.parse
 import zoneinfo
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -106,6 +107,7 @@ def samples() -> dict[str, object]:
     failure = FileNotFoundError(2, "No such file", "one", None, "two")
     return {
         "zoneinfo.ZoneInfo": zoneinfo.ZoneInfo("UTC"),
+        "urllib.parse.ParseResult": urllib.parse.urlparse("https://example.org/"),
         "datetime.date": datetime.date.today(),
         "datetime.datetime": datetime.datetime.now(datetime.timezone.utc),
         "datetime.timedelta": datetime.timedelta(),

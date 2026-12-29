@@ -1,0 +1,18 @@
+ParseResult(scheme='', netloc='', path='/a/../b', params='p', query='item=a+b&item=%C3%A9&blank=&flag', fragment='top')
+/a/../b p item=a+b&item=%C3%A9&blank=&flag top
+  None
+/a/../b;p?item=a+b&item=%C3%A9&blank=&flag#top
+{'item': ['a b', 'é']}
+[('item', 'a b'), ('item', 'é'), ('blank', ''), ('flag', '')]
+ParseResult(scheme='http', netloc='me:pw@[FE80::1%25Eth0]:8000', path='/a;b/c', params='', query='x=%26%3D%2B', fragment='end')
+/a;b/c  x=%26%3D%2B end
+http me:pw@[FE80::1%25Eth0]:8000 fe80::1%25Eth0
+http://me:pw@[FE80::1%25Eth0]:8000/a;b/c?x=%26%3D%2B#end
+{'x': ['&=+']}
+[('x', '&=+')]
+https://EXAMPLE.org/p#f
+two
+{'v': ['1', '2'], 'k': ['']}
+a+b c&x=%zz a b+c&x=�
+bad field
+bad address

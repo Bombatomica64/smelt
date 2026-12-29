@@ -392,6 +392,8 @@ declare_needs! {
     PyLock,
     /// A shared Python notification flag.
     PyEvent,
+    /// Python URL components and query parameters.
+    PyUrl,
     /// What an `OSError` of a failed system call tells (`py_exception.rs`).
     PyOsError,
     /// The evaluation of a module code asks for while it runs (`SmeltModule`),
@@ -852,6 +854,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
     (Need::PyOsError, &[Need::PyException, Need::PyRepr]),
     (Need::PyText, &[Need::PyException, Need::PyRepr]),
+    (
+        Need::PyUrl,
+        &[Need::PyText, Need::SmeltList, Need::Record, Need::DepUrl],
+    ),
     (Need::PyEvent, &[Need::PyText]),
     (Need::PyLock, &[Need::PyText]),
     (Need::PyBytes, &[Need::PyText, Need::PyInt]),
@@ -2330,6 +2336,7 @@ impl RuntimeDemand {
             ClassRuntime::PyBytes => self.add(Need::PyBytes),
             ClassRuntime::PyCalendar => self.add(Need::PyCalendar),
             ClassRuntime::PyPath => self.add(Need::PyPath),
+            ClassRuntime::PyUrl => self.add(Need::PyUrl),
             ClassRuntime::PyEvent => self.add(Need::PyEvent),
             ClassRuntime::PyLock => self.add(Need::PyLock),
             ClassRuntime::PyFile => self.add(Need::PyFile),

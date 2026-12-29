@@ -136,9 +136,6 @@ impl ModuleBuilder<'_> {
                     "datetime" => {
                         "Python datetime is not supported yet; datetime/date/timedelta need a chrono-backed mapping"
                     }
-                    "urllib" | "urlparse" => {
-                        "Python URL parsing is not supported yet; urllib/urlparse need a URL mapping policy"
-                    }
                     "numpy" | "np" => {
                         "NumPy is deferred from Phase 6; array dtype, ownership, shape, and broadcasting semantics need a dedicated design"
                     }

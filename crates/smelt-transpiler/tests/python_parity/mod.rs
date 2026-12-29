@@ -55,6 +55,7 @@ mod library_calendar;
 mod library_files;
 mod library_lock;
 mod library_signatures;
+mod library_urls;
 mod list_copies;
 mod literal_types;
 mod loops;

@@ -450,6 +450,7 @@ impl StdlibClass {
                 | PyLibraryClass::TimeDelta => ClassRuntime::PyCalendar,
                 PyLibraryClass::Path | PyLibraryClass::Stat => ClassRuntime::PyPath,
                 PyLibraryClass::Bytes => ClassRuntime::PyBytes,
+                PyLibraryClass::ParseResult => ClassRuntime::PyUrl,
                 PyLibraryClass::Event => ClassRuntime::PyEvent,
                 PyLibraryClass::Lock => ClassRuntime::PyLock,
                 PyLibraryClass::TextFile => ClassRuntime::PyFile,
@@ -844,6 +845,8 @@ pub enum ClassRuntime {
     PyLock,
     /// A shared Python notification flag.
     PyEvent,
+    /// Python URL components and query parameters.
+    PyUrl,
     /// The binary files Python's `open` answers, which read `bytes`.
     PyBinaryFile,
     /// A Python tuple of any length (`*args`, `tuple[T, ...]`).
