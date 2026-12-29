@@ -107,7 +107,7 @@ pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
 };
 pub use compared_lists::lists_only_compared;
-pub use compile::{CompileError, compile, compile_observed};
+pub use compile::{CompileError, compile, lower_observed, optimize_observed};
 pub use format::{format_compact, type_display};
 pub use getter_names::GetterNames;
 pub use list_escape::{

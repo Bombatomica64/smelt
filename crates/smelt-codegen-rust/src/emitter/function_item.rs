@@ -609,6 +609,7 @@ impl FunctionEmitter<'_> {
                     out.push_str(&format!(
                         "    fn {name}{generics}({rendered_params}) -> SmeltFuture<{inner_ret}> {{\n"
                     ));
+                    out.push_str(&self.own_method_prologue(method)?);
                     out.push_str(&self.override_dispatch_prologue()?);
                     return self.emit_async_method_owned_self_body(&inner_ret, out);
                 }
@@ -623,6 +624,7 @@ impl FunctionEmitter<'_> {
                 out.push_str(&format!(
                     "    fn {name}{generics}({rendered_params}) -> {return_text} {{\n"
                 ));
+                out.push_str(&self.own_method_prologue(method)?);
                 // A method a subclass overrides forwards to the override
                 // first (`crate::class_polymorphism`).
                 // A method of a widened class answers a call on a converting

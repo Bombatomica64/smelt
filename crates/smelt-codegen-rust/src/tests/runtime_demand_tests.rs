@@ -16,7 +16,10 @@ fn demand_of(ts: &str) -> RuntimeDemand {
         Err(_) => panic!("MIR lowering failed"),
     };
     smelt_mir::opt::optimize(&mut mir);
-    RuntimeDemand::of(&mir, &classify::reference_classes(&mir))
+    RuntimeDemand::of(
+        &mir,
+        &classify::reference_classes(&mir, &structural_views::StructuralViews::plan(&mir)),
+    )
 }
 
 /// A wholly typed generator has no erased value of its own, yet the generator

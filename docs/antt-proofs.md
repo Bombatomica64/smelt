@@ -169,8 +169,9 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **for `Default`, what a default value makes**: that `walk_default` names every record the generated
   `Default` of a type builds (a missed one is a stack overflow), and that no read of `this` comes before
   the place `construction.rs` calls its first use;
-- for `Seen`, how each property is answered: that `slot_of` says `Stored` only where an accessor reads and writes the
-  property itself, and that the program is given every view a property needs (`structural_views/nested.rs`). The bound
+- for `Seen`, how each property is answered: that `slots` in `structural_views/nested.rs` says `Stored` only where an
+  accessor reads and writes the property itself, or the property holds an instance read as a class above; that a property
+  that holds a union of records has a pair for every arm and every arm it enters (`held_records`); and that the program is given every view a property needs (`structural_views/nested.rs`). The bound
   on the number of pairs only ever answers `copied`;
 - for `Plain`, the reading of the program (`definitions.rs`): that every assignment, call, `return`, capture
   and global write that gives a variable a text is among its definitions, and which operand the characters of a result
@@ -364,7 +365,8 @@ The Rust test is `the_walk_answers_the_shared_cases` in `capture_paths.rs`.
 ```
 
 - `table`: `[a, b, slot]`, a property of `b` and how an object of type `a` answers it: `"stored"`, `"apart"` when
-  nothing does, or `[c, d]` when it holds a `c` that is read as a `d`.
+  nothing does, or `[c, d]` when it holds a `c` that is read as a `d`. A property that holds a union of records has a
+  row for each.
 - `pair`: the object's type and the one it is seen as.
 - `answer`: `"viewed"` if it is the same object there, `"copied"` if it is converted. `"viewed"` where the file says
   `"copied"` is Rust that does not compile, or a **wrong value**.

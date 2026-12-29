@@ -49,7 +49,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::record_views::{nested_records, property_widens};
+use smelt_hir::record_views::{may_hold_records_seen, property_widens};
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, RecordMerge, Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
 
@@ -662,7 +662,7 @@ impl Seen {
                     && wanted.iter().all(|own| {
                         let mut shown = |held: TypeId| {
                             fits(types, held, own.ty, &mut bound)
-                                || nested_records(types, held, own.ty).is_some()
+                                || may_hold_records_seen(types, held, own.ty)
                         };
                         stored
                             .iter()
@@ -738,7 +738,7 @@ pub(crate) fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
 fn leaves_stray(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
     property_widens(types, held, wide)
         // `next: Link` over `next: Cell`: a `Link` that is no `Cell`.
-        || nested_records(types, held, wide).is_some()
+        || may_hold_records_seen(types, held, wide)
         // `v?: T` over `v: number`: the absence, whatever `T` is.
         || matches!(types.get(wide), Some(Type::Optional(inner, _)) if mentions_param(types, *inner))
             && !matches!(types.get(held), Some(Type::Optional(..) | Type::Unknown))
