@@ -146,3 +146,29 @@ fn typed_dict_read_in_place() -> TestResult {
 fn typed_dict_raises_early() -> TestResult {
     verified_difference("typed_dict_raises_early").map(drop)
 }
+
+/// An optional key that is added comes after the keys already there, whether or not
+/// that is where the type declares it.
+#[test]
+fn typed_dict_key_order() -> TestResult {
+    verified_program("typed_dict_key_order").map(drop)
+}
+
+/// A display with a key that only running tells, or that spreads a plain dictionary,
+/// which may have keys the type does not declare, makes a `TypedDict` that has them. The programs
+/// have no value without a static type.
+#[test]
+fn typed_dict_of_other_keys() -> TestResult {
+    verified_program("typed_dict_computed_key")?;
+    verified_program("typed_dict_from_plain").map(drop)
+}
+
+/// Dictionaries made only of others with the same keys have no place for more.
+#[test]
+fn typed_dict_of_its_own_keys() -> TestResult {
+    let sources = verified_program("typed_dict_from_own")?;
+    ensure(
+        !sources.contains("smelt_rest:"),
+        "a dictionary of declared keys keeps a place for others",
+    )
+}

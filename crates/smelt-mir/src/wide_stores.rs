@@ -43,6 +43,10 @@ const STORING_METHODS: [&str; 8] = [
     reason = "the operations on a dynamic value that store or read a container; every other one does neither"
 )]
 pub fn stores_through_a_wider_name(mir: &Mir) -> bool {
+    // Each of these operations works on a value of no static type.
+    if mir.types.lookup(&Type::PyValue).is_none() {
+        return false;
+    }
     let called = methods_called_by_name(mir);
     let has_rows = called.is_some();
     if has_rows && has_dynamic_function(mir) {

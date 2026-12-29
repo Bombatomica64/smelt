@@ -271,6 +271,50 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for TypedDictReader<'_> {
     }
 }
 
+/// Finds the displays that [`TypedDicts::read_displays`] notes.
+struct DisplayReader<'t> {
+    /// The `TypedDict`s of the program.
+    known: &'t TypedDicts,
+    /// The types of the module.
+    types: &'t crate::ty_resolve::ResolvedTypes,
+    /// Whether one was found.
+    is_read: bool,
+}
+
+impl DisplayReader<'_> {
+    /// The class a type is spelled as, without its arguments.
+    fn class_of(&self, spelling: &str) -> Option<&TypedDictClass> {
+        self.known.classes.get(spelling.split_once('[').map_or(spelling, |(name, _)| name))
+    }
+
+    /// Whether `given`, spread in a dictionary of `class`, may have a key that `class`
+    /// does not declare. One of no known type may.
+    fn has_other_keys(&self, class: &TypedDictClass, given: &Expr) -> bool {
+        let spread = self.types.display_item_type_at(given.start()).and_then(|spelling| self.class_of(spelling));
+        spread.is_none_or(|known| known.entries.iter().any(|entry| class.entry(&entry.key).is_none()))
+    }
+
+    /// Whether an item of `display`, of type `class`, has a key only running tells.
+    fn is_read_from(&self, class: &TypedDictClass, display: &ruff_python_ast::ExprDict) -> bool {
+        display.items.iter().any(|item| item.key.as_ref().map_or_else(|| self.has_other_keys(class, &item.value), |key| literal_key(key).is_none_or(|text| class.entry(text).is_none())))
+    }
+}
+
+impl<'a> ruff_python_ast::visitor::Visitor<'a> for DisplayReader<'_> {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        self.is_read |= match expr {
+            Expr::Dict(display) => self.types.dict_display_type_at(display.start()).and_then(|spelling| self.class_of(spelling)).is_some_and(|class| self.is_read_from(class, display)),
+            Expr::Call(call) => self.known.base_named(&call.func).and_then(|name| self.known.classes.get(name)).is_some_and(|class| {
+                let spreads = call.arguments.keywords.iter().filter(|keyword| keyword.arg.is_none()).map(|keyword| &keyword.value);
+                let given = |argument: &Expr| if let Expr::Dict(display) = argument { self.is_read_from(class, display) } else { self.has_other_keys(class, argument) };
+                call.arguments.args.iter().chain(spreads).any(given)
+            }),
+            _ => false,
+        };
+        ruff_python_ast::visitor::walk_expr(self, expr);
+    }
+}
+
 /// The names a module gives `typing.TypedDict` and the modules that have it.
 fn typed_dict_names(module: &ModModule) -> HashSet<String> {
     let mut names = HashSet::new();
@@ -411,9 +455,10 @@ fn literal_type_name(stmt: &Stmt) -> Option<(String, Expr)> {
 
 impl TypedDicts {
     /// Read the modules of a program, each parsed.
-    fn read(modules: &[ModModule]) -> Self {
+    fn read<'module>(program: impl Iterator<Item = &'module ModModule>) -> Self {
         let mut found = Self::default();
-        let named = modules.iter().map(typed_dict_names).collect::<Vec<_>>();
+        let modules = program.collect::<Vec<_>>();
+        let named = modules.iter().map(|module| typed_dict_names(module)).collect::<Vec<_>>();
         if named.iter().all(HashSet::is_empty) {
             return found;
         }
@@ -427,15 +472,26 @@ impl TypedDicts {
                 }
             }
         }
-        found.add_derived(modules);
+        found.add_derived(&modules);
         for module in modules {
             ruff_python_ast::visitor::Visitor::visit_body(&mut TypedDictReader { found: &mut found }, &module.body);
         }
         found
     }
 
+    /// Note whether a display of `module`, whose types are `types`, makes a dictionary
+    /// with keys that only running tells: such a one is read from a plain dictionary.
+    fn read_displays(&mut self, module: &ModModule, types: &crate::ty_resolve::ResolvedTypes) {
+        if self.has_dynamic || self.classes.is_empty() {
+            return;
+        }
+        let mut reader = DisplayReader { known: self, types, is_read: false };
+        ruff_python_ast::visitor::Visitor::visit_body(&mut reader, &module.body);
+        self.has_dynamic = reader.is_read;
+    }
+
     /// Add the classes made of those known, until there is no other.
-    fn add_derived(&mut self, modules: &[ModModule]) {
+    fn add_derived(&mut self, modules: &[&ModModule]) {
         loop {
             let before = self.classes.len();
             for module in modules {
@@ -750,6 +806,47 @@ impl TypedDictWriter<'_> {
         }
     }
 
+    /// When the key at `position`, added last, is not where the declared order has it,
+    /// as text: another order is written down, or a later key is there. `None` where
+    /// that is always so, or where a class made of this one may have later keys.
+    fn moves_when_added(&self, position: usize) -> Option<String> {
+        let mut classes = self.program.classes.values();
+        if classes.any(|class| class.bases.iter().any(|base| base == self.name)) {
+            return None;
+        }
+        let mut test = "self.smelt_order is not None".to_owned();
+        for (_, later) in self.entries().skip(position.saturating_add(1)) {
+            if later.is_required {
+                return None;
+            }
+            let _ = write!(test, " or {}", Self::has(later));
+        }
+        Some(test)
+    }
+
+    /// The statements of a method that takes each key there in its order, as text:
+    /// `taken` says what it does with a key, `rest` with one that is not declared,
+    /// and `end` what it answers. Without an order written down, the keys come as
+    /// they are declared and none is looked for.
+    fn each_key(&self, taken: impl Fn(&TypedDictEntry) -> String, rest: &str, end: &str) -> String {
+        let mut declared = String::new();
+        let mut ordered = String::new();
+        for (_, entry) in self.entries() {
+            let store = taken(entry);
+            let is_there = Self::has(entry);
+            let _ = if entry.is_required { writeln!(declared, "            {store}") } else { writeln!(declared, "            if {is_there}:\n                {store}") };
+            let narrows = if entry.is_required || entry.flag.is_some() { String::new() } else { format!(" and {is_there}") };
+            let _ = writeln!(ordered, "            if key == {}{narrows}:\n                {store}\n                continue", python_text(&entry.key));
+        }
+        if self.program.has_dynamic {
+            let _ = writeln!(ordered, "            rest = self.smelt_rest\n            if rest is not None:\n                {rest}");
+        }
+        if ordered.is_empty() {
+            ordered.push_str("            continue\n");
+        }
+        format!("        order = self.smelt_order\n        if order is None:\n{declared}            {end}\n        for key in order:\n{ordered}        {end}\n")
+    }
+
     /// The read, the store and the removal of a key that may be missing.
     fn write_optional_key(&self, position: usize, entry: &TypedDictEntry, text: &mut String) {
         let (field, key, ty) = (&entry.field, python_text(&entry.key), entry_type(position));
@@ -763,7 +860,8 @@ impl TypedDictWriter<'_> {
         }
         let mark = |held: &str| entry.flag.as_ref().map_or_else(String::new, |flag| format!("        self.{flag} = {held}\n"));
         if self.program.is_used(KeyUse::Store, &entry.key) {
-            let _ = write!(text, "    def set_{field}(self, value: {ty}) -> None:\n        if {lacks}:\n            self.add_key({key})\n        self.{field} = value\n{}", mark("True"));
+            let moves = self.moves_when_added(position).map_or_else(String::new, |test| format!(" and ({test})"));
+            let _ = write!(text, "    def set_{field}(self, value: {ty}) -> None:\n        if {lacks}{moves}:\n            self.add_key({key})\n        self.{field} = value\n{}", mark("True"));
         }
         if self.program.is_used(KeyUse::Delete, &entry.key) {
             let _ = write!(
@@ -821,16 +919,9 @@ impl TypedDictWriter<'_> {
 
     /// `__repr__`: the text of the dictionary.
     fn write_text(&self, text: &mut String) {
-        text.push_str("    def __repr__(self) -> str:\n        shown: list[str] = []\n        for key in self.ordered_keys():\n");
-        for (_, entry) in self.entries() {
-            let is_shown = if entry.is_required || entry.flag.is_some() { String::new() } else { format!(" and self.{} is not None", entry.field) };
-            let label = python_text(&format!("{}: ", python_text(&entry.key)));
-            let _ = writeln!(text, "            if key == {}{is_shown}:\n                shown.append({label} + repr(self.{}))\n                continue", python_text(&entry.key), entry.field);
-        }
-        if self.program.has_dynamic {
-            text.push_str("            rest = self.smelt_rest\n            if rest is not None:\n                shown.append(repr(key) + \": \" + repr(rest[key]))\n");
-        }
-        text.push_str("        return \"{\" + \", \".join(shown) + \"}\"\n");
+        let shown = |entry: &TypedDictEntry| format!("shown.append({} + repr(self.{}))", python_text(&format!("{}: ", python_text(&entry.key))), entry.field);
+        let keys = self.each_key(shown, "shown.append(repr(key) + \": \" + repr(rest[key]))", "return \"{\" + \", \".join(shown) + \"}\"");
+        let _ = write!(text, "    def __repr__(self) -> str:\n        shown: list[str] = []\n{keys}");
     }
 
     /// `__eq__`, which compares the values key by key, in any order.
@@ -864,15 +955,9 @@ impl TypedDictWriter<'_> {
     /// The copy as a plain dictionary, and the dictionary read from one.
     fn write_plain(&self, text: &mut String) {
         if self.program.has_dynamic || self.program.has_plain || !self.class.params.is_empty() {
-            text.push_str("    def as_dict(self) -> dict[str, object]:\n        made: dict[str, object] = {}\n        for key in self.ordered_keys():\n");
-            for (_, entry) in self.entries() {
-                let key = python_text(&entry.key);
-                let _ = writeln!(text, "            if key == {key}:\n                made[key] = self.{}\n                continue", entry.field);
-            }
-            if self.program.has_dynamic {
-                text.push_str("            rest = self.smelt_rest\n            if rest is not None:\n                made[key] = rest[key]\n");
-            }
-            text.push_str("        return made\n");
+            let made = |entry: &TypedDictEntry| format!("made[{}] = self.{}", python_text(&entry.key), entry.field);
+            let keys = self.each_key(made, "made[key] = rest[key]", "return made");
+            let _ = write!(text, "    def as_dict(self) -> dict[str, object]:\n        made: dict[str, object] = {{}}\n{keys}");
         }
         if self.program.has_dynamic {
             self.write_reader(text);
