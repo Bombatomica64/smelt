@@ -13,8 +13,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_ci_gates
-import ci_test_shard
 import ci_pin
+import parity_manifest
 import publish_order
 import check_clippy_ratchet
 import check_library_gate
@@ -339,9 +339,19 @@ jobs:
     env: {SMELT_REQUIRE_SANDBOX: "1"}
   test:
     env: {SMELT_REQUIRE_SANDBOX: "1"}
+    strategy: {matrix: {shard: [ 1, 2 ]}}
     steps:
-      - run: cargo nextest run $NEXTEST_META -E "$(python3 scripts/ci_test_shard.py filter)"
-      - run: python3 scripts/ci_test_shard.py serial --shard 1 --total 4
+      - run: cargo nextest run $NEXTEST_META --partition slice:${{ matrix.shard }}/2 --no-fail-fast
+      - if: ${{ github.event_name == 'pull_request' && needs.build.outputs.full == 'false' }}
+        run: echo "SMELT_PARITY_MANIFEST_READ=target/parity/manifest.txt" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        with: {path: target/parity/manifest.txt}
+  parity-manifest:
+    needs: test
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/cache/save@v6
+        with: {path: target/parity/manifest.txt}
   runtime-tiers:
     steps:
       - run: cargo nextest run $NEXTEST_META --run-ignored only -E 'binary_id(smelt-codegen-rust::runtime_tiers)'
@@ -523,11 +533,18 @@ class CiGates(unittest.TestCase):
 
     def test_removing_a_gate_step_is_refused(self):
         for gate in ("check_clippy_ratchet.py", "publish-crates.sh", "runtime-ratchet", "compile-pin",
-                     "cargo test --doc", "ci_test_shard.py serial",
+                     "cargo test --doc",
                      "cargo fmt --all -- --check", "--no-default-features", "ci_corpus.py report",
                      "ci_corpus.py diff", "name: corpus-gen-", "ci_corpus.py generate radash"):
             found = check_ci_gates.workflow_violations("ci.yml", GOOD_CI.replace(gate, "true"))
             self.assertEqual(len(found), 1, (gate, found))
+
+    def test_a_test_no_shard_runs_is_refused(self):
+        for before, after in (("[ 1, 2 ]", "[ 1 ]"), ("/2 --no-fail-fast", "/3 --no-fail-fast"),
+                              (" --no-fail-fast", " -E 'not test(slow)'")):
+            text = GOOD_CI.replace(before, after)
+            self.assertNotEqual(text, GOOD_CI)
+            self.assertEqual(len(check_ci_gates.workflow_violations("ci.yml", text)), 1, after)
 
     def test_a_second_workspace_compile_is_refused(self):
         for command in ("cargo build --bin smelt", "cargo test -p smelt-codegen-rust",
@@ -557,6 +574,28 @@ class CiGates(unittest.TestCase):
         found = check_ci_gates.workflow_violations("ci.yml", text)
         self.assertEqual(len(found), 1, found)
         self.assertIn("without the archive", found[0])
+
+    def test_a_parity_manifest_outside_its_conditions_is_refused(self):
+        read_if = f"      - {check_ci_gates.MANIFEST_READ_IF}\n        run: echo"
+        save = "      - uses: actions/cache/save@v6\n        with: {path: target/parity/manifest.txt}\n"
+        save_if = f"    {check_ci_gates.MANIFEST_SAVE_IF}\n"
+        strict = '  test:\n    env: {SMELT_REQUIRE_SANDBOX: "1"'
+        for old, new, said in (
+                (read_if, "      - run: echo", "outside an unlabelled"),
+                (read_if, read_if.replace(" && needs.build.outputs.full == 'false'", ""), "outside an unlabelled"),
+                (strict, strict + ", SMELT_PARITY_MANIFEST_READ: x", "in every run"),
+                (strict, strict + ", SMELT_PARITY_CACHE: x", "mutable parity cache"),
+                ("on: push\n", "on: push\nenv: {SMELT_PARITY_MANIFEST_READ: x}\n", "in every job"),
+                ("actions/cache/restore@v6", "actions/cache@v6", "job `test` saves"),
+                ("  package:\n    steps:\n", "  package:\n    steps:\n" + save, "job `package` saves"),
+                (save_if, "", "did not all pass"),
+                (save_if, save_if.replace("push", "pull_request"), "did not all pass"),
+                ("    needs: test\n", "", "did not all pass")):
+            with self.subTest(old=old, new=new):
+                self.assertIn(old, GOOD_CI)
+                found = check_ci_gates.workflow_violations("ci.yml", GOOD_CI.replace(old, new, 1))
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(said, found[0])
 
     def test_literal_pins_are_refused(self):
         for text in ("run: npm install --global typescript@5.9.3\n",
@@ -710,43 +749,35 @@ class CiCorpus(unittest.TestCase):
                 os.chdir(cwd)
 
 
-class TestShards(unittest.TestCase):
-    """`ci_test_shard.py`."""
+class ParityManifest(unittest.TestCase):
+    """`parity_manifest.py`."""
 
-    def test_example_slices_cover_every_example_once(self):
-        names = [f"{index:03}_x" for index in range(169)]
-        for total in (1, 2, 3, 4, 7):
-            slices = [ci_test_shard.example_slice(names, shard, total) for shard in range(1, total + 1)]
-            self.assertEqual(sorted(name for part in slices for name in part), names)
-            self.assertTrue(all(slices), total)
+    HEADER = f"# smelt-parity-manifest crate-v1 harness:{'a' * 64} rustc:{'b' * 64}"
 
-    def test_every_process_binary_has_exactly_one_shard(self):
-        for total in (1, 2, 4):
-            assigned = [binary for shard in range(1, total + 1)
-                        for binary in ci_test_shard.assigned_binaries(shard, total)]
-            self.assertEqual(sorted(assigned), sorted(ci_test_shard.PROCESS_BINARIES))
+    def shard(self, *keys, header=HEADER):
+        return "\n".join([header, *(key * 64 for key in keys)]) + "\n"
 
-    def test_the_filter_excludes_exactly_the_process_binaries(self):
-        found = ci_test_shard.nextest_filter()
-        self.assertTrue(found.startswith("not ("))
-        for binary in ci_test_shard.PROCESS_BINARIES:
-            self.assertIn(f"binary_id({binary})", found)
+    def test_shards_merge_sorted_and_once(self):
+        text, prefix = parity_manifest.merge({"1": self.shard("c", "a"), "2": self.shard("b", "a")})
+        self.assertEqual(text, self.shard("a", "b", "c"))
+        self.assertEqual(prefix, f"parity-manifest-crate-v1-{'b' * 16}-")
 
-    def test_a_missing_binary_of_an_archived_package_stops(self):
-        archived = {"smelt-transpiler::other_tests": "/x"}
+    def test_a_shard_that_proves_nothing_stops_the_merge(self):
+        other = self.shard("a", header=self.HEADER.replace("bb", "cc"))
+        for bad in ("", self.shard(), other, self.shard("a") + "a" * 63 + "\n", "a" * 64 + "\n"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                parity_manifest.merge({"1": self.shard("a"), "2": bad})
+
+    def test_the_prefix_follows_the_schema_and_the_compiler(self):
+        source = 'const CRATE_CACHE_SCHEMA: &str = "crate-v1";\n'
+        prefix = parity_manifest.current_prefix(source, b"rustc 1")
+        self.assertTrue(prefix.startswith("parity-manifest-crate-v1-"))
+        self.assertNotEqual(prefix, parity_manifest.current_prefix(source, b"rustc 2"))
+        self.assertNotEqual(prefix, parity_manifest.current_prefix(source.replace("v1", "v2"), b"rustc 1"))
         with self.assertRaises(SystemExit):
-            quietly(ci_test_shard.present, "smelt-transpiler::cross_language_matrix_tests", archived)
-        self.assertFalse(quietly(ci_test_shard.present, "smelt-codegen-rust::compile_scaling", archived))
-
-    def test_the_shard_with_the_other_end_to_end_tests_gets_fewer_examples(self):
-        names = [f"{index:03}_x" for index in range(169)]
-        sizes = [len(ci_test_shard.example_slice(names, shard, 4)) for shard in range(1, 5)]
-        self.assertLess(sizes[0], min(sizes[1:]))
-
-    def test_the_real_corpus_is_sliced(self):
-        names = ci_test_shard.example_names()
-        self.assertGreater(len(names), 100)
-        self.assertIn("01_number", names)
+            parity_manifest.current_prefix("", b"rustc 1")
+        real = parity_manifest.KEY_SOURCE.read_text(encoding="utf-8")
+        self.assertIn("-smelt-parity-crate-v", parity_manifest.current_prefix(real, b"rustc 1"))
 
 
 if __name__ == "__main__":

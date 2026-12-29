@@ -113,35 +113,27 @@ fn ensure_python_prints(name: &str, expected: &str) -> TestResult {
     if python_runs_corpus() {
         let source = fs::read_to_string(&script)?;
         let file_name = format!("{name}.py");
-        let cache_key = parity_cache::oracle_cache_key(&parity_cache::OracleKeyInput {
+        let input = parity_cache::OracleKeyInput {
             tool: "python3",
             zone: "",
             entry: &file_name,
             files: &[(&file_name, &source)],
             expected_stdout: expected,
-        });
-        if let Some(key) = &cache_key {
-            if parity_cache::lookup_oracle(key) {
-                return Ok(());
-            }
-        } else {
-            parity_cache::record_uncacheable_oracle();
-        }
-        let output = output_within(
-            Command::new("python3").arg("-I").arg(&script),
-            program_run_limit(),
-            &format!("python3 on {name}"),
-        )?;
-        let python_stdout = String::from_utf8(output.stdout)?;
-        ensure(
-            python_stdout == expected,
-            format!(
-                "{name}: the golden stdout is not what `python3` prints for the same source\n--- python3\n{python_stdout}--- golden\n{expected}"
-            ),
-        )?;
-        if let Some(key) = &cache_key {
-            parity_cache::store_oracle_pass(key);
-        }
+        };
+        parity_cache::stores().check_oracle(&input, || {
+            let output = output_within(
+                Command::new("python3").arg("-I").arg(&script),
+                program_run_limit(),
+                &format!("python3 on {name}"),
+            )?;
+            let python_stdout = String::from_utf8(output.stdout)?;
+            ensure(
+                python_stdout == expected,
+                format!(
+                    "{name}: the golden stdout is not what `python3` prints for the same source\n--- python3\n{python_stdout}--- golden\n{expected}"
+                ),
+            )
+        })?;
     } else {
         missing_prerequisite::<Box<dyn std::error::Error>>(name, PYTHON_ORACLE)?;
     }

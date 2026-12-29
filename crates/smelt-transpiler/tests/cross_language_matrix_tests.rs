@@ -24,7 +24,7 @@ use std::path::Path;
 use std::process::Command;
 
 use common::{
-    PYTHON_ORACLE, SharedDepsCrate, TempProject, TestResult, cargo_run_shared, ensure_eq,
+    PYTHON_ORACLE, TempProject, TestResult, ensure_eq, ensure_program_prints,
     hold_print_flusher_back, node_runs_typescript, node_typescript_stdout, output_within,
     program_run_limit, python_runs_corpus, smelt, utf8_path, workspace_root,
 };
@@ -146,7 +146,6 @@ fn verify_edited_case(case: &str, edit: impl FnOnce(&Path) -> TestResult) -> Tes
     let project = TempProject::new()?;
     let root = project.path();
     write_files(&root.join("src"), &sources)?;
-    let shared = SharedDepsCrate::claim(format!("xlang_{case}"))?;
     fs::write(
         root.join("Smelt.toml"),
         format!(
@@ -159,17 +158,15 @@ entries = ["src/{entry}"]
 
 [output]
 target = "./dist"
-crate-name = "{crate_name}"
+crate-name = "xlang_{case}"
 build = false
-"#,
-            crate_name = shared.name()
+"#
         ),
     )?;
     let manifest = utf8_path(&root.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     edit(&root.join("dist"))?;
-    let stdout = cargo_run_shared(&root.join("dist/Cargo.toml"), &shared)?;
-    ensure_eq(&stdout, &expected, format!("{case}: generated Rust stdout"))
+    ensure_program_prints(root, &expected, format!("{case}: generated Rust stdout"))
 }
 
 /// TypeScript calls Python functions: `int`/`float`/`str`/`list` parameters,
@@ -315,20 +312,19 @@ fn ts_imports_py_tasks() -> TestResult {
     verify_case("ts_imports_py_tasks")
 }
 
-/// Writes a project whose entry is `src/<entry>` among `sources`, claiming
-/// `crate_name`, and returns the manifest path argument.
+/// Writes a project whose entry is `src/<entry>` among `sources`, with its crate
+/// named `crate_name`, and returns the manifest path argument.
 fn write_project(
     root: &Path,
     entry: &str,
     sources: &[(String, String)],
-    shared: &SharedDepsCrate,
+    crate_name: &str,
 ) -> TestResult<String> {
     write_files(&root.join("src"), sources)?;
     fs::write(
         root.join("Smelt.toml"),
         format!(
-            "[project]\nname = \"cross-language-matrix\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/{entry}\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"{}\"\nbuild = false\n",
-            shared.name()
+            "[project]\nname = \"cross-language-matrix\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/{entry}\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"{crate_name}\"\nbuild = false\n"
         ),
     )?;
     Ok(utf8_path(&root.join("Smelt.toml"))?)
@@ -349,13 +345,12 @@ fn a_second_build_resolves_sources_not_their_stubs() -> TestResult {
         let expected = fs::read_to_string(fixture.join("expected.stdout"))?;
         let project = TempProject::new()?;
         let root = project.path();
-        let shared = SharedDepsCrate::claim(format!("xlang_rebuild_{case}"))?;
-        let manifest = write_project(root, entry, &read_files(&fixture.join("smelt"))?, &shared)?;
+        let sources = read_files(&fixture.join("smelt"))?;
+        let manifest = write_project(root, entry, &sources, &format!("xlang_rebuild_{case}"))?;
         smelt(&["--manifest-path", &manifest, "build"])?;
         smelt(&["--manifest-path", &manifest, "build"])?;
-        let stdout = cargo_run_shared(&root.join("dist/Cargo.toml"), &shared)?;
-        ensure_eq(
-            &stdout,
+        ensure_program_prints(
+            root,
             &expected,
             format!("{case}: stdout after a second build"),
         )?;
@@ -387,13 +382,7 @@ fn a_project_module_never_shadows_a_builtin_stdlib_module() -> TestResult {
     }
     let project = TempProject::new()?;
     let root = project.path();
-    let shared = SharedDepsCrate::claim("xlang_unshadowable_math")?;
-    let manifest = write_project(root, "main.py", &sources, &shared)?;
+    let manifest = write_project(root, "main.py", &sources, "xlang_unshadowable_math")?;
     smelt(&["--manifest-path", &manifest, "build"])?;
-    let stdout = cargo_run_shared(&root.join("dist/Cargo.toml"), &shared)?;
-    ensure_eq(
-        &stdout,
-        &"4.0\n".to_owned(),
-        "generated Rust imports the builtin math",
-    )
+    ensure_program_prints(root, "4.0\n", "generated Rust imports the builtin math")
 }

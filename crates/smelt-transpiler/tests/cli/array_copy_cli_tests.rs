@@ -22,7 +22,7 @@ use crate::common;
 use std::{fs, path::Path};
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, ensure_node_agrees, smelt_in,
+    TempProject, TestResult, ensure, ensure_node_agrees, ensure_program_prints, smelt_in,
 };
 
 /// Writes a one-entry project at `root` around the files of `sources`.
@@ -57,8 +57,7 @@ fn agrees_with_node(source: &str, expected: &str, what: &str) -> TestResult<Stri
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
     smelt_in(root, &["build"])?;
-    let output = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(&output, &expected.to_owned(), what)?;
+    ensure_program_prints(root, expected, what)?;
     generated_text(root)
 }
 
@@ -682,8 +681,7 @@ fn module_bindings_shadow_another_modules_private_slot() -> TestResult {
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
     smelt_in(root, &["build"])?;
-    let output = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(&output, &expected.to_owned(), what)?;
+    ensure_program_prints(root, expected, what)?;
     let mut all = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         all.push_str(&fs::read_to_string(entry?.path())?);

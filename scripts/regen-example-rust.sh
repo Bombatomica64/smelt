@@ -21,7 +21,7 @@
 # Usage:
 #   scripts/regen-example-rust.sh [example ...]
 #
-# With no example names, every fixture in `END_TO_END_EXAMPLES` is regenerated.
+# With no example names, every fixture is regenerated.
 # Set CARGO_TARGET_DIR/CARGO_INCREMENTAL as usual; the run compiles and RUNS
 # each generated crate, because the harness also checks `expected.stdout`, and a
 # stdout mismatch still fails (this script only rewrites the Rust golden).
@@ -37,4 +37,4 @@ fi
 
 export SMELT_UPDATE_EXAMPLE_RUST=1
 cargo test -p smelt-transpiler --test hir_cli_cross_language_tests \
-  end_to_end_examples_match_expected_outputs -- --exact
+  -- end_to_end_examples_match_expected_outputs::

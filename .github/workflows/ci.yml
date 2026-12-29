@@ -165,6 +165,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo check -p smelt-transpiler --lib --no-default-features
 
+      # `scripts/parity.sh` builds the parity suites from smelt-parity-tests,
+      # which depends on no compiler crate. Nothing else here builds them so.
+      - name: The parity suites compile without the compiler
+        if: ${{ !cancelled() }}
+        run: cargo check -p smelt-parity-tests --features standalone --tests
+
       # `publish-smelt.yml` builds the released binary without debug assertions.
       # Everything else here has them on, so only this sees production code that
       # calls something compiled for the assertions alone.
@@ -292,14 +298,9 @@ jobs:
         run: cargo test --doc ${{ steps.plan.outputs.args }}
 
   # PR test gate, sharded. Every shard unpacks build's archive (no compile) and
-  # runs:
-  #   * a `slice:K/N` partition of every test binary under nextest, one process
-  #     per test, so the slowest binaries (node_parity_tests, 134 programs;
-  #     hir_cli_typescript_tests) spread over all shards instead of running one
-  #     after the other;
-  #   * its share of the binaries whose tests must share one process
-  #     (scripts/ci_test_shard.py), including a quarter of the end-to-end
-  #     example loop, which alone took ten minutes.
+  # runs a `slice:K/N` partition of every test binary under nextest, one process
+  # per test, so the slowest binaries (node_parity_tests, the end-to-end
+  # examples) spread over all shards instead of running one after the other.
   # Generated crates compile through sccache, so their registry dependencies
   # are built once per job instead of once per test.
   test:
@@ -335,35 +336,86 @@ jobs:
       - name: Install test tools
         uses: ./.github/actions/setup-test-tools
 
-      # The process-shared share is mostly one sequential loop (the end-to-end
-      # examples), so it runs beside the nextest partition rather than after
-      # it; its log is printed whole once both finish.
-      - name: Tests (nextest partition + process-shared binaries)
+      # Parity checks whose generated crate, inputs, expected output and
+      # compiler are byte for byte what main's last FULL run built, ran and
+      # passed need no second build: an ordinary pull request reads main's list
+      # of them (tests/common/parity_cache.rs). FULL runs, `run-regressions`
+      # included, never read it, so they build and run everything; only
+      # `parity-manifest` below, on main, saves it. scripts/check_ci_gates.py
+      # holds each of these conditions.
+      - name: Name main's parity manifest
+        id: parity
+        if: ${{ github.event_name == 'pull_request' && needs.build.outputs.full == 'false' }}
         run: |
-          python3 scripts/ci_test_shard.py serial --shard ${{ matrix.shard }} --total 4 \
-            > serial.log 2>&1 &
-          serial=$!
-          set +e
-          cargo nextest run $NEXTEST_META \
-            --partition slice:${{ matrix.shard }}/4 \
-            -E "$(python3 scripts/ci_test_shard.py filter)" \
-            --no-fail-fast --no-tests=warn
-          nextest_status=$?
-          wait "$serial"
-          serial_status=$?
-          set -e
-          echo "::group::Process-shared binaries (libtest), exit $serial_status"
-          cat serial.log
-          echo "::endgroup::"
+          python3 scripts/parity_manifest.py cache-prefix >> "$GITHUB_OUTPUT"
+          echo "SMELT_PARITY_MANIFEST_READ=$GITHUB_WORKSPACE/target/parity/manifest.txt" >> "$GITHUB_ENV"
+
+      - name: Restore main's parity manifest
+        if: ${{ github.event_name == 'pull_request' && needs.build.outputs.full == 'false' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: target/parity/manifest.txt
+          key: ${{ steps.parity.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.parity.outputs.prefix }}
+
+      - name: Record this run's parity passes
+        if: ${{ github.event_name != 'pull_request' }}
+        run: echo "SMELT_PARITY_MANIFEST_WRITE=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.txt" >> "$GITHUB_ENV"
+
+      - name: Tests (nextest partition)
+        env:
+          SMELT_PARITY_CACHE_STATS_FILE: ${{ github.workspace }}/target/parity/stats.txt
+        run: |
+          status=0
+          cargo nextest run $NEXTEST_META --partition slice:${{ matrix.shard }}/4 \
+            --no-fail-fast --no-tests=warn || status=$?
           df -h / | tail -1
-          echo "nextest exit $nextest_status, process-shared exit $serial_status"
-          [ "$nextest_status" -eq 0 ] && [ "$serial_status" -eq 0 ]
+          cat "$SMELT_PARITY_CACHE_STATS_FILE" || echo "no parity check used a manifest"
+          exit "$status"
 
       - name: Save sccache
         if: ${{ always() }}
         uses: ./.github/actions/sccache-save
         with:
           save: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+
+      - name: Upload this shard's parity passes
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: parity-keys-${{ matrix.shard }}
+          path: target/parity/keys-${{ matrix.shard }}.txt
+          retention-days: 3
+          if-no-files-found: error
+
+  # Merge the parity passes of main's shards into the manifest that pull
+  # requests read. Runs only after every shard passed. A cache saved on main is
+  # readable from every pull request, and what a pull request saves is not
+  # readable from another.
+  parity-manifest:
+    needs: test
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download every shard's parity passes
+        uses: actions/download-artifact@v7
+        with:
+          pattern: parity-keys-*
+          path: parity-keys
+          merge-multiple: true
+
+      - name: Merge
+        id: merge
+        run: python3 scripts/parity_manifest.py merge --out target/parity/manifest.txt parity-keys/*.txt >> "$GITHUB_OUTPUT"
+
+      - name: Save the manifest
+        uses: actions/cache/save@v6
+        with:
+          path: target/parity/manifest.txt
+          key: ${{ steps.merge.outputs.prefix }}${{ github.sha }}
 
   # Sandbox gate: proves the fail-closed specialization boundary actually
   # executes, rather than skipping itself into a green result.
