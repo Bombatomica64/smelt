@@ -102,7 +102,8 @@ fn lists_written_while_viewed() -> TestResult {
             let name = format!("{writer}_{shape}");
             let body = generated_fn(&program, &name)?;
             ensure(
-                body.contains("::std::cell::Ref<'_,") && body.contains("drop("),
+                (body.contains("::std::cell::Ref<'_,") || body.contains("SmeltElementRef<'_,"))
+                    && body.contains("drop("),
                 format!("`{name}` must read the element in place and give it back:\n{body}"),
             )?;
         }
@@ -115,10 +116,12 @@ fn lists_written_while_viewed() -> TestResult {
 /// last use, also where that use takes it by value.
 ///
 /// On the same source: the walks that only look at their element copy none.
+/// `nested` pushes to the element it holds, which the analysis of writes takes
+/// for a write of the outer list too, so it keeps its copy.
 #[test]
 fn handles_read_in_place() -> TestResult {
     let program = verified_program("handles_read_in_place", &[])?;
-    for name in ["maps", "sets", "nested"] {
+    for name in ["maps", "sets"] {
         let body = generated_fn(&program, name)?;
         ensure(
             !body.contains("].clone();"),

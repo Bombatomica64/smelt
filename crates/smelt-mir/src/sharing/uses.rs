@@ -14,6 +14,21 @@ use smelt_hir::{BinOp, DictProjectionOp, PrimitiveCastOp, SetProjectionOp};
 
 use crate::{Operand, Rvalue};
 
+/// Whether `operation` makes its result of what a value it is given holds, and
+/// keeps no more of it: it can read that where another list keeps the value.
+pub(super) const fn takes_contents(operation: &Rvalue) -> bool {
+    matches!(
+        operation,
+        Rvalue::ListConcat { .. }
+            | Rvalue::ListSlice { .. }
+            | Rvalue::ListCopy { .. }
+            | Rvalue::SetProjection { .. }
+            | Rvalue::DictProjection { .. }
+            | Rvalue::Binary { .. }
+            | Rvalue::UnknownCast { .. }
+    )
+}
+
 /// The operands an operation holds on to.
 #[derive(Clone, Debug)]
 pub(super) enum Held<'mir> {

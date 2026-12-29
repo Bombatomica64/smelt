@@ -23,7 +23,7 @@ use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId, UnknownKind};
 
 use super::signatures::{Signatures, Taken, is_handle};
-use super::uses::{Held, converts_a_parameter};
+use super::uses::{Held, converts_a_parameter, takes_contents};
 use super::{Block, Body, Key, Name, Site, Step};
 use crate::absent_locals::{Absent, absent_only_locals, operand_absence};
 use crate::borrow_region::{BodyNames, FieldNames};
@@ -66,7 +66,8 @@ pub(super) struct Spot {
     pub local: Option<LocalId>,
     /// Whether the program copies there now: nothing has made it a move.
     pub copies: bool,
-    /// Whether it is an argument of a function value, which may only look at it.
+    /// Whether the place may only look at the value: an argument of a function
+    /// value, or an operation that makes its result of what the value holds.
     pub asks: bool,
 }
 
@@ -577,7 +578,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         let written = Self::written(value).filter(|operand| operand.local().is_some());
         let mut given_back = None;
         let converts = converts_a_parameter(value) && !self.asks_absence(value);
-        self.spot.asks = matches!(value, Rvalue::ClosureCall { .. });
+        self.spot.asks = matches!(value, Rvalue::ClosureCall { .. }) || takes_contents(value);
         value.reads(|operand| {
             let is_written = written.is_some_and(|other| std::ptr::eq(other, operand));
             if is_written
