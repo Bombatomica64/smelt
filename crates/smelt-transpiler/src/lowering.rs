@@ -735,17 +735,43 @@ pub(crate) struct EmittableMir {
 /// Whether a property can hold a value its type does not have, or have a getter its
 /// record does not tell of, is known of the lowered program alone. Where one does, the
 /// program is lowered again with that (`smelt_codegen_rust::with_facts_of`).
+///
+/// The getters are found before the program is optimized, which is most of the work.
+/// Settling its types can leave a value without one that had a type parameter, and the
+/// other facts need the optimized program, so it is asked once more after that.
 pub(crate) fn lower_to_emittable_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
-    let lowered = lower_and_settle(krate)?;
-    smelt_codegen_rust::with_facts_of(krate, &lowered.mir)
-        .map_or(Ok(lowered), |asking| lower_and_settle(&asking))
+    let mut lowered = lower(krate)?;
+    let told = facts(|| smelt_codegen_rust::with_getters_of(krate, &lowered));
+    let krate = told.as_ref().unwrap_or(krate);
+    if told.is_some() {
+        lowered = lower(krate)?;
+    }
+    let settled = optimize_and_settle(lowered)?;
+    facts(|| smelt_codegen_rust::with_facts_of(krate, &settled.mir))
+        .map_or(Ok(settled), |asking| optimize_and_settle(lower(&asking)?))
 }
 
-/// Lowers `krate`, optimizes it and settles its types.
-fn lower_and_settle(krate: &smelt_hir::Crate) -> Result<EmittableMir, Box<dyn std::error::Error>> {
-    let mut mir = smelt_mir::compile_observed(krate, timing::report)
+/// The answer of `find`, timed.
+fn facts(find: impl FnOnce() -> Option<smelt_hir::Crate>) -> Option<smelt_hir::Crate> {
+    let start = std::time::Instant::now();
+    let told = find();
+    timing::report("mir.facts", start.elapsed());
+    told
+}
+
+/// Lowers `krate`.
+fn lower(krate: &smelt_hir::Crate) -> Result<smelt_mir::Mir, io::Error> {
+    smelt_mir::lower_observed(krate, timing::report)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
+}
+
+/// Optimizes `lowered` and settles its types.
+fn optimize_and_settle(
+    lowered: smelt_mir::Mir,
+) -> Result<EmittableMir, Box<dyn std::error::Error>> {
+    let mut mir = smelt_mir::optimize_observed(lowered, timing::report)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
     let mut settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);
     settled.extend(

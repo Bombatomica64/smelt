@@ -212,12 +212,22 @@ impl<'mir> SettledProgram<'mir> {
 ///   ([`smelt_hir::Crate::asking_values`]).
 #[must_use]
 pub fn with_facts_of(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_hir::Crate> {
+    let told = with_getters_of(krate, mir);
+    asking_kept_properties(told.as_ref().unwrap_or(krate), mir).or(told)
+}
+
+/// `krate` with the first of these facts alone, the properties with a getter, or `None`
+/// where there is none that `krate` does not know.
+///
+/// This one needs neither optimized MIR nor the program's views, so a program that has
+/// such a property can be lowered again before the work on it begins.
+#[must_use]
+pub fn with_getters_of(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_hir::Crate> {
     let getters = crate::untyped_builds::getters_of_untyped(mir);
-    let asking = asking_kept_properties(krate, mir);
     if getters.is_empty() {
-        return asking;
+        return None;
     }
-    let mut told = asking.unwrap_or_else(|| krate.clone());
+    let mut told = krate.clone();
     told.accessor_fields.extend(getters);
     Some(told)
 }
