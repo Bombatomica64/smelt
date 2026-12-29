@@ -495,7 +495,7 @@ impl FunctionEmitter<'_> {
 
     /// `value`, the argument for `param` of `function`: a borrow of the binding
     /// that holds it where the function takes a `&T`.
-    pub(super) fn given_to(
+    pub(crate) fn given_to(
         &self,
         function: &MirFunction,
         param: Option<LocalId>,

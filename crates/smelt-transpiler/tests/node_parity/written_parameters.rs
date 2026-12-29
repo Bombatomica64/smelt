@@ -36,3 +36,18 @@ fn callbacks_beside_a_list() -> TestResult {
         "`sift` borrows its tests",
     )
 }
+
+/// Behaviour, against Node: a static method gives the same answers called by name and
+/// through a class read off an untyped instance, also with a list it writes and with
+/// remaining arguments. An inherited static setter keeps the list it is given.
+///
+/// Types: the static method borrows what it only reads, and the untyped call lends
+/// it; by value it does not compile.
+#[test]
+fn static_method_through_untyped() -> TestResult {
+    let program = verified_program("static_method_through_untyped", &[])?;
+    ensure(
+        program.contains("fn total(xs: &SmeltList<f64>, label: &JsString)"),
+        "`total` borrows its list and its label",
+    )
+}
