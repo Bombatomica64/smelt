@@ -118,15 +118,20 @@ impl ModuleBuilder<'_> {
         if members.is_empty() {
             return Ok(None);
         }
-        if self
-            .ctx
-            .module_graph
-            .has_es_module_mark(&self.module_key, namespace)
-        {
+        if self.has_es_module_mark(namespace) {
             members.push((ES_MODULE_MARK.to_owned(), None));
         }
         members.sort_by(|(left, _), (right, _)| left.cmp(right));
         Ok(Some(members))
+    }
+
+    /// Whether the namespace bound to `namespace` has the property
+    /// `__esModule`, which `require` adds for a module with a default export.
+    fn has_es_module_mark(&self, namespace: &str) -> bool {
+        let graph = &self.ctx.module_graph;
+        let required = self.ctx.loaded_modules.required_by_name(namespace);
+        graph.has_es_module_mark(&self.module_key, namespace)
+            || required.is_some_and(|module| graph.has_default(module))
     }
 
     /// The names of the properties of the namespace bound to `namespace`, in its
@@ -288,12 +293,12 @@ impl ModuleBuilder<'_> {
             .resolve_specifier(
                 &self.module_key,
                 &crate::lowering::js_str_text(source.value),
+                crate::loaded_modules::asked_by(import),
             )
             .filter(|module| self.ctx.module_files.contains_key(module))
     }
 
-    /// Lower `import("./m")`, or the evaluation a `require("./m")` makes
-    /// (`crate::commonjs_modules`).
+    /// Lower `import("./m")`, or a `require("./m")` (`crate::commonjs_modules`).
     pub(in crate::lowering) fn import_expression(
         &mut self,
         import: &oxc::ast::ast::ImportExpression<'_>,
@@ -314,20 +319,41 @@ impl ModuleBuilder<'_> {
                 ),
                 _ => "a specifier that is not a literal".to_owned(),
             };
+            let form = if crate::loaded_modules::evaluates_here(import) {
+                "require"
+            } else {
+                "import"
+            };
             return Err(SmeltError::unsupported(
                 span,
-                format!("`import(..)` of {reason}"),
+                format!("`{form}(..)` of {reason}"),
             ));
         };
         if crate::loaded_modules::evaluates_here(import) {
-            return Ok(body.push_expr(Expr {
+            let evaluated = body.push_expr(Expr {
                 kind: ExprKind::AsyncOp {
                     op: smelt_hir::AsyncOp::EvaluateModule(file),
                     args: Vec::new(),
                 },
                 ty: self.ctx.krate.types.intern(Type::UNDEFINED),
                 span,
-            }));
+            });
+            if !crate::loaded_modules::gives_required(import) {
+                return Ok(evaluated);
+            }
+            let ty = self.loaded_namespace_type(&module);
+            return self.lower_in_place(body, span, |this, body| {
+                this.push_stmt_to_sink(body, smelt_hir::Stmt::Expr(evaluated));
+                let object = this
+                    .ctx
+                    .loaded_modules
+                    .import_name(&module)
+                    .filter(|_| this.ctx.loaded_modules.is_object(&module));
+                match object {
+                    Some(name) => this.namespace_object((&name, Some(file)), ty, span, body),
+                    None => Ok(Self::stand_in(ty, span, body)),
+                }
+            });
         }
         let ty = self.loaded_namespace_type(&module);
         let namespace = match self.ctx.loaded_modules.import_name(&module) {
@@ -369,8 +395,14 @@ impl ModuleBuilder<'_> {
         };
         let specifier = crate::lowering::js_str_text(source.value);
         let evaluates_here = crate::loaded_modules::evaluates_here(import);
+        let gives_required = crate::loaded_modules::gives_required(import);
+        let absent = self
+            .ctx
+            .module_graph
+            .absent(&self.module_key, &specifier)
+            .cloned();
         let (op, settled) = if let Some(module) = crate::loaded_modules::built_in(&specifier) {
-            if evaluates_here {
+            if evaluates_here && !gives_required {
                 return Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Undefined),
                     ty: self.ctx.krate.types.intern(Type::UNDEFINED),
@@ -386,31 +418,16 @@ impl ModuleBuilder<'_> {
                 ));
             }
             let ty = self.loaded_namespace_type(&module);
-            let namespace = body.push_expr(Expr {
-                kind: ExprKind::DictLit(Vec::new()),
-                ty,
-                span,
-            });
+            let namespace = Self::stand_in(ty, span, body);
+            if gives_required {
+                return Ok(Some(namespace));
+            }
             (smelt_hir::AsyncOp::Resolve, namespace)
-        } else if !evaluates_here
-            && let Some(absent) = self
-                .ctx
-                .module_graph
-                .absent(&self.module_key, &specifier)
-                .cloned()
-        {
-            let string = self.ctx.krate.types.intern(Type::String);
-            let message = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::String(absent.message)),
-                ty: string,
-                span,
-            });
-            let code = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::String(absent.code.to_owned())),
-                ty: string,
-                span,
-            });
-            let error = self.error_object_with(message, &[("code", code)], span, body);
+        } else if evaluates_here {
+            let thrown = absent.and_then(|absent| absent.required);
+            return Ok(thrown.map(|thrown| self.throw_absent(&thrown, span, body)));
+        } else if let Some(rejected) = absent.and_then(|absent| absent.imported) {
+            let error = self.absent_error(&rejected, span, body);
             (smelt_hir::AsyncOp::Reject, error)
         } else {
             return Ok(None);
@@ -431,11 +448,89 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// A value without content that stands for a namespace, of its type `ty`.
+    fn stand_in(
+        ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        body.push_expr(Expr {
+            kind: ExprKind::DictLit(Vec::new()),
+            ty,
+            span,
+        })
+    }
+
+    /// The error Node gives for a module that does not exist.
+    fn absent_error(
+        &mut self,
+        error: &crate::AbsentError,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let string = self.ctx.krate.types.intern(Type::String);
+        let mut text = |value: &str| {
+            body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(value.to_owned())),
+                ty: string,
+                span,
+            })
+        };
+        let (message, code) = (text(&error.message), text(error.code));
+        let importer = error.required_by.as_deref().map(text);
+        let mut added = vec![("code", code)];
+        if let Some(importer) = importer {
+            let stack = body.push_expr(Expr {
+                kind: ExprKind::ListLit(vec![importer]),
+                ty: self.ctx.krate.types.intern(Type::List(string)),
+                span,
+            });
+            added.push(("requireStack", stack));
+        }
+        self.error_object_with(message, &added, span, body)
+    }
+
+    /// The call of a function that throws `error`, where a `require` of a
+    /// module that does not exist stands.
+    fn throw_absent(
+        &mut self,
+        error: &crate::AbsentError,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let mut thrower = Body::new(None, span);
+        let error = self.absent_error(error, span, &mut thrower);
+        thrower.push_stmt(smelt_hir::Stmt::Throw(error));
+        let never = self.ctx.krate.types.intern(Type::Never);
+        let callee = self.nullary_function(thrower, never, true, span, body);
+        body.push_expr(Expr {
+            kind: ExprKind::ClosureCall {
+                callee,
+                args: Vec::new(),
+            },
+            ty: never,
+            span,
+        })
+    }
+
     /// The function whose body is `built`, which gives a value of the type `ty`.
     fn object_builder(
         &mut self,
         built: Body,
         ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        self.nullary_function(built, ty, false, span, body)
+    }
+
+    /// The function without parameters whose body is `built`, which gives a
+    /// value of the type `ty`, or throws when `may_throw`.
+    fn nullary_function(
+        &mut self,
+        built: Body,
+        ty: smelt_hir::TypeId,
+        may_throw: bool,
         span: smelt_hir::Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
@@ -446,7 +541,7 @@ impl ModuleBuilder<'_> {
             mutable_params: Vec::new(),
             return_ty: ty,
             is_async: false,
-            may_throw: false,
+            may_throw,
         }));
         let built = self.ctx.krate.push_body(built);
         body.push_expr(Expr {
@@ -651,10 +746,7 @@ impl ModuleBuilder<'_> {
         let Some(file) = file else {
             return self.namespace_literal(namespace, members, ty, span, body);
         };
-        let marked = self
-            .ctx
-            .module_graph
-            .has_es_module_mark(&self.module_key, namespace);
+        let marked = self.has_es_module_mark(namespace);
         let name = match self.ctx.krate.types.get(ty) {
             Some(Type::Class { name, .. }) => self.ctx.krate.symbols.get(*name),
             _ => None,

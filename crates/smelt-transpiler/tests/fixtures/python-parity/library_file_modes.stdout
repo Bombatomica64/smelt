@@ -1,0 +1,35 @@
+8 wb smelt-probe-two/data.bin
+b'ab' 2 b"\x00\xff\n'q'" b'' 1 b'b\x00\xff\n'
+b"ab\x00\xff\n'q'" 8 True False True False True b"ab\x00\xff\n'q'!" 616200ff0a277127
+b'\xc3\xa8\xe2\x82\xac' b'\xe8' b'a' è b'it\'s "x"' b"it's" b'\t\\\x7f'
+UnicodeDecodeError 'utf-8' codec can't decode byte 0xff in position 3: invalid start byte
+'ascii' codec can't encode character '\xe8' in position 0: ordinal not in range(128)
+True 'a'
+stopped before
+'before' 'before'
+'nothing'
+b'a\r\nb\rc\n' 'a\nb\nc\n'
+['a\r\n', 'b\r', 'c\n']
+b'a\r\nb\r\n'
+'a\n'
+b'Z\r\nb\r\n'
+[Errno 17] File exists: 'smelt-probe-two/nl.txt'
+True False smelt-probe-two/nl.txt [PosixPath('smelt-probe-two/nl.txt')] True
+[PosixPath('a'), b'x', 1] True True True
+['Z', 'b'] 2 True {0: 'Z\n', 1: 'b\n'}
+x
+y
+ a-b!
+one True False
+data.bin False
+empty False
+nl.txt False
+one False
+part.txt False
+two False
+2 No such file or directory smelt-probe-two/gone
+[Errno 17] File exists: 'smelt-probe-two/a'
+['b']
+28 (28, 'No space left on device') False
+28 (28, 'No space left on device') True
+done True

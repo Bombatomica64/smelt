@@ -14,9 +14,9 @@
 //! value converted to that field's type (a `delete` clears an optional field).
 //! The record keeps its concrete type throughout.
 //!
-//! What this cannot do: a key that names none of the record's fields would add
-//! a new property in JavaScript; a struct has no slot for it, so that write
-//! has no effect, except on a frozen record, which refuses it as JavaScript does.
+//! A key that names none of the record's fields adds a property to the object, as
+//! a write through a live view of the record does (`live_view.rs`), and a `delete`
+//! takes such a property away again.
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
@@ -88,6 +88,17 @@ impl ModuleBuilder<'_> {
             });
             self.asserted_record_branch(&record, &field, key_local, converted, span, body, block);
         }
+        let target = self.undeclared_property(&record, key_local, erased, span, body);
+        let kept = body.push_expr(Expr {
+            kind: ExprKind::Local(value_local),
+            ty: erased,
+            span,
+        });
+        let write = Stmt::Assign {
+            target,
+            value: kept,
+        };
+        self.asserted_record_otherwise(&record, key_local, write, span, body, block);
         Ok(true)
     }
 
@@ -150,7 +161,122 @@ impl ModuleBuilder<'_> {
             });
             self.asserted_record_guarded(&field, key_local, Stmt::Expr(removal), span, body, block);
         }
+        let erased = self.erase_with(ErasureReason::DynamicOperator, "keyed record delete");
+        let dict = Self::erased_record(&record, erased, span, body);
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let key = body.push_expr(Expr {
+            kind: ExprKind::Local(key_local),
+            ty: string_ty,
+            span,
+        });
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let removal = body.push_expr(Expr {
+            kind: ExprKind::DictRemoveKey { dict, key },
+            ty: bool_ty,
+            span,
+        });
+        self.asserted_record_otherwise(&record, key_local, Stmt::Expr(removal), span, body, block);
         Ok(true)
+    }
+
+    /// The live erased view of `record`.
+    fn erased_record(
+        record: &AssertedRecord,
+        erased: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let value = body.push_expr(Expr {
+            kind: ExprKind::Local(record.local),
+            ty: record.ty,
+            span,
+        });
+        Self::erase_to_unknown(value, erased, span, body)
+    }
+
+    /// The property of `record` the key names, through the record's erased view.
+    fn undeclared_property(
+        &mut self,
+        record: &AssertedRecord,
+        key_local: smelt_hir::LocalId,
+        erased: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let receiver = Self::erased_record(record, erased, span, body);
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let index = body.push_expr(Expr {
+            kind: ExprKind::Local(key_local),
+            ty: string_ty,
+            span,
+        });
+        body.push_expr(Expr {
+            kind: ExprKind::Index { receiver, index },
+            ty: erased,
+            span,
+        })
+    }
+
+    /// Push `if (<the key names no field of the record>) <statement>` into `block`.
+    fn asserted_record_otherwise(
+        &mut self,
+        record: &AssertedRecord,
+        key_local: smelt_hir::LocalId,
+        statement: Stmt,
+        span: smelt_hir::Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) {
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let mut cond = None;
+        for field in &record.fields {
+            let name = source_spelling(&self.ctx.krate, field.name)
+                .unwrap_or_default()
+                .to_owned();
+            let lhs = body.push_expr(Expr {
+                kind: ExprKind::Local(key_local),
+                ty: string_ty,
+                span,
+            });
+            let rhs = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(name)),
+                ty: string_ty,
+                span,
+            });
+            let differs = body.push_expr(Expr {
+                kind: ExprKind::BinOp {
+                    op: BinOp::NotEq,
+                    lhs,
+                    rhs,
+                },
+                ty: bool_ty,
+                span,
+            });
+            cond = Some(cond.map_or(differs, |others| {
+                body.push_expr(Expr {
+                    kind: ExprKind::BinOp {
+                        op: BinOp::And,
+                        lhs: others,
+                        rhs: differs,
+                    },
+                    ty: bool_ty,
+                    span,
+                })
+            }));
+        }
+        if let Some(cond) = cond {
+            let then_block = body.push_block(span);
+            body.push_stmt_to_block(then_block, statement);
+            body.push_stmt_to_block(
+                block,
+                Stmt::If {
+                    cond,
+                    then_block,
+                    else_block: None,
+                },
+            );
+        }
     }
 
     /// The record a keyed write targets: `local` seen through one or more

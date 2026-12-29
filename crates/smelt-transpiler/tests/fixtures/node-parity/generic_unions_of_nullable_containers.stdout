@@ -1,0 +1,18 @@
+2 true true false
+null
+9
+2 null v undefined
+k null
+l v
+0
+4 4 3 [ 1, undefined, undefined, 4 ]
+3 true
+4 true [ 1, 'x', null, 'y' ]
+7 null
+2 null [ 'a', 'b' ]
+7 undefined
+2
+1 true
+a 2
+b 3
+c null

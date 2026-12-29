@@ -1,0 +1,5 @@
+1 7 true 3 1 false true undefined 2
+false false 1 false
+true false true { a: 2 } false
+{ value: 2, writable: true, enumerable: true, configurable: true } true
+true 4 2 3

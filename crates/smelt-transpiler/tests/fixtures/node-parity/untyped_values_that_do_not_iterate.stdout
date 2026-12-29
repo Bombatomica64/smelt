@@ -1,0 +1,61 @@
+for true
+spread true
+pattern true
+rest true
+assigned true
+parameter true
+arguments true
+for true
+spread true
+pattern true
+rest true
+assigned true
+parameter true
+arguments true
+for true
+spread true
+pattern true
+rest true
+assigned true
+parameter true
+arguments true
+for true
+spread true
+pattern true
+rest true
+assigned true
+parameter true
+arguments true
+for true
+spread true
+pattern true
+rest true
+assigned true
+parameter true
+arguments true
+1
+2
+for ok
+1 2
+pattern ok
+1 []
+optional ok
+a
+b
+for ok
+a b
+pattern ok
+a []
+optional ok
+3
+for ok
+3 none
+pattern ok
+3 []
+optional ok
+[ 1, 2 ]
+for ok
+[ 1, 2 ] none
+pattern ok
+[ 1, 2 ] []
+optional ok

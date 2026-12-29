@@ -371,7 +371,8 @@ impl FunctionEmitter<'_> {
         field: &MirField,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let storage = |own: &MirField| self.presence_storage_place(record, source, own.name, false);
+        let storage =
+            |own: &MirField| self.presence_storage_place(record, None, source, own.name, false);
         let converted = |own: &MirField, value: &RustExpr| {
             self.rendered_at_type(value, own.ty, field.ty, scope)
         };

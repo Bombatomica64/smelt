@@ -154,6 +154,10 @@ impl LateWrites {
     fn operation(&mut self, mir: &Mir, body: Body<'_>, value: &Rvalue) {
         match value {
             Rvalue::DefineProperties { .. }
+            | Rvalue::PropertyDescriptor { .. }
+            | Rvalue::ReflectDefine { .. }
+            | Rvalue::ReflectGet { .. }
+            | Rvalue::ReflectSet { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::CallableObjectAssign { .. }
             | Rvalue::VitestSpyOn { .. } => self.any_field = true,

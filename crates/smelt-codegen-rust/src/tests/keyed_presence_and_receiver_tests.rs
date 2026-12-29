@@ -516,9 +516,9 @@ export async function run(): Promise<string> {
 
 /// `Object.getOwnPropertyDescriptor(rec, key)?.value` reads an own entry.
 ///
-/// Smelt's records only hold data properties, so the descriptor is
-/// `hasOwn ? { value, writable, enumerable, configurable } : undefined`; the
-/// `?.value` read is the record's `value` key, not an iterator result's.
+/// The descriptor is the record the runtime makes of the property (what it says
+/// is `node_parity::reflective_access`'s), never a call by name; the `?.value`
+/// read is that record's `value` key, not an iterator result's.
 #[test]
 fn own_property_descriptor_reads_the_own_entry_value() {
     let source = source_for(
@@ -528,11 +528,12 @@ export function ownValue(rec: Record<string, string>, key: string): unknown {
 }
 ",
     );
-    assert!(source.contains("contains_key(&key"), "{source}");
+    let program = program_part(&source);
     assert!(
-        source.contains("JsString::from(\"configurable\")"),
-        "{source}"
+        program.contains("smelt_own_property_descriptor("),
+        "{program}"
     );
+    assert!(program.contains("get_text(\"value\")"), "{program}");
     assert!(
         !program_part(&source).contains("\"getOwnPropertyDescriptor\""),
         "{source}"

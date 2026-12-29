@@ -3,7 +3,8 @@
 -- answer for a field's name, and what its functions return. Functions and slots are numbers.
 --
 -- `SlotFunctions::functions` in emitter/slot_function_names.rs is `known`, its `answers` are `returned`,
--- and `only_holds` is `only`. A field is one slot in all objects. No order is asked of the facts.
+-- `only_holds` is `only`, and `one_item` is `only` for the functions of one item. A field is one slot
+-- in all objects. No order is asked of the facts.
 from Prim.Native.Nat use ℕ
 from native.Bool use eqb, eqb-eq-true_iff
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -27,6 +28,7 @@ pub data Source : Type 0 where
   body : ℕ → Source
   slot : ℕ → Source
   answer : Source → Source
+  taken : Source → Source  -- what a local got from the source, now or earlier, and a closure may have captured
 
 pub data In {A : Type 0} (x : A) : List A → Type 0 where
   first : {xs : List A} → In x (x ∷ xs)
@@ -84,6 +86,7 @@ unfoldable pub known : List Fact → Source → Found
 known p (body f) = some (f ∷ [])
 known p (slot s) = gathered (put_in p s) p
 known p (answer h) = after (known p h) (all_returned p)
+known p (taken h) = known p h
 
 unfoldable pub each : (ℕ → Bool) → List ℕ → Bool
 each a [] = true
@@ -116,12 +119,14 @@ pub data Gives (p : List Fact) (g : ℕ) : ℕ → Type 0 where
   anything : {f : ℕ} → In (unsaid g) p → Gives p g f
 
 -- in this state a read of the source finds this function
-pub data Reads (p : List Fact) (σ : State) : Source → ℕ → Type 0 where
-  itself : {f : ℕ} → Reads p σ (body f) f
-  held : {s f : ℕ} → σ s ≡ some f → Reads p σ (slot s) f
-  by_name : {s f : ℕ} → In (method s f) p → Reads p σ (slot s) f
-  got : {s g f : ℕ} → In (getter s g) p → Gives p g f → Reads p σ (slot s) f
-  called : {h : Source} {g f : ℕ} → Reads p σ h g → Gives p g f → Reads p σ (answer h) f
+pub data Reads (p : List Fact) : State → Source → ℕ → Type 0 where
+  itself : {σ : State} {f : ℕ} → Reads p σ (body f) f
+  held : {σ : State} {s f : ℕ} → σ s ≡ some f → Reads p σ (slot s) f
+  by_name : {σ : State} {s f : ℕ} → In (method s f) p → Reads p σ (slot s) f
+  got : {σ : State} {s g f : ℕ} → In (getter s g) p → Gives p g f → Reads p σ (slot s) f
+  called : {σ : State} {h : Source} {g f : ℕ} → Reads p σ h g → Gives p g f → Reads p σ (answer h) f
+  -- the slots can hold others by now
+  kept_since : {σ before : State} {h : Source} {f : ℕ} → Run p before → Reads p before h f → Reads p σ (taken h) f
 
 -- the function is among those found, or what can be there is not known
 unfoldable pub Among : ℕ → Found → Type 0
@@ -242,6 +247,7 @@ known_sound p r (answer h) f (called {g = g} m n) = go (known p h) (known_sound 
     go : (k : Found) → Among g k → Among f (after k (all_returned p))
     go none i = tt
     go (some gs) i = all_returned_has p g f gs i n
+known_sound p r (taken h) f (kept_since before m) = known_sound p before h f m
 
 both : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
 both {a = true} e = (refl, e)
@@ -262,6 +268,18 @@ only_sound p h a e r f m = go (known p h) e (known_sound p r h f m)
     go : (k : Found) → accepts a k ≡ true → Among f k → a f ≡ true
     go none q i = absurd (grind_qf q)
     go (some fs) q i = each_in a f fs q i
+
+-- Where what the source can be is not known, the answer is no.
+pub unknown_refused : (p : List Fact) (h : Source) (a : ℕ → Bool) → known p h ≡ none → only p h a ≡ false
+unfolding only accepts
+unknown_refused p h a e = ap (accepts a) e
+
+-- `item` numbers the function item that each function is a value of. Where the answer is yes for the item
+-- `k`, a function that is found there is a value of `k`. A read that finds no function, because the slot has
+-- none yet or holds `undefined`, is no `Reads`: nothing is said of it.
+pub one_item_sound : (p : List Fact) (h : Source) (item : ℕ → ℕ) (k : ℕ) → only p h (λ f. eqb (item f) k) ≡ true
+    → {σ : State} → Run p σ → (f : ℕ) → Reads p σ h f → item f ≡ k
+one_item_sound p h item k e r f m = (eqb-eq-true_iff (item f) k).0 (only_sound p h (λ g. eqb (item g) k) e r f m)
 
 -- Which slots code without types can write: `UntypedFields` in untyped_fields.rs. An object is made as one
 -- record type and seen as others; `group` is a number for each, equal where an object goes from one to the

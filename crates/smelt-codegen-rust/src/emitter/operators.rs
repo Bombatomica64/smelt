@@ -99,8 +99,6 @@ pub(in crate::emitter) enum Operation {
     FixedInt(FixedIntRule),
     /// `+` that adds or concatenates by what the operands hold at run time.
     DynamicAddition,
-    /// Python `bytes + bytes` produces a new byte sequence.
-    ByteConcatenation,
     /// `+` that concatenates.
     Concatenation(Concatenation),
     /// `<`, `<=`, `>` or `>=` of two erased values: two texts compare as
@@ -128,12 +126,6 @@ impl FunctionEmitter<'_> {
             return self.equality_operation(op, lhs, rhs, dest_ty);
         }
         let (left, right) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
-        if op == BinOp::Add
-            && left == right
-            && self.py_stdlib_class_of(left) == Some(smelt_stdlib::StdlibClass::PyBytes)
-        {
-            return Ok(Operation::ByteConcatenation);
-        }
         if self.adds_by_value(op, left, right, dest_ty) {
             return Ok(Operation::DynamicAddition);
         }
@@ -216,15 +208,6 @@ impl FunctionEmitter<'_> {
             Operation::BigInt(rule) => self.write_bigint_operation(*rule, op, (lhs, rhs), dest_ty),
             Operation::PyInt(rule) => self.write_py_int_operation(*rule, op, (lhs, rhs), dest_ty),
             Operation::FixedInt(rule) => self.write_fixed_int_operation(*rule, op, lhs, rhs),
-            Operation::ByteConcatenation => {
-                let left = self.operand_borrow_expr(lhs)?;
-                let right = self.operand_borrow_expr(rhs)?;
-                Ok(RustExpr::atom(format!(
-                    "[{}.as_slice(), {}.as_slice()].concat()",
-                    left.tight(),
-                    right.tight()
-                )))
-            }
             Operation::DynamicAddition => self.write_dynamic_addition(lhs, rhs),
             Operation::Concatenation(concatenation) => {
                 self.write_concatenation(*concatenation, lhs, rhs, dest_ty)

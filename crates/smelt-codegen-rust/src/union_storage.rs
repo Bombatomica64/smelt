@@ -73,10 +73,15 @@ fn union_member_is_concrete(
             // A key type of only `None` is what a `{}` that nothing fills has, and
             // no Rust type says which dictionary that is.
             let is_never_filled = matches!(container, Type::Dict(key, _) if matches!(mir.types.get(*key), Some(Type::None(_))));
+            let may_be_absent = crate::stdlib::is_python(mir)
+                || matches!(
+                    container,
+                    Type::List(_) | Type::Set(_) | Type::Dict(_, _) | Type::JsMap(_, _)
+                );
             !is_never_filled
                 && container
                     .children()
-                    .all(|child| part_is_concrete(mir, child, is_generic_arm))
+                    .all(|child| part_is_concrete(mir, child, may_be_absent, is_generic_arm))
         }
         Some(Type::Generator {
             yield_ty,
@@ -110,15 +115,21 @@ fn union_member_is_concrete(
     }
 }
 
-/// Whether `ty`, an item of a container that is a union's arm, is stored without
-/// runtime erasure. A `None` in a Python container is a value like any other
+/// Whether `ty`, a part of a container that is a union's arm, is stored without
+/// runtime erasure. An item of a list, set, map or record may be absent like any
+/// other value (`Set<number | null> | number`), and so may any part in Python
 /// (`tuple[None, str] | tuple[int, str]`): only an arm that may be absent itself
 /// is the union's `Option`.
-fn part_is_concrete(mir: &Mir, ty: TypeId, is_generic_arm: &dyn Fn(Symbol) -> bool) -> bool {
+fn part_is_concrete(
+    mir: &Mir,
+    ty: TypeId,
+    may_be_absent: bool,
+    is_generic_arm: &dyn Fn(Symbol) -> bool,
+) -> bool {
     match mir.types.get(ty) {
-        Some(Type::None(_)) if crate::stdlib::is_python(mir) => true,
-        Some(Type::Optional(inner, _)) if crate::stdlib::is_python(mir) => {
-            part_is_concrete(mir, *inner, is_generic_arm)
+        Some(Type::None(_)) if may_be_absent => true,
+        Some(Type::Optional(inner, _)) if may_be_absent => {
+            part_is_concrete(mir, *inner, may_be_absent, is_generic_arm)
         }
         _ => union_member_is_concrete(mir, ty, is_generic_arm),
     }

@@ -51,7 +51,9 @@
 //!   signature does not admit would convert it as if it were erased: both are
 //!   dropped. So is one asserting a type unrelated to its operand's
 //!   (`Object.keys(obj) as K[]` at `K = number`): the assertion is erased at
-//!   run time, and the instance would convert the strings it holds.
+//!   run time, and the instance would convert the strings it holds. And so is one
+//!   that asks whether the answer of a function is there where that may be an
+//!   element past the end of a list ([`smelt_hir::missing_answers`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -61,6 +63,7 @@ use oxc::ast::ast::{BindingPattern, Declaration as Declared, Program, Statement}
 use smelt_hir::instances::{
     Binder, CallSignature, Declaration, InstanceId, InstanceKey, Outcome, Unresolved,
 };
+use smelt_hir::missing_answers::missing_answers;
 use smelt_hir::{
     BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Span, Symbol, Type, TypeId,
     TypeParamDef, static_calls,
@@ -1241,11 +1244,26 @@ impl ModuleBuilder<'_> {
                 .all(|(claim, ty)| self.type_accepts_all_of(claim, ty))
             && self.stores_only_accepted(id)
             && self.asserts_only_related(id)
+            && !self.tests_a_missing_answer(id)
             && self.type_params_inferable_from_arguments(instance);
         if !kept {
             self.take_back_body(Some(id));
         }
         kept
+    }
+
+    /// Whether the source of `body` asks whether a call's answer is there where
+    /// the answer may be a missing element and its type here cannot say so
+    /// ([`missing_answers`]).
+    fn tests_a_missing_answer(&self, body: BodyId) -> bool {
+        missing_answers(&self.ctx.krate, body)
+            .into_iter()
+            .any(|(span, ty)| {
+                self.presence_tests
+                    .answers
+                    .get(&(span.start, span.end))
+                    .is_some_and(|test| self.test_needs_absence(ty, *test))
+            })
     }
 
     /// Make `function` what the item `item` is, in place of the function it was.

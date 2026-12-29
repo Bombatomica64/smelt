@@ -1,0 +1,75 @@
+a/b PosixPath('a/b') ('a', 'b') 'b' 'b' '' []
+a False '' '' ['a', '.']
+//x PosixPath('//x') ('//', 'x') 'x' 'x' '' []
+// True '//' '//' ['//']
+/x PosixPath('/x') ('/', 'x') 'x' 'x' '' []
+/ True '/' '/' ['/']
+//x/y PosixPath('//x/y') ('//', 'x', 'y') 'y' 'y' '' []
+//x True '//' '//' ['//x', '//']
+a/../b PosixPath('a/../b') ('a', '..', 'b') 'b' 'b' '' []
+a/.. False '' '' ['a/..', 'a', '.']
+.. PosixPath('..') ('..',) '..' '..' '' []
+. False '' '' ['.']
+. PosixPath('.') () '' '' '' []
+. False '' '' []
+. PosixPath('.') () '' '' '' []
+. False '' '' []
+/ PosixPath('/') ('/',) '' '' '' []
+/ True '/' '/' []
+// PosixPath('//') ('//',) '' '' '' []
+// True '//' '//' []
+a PosixPath('a') ('a',) 'a' 'a' '' []
+. False '' '' ['.']
+a/b PosixPath('a/b') ('a', 'b') 'b' 'b' '' []
+a False '' '' ['a', '.']
+a.tar.gz PosixPath('a.tar.gz') ('a.tar.gz',) 'a.tar.gz' 'a.tar' '.gz' ['.tar', '.gz']
+. False '' '' ['.']
+.bashrc PosixPath('.bashrc') ('.bashrc',) '.bashrc' '.bashrc' '' []
+. False '' '' ['.']
+a. PosixPath('a.') ('a.',) 'a.' 'a' '.' ['.']
+. False '' '' ['.']
+..a PosixPath('..a') ('..a',) '..a' '..a' '' []
+. False '' '' ['.']
+a..b PosixPath('a..b') ('a..b',) 'a..b' 'a.' '.b' ['.', '.b']
+. False '' '' ['.']
+.a.b PosixPath('.a.b') ('.a.b',) '.a.b' '.a' '.b' ['.b']
+. False '' '' ['.']
+... PosixPath('...') ('...',) '...' '...' '' []
+. False '' '' ['.']
+...a PosixPath('...a') ('...a',) '...a' '...a' '' []
+. False '' '' ['.']
+a/.. PosixPath('a/..') ('a', '..') '..' '..' '' []
+a False '' '' ['a', '.']
+/.. PosixPath('/..') ('/', '..') '..' '..' '' []
+/ True '/' '/' ['/']
+a b.txt PosixPath('a b.txt') ('a b.txt',) 'a b.txt' 'a b' '.txt' ['.txt']
+. False '' '' ['.']
+a b a/b a/b a/b a/b
+a /b /b /b /b /b
+a  a a a a
+ b b b b b
+a ../b a/../b a/../b a/../b a/../b
+/a //b //b //b //b //b
+//a b //a/b //a/b //a/b //a/b
+//a /b /b /b /b /b
+. . . . . .
+a/ ./b a/b a/b a/b a/b
+a/b /c a/b/c
+True False True
+['//z', '/z', 'a', 'a/b', 'a/b/c', 'a b', 'a-b', 'a.b'] a.b True
+1 True 1 {PosixPath('a'): 1, PosixPath('b'): 2}
+b
+'a/b' is not in the subpath of 'c'
+'a' is not in the subpath of 'a/b'
+'/a' is not in the subpath of 'a'
+../b
+a/b.y a/z a/z.x a/b
+Invalid suffix 'y'
+a/b.
+Invalid name ''
+Invalid name '.'
+Invalid name 'z/y'
+PosixPath('/') has an empty name
+True True True True
+file:///a%20b/c    x/y|x/y
+base/more True

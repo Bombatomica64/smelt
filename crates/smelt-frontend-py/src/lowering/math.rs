@@ -374,7 +374,14 @@ impl ModuleBuilder<'_> {
             .arguments
             .args
             .iter()
-            .map(|arg| if keyed || call.arguments.args.len() != 1 { self.expression(arg, body) } else { self.drained_iterable(arg, body) })
+            .map(|arg| match call.arguments.args.len() {
+                1 if keyed => {
+                    let items = self.expression(arg, body)?;
+                    self.stepped_through(items, arg.range(), body)
+                }
+                1 => self.drained_iterable(arg, body),
+                _ => self.expression(arg, body),
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let args = self.extrema_operands(given, span, body);
         // `min(iterable)` / `max(iterable)`: one positional iterable argument

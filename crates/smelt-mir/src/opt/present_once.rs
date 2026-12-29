@@ -89,8 +89,10 @@ fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, Lo
         for (at, statement) in block.statements.iter().enumerate() {
             if let Statement::Assign {
                 dest,
-                value: Rvalue::PresentValue { value, .. },
+                value: Rvalue::PresentValue { value, message },
             } = statement
+                // A test for an object asks more than an earlier one for presence.
+                && message.searched.is_none()
                 && let Some(local) = value.local()
             {
                 checks.entry(local).or_default().push(Check {

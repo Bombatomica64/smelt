@@ -768,7 +768,8 @@ impl LoweringCtx<'_> {
         Ok(())
     }
 
-    /// Lowers the block of a Python `with`.
+    /// Lowers the block of a Python `with` or of a `for...of` that closes its
+    /// iterator.
     ///
     /// The block is one [`ControlScope::Protected`] region: a throw in it goes
     /// to `catch_body`, and every other way out runs `leave_body`, which an

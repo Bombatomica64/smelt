@@ -778,8 +778,7 @@ impl FunctionEmitter<'_> {
             }
             Rvalue::ListCheck { list } => self.list_check_call(list)?,
             Rvalue::PropertyWriteCheck { receiver, key } => {
-                let key_text = self
-                    .property_key_to_string_expr(&self.operand_expr(key)?, self.operand_ty(key)?)?;
+                let key_text = self.property_key_reference_expr(key)?;
                 let receiver_text = self.operand_borrow_expr(receiver)?;
                 (
                     RenderedCall::plain(RustExpr::atom(format!(
@@ -863,6 +862,13 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
                 self.py_call_binding_answer(step, bound_args)?,
             ),
+            Rvalue::PyLibraryCall {
+                function,
+                args: operands,
+            } => (
+                RenderedCall::propagating(self.py_library_call_expr(*function, operands)?),
+                dest_ty.map_or_else(|| self.type_id(Type::UNDEFINED), Ok)?,
+            ),
             Rvalue::PyParseArgs {
                 parser,
                 argv,
@@ -913,23 +919,6 @@ impl FunctionEmitter<'_> {
             Rvalue::PyStdinRead => (
                 RenderedCall::propagating(RustExpr::atom("smelt_py_stdin_read()")),
                 self.type_id(Type::PyStr)?,
-            ),
-            Rvalue::PyPath {
-                op: method,
-                args: paths,
-            } => (
-                RenderedCall::propagating(self.py_path_expr(*method, paths)?),
-                match method {
-                    smelt_hir::PyPathOp::Mkdir { .. } | smelt_hir::PyPathOp::Unlink => self.none_ty,
-                    smelt_hir::PyPathOp::FileWrite
-                    | smelt_hir::PyPathOp::Write
-                    | smelt_hir::PyPathOp::WriteBytes => self.type_id(Type::PyInt)?,
-                    smelt_hir::PyPathOp::FileRead
-                    | smelt_hir::PyPathOp::Read
-                    | smelt_hir::PyPathOp::ReadLossy => self.type_id(Type::PyStr)?,
-                    _ => dest_ty
-                        .ok_or_else(|| EmitError::new("a path operation needs its result type"))?,
-                },
             ),
             Rvalue::PyCollectionNew {
                 ctor,
@@ -1299,7 +1288,7 @@ impl FunctionEmitter<'_> {
                 Kind::Text | Kind::Path => {
                     let _ = write!(fields, "smelt_matches.remove_one::<String>({id})");
                     if arg.kind == Kind::Path {
-                        fields.push_str(".map(|smelt_path| smelt_py_path::path(&smelt_path))");
+                        fields.push_str(".map(|smelt_path| SmeltPyPath::new(&smelt_path))");
                     }
                     if arg.required {
                         fields.push_str(".expect(\"clap validated required argument\")");

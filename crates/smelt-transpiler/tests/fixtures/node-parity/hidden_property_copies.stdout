@@ -1,0 +1,9 @@
+Cannot set property g of #<Object> which has only a getter
+Cannot set property g of #<Object> which has only a getter
+{"a":{"v":1},"b":{"v":1}} v
+1 {} 2
+one
+{ one: 1, two: 3 }
+{ x: 1 } 2 false true
+{ value: 2, writable: false, enumerable: false, configurable: false } true
+1 1

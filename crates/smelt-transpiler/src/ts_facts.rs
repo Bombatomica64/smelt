@@ -106,6 +106,16 @@ fn checker_diagnostic(
     {
         return None;
     }
+    // A package that is not installed where this source looks for it is a dynamic
+    // value here, also when another source has it and its types.
+    if let Some((source, specifier)) = found.zip(unresolved_specifier(diagnostic))
+        && source
+            .unresolved_packages
+            .iter()
+            .any(|package| package == specifier)
+    {
+        return None;
+    }
     let (line, column) = found
         .zip(diagnostic.start)
         .and_then(|(source, start)| source_line_column(&source.source, start))

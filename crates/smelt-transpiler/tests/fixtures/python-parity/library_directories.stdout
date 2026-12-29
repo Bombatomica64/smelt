@@ -1,0 +1,28 @@
+['data', 'data/[x].md', 'data/a.md', 'src', 'src/a.py', 'src/b.txt', 'src/deep', 'src/deep/.hidden.py', 'src/deep/c.py']
+smelt-probe-four/src/deep/c.py None src/a.py
+{'.md': ['[x].md', 'a.md'], '.py': ['a.py', '.hidden.py', 'c.py'], '.txt': ['b.txt']}
+*.py []
+**/*.py ['src/a.py', 'src/deep/.hidden.py', 'src/deep/c.py']
+src/* ['src/a.py', 'src/b.txt', 'src/deep']
+*/*.md ['data/[x].md', 'data/a.md']
+** ['.', 'data', 'data/[x].md', 'data/a.md', 'src', 'src/a.py', 'src/b.txt', 'src/deep', 'src/deep/.hidden.py', 'src/deep/c.py']
+src/deep/../*.txt ['src/deep/../b.txt']
+[ad]* ['data']
+data/[[]x].md ['data/[x].md']
+src/?.py ['src/a.py']
+**/deep ['src/deep']
+*/ ['data', 'src']
+none/* []
+['.hidden.py', 'a.py', 'c.py'] ['smelt-probe-four/src/deep/.hidden.py', 'smelt-probe-four/src/deep/c.py']
+path [Errno 2] No such file or directory: 'smelt-probe-four/nope'
+path [Errno 2] No such file or directory: 'smelt-probe-four/nope'
+os OSError 39 Directory not empty smelt-probe-four/src
+os IsADirectoryError 21 Is a directory smelt-probe-four/src
+value Unacceptable pattern: ''
+path [Errno 2] No such file or directory: 'smelt-probe-four/src/a.py' -> 'smelt-probe-four/nope/a.py'
+path [Errno 20] Not a directory: 'smelt-probe-four/src/a.py/x'
+smelt-probe-four/src/z.py True False
+True True src True src/a.py
+smelt-probe-four/data smelt-probe-four/x True
+['src/z.py'] ['link/z.py']
+False True True

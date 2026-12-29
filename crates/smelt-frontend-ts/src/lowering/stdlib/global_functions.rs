@@ -1,4 +1,4 @@
-//! Global functions: `require`, `structuredClone`, `Object.prototype.toString`,
+//! Global functions: `structuredClone`, `Object.prototype.toString`,
 //! `atob`/`btoa` and the URI codecs.
 
 use crate::SmeltError;
@@ -7,36 +7,9 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use oxc::ast::ast::Expression;
 use oxc::span::GetSpan;
-use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Type};
+use smelt_hir::{Body, Expr, ExprKind, Type};
 
 impl ModuleBuilder<'_> {
-    /// Lower `CommonJS` `require(path)` as an opaque JSON-like module object.
-    pub(in crate::lowering) fn commonjs_require_call(
-        &mut self,
-        call: &oxc::ast::ast::CallExpression<'_>,
-        body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if !matches!(&call.callee, Expression::Identifier(identifier) if identifier.name == "require")
-        {
-            return Ok(None);
-        }
-        let [argument] = call.arguments.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
-                "require() requires exactly one module path argument",
-            ));
-        };
-        let _ = self.argument(argument, body)?;
-        let key_ty = self.ctx.krate.types.intern(Type::String);
-        let value_ty = self.erase_with(ErasureReason::ByName, "require");
-        let ty = self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty));
-        Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::DictLit(Vec::new()),
-            ty,
-            span: self.span(call.span.start, call.span.end),
-        })))
-    }
-
     /// Lower `structuredClone(value)`: a deep copy of the value graph.
     ///
     /// A value of an immutable type (a number, a string, a boolean, or an

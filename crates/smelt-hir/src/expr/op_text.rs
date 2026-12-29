@@ -846,6 +846,7 @@ impl PropertyLookup {
     pub const fn text(self) -> &'static str {
         match self {
             Self::Own => "own",
+            Self::Enumerable => "enumerable",
             Self::PrototypeChain => "chain",
         }
     }

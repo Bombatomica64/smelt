@@ -86,10 +86,7 @@ impl ModuleBuilder<'_> {
         // An import of a crate module that has not lowered is no host import.
         let mut pending = std::mem::take(&mut self.pending_host_imports);
         pending.retain(|import| {
-            self.ctx
-                .module_graph
-                .resolve_specifier(&self.module_key, &import.module)
-                .is_none()
+            !(self.ctx.module_graph).imports_from_crate(&self.module_key, &import.local)
         });
         self.pending_host_imports = pending;
         // The module declares no item here, so its own bindings stay unbound.

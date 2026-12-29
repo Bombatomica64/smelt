@@ -203,7 +203,8 @@ impl FunctionEmitter<'_> {
     /// a `StopIteration`'s `value` (`SmeltPyExceptionArg`): a value with no
     /// static type that offers its `str` (its `Display`) and `repr` only.
     ///
-    /// So are its class and its traceback, as values.
+    /// So are its class and its traceback, as values, and an instance of a class
+    /// of the library table (`pathlib.Path`).
     pub(super) fn is_py_exception_args_type(&self, ty: TypeId) -> bool {
         matches!(
             self.py_stdlib_class_of(ty),
@@ -212,6 +213,7 @@ impl FunctionEmitter<'_> {
                     | smelt_stdlib::StdlibClass::PyExceptionValue
                     | smelt_stdlib::StdlibClass::PyExceptionClass
                     | smelt_stdlib::StdlibClass::PyTraceback
+                    | smelt_stdlib::StdlibClass::PyLibrary(_)
             )
         )
     }
@@ -292,17 +294,24 @@ impl FunctionEmitter<'_> {
     }
 
     /// `SmeltPyExceptionArgs::new(..)`: the `args` `BaseException.__init__`
-    /// stores, each argument kept as its `str` and `repr`.
+    /// stores, each argument kept as its `str` and `repr`; `of_os_error(..)` where
+    /// `OSError.__init__` reads what a system call told in them.
     pub(super) fn py_exception_args_new_expr(
         &self,
         args: &[Operand],
+        of_os_error: bool,
     ) -> Result<RustExpr, EmitError> {
         let arg_texts = args
             .iter()
             .map(|arg| self.py_exception_arg_text(arg, &self.operand_borrow_expr(arg)?))
             .collect::<Result<Vec<_>, EmitError>>()?;
+        let constructor = if of_os_error && args.len() > 1 {
+            "of_os_error"
+        } else {
+            "new"
+        };
         Ok(RustExpr::atom(format!(
-            "SmeltPyExceptionArgs::new(vec![{}])",
+            "SmeltPyExceptionArgs::{constructor}(vec![{}])",
             arg_texts.join(", ")
         )))
     }

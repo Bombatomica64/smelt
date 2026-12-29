@@ -78,6 +78,15 @@ pub enum PythonSpecializationError {
     InvalidRequest(String),
 }
 
+impl PythonSpecializationError {
+    /// Whether the program's own module-level code raised, rather than the
+    /// guest refusing a value it cannot describe.
+    #[must_use]
+    pub fn raised_by_the_program(&self) -> bool {
+        matches!(self, Self::Guest { status: Some(_), stderr } if guest_diagnostic(stderr).is_none())
+    }
+}
+
 impl fmt::Display for PythonSpecializationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

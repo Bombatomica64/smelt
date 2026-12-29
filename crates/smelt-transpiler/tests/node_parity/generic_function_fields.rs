@@ -10,3 +10,10 @@ use crate::verified_program;
 fn generic_function_fields() -> TestResult {
     verified_program("generic_function_fields", &[]).map(drop)
 }
+
+/// A rest and an async function field, called through the untyped value a
+/// generic function made of its record.
+#[test]
+fn erased_records_keep_rest_and_async_fields() -> TestResult {
+    verified_program("erased_rest_and_async_fields", &[]).map(drop)
+}

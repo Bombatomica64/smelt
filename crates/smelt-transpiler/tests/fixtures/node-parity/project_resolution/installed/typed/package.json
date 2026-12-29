@@ -1,0 +1,1 @@
+{ "name": "typed", "type": "module", "exports": { "node": { "types": "./node.d.ts", "import": "./index.js" } } }
