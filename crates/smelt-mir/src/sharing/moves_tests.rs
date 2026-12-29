@@ -166,8 +166,8 @@ fn a_part_another_reference_needs_stays() {
 #[test]
 fn a_part_whose_element_is_read_moves() {
     assert_parts(
-        "export function f(): number { const r = line(); return r.tags[0]!.length; }\n",
-        &["move"],
+        "type Steps = { all: { run: (n: number) => number }[]; name: string };\nfunction steps(): Steps { return { all: [{ run: (n) => n }], name: \"n\" }; }\nexport function f(): number { const r = steps(); return r.all[0]!.run(1); }\n",
+        &["move", "copy"],
     );
 }
 
