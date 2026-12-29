@@ -141,6 +141,9 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         target: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(declared) = self.declared_item_value(operand, target)? {
+            return Ok(declared);
+        }
         if let Some(adapter) = self.erased_rest_function_value(operand, target)? {
             return Ok(adapter);
         }
@@ -448,15 +451,24 @@ impl FunctionEmitter<'_> {
         let Some(_guard) = self.enter_type_expansion(source, target) else {
             return Ok(None);
         };
-        let slot = self.callable_slot(value_text, source);
         // The slot holds the function at the ABI its declaration gave it.
         let call = self
             .structural_record_fields(source)
             .and_then(|fields| fields.into_iter().find(|field| field.ty == call_ty));
-        let read = match call {
-            Some(field) => self.slot_read_at_substituted_abi(slot, source, field.name)?,
-            None => slot,
+        let function = |object: &RustExpr| {
+            let slot = self.callable_slot(object, source);
+            let read = match &call {
+                Some(field) => self.slot_read_at_substituted_abi(slot, source, field.name)?,
+                None => slot,
+            };
+            self.rendered_at_type(&read, call_ty, target, scope)
         };
-        Ok(Some(self.rendered_at_type(&read, call_ty, target, scope)?))
+        let is_erased = matches!(self.mir.types.get(target), Some(Type::Function(function))
+            if self.is_erased_rest_value(function));
+        Ok(Some(if is_erased {
+            self.function_of_callable_object(value_text, source, &function)?
+        } else {
+            function(value_text)?
+        }))
     }
 }

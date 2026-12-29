@@ -523,7 +523,7 @@ impl ModuleBuilder<'_> {
         self.iterable_arguments_at_slots(&mut args, &function.params, function.rest, body)?;
         let span = self.span(call.span.start, call.span.end);
         self.thread_dropped_arguments(callee, &mut args, expanded, span, body)?;
-        Ok(self.pack_value_call_arguments(function, args, &[], span, body))
+        self.pack_value_call_arguments(function, args, &[], span, body)
     }
 
     /// Call through a transparent assertion: `(f as Fn)(..)`.

@@ -742,7 +742,7 @@ impl FunctionEmitter<'_> {
             NumberOf::Absent(absence) => RustExpr::path(absent_number(*absence)),
             NumberOf::Tag { union } => {
                 let erased = match union {
-                    Some(union_ty) => self.erase_concrete_union_expr(value, *union_ty)?,
+                    Some(union_ty) => self.erased_to_inspect(value, *union_ty)?,
                     None => value.clone(),
                 };
                 self.write_tag_number(&erased)?

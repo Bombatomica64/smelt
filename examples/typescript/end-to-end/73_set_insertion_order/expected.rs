@@ -5236,6 +5236,12 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
     value
 }
 
+/// [`smelt_not_null`] of a value that is only looked at.
+fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
+    smelt_refuse_null(value, expected);
+    value
+}
+
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
     if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }
@@ -5889,7 +5895,7 @@ fn main() {
     let mut _smelt_tmp_1: JsString;
     let _smelt_tmp_1: JsString = if closure_arg_0 { JsString::from("t") } else { JsString::from("f") };
     _smelt_tmp_1
-    }); let smelt_array = _smelt_tmp_50; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = &_smelt_tmp_50; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_53 = JsString::join(_smelt_tmp_52.borrow().iter(), &JsString::from("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_53)); };
     _smelt_tmp_55 = letters.clone().id == letters.clone().id;

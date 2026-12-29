@@ -607,7 +607,57 @@ pub struct FunctionType {
     pub may_throw: bool,
 }
 
+/// The parameters of a signature, one of which may collect the arguments from
+/// its position on.
+#[derive(Debug, Clone, Copy)]
+pub struct ParameterList<'a> {
+    /// Parameter types in order.
+    pub types: &'a [TypeId],
+    /// Index of the rest parameter.
+    pub rest: Option<usize>,
+}
+
+impl ParameterList<'_> {
+    /// The type the argument at `index` is passed at: its parameter's, or what
+    /// the rest parameter is a list of. None for an argument the signature does
+    /// not take, and for a rest whose type does not say what it collects
+    /// (`...args: A`).
+    #[must_use]
+    pub fn argument(&self, index: usize, types: &TypeInterner) -> Option<TypeId> {
+        let Some(rest) = self.rest.filter(|rest| *rest <= index) else {
+            return self.types.get(index).copied();
+        };
+        let collected = *self.types.get(rest)?;
+        let kind = types.get(collected)?;
+        if let Type::List(item) = kind {
+            Some(*item)
+        } else if let Type::Tuple(items) = kind {
+            items.get(index - rest).copied()
+        } else {
+            matches!(kind, Type::Unknown).then_some(collected)
+        }
+    }
+
+    /// Whether some argument is passed at no type: an `any` or `unknown`
+    /// parameter, or a rest that collects such values.
+    #[must_use]
+    pub fn takes_untyped(&self, types: &TypeInterner) -> bool {
+        (0..self.types.len())
+            .filter_map(|index| self.argument(index, types))
+            .any(|param| matches!(types.get(param), Some(Type::Unknown)))
+    }
+}
+
 impl FunctionType {
+    /// The parameters.
+    #[must_use]
+    pub fn parameters(&self) -> ParameterList<'_> {
+        ParameterList {
+            types: &self.params,
+            rest: self.rest,
+        }
+    }
+
     /// Whether a call may omit the argument of parameter `index`, one that is
     /// optional or has a default. A rest parameter collects arguments instead.
     #[must_use]

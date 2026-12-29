@@ -98,3 +98,11 @@ console.log(absent(null), absent("a"), present(null), present("a"));
 console.log(both(undefined), both(null), both("b"));
 
 export {};
+
+/** The same with no constraint: the arm of `T` holds the string and the number. */
+function anyOf<T>(x: T | boolean): string {
+  if (typeof x === "string") return "text " + x;
+  if (typeof x === "number") return "number " + (x + 1);
+  return typeof x + " " + x;
+}
+console.log(anyOf("a"), anyOf(1), anyOf(true));

@@ -318,10 +318,7 @@ impl ModuleBuilder<'_> {
                         )
                     })?;
                 let param_ty = if param.optional {
-                    self.ctx
-                        .krate
-                        .types
-                        .intern(Type::Optional(param_ty, smelt_hir::Absence::Undefined))
+                    smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, param_ty)
                 } else {
                     param_ty
                 };

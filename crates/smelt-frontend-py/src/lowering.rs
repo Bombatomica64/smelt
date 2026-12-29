@@ -19,6 +19,9 @@ use ruff_python_ast::{
     StmtMatch, StmtTry, StmtWith, UnaryOp as RuffUnaryOp,
 };
 use ruff_text_size::{Ranged, TextRange};
+use smelt_hir::instances::{
+    Definition, Given, GivenParameter, InstanceId, InstanceKey, Outcome, ParameterKind, Unresolved,
+};
 use smelt_hir::{
     AsyncOp, BinOp, Body, CaptureMode, Class, ClassKind, ClassProtocol, ClosureCapture, ConstItem,
     DictProjectionOp, Expr as HirExpr, ExprKind, Field, FileId, Function, FunctionOwner,
@@ -171,8 +174,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     concrete_forms: HashSet<String>,
     /// The type aliases generic over one.
     tuple_aliases: std::collections::BTreeMap<String, TupleAlias>,
-    /// The functions made concrete for a call, by function and solution.
-    function_instances: HashMap<(String, CallSolution), String>,
     /// The functions that lower only as a copy for a call, with why
     /// (`lowering/argument_instances.rs`).
     lowered_per_call: std::collections::BTreeMap<String, SmeltError>,
@@ -660,7 +661,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
             tuple_classes: std::collections::BTreeMap::new(),
             tuple_aliases: std::collections::BTreeMap::new(),
             concrete_forms: HashSet::new(),
-            function_instances: HashMap::new(),
             lowered_per_call: std::collections::BTreeMap::new(),
             own_bodies: std::collections::BTreeMap::new(),
             lowering_body: None,

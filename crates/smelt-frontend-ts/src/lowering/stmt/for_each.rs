@@ -930,22 +930,27 @@ impl ModuleBuilder<'_> {
                 // `result == null` folded to `false` (date-fns' `closestIndexTo`).
                 let cond = self.condition_expression(&if_stmt.test, body)?;
                 let then_narrowing = self.guard_narrowing(&if_stmt.test, body);
+                let mut branches = vec![&if_stmt.consequent];
+                branches.extend(&if_stmt.alternate);
+                let mut join = self.open_join(&branches);
                 let then_block = body.push_block(self.statement_span(&if_stmt.consequent));
                 self.with_narrowing(Some(then_narrowing.unwrap_or_default()), |this| {
-                    this.for_each_callback_statement(&if_stmt.consequent, body, then_block)
+                    this.for_each_callback_statement(&if_stmt.consequent, body, then_block)?;
+                    this.end_branch(&mut join, Some(&if_stmt.consequent), body);
+                    Ok::<_, SmeltError>(())
                 })?;
                 let else_narrowing = self.inverse_guard_narrowing(&if_stmt.test, body);
-                let else_block = if_stmt
-                    .alternate
-                    .as_ref()
-                    .map(|alternate| {
-                        let else_block = body.push_block(self.statement_span(alternate));
-                        self.with_narrowing(Some(else_narrowing.unwrap_or_default()), |this| {
-                            this.for_each_callback_statement(alternate, body, else_block)
-                        })?;
-                        Ok(else_block)
-                    })
-                    .transpose()?;
+                let alternate = if_stmt.alternate.as_ref();
+                let else_block =
+                    alternate.map(|branch| body.push_block(self.statement_span(branch)));
+                self.with_narrowing(Some(else_narrowing.unwrap_or_default()), |this| {
+                    if let (Some(branch), Some(else_block)) = (alternate, else_block) {
+                        this.for_each_callback_statement(branch, body, else_block)?;
+                    }
+                    this.end_branch(&mut join, alternate, body);
+                    Ok::<_, SmeltError>(())
+                })?;
+                self.close_join(join, body);
                 body.push_stmt_to_block(
                     block,
                     Stmt::If {

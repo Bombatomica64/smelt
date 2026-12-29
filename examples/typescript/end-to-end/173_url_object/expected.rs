@@ -5143,6 +5143,12 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
     value
 }
 
+/// [`smelt_not_null`] of a value that is only looked at.
+fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
+    smelt_refuse_null(value, expected);
+    value
+}
+
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
     if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }
@@ -7249,7 +7255,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     _smelt_tmp_65 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
     if _smelt_tmp_65 {
-    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error.clone(), "message").clone()))); };
+    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error, "message")))); };
     }
     }
     let error_1;

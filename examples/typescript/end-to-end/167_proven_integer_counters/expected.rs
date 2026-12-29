@@ -1185,7 +1185,7 @@ pub(crate) fn captured(xs: SmeltList<f64>) -> f64 {
     (*smelt_capture_seen.borrow_mut()) = _smelt_tmp_2;
     ()
     }
-}); let smelt_array = xs.clone(); smelt_array.borrow().iter().enumerate().filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1)).for_each(|(smelt_index, smelt_item)| { let _ = (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array); }); () };
+}); let smelt_array = &xs; smelt_array.borrow().iter().enumerate().filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1)).for_each(|(smelt_index, smelt_item)| { let _ = (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array); }); () };
     i = i + 1;
     }
     return (*smelt_capture_seen.borrow());

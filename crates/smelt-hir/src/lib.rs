@@ -47,8 +47,12 @@ pub mod erasure;
 mod expr;
 /// Compact HIR formatting utilities.
 mod format;
+/// Which variables hold a value of their type.
+mod held_values;
 /// Typed ID newtypes and source span primitives.
 pub mod ids;
+/// The one registry of generic instances.
+pub mod instances;
 /// HIR top-level items (functions, classes, interfaces).
 mod item;
 /// Crate/module metadata and imports.
@@ -57,6 +61,8 @@ mod krate;
 pub mod op_field_types;
 /// The one table of operations HIR and MIR share.
 pub mod op_table;
+/// What a test of a value answers for every value of its type.
+pub mod type_tests;
 
 pub mod language_view;
 /// C3 method resolution order over class bases.
@@ -128,12 +134,11 @@ pub use item::{
     StaticField, TypeAlias, TypeDecodeFacts, TypeParamDef, Visibility,
 };
 pub use krate::{
-    ADD_PROTOTYPE_MEMBER_SYMBOL, BindingInstance, CLASS_INDEX_STORE_FIELD,
-    CONSOLE_ERROR_FORMAT_SYMBOL, CONSOLE_ERROR_SPREAD_SYMBOL, CONSOLE_ERROR_SYMBOL,
-    CONSOLE_ERROR_WRITE_SYMBOL, CONSOLE_FORMAT_SYMBOL, CONSOLE_LOG_SYMBOL, CONSOLE_SPREAD_SYMBOL,
-    CONSOLE_WRITE_SYMBOL, Crate, Import, LISTED_PROTOTYPE_MEMBERS_SYMBOL, Language, Module,
-    PANIC_THROW_SYMBOL, PlannedTest, PyMethodParameters, REMOVE_PROTOTYPE_MEMBER_SYMBOL,
-    SourceFile, TestPlan, TestScope,
+    ADD_PROTOTYPE_MEMBER_SYMBOL, CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_FORMAT_SYMBOL,
+    CONSOLE_ERROR_SPREAD_SYMBOL, CONSOLE_ERROR_SYMBOL, CONSOLE_ERROR_WRITE_SYMBOL,
+    CONSOLE_FORMAT_SYMBOL, CONSOLE_LOG_SYMBOL, CONSOLE_SPREAD_SYMBOL, CONSOLE_WRITE_SYMBOL, Crate,
+    Import, LISTED_PROTOTYPE_MEMBERS_SYMBOL, Language, Module, PANIC_THROW_SYMBOL, PlannedTest,
+    PyMethodParameters, REMOVE_PROTOTYPE_MEMBER_SYMBOL, SourceFile, TestPlan, TestScope,
 };
 pub use private_name::{declared_private_name, shared_private_name};
 pub use required_records::{collect_required_records, leads_back_to_itself};
@@ -141,7 +146,7 @@ pub use required_records::{collect_required_records, leads_back_to_itself};
 /// type HIR does rather than each reaching for the registry crate.
 pub use smelt_stdlib::{PyLibraryFunction, TypedArrayElement};
 pub use symbol::{OriginalNameTable, SymbolInterner, SymbolOrigin, SynthesizedName};
-pub use ty::{Absence, AbsentMessage, FunctionType, IntWidth, Type, TypeInterner};
+pub use ty::{Absence, AbsentMessage, FunctionType, IntWidth, ParameterList, Type, TypeInterner};
 pub use type_args::{TypeArgument, TypeArgumentValue, TypeArguments, UnresolvedTypeArgument};
 pub use validate::{ValidationError, validate};
 pub use walk::StmtParts;

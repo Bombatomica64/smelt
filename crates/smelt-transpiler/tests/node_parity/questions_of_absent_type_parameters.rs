@@ -27,7 +27,8 @@ const TYPED: &[&str] = &[
 ///
 /// Types: the answer comes from an erased copy, so the parameter stays a Rust
 /// generic. A function value has none of the bounds of one, wherever in the
-/// argument it is.
+/// argument it is: the call that gives one, and no other, is made at the erased
+/// value.
 #[test]
 fn questions_of_absent_type_parameters() -> TestResult {
     let program = verified_program("questions_of_absent_type_parameters", &[])?;
@@ -40,7 +41,11 @@ fn questions_of_absent_type_parameters() -> TestResult {
     }
     let reversed = generated_fn(&program, "reversed")?;
     ensure(
-        reversed.starts_with('('),
-        format!("`reversed` is generic over a function value:\n{reversed}"),
+        reversed.starts_with("<T: "),
+        format!("`reversed` lost its type parameter to one call:\n{reversed}"),
+    )?;
+    ensure(
+        program.contains("into_linked_unknown_list(\"function\""),
+        "`reversed` is called at a list of function values",
     )
 }

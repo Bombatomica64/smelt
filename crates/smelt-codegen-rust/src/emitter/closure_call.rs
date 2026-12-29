@@ -776,7 +776,7 @@ impl FunctionEmitter<'_> {
                         // the place is the point: this is the per-element
                         // whole-list copy that made array callbacks quadratic.
                         match zero_defaulted {
-                            Some(value) => RustExpr::loose(format!("&({})", value.delimited())),
+                            Some(value) => value.lent(),
                             None => self.shared_reference_argument_expr(arg, *param)?,
                         }
                     } else {
@@ -799,20 +799,14 @@ impl FunctionEmitter<'_> {
                 let default_text = self.closure_value_padding_expr(*param)?;
                 rendered_args.push(match (abi_function.as_ref(), rest_function) {
                     (Some(function), _) => match function.params.get(index) {
-                        Some(declared) => self.callback_call_arg_expr(
-                            function,
-                            index,
-                            *declared,
-                            default_text.into_string(),
-                        ),
+                        Some(declared) => {
+                            self.callback_call_arg_expr(function, index, *declared, &default_text)
+                        }
                         None => default_text,
                     },
-                    (None, Some(function)) => self.callback_call_arg_expr(
-                        function,
-                        index,
-                        *param,
-                        default_text.into_string(),
-                    ),
+                    (None, Some(function)) => {
+                        self.callback_call_arg_expr(function, index, *param, &default_text)
+                    }
                     (None, None) => default_text,
                 });
             }
@@ -1209,15 +1203,11 @@ impl FunctionEmitter<'_> {
                     format_args!(
                         "smelt_spread_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
                     ),
-                ));
+                ))
+                .owned();
                 let coerced =
                     self.rendered_at_type(&element, unknown_ty, *param, &self.render_scope())?;
-                rendered.push(self.callback_call_arg_expr(
-                    function,
-                    index,
-                    *param,
-                    coerced.into_string(),
-                ));
+                rendered.push(self.callback_call_arg_expr(function, index, *param, &coerced));
             }
             return Ok(Some(RustExpr::from(rendered.join(", "))));
         };
@@ -1253,15 +1243,11 @@ impl FunctionEmitter<'_> {
                 format_args!(
                     "smelt_spread_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
                 ),
-            ));
+            ))
+            .owned();
             let coerced =
                 self.rendered_at_type(&element, unknown_ty, *param, &self.render_scope())?;
-            rendered.push(self.callback_call_arg_expr(
-                function,
-                index,
-                *param,
-                coerced.into_string(),
-            ));
+            rendered.push(self.callback_call_arg_expr(function, index, *param, &coerced));
         }
         // The rest parameter collects the remaining elements as a fresh
         // `SmeltList`; coerce each element to the rest item type when needed.
@@ -1271,7 +1257,7 @@ impl FunctionEmitter<'_> {
             ))
         } else {
             let item_text = self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
+                &RustExpr::bound("smelt_value"),
                 unknown_ty,
                 *rest_item,
                 &self.render_scope(),

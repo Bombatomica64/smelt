@@ -3883,8 +3883,8 @@ fn any_slot_identity() -> TestResult {
         .collect::<Result<Vec<_>, _>>()?
         .join("\n");
     for typed in [
-        "replace_first(SmeltList::clone(&pts.clone()).into_live_smelt_unknown())",
-        "erased = SmeltList::clone(&classes.clone()).into_live_smelt_unknown()",
+        "replace_first(SmeltList::clone(&pts).into_live_smelt_unknown())",
+        "erased = SmeltList::clone(&classes).into_live_smelt_unknown()",
         "smelt_live_has(&k.0, \"label\", true)",
         "smelt_live_has(&k.0, \"extra\", false)",
     ] {
@@ -4294,8 +4294,10 @@ fn module_const_slots() -> TestResult {
 /// before the call, a binding reassigned directly or by a destructuring inside
 /// a closure, and one whose initializer prints.
 /// Types: since overload bodies are instantiated at the checker's resolved
-/// signature (#684), every reader calls the typed instance `any_pass_at_0`,
-/// which reads its arguments when it runs; none calls the erased dispatcher.
+/// signature (#684), every reader calls the overload's own body, generic since
+/// a list of callbacks keeps `T` (#710), which reads its arguments when it
+/// runs; none calls the erased dispatcher, and none copies the list to adapt
+/// its callbacks.
 #[test]
 fn static_call_constant_slots() -> TestResult {
     let name = "static_call_constant_slots";
@@ -4310,7 +4312,8 @@ fn static_call_constant_slots() -> TestResult {
     ] {
         let body = generated_fn_body(&program, reader)?;
         ensure(
-            body.matches("any_pass_at_0(").count() == 2
+            body.matches("any_pass_overload_0(").count() == 2
+                && !body.contains("smelt_slot_adapted")
                 && !body.contains("any_pass(")
                 && !body.contains("SmeltList<SmeltUnknown>"),
             format!("`{reader}` should call the typed instance twice\n{body}"),
@@ -4324,6 +4327,21 @@ fn static_call_constant_slots() -> TestResult {
 #[test]
 fn walked_list_changes() -> TestResult {
     verified_program("walked_list_changes", &[]).map(drop)
+}
+
+/// A getter, a conversion or a callback writes the place the value it runs for
+/// was read from: no borrow of that place may still be held.
+#[test]
+fn looked_at_while_written() -> TestResult {
+    verified_program("looked_at_while_written", &[]).map(drop)
+}
+
+/// A generic function lends a callback its elements. One that only reads them
+/// takes the reference; one that assigns, keeps, returns or hands on what it was
+/// given has its own copy.
+#[test]
+fn callback_lent_values() -> TestResult {
+    verified_program("callback_lent_values", &[]).map(drop)
 }
 
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
@@ -5062,8 +5080,6 @@ fn purry_folding() -> TestResult {
         "-> (SmeltList<JsString>, SmeltList<SmeltUnion",
         "fn partition_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
         "fn find_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
-        "fn partition_implementation_bound_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
-        "fn find_implementation_bound_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
     ] {
         ensure(
             program.contains(signature),
@@ -5074,18 +5090,43 @@ fn purry_folding() -> TestResult {
         program.contains("fn find_at_0(") && program.contains(") -> Option<JsString> {"),
         format!("`find` on the mixed list does not return a string:\n{program}"),
     )?;
-    for instance in [
+    // The number in an implementation instance's name is not part of the rule.
+    let bound = |function: &str, signature: &str| -> Option<String> {
+        program.lines().find_map(|line| {
+            let (_, name) = line.split_once(&format!("fn {function}_implementation_bound_"))?;
+            let (number, rest) = name.split_once('(')?;
+            rest.starts_with(signature)
+                .then(|| format!("{function}_implementation_bound_{number}("))
+        })
+    };
+    let mut instances = [
         "partition_at_0(",
         "partition_at_1(",
         "find_at_0(",
         "find_at_1(",
-        "partition_implementation_bound_0(",
-        "partition_implementation_bound_1(",
-        "find_implementation_bound_0(",
-        "find_implementation_bound_1(",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    for (function, signature) in [
+        ("partition", "data: SmeltList<SmeltUnion"),
+        ("find", "data: SmeltList<SmeltUnion"),
+        (
+            "partition",
+            "data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+        ),
+        (
+            "find",
+            "data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
+        ),
     ] {
+        instances.push(
+            bound(function, signature)
+                .ok_or_else(|| format!("no instance of `{function}` takes `{signature}`"))?,
+        );
+    }
+    for instance in instances {
         ensure(
-            program.matches(instance).count() >= 2,
+            program.matches(&instance).count() >= 2,
             format!("no call reaches `{instance}`:\n{program}"),
         )?;
     }
@@ -6206,6 +6247,35 @@ fn loop_class_per_iteration_binding() -> TestResult {
         !program.contains("__smelt_cell_p_"),
         "a binding the body never writes keeps its plain copy",
     )
+}
+
+/// An element past the end of a list, a key that is not there and what is taken
+/// from an empty list are `undefined` in a generic function, whatever it does
+/// with them: tests them, returns them where any value goes, puts them in a list
+/// or hands them to another function. One whose elements are always there keeps
+/// its type parameter.
+#[test]
+fn missing_elements_generic() -> TestResult {
+    let program = verified_program("missing_elements_generic", &[])?;
+    ensure(
+        program.contains("fn guarded<"),
+        format!("`guarded` is not generic:\n{program}"),
+    )
+}
+
+/// The same whatever way it goes before it is asked about: through a property, a
+/// `Map`, a list, a variable a closure assigns, a function another one returned.
+#[test]
+fn missing_elements_flows() -> TestResult {
+    verified_program("missing_elements_flows", &[])?;
+    Ok(())
+}
+
+/// The same in a body made for the types of one call.
+#[test]
+fn missing_elements_instance() -> TestResult {
+    verified_program("missing_elements_instance", &[])?;
+    Ok(())
 }
 
 /// A statement whose values all mention none of the function's type

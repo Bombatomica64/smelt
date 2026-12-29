@@ -5131,6 +5131,12 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
     value
 }
 
+/// [`smelt_not_null`] of a value that is only looked at.
+fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
+    smelt_refuse_null(value, expected);
+    value
+}
+
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
     if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }
@@ -6012,7 +6018,7 @@ pub(crate) fn describe(text: JsString) -> () {
     _smelt_tmp_20 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<JsString>, _arg0: f64, _arg1: &SmeltList<Option<JsString>>| {
     let _smelt_tmp_1: JsString = closure_arg_0.unwrap_or(JsString::from("U"));
     _smelt_tmp_1
-    }); let smelt_array = _smelt_tmp_18; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = &_smelt_tmp_18; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_21 = JsString::join(_smelt_tmp_20.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_13), _smelt_tmp_16, _smelt_tmp_21)); };
     _smelt_tmp_24 = Into::<SmeltList<_>>::into((_smelt_tmp_44.clone()).to_array_view());
@@ -6065,7 +6071,7 @@ pub(crate) fn digits(text: JsString) -> JsString {
     let _smelt_tmp_26: JsString;
     let _smelt_tmp_27: JsString;
     let _smelt_tmp_4: SmeltRegExp = smelt_regex!("\\d", "g");
-    let all: Option<SmeltList<JsString>> = _smelt_tmp_4.match_all_strings(&text.clone()).map(SmeltList::from);
+    let all: Option<SmeltList<JsString>> = _smelt_tmp_4.match_all_strings(&text).map(SmeltList::from);
     let _smelt_tmp_6: bool = !(all.is_none());
     if _smelt_tmp_6 {
     _smelt_tmp_8 = Into::<SmeltList<_>>::into(all.clone().expect("optional value was absent after narrowing"));
@@ -6086,7 +6092,7 @@ pub(crate) fn digits(text: JsString) -> JsString {
     let _smelt_tmp_1: JsString = JsString::from("<") + &closure_arg_0;
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(">");
     _smelt_tmp_2
-    }); let smelt_array = _smelt_tmp_13; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = &_smelt_tmp_13; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     tagged = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::new());
     _smelt_tmp_17 = all.is_none();
     _smelt_tmp_18 = !(_smelt_tmp_17);
@@ -6119,7 +6125,7 @@ pub(crate) fn first_two(text: JsString, pattern: SmeltRegExp) -> JsString {
     let _smelt_tmp_9: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<JsString>, _arg0: f64, _arg1: &SmeltList<Option<JsString>>| {
     let _smelt_tmp_1: JsString = closure_arg_0.unwrap_or(JsString::from("-"));
     _smelt_tmp_1
-    }); let smelt_array = _smelt_tmp_7; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = &_smelt_tmp_7; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     let _smelt_tmp_10: JsString = JsString::join(_smelt_tmp_9.borrow().iter(), &JsString::from("|"));
     return _smelt_tmp_10;
 }

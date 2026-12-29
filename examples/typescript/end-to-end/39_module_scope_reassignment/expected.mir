@@ -80,6 +80,8 @@ fn main (FuncId(1)) -> None
     %46 temp: None
     %47 temp: String
     %48 temp: None
+    %49 temp: Float
+    %50 temp: fn(String) -> Float
   bb0:
     %0 = 5.0
     %1 = 1.0
@@ -108,32 +110,31 @@ fn main (FuncId(1)) -> None
     %5 = move %6
     goto bb4
   bb4:
+    %49 = move %0
     %17 = closure ClosureId(6) []
     %18 = closure_call move %17()
     %7 = move %18
-    %19 = copy %0
-    %20 = move %19 == undefined
+    %20 = copy %49 == undefined
     switch move %20 ? bb5 : bb6
   bb5:
     %21 = -1.0
     goto bb7
   bb6:
-    %21 = move %0
+    %21 = move %49
     goto bb7
   bb7:
     %24 = call @console_log(move %21) -> bb8
   bb8:
     %25 = call @console_log(move %1) -> bb9
   bb9:
-    %26 = copy %2
-    %27 = move %26 == undefined
+    %50 = move %2
+    %27 = copy %50 == undefined
     switch move %27 ? bb10 : bb11
   bb10:
     %28 = -1.0
     goto bb12
   bb11:
-    %30 = move %2
-    %28 = closure_call move %30("ab")
+    %28 = closure_call move %50("ab")
     goto bb12
   bb12:
     %32 = call @console_log(move %28) -> bb13

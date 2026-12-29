@@ -109,7 +109,7 @@ mod backend_erasure;
 mod bigint;
 mod binding_storage;
 mod body_analyses;
-mod borrowed_selector;
+mod borrowed_callback;
 pub(crate) mod bound_dispatch;
 mod bound_functions;
 mod call;
@@ -172,6 +172,7 @@ mod function_name;
 mod held_borrow;
 mod helper_reservation;
 mod local_binding;
+mod method_value;
 mod slot_function_names;
 mod url;
 pub(crate) use function_item::static_method_rust_name;
@@ -193,6 +194,7 @@ pub(crate) mod inherited_render;
 mod instance_absence;
 mod instance_of;
 mod instance_view;
+mod js_order;
 mod json_decode;
 mod keyed_record;
 mod list;
@@ -1883,6 +1885,7 @@ fn callback_param_escapes_locally(
         || bound_to_erased_handle
         || retained_by_async_body
         || rebound_locally
+        || held_at_another_type(mir, function, local)
         || escapes_into_timer
         || escapes_into_promise_chain
         || erased_or_dynamic_escape
@@ -1899,6 +1902,28 @@ fn callback_param_escapes_locally(
                     .iter()
                     .any(|capture| capture.source_local == local)
         }))
+}
+
+/// Whether the callback parameter `param` is given to a local whose type is not
+/// a function's: an optional, or the union `pick ?? (() => true)` has when the
+/// two signatures differ. Such a value owns the function it holds.
+fn held_at_another_type(mir: &Mir, function: &MirFunction, param: LocalId) -> bool {
+    let is_function = |local: LocalId| {
+        function
+            .locals
+            .get(local.index())
+            .is_some_and(|held| matches!(mir.types.get(held.ty), Some(Type::Function(_))))
+    };
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .any(|statement| {
+            matches!(statement, Statement::Assign { dest, value } if !is_function(*dest)
+                && smelt_mir::list_escape::rvalue_passed_through_operands(value)
+                    .into_iter()
+                    .any(|operand| operand.local() == Some(param)))
+        })
 }
 
 /// Every rvalue a function computes: its assignments, and the operation a call

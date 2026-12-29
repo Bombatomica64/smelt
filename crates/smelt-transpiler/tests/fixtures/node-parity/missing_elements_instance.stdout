@@ -1,0 +1,6 @@
+[ 1, 2 ] refused none 1 none
+[ 1, 2 ] refused none
+[ 1, 2 ] none
+[ 1, 2 ] none
+[ [ 1, 2 ] ] undefined promise undefined [ 1 ] undefined
+function undefined

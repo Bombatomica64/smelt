@@ -99,10 +99,11 @@ pub enum Command {
         file: String,
     },
 
-    /// Print the MIR for a single source file (debug)
+    /// Print the optimized MIR of a source file, or of the manifest's project (debug)
     DumpMir {
-        /// Input source file path.
-        file: String,
+        /// Input source file path. Without one, the project of the manifest,
+        /// with the files its `exclude` leaves out left out here too.
+        file: Option<String>,
     },
 
     /// Print the raw parser AST for a single source file (Python only for now)

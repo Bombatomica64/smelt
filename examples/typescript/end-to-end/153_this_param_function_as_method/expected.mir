@@ -41,7 +41,7 @@ fn greet (FuncId(1)) -> String
     %2 temp: String
   bb0:
     %1 = this
-    %2 = copy %1.field40 + move %0
+    %2 = copy %1.field20 + move %0
     return move %2
 
 fn add (FuncId(2)) -> None
@@ -138,7 +138,7 @@ fn new (FuncId(5)) -> SmartRouter
     %0.field0 = "SmartRouter"
     %2 = closure ClosureId(2) [copy %0]
     %0.field2 = move %2
-    %0.field31 = move %1
+    %0.field32 = move %1
     return move %0
 
 fn add (FuncId(6)) -> None throws
@@ -154,7 +154,7 @@ fn add (FuncId(6)) -> None throws
     %8 temp: Bool
     %9 temp: None
   bb0:
-    %5 = copy %0.field31
+    %5 = copy %0.field32
     %6 = 0
     goto bb1
   bb1:
@@ -455,7 +455,7 @@ closure ClosureId(2) -> List<String> throws
     %9 temp: fn(String, String) -> List<String>
     %10 temp: String
   bb0:
-    %6 = copy %2.field31
+    %6 = copy %2.field32
     %3 = copy %6[0.0]
     %4 = closure_call copy %3.field2(move %0, move %1)
     %8 = bind_this copy %3.field2, copy %3

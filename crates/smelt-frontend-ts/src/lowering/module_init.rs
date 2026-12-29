@@ -14,6 +14,7 @@ mod const_items;
 mod construction;
 mod declared_slots;
 mod forward_arrows;
+mod generic_functions;
 mod globals;
 mod identity_slots;
 mod import_cycles;
@@ -37,6 +38,7 @@ use super::state::fn_ctx::FnCtx;
 use super::support::is_implemented_overload_signature;
 use crate::SmeltError;
 use forward_arrows::ForwardArrowQueue;
+use generic_functions::GenericFunctions;
 use oxc::ast::ast::{Declaration, Program, Statement};
 use oxc::span::GetSpan;
 use phases::ModuleFacts;
@@ -162,6 +164,7 @@ impl ModuleBuilder<'_> {
             pending_arrows,
             Self::module_class_spans(program),
             forward_arrow_consts,
+            GenericFunctions::of(program, &implemented_functions, self),
             &signatures,
         );
         self.reserve_queued_arrows(&arrow_queue);
@@ -182,6 +185,7 @@ impl ModuleBuilder<'_> {
             self.anchor_top_level_statement(
                 self.span(statement.span().start, statement.span().end),
             );
+            self.lower_generics_named_in(statement.span(), &mut arrow_queue, &module.items);
             // A queued arrow still waiting on a class is lowered no later than
             // its own source position, where every class above it is lowered.
             if let Some(start) = Self::variable_statement_start(statement) {
@@ -213,7 +217,7 @@ impl ModuleBuilder<'_> {
                     }
                     continue;
                 }
-                match self.function_declaration(function) {
+                match self.module_function_declaration(function, &mut arrow_queue) {
                     Ok(item) => module.items.push(item),
                     Err(error) => errors.push(error),
                 }
@@ -402,7 +406,7 @@ impl ModuleBuilder<'_> {
                         }
                         continue;
                     }
-                    match self.function_declaration(function) {
+                    match self.module_function_declaration(function, &mut arrow_queue) {
                         Ok(item) => module.items.push(item),
                         Err(error) => errors.push(error),
                     }
@@ -452,7 +456,7 @@ impl ModuleBuilder<'_> {
         // A self-import whose declaration no item loop statement declared is
         // a binding only the module body holds.
         self.erase_unbound_self_imports();
-        self.lower_waiting_instances(program);
+        self.settle_module_instances(program);
 
         // A top-level binding a closure reads before its declaration completes
         // (`const h = setInterval(() => clearInterval(h), 1)`) needs its local

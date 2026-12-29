@@ -47,8 +47,9 @@ use crate::emitter::plan::RepresentationPlan;
 use crate::emitter::typedness::{self, TypednessMeasurement};
 use crate::stray_storage::StrayPlan;
 use crate::{
-    EmitError, class_getter_slots, destination_instances, function_arguments, implicit_generics,
-    settle_class_getter_slots, settle_destination_instances, settle_function_arguments,
+    EmitError, class_getter_slots, declared_values, destination_instances, function_arguments,
+    implicit_generics, settle_class_getter_slots, settle_declared_values,
+    settle_destination_instances, settle_function_arguments,
 };
 
 /// A program whose types are settled for emission.
@@ -57,7 +58,8 @@ use crate::{
 /// decided, a function given to a class as a type argument is erased there
 /// (`function_arguments`), its class getter slots are stored as accessors
 /// (`class_getter_slots`), its generic calls' results have their
-/// destination's type (`destination_instances`), the type that stores a record
+/// destination's type (`destination_instances`), a generic function read at an
+/// instance has its declared value too (`declared_values`), the type that stores a record
 /// read at several is in the type table (`record_storage`), and a record seen as
 /// one that stores a property's presence stores it too (`structural_views`).
 pub struct SettledProgram<'mir> {
@@ -68,8 +70,8 @@ pub struct SettledProgram<'mir> {
 impl<'mir> SettledProgram<'mir> {
     /// Settle `mir`: borrowed when the transpiler already did
     /// (`settle_implicit_generics`, `settle_argument_lists`,
-    /// `settle_function_arguments`, `settle_class_getter_slots`, `settle_destination_instances`), a settled
-    /// copy otherwise, so codegen's own callers emit the same program.
+    /// `settle_function_arguments`, `settle_class_getter_slots`, `settle_destination_instances`,
+    /// `settle_declared_values`), a settled copy otherwise, so codegen's own callers emit the same program.
     ///
     /// # Errors
     ///
@@ -96,7 +98,14 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let settled = crate::record_storage::settled(Self::with_kept_reads(instances)?);
+        let declared = match instances {
+            Cow::Borrowed(program) => declared_values::settled(program),
+            Cow::Owned(mut copy) => {
+                settle_declared_values(&mut copy);
+                Cow::Owned(copy)
+            }
+        };
+        let settled = crate::record_storage::settled(Self::with_kept_reads(declared)?);
         let keyed = crate::structural_views::presence_of_sources(&settled);
         if keyed.is_empty() {
             return Ok(Self { mir: settled });

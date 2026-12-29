@@ -376,7 +376,10 @@ impl FunctionEmitter<'_> {
     /// Whether a value of `ty` can be `null` or `undefined`.
     pub(super) fn can_be_absent(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
-            Some(Type::Optional(..) | Type::None(_) | Type::Unknown) | None => true,
+            Some(
+                Type::Optional(..) | Type::None(_) | Type::Unknown | Type::IndexedAccess { .. },
+            )
+            | None => true,
             Some(Type::Union(arms)) => arms.iter().any(|arm| self.can_be_absent(*arm)),
             Some(&Type::Mapped(base)) => self.can_be_absent(base),
             Some(_) => false,
@@ -584,18 +587,22 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
-    /// The type arguments a method call spells to hand on its policies, or `""`
-    /// when the method entered declares none.
+    /// The type arguments a method call with `supplied` arguments, its receiver
+    /// counted, spells: to hand on its policies, and to name what only an
+    /// argument it leaves out mentions. `""` when there is neither.
     pub(super) fn absence_turbofish(
         &self,
         entered: &MirFunction,
         given: &[Option<TypeId>],
+        supplied: usize,
     ) -> Result<String, EmitError> {
         let absences = self.absence_arguments(entered, given)?;
-        if absences.is_empty() {
+        let named = self.params_named_at(entered, supplied)?;
+        let liftable = self.context.lifted_type_params(entered.id);
+        if absences.is_empty() && !named.iter().any(|name| liftable.contains(name)) {
             return Ok(String::new());
         }
-        self.turbofish(entered, given, absences)
+        self.turbofish(entered, &named, given, absences)
     }
 
     /// The policy that reads a `ty` as its source type says. A type no runtime
@@ -790,6 +797,8 @@ impl FunctionEmitter<'_> {
             let pinned = self.call_monomorphization(call)?;
             let lifted = self.callee_free_function_type_params(call.function);
             let given = self.given_types(call, pinned.as_ref())?;
+            // A result converted into an erased place is read there.
+            let is_erased_after = call.dest.is_some_and(|dest| self.holds_unknown(dest));
             for (param, given_ty) in call.function.type_params.iter().zip(given) {
                 let name = &param.name;
                 if !lifted.contains(name) {
@@ -808,6 +817,11 @@ impl FunctionEmitter<'_> {
                     }
                     if self.can_be_absent(ty) {
                         given_absent.insert(target);
+                    }
+                    if is_erased_after
+                        && type_param_occurs(self.mir, call.function.return_ty, *name)
+                    {
+                        observe(Some(ty));
                     }
                     handed.extend(
                         mentions(ty)
@@ -858,7 +872,9 @@ impl FunctionEmitter<'_> {
                     observe(self.operand_ty(optional).ok());
                     return;
                 }
-                let moves = if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_)) {
+                let moves = if self.sort_asks_its_items(value) {
+                    false
+                } else if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_)) {
                     // Each part takes the type the container has for it.
                     dest.is_some_and(|ty| !self.holds_unknown(ty))
                 } else if crate::item_use::ItemUse::of(value).moves() {

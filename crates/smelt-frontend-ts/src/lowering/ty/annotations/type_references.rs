@@ -173,6 +173,9 @@ impl ModuleBuilder<'_> {
         }
         match (builtin_spelling, args.as_slice()) {
             ("RegExp", []) => Ok(self.regexp_type()),
+            // `Object` asks for what every object has from its prototype, and a
+            // primitive is one where a member of it is read.
+            ("Object", []) => Ok(self.erase(ErasureReason::OpenLayout)),
             // The lib's `type PropertyKey = string | number | symbol`: a VALUE
             // of this type keeps its kind (`typeof` still tells a number from a
             // string), so it is the union of the three, not the converted key a
@@ -405,6 +408,12 @@ impl ModuleBuilder<'_> {
             ("Promise", [item]) => {
                 let lowered_item = self.ts_type_to_hir(item)?;
                 Ok(self.ctx.krate.types.intern(Type::Future(lowered_item)))
+            }
+            ("Awaited", [item])
+                if !self.source_declares_type("Awaited")
+                    && let Some(awaited) = self.awaited_type(item) =>
+            {
+                Ok(awaited)
             }
             // The lib's synchronous iterator interfaces are the object a
             // `for...of` drives: `next()` answering `IteratorResult<T, R>`,
@@ -639,6 +648,12 @@ impl ModuleBuilder<'_> {
                         && !alias_is_union
                         && self.function_member_type(substituted_alias_ty).is_none()
                     {
+                        // No struct has the alias's name. `type WithId<T> = T &
+                        // { id: string }` has properties only at a `T`, and
+                        // the checker says which ones `WithId<User>` has.
+                        if let Some(record) = self.alias_reference_record(reference.span) {
+                            return Ok(record);
+                        }
                         let instantiated_args = alias
                             .type_params
                             .iter()

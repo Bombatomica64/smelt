@@ -796,13 +796,10 @@ fn main() {
     let _smelt_tmp_16: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_17: ::std::rc::Rc<dyn Fn() -> ::std::rc::Rc<dyn Fn(JsString) -> f64>>;
     let _smelt_tmp_18: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
-    let _smelt_tmp_19: f64;
     let _smelt_tmp_20: bool;
     let mut _smelt_tmp_21: f64;
-    let _smelt_tmp_26: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_27: bool;
     let mut _smelt_tmp_28: f64;
-    let _smelt_tmp_30: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_33: bool;
     let mut _smelt_tmp_34: f64;
     let _smelt_tmp_36: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
@@ -810,6 +807,8 @@ fn main() {
     let mut _smelt_tmp_40: f64;
     let _smelt_tmp_42: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_45: f64;
+    let _smelt_tmp_49: f64;
+    let _smelt_tmp_50: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let annotated: Option<f64> = Some(5.0);
     let mut initialized: f64 = 1.0;
     initialized = 6.0;
@@ -866,6 +865,7 @@ fn main() {
     __smelt_logical_value_6 = _smelt_tmp_16.clone();
     via_nullish_assign = Some(__smelt_logical_value_6.clone());
     }
+    _smelt_tmp_49 = annotated.expect("optional value was absent after narrowing");
     _smelt_tmp_17 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 40.0;
     let _smelt_tmp_1 = ::std::rc::Rc::new({
@@ -880,19 +880,13 @@ fn main() {
     });
     _smelt_tmp_18 = ((_smelt_tmp_17)()).clone();
     direct = _smelt_tmp_18.clone();
-    _smelt_tmp_19 = annotated.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_20 = smelt_is_number_hole(_smelt_tmp_19);
-    let _smelt_tmp_21: f64 = if _smelt_tmp_20 { -1.0 } else { annotated.expect("optional value was absent after narrowing") };
+    _smelt_tmp_20 = smelt_is_number_hole(_smelt_tmp_49);
+    let _smelt_tmp_21: f64 = if _smelt_tmp_20 { -1.0 } else { _smelt_tmp_49 };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_21))); };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(initialized))); };
-    _smelt_tmp_26 = via_iife.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_50 = via_iife.expect("optional value was absent after narrowing");
     _smelt_tmp_27 = false;
-    if _smelt_tmp_27 {
-    _smelt_tmp_28 = -1.0;
-    } else {
-    _smelt_tmp_30 = via_iife.expect("optional value was absent after narrowing");
-    _smelt_tmp_28 = (_smelt_tmp_30)(JsString::from("ab"));
-    }
+    let _smelt_tmp_28: f64 = if _smelt_tmp_27 { -1.0 } else { (_smelt_tmp_50)(JsString::from("ab")) };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_28))); };
     _smelt_tmp_33 = via_or_assign.is_none();
     if _smelt_tmp_33 {

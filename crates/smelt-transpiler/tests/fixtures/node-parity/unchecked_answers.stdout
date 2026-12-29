@@ -1,0 +1,3 @@
+null { a: 1, b: 2 } 3
+null { a: 1, b: 2 } x 2
+null null s!
