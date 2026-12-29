@@ -65,6 +65,7 @@
 pub(crate) mod records;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
@@ -255,6 +256,31 @@ fn at_arguments(mir: &Mir, ty: TypeId, params: &[Symbol], args: &[TypeId]) -> Op
         bindings.state(*param, *arg);
     }
     substituted_type_id_interning(mir, ty, &bindings)
+}
+
+/// Which records of a program are seen as others, and what that leaves in their
+/// properties: planned once and shared by everything that asks about one program.
+#[derive(Clone)]
+pub(crate) struct PlannedViews {
+    /// Which records are seen as which others.
+    pub(crate) views: Rc<StructuralViews>,
+    /// The properties that may hold a value their type does not have.
+    pub(crate) strays: Rc<StrayPlan>,
+}
+
+impl PlannedViews {
+    /// The views of the records of `mir`.
+    pub(crate) fn of(mir: &Mir) -> Self {
+        Self::with(mir, StructuralViews::plan(mir))
+    }
+
+    /// [`Self::of`], where `views` is the plan of `mir`.
+    pub(crate) fn with(mir: &Mir, views: StructuralViews) -> Self {
+        Self {
+            strays: Rc::new(StrayPlan::of(mir, &views)),
+            views: Rc::new(views),
+        }
+    }
 }
 
 /// The stray-capable properties of a program.

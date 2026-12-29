@@ -56,7 +56,7 @@ fn planned_views(ts: &str) -> (Vec<String>, Vec<String>) {
         }
     }
     pairs.sort();
-    let mut references: Vec<String> = classify::reference_classes(&mir)
+    let mut references: Vec<String> = classify::reference_classes(&mir, &views)
         .into_iter()
         .map(name)
         .collect();
