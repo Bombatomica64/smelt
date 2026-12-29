@@ -246,13 +246,13 @@ impl FunctionEmitter<'_> {
                 .and_then(|class| self.mir.symbols.get(*class))
                 == Some("SystemExit")
         {
-            let status = match self.mir.types.get(self.operand_ty(arg)?) {
+            let status_expr = match self.mir.types.get(self.operand_ty(arg)?) {
                 Some(Type::PyInt) => Some("smelt_exit_code.to_i64_saturating().to_le_bytes()[0]"),
                 Some(Type::Bool) => Some("u8::from(smelt_exit_code)"),
                 Some(ty) if ty.is_bare_absent() => Some("0"),
                 _ => None,
             };
-            if let Some(status) = status {
+            if let Some(status) = status_expr {
                 let value = self.operand_expr(arg)?;
                 return Ok(RustExpr::atom(format!(
                     "{{ let smelt_exit_code = {}; SmeltPyException::new({chain}, vec![SmeltPyException::arg(&smelt_exit_code)]).with_status({status}) }}",
