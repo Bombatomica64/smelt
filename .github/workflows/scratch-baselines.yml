@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: scratch/closure-captures
-      - run: gh run download 52478166227 -n bin-cc -D target/debug && chmod +x target/debug/smelt
+      - run: gh run download 52481696281 -n bin-cc -D target/debug && chmod +x target/debug/smelt
       - uses: ./.github/actions/corpus-checkout
         with:
           name: ${{ matrix.name }}
@@ -43,4 +43,4 @@ jobs:
         with:
           name: baseline-${{ matrix.name }}
           path: out
-# baselines 13
+# baselines 14

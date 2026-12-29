@@ -24,7 +24,7 @@ jobs:
         with:
           shared-key: ci-build
           save-if: false
-      - run: gh run download 52478166227 -n bin-cc -D bin && chmod +x bin/smelt
+      - run: gh run download 52481696281 -n bin-cc -D bin && chmod +x bin/smelt
         env:
           GH_TOKEN: ${{ github.token }}
       - run: python3 tree/scripts/forced_parity.py bin/smelt --shard ${{ matrix.shard }}/16
@@ -33,4 +33,4 @@ jobs:
         with:
           name: forced-${{ matrix.shard }}
           path: forced.json
-# forced 15
+# forced 16
