@@ -7,7 +7,8 @@
 //! the head of a loop) is the one of a member.
 //!
 //! So is the operand of a `typeof`, which asks whether the property is there
-//! at all. Any other read stays as it is written: it has the type the
+//! at all. A shorthand `{ counter } = ..` is a plain target by then
+//! (`module_shapes::normalize`). Any other read stays as it is written: it has the type the
 //! declaration gives it (`ModuleBuilder::ambient_global_member_read`).
 
 use std::collections::HashSet;
@@ -15,15 +16,13 @@ use std::collections::HashSet;
 use oxc::allocator::Allocator;
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
-    AssignmentTarget, AssignmentTargetProperty, Expression, IdentifierName, IdentifierReference,
-    Program, SimpleAssignmentTarget, StaticMemberExpression, UnaryExpression, UnaryOperator,
+    AssignmentTarget, Expression, IdentifierName, IdentifierReference, Program,
+    SimpleAssignmentTarget, StaticMemberExpression, UnaryExpression, UnaryOperator,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{VisitMut, walk_mut};
 use oxc::semantic::SemanticBuilder;
 use oxc::span::Span;
-
-use crate::module_shapes::written_property;
 
 /// The global object, by the name every host has it by.
 const GLOBAL_OBJECT: &str = "globalThis";
@@ -160,16 +159,5 @@ impl<'a> VisitMut<'a> for GlobalTargets<'a> {
             *target = AssignmentTarget::StaticMemberExpression(member);
         }
         walk_mut::walk_assignment_target(self, target);
-    }
-
-    fn visit_assignment_target_property(&mut self, property: &mut AssignmentTargetProperty<'a>) {
-        if let AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(shorthand) = property
-            && let Some(member) = self.member(&shorthand.binding)
-        {
-            let name = shorthand.binding.name;
-            let target = AssignmentTarget::StaticMemberExpression(member);
-            *property = written_property(shorthand, name, target, &self.builder);
-        }
-        walk_mut::walk_assignment_target_property(self, property);
     }
 }

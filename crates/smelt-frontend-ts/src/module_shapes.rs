@@ -2057,7 +2057,7 @@ impl<'a> VisitMut<'a> for PlainTargets<'a> {
 }
 
 /// `{ name = init }` in an assignment target, as `{ name: target = init }`.
-pub(crate) fn written_property<'a>(
+fn written_property<'a>(
     shorthand: &mut AssignmentTargetPropertyIdentifier<'a>,
     name: oxc::ast::ast::Ident<'a>,
     target: AssignmentTarget<'a>,
