@@ -5,6 +5,7 @@ use crate::SmeltError;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::expr::array_literals::SpreadPiece;
+use crate::lowering::private_in::PrivateUse;
 use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::support::source_spelling;
 use crate::lowering::{ModuleBuilder, RestParam};
@@ -45,6 +46,10 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let receiver = self.expression(object, body)?;
+        let receiver = match property_name.strip_prefix('#') {
+            Some(name) => self.private_receiver(receiver, name, PrivateUse::Read, body),
+            None => receiver,
+        };
         let method = self.intern_source_name(property_name);
         let receiver_ty = Self::expr_ty(body, receiver);
         let optional_access = call.optional
@@ -1797,10 +1802,16 @@ impl ModuleBuilder<'_> {
         }
         let receiver = self.expression(&member.object, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(receiver_ty).cloned() else {
-            return Ok(None);
-        };
         let field = self.intern_private_name(member.field.name.as_str());
+        let name = match self.ctx.krate.types.get(receiver_ty) {
+            Some(Type::Class { name, .. }) => *name,
+            // Only an instance of the class that declares the name has it.
+            Some(Type::Unknown) => match self.private_owner(member.field.name.as_str()) {
+                Some(owner) => owner,
+                None => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
         // Only a declared FIELD takes this path. A private METHOD also answers
         // a function type through `class_field_type` (as a bound method value),
         // and routing it here would replace its direct receiver-first call with
@@ -1812,7 +1823,7 @@ impl ModuleBuilder<'_> {
         }
         let Ok(callee) = self.private_field_member(
             &member.object,
-            member.field.name.as_str(),
+            (member.field.name.as_str(), PrivateUse::Read),
             member.span,
             body,
         ) else {

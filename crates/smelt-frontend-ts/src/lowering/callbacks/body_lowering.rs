@@ -1842,6 +1842,11 @@ impl ModuleBuilder<'_> {
             }
             Expression::PrivateInExpression(private_in) => {
                 self.collect_expression_capture_names(&private_in.right, param_names, captures);
+                if let Some(frame) = self.tested_frame_name(private_in.left.name.as_str())
+                    && !captures.contains(&frame)
+                {
+                    captures.push(frame);
+                }
             }
             Expression::SequenceExpression(sequence) => {
                 for sequence_expr in &sequence.expressions {

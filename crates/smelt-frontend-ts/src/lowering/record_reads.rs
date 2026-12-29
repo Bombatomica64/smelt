@@ -1121,6 +1121,7 @@ impl ModuleBuilder<'_> {
             (true, true) => AbsentMessage {
                 message: object_use.message(Absence::Undefined),
                 null: Some(object_use.message(Absence::Null)),
+                searched: None,
             },
             (false, true) => object_use.message(Absence::Null).into(),
             _ => object_use.message(Absence::Undefined).into(),

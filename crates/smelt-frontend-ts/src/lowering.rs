@@ -44,6 +44,7 @@ mod param_prelude;
 mod peel;
 mod postfix_deferral;
 mod presence_tested_locals;
+mod private_in;
 mod promise_resolution;
 mod record_reads;
 mod resolve;
@@ -1807,6 +1808,9 @@ struct ModuleBuilder<'ctx> {
     types: state::type_scope::TypeScope,
     /// Currently processing class name, if any.
     current_class: Option<String>,
+    /// The classes around the current place, innermost last, for the private
+    /// names they declare ([`private_in`]).
+    private_scopes: Vec<private_in::PrivateScope>,
     /// What `this` names in a type annotation, inside a class ([`this_types`]).
     this_type: Option<this_types::ThisType>,
     /// The class whose static field initializer is being lowered, if any.

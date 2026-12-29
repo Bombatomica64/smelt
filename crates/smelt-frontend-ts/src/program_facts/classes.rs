@@ -237,7 +237,7 @@ fn class_facts(class: &Class<'_>, path: &str, facts: &TsTypeFacts, top_level: bo
 }
 
 /// The private names `class` declares, without their `#`.
-pub(super) fn private_names(class: &Class<'_>) -> HashSet<String> {
+pub(crate) fn private_names(class: &Class<'_>) -> HashSet<String> {
     class
         .body
         .body
