@@ -1,0 +1,26 @@
+name: Scratch scaling
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-scaling.yml' ]
+permissions:
+  contents: read
+jobs:
+  scaling:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [ abadaee60bc4b1bba1b81c61819efea194b09c28, ed698d99523b95d8986886b5f925ea1131b792d8, 0d4a467382a19845c28700f69eaa8e35fddbe886 ]
+        machine: [ 1, 2 ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - run: cargo test --no-run -p smelt-codegen-rust --test compile_scaling
+      - run: for i in 1 2 3 4 5 6; do cargo test -q -p smelt-codegen-rust --test compile_scaling long_intersection -- --nocapture 2>&1 | grep 'long intersection:' | sort -u; done
