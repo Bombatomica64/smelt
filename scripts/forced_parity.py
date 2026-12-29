@@ -131,7 +131,11 @@ def check(program):
     shutil.copytree(program.crate, forced)
     force_copies.force(forced, copies, f"cargo check --message-format=json --target-dir {program.target}")
     left = sorted(copies.out)
-    asked = [place(copies, site) for site in range(len(copies.sites)) if site not in copies.out]
+    asked = [
+        {**place(copies, site), "why": copies.why[site]}
+        for site in range(len(copies.sites))
+        if site not in copies.out
+    ]
     good, changing = needed(program, copies, left)
     return {
         "copies": len(copies.sites),
