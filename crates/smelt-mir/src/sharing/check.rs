@@ -257,9 +257,9 @@ impl Decided<'_> {
 fn has_all(known: &Reach, used: &Live, points: &Reach) -> bool {
     used.iter()
         .filter_map(|name| Some((name, points.get(name)?)))
-        .all(|(name, cells)| match known.get(name) {
-            Some(noted) => cells.is_subset(noted),
-            None => cells.is_empty(),
+        .all(|(name, cells)| {
+            let noted = known.get(name);
+            noted.map_or(cells.is_empty(), |noted| cells.is_subset(noted))
         })
 }
 
