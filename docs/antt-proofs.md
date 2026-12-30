@@ -69,6 +69,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Called` | `SlotFunctions::functions` in `slot_function_names.rs` and the groups of `untyped_fields.rs`: which functions a called or converted value can be | `known_sound`: at every read of a slot, a member, an answer, or what a local or a closure took from one earlier, whatever has run before, the function found is in the set, or the set is not known. `only_sound`: so where all of the set take the arguments as the call gives them, the function called does. `unknown_refused`: where the set is not known, the answer is no. `one_item_sound`: where all of the set are values of one generic function, so is the function found; a read that finds none is not spoken of, so an absent value stays absent. `open_sound`: an object that code without types has is open at every record type it is seen as |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
+| `Endless` | `find` in `endless_params.rs` of `smelt-hir`, with `edges_on_cycles` in `strong_components.rs`: which type parameters of records and classes have no end of instances (`interface Nest<T> { next?: Nest<T[]> }`), so that they are erased | `kept_ends`: from an instance of a parameter that is kept, each step to an instance it holds grows no more often than the parameter has others below it, so it needs finitely many. `erased_grows`: an erased one comes back to itself having grown as often as one likes, so nothing is erased that Rust could write out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
@@ -172,6 +173,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   accessor reads and writes the property itself, or the property holds an instance read as a class above; that a property
   that holds a union of records has a pair for every arm and every arm it enters (`held_records`); and that the program is given every view a property needs (`structural_views/nested.rs`). The bound
   on the number of pairs only ever answers `copied`;
+- for `Endless`, the reading of the declarations: that every type an object holds is among those `Holder` lists, and that
+  an argument is no larger than its parameter where it is a property of it or has its properties. One missed is a
+  compiler that does not stop, one too many a parameter erased without need;
 - for `Plain`, the reading of the program (`definitions.rs`): that every assignment, call, `return`, capture
   and global write that gives a variable a text is among its definitions, and which operand the characters of a result
   come from (`slice`, `trim`, `repeat`, `toUpperCase`, `join`, NFC and NFD add no `%` of their own; NFKC can, so it
@@ -316,6 +320,20 @@ has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
   `"malformed"`, the components are not in that order, so they decide nothing. The Rust
   test takes the components from the case; that the compiler computes the right ones is not checked
   here, but a wrong order gives `malformed`, and then every type is traced.
+
+### `endless.json`
+
+```json
+{"name": "held_by_an_endless_one", "params": ["Nest", "Held"],
+ "edges": [["Nest", "grows", "Nest"], ["Nest", "gives", "Held"]], "endless": ["Nest"]}
+```
+
+- `params`: the type parameters, each of an interface of that name.
+- `edges`: `[from, step, to]`, an interface that holds another one. It gives it its own parameter (`"gives"`, `to<T>`) or a
+  larger type (`"grows"`, `to<T[]>`).
+- `endless`: those without an end of instances. One missing is a **compiler that does not stop**.
+
+The Rust test is `the_endless_parameters_are_those_of_the_shared_cases` in `endless_params/tests.rs`.
 
 ### `defaults.json`
 
@@ -735,6 +753,18 @@ The same rule in Rust, with one mistake at a time (2026-12-30). Each was caught 
 | a class constructed as `new this(..)` is not seen | 1 |
 | a property left unset is not seen | 1 |
 | what a generic function answers is not looked at | 3 |
+
+In `Endless` (2026-12-30). Only the cases see the last two, one of which changes no answer without saying so:
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| an edge that does not grow counts as one | `erased_grows` | 6 |
+| a growing edge that never comes back counts | `erased_grows` | 4 |
+| the rank may stay the same along a growing edge | `bounded` | 0 |
+| only the first edge is checked at the end | `judged` | 0 |
+| the answer does not wait for the check at the end | `kept_ends` | 0 |
+| nothing is erased | none | 7 |
+| one step instead of as many as there are parameters, which the check at the end makes `unfinished` | none | 2 |
 
 In `Requests` (2026-12-27). What `embeds` says is not what the theorem is about, so only the cases see the first five:
 

@@ -24,6 +24,7 @@ use std::{
 };
 
 use smelt_frontend_ts::ModuleKey;
+use smelt_hir::endless_params::EndlessParams;
 use smelt_hir::{FileId, Item, ModuleId};
 
 use super::{
@@ -139,6 +140,13 @@ impl SeededLowering {
     /// Tell which records own what they declare and no more, where that is known.
     pub(super) fn with_closed_records(mut self, records: Option<&BTreeSet<String>>) -> Self {
         self.ts.closed_records = records.map(|names| names.iter().cloned().collect());
+        self
+    }
+
+    /// Erase the type parameters `endless` in every type of what declares them.
+    pub(super) fn with_endless_params(mut self, endless: &EndlessParams) -> Self {
+        endless.erase_in(&mut self.ts.krate);
+        self.ts.endless_params = endless.clone();
         self
     }
 

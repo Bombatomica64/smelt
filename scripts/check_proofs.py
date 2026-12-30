@@ -44,7 +44,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence", "loans", "sharing", "variants")
+              "installed", "open", "turns", "presence", "loans", "sharing", "variants", "endless")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -90,6 +90,8 @@ TESTED_TYPES = {
 }
 # How many types each way of making one takes, for requests.json; `None` is any number.
 REQUESTED = {"number": 0, "text": 0, "list": 1, "set": 1, "tuple": None}
+# How an edge of endless.json leads from one type parameter to another: with it, or with a larger type.
+ENDLESS_STEPS = {"gives": "false", "grows": "true"}
 GENERIC_ANSWERS = ("generic", "erased")
 CALL_CHECKS = ("direct", "checked")
 CALLED_ANSWERS = {"typed": "true", "whole": "false"}
@@ -792,6 +794,23 @@ def render_request(case):
     return f"Requests.taken {size + 1} [] [ {asks} ] ≡ {case['taken']}"
 
 
+def render_endless(case):
+    """The AnTT type of one case of endless.json: what each parameter is, one after the other."""
+    only_keys(case, ("name", "params", "edges", "endless"))
+    number = {name: index for index, name in enumerate(case["params"])}
+    if not set(case["endless"]) <= set(number):
+        raise CaseError("an endless parameter is not among the parameters")
+    edges = []
+    for source, step, target in case["edges"]:
+        if step not in ENDLESS_STEPS:
+            raise CaseError(f"unknown step `{step}`")
+        edges.append(f"record {{ from = {number[source]}; to = {number[target]}; grows = {ENDLESS_STEPS[step]} }}")
+    answers = ", ".join(f"Endless.{'erased' if name in case['endless'] else 'kept'}" for name in number)
+    asked = ", ".join(map(str, number.values()))
+    given = f"[ {', '.join(edges)} ]" if edges else "[]"
+    return f"Endless.answers {len(number)} {given} [ {asked} ] ≡ [ {answers} ]"
+
+
 def presence_test(test):
     """A test of presence.json as a `Presence.Test`."""
     if isinstance(test, list):
@@ -965,6 +984,7 @@ from smelt.Default use field, storage
 use smelt.Default
 from smelt.Differ use apart, cuts, halves, shrinks, steps, walked
 use smelt.Differ
+use smelt.Endless
 use smelt.Generics
 use smelt.Installed
 use smelt.Handles
@@ -1004,12 +1024,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence, loans, sharing, variants):
+           type_tests, requests, called, installed, opened, turns, presence, loans, sharing, variants, endless):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1023,7 +1043,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("installed", installed, render_installed), ("open", opened, render_open),
              ("turns", turns, render_turns), ("presence", presence, render_presence),
              ("loan", loans, render_loan), ("sharing", sharing, sharing_cases.render),
-             ("variants", variants, render_variants))
+             ("variants", variants, render_variants), ("endless", endless, render_endless))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -1093,6 +1113,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(sharing_cases.ANSWERS) - {case["answer"] for case in sharing}
     if missing:
         raise CaseError(f"no sharing case expects {sorted(missing)}")
+    missing = {False, True} - {param in case["endless"] for case in endless for param in case["params"]}
+    if missing:
+        raise CaseError(f"no endless case expects {missing}")
     return "\n".join(text)
 
 

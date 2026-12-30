@@ -18,6 +18,7 @@ use std::{
 use serde::Serialize;
 use smelt_codegen_rust::PlannedMir;
 use smelt_frontend_ts::{DeclaredTypeName, ModuleKey, ScannedTypeNames};
+use smelt_hir::endless_params::EndlessParams;
 use smelt_hir::{FileId, ModuleId};
 use smelt_stdlib::DiagnosticCategory;
 
@@ -436,6 +437,8 @@ struct Learned {
     /// The records whose objects own what their type declares and no more, once a record
     /// that is read at a computed key is not one of them.
     closed_records: Option<BTreeSet<String>>,
+    /// The type parameters without an end of instances.
+    endless_params: EndlessParams,
 }
 
 impl Learned {
@@ -468,6 +471,7 @@ fn prepare_run<'run>(
         .in_project(&run.project_dir)
         .leaving_out(&learned.left_out)
         .with_closed_records(learned.closed_records.as_ref())
+        .with_endless_params(&learned.endless_params)
         .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
@@ -480,7 +484,7 @@ fn lower_run(
     lower_agreeing(run, inputs).1
 }
 
-/// [`lower_run`], and what had to be learned for it. Two things are known of the lowered
+/// [`lower_run`], and what had to be learned for it. Three things are known of the lowered
 /// program alone, and the sources are lowered again with them.
 ///
 /// A container keeps the members of an `Enum` as they are where the program asks for
@@ -497,8 +501,14 @@ fn lower_run(
 ///
 /// The first lowering finds every open record of the program, and the second is the last one
 /// for them unless a function gets a body of its own for one: what that body builds of the
-/// record's keys (`Partial<T>`) is then a record it adds properties to. Each time adds a class, or takes a record from those that are closed, of which
-/// a program has so many.
+/// record's keys (`Partial<T>`) is then a record it adds properties to.
+///
+/// A type parameter that grows each time its record is held again has no end of instances
+/// (`smelt_hir::endless_params`), and is erased. This is asked first, since a program with
+/// one cannot be made into MIR.
+///
+/// Each time adds a class or a type parameter, or takes a record from those that are closed,
+/// of which a program has so many.
 fn lower_agreeing(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
@@ -511,6 +521,11 @@ fn lower_agreeing(
         };
         let kept = prepared.lowering.classes_in_containers();
         let mut lowered = lower_prepared(run, inputs, prepared);
+        if let Ok(whole) = &lowered
+            && learned.endless_params.extend_from(&whole.krate)
+        {
+            continue;
+        }
         let mir = lowered
             .as_ref()
             .ok()

@@ -756,6 +756,10 @@ pub struct HirCtx {
     /// answers what is there (`deferred_index::open_record_read`). Only the lowered
     /// program tells, so this is `None` the first time, when all are taken for closed.
     pub closed_records: Option<HashSet<String>>,
+    /// The type parameters without an end of instances (`smelt_hir::endless_params`), by the
+    /// name of what declares them: `unknown` in every use of the type. Only the lowered
+    /// declarations tell, so this is empty the first time.
+    pub endless_params: smelt_hir::endless_params::EndlessParams,
     /// Those of the members `stdout`, `stderr`, `env` and `argv` that some source of
     /// the crate names: only these does `process` read as a value carry, which a
     /// program that asks it for its version does not pay for.
@@ -1089,6 +1093,7 @@ impl HirCtx {
             sets_integrity_levels: false,
             makes_iterators: false,
             closed_records: None,
+            endless_params: smelt_hir::endless_params::EndlessParams::default(),
             named_process_members: HashSet::new(),
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),

@@ -1,0 +1,18 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    { "name": "nest", "params": ["Nest"], "edges": [["Nest", "grows", "Nest"]], "endless": ["Nest"] },
+    { "name": "list", "params": ["List"], "edges": [["List", "gives", "List"]], "endless": [] },
+    { "name": "two_growing_through_each_other", "params": ["Left", "Right"], "edges": [["Left", "gives", "Right"], ["Right", "grows", "Left"]], "endless": ["Left", "Right"] },
+    { "name": "two_through_each_other", "params": ["Left", "Right"], "edges": [["Left", "gives", "Right"], ["Right", "gives", "Left"]], "endless": [] },
+    { "name": "held_by_an_endless_one", "params": ["Nest", "Held"], "edges": [["Nest", "grows", "Nest"], ["Nest", "gives", "Held"]], "endless": ["Nest"] },
+    { "name": "holds_an_endless_one", "params": ["Holder", "Nest"], "edges": [["Holder", "gives", "Nest"], ["Nest", "grows", "Nest"]], "endless": ["Nest"] },
+    { "name": "grows_out_of_a_cycle", "params": ["List", "Held"], "edges": [["List", "gives", "List"], ["List", "grows", "Held"]], "endless": [] },
+    { "name": "grows_into_a_cycle", "params": ["Holder", "List"], "edges": [["Holder", "grows", "List"], ["List", "gives", "List"]], "endless": [] },
+    { "name": "chain", "params": ["First", "Second", "Third"], "edges": [["First", "grows", "Second"], ["Second", "grows", "Third"]], "endless": [] },
+    { "name": "one_of_two_cycles_grows", "params": ["Nest", "List"], "edges": [["Nest", "grows", "Nest"], ["List", "gives", "List"], ["Nest", "gives", "List"]], "endless": ["Nest"] },
+    { "name": "a_growing_edge_in_a_long_cycle", "params": ["First", "Second", "Third"], "edges": [["First", "gives", "Second"], ["Second", "grows", "Third"], ["Third", "gives", "First"]], "endless": ["First", "Second", "Third"] },
+    { "name": "both_ways_of_one_pair", "params": ["Nest", "Held"], "edges": [["Nest", "gives", "Nest"], ["Nest", "grows", "Nest"], ["Held", "gives", "Held"]], "endless": ["Nest"] },
+    { "name": "no_edges", "params": ["Alone"], "edges": [], "endless": [] }
+  ]
+}
