@@ -151,7 +151,7 @@ fn own_fields(mir: &Mir, class: Symbol) -> HashSet<Symbol> {
 }
 
 /// Whether `statement` makes the instance, with nothing in it.
-fn makes_this(statement: &Statement) -> bool {
+const fn makes_this(statement: &Statement) -> bool {
     matches!(statement, Statement::Assign { dest: THIS, value: Rvalue::Struct { fields, .. } } if fields.is_empty())
 }
 

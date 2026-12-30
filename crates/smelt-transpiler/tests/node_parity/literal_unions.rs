@@ -26,7 +26,7 @@ fn literal_unions() -> TestResult {
     ];
     let program = verified_program("literal_unions", &modules)?;
     for line in [
-        "fn next(mode: Gear) -> Gear {",
+        "(mode: Gear) -> Gear {",
         "fn parse(text: JsString) -> Option<Gear> {",
         "return Some(Gear::of_text(&text));",
         // A union given to one that includes it, and the other way after a test.

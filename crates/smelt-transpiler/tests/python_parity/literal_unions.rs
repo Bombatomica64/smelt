@@ -60,13 +60,13 @@ fn literal_union_values() -> TestResult {
 /// callables, generic classes, generators and coroutines, and in overridden methods.
 ///
 /// Layout, on the same source: each holds the enum, but for a list that an `Any` is
-/// added to.
+/// added to and a pair that is ordered against one with another text.
 #[test]
 fn literal_unions_inside() -> TestResult {
     verified_layout(
         "literal_unions_inside",
         &[
-            "    modes: SmeltList<Mode>,\n    by: SmeltRecord<String, Mode>,\n    pair: (Mode, Key),",
+            "    modes: SmeltList<Mode>,\n    by: SmeltRecord<String, Mode>,\n    pair: (Mode, String),",
             // The method has a body only in the derived class.
             "fn kind(&self, key: Key) -> Mode {",
             "fn both(&self, key: Key) -> Result<SmeltList<Mode>, ",
