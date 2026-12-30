@@ -1,0 +1,393 @@
+-- What Python's `==` says of two values whose static types are different, where one is an instance of a class.
+--
+-- `x == y` asks the `__eq__` of the one, then that of the other, and when neither says it asks whether the two are one
+-- object. An instance has the `__eq__` of the first class in its method resolution order that has one. A slot of a
+-- class may hold an instance of any class below it, so `decide` looks at each pair of classes that the two slots may
+-- hold. `pair` is `of_pair` in object_equality.rs.
+--
+-- An object is its address, a number, so one object has one class. A value of a builtin type is an object of a class
+-- that has no other below it.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Default use In
+from smelt.Variants use mem
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- what an `__eq__` says of another object
+pub data Own : Type 0 where
+  silent : Own     -- that of `object`: nothing, but of itself
+  fields : Own     -- that of `@dataclass`: whether the fields are equal, of an instance of its own class
+  relatives : Own  -- a written one that takes nothing for equal but instances of classes related to it
+  value : ℕ → Own  -- that of a builtin value: whether the contents are equal, of another value of that kind
+  written : Own    -- any other
+
+unfoldable pub speaks : Own → Bool
+speaks silent = false
+speaks fields = false
+speaks relatives = false
+speaks (value k) = false
+speaks written = true
+
+unfoldable pub is_silent : Own → Bool
+is_silent silent = true
+is_silent fields = false
+is_silent relatives = false
+is_silent (value k) = false
+is_silent written = false
+
+unfoldable pub is_relatives : Own → Bool
+is_relatives silent = false
+is_relatives fields = false
+is_relatives relatives = true
+is_relatives (value k) = false
+is_relatives written = false
+
+unfoldable pub is_value : ℕ → Own → Bool
+is_value k silent = false
+is_value k fields = false
+is_value k relatives = false
+is_value k (value l) = eqb k l
+is_value k written = false
+
+-- What is not known of the two objects: whether the fields and the contents are equal, what a written `__eq__`
+-- returns (`none` is `NotImplemented`), and whether one that takes nothing else for equal says `False` of it.
+pub data World : Type 0 where
+  world : (ℕ → ℕ → Bool) → (ℕ → ℕ → Bool) → (ℕ → ℕ → Option Bool) → (ℕ → ℕ → Bool) → World
+
+-- `x.__eq__(y)`, for the `__eq__` of the classes of the two and whether those and the two are the same
+unfoldable pub ask : World → Own → Own → Bool → Bool → ℕ → ℕ → Option Bool
+ask w silent p class one x y = cond one (some true) none
+ask (world f c r n) fields p class one x y = cond class (some (f x y)) none
+ask (world f c r n) relatives p class one x y =
+    cond (is_relatives p) (r x y) (cond (n x y) (some false) none)
+ask (world f c r n) (value k) p class one x y = cond (is_value k p) (some (c x y)) none
+ask (world f c r n) written p class one x y = r x y
+
+unfoldable pub settle : Option Bool → Option Bool → Bool → Bool
+settle (some b) q one = b
+settle none (some b) one = b
+settle none none one = one
+
+-- `x == y`. The second is asked first when its class is below that of the first and has an `__eq__` of its own;
+-- `swaps` says so, and nothing is assumed of it.
+unfoldable pub equal : World → (ℕ → ℕ) → (ℕ → Own) → Bool → ℕ → ℕ → Bool
+equal w class own swaps x y =
+    let it = ask w (own (class x)) (own (class y)) (eqb (class x) (class y)) (eqb x y) x y in
+    let other = ask w (own (class y)) (own (class x)) (eqb (class y) (class x)) (eqb y x) y x in
+    cond swaps (settle other it (eqb x y)) (settle it other (eqb x y))
+
+pub data Verdict : Type 0 where
+  never : Verdict   -- no two such values are equal
+  object : Verdict  -- they are equal when they are one object
+  asks : Verdict    -- the values have to say
+
+unfoldable pub alike : Own → Own → Bool
+alike silent p = false
+alike fields p = false
+alike relatives p = is_relatives p
+alike (value k) p = is_value k p
+alike written p = false
+
+unfoldable pub pair : Own → Own → Bool → Verdict
+pair o p class =
+    cond (speaks o || speaks p) asks
+      (cond class (cond (is_silent o) object asks) (cond (alike o p) asks never))
+
+unfoldable pub both : Verdict → Verdict → Verdict
+both never v = v
+both object never = object
+both object object = object
+both object asks = asks
+both asks v = asks
+
+-- the `__eq__` of a class, from its resolution order and what each class of it declares
+unfoldable pub or_else : Option Own → Own → Own
+or_else none p = p
+or_else (some o) p = o
+
+unfoldable pub first : (ℕ → Option Own) → List ℕ → Own
+first says [] = silent
+first says (c ∷ cs) = or_else (says c) (first says cs)
+
+-- the classes below `k`, itself included
+unfoldable pub below : (ℕ → List ℕ) → List ℕ → ℕ → List ℕ
+below chain [] k = []
+below chain (c ∷ cs) k = cond (mem k (chain c)) (c ∷ below chain cs k) (below chain cs k)
+
+unfoldable pub against : (ℕ → Own) → ℕ → List ℕ → Verdict
+against own c [] = never
+against own c (d ∷ ds) = both (pair (own c) (own d) (eqb c d)) (against own c ds)
+
+unfoldable pub across : (ℕ → Own) → List ℕ → List ℕ → Verdict
+across own [] ds = never
+across own (c ∷ cs) ds = both (against own c ds) (across own cs ds)
+
+-- One object can only be told from another where both slots hold handles.
+unfoldable pub told : Bool → Verdict → Verdict
+told handles never = never
+told handles object = cond handles object asks
+told handles asks = asks
+
+unfoldable pub decide : (ℕ → List ℕ) → (ℕ → Option Own) → (ℕ → Bool) → List ℕ → ℕ → ℕ → Verdict
+decide chain says handle classes j k =
+    told (handle j && handle k)
+      (across (λ c. first says (chain c)) (below chain classes j) (below chain classes k))
+
+-- what a verdict says of an answer, where `one` is whether the two are one object
+unfoldable pub Holds : Verdict → Bool → Bool → Type 0
+Holds never one b = (b ≡ false) × (one ≡ false)
+Holds object one b = b ≡ one
+Holds asks one b = Unit
+
+unfoldable quiet : Option Bool → Bool
+quiet none = true
+quiet (some b) = not b
+
+neither : (a b : Bool) → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+neither false b e = (refl, e)
+neither true b e = absurd (grind_qf e)
+
+-- two that are neither one object nor alike do not take each other for equal
+quiet_ask : (w : World) (o p : Own) (x y : ℕ) → speaks o ≡ false → alike o p ≡ false
+    → quiet (ask w o p false false x y) ≡ true
+unfolding ask alike speaks is_relatives is_value quiet
+quiet_ask w silent p x y s a = refl
+quiet_ask (world f c r n) fields p x y s a = refl
+quiet_ask (world f c r n) relatives p x y s a = go (is_relatives p) a
+  where
+    no : (b : Bool) → quiet (cond b (some false) none) ≡ true
+    no true = refl
+    no false = refl
+    go : (b : Bool) → b ≡ false → quiet (cond b (r x y) (cond (n x y) (some false) none)) ≡ true
+    go false e = no (n x y)
+    go true e = absurd (grind_qf e)
+quiet_ask (world f c r n) (value k) p x y s a = go (is_value k p) a
+  where
+    go : (b : Bool) → b ≡ false → quiet (cond b (some (c x y)) none) ≡ true
+    go false e = refl
+    go true e = absurd (grind_qf e)
+quiet_ask (world f c r n) written p x y s a = absurd (grind_qf s)
+
+quiet_settle : (p q : Option Bool) → quiet p ≡ true → quiet q ≡ true → settle p q false ≡ false
+unfolding quiet settle
+quiet_settle (some true) q e f = absurd (grind_qf e)
+quiet_settle (some false) q e f = refl
+quiet_settle none (some true) e f = absurd (grind_qf f)
+quiet_settle none (some false) e f = refl
+quiet_settle none none e f = refl
+
+same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same a b = (eqb-eq-true_iff a b).0
+
+turned : (a b : ℕ) (c : Bool) → eqb a b ≡ c → eqb b a ≡ c
+turned a b true e = (eqb-eq-true_iff b a).1 (sym (same a b e))
+turned a b false e = go (eqb b a) refl
+  where
+    go : (d : Bool) → eqb b a ≡ d → d ≡ false
+    go false h = refl
+    go true h = absurd (grind_qf (sym e ∙ (eqb-eq-true_iff a b).1 (sym (same b a h))))
+
+alike_turned : (o p : Own) → alike o p ≡ false → alike p o ≡ false
+unfolding alike is_relatives is_value
+alike_turned relatives relatives e = e
+alike_turned (value k) (value l) e = turned k l false e
+alike_turned silent silent e = refl
+alike_turned silent fields e = refl
+alike_turned silent relatives e = refl
+alike_turned silent (value l) e = refl
+alike_turned silent written e = refl
+alike_turned fields silent e = refl
+alike_turned fields fields e = refl
+alike_turned fields relatives e = refl
+alike_turned fields (value l) e = refl
+alike_turned fields written e = refl
+alike_turned relatives silent e = refl
+alike_turned relatives fields e = refl
+alike_turned relatives (value l) e = refl
+alike_turned relatives written e = refl
+alike_turned (value k) silent e = refl
+alike_turned (value k) fields e = refl
+alike_turned (value k) relatives e = refl
+alike_turned (value k) written e = refl
+alike_turned written silent e = refl
+alike_turned written fields e = refl
+alike_turned written relatives e = refl
+alike_turned written (value l) e = refl
+alike_turned written written e = refl
+
+-- objects of two classes, when neither class has a say
+apart : (w : World) (o p : Own) (x y : ℕ) (swaps : Bool) → speaks o ≡ false → speaks p ≡ false → alike o p ≡ false
+    → cond swaps (settle (ask w p o false false y x) (ask w o p false false x y) false)
+        (settle (ask w o p false false x y) (ask w p o false false y x) false) ≡ false
+apart w o p x y swaps s t a = go swaps
+  where
+    it : quiet (ask w o p false false x y) ≡ true
+    it = quiet_ask w o p x y s a
+    other : quiet (ask w p o false false y x) ≡ true
+    other = quiet_ask w p o y x t (alike_turned o p a)
+    go : (b : Bool) → cond b (settle (ask w p o false false y x) (ask w o p false false x y) false)
+        (settle (ask w o p false false x y) (ask w p o false false y x) false) ≡ false
+    go true = quiet_settle (ask w p o false false y x) (ask w o p false false x y) other it
+    go false = quiet_settle (ask w o p false false x y) (ask w p o false false y x) it other
+
+-- objects of one class that has `object`'s `__eq__`
+as_objects : (w : World) (one class back swaps : Bool) (x y : ℕ)
+    → cond swaps (settle (ask w silent silent back one y x) (ask w silent silent class one x y) one)
+        (settle (ask w silent silent class one x y) (ask w silent silent back one y x) one) ≡ one
+unfolding ask settle
+as_objects w true class back true x y = refl
+as_objects w true class back false x y = refl
+as_objects w false class back true x y = refl
+as_objects w false class back false x y = refl
+
+-- the two answers of `equal`, for the `__eq__` of each and what is the same
+unfoldable either_way : World → Own → Own → Bool → Bool → Bool → Bool → Bool → ℕ → ℕ → Bool
+either_way w o p class back one eno swaps x y =
+    cond swaps (settle (ask w p o back eno y x) (ask w o p class one x y) one)
+      (settle (ask w o p class one x y) (ask w p o back eno y x) one)
+
+of_one_class : (w : World) (o : Own) (one back swaps : Bool) (x y : ℕ)
+    → Holds (cond (is_silent o) object asks) one (either_way w o o true back one one swaps x y)
+unfolding is_silent Holds either_way
+of_one_class w silent one back swaps x y = as_objects w one true back swaps x y
+of_one_class w fields one back swaps x y = tt
+of_one_class w relatives one back swaps x y = tt
+of_one_class w (value k) one back swaps x y = tt
+of_one_class w written one back swaps x y = tt
+
+of_two_classes : (w : World) (o p : Own) (swaps : Bool) (x y : ℕ) → speaks o ≡ false → speaks p ≡ false
+    → (a : Bool) → alike o p ≡ a
+    → Holds (cond a asks never) false (either_way w o p false false false false swaps x y)
+unfolding Holds either_way
+of_two_classes w o p swaps x y s t true a = tt
+of_two_classes w o p swaps x y s t false a = (apart w o p x y swaps s t a, refl)
+
+unequal : (a b : ℕ) (f : ℕ → ℕ) → eqb (f a) (f b) ≡ false → eqb a b ≡ false
+unequal a b f e = go (eqb a b) refl
+  where
+    go : (d : Bool) → eqb a b ≡ d → d ≡ false
+    go false h = refl
+    go true h =
+        absurd (grind_qf (sym e ∙ (eqb-eq-true_iff (f a) (f b)).1 (subst (λ z. f a ≡ f z) (same a b h) refl)))
+
+-- what the pair of two objects' classes says is so
+pub pair_sound : (w : World) (class : ℕ → ℕ) (own : ℕ → Own) (swaps : Bool) (x y : ℕ)
+    → Holds (pair (own (class x)) (own (class y)) (eqb (class x) (class y))) (eqb x y) (equal w class own swaps x y)
+unfolding pair equal Holds either_way
+pair_sound w class own swaps x y =
+    go (eqb (class x) (class y)) refl (speaks (own (class x)) || speaks (own (class y))) refl
+  where
+    says : Bool → Bool → Bool → Bool → Bool
+    says c b one eno = either_way w (own (class x)) (own (class y)) c b one eno swaps x y
+    go : (c : Bool) → eqb (class x) (class y) ≡ c → (s : Bool)
+        → speaks (own (class x)) || speaks (own (class y)) ≡ s
+        → Holds (cond s asks (cond c (cond (is_silent (own (class x))) object asks)
+                  (cond (alike (own (class x)) (own (class y))) asks never))) (eqb x y)
+            (says c (eqb (class y) (class x)) (eqb x y) (eqb y x))
+    go c e true s = tt
+    go true e false s =
+        subst (λ p. Holds (cond (is_silent (own (class x))) object asks) (eqb x y)
+                (either_way w (own (class x)) p true (eqb (class y) (class x)) (eqb x y) (eqb y x) swaps x y))
+          (subst (λ c. own (class x) ≡ own c) (same (class x) (class y) e) refl)
+          (subst (λ q. Holds (cond (is_silent (own (class x))) object asks) (eqb x y)
+                   (either_way w (own (class x)) (own (class x)) true (eqb (class y) (class x)) (eqb x y) q swaps x y))
+            (sym (turned x y (eqb x y) refl))
+            (of_one_class w (own (class x)) (eqb x y) (eqb (class y) (class x)) swaps x y))
+    go false e false s =
+        let q = neither (speaks (own (class x))) (speaks (own (class y))) s in
+        let one = unequal x y class e in
+        let verdict = cond (alike (own (class x)) (own (class y))) asks never in
+        subst (λ b. Holds verdict (eqb x y) (says false b (eqb x y) (eqb y x))) (sym (turned (class x) (class y) false e))
+          (subst (λ b. Holds verdict (eqb x y) (says false false (eqb x y) b)) (sym (turned x y false one))
+            (subst (λ b. Holds verdict b (says false false b false)) (sym one)
+              (of_two_classes w (own (class x)) (own (class y)) swaps x y q.0 q.1
+                (alike (own (class x)) (own (class y))) refl)))
+
+-- a verdict on more pairs says no more of each
+weaker : (u v : Verdict) (one b : Bool) → Holds u one b → Holds (both u v) one b
+unfolding both Holds
+weaker never never one b h = h
+weaker never object one b h = h.0 ∙ sym h.1
+weaker never asks one b h = tt
+weaker object never one b h = h
+weaker object object one b h = h
+weaker object asks one b h = tt
+weaker asks v one b h = tt
+
+weaker_right : (u v : Verdict) (one b : Bool) → Holds v one b → Holds (both u v) one b
+unfolding both Holds
+weaker_right never v one b h = h
+weaker_right object never one b h = h.0 ∙ sym h.1
+weaker_right object object one b h = h
+weaker_right object asks one b h = tt
+weaker_right asks v one b h = tt
+
+against_sound : (own : ℕ → Own) (one b : Bool) (c d : ℕ) (ds : List ℕ) → In d ds
+    → Holds (pair (own c) (own d) (eqb c d)) one b → Holds (against own c ds) one b
+unfolding against
+against_sound own one b c d [] i h = absurd i
+against_sound own one b c d (e ∷ ds) (inl q) h =
+    weaker (pair (own c) (own e) (eqb c e)) (against own c ds) one b
+      (subst (λ z. Holds (pair (own c) (own z) (eqb c z)) one b) (sym q) h)
+against_sound own one b c d (e ∷ ds) (inr i) h =
+    weaker_right (pair (own c) (own e) (eqb c e)) (against own c ds) one b (against_sound own one b c d ds i h)
+
+across_sound : (own : ℕ → Own) (one b : Bool) (c d : ℕ) (cs ds : List ℕ) → In c cs → In d ds
+    → Holds (pair (own c) (own d) (eqb c d)) one b → Holds (across own cs ds) one b
+unfolding across
+across_sound own one b c d [] ds i j h = absurd i
+across_sound own one b c d (e ∷ cs) ds (inl q) j h =
+    weaker (against own e ds) (across own cs ds) one b
+      (subst (λ z. Holds (against own z ds) one b) (sym q) (against_sound own one b c d ds j h))
+across_sound own one b c d (e ∷ cs) ds (inr i) j h =
+    weaker_right (against own e ds) (across own cs ds) one b (across_sound own one b c d cs ds i j h)
+
+below_has : (chain : ℕ → List ℕ) (cs : List ℕ) (k c : ℕ) → In c cs → mem k (chain c) ≡ true → In c (below chain cs k)
+unfolding below
+below_has chain [] k c i m = absurd i
+below_has chain (d ∷ cs) k c (inl q) m =
+    subst (λ b. In c (cond b (d ∷ below chain cs k) (below chain cs k)))
+      (sym (subst (λ z. mem k (chain z) ≡ true) (sym q) m)) (inl q)
+below_has chain (d ∷ cs) k c (inr i) m = go (mem k (chain d)) (below_has chain cs k c i m)
+  where
+    go : (b : Bool) → In c (below chain cs k) → In c (cond b (d ∷ below chain cs k) (below chain cs k))
+    go true rest = inr rest
+    go false rest = rest
+
+told_sound : (h : Bool) (v : Verdict) (one b : Bool) → Holds v one b → Holds (told h v) one b
+unfolding told Holds
+told_sound h never one b s = s
+told_sound true object one b s = s
+told_sound false object one b s = tt
+told_sound h asks one b s = tt
+
+-- The verdict on two slots is so of any two objects they hold: `x` is an object of a class below `j`, `y` of one
+-- below `k`, and nothing else is known of them.
+pub decide_sound : (w : World) (chain : ℕ → List ℕ) (says : ℕ → Option Own) (handle : ℕ → Bool) (classes : List ℕ)
+    (class : ℕ → ℕ) (swaps : Bool) (j k x y : ℕ)
+    → In (class x) classes → mem j (chain (class x)) ≡ true → In (class y) classes → mem k (chain (class y)) ≡ true
+    → Holds (decide chain says handle classes j k) (eqb x y) (equal w class (λ c. first says (chain c)) swaps x y)
+unfolding decide
+decide_sound w chain says handle classes class swaps j k x y i m n o =
+    let own : ℕ → Own = λ c. first says (chain c) in
+    told_sound (handle j && handle k) (across own (below chain classes j) (below chain classes k)) (eqb x y)
+      (equal w class own swaps x y)
+      (across_sound own (eqb x y) (equal w class own swaps x y) (class x) (class y) (below chain classes j)
+        (below chain classes k) (below_has chain classes j (class x) i m) (below_has chain classes k (class y) n o)
+        (pair_sound w class own swaps x y))
+
+-- An item of a container is also equal to itself, whatever its `__eq__` says: the verdict is the same.
+pub inside_sound : (v : Verdict) (one b : Bool) → Holds v one b → Holds v one (one || b)
+unfolding Holds
+inside_sound never one b h = (grind_qf (h.0, h.1), h.1)
+inside_sound object one b h = grind_qf h
+inside_sound asks one b h = tt
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding speaks is_silent is_relatives is_value alike pair both or_else first below against across told decide mem
+runs = tt

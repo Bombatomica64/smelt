@@ -588,6 +588,8 @@ pub enum MirClassProtocol {
         /// What each constant also is, by the value in its field `value`.
         also: Option<smelt_hir::PyEnumData>,
     },
+    /// A Python `NamedTuple` (`smelt_hir::ClassProtocol::PyNamedTuple`).
+    PyNamedTuple,
     /// A Python `TypedDict` (`smelt_hir::ClassProtocol::PyTypedDict`).
     PyTypedDict {
         /// MIR function that makes a plain dictionary with the same entries.

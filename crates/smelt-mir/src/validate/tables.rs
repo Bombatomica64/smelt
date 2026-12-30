@@ -82,7 +82,7 @@ fn validate_member_ids(mir: &Mir, errors: &mut Vec<ValidationError>) {
                     }
                 }
                 MirClassProtocol::ObjectRepr { .. } => {}
-                MirClassProtocol::PyEnum { .. } => {}
+                MirClassProtocol::PyEnum { .. } | MirClassProtocol::PyNamedTuple => {}
                 MirClassProtocol::PyTypedDict { as_dict, dynamic } => {
                     check("protocol method", *as_dict);
                     for id in dynamic.iter().flat_map(smelt_hir::TypedDictMethods::all) {

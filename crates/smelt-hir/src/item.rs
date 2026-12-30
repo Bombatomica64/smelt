@@ -387,6 +387,8 @@ pub enum ClassProtocol {
         /// (`enum.IntEnum`, `enum.StrEnum`).
         also: Option<PyEnumData>,
     },
+    /// A Python `NamedTuple`: an instance is a tuple of its fields, in order.
+    PyNamedTuple,
     /// A Python `TypedDict`: an instance is a dictionary, whose keys are its
     /// fields. A value of no static type that holds one is a `dict`.
     PyTypedDict {

@@ -32,6 +32,12 @@ MODE = {"name": "a", "unions": {"a.mode": ["fast", "slow"], "b.mode": ["slow"]},
         "views": [["a", "b"]], "asked": "b.mode", "answer": "text"}
 MODES = [MODE, {**MODE, "name": "b", "answer": "variants"}]
 RECEIVER = {"name": "a", "facts": [["exposed", "relay"], ["calls", "relay", "reader"], ["takes", "reader"]], "clears": ["relay"]}
+COMPARED = {"name": "a", "classes": {"A": [], "B": ["A"]}, "says": {"A": "relatives"}, "by_value": ["B"], "pair": ["A", "B"],
+            "answer": "asks"}
+OBJECTS = [COMPARED, {**COMPARED, "name": "b", "answer": "never"}, {**COMPARED, "name": "c", "answer": "object"}]
+CAST = {"name": "a", "types": {"any": "erased", "rows": {"list": "n"}, "Row": {"record": ["rows"]}}, "casts": [["any", "Row"]],
+        "ask": "n", "answer": "linked"}
+CASTS = [CAST, {**CAST, "name": "b", "answer": "copied"}]
 GENERIC = {"name": "a", "does": {"f": ["read", ["g"]], "g": ["keep"]}, "ask": "f", "answer": "erased"}
 GENERICS = [GENERIC, {**GENERIC, "name": "b", "answer": "generic"}]
 TYPE_TEST = {"name": "a", "of": "number", "test": {"member": ["it", "then"]}, "answer": False}
@@ -118,7 +124,8 @@ def rendered(**changes):
              "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS,
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
-             "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "receiver": [RECEIVER]}
+             "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "receiver": [RECEIVER],
+             "objects": OBJECTS, "crossed": CASTS}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -359,6 +366,28 @@ class Render(unittest.TestCase):
         for change in ({"clears": ["other"]}, {"facts": [["calls", "relay"]]}, {"facts": [["reads", "relay"]]}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
                 rendered(receiver=[{**RECEIVER, **change}])
+
+    def test_an_objects_case_gives_the_orders_of_python(self):
+        table = ("(λ c. get_or [ [ 0 ], [ 1 ], [ 2 ], [ 3 ], [ 4, 3 ] ] c []) (λ c. get_or [ some (Objects.value 0), "
+                 "some (Objects.value 1), some (Objects.value 2), some Objects.relatives, none ] c none) "
+                 "(λ c. get_or [ false, false, false, true, false ] c false) [ 0, 1, 2, 3, 4 ]")
+        self.assertEqual(check_proofs.render_objects(COMPARED), f"Objects.decide {table} 3 4 ≡ Objects.asks")
+        for change in ({"answer": "itself"}, {"says": {"A": "other"}}, {"by_value": ["C"]}, {"pair": ["A", "C"]}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render_objects({**COMPARED, **change})
+        with self.assertRaises(check_proofs.CaseError):
+            rendered(objects=OBJECTS[:-1])
+
+    def test_a_crossed_case_numbers_its_types(self):
+        self.assertEqual(
+            check_proofs.render_crossed(CAST),
+            "Crossed.plan 4 (λ t. get_or [ Crossed.erased, Crossed.array 3, Crossed.made [ 1 ], Crossed.made [] ] t "
+            "(Crossed.made [])) [ (0, 2) ] 3 ≡ Crossed.linked")
+        for change in ({"answer": "moved"}, {"types": {"any": {"tuple": ["n"]}}}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render_crossed({**CAST, **change})
+        with self.assertRaises(check_proofs.CaseError):
+            rendered(crossed=[CAST])
 
     def test_a_plain_case_numbers_its_variables(self):
         self.assertEqual(

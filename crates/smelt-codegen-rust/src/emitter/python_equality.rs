@@ -6,11 +6,12 @@
 //! the others: their items are compared one by one, each pair by the rule of its
 //! two types, so no item is erased and no number is rounded.
 
-use std::collections::HashSet;
-
 use smelt_hir::{BinOp, Language, PyEnumData, Symbol, Type, TypeId};
-use smelt_mir::{Mir, MirClass, MirClassProtocol, Operand};
+use smelt_mir::{Mir, MirClassProtocol, Operand};
 
+use super::object_equality::{
+    ObjectEquality, is_builtin_value, named_tuple_fields, object_equality,
+};
 use super::operators::Side;
 use super::{EmitError, FunctionEmitter};
 use crate::deep_equality::Scope;
@@ -55,8 +56,8 @@ pub(super) enum ContainerEquality {
     BothPresent(Box<Self>),
     /// Two lists, by the equality of their items.
     Lists(Box<Self>),
-    /// Two tuples of one length, by the equality of the items at each place.
-    Tuples(Vec<Self>),
+    /// Two tuples of one length: how each reads its item, and the equality of the two.
+    Tuples(Vec<([String; 2], Self)>),
     /// Two sets, by the equality of their items.
     Sets(Box<Self>),
     /// Two dicts.
@@ -105,90 +106,6 @@ impl Number {
     }
 }
 
-/// The classes an instance at a slot of the class `name` may be of; `None` for a
-/// name that is no class of the program.
-fn instances_of(mir: &Mir, name: Symbol) -> Option<Vec<&MirClass>> {
-    mir.class_named(name)?;
-    let classes = mir.classes.iter();
-    Some(
-        classes
-            .filter(|class| mir.class_derives_from(class.name, name))
-            .collect(),
-    )
-}
-
-/// Whether an `__eq__` of `class` is written in the program, or made of its fields;
-/// `None` for a class that has none.
-fn writes_equality(class: &MirClass) -> Option<bool> {
-    class.protocols.iter().find_map(|protocol| match protocol {
-        MirClassProtocol::Eq { written, .. } => Some(written.is_some()),
-        _ => None,
-    })
-}
-
-/// Whether `==` of two members of a union with the arms `members` is that of their
-/// types: each part of an arm is a builtin value, a function, or an instance of a
-/// class of the program that writes no `__eq__` and, where another arm may hold an
-/// instance of it too, is found by its handle.
-pub(crate) fn members_compare_typed(
-    mir: &Mir,
-    handles: &HashSet<Symbol>,
-    members: &[TypeId],
-) -> bool {
-    let mut parts = Vec::from(members);
-    let mut seen = HashSet::new();
-    let mut classes: Vec<(Symbol, Vec<&MirClass>)> = Vec::new();
-    while let Some(ty) = parts.pop() {
-        if !seen.insert(ty) {
-            continue;
-        }
-        match mir.types.get(ty) {
-            Some(Type::Class { name, .. }) => match instances_of(mir, *name) {
-                Some(held) => classes.push((*name, held)),
-                None => return false,
-            },
-            Some(Type::Function(_)) => {}
-            Some(kind) if is_builtin_value(kind) || matches!(kind, Type::Union(_)) => {
-                parts.extend(kind.children());
-            }
-            _ => return false,
-        }
-    }
-    let is_shared = |name: Symbol, held: &[&MirClass]| {
-        let mut others = classes.iter().filter(|(other, _)| *other != name);
-        others.any(|(_, beside)| {
-            let mut beside = beside.iter();
-            beside.any(|class| held.iter().any(|own| own.name == class.name))
-        })
-    };
-    classes.iter().all(|(name, held)| {
-        let mut equalities = held.iter().map(|class| writes_equality(class));
-        if is_shared(*name, held) {
-            handles.contains(name) && equalities.all(|written| written.is_none())
-        } else {
-            equalities.all(|written| written != Some(true))
-        }
-    })
-}
-
-/// Whether `==` of a value of `kind` with one of another kind is decided by the two
-/// kinds, as Python's own types do.
-const fn is_builtin_value(kind: &Type) -> bool {
-    matches!(
-        kind,
-        Type::PyInt
-            | Type::Float
-            | Type::Bool
-            | Type::PyStr
-            | Type::None(_)
-            | Type::Optional(..)
-            | Type::List(_)
-            | Type::Tuple(_)
-            | Type::Set(_)
-            | Type::Dict(..)
-    )
-}
-
 /// Whether `ty` is a union or a container of one.
 fn type_holds_union(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
@@ -199,11 +116,10 @@ fn type_holds_union(mir: &Mir, ty: TypeId) -> bool {
 }
 
 impl FunctionEmitter<'_> {
-    /// How `lhs == rhs`, or `!=`, compares two Python containers of different
-    /// types, a union of numbers, texts and containers with one of them, or two values of
-    /// one type that holds a union. `None` for any other
-    /// pair, and for one whose items have an equality of their own that only the
-    /// class knows.
+    /// How `lhs == rhs`, or `!=`, compares two Python values: containers or named
+    /// tuples of different types, a union with anything, two values of one type that
+    /// holds a union, and two that are never equal or only when they are one object.
+    /// `None` for any other pair, and for one whose equality only a class knows.
     pub(super) fn python_container_rule(
         &self,
         op: BinOp,
@@ -218,15 +134,19 @@ impl FunctionEmitter<'_> {
                 .compares_unions_by_member(left)
                 .then(|| self.same_type_equality(left, Place::Bare));
         }
-        let are_containers = self.may_be_container(left) && self.may_be_container(right);
-        let is_union_of_builtins = (type_holds_union(self.mir, left)
-            || type_holds_union(self.mir, right))
-            && self.is_scalar_or_container(left)
-            && self.is_scalar_or_container(right);
-        if !are_containers && !is_union_of_builtins {
-            return None;
-        }
+        let has_rule_here = self.may_be_container(left) && self.may_be_container(right)
+            || type_holds_union(self.mir, left)
+            || type_holds_union(self.mir, right);
         self.python_equality(left, right, Place::Bare)
+            .filter(|rule| {
+                has_rule_here
+                    || matches!(
+                        rule,
+                        ContainerEquality::Never
+                            | ContainerEquality::SameObject
+                            | ContainerEquality::Tuples(_)
+                    )
+            })
     }
 
     /// How two values of the one type `ty` compare.
@@ -296,8 +216,6 @@ impl FunctionEmitter<'_> {
                     None if one == other && self.is_callable(*one) => {
                         format!("::std::rc::Rc::ptr_eq({held}, {beside})")
                     }
-                    // Two functions of different types are two functions.
-                    None if self.is_callable(*one) || self.is_callable(*other) => continue,
                     None => {
                         arms.push_str(&format!(
                             "            (Self::M{left}(_), Self::M{right}(_)) => self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown(),\n"
@@ -347,23 +265,6 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Whether a value of type `ty` is a number, a text, `None` or a container,
-    /// whichever of them an optional or a union says.
-    fn is_scalar_or_container(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(
-                Type::None(_) | Type::List(_) | Type::Dict(..) | Type::Set(_) | Type::Tuple(_),
-            ) => true,
-            Some(Type::Optional(held, _)) => self.is_scalar_or_container(*held),
-            Some(Type::Union(_)) => self.concrete_union_members(ty).is_some_and(|members| {
-                members
-                    .iter()
-                    .all(|member| self.is_scalar_or_container(*member))
-            }),
-            _ => self.number_of(ty).is_some(),
-        }
-    }
-
     /// How a value of type `left` compares with one of type `right`; `None` where
     /// only a class knows.
     fn python_equality(
@@ -400,7 +301,6 @@ impl FunctionEmitter<'_> {
                 let items = self.python_equality(*one, *other, Place::Inside)?;
                 Some(ContainerEquality::Lists(Box::new(items)))
             }
-            (Type::Tuple(ones), Type::Tuple(others)) => self.tuple_equality(ones, others),
             (Type::Set(one), Type::Set(other)) => {
                 let items = self.python_equality(*one, *other, Place::Inside)?;
                 Some(ContainerEquality::Sets(Box::new(items)))
@@ -409,51 +309,31 @@ impl FunctionEmitter<'_> {
                 self.dict_equality((*left_key, *left_value), (*right_key, *right_value))
             }
             (left_kind, right_kind) => {
+                if let (Some(ones), Some(others)) =
+                    (self.tuple_items(left_kind), self.tuple_items(right_kind))
+                {
+                    return self.tuple_equality(ones, others);
+                }
                 let is_plain = |kind: &Type| self.has_builtin_equality(kind);
                 if is_plain(left_kind) && is_plain(right_kind) {
                     Some(ContainerEquality::Never)
                 } else {
-                    self.object_equality(left_kind, right_kind)
+                    let is_handle = |name| self.context.is_reference_class(name);
+                    match object_equality(self.mir, is_handle, left_kind, right_kind) {
+                        ObjectEquality::Never => Some(ContainerEquality::Never),
+                        ObjectEquality::SameObject => Some(ContainerEquality::SameObject),
+                        ObjectEquality::Asks => None,
+                    }
                 }
             }
         }
     }
 
-    /// How an instance of a class compares with a value of another type, when the
-    /// class does not say: `==` then asks whether the two are one object, and they
-    /// can only be where some class is below both.
-    ///
-    /// The `__eq__` of a dataclass accepts an instance of its own class alone, so
-    /// only the instances of classes that share one below them ask it.
-    fn object_equality(&self, one: &Type, other: &Type) -> Option<ContainerEquality> {
-        let held = |kind: &Type| match kind {
-            Type::Class { name, .. } => instances_of(self.mir, *name),
-            _ => self.has_builtin_equality(kind).then(Vec::new),
-        };
-        let (ones, others) = (held(one)?, held(other)?);
-        let mut both = ones.iter().chain(&others);
-        if both
-            .clone()
-            .any(|class| writes_equality(class) == Some(true))
-        {
-            return None;
-        }
-        if ones
-            .iter()
-            .all(|class| others.iter().all(|beside| beside.name != class.name))
-        {
-            return Some(ContainerEquality::Never);
-        }
-        let is_handle = |kind: &Type| matches!(kind, Type::Class { name, .. } if self.context.is_reference_class(*name));
-        let by_object = both.all(|class| writes_equality(class).is_none());
-        (by_object && is_handle(one) && is_handle(other)).then_some(ContainerEquality::SameObject)
-    }
-
     /// Whether a value of `kind` equals none of another kind: it is of a builtin
     /// type, or of a class that writes no `__eq__`.
     fn has_builtin_equality(&self, kind: &Type) -> bool {
-        let is_builtin = is_builtin_value(kind) && !matches!(kind, Type::Optional(..));
-        is_builtin || matches!(kind, Type::Class { name, .. } if self.is_data_enum(*name))
+        is_builtin_value(kind)
+            || matches!(kind, Type::Class { name, .. } if self.is_data_enum(*name))
     }
 
     /// Whether `class` is an `IntEnum` or a `StrEnum` that compares as its values do.
@@ -536,15 +416,48 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// How two tuples with items of these types compare.
-    fn tuple_equality(&self, ones: &[TypeId], others: &[TypeId]) -> Option<ContainerEquality> {
+    /// The items of a tuple, or of a named tuple: how each is read and its type.
+    fn tuple_items(&self, kind: &Type) -> Option<Vec<(String, TypeId)>> {
+        if let Type::Tuple(items) = kind {
+            let items = items.iter().enumerate();
+            return Some(items.map(|(at, ty)| (at.to_string(), *ty)).collect());
+        }
+        let Type::Class { name, .. } = kind else {
+            return None;
+        };
+        let held = if self.context.is_reference_class(*name) {
+            "0.borrow()."
+        } else {
+            ""
+        };
+        let fields = named_tuple_fields(self.mir, kind)?.into_iter();
+        let read = |name| self.context.names().field_text(self.mir, name);
+        Some(
+            fields
+                .map(|field| (format!("{held}{}", read(field.name)), field.ty))
+                .collect(),
+        )
+    }
+
+    /// How two tuples with these items compare.
+    fn tuple_equality(
+        &self,
+        ones: Vec<(String, TypeId)>,
+        others: Vec<(String, TypeId)>,
+    ) -> Option<ContainerEquality> {
+        let is_shorter = ones.len() != others.len();
         let items = ones
-            .iter()
+            .into_iter()
             .zip(others)
-            .map(|(one, other)| self.python_equality(*one, *other, Place::Inside))
+            .map(|((one, held), (other, beside))| {
+                Some((
+                    [one, other],
+                    self.python_equality(held, beside, Place::Inside)?,
+                ))
+            })
             .collect::<Option<Vec<_>>>()?;
-        let is_never = ones.len() != others.len() || items.contains(&ContainerEquality::Never);
-        Some(if is_never {
+        let is_never = |(_, item): &(_, ContainerEquality)| *item == ContainerEquality::Never;
+        Some(if is_shorter || items.iter().any(is_never) {
             ContainerEquality::Never
         } else {
             ContainerEquality::Tuples(items)
@@ -674,10 +587,11 @@ impl FunctionEmitter<'_> {
             }
             ContainerEquality::Tuples(items) => items
                 .iter()
-                .enumerate()
-                .map(|(index, item)| {
-                    let (own, opposite) =
-                        (format!("(&{left}.{index})"), format!("(&{right}.{index})"));
+                .map(|([one_item, other_item], item)| {
+                    let (own, opposite) = (
+                        format!("(&{left}.{one_item})"),
+                        format!("(&{right}.{other_item})"),
+                    );
                     let equal = self.write_container_equality(item, &own, &opposite, next)?;
                     Ok(format!("({equal})"))
                 })

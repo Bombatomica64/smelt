@@ -30,7 +30,7 @@ use smelt_mir::{
 };
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
-use crate::emitter::python_equality::members_compare_typed;
+use crate::emitter::object_equality::members_compare_typed;
 use crate::reachable_types::ReachableTypes;
 use crate::stdlib::{
     has_python, module_hash_set_key_safe, regexp_literal, stdlib_class_of_class_symbol,

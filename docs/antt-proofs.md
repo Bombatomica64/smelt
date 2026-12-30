@@ -120,6 +120,8 @@ There is no axiom and no hole. Notes on the edges:
 | `Settled` | `settled` in `sharing/check.rs`: the check of a whole answer | `settled_valid`: what it accepts has no clash on any path, whatever notes it is given. The notes of a block may leave out a reference that nothing uses from there on (`only`), and may say of one that it points anywhere inside a cell (`deep`), which ends the notes of `y = y.next` in a loop. `last_need`: where a reference is the last to need a part (`leaving`), nothing else reads the part later, so a local that cannot be a reference in the generated code takes it out |
 | `Places` | what the paths of fields add to `Sharing` | `whole_valid`, `whole_reads_same`: a program that names whole variables only is asked what the model without paths asked, so what was proved for it still holds. `beside_owned`, `beside_lent`: parts beside each other are never in each other's way. `overlap_owned`, `overlap_lent`: a part and one inside it always are, whichever way round. `stored_unused`: after a store into a part nothing uses what was there. `lent_part_changed`, `lent_part_stored`, `lent_part_moved`, `moved_part_read`, `stored_through`, `moved_through`: without the clash named, a program that reads a wrong value would pass, for any two paths that overlap |
 | `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
+| `Objects` | `object_equality.rs`: what Python's `==` says of two values of different types where one is an instance of a class, so that no erased copy of the two is compared | `pair_sound`: what the classes of two objects say of them is so, whatever their `__eq__` returns, whichever is asked first. `decide_sound`: so is the verdict on two slots, for any objects of the classes below theirs. `never` means unequal, `object` equal exactly when they are one object, and `asks` says nothing. `inside_sound`: the same in a container, where one object equals itself |
+| `Crossed` | the casts of `for_each_erased_flow` in `classify.rs`, asked by `elements_crossing_from` in `list_links.rs`: which lists are taken out of erased values | `crosses_sound`: a value whose type is made of nothing erased gives up no erased array, and every list that is taken out of another value is recorded. `plan_sound`: the same for all casts of a program |
 
 ## What stays trusted
 
@@ -260,6 +262,14 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for the containers that keep an `Enum`'s members (`parted_containers.rs`, no theorem): that the flows of `classify.rs`
   name every place a container goes to. A place it misses is a copy, where a write is lost. A library call is not one of
   them: it is given a container to read;
+- for `Objects`: the class table (`class_mro`, `class_derives_from`), and what `OwnEquality::declared` says of each class.
+  The front end says of a written `__eq__` that it takes nothing for equal but related classes
+  (`asks_only_relatives`), and marks a `TypedDict` and a named tuple. That a slot of a class type holds no object
+  of a class that is not below it, a named tuple or an `IntEnum` included. A mistake there is a **wrong value**;
+- for `Crossed`: that the type of a cast's operand is the type of the place it was stored in (`stored_type`), and that the
+  parts of a type are its arguments, its children and the fields of its record. Only casts are proved. A value that
+  is *moved* to a slot of another record type counts as erased only where the whole of it is, so a list in an
+  erased field of it is copied: `const tight: Tight = loose as Tight` loses a push;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.
@@ -678,6 +688,37 @@ The Rust test is `a_named_property_of_an_open_record_is_checked` in `stray_prope
 - `marked`: those whose objects can have a name without a type. One that is missing is a **wrong value**.
 
 The Rust test is `the_groups_are_those_of_the_proof` in `untyped_names/tests.rs`.
+
+### `objects.json`
+
+```json
+{"name": "held_by_value", "classes": {"A": [], "B": ["A"]}, "by_value": ["A", "B"], "pair": ["A", "B"], "answer": "asks"}
+```
+
+- `classes` gives the bases of each class, `says` its own `__eq__` where it has one: `fields` (a dataclass), `relatives` (a
+  written one that takes only related classes for equal), `written` (any other), or `int`, `tuple`, `dict` (an `IntEnum`,
+  a named tuple, a `TypedDict`).
+- `by_value` names the classes whose instances a slot holds by value.
+- `pair`: the types of the two values, classes or `int`, `tuple`, `dict`.
+- `answer`: `"never"` if no two such values are equal, `"object"` if they are when they are one object, else `"asks"`.
+  Either of the first two where the file says `"asks"` is a **wrong value**.
+
+`tests/object_equality_tests.rs` writes each case as a Python program.
+
+### `crossed.json`
+
+```json
+{"name": "a_list_in_a_record", "types": {"unknown": "erased", "numbers": {"list": "number"}, "Row": {"record": ["numbers"]}},
+ "casts": [["unknown", "Row"]], "ask": "number", "answer": "linked"}
+```
+
+- `types`: `"erased"`, `{"list": item}`, `{"record": [part, ..]}` or `{"union": [part, ..]}`. A name that is not there is a type
+  without parts.
+- `casts`: the type of each value that is cast, and the type it is cast to.
+- `answer`: `"linked"` if a list of items of the type `ask` is taken out of an erased value, else `"copied"`. `"copied"` where the
+  file says `"linked"` loses a write: a **wrong value**.
+
+`tests/list_crossing_tests.rs` writes the types as a TypeScript program and adds the casts to its MIR.
 
 ## How to write one
 

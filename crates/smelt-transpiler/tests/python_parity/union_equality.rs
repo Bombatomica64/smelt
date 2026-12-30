@@ -61,3 +61,18 @@ fn dictionary_views_compared_with_other_values() -> TestResult {
 fn unions_of_scalars_compared_with_numbers() -> TestResult {
     verified_program("unions_compared_with_numbers").map(drop)
 }
+
+/// Behaviour, against `CPython`: `==` of two objects held at different types, in unions
+/// and in lists: of classes with one below both, dataclasses, enums, named tuples and
+/// one generic class at two type arguments.
+#[test]
+fn objects_of_two_types_are_compared_by_their_classes() -> TestResult {
+    verified_program("objects_of_two_types_compared").map(drop)
+}
+
+/// Behaviour, against `CPython`: a written `__eq__` answers for a value of another type,
+/// unless a dataclass below it has its own.
+#[test]
+fn a_written_equality_answers_for_another_type() -> TestResult {
+    verified_program("written_equality_of_two_types").map(drop)
+}

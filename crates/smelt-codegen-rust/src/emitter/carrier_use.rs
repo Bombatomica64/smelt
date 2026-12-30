@@ -245,13 +245,12 @@ impl FunctionEmitter<'_> {
                     lhs,
                     rhs,
                 } => {
-                    let is_object = |ty| {
-                        matches!(
-                            self.past_absence(ty),
-                            Some(Type::Class { .. } | Type::PyValue)
-                        )
+                    let is_object = |found: &Type| {
+                        matches!(found, Type::Class { .. } | Type::PyValue).then_some(())
                     };
-                    (is_object(self.operand_ty(lhs)?) || is_object(self.operand_ty(rhs)?))
+                    let holds_object =
+                        |operand| Ok(self.find_component(self.operand_ty(operand)?, is_object));
+                    (holds_object(lhs)?.or(holds_object(rhs)?)).is_some()
                         && !self.equality_is_typed(*op, lhs, rhs, slot)?
                         && self.needed(format_args!("{value:?}"))
                 }

@@ -909,6 +909,9 @@ fn lower_class_table_entry(
                 smelt_hir::ClassProtocol::PyEnum { also } => {
                     Some(crate::MirClassProtocol::PyEnum { also: *also })
                 }
+                smelt_hir::ClassProtocol::PyNamedTuple => {
+                    Some(crate::MirClassProtocol::PyNamedTuple)
+                }
                 smelt_hir::ClassProtocol::PyTypedDict { as_dict, dynamic } => {
                     let function = |item: smelt_hir::ItemId| item_functions.get(&item).copied();
                     function(*as_dict).map(|plain| crate::MirClassProtocol::PyTypedDict {

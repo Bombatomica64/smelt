@@ -957,6 +957,7 @@ pub(crate) fn python_typed_class_impl_text(
         | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
         | MirClassProtocol::PyEnum { .. }
+        | MirClassProtocol::PyNamedTuple
         | MirClassProtocol::PyTypedDict { .. }
         | MirClassProtocol::PyException { .. } => None,
     });
@@ -1150,6 +1151,7 @@ fn exception_base(class: &smelt_mir::MirClass) -> Option<Symbol> {
         | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
         | MirClassProtocol::PyEnum { .. }
+        | MirClassProtocol::PyNamedTuple
         | MirClassProtocol::PyTypedDict { .. } => None,
     })
 }

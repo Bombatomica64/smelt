@@ -1879,7 +1879,11 @@ pub(crate) fn for_each_operand_flow(
 
 /// Call `flow(source, slot)` for every value a body hands to a slot, and every
 /// value it asserts to another type, where one of the two may be erased:
-/// `source` is `None` for a member or element of an erased value (`erased`).
+/// `source` is `None` for a member or element of an erased value (`erased`), and for
+/// an asserted value that may hold an erased one.
+///
+/// `proofs/src/Crossed.antt` proves that a value whose type is made of nothing
+/// erased gives no erased value to the type it is asserted to.
 pub(crate) fn for_each_erased_flow(
     mir: &Mir,
     erased: &impl Fn(smelt_hir::TypeId) -> bool,
@@ -1920,17 +1924,43 @@ pub(crate) fn for_each_erased_flow(
                 ..
             } = statement
             {
-                // A union narrowed to a member is a value of its own type.
                 let source = match value {
                     Operand::Copy(place) | Operand::Move(place) if !member_of_erased(value) => {
                         stored_type(mir, locals, place)
                     }
                     _ => None,
                 };
-                flow(source, *target);
+                let is_clean =
+                    |ty: &smelt_hir::TypeId| !is_made_of(mir, *ty, erased, &mut HashSet::new());
+                flow(source.filter(is_clean), *target);
             }
         }
     }
+}
+
+/// Whether `wanted` holds of `ty` or of a type it is made of, the fields of its
+/// records included.
+fn is_made_of(
+    mir: &Mir,
+    ty: smelt_hir::TypeId,
+    wanted: &impl Fn(smelt_hir::TypeId) -> bool,
+    seen: &mut HashSet<smelt_hir::TypeId>,
+) -> bool {
+    if !seen.insert(ty) {
+        return false;
+    }
+    let mut holds = |part| is_made_of(mir, part, wanted, seen);
+    wanted(ty)
+        || match mir.types.get(ty) {
+            Some(Type::Class { name, args }) => {
+                args.iter().any(|arg| holds(*arg))
+                    || record_fields(mir, *name)
+                        .iter()
+                        .any(|field| holds(field.ty))
+            }
+            Some(other) => other.children().any(holds),
+            None => true,
+        }
 }
 
 /// The flows [`for_each_value_flow_into_parts`] visits in one body, each with

@@ -92,10 +92,14 @@ impl ModuleBuilder<'_> {
             Some(Type::Union(members)) => return members.iter().any(|member| self.may_equal_another(*member, other)),
             _ => {}
         }
-        let Some((_, family)) = self.compared_family(ty) else {
+        let Some((class, family)) = self.compared_family(ty) else {
             return false;
         };
         let is_related = other.is_some_and(|class| family.classes.contains(class));
+        let program = &self.program_classes;
+        if !is_related && program.compares_by_fields(&class) && program.hierarchy().below(&class).iter().all(|below| program.compares_by_fields(below)) {
+            return false;
+        }
         family.classes.iter().filter_map(|class| self.program_classes.sketches.get(class)?.own_equality()).any(|own| match own {
             OwnEquality::Written(_) => is_related || !own_never_equals_another(Some(&own), &family),
             OwnEquality::Fields => false,

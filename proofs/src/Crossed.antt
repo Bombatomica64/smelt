@@ -1,0 +1,196 @@
+-- Which arrays a program takes out of values that say nothing of their type.
+--
+-- An array that was erased first holds erased items, and typed code that reads it at `number[]` gets a list of its
+-- own, linked to it, so that a write to either is seen through the other. `elements_crossing_from` in list_links.rs
+-- lists the types of the items of all such lists. One it leaves out is copied, and a write to the copy is lost.
+--
+-- A value is handed from a place of one type to a place of another. Where nothing that the first type is made of is
+-- erased, the value holds no erased part, so nothing crosses; else every list that the second is made of may be taken
+-- from one. How the types that a type is made of were found does not matter: `closed` checks them.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Default use In
+from smelt.Variants use all, mem
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Shape : Type 0 where
+  erased : Shape           -- says nothing of its values
+  array : ℕ → Shape        -- a list of items of that type
+  made : List ℕ → Shape    -- a record, a union, a tuple, ...: of the types of its parts
+
+unfoldable pub parts : Shape → List ℕ
+parts erased = []
+parts (array e) = e ∷ []
+parts (made ps) = ps
+
+pub data Value : Type 0 where
+  carried : Value              -- a value that tells its kind itself: erased, with all it holds
+  leaf : Value                 -- a number, a text, an empty list
+  node : (ℕ → Value) → Value   -- one with parts
+
+unfoldable pub is_typed : Shape → Bool
+is_typed erased = false
+is_typed (array e) = true
+is_typed (made ps) = true
+
+-- `v` is a value of the type `t`; `q` says which part of the type each part of the value is of
+pub data Has (shape : ℕ → Shape) : ℕ → Value → Type 0 where
+  dynamic : {t : ℕ} → shape t ≡ erased → Has shape t carried
+  plain : {t : ℕ} → is_typed (shape t) ≡ true → Has shape t leaf
+  typed : {t : ℕ} {m : ℕ → Value} (q : ℕ → ℕ) → ((i : ℕ) → In (q i) (parts (shape t)))
+    → ((i : ℕ) → Has shape (q i) (m i)) → Has shape t (node m)
+
+-- `e` is the type of the items of a list that `t` is made of
+pub data Lists (shape : ℕ → Shape) : ℕ → ℕ → Type 0 where
+  here : {t e : ℕ} → shape t ≡ array e → Lists shape t e
+  within : {t p e : ℕ} → In p (parts (shape t)) → Lists shape p e → Lists shape t e
+
+-- reading `v` at the type `t` takes a list of `e`s out of an erased value
+pub data Takes (shape : ℕ → Shape) : Value → ℕ → ℕ → Type 0 where
+  taken : {t e : ℕ} → Lists shape t e → Takes shape carried t e
+  inside : {m : ℕ → Value} {t p e : ℕ} (i : ℕ) → In p (parts (shape t)) → Takes shape (m i) p e
+    → Takes shape (node m) t e
+
+unfoldable pub closed : (ℕ → Shape) → List ℕ → Bool
+closed shape ts = all (λ t. all (λ p. mem p ts) (parts (shape t))) ts
+
+-- `ts` is `t` with all that it is made of, and none of them is erased
+unfoldable pub clean : (ℕ → Shape) → List ℕ → ℕ → Bool
+clean shape ts t = mem t ts && (closed shape ts && all (λ u. is_typed (shape u)) ts)
+
+unfoldable pub is_list_of : ℕ → Shape → Bool
+is_list_of e erased = false
+is_list_of e (array f) = eqb f e
+is_list_of e (made ps) = false
+
+-- is there a list of `e`s among `ts`, all that `t` is made of?
+unfoldable pub lists : (ℕ → Shape) → List ℕ → ℕ → ℕ → Bool
+lists shape ts t e =
+    not (mem t ts && closed shape ts) || not (all (λ u. not (is_list_of e (shape u))) ts)
+
+-- is a list of `e`s recorded for a value of the type `s` that is handed to a place of the type `t`?
+unfoldable pub crosses : (ℕ → Shape) → (ℕ → List ℕ) → ℕ → ℕ → ℕ → Bool
+crosses shape reach s t e = not (clean shape (reach s) s) && lists shape (reach t) t e
+
+-- all that a type is made of, by rounds
+unfoldable pub fresh : List ℕ → List ℕ → List ℕ
+fresh [] ts = ts
+fresh (p ∷ ps) ts = cond (mem p ts) (fresh ps ts) (fresh ps (p ∷ ts))
+
+unfoldable pub round : (ℕ → Shape) → List ℕ → List ℕ → List ℕ
+round shape [] ts = ts
+round shape (u ∷ us) ts = round shape us (fresh (parts (shape u)) ts)
+
+unfoldable pub made_of : ℕ → (ℕ → Shape) → ℕ → List ℕ
+made_of zero shape t = t ∷ []
+made_of (suc n) shape t = round shape (made_of n shape t) (made_of n shape t)
+
+pub data Answer : Type 0 where
+  linked : Answer
+  copied : Answer
+
+unfoldable pub plan : ℕ → (ℕ → Shape) → List (ℕ × ℕ) → ℕ → Answer
+plan n shape [] e = copied
+plan n shape (f ∷ fs) e = cond (crosses shape (made_of n shape) f.0 f.1 e) linked (plan n shape fs e)
+
+split : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+split true b e = (refl, e)
+split false b e = absurd (grind_qf e)
+
+same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same a b = (eqb-eq-true_iff a b).0
+
+all_at : {A : Type 0} (p : A → Bool) (xs : List A) (x : A) → all p xs ≡ true → In x xs → p x ≡ true
+unfolding all
+all_at p [] x e i = absurd i
+all_at p (y ∷ ys) x e (inl q) = subst (λ z. p z ≡ true) q (split (p y) (all p ys) e).0
+all_at p (y ∷ ys) x e (inr i) = all_at p ys x (split (p y) (all p ys) e).1 i
+
+mem_in : (t : ℕ) (ts : List ℕ) → mem t ts ≡ true → In t ts
+unfolding mem
+mem_in t [] e = absurd (grind_qf e)
+mem_in t (u ∷ us) e = go (eqb u t) refl (mem_in t us)
+  where
+    go : (b : Bool) → eqb u t ≡ b → (mem t us ≡ true → In t us) → In t (u ∷ us)
+    go true h rest = inl (same u t h)
+    go false h rest = inr (rest (grind_qf (h, e)))
+
+part_of : (shape : ℕ → Shape) (ts : List ℕ) (t p : ℕ) → closed shape ts ≡ true → mem t ts ≡ true
+    → In p (parts (shape t)) → mem p ts ≡ true
+unfolding closed
+part_of shape ts t p c m i =
+    all_at (λ q. mem q ts) (parts (shape t)) p
+      (all_at (λ u. all (λ q. mem q ts) (parts (shape u))) ts t c (mem_in t ts m)) i
+
+-- a value of a type that is made of nothing erased gives nothing up
+clean_sound : (shape : ℕ → Shape) (ts : List ℕ) → closed shape ts ≡ true → all (λ u. is_typed (shape u)) ts ≡ true
+    → (s : ℕ) (v : Value) (t e : ℕ) → mem s ts ≡ true → Has shape s v → Takes shape v t e → ⊥
+unfolding is_typed
+clean_sound shape ts c a s v t e m (dynamic q) k =
+    absurd (grind_qf (subst (λ z. is_typed z ≡ true) q (all_at (λ u. is_typed (shape u)) ts s a (mem_in s ts m))))
+clean_sound shape ts c a s v t e m (plain q) k = elim k [ ]
+clean_sound shape ts c a s v t e m (typed q h g) (inside {p = p} i j k) =
+    clean_sound shape ts c a (q i) (_) p e (part_of shape ts s (q i) c m (h i)) (g i) k
+
+not_all : {A : Type 0} (p : A → Bool) (xs : List A) (x : A) → In x xs → p x ≡ false → all p xs ≡ false
+not_all p xs x i e = go (all p xs) refl
+  where
+    go : (b : Bool) → all p xs ≡ b → b ≡ false
+    go false h = refl
+    go true h = absurd (grind_qf (sym e ∙ all_at p xs x h i))
+
+-- every list that a type is made of is found
+lists_sound : (shape : ℕ → Shape) (ts : List ℕ) → closed shape ts ≡ true → (t e : ℕ) → mem t ts ≡ true
+    → Lists shape t e → all (λ u. not (is_list_of e (shape u))) ts ≡ false
+unfolding is_list_of
+lists_sound shape ts c t e m (here q) =
+    not_all (λ u. not (is_list_of e (shape u))) ts t (mem_in t ts m)
+      (subst (λ z. not (is_list_of e z) ≡ false) (sym q) (subst (λ b. not b ≡ false) (sym ((eqb-eq-true_iff e e).1 refl)) refl))
+lists_sound shape ts c t e m (within {p = p} i k) = lists_sound shape ts c p e (part_of shape ts t p c m i) k
+
+-- a value whose type is not clean may give up every list its new type is made of, and no other
+listed : (shape : ℕ → Shape) (ts : List ℕ) → closed shape ts ≡ true → (v : Value) (t e : ℕ) → mem t ts ≡ true
+    → Takes shape v t e → all (λ u. not (is_list_of e (shape u))) ts ≡ false
+listed shape ts c v t e m (taken k) = lists_sound shape ts c t e m k
+listed shape ts c v t e m (inside {p = p} i j k) = listed shape ts c (_) p e (part_of shape ts t p c m j) k
+
+-- A list that is taken out of an erased value is recorded, for every value of the first type.
+pub crosses_sound : (shape : ℕ → Shape) (reach : ℕ → List ℕ) (s t e : ℕ) (v : Value)
+    → Has shape s v → Takes shape v t e → crosses shape reach s t e ≡ true
+unfolding crosses clean lists
+crosses_sound shape reach s t e v h k = go (clean shape (reach s) s) refl (mem t (reach t) && closed shape (reach t)) refl
+  where
+    go : (a : Bool) → clean shape (reach s) s ≡ a → (b : Bool) → mem t (reach t) && closed shape (reach t) ≡ b
+        → (not a && (not b || not (all (λ u. not (is_list_of e (shape u))) (reach t)))) ≡ true
+    go true p b q =
+        let one = split (mem s (reach s)) (closed shape (reach s) && all (λ u. is_typed (shape u)) (reach s)) p in
+        let two = split (closed shape (reach s)) (all (λ u. is_typed (shape u)) (reach s)) one.1 in
+        absurd (clean_sound shape (reach s) two.0 two.1 s v t e one.0 h k)
+    go false p false q = refl
+    go false p true q =
+        let one = split (mem t (reach t)) (closed shape (reach t)) q in
+        subst (λ b. not b ≡ true) (sym (listed shape (reach t) one.1 v t e one.0 k)) refl
+
+-- So it is for a program: `copied` means that no value it hands on gives up such a list.
+pub plan_sound : (n : ℕ) (shape : ℕ → Shape) (flows : List (ℕ × ℕ)) (f : ℕ × ℕ) (e : ℕ) (v : Value)
+    → In f flows → Has shape f.0 v → Takes shape v f.1 e → plan n shape flows e ≡ linked
+unfolding plan
+plan_sound n shape [] f e v i h k = absurd i
+plan_sound n shape (g ∷ gs) f e v (inl q) h k =
+    subst (λ b. cond b linked (plan n shape gs e) ≡ linked)
+      (sym (subst (λ z. crosses shape (made_of n shape) z.0 z.1 e ≡ true) (sym q)
+        (crosses_sound shape (made_of n shape) f.0 f.1 e v h k))) refl
+plan_sound n shape (g ∷ gs) f e v (inr i) h k =
+    go (crosses shape (made_of n shape) g.0 g.1 e) (plan_sound n shape gs f e v i h k)
+  where
+    go : (b : Bool) → plan n shape gs e ≡ linked → cond b linked (plan n shape gs e) ≡ linked
+    go true r = refl
+    go false r = r
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding parts closed is_typed clean is_list_of lists crosses fresh round made_of plan mem all
+runs = tt
