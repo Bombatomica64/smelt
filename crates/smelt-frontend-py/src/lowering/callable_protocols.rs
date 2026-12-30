@@ -60,7 +60,7 @@ impl ModuleBuilder<'_> {
         let described = self.with_type_params(params.clone(), |this| this.described_function(&function));
         if let Ok((ty, callback)) = described {
             let symbols = params.iter().map(|param| self.intern_name(param)).collect();
-            self.type_aliases.insert(name.to_owned(), TypeAliasDef { ty, params: symbols });
+            self.type_aliases.insert(name.to_owned(), TypeAliasDef { params: symbols, ..TypeAliasDef::of(ty) });
             self.callable_protocols.insert(name.to_owned(), callback);
         }
     }

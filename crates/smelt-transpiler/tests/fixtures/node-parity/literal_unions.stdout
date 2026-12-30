@@ -1,0 +1,102 @@
+x { mode: 'slow', name: 'x', extra: 'slow' }
+slow slow undefined slow { mode: 'slow', name: 'x' } {"mode":"slow","name":"x"}
+slow slow Big { mode: 'slow', other: 'slow', size: 1 }
+true
+3 slow,slow,slow
+S
+slow fast
+f slow true Fixed { name: 'f', gear: 'slow' }
+t fast false Told { name: 't', gear: 'fast', own: 'fast' }
+other fast fast
+[ 'fast', 'slow' ] [ 'a', 'b' ] [ [ 'a', 'fast' ], [ 'b', 'slow' ] ]
+{ mode: 'slow', n: 1, z: 2 } { mode: 'slow', n: 1 } { mode: 'slow', n: 1 }
+weird { mode: 'weird', n: 1, q: 'q' }
+other false
+fast { mode: 'fast', parsed: true }
+far fast
+wide { mode: 'wide', w: 1 }
+gone
+undefined null none { nul: null, opt: 1 } false
+fast slow fast { mode: 'fast', nul: 'slow', opt: 2 } true
+{ mode: undefined, nul: 'slow', opt: 2 }
+undefined slow
+Late { mode: 'fast', other: undefined }
+fast slow Prop { mode: 'fast', speed: 'slow' }
+slow
+set slow
+fast
+fast [ 'FAST', 'SLOW' ]
+slow { mode: 'slow', count: 1 }
+fast! 4
+fast { count: 2 }
+{ inner: { mode: 'fast', deep: 1 } }
+Map(2) {
+  'fast' => [ { mode: 'fast', gen: 1 } ],
+  'slow' => [ { mode: 'slow', gen: 2 } ]
+}
+a circle 3 { kind: 'circle', r: 1 } {"kind":"circle","r":1} circle
+a square 4 { kind: 'square', side: 2 } {"kind":"square","side":2} square
+a rect 6 { kind: 'rect', w: 2, h: 3 } {"kind":"rect","w":2,"h":3} rect
+false true
+[ 2 ]
+Map(3) { 'circle' => 1, 'square' => 1, 'rect' => 1 }
+6 0
+circle 3 2 true
+blob blob -1 { kind: 'blob', r: 1 }
+square { kind: 'square', r: 1 }
+square { kind: 'square', side: 2 }
+fast 32 fast <fast:4>FAST fast
+slow undefined false string {"m":"fast","l":["fast"]}
+1
+false [ 'fast' ] { mode: 'fast' }
+off true off1
+true true
+fast fast fast
+slow on slow
+fast off slow
+slow fast off slow fast null slow fast
+slow null slow
+slow fast slow
+fast
+slow
+true fast
+slow off slow null txt slow null undef
+fast fast off fast fast fast slow fast
+slow slow fast fast fast off slow off fast slow fast slow slow
+slow slow fast undefined undefined fast
+undefined yes 3
+1,2,3,7,7,4,5,7,6 [
+  '<',    '<=',
+  '',     'a-b',
+  'a_b',  'self',
+  'Self', '1st',
+  'é'
+]
+< 1
+<= 2
+empty
+a-b 7
+a_b 7
+self 4
+Self 5
+1st 7
+é 6
+none slow fast slow slow fast none fast
+null true slow slow true
+4 fast
+fast 1 string
+fast other false slow
+slow fast
+fast
+slow
+2 6 9
+fast
+no slow
+slow slow fast {"mode":"fast"}
+Map(2) { 'fast' => 2, 'slow' => 1 } [ 'fast', 'slow' ]
+S
+true fast
+weird false
+slow [ 'slow', 'fast' ]
+slow slow! slowslow SLOW true
+slow fast false true

@@ -219,6 +219,7 @@ impl FunctionEmitter<'_> {
                 | Type::Int
                 | Type::FixedInt(_)
                 | Type::Float
+                | Type::Variants(_)
                 | Type::String
                 | Type::PyStr
                 | Type::None(_)

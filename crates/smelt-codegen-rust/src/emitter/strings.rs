@@ -1470,7 +1470,9 @@ impl FunctionEmitter<'_> {
                 }
                 Operand::Const(_) => self.operand_expr(operand),
             },
-            Some(Type::Bool) => Ok(self.operand_expr(operand)?.postfix(".to_string()")),
+            Some(Type::Bool | Type::Variants(_)) => {
+                Ok(self.operand_expr(operand)?.postfix(".to_string()"))
+            }
             // `str(n)` of a Python `int` is its decimal digits.
             Some(Type::PyInt | Type::PyValue) => {
                 Ok(self.operand_expr(operand)?.postfix(".to_string()"))
@@ -2188,6 +2190,7 @@ impl FunctionEmitter<'_> {
                 self.mir.types.get(arm),
                 Some(
                     Type::String
+                        | Type::Variants(_)
                         | Type::PyStr
                         | Type::Bool
                         | Type::Int

@@ -180,6 +180,7 @@ impl FunctionEmitter<'_> {
                             | Type::Int
                             | Type::Float
                             | Type::FixedInt(_)
+                            | Type::Variants(_)
                             | Type::String
                             | Type::PyStr
                     )

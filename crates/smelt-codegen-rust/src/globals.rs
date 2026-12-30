@@ -49,13 +49,14 @@ pub(crate) fn emit_mutable_globals(mir: &Mir, context: &EmitContext) -> Result<S
         // initialized before any consumer runs", per generated test thread.
         let init = match &global.init {
             MirGlobalInit::Constant(constant) => {
-                nullish_constant_at_type(constant, mir.types.get(global.ty), context)?
-                    .unwrap_or_else(|| {
-                        emitter::literals::constant_expr(
-                            constant,
-                            !matches!(mir.types.get(global.ty), Some(Type::PyStr)),
-                        )
-                    })
+                match nullish_constant_at_type(constant, mir.types.get(global.ty), context)? {
+                    Some(absent) => absent,
+                    None => emitter::literals::constant_expr(
+                        constant,
+                        !matches!(mir.types.get(global.ty), Some(Type::PyStr)),
+                        context,
+                    )?,
+                }
             }
             MirGlobalInit::Call(func_id) => {
                 let function = mir

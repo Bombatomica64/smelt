@@ -113,7 +113,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn passes_by_copy(&self, ty: TypeId) -> bool {
         matches!(
             self.mir.types.get(ty),
-            Some(Type::Float | Type::Int | Type::Bool | Type::FixedInt(_))
+            Some(Type::Float | Type::Int | Type::Bool | Type::FixedInt(_) | Type::Variants(_))
         )
     }
 

@@ -37,6 +37,12 @@ mod reads;
 #[cfg(test)]
 mod tests;
 
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared with an analysis of the finished program, and with no other crate"
+)]
+pub(crate) use construction::settled_fields;
+
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Absence, Symbol, Type};
@@ -59,7 +65,7 @@ pub(in crate::lower) fn store_unset_fields(
     let settled: HashMap<Symbol, HashSet<Symbol>> = mir
         .functions
         .iter()
-        .filter_map(|function| construction::settled_fields(mir, function))
+        .filter_map(|function| settled_fields(mir, function))
         .collect();
     let defaults = defaults::RecordDefaults::of(mir);
     let chosen = defaults.fields_to_unset(mir, &settled);

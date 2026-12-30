@@ -1,0 +1,29 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "written", "unions": {"x": ["fast", "slow"]}, "definitions": [["x", {"text": "fast"}], ["x", {"text": "slow"}]], "asked": "x", "answer": "variants"},
+    {"name": "written_outside", "unions": {"x": ["fast", "slow"]}, "definitions": [["x", {"text": "fast"}], ["x", {"text": "off"}]], "asked": "x", "answer": "text"},
+    {"name": "given", "unions": {"x": ["fast", "slow"]}, "definitions": [["x", null]], "asked": "x", "answer": "text"},
+    {"name": "one_of_two_given", "unions": {"x": ["fast", "slow"]}, "definitions": [["x", {"text": "fast"}], ["x", null]], "asked": "x", "answer": "text"},
+    {"name": "tested", "unions": {"x": ["fast", "slow"]}, "definitions": [["x", {"tested": ["fast", "slow"]}]], "asked": "x", "answer": "variants"},
+    {"name": "tested_for_one", "unions": {"x": ["fast", "slow"]}, "definitions": [["x", {"tested": ["slow"]}]], "asked": "x", "answer": "variants"},
+    {"name": "tested_outside", "unions": {"x": ["fast", "slow"]}, "definitions": [["x", {"tested": ["fast", "off"]}]], "asked": "x", "answer": "text"},
+    {"name": "read", "unions": {"x": ["fast", "slow"], "y": ["fast", "slow"]}, "definitions": [["y", {"text": "fast"}], ["x", "y"]], "asked": "x", "answer": "variants"},
+    {"name": "read_of_given", "unions": {"x": ["fast", "slow"], "y": ["fast", "slow"]}, "definitions": [["y", null], ["x", "y"]], "asked": "x", "answer": "text"},
+    {"name": "read_the_other_way", "unions": {"x": ["fast", "slow"], "y": ["fast", "slow"]}, "definitions": [["x", {"text": "fast"}], ["y", "x"], ["y", null]], "asked": "x", "answer": "variants"},
+    {"name": "smaller_union_in_larger", "unions": {"x": ["fast", "off", "slow"], "y": ["fast", "slow"]}, "definitions": [["y", {"text": "fast"}], ["x", "y"], ["x", {"text": "off"}]], "asked": "x", "answer": "variants"},
+    {"name": "larger_union_in_smaller", "unions": {"x": ["fast", "off", "slow"], "y": ["fast", "slow"]}, "definitions": [["x", {"text": "fast"}], ["x", {"text": "off"}], ["y", "x"]], "asked": "y", "answer": "text"},
+    {"name": "larger_union_without_the_text", "unions": {"x": ["fast", "off", "slow"], "y": ["fast", "slow"]}, "definitions": [["x", {"text": "fast"}], ["y", "x"]], "asked": "y", "answer": "variants"},
+    {"name": "take_each_other", "unions": {"x": ["fast", "slow"], "y": ["fast", "slow"]}, "definitions": [["x", {"text": "fast"}], ["x", "y"], ["y", {"text": "slow"}], ["y", "x"]], "asked": "x", "answer": "variants"},
+    {"name": "take_each_other_and_given", "unions": {"x": ["fast", "slow"], "y": ["fast", "slow"]}, "definitions": [["x", {"text": "fast"}], ["x", "y"], ["y", "x"], ["y", null]], "asked": "x", "answer": "text"},
+    {"name": "three_away", "unions": {"x": ["fast", "slow"], "y": ["fast", "slow"], "z": ["fast", "slow"]}, "definitions": [["z", {"text": "off"}], ["y", "z"], ["x", "y"]], "asked": "x", "answer": "text"},
+    {"name": "three_away_fits", "unions": {"x": ["fast", "slow"], "y": ["fast", "slow"], "z": ["fast", "slow"]}, "definitions": [["z", {"text": "slow"}], ["y", "z"], ["x", "y"]], "asked": "x", "answer": "variants"},
+    {"name": "property", "unions": {"a.mode": ["fast", "slow"]}, "definitions": [["a.mode", {"text": "fast"}], ["a.mode", {"text": "slow"}]], "asked": "a.mode", "answer": "variants"},
+    {"name": "property_given", "unions": {"a.mode": ["fast", "slow"]}, "definitions": [["a.mode", {"text": "fast"}], ["a.mode", null]], "asked": "a.mode", "answer": "text"},
+    {"name": "property_in_a_variable", "unions": {"x": ["fast", "slow"], "a.mode": ["fast", "slow"]}, "definitions": [["a.mode", {"text": "fast"}], ["x", "a.mode"]], "asked": "x", "answer": "variants"},
+    {"name": "property_of_two_records", "unions": {"a.mode": ["fast", "slow"], "b.mode": ["fast", "slow"]}, "definitions": [["a.mode", {"text": "fast"}], ["b.mode", {"text": "slow"}]], "views": [["a", "b"]], "asked": "a.mode", "answer": "variants"},
+    {"name": "property_given_in_the_other", "unions": {"a.mode": ["fast", "slow"], "b.mode": ["fast", "slow"]}, "definitions": [["a.mode", {"text": "fast"}], ["b.mode", null]], "views": [["a", "b"]], "asked": "a.mode", "answer": "text"},
+    {"name": "property_given_in_an_unrelated_one", "unions": {"a.mode": ["fast", "slow"], "b.mode": ["fast", "slow"]}, "definitions": [["a.mode", {"text": "fast"}], ["b.mode", null]], "asked": "a.mode", "answer": "variants"},
+    {"name": "property_given_two_records_away", "unions": {"a.mode": ["fast", "slow"], "b.mode": ["fast", "slow"], "c.mode": ["fast", "slow"]}, "definitions": [["a.mode", {"text": "fast"}], ["c.mode", null], ["b.mode", {"text": "slow"}]], "views": [["a", "b"], ["c", "b"]], "asked": "a.mode", "answer": "text"}
+  ]
+}

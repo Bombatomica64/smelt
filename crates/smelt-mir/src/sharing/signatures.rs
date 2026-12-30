@@ -121,6 +121,7 @@ pub(super) fn is_handle(mir: &Mir, shared: &HashSet<Symbol>, ty: TypeId) -> bool
             | Type::FixedInt(_)
             | Type::BigInt
             | Type::String
+            | Type::Variants(_)
             | Type::PyStr
             | Type::Symbol
             | Type::PropKey

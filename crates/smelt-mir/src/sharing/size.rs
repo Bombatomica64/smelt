@@ -47,6 +47,7 @@ impl Sizes<'_> {
                 | Type::Int
                 | Type::Float
                 | Type::FixedInt(_)
+                | Type::Variants(_)
                 | Type::None(_)
                 | Type::Never,
             ) => 0,

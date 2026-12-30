@@ -58,6 +58,7 @@ mod library_signatures;
 mod library_system;
 mod list_copies;
 mod literal_types;
+mod literal_unions;
 mod loops;
 mod match_patterns;
 mod method_arguments;

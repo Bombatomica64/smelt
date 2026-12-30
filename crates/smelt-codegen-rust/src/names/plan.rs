@@ -13,6 +13,7 @@ use smelt_mir::{FuncId, HirOrigin, Mir, MirClass, MirFunction, MirInterface};
 
 use super::{NameScope, NameSpace, RustIdent, RustName, Spelling, render};
 use crate::EmitError;
+use crate::variant_enums::VariantNames;
 
 /// One generated type declaration: a crate-root struct and its impls.
 #[derive(Debug, Clone, Copy)]
@@ -91,6 +92,8 @@ pub(crate) struct RustNames {
     body_visible: Rc<HashSet<String>>,
     /// Struct fields by field symbol (see [`plan_fields`]).
     fields: HashMap<Symbol, RustIdent>,
+    /// The enums of the literal unions, by their number.
+    variants: Vec<VariantNames>,
 }
 
 impl RustNames {
@@ -128,6 +131,11 @@ impl RustNames {
             };
             types.insert(symbol, name);
         }
+        let variants: Vec<_> = mir
+            .variants
+            .iter()
+            .map(|union| VariantNames::claim(union, &mut types_scope))
+            .collect();
 
         let functions = plan_free_functions(mir, none_ty)?;
         let functions_by_name = functions
@@ -141,6 +149,7 @@ impl RustNames {
             functions
                 .values()
                 .chain(types.values())
+                .chain(variants.iter().map(|union| &union.name))
                 .map(RustName::as_str),
         );
         let fields = plan_fields(mir)?;
@@ -153,6 +162,7 @@ impl RustNames {
             statics,
             body_visible,
             fields,
+            variants,
         })
     }
 
@@ -161,6 +171,14 @@ impl RustNames {
         self.types
             .get(&symbol)
             .ok_or_else(|| EmitError::new("type name requested for an undeclared type"))
+    }
+
+    /// The names of the literal union with the number `union`.
+    pub(crate) fn variants(&self, union: u32) -> Result<&VariantNames, EmitError> {
+        usize::try_from(union)
+            .ok()
+            .and_then(|index| self.variants.get(index))
+            .ok_or_else(|| EmitError::new("internal: a literal union without a name"))
     }
 
     /// Claim a generated trait's name (`<Bound>Like`) in the type namespace.

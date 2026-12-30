@@ -469,6 +469,7 @@ impl Effects<'_> {
                 | Constant::Float(_)
                 | Constant::String(_)
                 | Constant::StringUnits(_)
+                | Constant::Variant(..)
                 | Constant::Undefined
                 | Constant::None => true,
                 Constant::BigInt(_) | Constant::PyInt(_) | Constant::Symbol(_) => false,
@@ -477,7 +478,12 @@ impl Effects<'_> {
         self.operand_type(operand).is_some_and(|ty| {
             matches!(
                 ty,
-                Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::String
+                Type::Bool
+                    | Type::Int
+                    | Type::Float
+                    | Type::FixedInt(_)
+                    | Type::Variants(_)
+                    | Type::String
             )
         })
     }
