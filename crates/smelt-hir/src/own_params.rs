@@ -21,7 +21,7 @@
 //! is put in may raise the height; interning the result renames the list again, and never
 //! what a signature inside lists.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ids::{Symbol, TypeId};
 use crate::ty::{FunctionType, Growing, Type, TypeInterner};
@@ -68,10 +68,18 @@ pub(crate) fn closed(table: &mut impl Table, function: &FunctionType) -> Option<
     let types = table.types();
     let parts = || function.params.iter().chain([&function.return_ty]);
     let mut mentioned = Vec::new();
+    let mut seen = HashSet::new();
     for part in parts() {
-        mentions(types, *part, &function.type_params, &mut mentioned);
+        mentions(
+            types,
+            *part,
+            &function.type_params,
+            (&mut mentioned, &mut seen),
+        );
     }
-    let height = parts().map(|part| height(types, *part)).max().unwrap_or(0);
+    seen.clear();
+    let heights = parts().map(|part| height(types, *part, &mut seen));
+    let height = heights.max().unwrap_or(0);
     let own: Vec<Symbol> = (0..)
         .zip(&mentioned)
         .map(|(position, _)| Symbol::own_param(height, position))
@@ -86,7 +94,8 @@ pub(crate) fn closed(table: &mut impl Table, function: &FunctionType) -> Option<
         };
         renamed.insert(*name, own);
     }
-    let mut rename = |part: &TypeId| stated_in(table, *part, &renamed);
+    let mut stated = Stated::new(table, &renamed);
+    let mut rename = |part: &TypeId| stated.of(*part);
     let params: Option<Vec<TypeId>> = function.params.iter().map(&mut rename).collect();
     let (Some(params), Some(return_ty)) = (params, rename(&function.return_ty)) else {
         return Some(Closed::Absent);
@@ -108,26 +117,35 @@ pub(crate) enum Closed {
 }
 
 /// Adds those of `listed` that `ty` mentions to `found`, in the order of their mentions.
-fn mentions(types: &TypeInterner, ty: TypeId, listed: &[Symbol], found: &mut Vec<Symbol>) {
+/// The types of a program share most of their parts, so each is looked into once: `seen`
+/// has those that were.
+fn mentions(
+    types: &TypeInterner,
+    ty: TypeId,
+    listed: &[Symbol],
+    (found, seen): (&mut Vec<Symbol>, &mut HashSet<TypeId>),
+) {
+    if !seen.insert(ty) {
+        return;
+    }
     match types.get(ty) {
         Some(Type::TypeParam { name }) => {
             if listed.contains(name) && !found.contains(name) {
                 found.push(*name);
             }
         }
-        Some(Type::Function(inner)) if !inner.type_params.is_empty() => {
-            let outer: Vec<Symbol> = listed
-                .iter()
-                .copied()
-                .filter(|name| !inner.type_params.contains(name))
-                .collect();
+        Some(Type::Function(inner)) if inner.type_params.iter().any(|own| listed.contains(own)) => {
+            let is_outer = |name: &Symbol| !inner.type_params.contains(name);
+            let outer: Vec<Symbol> = listed.iter().copied().filter(is_outer).collect();
+            // What is asked for differs in there, and so does what was looked into.
+            let mut seen_there = HashSet::new();
             for part in inner.params.iter().chain([&inner.return_ty]) {
-                mentions(types, *part, &outer, found);
+                mentions(types, *part, &outer, (found, &mut seen_there));
             }
         }
         Some(other) => {
             for part in other.children() {
-                mentions(types, part, listed, found);
+                mentions(types, part, listed, (found, seen));
             }
         }
         None => {}
@@ -135,42 +153,67 @@ fn mentions(types: &TypeInterner, ty: TypeId, listed: &[Symbol], found: &mut Vec
 }
 
 /// One more than the greatest height of a signature with parameters of its own in `ty`; 0
-/// where there is none.
-fn height(types: &TypeInterner, ty: TypeId) -> u32 {
+/// where there is none, or `ty` was `seen` before.
+fn height(types: &TypeInterner, ty: TypeId, seen: &mut HashSet<TypeId>) -> u32 {
+    if !seen.insert(ty) {
+        return 0;
+    }
     match types.get(ty) {
         // What is inside it is lower.
         Some(Type::Function(FunctionType { type_params, .. })) if !type_params.is_empty() => {
             type_params.first().map_or(0, |own| own.own_height() + 1)
         }
-        Some(other) => other
-            .children()
-            .map(|part| height(types, part))
-            .max()
-            .unwrap_or(0),
+        Some(other) => {
+            let parts = other.children().map(|part| height(types, part, seen));
+            parts.max().unwrap_or(0)
+        }
         None => 0,
     }
 }
 
-/// `ty` with the type `given` has for each parameter in its place.
-fn stated_in(
-    table: &mut impl Table,
-    ty: TypeId,
-    given: &HashMap<Symbol, TypeId>,
-) -> Option<TypeId> {
-    let Some(kind) = table.types().get(ty) else {
-        return Some(ty);
-    };
-    if let Type::TypeParam { name } = kind {
-        return Some(given.get(name).copied().unwrap_or(ty));
+/// Types with the type `given` has for each parameter in its place.
+struct Stated<'a, T> {
+    /// Where the parts come from.
+    table: &'a mut T,
+    /// The types by parameter.
+    given: &'a HashMap<Symbol, TypeId>,
+    /// What each type looked into became.
+    done: HashMap<TypeId, TypeId>,
+}
+
+impl<'a, T: Table> Stated<'a, T> {
+    /// No type looked into yet.
+    fn new(table: &'a mut T, given: &'a HashMap<Symbol, TypeId>) -> Self {
+        let done = HashMap::new();
+        Self { table, given, done }
     }
-    let kind = kind.clone();
-    let outer = kind.given_inside(given);
-    let given = outer.as_ref().unwrap_or(given);
-    let stated = kind.try_map_children(|part| stated_in(table, part, given))?;
-    if stated == kind {
-        Some(ty)
-    } else {
-        table.put(stated)
+
+    /// `ty` so; `None` where the table lacks it.
+    fn of(&mut self, ty: TypeId) -> Option<TypeId> {
+        if let Some(done) = self.done.get(&ty) {
+            return Some(*done);
+        }
+        let Some(kind) = self.table.types().get(ty) else {
+            return Some(ty);
+        };
+        if let Type::TypeParam { name } = kind {
+            return Some(self.given.get(name).copied().unwrap_or(ty));
+        }
+        let kind = kind.clone();
+        let outer = kind.given_inside(self.given);
+        let stated = if let Some(outer) = outer {
+            let mut inside = Stated::new(self.table, &outer);
+            kind.try_map_children(|part| inside.of(part))
+        } else {
+            kind.try_map_children(|part| self.of(part))
+        }?;
+        let id = if stated == kind {
+            ty
+        } else {
+            self.table.put(stated)?
+        };
+        self.done.insert(ty, id);
+        Some(id)
     }
 }
 
@@ -185,8 +228,9 @@ impl TypeInterner {
             .copied()
             .zip(given.iter().copied());
         let given: HashMap<Symbol, TypeId> = given.collect();
-        let mut stated =
-            |part: &TypeId| stated_in(&mut Growing(self), *part, &given).unwrap_or(*part);
+        let mut table = Growing(self);
+        let mut inside = Stated::new(&mut table, &given);
+        let mut stated = |part: &TypeId| inside.of(*part).unwrap_or(*part);
         FunctionType {
             type_params: Vec::new(),
             params: function.params.iter().map(&mut stated).collect(),
