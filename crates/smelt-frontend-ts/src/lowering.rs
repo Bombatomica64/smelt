@@ -774,6 +774,10 @@ fn predeclare_due_types(
     );
     builder.predeclare_class_method_fields(&program);
     builder.predeclare_interface_additions(&program);
+    // An alias may name a generic interface declared below it and leave out what
+    // that one defaults, so the defaults are read before the aliases, and again
+    // after them for a default that names an alias.
+    builder.collect_class_type_parameter_defaults(&program);
     builder.predeclare_type_items(&program, is_due);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
