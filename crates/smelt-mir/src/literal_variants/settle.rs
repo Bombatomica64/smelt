@@ -715,10 +715,11 @@ impl Rewriter<'_> {
             Terminator::Call {
                 callee, args, dest, ..
             } => {
+                let leading = callee.leading_arguments();
                 for (position, arg) in args.iter_mut().enumerate() {
-                    let union = match callee {
+                    let union = match &*callee {
                         Callee::Static(function, _) | Callee::BaseInit(function) => position
-                            .checked_sub(callee.leading_arguments())
+                            .checked_sub(leading)
                             .and_then(|at| self.program.parameter(*function, at)),
                         Callee::Indirect(_) | Callee::Op(..) | Callee::Builtin(_) => None,
                     };
