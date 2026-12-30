@@ -222,6 +222,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   value that is taken for a handle and is none loses the difference between a write that others see and one
   that they do not: a **wrong value**. That an answer the search calls the cheapest is so, where no
   conflicts certify it;
+- for the containers that keep an `Enum`'s members (`parted_containers.rs`, no theorem): that the flows of `classify.rs`
+  name every place a container goes to. A place it misses is a copy, where a write is lost. A library call is not one of
+  them: it is given a container to read;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.

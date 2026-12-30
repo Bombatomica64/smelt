@@ -129,6 +129,7 @@ mod object_text;
 mod options;
 mod packed_calls;
 pub(crate) mod param_scopes;
+mod parted_containers;
 pub(crate) mod place_types;
 mod prepared;
 mod presence_storage;
@@ -205,6 +206,7 @@ pub use options::{
     CrateKind, EmitOptions, GeneratedAllocator, PackageMetadata, ReleaseProfile, RustEdition,
 };
 
+pub use parted_containers::parted_classes;
 pub use prepared::{PreparedProgram, SettledProgram, asking_kept_properties};
 
 /// Measure how much of optimized MIR reaches Rust typed.

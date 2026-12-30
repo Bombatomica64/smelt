@@ -1,0 +1,6 @@
+['a', <Color.RED: 'red'>]
+[<Color.RED: 'red'>, 'a']
+['a', <Color.RED: 'red'>]
+['a', <Color.RED: 'red'>] {<Color.RED: 'red'>: 1} (<Color.RED: 'red'>, 1)
+[<Color.RED: 'red'>, <Color.RED: 'red'>]
+{<Color.RED: 'red'>: 2.5} [<Color.RED: 'red'>] red ['RED'] ['red!'] {'k': [<Color.RED: 'red'>]}

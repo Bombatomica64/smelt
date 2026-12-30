@@ -171,11 +171,19 @@ impl ProgramClasses {
     }
 
     /// The same program, with what the slots of `modules`, each its path and its
-    /// source, keep (`kept_members.rs`).
+    /// source, keep (`kept_members.rs`). No container keeps the classes `left_out`.
     #[must_use]
-    pub fn with_kept_members(mut self, modules: &[(String, String)]) -> Self {
-        self.kept_members = crate::kept_members::KeptMembers::read(modules.iter().map(|(path, source)| (path.as_str(), source.as_str())));
+    pub fn with_kept_members(mut self, modules: &[(String, String)], left_out: &std::collections::BTreeSet<String>) -> Self {
+        let texts = modules.iter().map(|(path, source)| (path.as_str(), source.as_str()));
+        self.kept_members = crate::kept_members::KeptMembers::read(texts, left_out);
         self
+    }
+
+    /// The classes whose instances some container keeps beside the type it is declared
+    /// with.
+    #[must_use]
+    pub const fn classes_in_containers(&self) -> &std::collections::BTreeSet<String> {
+        self.kept_members.contained()
     }
 
     /// The same program, with what its decorators may name.
@@ -368,7 +376,7 @@ impl ModuleBuilder<'_> {
             let mut program = ProgramClasses::default();
             program.add(stores);
             program.add_copied_stores();
-            program.kept_members = crate::kept_members::KeptMembers::of_modules(&[(self.path.clone(), module.clone())]);
+            program.kept_members = crate::kept_members::KeptMembers::of_modules(&[(self.path.clone(), module.clone())], &std::collections::BTreeSet::new());
             self.enter_program(std::rc::Rc::new(program));
         }
     }

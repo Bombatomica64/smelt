@@ -3,8 +3,8 @@
 //!
 //! The object stays what it was where the program asks for its class. On main the slot
 //! held the text or the `float` alone, and `isinstance(color, Color)` answered
-//! `False`. The items of a container keep the text only
-//! (`docs/python-differences.md`).
+//! `False`. So do the items of a container, in every place the container goes to
+//! (`smelt_codegen_rust::parted_classes`).
 
 use super::class_methods_across_modules::verified_modules;
 use crate::common::{TestResult, ensure};
@@ -34,11 +34,57 @@ fn a_member_in_a_slot_asked_for_its_class() -> TestResult {
     )
 }
 
-/// The recorded limit: a member is its text in a container and through a `Callable`,
-/// unless the container is declared with the class.
+/// Behaviour, against `CPython`: a member in a list, a set, a dictionary, a tuple and a
+/// `deque`, in containers inside others, and in those that no annotation declares.
 #[test]
-fn a_member_in_a_container_is_its_text() -> TestResult {
-    verified_difference("enum_member_in_a_container").map(drop)
+fn members_in_containers() -> TestResult {
+    verified_program("enum_member_in_a_container")?;
+    verified_program("enum_members_in_every_container")?;
+    verified_program("enum_members_as_keys")?;
+    verified_program("enum_members_shown_as_items")?;
+    verified_program("enum_members_in_inferred_attributes").map(drop)
+}
+
+/// Behaviour, against `CPython`: a container that goes on to another name, a field, a
+/// function, a closure, a table, a slice, an unpacking or an `Any` is still one
+/// container, and what is put in it at one place is there at the others.
+///
+/// Planted defects (2026-12-30, each restored after):
+/// PLANTS
+#[test]
+fn one_container_in_many_places() -> TestResult {
+    verified_program("enum_members_in_a_list_of_two_names")?;
+    verified_program("enum_members_in_lists_passed_on")?;
+    verified_program("enum_members_in_groups_of_lists")?;
+    verified_program("enum_members_in_lists_of_objects")?;
+    verified_program("enum_members_in_lists_read_as_any")?;
+    verified_program("enum_members_in_changed_lists").map(drop)
+}
+
+/// Behaviour, against `CPython`: containers given through functions held by others, and
+/// through functions and classes with type parameters.
+#[test]
+fn containers_through_calls() -> TestResult {
+    verified_program("enum_members_in_lists_behind_callables")?;
+    verified_program("enum_members_in_generic_containers").map(drop)
+}
+
+/// Behaviour, against `CPython`: the text of a dataclass and of a `NamedTuple` whose
+/// fields hold a member, and names that an unpacking makes.
+#[test]
+fn members_in_records_and_unpacked_names() -> TestResult {
+    verified_program("enum_members_in_shown_records")?;
+    verified_program("enum_members_in_named_tuples")?;
+    verified_program("enum_members_in_unpacked_names").map(drop)
+}
+
+/// The recorded limit: a container declared through an alias keeps the text. The places
+/// it goes to then disagree, so every container of the program does, and none is copied.
+#[test]
+fn a_container_behind_an_alias_keeps_the_text() -> TestResult {
+    verified_difference("enum_members_behind_an_alias")?;
+    verified_difference("enum_members_behind_an_alias_and_any")?;
+    verified_difference("enum_members_behind_an_iterated_alias").map(drop)
 }
 
 /// Behaviour, against `CPython`: parameters, defaults, answers, fields, properties,
