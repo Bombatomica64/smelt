@@ -42,7 +42,7 @@ reached through itself (`node = node.children[0]` in a loop copies the handle).
 | --- | --- |
 | `y = x`, `y = x.f` and `y = t[0]` of a tuple, same type; the first value of `y` or a later one | a site from the variable, or that part of it, to `y` |
 | `y = xs[i]`, an element of the type of `y` | an element from `xs` to `y`, at a site |
-| `y = x` narrowed to some records of its union, only to read one plain field (`arm_fields.rs`) | a look at `x`, then a new value for `y`: the field |
+| `y = x` narrowed to some records of its union, only to read one field that each of them stores (`arm_fields.rs`) | a look at `x`, then a new value for `y`: the field |
 | any other `y = op(..)` | what the operands say, then a new value for `y` |
 | an operand the operation holds on to, or makes its result of | a site into a name of its own that owns |
 | a value of a type parameter that the operation asks about | the same: the question is put to the erased value, and the conversion takes it |
@@ -113,13 +113,28 @@ longer is, and one for each way to name the list and each operation that runs pr
 
 A guard borrows the list for as long as the variable holds it, which can be longer than it is used. If nothing writes the
 list until the variable is assigned again or the function ends, it stays. Otherwise the generated code writes `drop(item)`
-after the last use (`sharing/views.rs`, by the rule of `loan.rs`, which `Loan` proves). That needs a statement to stand
-there, and every way there to hold the guard:
+after the last use (`sharing/views.rs`, by the rule of `loan.rs`, which `Loan` proves). That needs a statement, a call or
+a jump to stand there, and every way there to hold the guard:
 
 - a `return`, a `break` or a `continue` leaves by its own way, and the guard is given back on each;
 - a throw that the same function catches has no such place. The guard counts as used in the handler too. If that handler, or what
   follows it, writes the list, the local owns a copy: that choice is settled and the answer is looked for again;
 - a view of an element of a view borrows both lists. The inner one is given back first.
+
+## Two names for one element
+
+A name owns or refers in the whole function. `const key = keys[i]` can be needed after `key(a)`, which may write `keys`,
+while the other side of the `if` only reads `a[key]`: with one name every run pays for the copy. So before the
+translation, two passes over the MIR write the program with two names, as a hand port would
+(`let key = key.clone();` at the start of the one side):
+
+- `RepeatedTest` joins two `if`s in a row on one flag, so that the sides stay apart;
+- `OwnedOnOneSide` gives the side in which the list may be written (`ListWrites`) a name of its own, if nothing else
+  needs the element for longer than a look. A branch without an `else` gets an empty one: `else { drop(key); }`.
+  Where the other sides only throw, or the copy costs no more than a reference (`copy_costs`), one name is enough.
+
+They change no answer and need no trust: `other = key` is a site like any other, and the search decides which of the two
+own.
 
 ## References to a part of a variable
 
@@ -205,7 +220,7 @@ The best answer is, in this order (decided 28 December 2026):
 4. among those, the one with the fewest copies where the program has none today, so that the output does not
    move without a gain. Of two such places the copy is where a value is kept, not where a name is bound. An element
    is the exception to the first: it is copied where it is kept and not where it is read, unless every way on from
-   the read keeps it;
+   the read keeps it. An argument for a parameter that may be taken by reference is not kept;
 5. the one found first when the choices are tried in the order of the program.
 
 Nothing depends on a hash order or a clock, so the answer does not change from one run to the next.

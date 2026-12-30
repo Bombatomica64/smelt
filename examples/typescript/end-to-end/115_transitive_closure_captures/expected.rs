@@ -924,7 +924,7 @@ fn main() {
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_captured_closure_arg_0 = smelt_captured_closure_arg_0.clone();
     move || {
-    let mut part: JsString;
+    let mut part: ::std::cell::Ref<'_, JsString>;
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: bool;
@@ -936,13 +936,13 @@ fn main() {
     _smelt_tmp_5 = smelt_captured_closure_arg_0.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    part = smelt_captured_closure_arg_0.borrow()[_smelt_tmp_4].clone();
+    part = ::std::cell::Ref::map(smelt_captured_closure_arg_0.borrow(), |smelt_list| &smelt_list[_smelt_tmp_4]);
     _smelt_tmp_7 = out == "";
     if _smelt_tmp_7 {
-    _smelt_tmp_8 = part;
+    _smelt_tmp_8 = (*part).clone();
     } else {
     _smelt_tmp_9 = out + &closure_arg_0;
-    _smelt_tmp_8 = _smelt_tmp_9 + &part;
+    _smelt_tmp_8 = _smelt_tmp_9 + &(*part);
     }
     out = _smelt_tmp_8;
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
