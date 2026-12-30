@@ -1,0 +1,30 @@
+member host
+by name none/none,none
+deep none
+in operations none,none/2,1/none
+from places none,none,none,none
+as members the record
+caught caught,none
+arrow host+none/host+none
+items none none,none none none
+closures none none none
+kept none none
+call none+first+first none+given+none
+apply none+second+second none+given+none
+bind none+third+third none+given+none
+bound callback bound bound,bound none
+handed on owner+none+owner inner+none+inner
+thrown 1 none none
+thrown 2 none none
+generator none,none,none,lazy,none
+stepped none,none
+class none+box+none none none none+box+none none
+setter new none
+getter none text none json "none"
+constructed none,instance
+untyped list none,none none,none
+async generator none none,none,flow
+async none,none,none
+async method none,waits,none
+both none,waits,none none,none,none none,none,none
+then none
