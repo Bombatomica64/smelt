@@ -333,9 +333,9 @@ impl StrayPlan {
         plan.find_in_dictionaries(mir, views);
         let keys = OpenKeys::of(mir);
         plan.find_in_open_records(mir, &keys);
-        for (record, written) in crate::untyped_names::written_properties(mir, &keys) {
+        for (record, written) in &views.other_names().written {
             plan.stored
-                .extend(written.into_iter().map(|field| (record.0, field.0)));
+                .extend(written.iter().map(|field| (record.0, field.0)));
         }
         for (record, absent) in crate::absent_properties::kept_absences(mir) {
             plan.stored

@@ -176,6 +176,7 @@ use crate::generic_lifting::holds_bare_function;
 use crate::rust::RustExpr;
 use crate::stray_storage::Crossing;
 use crate::union_arm_fit::RecordFacts;
+use crate::untyped_names::OtherNames;
 
 pub(crate) mod cases;
 mod code;
@@ -1257,9 +1258,8 @@ pub(crate) struct StructuralViews {
     /// The targets with a trait object some `instanceof` asks for the class behind it
     /// ([`instance_of`]).
     names_class: HashSet<Symbol>,
-    /// Whether a container is stored to at another type than its own
-    /// ([`smelt_mir::seen_at::stores_through_a_wider_name`]).
-    has_wider_names: bool,
+    /// What the program does to its objects through names of another type.
+    other_names: OtherNames,
 }
 
 /// Whether the record `name` declares type parameters.
@@ -1275,12 +1275,12 @@ fn settle_open_edges(
     edges: &mut BTreeSet<(usize, usize)>,
     mut open: BTreeSet<(usize, usize)>,
     name_at: &impl Fn(usize) -> Option<Symbol>,
-    has_wider_names: bool,
+    others: &OtherNames,
 ) -> HashSet<(Symbol, Symbol)> {
     if open.is_empty() {
         return HashSet::new();
     }
-    let mut shared = crate::classify::references_besides_views(mir, has_wider_names);
+    let mut shared = crate::classify::references_besides_views(mir, others);
     for (from, to) in edges.iter() {
         shared.extend([name_at(*from), name_at(*to)].into_iter().flatten());
     }
@@ -1596,8 +1596,8 @@ impl StructuralViews {
             edges.remove(&refused);
             open_edges.remove(&refused);
         }
-        let has_wider_names = smelt_mir::seen_at::stores_through_a_wider_name(mir);
-        let copies = settle_open_edges(mir, &mut edges, open_edges, &name_at, has_wider_names);
+        let other_names = OtherNames::of(mir);
+        let copies = settle_open_edges(mir, &mut edges, open_edges, &name_at, &other_names);
         let records = nested::Records {
             mir,
             order: &order,
@@ -1773,7 +1773,7 @@ impl StructuralViews {
                 .filter(|record| !closed.contains(record))
                 .collect(),
             closed,
-            has_wider_names,
+            other_names,
         };
         crate::view_retarget::settle(mir, &views, &mut retargets);
         for target in &retargets {
@@ -1787,7 +1787,12 @@ impl StructuralViews {
 
     /// Whether a container is stored to at another type than its own.
     pub(crate) const fn has_wider_names(&self) -> bool {
-        self.has_wider_names
+        self.other_names.store_wider
+    }
+
+    /// What the program does to its objects through names of another type.
+    pub(crate) const fn other_names(&self) -> &OtherNames {
+        &self.other_names
     }
 
     /// Whether a handle of the view target `name` may wrap one at other type

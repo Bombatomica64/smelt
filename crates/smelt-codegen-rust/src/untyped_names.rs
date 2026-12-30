@@ -58,17 +58,39 @@ use crate::untyped_records::{Taken, Temporaries, literal_records, only_prints, p
 #[cfg(test)]
 mod tests;
 
-/// The properties that a write through a name without a type may leave without a value
-/// of their type, `keys` being the program's writes, of each record whose objects can
-/// have such a name.
-pub(crate) fn written_properties(
-    mir: &Mir,
-    keys: &OpenKeys<'_>,
-) -> HashMap<Symbol, HashSet<Symbol>> {
-    if !keys.has_untyped_writes() {
-        return HashMap::new();
+/// By record, some of its properties.
+type Properties = HashMap<Symbol, HashSet<Symbol>>;
+
+/// What a program does to its objects through names of another type than theirs. It is
+/// found once, with the views (`crate::structural_views`).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OtherNames {
+    /// Whether a container is stored to at another type than its own
+    /// ([`smelt_mir::seen_at::stores_through_a_wider_name`]).
+    pub(crate) store_wider: bool,
+    /// The properties that a write through a name without a type may leave without a
+    /// value of their type, of each record whose objects can have such a name.
+    pub(crate) written: Properties,
+}
+
+impl OtherNames {
+    /// Those of `mir`.
+    pub(crate) fn of(mir: &Mir) -> Self {
+        Self {
+            store_wider: smelt_mir::seen_at::stores_through_a_wider_name(mir),
+            written: written_properties(mir),
+        }
     }
-    let written = |record| {
+}
+
+/// See [`OtherNames::written`]. Which records have such a name is the costly question:
+/// it is only asked about a program whose writes may change a property.
+fn written_properties(mir: &Mir) -> Properties {
+    let keys = OpenKeys::of(mir);
+    if !keys.has_untyped_writes() {
+        return Properties::new();
+    }
+    let written = |record: Symbol| {
         let fields = crate::structural_views::view_source_fields(mir, record)?;
         let found: HashSet<_> = fields
             .into_iter()
@@ -79,7 +101,14 @@ pub(crate) fn written_properties(
             .collect();
         (!found.is_empty()).then_some((record, found))
     };
-    of(mir).into_iter().filter_map(written).collect()
+    let classes = mir.classes.iter().map(|class| class.name);
+    let interfaces = mir.interfaces.iter().map(|shape| shape.name);
+    let mut found: Properties = classes.chain(interfaces).filter_map(written).collect();
+    if !found.is_empty() {
+        let named = of(mir);
+        found.retain(|record, _| named.contains(record));
+    }
+    found
 }
 
 /// The record types of `mir` whose objects may have a name without a type; see the
