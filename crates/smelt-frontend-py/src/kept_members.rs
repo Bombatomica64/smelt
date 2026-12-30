@@ -37,6 +37,7 @@
     reason = "the lowering reads what this module finds"
 )]
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
@@ -44,7 +45,9 @@ use ruff_python_ast::{CmpOp, Expr, ModModule, Parameters, Pattern, Stmt};
 use ruff_text_size::Ranged;
 use ruff_text_size::TextRange;
 
-use crate::lowering::ModuleBuilder;
+use crate::lowering::{
+    ModuleBuilder, TypedDicts, typed_dict_names, with_functional_typed_dicts_written,
+};
 
 /// The class of a value that is an `int` and in a slot for a `float`.
 const INT: &str = "int";
@@ -79,6 +82,18 @@ const CONTAINERS: &[&str] = &[
     "sorted",
     "dict",
     "deque",
+];
+
+/// What is written around a type and is no container of it.
+const NO_CONTAINERS: &[&str] = &[
+    "Optional",
+    "Union",
+    "Annotated",
+    "ClassVar",
+    "Final",
+    "NotRequired",
+    "ReadOnly",
+    "Required",
 ];
 
 /// The methods of a container that answer an item of it, or a copy.
@@ -230,6 +245,8 @@ struct Slots {
     classes: BTreeMap<String, Vec<Constructed>>,
     /// The names of the program's functions.
     functions: HashSet<String>,
+    /// The keys that the `TypedDict`s of the program declare, each an attribute here.
+    keys: HashSet<String>,
     /// How many containers each slot nests, none for one that holds no container.
     depths: BTreeMap<Slot, i8>,
 }
@@ -316,7 +333,15 @@ impl KeptMembers {
 
     /// Read the parsed `modules`. No container keeps the classes `left_out`.
     pub(crate) fn of_modules(modules: &[(String, ModModule)], left_out: &BTreeSet<String>) -> Self {
-        let mut slots = Slots::default();
+        let written = modules.iter().map(|(_, module)| {
+            with_functional_typed_dicts_written(module, &typed_dict_names(module))
+                .map_or(Cow::Borrowed(module), Cow::Owned)
+        });
+        let bodies = written.collect::<Vec<_>>();
+        let mut slots = Slots {
+            keys: TypedDicts::read(bodies.iter().map(AsRef::as_ref)).keys(),
+            ..Slots::default()
+        };
         let mut declared_in = HashMap::new();
         for (path, module) in modules {
             for class in slots.read_enums(&module.body, "") {
@@ -324,7 +349,7 @@ impl KeptMembers {
             }
         }
         let mut functions = 0;
-        for (index, (_, module)) in modules.iter().enumerate() {
+        for (index, module) in bodies.iter().enumerate() {
             let mut reader = Reader {
                 slots: &mut slots,
                 module: index,
@@ -1009,9 +1034,9 @@ impl Reader<'_> {
                     declared.names.push((name.id.to_string(), name.range));
                 }
                 Expr::Subscript(subscript) => {
-                    let is_choice =
-                        matches!(last_name(&subscript.value), Some("Optional" | "Union"));
-                    let depth = around.saturating_add(i8::from(!is_choice));
+                    let is_around = last_name(&subscript.value)
+                        .is_some_and(|name| NO_CONTAINERS.contains(&name));
+                    let depth = around.saturating_add(i8::from(!is_around));
                     declared.depth = declared.depth.max(depth.min(DEEPEST));
                     let named = self.declared_name(&subscript.value).map(str::to_owned);
                     declared.named.extend(named.map(|name| (name, around)));
@@ -1053,6 +1078,18 @@ impl Reader<'_> {
             .declared
             .contains_key(&Slot::Alias(base.to_owned()));
         is_alias.then(|| (target.id.as_str(), assign.value.as_ref()))
+    }
+
+    /// The slot of the entry `key` of a `TypedDict`, where one declares it.
+    fn entry(&self, key: &Expr) -> Option<Slot> {
+        let named = key.as_string_literal_expr()?.value.to_str();
+        let is_declared = self.slots.keys.contains(named);
+        is_declared.then(|| Slot::Attribute(named.to_owned()))
+    }
+
+    /// Where the entry `key` of a `TypedDict` comes from, seen from its value.
+    fn entry_origin(&self, key: &Expr) -> Option<Origin> {
+        self.entry(key).map(|slot| Source::Slot(slot).into())
     }
 
     /// The slot the name `name` reads.
@@ -1240,7 +1277,10 @@ impl Reader<'_> {
             Expr::Subscript(subscript) if subscript.slice.is_slice_expr() => {
                 self.origins(&subscript.value)
             }
-            Expr::Subscript(subscript) => self.origins_at(&subscript.value, -1),
+            Expr::Subscript(subscript) => {
+                let items = self.origins_at(&subscript.value, -1).into_iter();
+                items.chain(self.entry_origin(&subscript.slice)).collect()
+            }
             Expr::If(choice) => [&choice.body, &choice.orelse]
                 .into_iter()
                 .flat_map(|side| self.origins(side))
@@ -1259,8 +1299,12 @@ impl Reader<'_> {
             Expr::Dict(dict) => dict
                 .items
                 .iter()
-                .flat_map(|item| item.key.iter().chain([&item.value]))
-                .flat_map(|part| self.origins_at(part, 1))
+                .flat_map(|item| {
+                    let parts = item.key.iter().chain([&item.value]);
+                    let entry = item.key.as_ref().and_then(|key| self.entry_origin(key));
+                    let origins = parts.flat_map(|part| self.origins(part)).chain(entry);
+                    origins.map(|origin| origin.within(1))
+                })
                 .collect(),
             Expr::ListComp(made) => self.origins_at(&made.elt, 1),
             Expr::SetComp(made) => self.origins_at(&made.elt, 1),
@@ -1358,6 +1402,7 @@ impl Reader<'_> {
             };
             origins.extend(self.origins_at(&method.value, level));
             origins.extend(self.all_origins(given));
+            origins.extend(given.first().and_then(|key| self.entry_origin(key)));
         }
         origins
     }
@@ -1427,6 +1472,9 @@ impl Reader<'_> {
                 return self.assign(&subscript.value, value, level);
             }
             Expr::Subscript(subscript) => {
+                if let Some(entry) = self.entry(&subscript.slice) {
+                    self.store_at(&entry, value, level);
+                }
                 let around = level.saturating_add(1);
                 self.assign(&subscript.value, value, around);
                 self.put_item(&subscript.value, value);
@@ -1452,7 +1500,13 @@ impl Reader<'_> {
         let slot = match target {
             Expr::Name(name) => self.named(name.id.as_str()),
             Expr::Attribute(attribute) => Slot::Attribute(attribute.attr.to_string()),
-            Expr::Subscript(inner) => return self.put_item(&inner.value, value),
+            Expr::Subscript(inner) => {
+                self.put_item(&inner.value, value);
+                match self.entry(&inner.slice) {
+                    Some(entry) => entry,
+                    None => return,
+                }
+            }
             _ => return,
         };
         for origin in self.origins(value) {
@@ -1921,6 +1975,14 @@ impl<'a> Visitor<'a> for Reader<'_> {
                     );
                     let question = if is_repr { Asked::Object } else { Asked::Items };
                     self.ask(&shown.expression, &question);
+                }
+            }
+            Expr::Dict(display) => {
+                for item in &display.items {
+                    let entry = item.key.as_ref().and_then(|key| self.entry(key));
+                    if let Some(entry) = entry {
+                        self.store(&entry, &item.value);
+                    }
                 }
             }
             Expr::ListComp(made) => self.comprehension(&made.generators),
