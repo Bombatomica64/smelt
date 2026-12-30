@@ -537,7 +537,7 @@ impl FunctionEmitter<'_> {
                     Rvalue::UnknownCast { .. }
                         if let Some(projection) = self.union_projection(*dest) =>
                     {
-                        self.project_union_field(projection)?
+                        self.project_union_field(projection)?.into_string()
                     }
                     // A base initializer copy is handed its instance: the
                     // constructor's allocation of `this` becomes the receiver.

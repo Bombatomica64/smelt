@@ -33,6 +33,8 @@ mod views;
 
 use region::Region;
 
+use crate::{LocalId, Rvalue};
+
 pub use facts::Facts;
 pub use measure::{Lender, Measured, Tried, measure};
 pub use table::{Class, Handed, Least, Obstacle, Position, References, Row, Table, Witness};
@@ -46,6 +48,14 @@ mod shared_cases;
 mod translate_tests;
 #[cfg(test)]
 mod views_tests;
+
+/// Whether `operation` holds on to the whole value of `local`.
+pub(crate) fn holds(operation: &Rvalue, local: LocalId) -> bool {
+    let held = uses::Held::by(operation);
+    let mut is_held = false;
+    operation.reads(|operand| is_held |= operand.local() == Some(local) && held.holds(operand));
+    is_held
+}
 
 /// A name of one function: a local, a parameter, or the place that a store, a
 /// `return` or an argument fills. Numbered in each function, parameters first.

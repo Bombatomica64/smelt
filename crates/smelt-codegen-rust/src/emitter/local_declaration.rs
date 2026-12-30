@@ -62,7 +62,7 @@ impl FunctionEmitter<'_> {
             return Ok(RustType::raw(self.keyed_local_type(record)?));
         }
         if let Some(projection) = self.union_projection(local) {
-            return self.rendered_type(projection.ty);
+            return self.rendered_type(self.projected_field_type(projection)?);
         }
         if let Some(view) = self.element_view_type(local, ty)? {
             return Ok(view);
