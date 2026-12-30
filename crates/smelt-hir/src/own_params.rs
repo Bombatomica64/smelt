@@ -1,0 +1,215 @@
+//! The type parameters a signature declares for itself.
+//!
+//! ```ts
+//! type Same = <V>(value: V) => V;
+//! ```
+//!
+//! `V` belongs to the type, not to the code around it: each call says anew what it is, and
+//! `<U>(value: U) => U` is the same type. While a signature is lowered its parameters are
+//! the symbols they are declared by. When the table gets the function type it renames those
+//! that [`FunctionType::type_params`] lists to symbols the program does not declare
+//! ([`Symbol::own_param`]), so that one signature has one id however it is spelled:
+//!
+//! - the *position* is that of the first mention, so neither the order of the list nor a
+//!   parameter that nothing mentions tells two types apart;
+//! - the *height* is 0 where no signature with parameters of its own is inside, and
+//!   otherwise one more than the greatest inside. It is counted from the inside: a nested
+//!   signature is then the type it is alone.
+//!
+//! A signature's own parameter therefore never has the symbol of one listed inside it, nor
+//! of a declared one, so a type put in for a parameter mentions none that is captured. What
+//! is put in may raise the height; interning the result renames the list again, and never
+//! what a signature inside lists.
+
+use std::collections::HashMap;
+
+use crate::ids::{Symbol, TypeId};
+use crate::ty::{FunctionType, Growing, Type, TypeInterner};
+
+/// The mark of a symbol that stands for a signature's own type parameter.
+const OWN_PARAM: u32 = 1 << 31;
+
+/// How many bits of such a symbol are the position.
+const POSITION_BITS: u32 = 16;
+
+impl Symbol {
+    /// The type parameter at `position` of a signature of the given `height`.
+    #[must_use]
+    pub const fn own_param(height: u32, position: u32) -> Self {
+        Self(OWN_PARAM | (height << POSITION_BITS) | position)
+    }
+
+    /// Whether this is a type parameter some signature lists, and not one of the program.
+    #[must_use]
+    pub const fn is_own_param(self) -> bool {
+        self.0 & OWN_PARAM != 0
+    }
+
+    /// The height of the signature that lists this parameter.
+    const fn own_height(self) -> u32 {
+        (self.0 & !OWN_PARAM) >> POSITION_BITS
+    }
+}
+
+/// How a renamed part gets its id: `None` where the table lacks it and may not grow.
+pub(crate) trait Table {
+    /// The table.
+    fn types(&self) -> &TypeInterner;
+    /// The id of `ty`.
+    fn put(&mut self, ty: Type) -> Option<TypeId>;
+}
+
+/// `function` with its own parameters named by height and position; `None` where that is
+/// what it has, or it lists none.
+pub(crate) fn closed(table: &mut impl Table, function: &FunctionType) -> Option<Closed> {
+    if function.type_params.is_empty() {
+        return None;
+    }
+    let types = table.types();
+    let parts = || function.params.iter().chain([&function.return_ty]);
+    let mut mentioned = Vec::new();
+    for part in parts() {
+        mentions(types, *part, &function.type_params, &mut mentioned);
+    }
+    let height = parts().map(|part| height(types, *part)).max().unwrap_or(0);
+    let own: Vec<Symbol> = (0..)
+        .zip(&mentioned)
+        .map(|(position, _)| Symbol::own_param(height, position))
+        .collect();
+    if own == function.type_params && own == mentioned {
+        return None;
+    }
+    let mut renamed = HashMap::new();
+    for (name, own) in mentioned.iter().zip(&own) {
+        let Some(own) = table.put(Type::TypeParam { name: *own }) else {
+            return Some(Closed::Absent);
+        };
+        renamed.insert(*name, own);
+    }
+    let mut rename = |part: &TypeId| stated_in(table, *part, &renamed);
+    let params: Option<Vec<TypeId>> = function.params.iter().map(&mut rename).collect();
+    let (Some(params), Some(return_ty)) = (params, rename(&function.return_ty)) else {
+        return Some(Closed::Absent);
+    };
+    Some(Closed::As(FunctionType {
+        type_params: own,
+        params,
+        return_ty,
+        ..function.clone()
+    }))
+}
+
+/// What [`closed`] made of a signature.
+pub(crate) enum Closed {
+    /// The signature with its parameters renamed.
+    As(FunctionType),
+    /// The table has no type for one of its parts, so none for the signature.
+    Absent,
+}
+
+/// Adds those of `listed` that `ty` mentions to `found`, in the order of their mentions.
+fn mentions(types: &TypeInterner, ty: TypeId, listed: &[Symbol], found: &mut Vec<Symbol>) {
+    match types.get(ty) {
+        Some(Type::TypeParam { name }) => {
+            if listed.contains(name) && !found.contains(name) {
+                found.push(*name);
+            }
+        }
+        Some(Type::Function(inner)) if !inner.type_params.is_empty() => {
+            let outer: Vec<Symbol> = listed
+                .iter()
+                .copied()
+                .filter(|name| !inner.type_params.contains(name))
+                .collect();
+            for part in inner.params.iter().chain([&inner.return_ty]) {
+                mentions(types, *part, &outer, found);
+            }
+        }
+        Some(other) => {
+            for part in other.children() {
+                mentions(types, part, listed, found);
+            }
+        }
+        None => {}
+    }
+}
+
+/// One more than the greatest height of a signature with parameters of its own in `ty`; 0
+/// where there is none.
+fn height(types: &TypeInterner, ty: TypeId) -> u32 {
+    match types.get(ty) {
+        // What is inside it is lower.
+        Some(Type::Function(FunctionType { type_params, .. })) if !type_params.is_empty() => {
+            type_params.first().map_or(0, |own| own.own_height() + 1)
+        }
+        Some(other) => other
+            .children()
+            .map(|part| height(types, part))
+            .max()
+            .unwrap_or(0),
+        None => 0,
+    }
+}
+
+/// `ty` with the type `given` has for each parameter in its place.
+fn stated_in(
+    table: &mut impl Table,
+    ty: TypeId,
+    given: &HashMap<Symbol, TypeId>,
+) -> Option<TypeId> {
+    let Some(kind) = table.types().get(ty) else {
+        return Some(ty);
+    };
+    if let Type::TypeParam { name } = kind {
+        return Some(given.get(name).copied().unwrap_or(ty));
+    }
+    let kind = kind.clone();
+    let outer = kind.given_inside(given);
+    let given = outer.as_ref().unwrap_or(given);
+    let stated = kind.try_map_children(|part| stated_in(table, part, given))?;
+    if stated == kind {
+        Some(ty)
+    } else {
+        table.put(stated)
+    }
+}
+
+impl TypeInterner {
+    /// The signature `function` is where its own type parameters are `given`, in the order
+    /// it lists them: what a call of it takes and answers, or a body written for it has.
+    #[must_use]
+    pub fn opened(&mut self, function: &FunctionType, given: &[TypeId]) -> FunctionType {
+        let given = function
+            .type_params
+            .iter()
+            .copied()
+            .zip(given.iter().copied());
+        let given: HashMap<Symbol, TypeId> = given.collect();
+        let mut stated =
+            |part: &TypeId| stated_in(&mut Growing(self), *part, &given).unwrap_or(*part);
+        FunctionType {
+            type_params: Vec::new(),
+            params: function.params.iter().map(&mut stated).collect(),
+            return_ty: stated(&function.return_ty),
+            ..function.clone()
+        }
+    }
+}
+
+impl Type {
+    /// What is put in for type parameters inside this type: `None` for `given` itself, and
+    /// otherwise that without the parameters this signature lists.
+    fn given_inside(&self, given: &HashMap<Symbol, TypeId>) -> Option<HashMap<Symbol, TypeId>> {
+        let Self::Function(FunctionType { type_params, .. }) = self else {
+            return None;
+        };
+        if type_params.iter().all(|own| !given.contains_key(own)) {
+            return None;
+        }
+        let outer = given.iter().filter(|(name, _)| !type_params.contains(name));
+        Some(outer.map(|(name, value)| (*name, *value)).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests;
