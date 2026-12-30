@@ -892,7 +892,7 @@ impl<'mir> Search<'mir> {
             .zip(args)
             .filter_map(|(param, operand)| {
                 let declared = function.as_mir_body().local_decl(*param)?.ty;
-                let here = crate::place_types::operand_ty(self.mir, body.locals, operand)?;
+                let here = crate::place_types::settled_ty(self.mir, body.locals, operand.place()?)?;
                 Some((declared, here))
             });
         self.converting

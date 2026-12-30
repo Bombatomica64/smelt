@@ -127,6 +127,20 @@ function moves<T, U>(items: T[], other: U): string {
   moved<T, U>(list, all);
   return all.map((each) => (each === undefined ? "absent" : "there")).join();
 }
+// A field is of the type its record has here: `box.value` is a `T`, not a `V`.
+interface Box<V> {
+  value: V;
+}
+function crosses<A, B>(from: A, into: B[]): void {
+  into.push(from as unknown as B);
+}
+function throughAField<T, U>(box: Box<T>, items: T[], into: U[]): string {
+  box.value = items[items.length]!;
+  crosses(box.value, into);
+  let said = "";
+  for (const item of into) said += item === undefined ? "absent " : "there ";
+  return said;
+}
 console.log(pushed<string, string>(["a"], "b"), pushed<number, number>([1], 2));
 console.log(literal<string, string>(["a"], "b"), literal<number, number>([1], 2));
 console.log(mapped<string, string>(["a"], "b"), mapped<number, number>([1], 2));
@@ -140,3 +154,4 @@ console.log(narrows(["a"], "b", yes), narrows([1], 2, yes), two(["a"], "b"), two
 console.log(chosen(["a"], "b"), chosen([1], 2), united<string, string>(["a"], "b"), united<string, number>([1], 2), any(["a"], "b"), any([1], 2));
 console.log(same(["a"], "b"), same([1], 2), inList([1], 2));
 console.log(called(["a"], "b"), called([1], 2), loosened(["a"], "b"), loosened([1], 2), moves(["a"], "b"), moves([1], 2));
+console.log(throughAField({ value: "a" }, ["a"], ["b"]));

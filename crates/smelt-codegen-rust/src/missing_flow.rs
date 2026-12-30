@@ -219,12 +219,13 @@ impl MissingFlow {
     /// Close what a value may become over every step, once every body is added.
     /// Any value may be put in an erased place.
     fn close_ways(&mut self) {
-        let every: HashSet<Kind> = self.storing.values().flatten().copied().collect();
-        for kind in &every {
+        for kind in self.storing.values().flatten() {
             self.ways.entry(*kind).or_default().insert(None);
         }
+        // Of every kind that has a step, one no variable here stores included: a
+        // step that is lost would be found again without end.
         let steps = std::mem::take(&mut self.ways);
-        for kind in every {
+        for kind in steps.keys().copied() {
             let mut pending = vec![kind];
             let mut found = HashSet::new();
             while let Some(next) = pending.pop() {
