@@ -6153,10 +6153,6 @@ pub(crate) fn first(tagged: &Tagged<JsString, f64>) -> JsString {
 pub(crate) fn paths(req: &Request) -> JsString {
     let _smelt_tmp_1: (SmeltList<(JsString, JsString)>,) = req.__smelt_get___smelt_symbol_unique__at_663();
     let _smelt_tmp_2: SmeltList<(JsString, JsString)> = Into::<SmeltList<_>>::into(_smelt_tmp_1.0);
-    let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: (JsString, JsString), _arg0: f64, _arg1: &SmeltList<(JsString, JsString)>| {
-    let path: JsString = closure_arg_0.1;
-    path
-    });
     let _smelt_tmp_4: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, JsString), _arg0: f64, _arg1: &SmeltList<(JsString, JsString)>| {
     let path: JsString = closure_arg_0.1;
     path

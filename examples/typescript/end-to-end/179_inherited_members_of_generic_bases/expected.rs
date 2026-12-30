@@ -6858,10 +6858,6 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Base<T>
     return _smelt_tmp_2;
     }
     fn map(&self, fn_: &dyn Fn(&T) -> JsString) -> SmeltList<JsString> {
-    let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
-    let _smelt_tmp_2: JsString = fn_(closure_arg_0);
-    _smelt_tmp_2
-    });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
@@ -6908,10 +6904,6 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<
     return _smelt_tmp_2;
     }
     fn map(&self, fn_: &dyn Fn(&SmeltList<T>) -> JsString) -> SmeltList<JsString> {
-    let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<T>, _arg0: f64, _arg1: &SmeltList<SmeltList<T>>| {
-    let _smelt_tmp_2: JsString = fn_(closure_arg_0);
-    _smelt_tmp_2
-    });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<T>, _arg0: f64, _arg1: &SmeltList<SmeltList<T>>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
@@ -6969,10 +6961,6 @@ impl Leaf {
     return _smelt_tmp_2;
     }
     fn map(&self, fn_: &dyn Fn(&SmeltList<JsString>) -> JsString) -> SmeltList<JsString> {
-    let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: f64, _arg1: &SmeltList<SmeltList<JsString>>| {
-    let _smelt_tmp_2: JsString = fn_(closure_arg_0);
-    _smelt_tmp_2
-    });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: f64, _arg1: &SmeltList<SmeltList<JsString>>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
@@ -7024,10 +7012,6 @@ impl Nums {
     return _smelt_tmp_2;
     }
     fn map(&self, fn_: &dyn Fn(f64) -> JsString) -> SmeltList<JsString> {
-    let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
-    let _smelt_tmp_2: JsString = fn_(closure_arg_0);
-    _smelt_tmp_2
-    });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2

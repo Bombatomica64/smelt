@@ -25,7 +25,7 @@ fn present (FuncId(1)) -> List<String>
   bb0:
     %3 = closure ClosureId(0) [copy %0]
     %2 = move %3
-    %4 = closure ClosureId(1) [copy %0, copy %2]
+    %4 = closure ClosureId(1) [move %0, move %2]
     %5 = list_filter move %1, move %4
     return move %5
 

@@ -44,7 +44,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence", "sharing")
+              "installed", "open", "turns", "presence", "loans", "sharing")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -59,6 +59,8 @@ TUPLE_ANSWERS = ("value", "shared")
 # How many steps into a value a path names (`NAMED_STEPS` in shared_tuples.rs).
 NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
+LOAN_ACTIONS = ("read", "use", "wait")
+LOAN_ANSWERS = ("place", "copy")
 PRESENCE_ABSENT = {"null": "(Presence.only Presence.null)", "undefined": "(Presence.only Presence.undefined)",
                    "both": "Presence.both"}
 PRESENCE_ANSWERS = {"present": "true", "unproved": "false"}
@@ -360,6 +362,35 @@ def render_captures(case):
     body = ", ".join(f"({steps}, {following})" for steps, following in blocks)
     # Each round but the last visits a block more, so this many always suffice.
     return f"capture {len(blocks) + 1} [ {body} ] {' '.join(blocks[0])} ≡ {case['answer']}"
+
+
+def numbers_list(values):
+    """A list of natural numbers in AnTT."""
+    if any(type(value) is not int or value < 0 for value in values):
+        raise CaseError(f"{values} are not all natural numbers")
+    return f"[ {', '.join(map(str, values))} ]" if values else "[]"
+
+
+def loan_point(point, points):
+    """What a point of a loans.json case does, and the points after it."""
+    actions, following = point
+    written = [action["write"] for action in actions if isinstance(action, dict)]
+    told = [action for action in actions if not isinstance(action, dict)]
+    if set(told) - set(LOAN_ACTIONS) or set(following) - set(range(points)) or len(written) > 1:
+        raise CaseError(f"{point} has an unknown action, two writes, or names no point")
+    flags = " ".join("true" if action in told else "false" for action in LOAN_ACTIONS)
+    return f"(Loan.act {flags} {numbers_list(sum(written, []))}, {numbers_list(following)})"
+
+
+def render_loan(case):
+    """The AnTT type of one case of loans.json."""
+    only_keys(case, ("name", "ends", "points", "answer"))
+    if case["answer"] not in LOAN_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    points = [loan_point(point, len(case["points"])) for point in case["points"]]
+    # Each round but the last finds a point more, so this many always suffice.
+    return (f"Loan.read {len(points) + 1} (λ k. Captures.member k {numbers_list(case['ends'])}) "
+            f"[ {', '.join(points)} ] ≡ Loan.{case['answer']}")
 
 
 def render_seen(case):
@@ -908,6 +939,7 @@ from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Keys use lacked
 use smelt.Keys
+use smelt.Loan
 use smelt.Open
 use smelt.Plain
 use smelt.Presence
@@ -932,12 +964,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence, sharing):
+           type_tests, requests, called, installed, opened, turns, presence, loans, sharing):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -949,7 +981,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("generic", generics, render_generic), ("type_test", type_tests, render_type_test),
              ("request", requests, render_request), ("called", called, render_called),
              ("installed", installed, render_installed), ("open", opened, render_open),
-             ("turns", turns, render_turns), ("presence", presence, render_presence), ("sharing", sharing, sharing_cases.render))
+             ("turns", turns, render_turns), ("presence", presence, render_presence),
+             ("loan", loans, render_loan), ("sharing", sharing, sharing_cases.render))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -995,6 +1028,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(PRESENCE_ANSWERS) - {case["answer"] for case in presence}
     if missing:
         raise CaseError(f"no presence case expects {sorted(missing)}")
+    missing = set(LOAN_ANSWERS) - {case["answer"] for case in loans}
+    if missing:
+        raise CaseError(f"no loan case expects {sorted(missing)}")
     missing = set(GENERIC_ANSWERS) - {case["answer"] for case in generics}
     if missing:
         raise CaseError(f"no generic case expects {sorted(missing)}")

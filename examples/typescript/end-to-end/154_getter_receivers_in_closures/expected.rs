@@ -6518,27 +6518,12 @@ pub(crate) fn present(c: Context, names: &SmeltList<JsString>) -> SmeltList<JsSt
     }
 });
     let known = _smelt_tmp_3;
-    let _smelt_tmp_4 = ::std::rc::Rc::new({
-    let c = c.clone();
-    let known = known.clone();
-    move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
+    let _smelt_tmp_5: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let mut _smelt_tmp_5: bool;
     let _smelt_tmp_3: Request = c.__smelt_get_req();
     let _smelt_tmp_4: bool = _smelt_tmp_3.has(closure_arg_0.clone());
     let _smelt_tmp_5: bool = if _smelt_tmp_4 { (known)(closure_arg_0) } else { false };
     _smelt_tmp_5
-    }
-});
-    let _smelt_tmp_5: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
-    let c = c.clone();
-    let known = known.clone();
-    move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let mut _smelt_tmp_5: bool;
-    let _smelt_tmp_3: Request = c.__smelt_get_req();
-    let _smelt_tmp_4: bool = _smelt_tmp_3.has(closure_arg_0.clone());
-    let _smelt_tmp_5: bool = if _smelt_tmp_4 { (known)(closure_arg_0) } else { false };
-    _smelt_tmp_5
-    }
-}); let smelt_array = names; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = names; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_5;
 }

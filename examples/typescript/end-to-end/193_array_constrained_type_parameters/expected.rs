@@ -5641,11 +5641,9 @@ fn main() {
     let _smelt_tmp_9: f64;
     let _smelt_tmp_11: SmeltList<JsString>;
     let _smelt_tmp_12: ::std::rc::Rc<dyn Fn(JsString, f64) -> bool>;
-    let _smelt_tmp_14: ::std::rc::Rc<dyn Fn(JsString, f64, &SmeltList<JsString>) -> JsString>;
     let _smelt_tmp_15: SmeltList<JsString>;
     let _smelt_tmp_16: JsString;
     let _smelt_tmp_18: SmeltList<f64>;
-    let _smelt_tmp_19: ::std::rc::Rc<dyn Fn(f64) -> bool>;
     let _smelt_tmp_21: f64;
     let _smelt_tmp_22: f64;
     let _smelt_tmp_24: bool;
@@ -5671,10 +5669,6 @@ fn main() {
     });
     let _smelt_tmp_13: SmeltList<JsString> = drop_while(_smelt_tmp_11, &mut { let _smelt_adapted_callback = _smelt_tmp_12; move |smelt_arg0: &JsString, smelt_arg1: f64, smelt_arg2: &SmeltList<JsString>| (_smelt_adapted_callback)(smelt_arg0.clone(), smelt_arg1) });
     words = _smelt_tmp_13;
-    _smelt_tmp_14 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: JsString = closure_arg_0.to_upper_case();
-    _smelt_tmp_1
-    });
     _smelt_tmp_15 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = closure_arg_0.to_upper_case();
     _smelt_tmp_1

@@ -18,7 +18,7 @@ fn banner (FuncId(1)) -> String
     %3 temp: fn(Float, String) -> String
     %4 temp: String
   bb0:
-    %3 = closure ClosureId(1) [copy %2, copy %0]
+    %3 = closure ClosureId(1) [copy %2, move %0]
     %2 = move %3
     %4 = closure_call copy %2(move %1, "")
     return move %4
@@ -32,7 +32,7 @@ fn trim (FuncId(2)) -> String
     %4 temp: String
   bb0:
     %2 = "!"
-    %3 = closure ClosureId(2) [copy %1, copy %2]
+    %3 = closure ClosureId(2) [copy %1, move %2]
     %1 = move %3
     %4 = closure_call copy %1(move %0)
     return move %4

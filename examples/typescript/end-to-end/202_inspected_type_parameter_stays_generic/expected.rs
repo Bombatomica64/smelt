@@ -5915,24 +5915,29 @@ pub(crate) fn compact<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
 }
 
 pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> f64 {
+    let mut item: T;
+    let mut _smelt_tmp_4: usize;
+    let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: bool;
     let mut count: f64 = 0.0;
-    for (_smelt_tmp_3, item) in items.borrow().iter().enumerate() {
-    _smelt_tmp_6 = matches!((((*item)).clone()).smelt_into_shared_unknown(), SmeltUnknown::String(_));
+    let mut _smelt_tmp_3: usize = 0;
+    loop {
+    _smelt_tmp_4 = items.len();
+    _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
+    if !(_smelt_tmp_5) { break; }
+    item = items.borrow()[_smelt_tmp_3].clone();
+    _smelt_tmp_6 = matches!((item).smelt_into_shared_unknown(), SmeltUnknown::String(_));
     if _smelt_tmp_6 {
     count = count + 1.0;
     } else {
     }
+    _smelt_tmp_3 = _smelt_tmp_3 + 1;
     continue;
     }
     return count;
 }
 
 pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> SmeltList<T> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
-    let _smelt_tmp_1: bool = !closure_arg_0.smelt_is_nullish();
-    _smelt_tmp_1
-    });
     let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
     let _smelt_tmp_1: bool = !closure_arg_0.smelt_is_nullish();
     _smelt_tmp_1
@@ -5941,13 +5946,22 @@ pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnkn
 }
 
 pub(crate) fn tally<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> JsString {
+    let mut item: T;
+    let mut _smelt_tmp_5: usize;
+    let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: JsString;
     let mut _smelt_tmp_8: f64;
     let mut _smelt_tmp_9: JsString;
     let mut kinds: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-    for (_smelt_tmp_4, item) in items.borrow().iter().enumerate() {
-    _smelt_tmp_7 = JsString::from(smelt_typeof(&(((*item)).clone()).smelt_into_shared_unknown()));
+    let mut _smelt_tmp_4: usize = 0;
+    loop {
+    _smelt_tmp_5 = items.len();
+    _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
+    if !(_smelt_tmp_6) { break; }
+    item = items.borrow()[_smelt_tmp_4].clone();
+    _smelt_tmp_7 = JsString::from(smelt_typeof(&(item).smelt_into_shared_unknown()));
     _smelt_tmp_8 = { let smelt_push_item = _smelt_tmp_7; kinds.borrow_mut().push(smelt_push_item); kinds.len() as f64 };
+    _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }
     _smelt_tmp_9 = JsString::join(kinds.borrow().iter(), smelt_text!(","));
     return _smelt_tmp_9;

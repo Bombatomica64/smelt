@@ -1454,7 +1454,7 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(self.mir.types.stored(self.operand_ty(operand)?)) {
             Some(Type::String | Type::PyStr) => match operand {
                 Operand::Move(place @ Place::Local(_))
-                    if !self.local_binding_is_borrowed(place)? =>
+                    if !self.move_reads_through_reference(place)? =>
                 {
                     self.place_expr(place)
                 }

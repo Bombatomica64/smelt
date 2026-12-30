@@ -1,0 +1,207 @@
+-- When a value read out of cells that others share may be read in place instead of copied. After the
+-- read, the body goes on from point to point; each point may use the value, write cells, or wait while
+-- other code runs. The value in place keeps every cell on the way to it borrowed for as long as the
+-- body may still use it, so a write of one of those cells there panics, and one that did not would
+-- change the value.
+--
+-- A cell has a kind: the elements of the lists of a type, a field of a record, and the variable the
+-- path starts from, which a closure may write too. `ends` says which kinds the borrowed cells can be,
+-- and so which writes end the loan; it is a parameter. What a call may write is `Calls`.
+--
+-- `Point` is one statement or terminator, with the edges of a throw among its next points. How `live`
+-- was found does not matter: `settled` checks it.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from native.Int use ℤ
+from smelt.Calls use At, here, there
+from smelt.Captures use both, implied
+from smelt.Closure use State
+from smelt.Forget use set, set_other
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Act : Type 0 where
+  -- does it read the value anew, use it, and wait; and the kinds of the cells it may write
+  act : (reads uses waits : Bool) → List ℕ → Act
+
+-- what a point does, and the points that may run after it
+abbrev pub Point : Type 0
+Point = Act × List ℕ
+
+unfoldable pub reads : Act → Bool
+reads (act r u w ks) = r
+
+unfoldable pub uses : Act → Bool
+uses (act r u w ks) = u
+
+unfoldable pub waits : Act → Bool
+waits (act r u w ks) = w
+
+unfoldable pub kinds : Act → List ℕ
+kinds (act r u w ks) = ks
+
+-- may a point write cell c, whose kind is `kind c`? While it waits, other code writes what it likes
+pub data May (kind : ℕ → ℕ) (o : Act) (c : ℕ) : Type 0 where
+  writes : {j : ℕ} → At 0 j (kinds o) (kind c) → May kind o c
+  others : waits o ≡ true → May kind o c
+
+-- the states a point passes through, one write after another
+pub data During (kind : ℕ → ℕ) (o : Act) (σ : State) : State → Type 0 where
+  before : During kind o σ σ
+  wrote : {ρ : State} (c : ℕ) (v : ℤ) → During kind o σ ρ → May kind o c → During kind o σ (set ρ c v)
+
+-- the read was made in σ, and the body has come to a point in some state without reading anew. A point
+-- can be left after any of its writes, which is what a throw does
+pub data Since (kind : ℕ → ℕ) (p : List Point) (σ : State) : ℕ → State → Type 0 where
+  made : {a b i : ℕ} {o : Act} {next : List ℕ}
+      → At 0 a p (o, next) → reads o ≡ true → At 0 i next b → Since kind p σ b σ
+  went : {a b i : ℕ} {o : Act} {next : List ℕ} {ρ τ : State}
+      → Since kind p σ a ρ → At 0 a p (o, next) → reads o ≡ false → During kind o ρ τ
+      → At 0 i next b → Since kind p σ b τ
+
+-- the points at which the value may still be used, by rounds
+unfoldable pub any_in : (ℕ → Bool) → List ℕ → Bool
+any_in s [] = false
+any_in s (b ∷ bs) = s b || any_in s bs
+
+unfoldable pub needs : (ℕ → Bool) → Point → Bool
+needs s b = uses b.0 || (not (reads b.0) && any_in s b.1)
+
+unfoldable pub round : (ℕ → Bool) → ℕ → List Point → ℕ → Bool
+round s n [] k = false
+round s n (b ∷ bs) k = (eqb n k && needs s b) || round s (suc n) bs k
+
+unfoldable pub live : ℕ → List Point → ℕ → Bool
+live zero p k = false
+live (suc n) p k = round (live n p) 0 p k
+
+-- is a point one at which the loan can go on?
+unfoldable pub none_ends : (ℕ → Bool) → List ℕ → Bool
+none_ends ends [] = true
+none_ends ends (k ∷ ks) = not (ends k) && none_ends ends ks
+
+unfoldable pub harmless : (ℕ → Bool) → Act → Bool
+harmless ends o = not (waits o) && none_ends ends (kinds o)
+
+unfoldable pub settled : (ℕ → Bool) → (ℕ → Bool) → ℕ → List Point → Bool
+settled ends s n [] = true
+settled ends s n (b ∷ bs) =
+    ((not (needs s b) || s n) && (not (s n) || harmless ends b.0)) && settled ends s (suc n) bs
+
+pub data Read : Type 0 where
+  place : Read  -- the value may be read in place
+  copy : Read
+
+unfoldable pub read : ℕ → (ℕ → Bool) → List Point → Read
+read n ends p = cond (settled ends (live n p) 0 p) place copy
+
+left : (a b : Bool) → a ≡ true → (a || b) ≡ true
+left true b e = refl
+left false b e = absurd (grind_qf e)
+
+right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+right true b e = refl
+right false b e = e
+
+not_true : (a : Bool) → not a ≡ true → a ≡ true → ⊥
+not_true true e h = absurd (grind_qf e)
+not_true false e h = absurd (grind_qf h)
+
+next_live : (s : ℕ → Bool) (n i b : ℕ) (next : List ℕ) → At n i next b → s b ≡ true → any_in s next ≡ true
+unfolding any_in
+next_live s n i b [] t h = elim t [ ]
+next_live s n i b (x ∷ xs) here h = left (s x) (any_in s xs) h
+next_live s n i b (x ∷ xs) (there t) h = right (s x) (any_in s xs) (next_live s (suc n) i b xs t h)
+
+-- what `settled` says of one point
+at_point : (ends s : ℕ → Bool) (n i : ℕ) (b : Point) (p : List Point)
+    → settled ends s n p ≡ true → At n i p b
+    → ((not (needs s b) || s i) ≡ true) × ((not (s i) || harmless ends b.0) ≡ true)
+unfolding settled
+at_point ends s n i b [] e t = elim t [ ]
+at_point ends s n i b (x ∷ xs) e here =
+    both (not (needs s x) || s n) (not (s n) || harmless ends x.0)
+      (both ((not (needs s x) || s n) && (not (s n) || harmless ends x.0)) (settled ends s (suc n) xs) e).0
+at_point ends s n i b (x ∷ xs) e (there t) =
+    at_point ends s (suc n) i b xs
+      (both ((not (needs s x) || s n) && (not (s n) || harmless ends x.0)) (settled ends s (suc n) xs) e).1 t
+
+not_ended : (ends : ℕ → Bool) (n j k : ℕ) (ks : List ℕ)
+    → none_ends ends ks ≡ true → At n j ks k → ends k ≡ true → ⊥
+unfolding none_ends
+not_ended ends n j k [] e t h = elim t [ ]
+not_ended ends n j k (x ∷ xs) e here h =
+    not_true (ends x) (both (not (ends x)) (none_ends ends xs) e).0 h
+not_ended ends n j k (x ∷ xs) e (there t) h =
+    not_ended ends (suc n) j k xs (both (not (ends x)) (none_ends ends xs) e).1 t h
+
+-- a harmless point writes no borrowed cell
+unwritten : (kind : ℕ → ℕ) (ends : ℕ → Bool) (o : Act) (c : ℕ)
+    → harmless ends o ≡ true → ends (kind c) ≡ true → May kind o c → ⊥
+unfolding harmless
+unwritten kind ends o c h e (writes {j = j} t) =
+    not_ended ends 0 j (kind c) (kinds o) (both (not (waits o)) (none_ends ends (kinds o)) h).1 t e
+unwritten kind ends o c h e (others w) =
+    not_true (waits o) (both (not (waits o)) (none_ends ends (kinds o)) h).0 w
+
+during_kept : (kind : ℕ → ℕ) (ends : ℕ → Bool) (o : Act) (c : ℕ) (σ τ : State)
+    → harmless ends o ≡ true → ends (kind c) ≡ true → During kind o σ τ → τ c ≡ σ c
+during_kept kind ends o c σ τ h e before = refl
+during_kept kind ends o c σ τ h e (wrote {ρ = ρ} d v r m) =
+    set_other ρ d v c (λ q. unwritten kind ends o c h e (subst (λ x. May kind o x) (sym q) m))
+      ∙ during_kept kind ends o c σ ρ h e r
+
+came_live : (s : ℕ → Bool) (i b : ℕ) (o : Act) (next : List ℕ)
+    → reads o ≡ false → At 0 i next b → s b ≡ true → needs s (o, next) ≡ true
+unfolding needs uses reads any_in
+came_live s i b (act true u w ks) next r t h = absurd (grind_qf r)
+came_live s i b (act false u w ks) next r t h = right u (any_in s next) (next_live s 0 i b next t h)
+
+-- wherever the value may still be used, each borrowed cell holds what it held when the value was read
+since_kept : (kind : ℕ → ℕ) (ends s : ℕ → Bool) (p : List Point) → settled ends s 0 p ≡ true
+    → (c : ℕ) → ends (kind c) ≡ true → (σ τ : State) (a : ℕ)
+    → Since kind p σ a τ → s a ≡ true → τ c ≡ σ c
+since_kept kind ends s p g c e σ τ b (made t r u) h = refl
+since_kept kind ends s p g c e σ τ b (went {a = a} {i = i} {o = o} {next = next} {ρ = ρ} m t r d u) h =
+    let q = at_point ends s 0 a (o, next) p g t in
+    let l = implied (needs s (o, next)) (s a) q.0 (came_live s i b o next r u h) in
+    during_kept kind ends o c ρ τ (implied (s a) (harmless ends o) q.1 l) e d
+      ∙ since_kept kind ends s p g c e σ ρ a m l
+
+-- the loan of a value read in place. At a point where it is still held, no borrowed cell is written, by
+-- the body, by a call or by other code, so nothing panics; and each holds what it held at the read, so
+-- the value is the one that a copy would be. `c` is any borrowed cell
+pub place_sound : (n : ℕ) (kind : ℕ → ℕ) (ends : ℕ → Bool) (p : List Point) → read n ends p ≡ place
+    → (c : ℕ) → ends (kind c) ≡ true
+    → (σ τ : State) (a : ℕ) (o : Act) (next : List ℕ) → Since kind p σ a τ → At 0 a p (o, next)
+    → live n p a ≡ true
+    → (May kind o c → ⊥) × ((ρ : State) → During kind o τ ρ → ρ c ≡ σ c)
+unfolding read
+place_sound n kind ends p e c k σ τ a o next m t l =
+    go (settled ends (live n p) 0 p) refl e
+  where
+    go : (b : Bool) → settled ends (live n p) 0 p ≡ b → cond b place copy ≡ place
+        → (May kind o c → ⊥) × ((ρ : State) → During kind o τ ρ → ρ c ≡ σ c)
+    go false g h = absurd (grind_qf h)
+    go true g h =
+        let safe = implied (live n p a) (harmless ends o) (at_point ends (live n p) 0 a (o, next) p g t).1 l in
+        ( unwritten kind ends o c safe k
+        , λ ρ d. during_kept kind ends o c τ ρ safe k d ∙ since_kept kind ends (live n p) p g c k σ τ a m l)
+
+-- and every point that uses the value is one where the loan is still held
+pub used_held : (n : ℕ) (ends : ℕ → Bool) (p : List Point) → read n ends p ≡ place
+    → (a : ℕ) (o : Act) (next : List ℕ) → At 0 a p (o, next) → uses o ≡ true → live n p a ≡ true
+unfolding read needs
+used_held n ends p e a o next t u = go (settled ends (live n p) 0 p) refl e
+  where
+    go : (b : Bool) → settled ends (live n p) 0 p ≡ b → cond b place copy ≡ place → live n p a ≡ true
+    go false g h = absurd (grind_qf h)
+    go true g h =
+        implied (needs (live n p) (o, next)) (live n p a) (at_point ends (live n p) 0 a (o, next) p g t).0
+          (left (uses o) (not (reads o) && any_in (live n p) next) u)
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding reads uses waits kinds any_in needs round live none_ends harmless settled read
+runs = tt

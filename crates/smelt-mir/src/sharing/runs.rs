@@ -5,11 +5,11 @@
 //! often as a loop. Only which answer is called the cheapest depends on this, not
 //! whether it is right.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::search::Cost;
 use super::translate::Model;
-use super::{Body, Step};
+use super::{Body, Name, Site, Step};
 use crate::flow_graph::FlowGraph;
 use crate::strong_components::strong_components;
 
@@ -61,25 +61,25 @@ fn blocks(body: &Body) -> Vec<u64> {
 pub(super) struct Prices<'a> {
     /// How often the site runs.
     pub runs: &'a [u64],
-    /// Whether the program copies there as it is.
-    pub today: &'a [bool],
+    /// Whether a copy there is the second choice of two that run as often
+    /// ([`second_choice`]).
+    pub second: &'a [bool],
 }
 
 impl Prices<'_> {
     /// What a copy at each site costs where the runs are to be the fewest. One
-    /// more run costs more than a copy at every site that has none today, which
-    /// decides between answers with as many runs: a copy changes its place only
-    /// for a gain.
+    /// more run costs more than a copy at every site that is a second choice,
+    /// which decides between answers with as many runs.
     pub(super) fn runs_first(self) -> Vec<Cost> {
         let run = self
             .runs
             .iter()
             .fold(1, |count: Cost, _| count.saturating_add(1));
-        let sites = self.runs.iter().zip(self.today);
+        let sites = self.runs.iter().zip(self.second);
         sites
-            .map(|(runs, is_copy)| {
+            .map(|(runs, is_second)| {
                 let turns = Cost::from(*runs).saturating_mul(run);
-                turns.saturating_add(Cost::from(!is_copy))
+                turns.saturating_add(Cost::from(*is_second))
             })
             .collect()
     }
@@ -102,21 +102,125 @@ pub(super) fn copied_today(model: &Model) -> Vec<bool> {
     let mut today = vec![false; model.sites.len()];
     for (body, kinds) in model.program.iter().zip(&model.kind) {
         for step in body.blocks.iter().flat_map(|block| &block.steps) {
-            let Step::Site { site, to, from } = step else {
+            let Some((site, to, from)) = step.hands() else {
                 continue;
             };
             let is_lent = |name: usize| {
                 let settled = kinds.get(name).and_then(|kind| model.settled.get(*kind));
                 settled.is_some_and(|it| *it == Some(false))
             };
-            let copies = model.sites.get(*site).is_some_and(|spot| spot.copies);
-            if let Some(known) = today.get_mut(*site) {
+            let copies = model.sites.get(site).is_some_and(|spot| spot.copies);
+            if let Some(known) = today.get_mut(site) {
                 // What a settled signature only lends is copied to be kept, move or not.
-                *known = !is_lent(*to) && (copies || is_lent(*from));
+                *known = !is_lent(to) && (copies || is_lent(from));
             }
         }
     }
     today
+}
+
+/// Where a copy is the second choice, for a program that copies `today` where it
+/// does.
+///
+/// A copy changes its place only for a gain, so it is one wherever there is none
+/// today. An element that is read into a name is the exception: it is better copied
+/// where it is kept, because the way there may not be taken, or the function it is
+/// given to may only look at it. Where it is surely kept, the read copies it.
+pub(super) fn second_choice(model: &Model, today: &[bool]) -> Vec<bool> {
+    let mut second: Vec<bool> = today.iter().map(|copies| !copies).collect();
+    for body in &model.program {
+        let mut elements = elements(body).peekable();
+        if elements.peek().is_none() {
+            continue;
+        }
+        let handed = handings(body);
+        for (block, position, site, name) in elements {
+            let kept = handed.get(&name).map_or(&[][..], Vec::as_slice);
+            if is_surely_kept(model, body, (block, position), kept) {
+                continue;
+            }
+            let others = kept.iter().map(|(_, other)| (*other, false));
+            for (index, is_second) in others.chain([(site, true)]) {
+                if let Some(known) = second.get_mut(index) {
+                    *known = is_second;
+                }
+            }
+        }
+    }
+    second
+}
+
+/// The reads of an element in `body`: the block, the step in it, the site, and the
+/// name that is filled.
+fn elements(body: &Body) -> impl Iterator<Item = (usize, usize, Site, Name)> {
+    body.blocks.iter().enumerate().flat_map(|(block, it)| {
+        let steps = it.steps.iter().enumerate();
+        steps.filter_map(move |(position, step)| match step {
+            Step::Part { site, to, .. } => Some((block, position, *site, *to)),
+            Step::Fresh { .. }
+            | Step::Change(..)
+            | Step::Look(..)
+            | Step::Site { .. }
+            | Step::Ends(_)
+            | Step::Call { .. } => None,
+        })
+    })
+}
+
+/// A block, and a step in it.
+type StepAt = (usize, usize);
+
+/// Where a value is handed on, and at which site.
+type Handing = (StepAt, Site);
+
+/// Where `body` hands on what each name holds.
+fn handings(body: &Body) -> HashMap<Name, Vec<Handing>> {
+    let mut found: HashMap<Name, Vec<Handing>> = HashMap::new();
+    for (block, it) in body.blocks.iter().enumerate() {
+        for (position, step) in it.steps.iter().enumerate() {
+            if let Some((site, _, from)) = step.hands() {
+                let known = found.entry(from).or_default();
+                known.push(((block, position), site));
+            }
+        }
+    }
+    found
+}
+
+/// Whether every way on from the step `at` of `body` hands its element to a place
+/// that keeps it: one that comes before the program can go two ways. `handed` is
+/// where it is handed on.
+fn is_surely_kept(
+    model: &Model,
+    body: &Body,
+    (mut block, position): StepAt,
+    handed: &[Handing],
+) -> bool {
+    let keeps: Vec<StepAt> = handed
+        .iter()
+        .filter(|(_, site)| model.sites.get(*site).is_some_and(|spot| !spot.asks))
+        .map(|(at, _)| *at)
+        .collect();
+    if keeps.is_empty() {
+        return false;
+    }
+    let mut from = position.saturating_add(1);
+    let mut seen = HashSet::new();
+    while seen.insert(block)
+        && let Some(here) = body.blocks.get(block)
+    {
+        if keeps
+            .iter()
+            .any(|(row, step)| *row == block && *step >= from)
+        {
+            return true;
+        }
+        let [next] = *here.next.as_slice() else {
+            return false;
+        };
+        (block, from) = (next, 0);
+    }
+    false
 }
 
 /// How often each site runs, for one run of every function no other calls.
@@ -170,8 +274,8 @@ pub(super) fn estimate(model: &Model) -> Vec<u64> {
     for ((body, times), function) in model.program.iter().zip(&blocks).zip(functions) {
         for (block, runs) in body.blocks.iter().zip(times) {
             for step in &block.steps {
-                if let Step::Site { site, .. } = step
-                    && let Some(known) = sites.get_mut(*site)
+                if let Some((site, ..)) = step.hands()
+                    && let Some(known) = sites.get_mut(site)
                 {
                     *known = runs.saturating_mul(function).min(MOST);
                 }

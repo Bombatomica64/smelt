@@ -827,14 +827,11 @@ fn main() {
     initialized = 6.0;
     let _smelt_tmp_8 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 10.0;
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let offset = offset.clone();
-    move |closure_arg_0: JsString| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
     let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
     _smelt_tmp_3
-    }
-});
+    });
     _smelt_tmp_1
     });
     let _smelt_tmp_9 = (_smelt_tmp_8)();
@@ -845,14 +842,11 @@ fn main() {
     if _smelt_tmp_11 {
     _smelt_tmp_12 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 20.0;
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let offset = offset.clone();
-    move |closure_arg_0: JsString| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
     let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
     _smelt_tmp_3
-    }
-});
+    });
     _smelt_tmp_1
     });
     _smelt_tmp_13 = (_smelt_tmp_12)();
@@ -864,14 +858,11 @@ fn main() {
     if _smelt_tmp_14 {
     _smelt_tmp_15 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 30.0;
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let offset = offset.clone();
-    move |closure_arg_0: JsString| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
     let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
     _smelt_tmp_3
-    }
-});
+    });
     _smelt_tmp_1
     });
     _smelt_tmp_16 = (_smelt_tmp_15)();
@@ -881,14 +872,11 @@ fn main() {
     _smelt_tmp_49 = annotated.expect("optional value was absent after narrowing");
     _smelt_tmp_17 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 40.0;
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let offset = offset.clone();
-    move |closure_arg_0: JsString| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
     let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
     _smelt_tmp_3
-    }
-});
+    });
     _smelt_tmp_1
     });
     _smelt_tmp_18 = (_smelt_tmp_17)();

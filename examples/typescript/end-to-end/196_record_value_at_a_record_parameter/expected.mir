@@ -9,7 +9,7 @@ fn join_values (FuncId(0)) -> String
     %4 temp: String
   bb0:
     %1 = dict_keys copy %0
-    %2 = closure ClosureId(0) [copy %0]
+    %2 = closure ClosureId(0) [move %0]
     %3 = list_map move %1, move %2
     %4 = string_join move %3, "&"
     return move %4
