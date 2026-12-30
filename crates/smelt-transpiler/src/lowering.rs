@@ -500,7 +500,12 @@ fn lower_agreeing(
             .map_or_default(smelt_codegen_rust::open_records);
         let parted = match &mir {
             _ if kept.is_empty() => kept,
-            Some(settled) => smelt_codegen_rust::parted_classes(settled, &kept),
+            Some(settled) => {
+                let start = std::time::Instant::now();
+                let parted = smelt_codegen_rust::parted_classes(settled, &kept);
+                timing::report("mir.parted_classes", start.elapsed());
+                parted
+            }
             None => kept,
         };
         if parted.is_empty() && open_records.is_empty() {
@@ -611,7 +616,11 @@ impl ReadyLowering {
         let inputs = self.module_inputs();
         let mut prepared = prepare_run(&self.run, inputs.ts_facts, &Learned::default())?;
         if !prepared.lowering.classes_in_containers().is_empty() {
-            let (learned, _) = lower_agreeing(&self.run, inputs);
+            let (learned, agreed) = lower_agreeing(&self.run, inputs);
+            // One that lowers whole has no blocker to recover from.
+            if let Ok(whole) = agreed {
+                return Ok(self.reported(&whole.krate, &whole.sources, erasure));
+            }
             prepared = prepare_run(&self.run, inputs.ts_facts, &learned)?;
         }
         let Prepared {
@@ -647,19 +656,29 @@ impl ReadyLowering {
             diagnostics.extend(whole.whole_program_diagnostics(&ordered, &self.run.file_ids));
         }
         // A poisoned crate has no erasure records worth reading.
-        if let (Some(settings), Some(krate)) = (erasure, lowering.krate()) {
+        if let Some(krate) = lowering.krate() {
             let sources = LoweredSources::of(&ordered, &self.run.file_ids);
-            diagnostics.extend(erasure_diagnostics(
-                krate,
-                &sources,
-                &self.run.project_dir,
-                settings,
-            ));
-        }
-        if erasure.is_some() {
+            diagnostics.extend(self.reported(krate, &sources, erasure));
+        } else if erasure.is_some() {
             diagnostics.extend(self.report.diagnostics());
         }
         Ok(diagnostics)
+    }
+
+    /// The erasures of `krate` that the settings `erasure` mark, and what the type
+    /// checkers reported; nothing without settings.
+    fn reported(
+        &self,
+        krate: &smelt_hir::Crate,
+        sources: &LoweredSources,
+        erasure: Option<&crate::erasure::ErasureSettings>,
+    ) -> Vec<ManifestDiagnostic> {
+        let Some(settings) = erasure else {
+            return Vec::new();
+        };
+        let mut found = erasure_diagnostics(krate, sources, &self.run.project_dir, settings);
+        found.extend(self.report.diagnostics());
+        found
     }
 }
 

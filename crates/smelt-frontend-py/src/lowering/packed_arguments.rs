@@ -40,13 +40,17 @@ impl ModuleBuilder<'_> {
 
     /// `call`, a `print`, with its arguments held in the block that comes with
     /// it, when it computes its `sep` or `end`: one runs once, after the
-    /// arguments, however many places of the text it takes.
+    /// arguments, however many places of the text it takes. So it does when it has a
+    /// `*xs` and an argument that may change an earlier one.
     fn held_print(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<(ruff_python_ast::ExprCall, smelt_hir::BlockId)>, SmeltError> {
         let is_computed = |keyword: &ruff_python_ast::Keyword| {
             let is_text = keyword.arg.as_ref().is_some_and(|name| matches!(name.as_str(), "sep" | "end"));
             is_text && !keyword.value.is_literal_expr() && !keyword.value.is_name_expr()
         };
-        if !call.arguments.keywords.iter().any(is_computed) {
+        // The text of `print(*xs, q, q.pop())` is asked for one argument at a time.
+        let args = &call.arguments.args;
+        let is_spread = args.iter().any(Expr::is_starred_expr) && args.iter().skip(1).any(|arg| self.may_change_others(arg));
+        if !is_spread && !call.arguments.keywords.iter().any(is_computed) {
             return Ok(None);
         }
         let mut held = call.clone();
