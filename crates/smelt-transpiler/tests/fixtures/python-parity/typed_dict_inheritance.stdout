@@ -1,0 +1,7 @@
+True {'id': 2, 'name': 'c', 'note': 'bumped'}
+{'id': 2, 'name': 'c', 'note': 'bumped', 'extra': 4} 4 bumped
+{'must': 1, 'id': 3, 'name': 't', 'note': 'bumped'} {'must': 1, 'id': 3, 'name': 't', 'note': 'bumped'}
+False {'id': 3, 'note': 'bumped'} {'id': 3, 'note': 'bumped'}
+3 bumped {'id': 3, 'note': 'bumped'}
+2 bumped {'id': 2, 'name': 'c', 'note': 'bumped', 'extra': 4}
+3 bumped {'must': 1, 'id': 3, 'name': 't', 'note': 'bumped'}

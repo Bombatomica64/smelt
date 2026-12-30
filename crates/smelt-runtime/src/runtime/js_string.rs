@@ -490,6 +490,7 @@ pub trait SmeltJsText {
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
     //~ Whether the string holds exactly the text `other`.
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         //~ Compare without encoding `other` into a buffer: equal strings
         //~ have equal unit counts, and the encoder yields units in order.
@@ -783,6 +784,27 @@ impl SmeltHostText for JsString {
         !self.is_well_formed()
     }
 }
+
+// @smelt:item-end
+
+// @smelt:item smelt_text when js_string
+/// The text of a string literal: built once, and lent to each evaluation.
+//~
+//~ A `JsString` never changes under another handle (`push_str` copies a shared
+//~ buffer first), and JavaScript strings have no identity, so one text serves
+//~ every evaluation. It is never freed, so a destructor that runs at thread exit
+//~ can still evaluate a literal.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
 
 // @smelt:item-end
 

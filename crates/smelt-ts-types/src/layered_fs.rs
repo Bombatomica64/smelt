@@ -24,21 +24,53 @@ use tsrs_vfs::{Entries, FS, FileInfo};
 /// is read from memory and every disk path is re-rooted beneath.
 pub(crate) const ROOT: &str = "/smelt";
 
-/// The in-memory program, with installed packages read from disk.
+/// The in-memory program, with shared static declarations and installed
+/// packages read from disk.
 pub(crate) struct LayeredFs {
-    /// The program's files.
+    /// Immutable vendored declarations (`@types/node`, test frameworks),
+    /// shared across every program in the process.
+    static_base: Arc<dyn FS>,
+    /// The program's own files and generated `tsconfig.json`.
     memory: Arc<dyn FS>,
     /// The real file system.
     disk: &'static dyn FS,
 }
 
 impl LayeredFs {
-    /// `memory` over the real file system.
-    pub(crate) fn new(memory: Arc<dyn FS>) -> Self {
+    /// `static_base` and `memory` over the real file system.
+    ///
+    /// `static_base` takes precedence over `memory` on colliding paths, matching
+    /// the precedence of appending vendored declarations after user inputs in a
+    /// single map.
+    pub(crate) fn new(static_base: Arc<dyn FS>, memory: Arc<dyn FS>) -> Self {
         Self {
+            static_base,
             memory,
             disk: tsrs_vfs::osvfs::fs(),
         }
+    }
+
+    /// Merges `added` directory entries into `entries` without duplicating
+    /// names.
+    fn merge_entries(entries: &mut Entries, added: Entries) {
+        for file in added.files {
+            if !entries.files.contains(&file) {
+                entries.files.push(file);
+            }
+        }
+        for directory in added.directories {
+            if !entries.directories.contains(&directory) {
+                entries.directories.push(directory);
+            }
+        }
+        entries.symlinks = match (entries.symlinks.take(), added.symlinks) {
+            (Some(mut existing), Some(extra)) => {
+                existing.extend(extra);
+                Some(existing)
+            }
+            (Some(only), None) | (None, Some(only)) => Some(only),
+            (None, None) => None,
+        };
     }
 
     /// The disk path of a program path inside an installed package's tree
@@ -62,13 +94,15 @@ impl FS for LayeredFs {
     }
 
     fn file_exists(&self, path: &str) -> bool {
-        self.memory.file_exists(path)
+        self.static_base.file_exists(path)
+            || self.memory.file_exists(path)
             || Self::disk_path(path).is_some_and(|disk| self.disk.file_exists(&disk))
     }
 
     fn read_file(&self, path: &str) -> Option<String> {
-        self.memory
+        self.static_base
             .read_file(path)
+            .or_else(|| self.memory.read_file(path))
             .or_else(|| Self::disk_path(path).and_then(|disk| self.disk.read_file(&disk)))
     }
 
@@ -89,43 +123,31 @@ impl FS for LayeredFs {
     }
 
     fn directory_exists(&self, path: &str) -> bool {
-        self.memory.directory_exists(path)
+        self.static_base.directory_exists(path)
+            || self.memory.directory_exists(path)
             || Self::disk_path(path).is_some_and(|disk| self.disk.directory_exists(&disk))
     }
 
     fn get_accessible_entries(&self, path: &str) -> Entries {
         let mut entries = self.memory.get_accessible_entries(path);
+        Self::merge_entries(&mut entries, self.static_base.get_accessible_entries(path));
         if let Some(disk) = Self::disk_path(path) {
-            let found = self.disk.get_accessible_entries(&disk);
-            for file in found.files {
-                if !entries.files.contains(&file) {
-                    entries.files.push(file);
-                }
-            }
-            for directory in found.directories {
-                if !entries.directories.contains(&directory) {
-                    entries.directories.push(directory);
-                }
-            }
-            entries.symlinks = match (entries.symlinks.take(), found.symlinks) {
-                (Some(mut in_memory), Some(on_disk)) => {
-                    in_memory.extend(on_disk);
-                    Some(in_memory)
-                }
-                (Some(only), None) | (None, Some(only)) => Some(only),
-                (None, None) => None,
-            };
+            Self::merge_entries(&mut entries, self.disk.get_accessible_entries(&disk));
         }
         entries
     }
 
     fn stat(&self, path: &str) -> Option<FileInfo> {
-        self.memory
+        self.static_base
             .stat(path)
+            .or_else(|| self.memory.stat(path))
             .or_else(|| Self::disk_path(path).and_then(|disk| self.disk.stat(&disk)))
     }
 
     fn realpath(&self, path: &str) -> String {
+        if self.static_base.file_exists(path) || self.static_base.directory_exists(path) {
+            return self.static_base.realpath(path);
+        }
         if self.memory.file_exists(path) || self.memory.directory_exists(path) {
             return self.memory.realpath(path);
         }

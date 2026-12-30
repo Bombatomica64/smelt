@@ -121,14 +121,12 @@ impl FunctionEmitter<'_> {
     /// present: no test on the way there proves it is. Where Python takes an
     /// optional as its payload, its checker did.
     pub(super) fn may_be_asserted_absent(&self, operand: &Operand) -> bool {
-        use smelt_mir::{BodyKey, BodyOwner};
+        use smelt_mir::BodyOwner;
         if self.function.language == smelt_hir::Language::Python {
             return false;
         }
-        let owner = match self.list_body {
-            Some(BodyKey::Function(id)) => BodyOwner::Function(id),
-            Some(BodyKey::Closure(id)) => BodyOwner::Closure(id),
-            None => return true,
+        let Some(owner) = self.list_body.map(BodyOwner::from) else {
+            return true;
         };
         match operand.place() {
             Some(Place::Local(local)) => self.context.asserts_optional(self.mir, owner, *local),

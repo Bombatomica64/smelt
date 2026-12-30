@@ -34,21 +34,19 @@ impl FunctionEmitter<'_> {
                 return Err(EmitError::new("a FormData name argument is missing"));
             };
             self.value_at_type(argument, string_ty)
-                .map(RustExpr::into_string)
+                .map(|name| name.looked_at().into_string())
         };
         match op {
             smelt_hir::FormDataOp::Has => {
                 let bool_ty = self.type_id(Type::Bool)?;
                 self.rendered_at_type(
-                    &receiver.postfix(format!(".has(&{})", name(0)?)),
+                    &receiver.postfix(format!(".has({})", name(0)?)),
                     bool_ty,
                     dest_ty,
                     &self.render_scope(),
                 )
             }
-            smelt_hir::FormDataOp::Delete => {
-                Ok(receiver.postfix(format!(".delete(&{})", name(0)?)))
-            }
+            smelt_hir::FormDataOp::Delete => Ok(receiver.postfix(format!(".delete({})", name(0)?))),
             smelt_hir::FormDataOp::Set | smelt_hir::FormDataOp::Append => {
                 let method = if matches!(op, smelt_hir::FormDataOp::Set) {
                     "set"
@@ -57,7 +55,7 @@ impl FunctionEmitter<'_> {
                 };
                 let value = self.form_data_entry_value(args.get(1), args.get(2))?;
                 Ok(receiver.postfix(format!(
-                    ".{method}(&{}, {value})",
+                    ".{method}({}, {value})",
                     name(0)?,
                     value = value.delimited()
                 )))
@@ -78,7 +76,7 @@ impl FunctionEmitter<'_> {
                     self.form_data_value_to_union_expr(&RustExpr::path("smelt_entry"), value_ty)?;
                 self.rendered_at_type(
                     &receiver.postfix(format!(
-                        ".get(&{}).map(|smelt_entry| {arm})",
+                        ".get({}).map(|smelt_entry| {arm})",
                         name(0)?,
                         arm = arm.delimited()
                     )),
@@ -94,7 +92,7 @@ impl FunctionEmitter<'_> {
                     self.form_data_value_to_union_expr(&RustExpr::path("smelt_entry"), value_ty)?;
                 let call = if matches!(op, smelt_hir::FormDataOp::GetAll) {
                     format!(
-                        "{receiver}.get_all(&{})",
+                        "{receiver}.get_all({})",
                         name(0)?,
                         receiver = receiver.tight()
                     )

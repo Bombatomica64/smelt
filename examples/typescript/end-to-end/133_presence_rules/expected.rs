@@ -640,6 +640,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -3953,6 +3954,33 @@ fn smelt_abort_method(object: SmeltObject, method: &str) -> SmeltUnknown { let m
 /// carries a host marker and has no OWN member of that name.
 fn smelt_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.store.borrow().has_internal_keys() || object.contains_key(name) { return None; }  if (object.contains_key("__smelt_abortcontroller") || object.contains_key("__smelt_abortsignal")) && matches!(name, "abort" | "addEventListener" | "removeEventListener" | "dispatchEvent" | "throwIfAborted") { return Some(smelt_abort_method(object.clone(), name)); } if object.contains_key("__smelt_regexp") && matches!(name, "test" | "exec" | "toString") { return Some(smelt_erased_regexp_method(object.clone(), name)); } if let Some(found) = smelt_headers_host_method(object, name) { return Some(found); } None }
 
+/// The walk of the `Map` or `Set` that `value` is: from a position, the next item and the
+/// position it is at. A `Map` gives `[key, value]` pairs.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn smelt_collection_steps(value: &SmeltUnknown) -> Option<impl FnMut(usize) -> Option<(usize, SmeltUnknown)> + 'static + use<>> {
+    let SmeltUnknown::Object(object) = value else { return None };
+    let (map, store) = [("__smelt_map", true), ("__smelt_set", false)].into_iter().find_map(|(marker, map)| match object.get(marker) { Some(SmeltUnknown::Array(store)) => Some((map, store)), _ => None })?;
+    
+    let mut given: Vec<SmeltUnknown> = Vec::new();
+    Some(move |from: usize| {
+        let key_of = |item: &SmeltUnknown| match item { SmeltUnknown::Array(entry) if map => entry.get(0).unwrap_or(SmeltUnknown::Undefined), item => item.clone() };
+        let mut at = 0;
+        while let Some(last) = given.last() {
+            if let Some(held) = (0..from.min(store.len())).rev().find(|at| store.get(*at).is_some_and(|item| key_of(&item).same_js_key(last))) { at = held.saturating_add(1); break; }
+            given.pop();
+        }
+        let item = store.get(at)?;
+        given.push(key_of(&item));
+        Some((at, item))
+    })
+}
+/// The iterator of a `Map` or a `Set`, each item as `shown` gives it.
+fn smelt_erased_collection_iterator(value: &SmeltUnknown, shown: impl Fn(SmeltUnknown) -> SmeltUnknown + 'static) -> SmeltUnknown {
+    let mut steps = smelt_collection_steps(value);
+    let mut from = 0_usize;
+    smelt_erased_live_iterator(move || { let (at, item) = steps.as_mut()?(from)?; from = at.saturating_add(1); Some(shown(item)) })
+}
+
 /// A live, single-pass erased iterator over `step`.
 fn smelt_erased_live_iterator(step: impl FnMut() -> Option<SmeltUnknown> + 'static) -> SmeltUnknown {
     let step = ::std::rc::Rc::new(::std::cell::RefCell::new(step));
@@ -4400,6 +4428,7 @@ fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
 /// `target` is a value that holds no property: an absent one, or a primitive.
 fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<String> {
     
+    
     let key = key.to_string_lossy();
     let name = match smelt_own_symbol_key_value(&key) { Some(SmeltUnknown::Symbol(symbol)) => smelt_symbol_to_string(&symbol), _ => key };
     let (kind, primitive) = match target {
@@ -4518,6 +4547,7 @@ fn smelt_written_accessor(object: &SmeltObject, key: &JsString) -> Option<SmeltO
 #[allow(dead_code)]
 fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: SmeltUnknown) {
     let key: JsString = key.into();
+    
     let installs = matches!(&value, SmeltUnknown::Object(new) if smelt_is_accessor(new));
     let Some(accessor) = (!installs).then(|| smelt_written_accessor(object, &key)).flatten() else {
         object.insert(key, value);
@@ -4618,16 +4648,12 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
         && (!weak_map || matches!(field, "get" | "has" | "set" | "delete"))
     {
         let entry_store = pairs.clone();
-        let pairs = pairs.into_vec();
-        let entry_at = |pair: &SmeltUnknown| -> Option<(SmeltUnknown, SmeltUnknown)> { let SmeltUnknown::Array(entry) = pair else { return None }; let mut entry = entry.clone().into_vec().into_iter(); match (entry.next(), entry.next()) { (Some(key), Some(value)) => Some((key, value)), _ => None } };
-        let entries = pairs.iter().filter_map(entry_at).collect::<Vec<_>>();
         match field {
-            "keys" => { let source = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let pair = store.get(index)?; index = index.saturating_add(1); let SmeltUnknown::Array(entry) = pair else { return Some(SmeltUnknown::Undefined) }; let entry = entry.into_vec(); Some(entry.first().map_or(SmeltUnknown::Undefined, Clone::clone)) })) })); }
-            "values" => { let source = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let pair = store.get(index)?; index = index.saturating_add(1); let SmeltUnknown::Array(entry) = pair else { return Some(SmeltUnknown::Undefined) }; let entry = entry.into_vec(); Some(entry.get(1).map_or(SmeltUnknown::Undefined, Clone::clone)) })) })); }
-            "entries" => { let source = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let pair = store.get(index)?; index = index.saturating_add(1); let SmeltUnknown::Array(entry) = pair else { return Some(SmeltUnknown::Undefined) }; let entry = entry.into_vec(); Some(SmeltUnknown::Array(SmeltArray::new(entry))) })) })); }
+            "keys" | "values" => { let view = SmeltUnknown::Object(map.clone()); let part = usize::from(field == "values"); return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(smelt_erased_collection_iterator(&view, move |item| match item { SmeltUnknown::Array(entry) => entry.get(part).unwrap_or(SmeltUnknown::Undefined), _ => SmeltUnknown::Undefined })))); }
+            "entries" => { let view = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(smelt_erased_collection_iterator(&view, |item| match item { SmeltUnknown::Array(entry) => SmeltUnknown::Array(SmeltArray::new(entry.into_vec())), item => item })))); }
             "get" => { let store = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(store.iter().find(|pair| smelt_map_entry_key_is(pair, &needle)).and_then(|pair| match pair { SmeltUnknown::Array(entry) => entry.get(1), _ => None }).unwrap_or(SmeltUnknown::Undefined)) })); }
             "has" => { let store = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(SmeltUnknown::Bool(store.iter().any(|pair| smelt_map_entry_key_is(&pair, &needle)))) })); }
-            "forEach" => { let entries = entries.clone(); let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() { for (key, value) in entries.clone() { callback(vec![value, key, receiver.clone()])?; } } Ok(SmeltUnknown::Undefined) })); }
+            "forEach" => { let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() && let Some(mut next_item) = smelt_collection_steps(&receiver) { let mut from = 0_usize; while let Some((at, item)) = next_item(from) { from = at.saturating_add(1); if let SmeltUnknown::Array(entry) = item { let part = |at: usize| entry.get(at).unwrap_or(SmeltUnknown::Undefined); callback(vec![part(1), part(0), receiver.clone()])?; } } } Ok(SmeltUnknown::Undefined) })); }
             "set" => { let store = entry_store.clone(); let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let mut args = args.into_iter(); let key = args.next().unwrap_or(SmeltUnknown::Undefined); let value = args.next().unwrap_or(SmeltUnknown::Undefined); let existing = store.iter().position(|pair| smelt_map_entry_key_is(&pair, &key)); let entry = SmeltUnknown::Array(vec![key, value].into()); match existing { Some(index) => store.set_index(index, entry), None => store.push(entry) } Ok(receiver.clone()) })); }
             "delete" => { let store = entry_store.clone(); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); let kept = store.iter().filter(|pair| !smelt_map_entry_key_is(pair, &needle)).collect::<Vec<_>>(); let removed = kept.len() != store.len(); store.replace_all(kept); Ok(SmeltUnknown::Bool(removed)) })); }
             "clear" => { let store = entry_store.clone(); return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { store.replace_all(Vec::new()); Ok(SmeltUnknown::Undefined) })); }
@@ -4639,14 +4665,13 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
         && (!weak_set || matches!(field, "add" | "has" | "delete"))
     {
         let member_store = members.clone();
-        let members = members.into_vec();
         match field {
-            "values" | "keys" | "entries" => { let source = member_store; let pairs = field == "entries"; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let member = store.get(index)?; index = index.saturating_add(1); Some(if pairs { SmeltUnknown::Array(SmeltArray::new(::std::vec![member.clone(), member])) } else { member }) })) })); }
+            "values" | "keys" | "entries" => { let view = SmeltUnknown::Object(map.clone()); let pairs = field == "entries"; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(smelt_erased_collection_iterator(&view, move |member| if pairs { SmeltUnknown::Array(SmeltArray::new(::std::vec![member.clone(), member])) } else { member })))); }
             "has" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(SmeltUnknown::Bool(store.iter().any(|member| member.same_js_key(&needle)))) })); }
             "add" => { let store = member_store; let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let value = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); if !store.iter().any(|member| member.same_js_key(&value)) { store.push(value); } Ok(receiver.clone()) })); }
             "delete" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); let kept = store.iter().filter(|member| !member.same_js_key(&needle)).collect::<Vec<_>>(); let removed = kept.len() != store.len(); store.replace_all(kept); Ok(SmeltUnknown::Bool(removed)) })); }
             "clear" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { store.replace_all(Vec::new()); Ok(SmeltUnknown::Undefined) })); }
-            "forEach" => { let members = members.clone(); let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() { for member in members.clone() { callback(vec![member.clone(), member, receiver.clone()])?; } } Ok(SmeltUnknown::Undefined) })); }
+            "forEach" => { let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() && let Some(mut next_item) = smelt_collection_steps(&receiver) { let mut from = 0_usize; while let Some((at, member)) = next_item(from) { from = at.saturating_add(1); callback(vec![member.clone(), member, receiver.clone()])?; } } Ok(SmeltUnknown::Undefined) })); }
             _ => {}
         }
     }
@@ -5939,6 +5964,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
         <String as serde::Deserialize>::deserialize(deserializer).map(Self::from)
     }
 }
+
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
 
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
@@ -7317,8 +7355,8 @@ fn main() {
     _smelt_tmp_1
     });
     let is_raw = _smelt_tmp_2;
-    let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("Content-Type"), JsString::from("text/plain"))]);
-    let req: SmeltRequest = SmeltRequest::from_parts_with_init(&JsString::from("https://x/"), (JsString::from("POST")).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_3.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(&JsString::from("a")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
+    let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("Content-Type").clone(), smelt_text!("text/plain").clone())]);
+    let req: SmeltRequest = SmeltRequest::from_parts_with_init(smelt_text!("https://x/"), (smelt_text!("POST").clone()).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_3.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(smelt_text!("a")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_5: bool = (is_raw)(SmeltUnion5::M0(req.clone()));
     let _smelt_tmp_6: Wrapper = Wrapper::new(req.clone());
     _smelt_tmp_7 = (is_raw)(SmeltUnion5::M1(_smelt_tmp_6));
@@ -7335,27 +7373,27 @@ fn main() {
     let _smelt_tmp_18: Wrapper = Wrapper::new(req);
     _smelt_tmp_19 = false;
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_15, _smelt_tmp_17, _smelt_tmp_19)); };
-    let _smelt_tmp_21: SmeltList<JsString> = segments(&JsString::from("a/b/c"));
-    _smelt_tmp_22 = JsString::join(_smelt_tmp_21.borrow().iter(), &JsString::from(","));
+    let _smelt_tmp_21: SmeltList<JsString> = segments(smelt_text!("a/b/c"));
+    _smelt_tmp_22 = JsString::join(_smelt_tmp_21.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
-    _smelt_tmp_24 = SmeltRecord::from([(JsString::from("id"), JsString::from("1"))]);
-    _smelt_tmp_25 = SmeltRecord::from([(JsString::from("action"), JsString::from("create"))]);
-    let _smelt_tmp_26: JsString = pick(&_smelt_tmp_24, &Some(_smelt_tmp_25), &JsString::from("action"));
-    _smelt_tmp_27 = SmeltRecord::from([(JsString::from("id"), JsString::from("1"))]);
-    let _smelt_tmp_28: JsString = pick(&_smelt_tmp_27, &(None::<SmeltRecord<JsString, JsString>>), &JsString::from("id"));
+    _smelt_tmp_24 = SmeltRecord::from([(smelt_text!("id").clone(), smelt_text!("1").clone())]);
+    _smelt_tmp_25 = SmeltRecord::from([(smelt_text!("action").clone(), smelt_text!("create").clone())]);
+    let _smelt_tmp_26: JsString = pick(&_smelt_tmp_24, &Some(_smelt_tmp_25), smelt_text!("action"));
+    _smelt_tmp_27 = SmeltRecord::from([(smelt_text!("id").clone(), smelt_text!("1").clone())]);
+    let _smelt_tmp_28: JsString = pick(&_smelt_tmp_27, &(None::<SmeltRecord<JsString, JsString>>), smelt_text!("id"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_26), SmeltFormatArg::Text(&_smelt_tmp_28)]); };
     _smelt_tmp_30 = SmeltRecord::from([]);
-    let _smelt_tmp_31: JsString = pick_or(&_smelt_tmp_30, &JsString::from("x"));
-    _smelt_tmp_32 = SmeltRecord::from([(JsString::from("x"), JsString::from("y"))]);
-    let _smelt_tmp_33: JsString = pick_or(&_smelt_tmp_32, &JsString::from("x"));
+    let _smelt_tmp_31: JsString = pick_or(&_smelt_tmp_30, smelt_text!("x"));
+    _smelt_tmp_32 = SmeltRecord::from([(smelt_text!("x").clone(), smelt_text!("y").clone())]);
+    let _smelt_tmp_33: JsString = pick_or(&_smelt_tmp_32, smelt_text!("x"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_31), SmeltFormatArg::Text(&_smelt_tmp_33)]); };
     let _smelt_tmp_35: JsString = buckets();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
     _smelt_tmp_37 = smelt_regex!("^[0-9]+$", "");
-    let _smelt_tmp_38: bool = matches(&(SmeltUnion16::M1(_smelt_tmp_37)), &JsString::from("123"));
+    let _smelt_tmp_38: bool = matches(&(SmeltUnion16::M1(_smelt_tmp_37)), smelt_text!("123"));
     _smelt_tmp_39 = smelt_regex!("^[0-9]+$", "");
-    let _smelt_tmp_40: bool = matches(&(SmeltUnion16::M1(_smelt_tmp_39)), &JsString::from("abc"));
-    let _smelt_tmp_41: bool = matches(&(SmeltUnion16::M0(true)), &JsString::from("x"));
+    let _smelt_tmp_40: bool = matches(&(SmeltUnion16::M1(_smelt_tmp_39)), smelt_text!("abc"));
+    let _smelt_tmp_41: bool = matches(&(SmeltUnion16::M0(true)), smelt_text!("x"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_38, _smelt_tmp_40, _smelt_tmp_41)); };
     _smelt_tmp_43 = smelt_regex!("^a(?=/next)", "");
     _smelt_tmp_44 = smelt_regex!("x/y", "");
@@ -7374,7 +7412,7 @@ impl Wrapper {
     fn header(&self) -> JsString {
     let _smelt_tmp_1: f64 = self.0.borrow().count + 1.0;
     self.0.borrow_mut().count = _smelt_tmp_1;
-    return JsString::from("x");
+    return smelt_text!("x").clone();
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]
@@ -7402,7 +7440,7 @@ pub(crate) fn segments(path: &JsString) -> SmeltList<JsString> {
     let mut _smelt_tmp_14: JsString;
     let mut _smelt_tmp_15: JsString;
     let mut _smelt_tmp_17: f64;
-    let parts: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
+    let parts: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = path; smelt_haystack.split(smelt_text!("/"), usize::MAX) });
     let mut out: Vec<JsString> = Vec::new();
     let mut i: usize = 0;
     let mut _smelt_tmp_9: usize = 0;
@@ -7416,8 +7454,8 @@ pub(crate) fn segments(path: &JsString) -> SmeltList<JsString> {
     next = parts.get(__smelt_update_tmp).cloned();
     _smelt_tmp_13 = next.is_none();
     if _smelt_tmp_13 {
-    _smelt_tmp_15 = JsString::new() + &p;
-    _smelt_tmp_14 = _smelt_tmp_15 + &JsString::from("<last>");
+    _smelt_tmp_15 = smelt_text!("").clone() + &p;
+    _smelt_tmp_14 = _smelt_tmp_15 + smelt_text!("<last>");
     } else {
     _smelt_tmp_14 = p;
     }
@@ -7431,12 +7469,12 @@ pub(crate) fn segments(path: &JsString) -> SmeltList<JsString> {
 pub(crate) fn pick(node_params: &SmeltRecord<JsString, JsString>, params: &Option<SmeltRecord<JsString, JsString>>, key: &JsString) -> JsString {
     let _smelt_tmp_3: Option<JsString> = params.as_ref().and_then(|_smelt_value| _smelt_value.get(key));
     let _smelt_tmp_4: Option<JsString> = match node_params.get(key) { Some(smelt_value) => Some(smelt_value), None => _smelt_tmp_3 };
-    let _smelt_tmp_5: JsString = _smelt_tmp_4.unwrap_or(JsString::from("undefined"));
+    let _smelt_tmp_5: JsString = _smelt_tmp_4.unwrap_or(smelt_text!("undefined").clone());
     return _smelt_tmp_5;
 }
 
 pub(crate) fn pick_or(node_params: &SmeltRecord<JsString, JsString>, key: &JsString) -> JsString {
-    let _smelt_tmp_2: JsString = match node_params.get(key) { Some(smelt_value) => smelt_value, None => JsString::from("fallback") };
+    let _smelt_tmp_2: JsString = match node_params.get(key) { Some(smelt_value) => smelt_value, None => smelt_text!("fallback").clone() };
     return _smelt_tmp_2;
 }
 
@@ -7455,9 +7493,9 @@ pub(crate) fn buckets() -> JsString {
     let mut _smelt_tmp_21: f64;
     let mut _smelt_tmp_22: JsString;
     let mut queue: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![]; smelt_list_items });
-    let _smelt_tmp_8: (f64, JsString) = (1.0, JsString::from("a"));
-    let _smelt_tmp_9: (f64, JsString) = (1.0, JsString::from("b"));
-    let _smelt_tmp_10: (f64, JsString) = (0.0, JsString::from("c"));
+    let _smelt_tmp_8: (f64, JsString) = (1.0, smelt_text!("a").clone());
+    let _smelt_tmp_9: (f64, JsString) = (1.0, smelt_text!("b").clone());
+    let _smelt_tmp_10: (f64, JsString) = (0.0, smelt_text!("c").clone());
     let _smelt_tmp_11: Vec<(f64, JsString)> = vec![_smelt_tmp_8, _smelt_tmp_9, _smelt_tmp_10];
     let mut _smelt_tmp_12: usize = 0;
     loop {

@@ -108,6 +108,9 @@ pub struct ResolvedModuleTypes {
     /// display that is neither a literal nor another display → its resolved
     /// type spelling.
     display_items: HashMap<u32, String>,
+    /// Start offset of a dict display → the resolved spelling of its type, that of
+    /// the slot it is written in where it fits there.
+    dict_displays: HashMap<u32, String>,
 }
 
 impl ResolvedModuleTypes {
@@ -171,6 +174,16 @@ impl ResolvedModuleTypes {
     #[must_use]
     pub fn display_item_type_at(&self, offset: u32) -> Option<&str> {
         self.display_items.get(&offset).map(String::as_str)
+    }
+
+    /// Return the resolved type spelling of the dict display that starts at byte
+    /// `offset` (`Row` for the display in `row: Row = {"id": 1}`), if `ty` resolved
+    /// one.
+    ///
+    /// `offset` is a plain `u32` byte offset; see [`Self::return_type_at`].
+    #[must_use]
+    pub fn dict_display_type_at(&self, offset: u32) -> Option<&str> {
+        self.dict_displays.get(&offset).map(String::as_str)
     }
 }
 
@@ -388,6 +401,40 @@ impl TypeCollector<'_, '_> {
         }
     }
 
+    /// Record the type of `expr`, a dict display, or of each dictionary that `expr`,
+    /// a call, spreads or makes an instance of a class from (`Row(given, **more)`).
+    fn record_dictionaries(&mut self, expr: &Expr) {
+        match expr {
+            Expr::Dict(_) => {
+                if let Some(ty) = expr.inferred_type(self.model)
+                    && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+                {
+                    self.resolved
+                        .dict_displays
+                        .insert(expr.start().to_u32(), spelling);
+                }
+            }
+            Expr::Call(call) => {
+                for keyword in &call.arguments.keywords {
+                    if keyword.arg.is_none() {
+                        self.record_item(&keyword.value);
+                    }
+                }
+                if !call.arguments.args.is_empty()
+                    && matches!(
+                        call.func.inferred_type(self.model),
+                        Some(Type::ClassLiteral(_) | Type::GenericAlias(_))
+                    )
+                {
+                    for given in &call.arguments.args {
+                        self.record_item(given);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Record the types of what `expr` puts in a container it calls a method of
     /// (`names.append(line)`). What a generator gives is what each of its items is.
     fn record_put_items(&mut self, expr: &Expr) {
@@ -541,6 +588,7 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
             self.record_constructor(call);
         }
         self.record_display_items(expr);
+        self.record_dictionaries(expr);
         self.record_put_items(expr);
         walk_expr(self, expr);
     }
@@ -942,6 +990,39 @@ mod tests {
         assert_eq!(at("\"a\"")?, None);
         assert_eq!(at("[str")?, None);
         assert_eq!(at("3]")?, None);
+        Ok(())
+    }
+
+    /// A dict display has the type of the `TypedDict` it is written for, and what
+    /// it spreads its own.
+    #[test]
+    fn resolves_the_types_of_dictionaries() -> Result<()> {
+        let src = "from typing import TypedDict\nclass Row(TypedDict, total=False):\n    a: int\ndef f(row: Row, plain: dict[str, int], key: str) -> Row:\n    one: Row = {**row, key: 1}\n    two = {**plain}\n    three = Row(**one)\n    return {\"a\": 2}\n";
+        let resolved = resolve_module_types(src, "m")?;
+        let offset = |text: &str| -> Result<u32> {
+            Ok(u32::try_from(src.find(text).context("find the text")?)?)
+        };
+        assert_eq!(
+            resolved.dict_display_type_at(offset("{**row")?),
+            Some("Row")
+        );
+        assert_eq!(
+            resolved.display_item_type_at(offset("row, key")?),
+            Some("Row")
+        );
+        assert_eq!(
+            resolved.dict_display_type_at(offset("{**plain")?),
+            Some("dict[str, int]")
+        );
+        assert_eq!(
+            resolved.display_item_type_at(offset("plain}")?),
+            Some("dict[str, int]")
+        );
+        assert_eq!(resolved.display_item_type_at(offset("one)")?), Some("Row"));
+        assert_eq!(
+            resolved.dict_display_type_at(offset("{\"a\": 2")?),
+            Some("Row")
+        );
         Ok(())
     }
 }

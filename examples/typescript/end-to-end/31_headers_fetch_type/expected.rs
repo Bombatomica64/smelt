@@ -435,6 +435,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -1446,6 +1447,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -1755,36 +1769,36 @@ fn main() {
     let mut _smelt_tmp_37: usize;
     let mut _smelt_tmp_38: usize;
     let mut _smelt_tmp_39: bool;
-    let _smelt_tmp_5: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("Content-Type"), JsString::from("text/plain"))]);
+    let _smelt_tmp_5: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("Content-Type").clone(), smelt_text!("text/plain").clone())]);
     let request: SmeltHeaders = SmeltHeaders::from_pairs(_smelt_tmp_5.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>());
-    let _smelt_tmp_7: () = request.append(&JsString::from("Accept"), &JsString::from("text/html"));
-    let _smelt_tmp_8: () = request.append(&JsString::from("accept"), &JsString::from("application/json"));
+    let _smelt_tmp_7: () = request.append(smelt_text!("Accept"), smelt_text!("text/html"));
+    let _smelt_tmp_8: () = request.append(smelt_text!("accept"), smelt_text!("application/json"));
     let response: SmeltHeaders = SmeltHeaders::from_pairs(request.clone().entries_sorted());
-    let _smelt_tmp_10: () = response.set(&JsString::from("X-Trace"), &JsString::from("first"));
-    let _smelt_tmp_11: () = response.set(&JsString::from("x-trace"), &JsString::from("second"));
-    let _smelt_tmp_12: () = response.append(&JsString::from("Set-Cookie"), &JsString::from("a=1"));
-    let _smelt_tmp_13: () = response.append(&JsString::from("set-cookie"), &JsString::from("b=2"));
-    let _smelt_tmp_14: () = response.delete(&JsString::from("content-type"));
-    let _smelt_tmp_15: Option<JsString> = (request.get(&JsString::from("content-type"))).map(JsString::from);
-    let _smelt_tmp_16: JsString = _smelt_tmp_15.unwrap_or(JsString::from("null"));
+    let _smelt_tmp_10: () = response.set(smelt_text!("X-Trace"), smelt_text!("first"));
+    let _smelt_tmp_11: () = response.set(smelt_text!("x-trace"), smelt_text!("second"));
+    let _smelt_tmp_12: () = response.append(smelt_text!("Set-Cookie"), smelt_text!("a=1"));
+    let _smelt_tmp_13: () = response.append(smelt_text!("set-cookie"), smelt_text!("b=2"));
+    let _smelt_tmp_14: () = response.delete(smelt_text!("content-type"));
+    let _smelt_tmp_15: Option<JsString> = (request.get(smelt_text!("content-type"))).map(JsString::from);
+    let _smelt_tmp_16: JsString = _smelt_tmp_15.unwrap_or(smelt_text!("null").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
-    _smelt_tmp_18 = (request.get(&JsString::from("accept"))).map(JsString::from);
-    _smelt_tmp_19 = _smelt_tmp_18.unwrap_or(JsString::from("null"));
+    _smelt_tmp_18 = (request.get(smelt_text!("accept"))).map(JsString::from);
+    _smelt_tmp_19 = _smelt_tmp_18.unwrap_or(smelt_text!("null").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_19)); };
-    _smelt_tmp_21 = (response.get(&JsString::from("x-trace"))).map(JsString::from);
-    _smelt_tmp_22 = _smelt_tmp_21.unwrap_or(JsString::from("null"));
+    _smelt_tmp_21 = (response.get(smelt_text!("x-trace"))).map(JsString::from);
+    _smelt_tmp_22 = _smelt_tmp_21.unwrap_or(smelt_text!("null").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
-    _smelt_tmp_24 = (response.get(&JsString::from("content-type"))).map(JsString::from);
-    _smelt_tmp_25 = _smelt_tmp_24.unwrap_or(JsString::from("null"));
+    _smelt_tmp_24 = (response.get(smelt_text!("content-type"))).map(JsString::from);
+    _smelt_tmp_25 = _smelt_tmp_24.unwrap_or(smelt_text!("null").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
-    _smelt_tmp_27 = response.has(&JsString::from("set-cookie"));
-    _smelt_tmp_28 = response.has(&JsString::from("content-type"));
+    _smelt_tmp_27 = response.has(smelt_text!("set-cookie"));
+    _smelt_tmp_28 = response.has(smelt_text!("content-type"));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_27, _smelt_tmp_28)); };
     _smelt_tmp_30 = SmeltList::new(response.get_set_cookie().into_iter().map(JsString::from).collect::<Vec<_>>());
-    _smelt_tmp_31 = JsString::join(_smelt_tmp_30.borrow().iter(), &JsString::from("|"));
+    _smelt_tmp_31 = JsString::join(_smelt_tmp_30.borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
     _smelt_tmp_33 = SmeltList::new(response.keys().into_iter().map(JsString::from).collect::<Vec<_>>());
-    _smelt_tmp_34 = JsString::join(_smelt_tmp_33.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_34 = JsString::join(_smelt_tmp_33.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_34)); };
     _smelt_tmp_36 = SmeltList::new(response.entries_sorted().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>());
     _smelt_tmp_37 = 0;

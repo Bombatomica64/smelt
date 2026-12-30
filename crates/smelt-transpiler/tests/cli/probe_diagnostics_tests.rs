@@ -363,7 +363,7 @@ build = false
     )?;
     fs::write(
         project_path.join("src/other.py"),
-        "class Record:\n    def read(self, value) -> int:\n        return 1\n",
+        "class Record:\n    def read(self, value):\n        return value.anything\n",
     )?;
     Ok(project)
 }
@@ -408,7 +408,7 @@ fn probe_lists_blockers_when_definition_time_code_cannot_run() -> TestResult {
     )?;
     for blocker in [
         "smelt::specialization-required",
-        "must have a type annotation",
+        "must have an explicit return type annotation",
     ] {
         ensure(
             json.contains(blocker),

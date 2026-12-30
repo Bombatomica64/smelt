@@ -1,0 +1,40 @@
+'' ('', '')   ('', '') . False
+'/' ('/', '') /  ('/', '') / True
+'//' ('//', '') //  ('//', '') // True
+'///' ('///', '') ///  ('///', '') / True
+'a' ('', 'a')  a ('a', '') a False
+'a/' ('a', '') a  ('a/', '') a False
+'a/b' ('a', 'b') a b ('a/b', '') a/b False
+'/a' ('/', 'a') / a ('/a', '') /a True
+'//a' ('//', 'a') // a ('//a', '') //a True
+'a//b' ('a', 'b') a b ('a//b', '') a/b False
+'./a' ('.', 'a') . a ('./a', '') a False
+'a/./b' ('a/.', 'b') a/. b ('a/./b', '') a/b False
+'a/../b' ('a/..', 'b') a/.. b ('a/../b', '') b False
+'../a' ('..', 'a') .. a ('../a', '') ../a False
+'/../a' ('/..', 'a') /.. a ('/../a', '') /a True
+'a/..' ('a', '..') a .. ('a/..', '') . False
+'.hidden' ('', '.hidden')  .hidden ('.hidden', '') .hidden False
+'a.b/c' ('a.b', 'c') a.b c ('a.b/c', '') a.b/c False
+'x.tar.gz' ('', 'x.tar.gz')  x.tar.gz ('x.tar', '.gz') x.tar.gz False
+'...' ('', '...')  ... ('...', '') ... False
+'..a.b' ('', '..a.b')  ..a.b ('..a', '.b') ..a.b False
+'a.' ('', 'a.')  a. ('a', '.') a. False
+'dir/.x.y' ('dir', '.x.y') dir .x.y ('dir/.x', '.y') dir/.x.y False
+a a/b a/b/c.txt
+/b /b/c 'a/'
+'a' a/b a/../b
+top/x/y x/y
+../b/c .
+b ../..
+one/two ../two
+ValueError no path specified
+/a/c
+True
+one.txt True True True False False
+link True True True False True
+broken False True False False True
+nothing False False False False False
+. True True False True False
+4 True
+2 No such file or directory True

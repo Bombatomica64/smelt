@@ -371,6 +371,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -781,6 +782,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -970,36 +984,36 @@ fn main() {
     let _smelt_tmp_31: JsString;
     let _smelt_tmp_3: Reporting = Reporting::new();
     reporting = _smelt_tmp_3;
-    let _ = reporting.add(JsString::from("a"));
-    let _ = reporting.add(JsString::from("b"));
+    let _ = reporting.add(smelt_text!("a").clone());
+    let _ = reporting.add(smelt_text!("b").clone());
     let _smelt_tmp_6: JsString = reporting.report();
-    _smelt_tmp_7 = JsString::from("expression subclass: ") + &_smelt_tmp_6;
+    _smelt_tmp_7 = smelt_text!("expression subclass: ").clone() + &_smelt_tmp_6;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     let _smelt_tmp_9: DeclaredReporting = DeclaredReporting::new();
     declared = _smelt_tmp_9;
-    let _ = declared.add(JsString::from("c"));
+    let _ = declared.add(smelt_text!("c").clone());
     let _smelt_tmp_11: JsString = declared.report();
-    _smelt_tmp_12 = JsString::from("declared subclass: ") + &_smelt_tmp_11;
+    _smelt_tmp_12 = smelt_text!("declared subclass: ").clone() + &_smelt_tmp_11;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     let _smelt_tmp_14: Boxed<f64> = Boxed::new();
     numbers = _smelt_tmp_14;
     let _smelt_tmp_15: f64 = numbers.push(7.0);
     _smelt_tmp_16 = JsString::from(smelt_number_to_string(_smelt_tmp_15));
-    _smelt_tmp_17 = JsString::from("generic: ") + &_smelt_tmp_16;
-    _smelt_tmp_18 = _smelt_tmp_17 + &JsString::from(" ");
+    _smelt_tmp_17 = smelt_text!("generic: ").clone() + &_smelt_tmp_16;
+    _smelt_tmp_18 = _smelt_tmp_17 + smelt_text!(" ");
     _smelt_tmp_19 = numbers.0.borrow().items.clone();
     _smelt_tmp_20 = JsString::from(smelt_number_to_string(_smelt_tmp_19.borrow().get(0).cloned().unwrap_or_else(|| smelt_number_hole())));
     _smelt_tmp_21 = _smelt_tmp_18 + &_smelt_tmp_20;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = true;
-    let _smelt_tmp_24: JsString = if _smelt_tmp_23 { JsString::from("yes") } else { JsString::from("no") };
-    _smelt_tmp_25 = JsString::from("instanceof: ") + &_smelt_tmp_24;
+    let _smelt_tmp_24: JsString = if _smelt_tmp_23 { smelt_text!("yes").clone() } else { smelt_text!("no").clone() };
+    _smelt_tmp_25 = smelt_text!("instanceof: ").clone() + &_smelt_tmp_24;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
-    _smelt_tmp_27 = JsString::from("typeof expression class: ") + &JsString::from("function");
+    _smelt_tmp_27 = smelt_text!("typeof expression class: ").clone() + smelt_text!("function");
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
-    _smelt_tmp_29 = JsString::from("typeof declared class: ") + &JsString::from("function");
+    _smelt_tmp_29 = smelt_text!("typeof declared class: ").clone() + smelt_text!("function");
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_29)); };
-    _smelt_tmp_31 = JsString::from("typeof instance: ") + &JsString::from("object");
+    _smelt_tmp_31 = smelt_text!("typeof instance: ").clone() + smelt_text!("object");
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
     return;
 }
@@ -1016,7 +1030,7 @@ impl Counter {
     return;
     }
     fn tally(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.borrow().iter(), &JsString::from(","));
+    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.borrow().iter(), smelt_text!(","));
     return _smelt_tmp_1;
     }
 }
@@ -1039,7 +1053,7 @@ impl Reporting {
     return;
     }
     fn tally(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.borrow().iter(), &JsString::from(","));
+    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.borrow().iter(), smelt_text!(","));
     return _smelt_tmp_1;
     }
     fn report(&self) -> JsString {
@@ -1066,7 +1080,7 @@ impl DeclaredReporting {
     return;
     }
     fn tally(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.borrow().iter(), &JsString::from(","));
+    let _smelt_tmp_1: JsString = JsString::join(self.0.borrow()._hits.borrow().iter(), smelt_text!(","));
     return _smelt_tmp_1;
     }
     fn report(&self) -> JsString {

@@ -551,11 +551,10 @@ fn answers_by_code(mir: &Mir, name: Symbol, property: Symbol) -> bool {
 ///
 /// So must one a class keeps for a shape it is seen as: `delete shape.v` and
 /// `shape.v = undefined` leave different keys, and whoever has the class may ask.
-pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
+pub(crate) fn presence_of_sources(mir: &Mir, views: &StructuralViews) -> Vec<(Symbol, Symbol)> {
     if mir.presence_fields.is_empty() && !reads_a_class(mir) {
         return Vec::new();
     }
-    let views = StructuralViews::plan(mir);
     let mut found = BTreeSet::new();
     for (class, shapes) in views.static_sides() {
         for shape in shapes {
@@ -798,7 +797,7 @@ pub(crate) fn field_access(mir: &Mir, held: TypeId, wanted: TypeId) -> Option<Fi
 
 /// The arms of the union `ty` when it is stored as a generated enum, `ty`
 /// itself when it is no union, and nothing for an erased union.
-fn stored_arms<'mir>(mir: &'mir Mir, ty: &'mir TypeId) -> Option<&'mir [TypeId]> {
+pub(crate) fn stored_arms<'mir>(mir: &'mir Mir, ty: &'mir TypeId) -> Option<&'mir [TypeId]> {
     match mir.types.get(*ty) {
         Some(Type::Union(arms)) => {
             crate::union_storage::union_is_concrete(mir, *ty, &|_| false).then_some(arms)
@@ -1247,6 +1246,9 @@ pub(crate) struct StructuralViews {
     computed_fields: HashMap<(Symbol, Symbol), bool>,
     /// The generic pairs whose conversion stays a copy ([`Self::copies`]).
     copies: HashSet<(Symbol, Symbol)>,
+    /// The classes of the instances a view answers as ones of a class above, with
+    /// these classes: one object behind both.
+    upcast: HashSet<Symbol>,
     /// The generic targets that can be seen at other type arguments than their
     /// object has ([`crate::view_retarget`]).
     retargets: HashSet<Symbol>,
@@ -1435,6 +1437,59 @@ fn reads_beside_fields(mir: &Mir, source: Symbol, target: Symbol) -> bool {
         .is_some_and(|instance| instance.fields.iter().any(|field| field.held.is_none()))
 }
 
+/// Call `flow(source, slot)` for an argument handed to a parameter `x: T` of a
+/// generic closure and what each other argument has at `T`: `add(items, item)` puts
+/// the `item` among the `items`.
+fn for_each_generic_closure_flow(mir: &Mir, flow: &mut impl FnMut(TypeId, TypeId)) {
+    use smelt_mir::{Operand, Place, Rvalue, Statement};
+    for body in mir.bodies() {
+        let type_of = |operand: &Operand| {
+            let Some(Place::Local(local)) = operand.place() else {
+                return None;
+            };
+            body.local_decl(*local).map(|decl| decl.ty)
+        };
+        for statement in body.blocks.iter().flat_map(|block| &block.statements) {
+            let Statement::Assign {
+                value: Rvalue::ClosureCall { callee, args },
+                ..
+            } = statement
+            else {
+                continue;
+            };
+            let Some(Type::Function(function)) = type_of(callee).and_then(|ty| mir.types.get(ty))
+            else {
+                continue;
+            };
+            for (index, param) in function.params.iter().enumerate() {
+                let (Some(Type::TypeParam { name }), Some(source)) =
+                    (mir.types.get(*param), args.get(index).and_then(type_of))
+                else {
+                    continue;
+                };
+                for (other, declared) in function.params.iter().enumerate() {
+                    if other == index {
+                        continue;
+                    }
+                    let bound = crate::generic_bindings::collect_bindings_from_types_in_scope(
+                        mir,
+                        &[*name],
+                        &[*declared],
+                        &[args.get(other).and_then(type_of)],
+                        &HashSet::new(),
+                        &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
+                    );
+                    if let Some(crate::generic_bindings::TypeParamBinding::Concrete(slot)) =
+                        bound.get(*name)
+                    {
+                        flow(source, slot);
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl StructuralViews {
     /// Plan the views of `mir`: one `source -> target` conversion per value
     /// flow between two shapes that [`shares`].
@@ -1470,7 +1525,7 @@ impl StructuralViews {
         let subclasses = Subclasses::of(mir);
         let facts = RecordFacts::default();
         let assigned = code::Assigned::of(mir);
-        crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        let mut see_flow = |source: TypeId, slot: TypeId| {
             for_each_record_pair(mir, &facts, source, slot, 0, &mut |from, to| {
                 if !judged.insert((from, to)) {
                     return;
@@ -1499,8 +1554,9 @@ impl StructuralViews {
                     let asked = answers.peek().is_some();
                     // A copy would copy the records it holds, and theirs, and the value a
                     // getter answers.
-                    let always =
-                        !nested::names(mir, from, to).is_empty() || answers.any(Code::is_getter);
+                    let always = !nested::names(mir, from, to).is_empty()
+                        || !nested::ancestors(mir, from, to).is_empty()
+                        || answers.any(Code::is_getter);
                     for cell in cells {
                         if let (Some(from_index), Some(to_index)) =
                             (position.get(&cell), position.get(&to))
@@ -1515,7 +1571,9 @@ impl StructuralViews {
                     }
                 }
             });
-        });
+        };
+        crate::classify::for_each_value_flow_into_parts(mir, &mut see_flow);
+        for_each_generic_closure_flow(mir, &mut see_flow);
         // A view of a generic class sees the records in its fields so too.
         open_edges.extend(
             crate::class_widening::viewed_records(mir)
@@ -1598,9 +1656,14 @@ impl StructuralViews {
             implementors.insert(*target, ordered);
         }
         let mut targets: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
+        let mut upcast: HashSet<Symbol> = HashSet::new();
         for (target, sources) in &implementors {
             for source in sources {
                 targets.entry(*source).or_default().push(*target);
+                for (own, above) in nested::ancestors(mir, *source, *target) {
+                    upcast.insert(own);
+                    upcast.insert(above);
+                }
             }
         }
         for found in targets.values_mut() {
@@ -1698,6 +1761,7 @@ impl StructuralViews {
             converted_fields,
             computed_fields,
             copies,
+            upcast,
             retargets: HashSet::new(),
             names_class: instance_of::tested_types(mir)
                 .into_iter()
@@ -1872,6 +1936,7 @@ impl StructuralViews {
         self.direct_sources
             .keys()
             .chain(self.targets.keys())
+            .chain(&self.upcast)
             .copied()
     }
 }
@@ -3116,6 +3181,17 @@ fn entered_arm(mir: &Mir, arms: &[TypeId], held: TypeId) -> Option<usize> {
     widened_arm(&mir.types, arms, held).or_else(|| nested_arm(&mir.types, arms).map(|(arm, _)| arm))
 }
 
+/// Whether a property stored at `held` and seen at the union `wanted` is read arm by arm
+/// (`nested::held_records`): its value is a union, or a record that may enter one of
+/// several.
+fn reads_by_arm(mir: &Mir, held: TypeId, items: &[TypeId]) -> bool {
+    match mir.types.get(held) {
+        Some(Type::Union(_)) => true,
+        Some(Type::Class { .. }) => entered_arm(mir, items, held).is_none(),
+        _ => false,
+    }
+}
+
 /// `value`, an owned value of the stored type `held`, at the wider type
 /// `wanted` ([`property_widens`]): erased, wrapped in `Some`, or injected into the
 /// union arm `held` is.
@@ -3142,6 +3218,9 @@ fn widened_value_text(
                 widened_value_text(crossing, value, held, *inner)?
             )
         }
+        Some(Type::Union(items)) if reads_by_arm(mir, held, items) => {
+            nested::converted_text(mir, context, value, (held, wanted))?
+        }
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
             let arms = context.arms_as_stored(mir, wanted, items);
             let arm = entered_arm(mir, arms, held).ok_or_else(|| {
@@ -3160,6 +3239,9 @@ fn widened_value_text(
         }
         Some(Type::Float) if counts_as_number(&mir.types, held, wanted) => {
             format!("({value} as f64)")
+        }
+        Some(Type::Class { .. }) if nested::is_ancestor(mir, (held, wanted)) => {
+            nested::converted_text(mir, context, value, (held, wanted))?
         }
         Some(Type::Class { .. }) => nested::view_text(mir, context, value, (held, wanted))?,
         // `unknown`, or a union the generated crate stores erased.
@@ -3211,6 +3293,13 @@ fn narrowed_value_text(
             narrowed_value_text(crossing, "smelt_present", *inner, held)?,
             taken("SmeltUnknown::Undefined")?
         ),
+        Some(Type::Union(items)) if reads_by_arm(mir, held, items) => {
+            let fits = fitting_value_text(crossing, value, wanted, held)?;
+            format!(
+                "match {fits} {{ Ok(smelt_stored) => smelt_stored, Err(smelt_other) => {} }}",
+                taken("smelt_other")?
+            )
+        }
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
             let arms = context.arms_as_stored(mir, wanted, items);
             let arm = entered_arm(mir, arms, held).ok_or_else(|| {
@@ -3271,6 +3360,10 @@ fn fitting_value_text(
             "match {value} {{ None => Err({}), Some(smelt_present) => {} }}",
             crate::stray_storage::absent_text(*absence),
             fitting_value_text(crossing, "smelt_present", *inner, held)?
+        ),
+        Some(Type::Union(items)) if reads_by_arm(mir, held, items) => format!(
+            "{{ let smelt_whole = {value}; match {} {{ Some(smelt_own) => Ok(smelt_own), None => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_whole)) }} }}",
+            nested::restored_union_text(mir, context, "smelt_whole.clone()", (wanted, held))?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
             let arms = context.arms_as_stored(mir, wanted, items);

@@ -43,6 +43,8 @@ class Copies:
             start = max(text.find(RUNTIME_END), 0)
             self.sites += [(name, found.start()) for found in CLONE.finditer(text, start) if is_wanted(text, found.start())]
         self.out = set(range(len(self.sites)))
+        # Why rustc asked for a copy that is back.
+        self.why = {}
 
     def write(self, crate):
         """Writes the text without the copies that are out. Where each of them was, by file."""
@@ -135,6 +137,17 @@ def errors(command, crate):
     return [message for message in found if message.get("spans")]
 
 
+def reason(message):
+    """What an error says is in the way: its code, and what it says of the place it names."""
+    code = (message.get("code") or {}).get("code") or message["message"]
+    labels = " ".join(span.get("label") or "" for span in spans(message))
+    if "previous iteration" in labels:
+        return f"{code} loop"
+    if match := re.search(r"behind a (?:shared|mutable) reference|captured variable in an? `?\w+`? closure", message["message"]):
+        return f"{code} {match[0]}"
+    return code
+
+
 def force(crate, copies, command):
     """Puts copies back until the crate compiles. How many rounds that took."""
     for turn in range(ROUNDS):
@@ -144,7 +157,9 @@ def force(crate, copies, command):
             return turn
         back = set()
         for message in found:
-            back |= blamed(message, places, lambda name: (crate / name).read_bytes())
+            asked = blamed(message, places, lambda name: (crate / name).read_bytes())
+            copies.why.update((site, reason(message)) for site in asked - back)
+            back |= asked
         if not back:
             sys.exit("no copy explains this error:\n" + (found[0].get("rendered") or found[0]["message"]))
         copies.out -= back

@@ -39,8 +39,8 @@ HELD_FUNCTION = {"name": "a", "facts": [["store", "say", "plain"], ["getter", "s
 CALLED = [HELD_FUNCTION, {**HELD_FUNCTION, "name": "b", "answer": "typed"}]
 INSTALL = {"name": "a", "functions": {"f": [], "g": ["f"]}, "run": ["g", "assign"], "ask": "f", "answer": "checked"}
 INSTALLED = [INSTALL, {**INSTALL, "name": "b", "answer": "direct"}]
-OPEN = {"name": "a", "open": True, "wide": False, "answer": "checked"}
-OPENED = [OPEN, {"name": "b", "open": False, "wide": False, "answer": "direct"}]
+OPEN = {"name": "a", "open": True, "whole": False, "removes": False, "wide": False, "answer": "checked"}
+OPENED = [OPEN, OPEN | {"name": "b", "whole": True, "answer": "direct"}]
 CALLBACK = {"name": "a", "body": [["makes", "t"], ["moves", "f", "t"], ["walks", "f"]], "asked": "f", "answer": "position"}
 CALLBACKS = [CALLBACK, {**CALLBACK, "name": "b", "answer": "any"}]
 TESTED = {"name": "a", "absent": "null", "test": "instance", "outcome": True, "answer": "present"}
@@ -85,6 +85,14 @@ def zones(*first):
     return [*first, *(zone(name=f"case_{answer}", answer=answer) for answer in check_proofs.ANSWERS)]
 
 
+def loan(**changes):
+    """A valid loan case, with `changes`."""
+    return {"name": "a", "ends": [0], "points": [[["read"], [1]], [["use"], []]], "answer": "place", **changes}
+
+
+LOANS = [loan(name=f"case_{answer}", answer=answer) for answer in check_proofs.LOAN_ANSWERS]
+
+
 def shared(**changes):
     """A valid sharing case, with `changes`."""
     return {"name": "a", "functions": [{"owns": ["x"], "blocks": [[[["fresh", "x"], ["site", "s", "y", "x"], ["look", "y"]],
@@ -100,7 +108,7 @@ def rendered(**changes):
              "integers": [INTEGERS], "cycles": CYCLES, "defaults": DEFAULTS, "views": VIEWS, "handles": HANDLES,
              "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS,
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
-             "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE, "sharing": SHARED,
+             "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE, "loans": LOANS, "sharing": SHARED,
              "python_presence": check_proofs.load_cases("python_presence")}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
@@ -246,8 +254,8 @@ class Render(unittest.TestCase):
             rendered(generics=[GENERIC])
 
     def test_an_open_case_outside_the_format_is_refused(self):
-        self.assertEqual(check_proofs.render_open(OPEN), "Open.plan true false ≡ Open.checked")
-        for change in ({"open": 1}, {"wide": None}, {"answer": "maybe"}, {"steps": []}):
+        self.assertEqual(check_proofs.render_open(OPEN), "Open.plan (Open.opens true false false) false ≡ Open.checked")
+        for change in ({"open": 1}, {"whole": 0}, {"removes": "no"}, {"wide": None}, {"answer": "maybe"}, {"steps": []}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
                 check_proofs.render_open(OPEN | change)
         with self.assertRaises(check_proofs.CaseError):
@@ -381,13 +389,19 @@ class Render(unittest.TestCase):
     def test_a_sharing_case_brings_its_notes(self):
         checked, proof = check_proofs.sharing_cases.render(shared())
         self.assertEqual(proof, "refl")
-        self.assertIn("[ ([ Sharing.fresh 1001 0, Sharing.site 0 1 0, Sharing.look 1 ], []) ]", checked)
+        self.assertIn("[ ([ Sharing.fresh 1001 0, Sharing.site 0 1 0, Sharing.look 1 [] ], []) ]", checked)
         self.assertIn("(Settled.notes [ [ [] ] ] [ [ [] ] ]) ≡ true", checked)
 
     def test_a_sharing_case_outside_the_format_is_refused(self):
         for functions in ([{"owns": [], "blocks": [[[["read", "x"]], []]]}], [{"owns": [], "blocks": [[[], [1]]]}]):
             with self.assertRaises(check_proofs.CaseError):
                 rendered(sharing=[shared(functions=functions)])
+
+    def test_a_loan_case_outside_the_format_is_refused(self):
+        for change in ({"answer": "maybe"}, {"ends": [-1]}, {"points": [[["take"], []]]}, {"points": [[["use"], [1]]]},
+                       {"ask": 0}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                rendered(loans=[{**LOANS[0], **change}])
 
     def test_a_captures_case_starts_at_block_0(self):
         self.assertEqual(

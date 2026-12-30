@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -751,6 +752,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -814,14 +828,11 @@ fn main() {
     initialized = 6.0;
     let _smelt_tmp_8 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 10.0;
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let offset = offset.clone();
-    move |closure_arg_0: JsString| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
     let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
     _smelt_tmp_3
-    }
-});
+    });
     _smelt_tmp_1
     });
     let _smelt_tmp_9 = (_smelt_tmp_8)();
@@ -832,14 +843,11 @@ fn main() {
     if _smelt_tmp_11 {
     _smelt_tmp_12 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 20.0;
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let offset = offset.clone();
-    move |closure_arg_0: JsString| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
     let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
     _smelt_tmp_3
-    }
-});
+    });
     _smelt_tmp_1
     });
     _smelt_tmp_13 = (_smelt_tmp_12)();
@@ -851,14 +859,11 @@ fn main() {
     if _smelt_tmp_14 {
     _smelt_tmp_15 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 30.0;
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let offset = offset.clone();
-    move |closure_arg_0: JsString| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
     let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
     _smelt_tmp_3
-    }
-});
+    });
     _smelt_tmp_1
     });
     _smelt_tmp_16 = (_smelt_tmp_15)();
@@ -868,14 +873,11 @@ fn main() {
     _smelt_tmp_49 = annotated.expect("optional value was absent after narrowing");
     _smelt_tmp_17 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 40.0;
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let offset = offset.clone();
-    move |closure_arg_0: JsString| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
     let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
     _smelt_tmp_3
-    }
-});
+    });
     _smelt_tmp_1
     });
     _smelt_tmp_18 = (_smelt_tmp_17)();
@@ -886,14 +888,14 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(initialized))); };
     _smelt_tmp_50 = via_iife.expect("optional value was absent after narrowing");
     _smelt_tmp_27 = false;
-    let _smelt_tmp_28: f64 = if _smelt_tmp_27 { -1.0 } else { (_smelt_tmp_50)(JsString::from("ab")) };
+    let _smelt_tmp_28: f64 = if _smelt_tmp_27 { -1.0 } else { (_smelt_tmp_50)(smelt_text!("ab").clone()) };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_28))); };
     _smelt_tmp_33 = via_or_assign.is_none();
     if _smelt_tmp_33 {
     _smelt_tmp_34 = -1.0;
     } else {
     _smelt_tmp_36 = via_or_assign.expect("optional value was absent after narrowing");
-    _smelt_tmp_34 = (_smelt_tmp_36)(JsString::from("ab"));
+    _smelt_tmp_34 = (_smelt_tmp_36)(smelt_text!("ab").clone());
     }
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_34))); };
     _smelt_tmp_39 = via_nullish_assign.is_none();
@@ -901,10 +903,10 @@ fn main() {
     _smelt_tmp_40 = -1.0;
     } else {
     _smelt_tmp_42 = via_nullish_assign.expect("optional value was absent after narrowing");
-    _smelt_tmp_40 = (_smelt_tmp_42)(JsString::from("ab"));
+    _smelt_tmp_40 = (_smelt_tmp_42)(smelt_text!("ab").clone());
     }
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_40))); };
-    _smelt_tmp_45 = (direct)(JsString::from("ab"));
+    _smelt_tmp_45 = (direct)(smelt_text!("ab").clone());
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_45))); };
     let _smelt_tmp_47: JsString = inside_a_function();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_47)); };
@@ -929,8 +931,8 @@ pub(crate) fn inside_a_function() -> JsString {
     let _smelt_tmp_2: f64 = local.expect("optional value was absent after narrowing");
     let _smelt_tmp_3: bool = smelt_is_number_hole(_smelt_tmp_2);
     let _smelt_tmp_4: f64 = if _smelt_tmp_3 { -1.0 } else { local.expect("optional value was absent after narrowing") };
-    _smelt_tmp_7 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
-    _smelt_tmp_8 = _smelt_tmp_7 + &JsString::from("/");
+    _smelt_tmp_7 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
+    _smelt_tmp_8 = _smelt_tmp_7 + smelt_text!("/");
     _smelt_tmp_9 = _smelt_tmp_8 + &JsString::from(smelt_number_to_string(seeded));
     return _smelt_tmp_9;
 }

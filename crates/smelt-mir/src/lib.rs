@@ -31,8 +31,8 @@
     reason = "MIR structs are constructed across workspace crates during lowering and tests"
 )]
 
-/// Which temporaries only name a field for the operation after them.
 pub mod absent_locals;
+pub mod arm_fields;
 pub mod borrow_region;
 /// Whether a variable can be assigned after a closure captured it.
 pub mod capture_paths;
@@ -56,6 +56,7 @@ pub mod index;
 pub mod list_borrow;
 /// Escape analysis for list-typed locals.
 pub mod list_escape;
+pub mod loan;
 /// HIR-to-MIR lowering pipeline.
 mod lower;
 /// Which reads of an optional value a presence test proves.
@@ -99,7 +100,7 @@ pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
 };
 pub use compared_lists::lists_only_compared;
-pub use compile::{CompileError, compile, compile_observed};
+pub use compile::{CompileError, compile, lower_observed, optimize_observed};
 pub use format::{format_compact, type_display};
 pub use getter_names::GetterNames;
 pub use list_escape::{
@@ -356,7 +357,7 @@ mod tests {
 
         assert!(output.contains(" = copy %"), "{output}");
         let captured = output
-            .split_once("closure ClosureId(0) [copy ")
+            .split_once("closure ClosureId(0) [move ")
             .and_then(|(_, rest)| rest.split_once(']'))
             .map_or("", |(local, _)| local);
         assert!(captured.starts_with('%'), "{output}");

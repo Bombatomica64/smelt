@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -767,6 +768,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -823,13 +837,10 @@ use super::*;
 
 pub(crate) fn scaled(base: f64) -> f64 {
     let scale: f64 = 3.0;
-    let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let scale = scale.clone();
-    move |closure_arg_0: f64| {
+    let _smelt_tmp_3 = ::std::rc::Rc::new(move |closure_arg_0: f64| {
     let _smelt_tmp_2: f64 = closure_arg_0 * scale;
     _smelt_tmp_2
-    }
-});
+    });
     let step = _smelt_tmp_3;
     let _smelt_tmp_4: f64 = (step)(base);
     return _smelt_tmp_4;
@@ -839,7 +850,6 @@ pub(crate) fn count_up(base: f64) -> f64 {
     let smelt_capture_walk: ::std::rc::Rc<::std::cell::RefCell<SmeltBinding<::std::rc::Rc<dyn Fn(f64) -> f64>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltBinding::unbound()));
     let limit: f64 = 3.0;
     let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let limit = limit.clone();
     let smelt_capture_walk = ::std::rc::Rc::downgrade(&smelt_capture_walk);
     move |closure_arg_0: f64| {
     let _smelt_tmp_4: f64;
@@ -864,7 +874,6 @@ pub(crate) fn count_up_hoisted(base: f64) -> f64 {
     let limit: f64 = 4.0;
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_climb = ::std::rc::Rc::downgrade(&smelt_capture_climb);
-    let limit = limit.clone();
     move |closure_arg_0: f64| {
     let _smelt_tmp_4: f64;
     let _smelt_tmp_5: f64;
@@ -889,14 +898,14 @@ pub(crate) fn pick_label(flag: bool) -> JsString {
     let _smelt_tmp_3: JsString;
     if flag {
     _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = JsString::from("[") + &closure_arg_0;
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("]");
+    let _smelt_tmp_1: JsString = smelt_text!("[").clone() + &closure_arg_0;
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!("]");
     _smelt_tmp_2
     });
     decorate = _smelt_tmp_2;
-    _smelt_tmp_3 = (decorate)(JsString::from("on"));
+    _smelt_tmp_3 = (decorate)(smelt_text!("on").clone());
     return _smelt_tmp_3;
     } else {
-    return JsString::from("off");
+    return smelt_text!("off").clone();
     }
 }

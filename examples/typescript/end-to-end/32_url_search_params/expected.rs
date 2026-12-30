@@ -435,6 +435,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -845,6 +846,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -1154,30 +1168,30 @@ fn main() {
     let mut _smelt_tmp_30: usize;
     let mut _smelt_tmp_31: usize;
     let mut _smelt_tmp_32: bool;
-    let query: SmeltUrlSearchParams = SmeltUrlSearchParams::from_query(&JsString::from("?a=1&b=two&a=3"));
-    let _smelt_tmp_5: () = query.append(&JsString::from("greeting"), &JsString::from("hello world"));
-    let _smelt_tmp_6: () = query.set(&JsString::from("b"), &JsString::from("TWO"));
-    let _smelt_tmp_7: Option<JsString> = (query.get(&JsString::from("a"))).map(JsString::from);
-    let _smelt_tmp_8: JsString = _smelt_tmp_7.unwrap_or(JsString::from("null"));
+    let query: SmeltUrlSearchParams = SmeltUrlSearchParams::from_query(smelt_text!("?a=1&b=two&a=3"));
+    let _smelt_tmp_5: () = query.append(smelt_text!("greeting"), smelt_text!("hello world"));
+    let _smelt_tmp_6: () = query.set(smelt_text!("b"), smelt_text!("TWO"));
+    let _smelt_tmp_7: Option<JsString> = (query.get(smelt_text!("a"))).map(JsString::from);
+    let _smelt_tmp_8: JsString = _smelt_tmp_7.unwrap_or(smelt_text!("null").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
-    _smelt_tmp_10 = SmeltList::new(query.get_all(&JsString::from("a")).into_iter().map(JsString::from).collect::<Vec<_>>());
-    _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from("|"));
+    _smelt_tmp_10 = SmeltList::new(query.get_all(smelt_text!("a")).into_iter().map(JsString::from).collect::<Vec<_>>());
+    _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
-    _smelt_tmp_13 = (query.get(&JsString::from("A"))).map(JsString::from);
-    _smelt_tmp_14 = _smelt_tmp_13.unwrap_or(JsString::from("null"));
+    _smelt_tmp_13 = (query.get(smelt_text!("A"))).map(JsString::from);
+    _smelt_tmp_14 = _smelt_tmp_13.unwrap_or(smelt_text!("null").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
-    _smelt_tmp_16 = query.has(&JsString::from("greeting"));
-    _smelt_tmp_17 = query.has(&JsString::from("missing"));
+    _smelt_tmp_16 = query.has(smelt_text!("greeting"));
+    _smelt_tmp_17 = query.has(smelt_text!("missing"));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_16, _smelt_tmp_17)); };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(query.size()))); };
     _smelt_tmp_20 = JsString::from(query.to_text());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
-    _smelt_tmp_22 = query.delete(&JsString::from("a"));
+    _smelt_tmp_22 = query.delete(smelt_text!("a"));
     _smelt_tmp_23 = query.sort();
     _smelt_tmp_24 = JsString::from(query.to_text());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     _smelt_tmp_26 = SmeltList::new(query.keys().into_iter().map(JsString::from).collect::<Vec<_>>());
-    _smelt_tmp_27 = JsString::join(_smelt_tmp_26.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_27 = JsString::join(_smelt_tmp_26.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
     _smelt_tmp_29 = SmeltList::new(query.entries_in_order().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>());
     _smelt_tmp_30 = 0;

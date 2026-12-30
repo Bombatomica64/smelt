@@ -604,7 +604,9 @@ impl ModuleBuilder<'_> {
         let required = function.required_params.unwrap_or(function.params.len());
         let kind_of = |index: usize| match variadics {
             Some(FunctionVariadics { vararg: Some(rest), .. }) if rest.index == index => ParameterKind::Rest(rest.item_ty),
-            Some(FunctionVariadics { kwarg: Some(rest), .. }) if rest.index == index => ParameterKind::Keywords(rest.value_ty),
+            Some(FunctionVariadics { kwarg: Some(rest), .. }) if rest.index == index => {
+                if rest.is_typed_dict { ParameterKind::NamedKeywords(rest.value_ty) } else { ParameterKind::Keywords(rest.value_ty) }
+            }
             _ if index >= required => ParameterKind::Defaulted,
             _ => ParameterKind::Required,
         };
@@ -771,6 +773,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(key, _)) => of("dict", *key),
             Some(Type::Tuple(_)) => "tuple".to_owned(),
             Some(Type::Class { args, .. }) if self.any_length_item(ty).is_some() => format!("tuple_{}", args.first().map_or_else(String::new, |item| self.type_word(*item))),
+            Some(Type::Class { args, .. }) if self.frozen_members(ty).is_some() => format!("frozen_{}", args.first().map_or_else(String::new, |members| self.type_word(*members))),
             Some(Type::Optional(inner, _)) => of("optional", *inner),
             Some(Type::Generator { yield_ty, .. }) => of("generator", *yield_ty),
             Some(Type::Function(_)) => "function".to_owned(),
@@ -904,6 +907,7 @@ impl ModuleBuilder<'_> {
             ParameterKind::Defaulted => (ty.clone(), "", " = None"),
             ParameterKind::Rest(item) => (self.type_named(item), "*", ""),
             ParameterKind::Keywords(value) => (self.type_named(value), "**", ""),
+            ParameterKind::NamedKeywords(class) => (format!("Unpack[{}]", self.type_named(class)), "**", ""),
         };
         InstanceParameter { name: packed_name(packed.name.as_deref(), position), ty, annotation, stars, default }
     }

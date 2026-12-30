@@ -71,7 +71,8 @@ impl ModuleBuilder<'_> {
     /// cannot hold: `CPython` checks nothing here and fails later, where the
     /// value is used.
     pub(crate) fn at_dynamic_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let whole = self.tuple_at_slot(given, slot, body)?;
+        let entries = self.plain_dict_at(given, slot, body)?;
+        let whole = self.tuple_at_slot(entries, slot, body)?;
         let held = self.held_for(whole, slot, body);
         let value = self.at_class_bound(held, slot, body);
         let ty = Self::expr_ty(body, value);
@@ -364,20 +365,6 @@ impl ModuleBuilder<'_> {
         self.note_operand_names(expr, body);
         self.note_none_use(expr);
         self.note_place_uses(expr, type_hint);
-        if self.qualified_reference(expr).as_deref() == Some("sys.argv") {
-            let text = self.intern_type(Type::PyStr);
-            let ty = self.intern_type(Type::List(text));
-            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyArgv, ty, span: self.span(expr.range()) }));
-        }
-        if self.qualified_reference(expr).as_deref() == Some("os.environ") {
-            let text = self.intern_type(Type::PyStr);
-            let ty = self.intern_type(Type::Dict(text, text));
-            return Ok(body.push_expr(HirExpr {
-                kind: ExprKind::PyEnviron,
-                ty,
-                span: self.span(expr.range()),
-            }));
-        }
         if let Some(slot) = type_hint
             && let Some(wrapper) = self.polymorphic_wrapper(expr, slot, body)
         {
@@ -460,11 +447,14 @@ impl ModuleBuilder<'_> {
                 if let Some(members) = self.enum_members_expression(expr, body) {
                     return Ok(members);
                 }
+                if let Some(variable) = self.library_variable(expr, body)? {
+                    return Ok(variable);
+                }
                 self.identifier_expression(name.id.as_str(), name.range, body)
             }
 
             // --- Binary / boolean / comparison operators ---
-            Expr::BinOp(b) => self.binop_expression(b, body),
+            Expr::BinOp(b) => self.typed_dict_union(b, body)?.map_or_else(|| self.binop_expression(b, body), Ok),
             Expr::BoolOp(b) => self.boolop_expression(b, body, type_hint),
             Expr::Compare(c) => self.compare_expression(c, body),
 
@@ -512,19 +502,6 @@ impl ModuleBuilder<'_> {
 
             // --- Attribute access: `obj.field` ---
             Expr::Attribute(attr) => {
-                if let Some(key) = self.parser_field(attr) {
-                    return self.identifier_expression(&key, attr.range, body);
-                }
-                if let Expr::Call(call) = attr.value.as_ref()
-                    && let Some(output) = (match attr.attr.as_str() {
-                        "stdout" => Some(smelt_hir::PyProcessOutput::Stdout),
-                        "stderr" => Some(smelt_hir::PyProcessOutput::Stderr),
-                        _ => None,
-                    })
-                    && let Some(read) = self.subprocess_run(call, output, body)?
-                {
-                    return Ok(read);
-                }
                 if Self::super_attribute(attr).is_some() {
                     return self.super_property_read(attr, body);
                 }
@@ -533,6 +510,9 @@ impl ModuleBuilder<'_> {
                 }
                 if let Some(constant) = self.math_constant_expression(attr, body) {
                     return Ok(constant);
+                }
+                if let Some(variable) = self.library_variable(expr, body)? {
+                    return Ok(variable);
                 }
                 if let Some(maxlen) = self.deque_maxlen_expression(attr, body)? {
                     return Ok(maxlen);
@@ -581,6 +561,9 @@ impl ModuleBuilder<'_> {
                     return Ok(slice);
                 }
                 let written = self.expression(&sub.value, body)?;
+                if let Some(read) = self.library_item(written, sub, body)? {
+                    return Ok(read);
+                }
                 if let Some(read) = self.any_length_subscript(written, &sub.slice, self.span(sub.range), body)? {
                     return Ok(read);
                 }
@@ -713,6 +696,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
 
+            Expr::Dict(d) if let Some(slot) = self.typed_dict_slot(d, type_hint) => self.typed_dict_made(d, slot, body),
             Expr::Dict(d) if d.items.iter().any(|item| item.key.is_none()) => self.unpacked_dict(d, type_hint, body),
             Expr::Dict(d) => {
                 let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Dict(..)));
@@ -1077,13 +1061,14 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let Some(hint) = type_hint else {
+        let Some(expected) = type_hint else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
                 "lambda expressions need an expected `Callable[...]` type from their context \
                  (annotate the assignment target or call parameter)",
             ));
         };
+        let hint = if self.is_python_value(expected) { self.any_lambda_type(lambda) } else { expected };
         let Some(function) = self.callable_type(hint).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
@@ -1685,7 +1670,9 @@ impl ModuleBuilder<'_> {
             Operator::BitXor => smelt_hir::SetBinaryOp::SymmetricDifference,
             _ => return Err(SmeltError::unsupported(span, format!("binary operator '{op}' is not defined for sets"))),
         };
-        self.set_algebra(set_op, (lhs, rhs), ("set operators require two sets of the same element type", span), body).map(Some)
+        let made = self.set_algebra(set_op, (lhs, rhs), ("set operators require two sets of the same element type", span), body)?;
+        // The first operand says which of the two kinds the answer is.
+        Ok(Some(if self.is_frozen_view(lhs, body) { self.frozen(made, body) } else { made }))
     }
 
     /// The set `op` makes of two others, refused with `mismatch` where no type holds
@@ -2117,9 +2104,10 @@ impl ModuleBuilder<'_> {
         mut lower: impl FnMut(&mut Self, smelt_hir::ExprId, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let union_ty = Self::expr_ty(body, value);
-        let Some(Type::Union(members)) = self.ctx.krate.types.get(union_ty).cloned() else {
+        let Some(Type::Union(every)) = self.ctx.krate.types.get(union_ty).cloned() else {
             return Err(SmeltError::unsupported(span, "internal error: expected a union operand"));
         };
+        let members = self.held_members(value, every, body);
         if members.iter().any(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::None(_) | Type::Union(_)))) {
             return Err(SmeltError::unsupported(span, "an operation on a union with a `None` member is not supported; test for `None` first"));
         }
@@ -2835,7 +2823,8 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let (one, other) = self.tuple_operands(op, (left, right), body)?;
+        let entries = self.dicts_compared(op, (left, right), body)?;
+        let (one, other) = self.tuple_operands(op, entries, body)?;
         let pair = if matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
             (self.compared(one, Self::expr_ty(body, other), body), self.compared(other, Self::expr_ty(body, one), body))
         } else {

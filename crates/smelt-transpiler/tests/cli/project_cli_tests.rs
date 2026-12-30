@@ -4,7 +4,7 @@ use crate::common;
 
 use std::{fs, path::Path, process::Command};
 
-use common::{TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq};
+use common::{TempProject, TestResult, ensure, ensure_eq, ensure_program_prints};
 
 /// Outcome of one run: success, stdout, stderr.
 type RunOutcome = (bool, String, String);
@@ -42,10 +42,9 @@ fn new_scaffolds_a_typescript_project_that_runs() -> TestResult {
     )?;
     let (built, _, build_errors) = run(&root, &["build"])?;
     ensure(built, build_errors)?;
-    let greeting = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &greeting,
-        &"Hello from hello-app!\n".to_owned(),
+    ensure_program_prints(
+        &root,
+        "Hello from hello-app!\n",
         "the scaffolded program's output",
     )
 }
@@ -64,10 +63,9 @@ fn new_python_scaffolds_a_python_project_that_runs() -> TestResult {
     )?;
     let (built, _, build_errors) = run(&root, &["build"])?;
     ensure(built, build_errors)?;
-    let greeting = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &greeting,
-        &"Hello from py_app!\n".to_owned(),
+    ensure_program_prints(
+        &root,
+        "Hello from py_app!\n",
         "the scaffolded program's output",
     )
 }

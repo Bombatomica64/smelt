@@ -255,7 +255,7 @@ console.log(result);
         "{source}"
     );
     assert!(source.contains("\"pending\" => {"));
-    assert!(source.contains("JsString::from(\"Waiting\")"));
+    assert!(source.contains("smelt_text!(\"Waiting\").clone()"));
     assert!(source.contains("_ => {"));
 }
 
@@ -278,7 +278,7 @@ fn emits_fetch_as_a_response_assembling_future() {
     );
 
     assert!(
-        source.contains("reqwest::get(JsString::from(\"https://example.com\").to_string()"),
+        source.contains("reqwest::get(smelt_text!(\"https://example.com\").clone().to_string()"),
         "{source}"
     );
     assert!(source.contains("SmeltResponse::from_parts"), "{source}");
@@ -415,7 +415,10 @@ fn injects_genawaiter_dependency_for_generator_emission() {
 
     let manifest = deps::cargo_toml(
         &EmitOptions::default().crate_name,
-        &generated_deps(&RuntimeDemand::of(&mir, &classify::reference_classes(&mir))),
+        &generated_deps(&RuntimeDemand::of(
+            &mir,
+            &classify::reference_classes(&mir, &structural_views::StructuralViews::plan(&mir)),
+        )),
         GeneratedAllocator::System,
         &EmitOptions::default().with_release_profile(ReleaseProfile::Optimized),
     );
@@ -595,7 +598,7 @@ fn injects_regex_dependency_for_regex_mapping() {
         &EmitOptions::default().with_release_profile(ReleaseProfile::Optimized),
     );
 
-    assert!(manifest.contains("regex = \"1\""));
+    assert!(manifest.contains("fancy-regex = \"0.22\""));
 }
 
 #[test]

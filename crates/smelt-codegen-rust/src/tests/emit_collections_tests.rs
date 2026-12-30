@@ -149,7 +149,7 @@ export function run(): string {
     assert_eq!(
         rust_items(&source, &["fn run"]),
         r#"fn run() -> JsString {
-let _smelt_tmp_0: Options = Options { width: Some(JsString::from("short")) };
+let _smelt_tmp_0: Options = Options { width: Some(smelt_text!("short").clone()) };
 let _smelt_tmp_1: JsString = format(&_smelt_tmp_0);
 return _smelt_tmp_1;
 }"#
@@ -180,7 +180,7 @@ export function build(): Shape {
     assert_eq!(
         rust_items(&source, &["fn build"]),
         r#"fn build() -> Shape {
-let _smelt_tmp_0: Shape = Shape { plain: Some(1.0), camel_case: Some(JsString::from("a")), snake_case: Some(JsString::from("b")) };
+let _smelt_tmp_0: Shape = Shape { plain: Some(1.0), camel_case: Some(smelt_text!("a").clone()), snake_case: Some(smelt_text!("b").clone()) };
 return _smelt_tmp_0;
 }"#
     );
@@ -211,7 +211,7 @@ export function build(): Outer {
     assert_eq!(
         rust_items(&source, &["fn build"]),
         r#"fn build() -> Outer {
-let _smelt_tmp_0: Inner = Inner { camel_case: Some(JsString::from("deep")), count: Some(2.0) };
+let _smelt_tmp_0: Inner = Inner { camel_case: Some(smelt_text!("deep").clone()), count: Some(2.0) };
 let _smelt_tmp_1: Outer = Outer { inner_shape: Some(_smelt_tmp_0) };
 return _smelt_tmp_1;
 }"#
@@ -238,7 +238,7 @@ export function run(formatLong: FormatLong): string {
     assert_eq!(
         rust_items(&source, &["fn run"]),
         r#"fn run(format_long: FormatLong) -> Result<JsString, Box<dyn std::error::Error>> {
-let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("width"), JsString::from("short"))]);
+let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("width").clone(), smelt_text!("short").clone())]);
 let _smelt_tmp_2: JsString = (format_long.date)({ let smelt_record_map = _smelt_tmp_1; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
 return Ok(_smelt_tmp_2);
 }"#
@@ -337,7 +337,7 @@ console.log(value);
     assert_eq!(
         rust_items(&source, &["fn main"]),
         r#"fn main() {
-let value: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(JsString::from("done"), SmeltUnknown::Bool(false)), (JsString::from("name"), SmeltUnknown::String("skip".into()))]);
+let value: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(smelt_text!("done").clone(), SmeltUnknown::Bool(false)), (smelt_text!("name").clone(), SmeltUnknown::String(smelt_text!("skip").clone()))]);
 let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&value))); };
 return;
 }"#
@@ -505,9 +505,12 @@ export function getDefaultOptions(): DefaultOptions {
     assert_eq!(
         rust_items(&source, &["fn get_default_options"]),
         r#"fn get_default_options() -> SmeltUnknown {
-let _smelt_tmp_0: SmeltUnknown = smelt_global_object();
-let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(&_smelt_tmp_0, "defaultOptions");
-return _smelt_tmp_1;
+let _smelt_tmp_1: SmeltUnknown;
+let _smelt_tmp_2: SmeltUnknown;
+let _ = smelt_check_set__default_options();
+_smelt_tmp_1 = smelt_global_object();
+_smelt_tmp_2 = smelt_get_unknown_field(&_smelt_tmp_1, "defaultOptions");
+return _smelt_tmp_2;
 }"#
     );
 }
@@ -654,7 +657,7 @@ return _smelt_tmp_5;
 } else {
 _smelt_tmp_6 = m.expect("optional value was absent after narrowing");
 _smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_6).to_array_view());
-_smelt_tmp_8 = { let smelt_needle = Some(JsString::new()); let smelt_predicate = |smelt_item: &Option<JsString>| *smelt_item == smelt_needle; let smelt_list = &_smelt_tmp_7.borrow(); let smelt_len = smelt_list.len() as i64; let smelt_raw = 1.0 as i64; let smelt_start = if smelt_raw < 0 { (smelt_len + smelt_raw).max(0) } else { smelt_raw } as usize; smelt_list.iter().enumerate().skip(smelt_start).find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64) };
+_smelt_tmp_8 = { let smelt_needle = Some(smelt_text!("").clone()); let smelt_predicate = |smelt_item: &Option<JsString>| *smelt_item == smelt_needle; let smelt_list = &_smelt_tmp_7.borrow(); let smelt_len = smelt_list.len() as i64; let smelt_raw = 1.0 as i64; let smelt_start = if smelt_raw < 0 { (smelt_len + smelt_raw).max(0) } else { smelt_raw } as usize; smelt_list.iter().enumerate().skip(smelt_start).find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64) };
 return _smelt_tmp_8;
 }
 }"#
@@ -905,7 +908,7 @@ export function describeViews(): string {
         rust_items(&source, &["fn describe_views"]),
         r#"fn describe_views() -> JsString {
 let names: SmeltList<JsString> = SMELT_GLOBAL_VIEW_NAMES_0.with(|smelt_value| smelt_value.borrow().clone());
-let _smelt_tmp_2: JsString = JsString::join(names.borrow().iter(), &JsString::from(","));
+let _smelt_tmp_2: JsString = JsString::join(names.borrow().iter(), smelt_text!(","));
 return _smelt_tmp_2;
 }"#
     );
@@ -956,13 +959,6 @@ export function pickList(xs: unknown[]): unknown[] {
     assert_eq!(
         rust_items(&source, &["fn pick_list"]),
         r"fn pick_list(xs: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown> {
-let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| {
-let _smelt_tmp_1: bool = matches!(closure_arg_0, SmeltUnknown::Null);
-let _smelt_tmp_2: bool = matches!(closure_arg_0, SmeltUnknown::Undefined);
-let _smelt_tmp_3: bool = _smelt_tmp_1 || _smelt_tmp_2;
-let _smelt_tmp_4: bool = !(_smelt_tmp_3);
-_smelt_tmp_4
-});
 let ys: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| {
 let _smelt_tmp_1: bool = matches!(closure_arg_0, SmeltUnknown::Null);
 let _smelt_tmp_2: bool = matches!(closure_arg_0, SmeltUnknown::Undefined);
@@ -1047,21 +1043,10 @@ export function useCapture(values: number[], extra: number[]): number[] {
     assert_eq!(
         rust_items(&source, &["fn use_capture"]),
         r"fn use_capture(values: SmeltList<f64>, extra: SmeltList<f64>) -> SmeltList<f64> {
-let _smelt_tmp_2 = ::std::rc::Rc::new({
-let extra = extra.clone();
-move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
+let _smelt_tmp_3: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
 let _smelt_tmp_2: f64 = extra.len() as f64;
 let _smelt_tmp_3: f64 = closure_arg_0 + _smelt_tmp_2;
 _smelt_tmp_3
-}
-});
-let _smelt_tmp_3: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
-let extra = extra.clone();
-move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
-let _smelt_tmp_2: f64 = extra.len() as f64;
-let _smelt_tmp_3: f64 = closure_arg_0 + _smelt_tmp_2;
-_smelt_tmp_3
-}
 }); let smelt_array = &values; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
 return _smelt_tmp_3;
 }"
@@ -1088,16 +1073,8 @@ export function f(items: number[]): number {
 let mut acc: SmeltList<f64> = items.clone();
 acc = items;
 let _smelt_tmp_2: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
-let _smelt_tmp_3 = ::std::rc::Rc::new({
-let mut acc = acc.clone();
-move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
-let _smelt_tmp_2: f64 = acc.len() as f64;
-let _smelt_tmp_3: f64 = _smelt_tmp_2 + closure_arg_0;
-_smelt_tmp_3
-}
-});
 let _smelt_tmp_4: Vec<f64> = Into::<Vec<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
-let mut acc = acc.clone();
+let mut acc = acc;
 move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
 let _smelt_tmp_2: f64 = acc.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + closure_arg_0;
@@ -1317,7 +1294,7 @@ export function run(formatLong: FormatLong): string {
     assert_eq!(
         rust_items(&source, &["fn run"]),
         r#"fn run(format_long: FormatLong) -> Result<JsString, Box<dyn std::error::Error>> {
-let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("width"), JsString::from("short"))]);
+let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("width").clone(), smelt_text!("short").clone())]);
 let _smelt_tmp_2: JsString = (format_long.date)({ let smelt_record_map = _smelt_tmp_1; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
 return Ok(_smelt_tmp_2);
 }"#
@@ -1343,12 +1320,12 @@ export function hex(bytes: Uint8Array): string {
     );
     assert_eq!(
         rust_items(&source, &["fn hex"]),
-        r"fn hex(bytes: SmeltTypedArray) -> JsString {
+        r#"fn hex(bytes: SmeltTypedArray) -> JsString {
 let mut _smelt_tmp_3: f64;
 let mut _smelt_tmp_4: bool;
 let mut _smelt_tmp_5: f64;
 let mut _smelt_tmp_6: JsString;
-let mut out: JsString = JsString::new();
+let mut out: JsString = smelt_text!("").clone();
 let mut index: f64 = 0.0;
 loop {
 _smelt_tmp_3 = bytes.length();
@@ -1360,7 +1337,7 @@ out = out + &_smelt_tmp_6;
 index = index + 1.0;
 }
 return out;
-}"
+}"#
     );
 }
 

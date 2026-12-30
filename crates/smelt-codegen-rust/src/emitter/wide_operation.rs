@@ -206,7 +206,7 @@ fn operator(op: PyValueOp, left: &Operand, right: &Operand) -> Rvalue {
 
 /// Whether `value` can answer a list with the items of another, one of another
 /// type included.
-pub(super) fn copies_items(value: &Rvalue) -> bool {
+pub(crate) fn copies_items(value: &Rvalue) -> bool {
     sorted_copy(value).is_some() || dynamic_form(value).is_some()
 }
 

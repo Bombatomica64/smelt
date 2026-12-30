@@ -9,11 +9,11 @@ use super::{
     AbortSignalOp, AsyncOp, BlobOp, BoolFoldOp, CryptoOp, DictProjectionOp, ErasedPatternMethod,
     EventEmitterOp, FormDataOp, GlobalPatternMethod, HeadersOp, HttpServerOp, IncomingMessageOp,
     ListCallbackOp, ListProjectionOp, ListSearchOp, NumericExtremaOp, NumericPredicateOp,
-    NumericRoundOp, NumericUnaryFuncOp, PrimitiveCastOp, PropertyLookup, RegexMatchOp, RequestOp,
-    ResponseOp, ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp,
-    StringAffixOp, StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp,
-    StringReplaceOp, StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp,
-    TextEncoderOp, UriTranscodeOp, UrlField, UrlSearchParamsOp,
+    NumericRoundOp, NumericUnaryFuncOp, PrimitiveCastOp, PropertyLookup, RequestOp, ResponseOp,
+    ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp, StringAffixOp,
+    StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp, StringReplaceOp,
+    StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp,
+    UriTranscodeOp, UrlField, UrlSearchParamsOp,
 };
 
 impl NumericRoundOp {
@@ -116,6 +116,7 @@ impl PrimitiveCastOp {
             Self::FromCharCodes => "from_char_codes",
             Self::FromCodePoints => "from_code_points",
             Self::ToJsNumber => "js_number",
+            Self::NumberOfAny => "number_of_any",
             Self::ToString => "string",
             Self::ToPrimitive => "primitive",
             Self::ToNumericPrimitive => "numeric_primitive",
@@ -386,24 +387,6 @@ impl GlobalPatternMethod {
 }
 
 impl fmt::Display for GlobalPatternMethod {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.text())
-    }
-}
-
-impl RegexMatchOp {
-    /// The operation's `dump` spelling.
-    #[must_use]
-    pub const fn text(self) -> &'static str {
-        match self {
-            Self::Search => "search",
-            Self::Match => "match",
-            Self::FullMatch => "fullmatch",
-        }
-    }
-}
-
-impl fmt::Display for RegexMatchOp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.text())
     }

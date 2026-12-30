@@ -52,6 +52,15 @@ pub(super) fn is_global_alias_name(name: &str) -> bool {
     smelt_stdlib::GLOBAL_OBJECT_ALIASES.contains(&name)
 }
 
+/// Whether a `declare`d value `name` is a property a host or the program puts
+/// on the global object: one the profile has no model of, and not the modeled
+/// `process` or another name of the global object, which keep their value.
+pub(super) fn is_placed_on_global_object(name: &str) -> bool {
+    smelt_stdlib::global_member_presence(name) == smelt_stdlib::GlobalPresence::Unknown
+        && !matches!(name, "structuredClone" | "fetch" | "process")
+        && !is_global_alias_name(name)
+}
+
 /// Return the typeof operand identifier name when `expression` is `typeof <ident>`.
 ///
 /// Used to recognize `typeof globalThis` feature probes. Returns `None` for any

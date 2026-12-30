@@ -150,7 +150,7 @@ impl ModuleBuilder<'_> {
                     Ok(ty) => ty,
                     Err(_) => continue,
                 },
-                None => match library_alias().or_else(|| self.literal_value_type(value)).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)).or_else(|| self.empty_container_type(value, puts.get(name))) {
+                None => match library_alias().or_else(|| self.refilled_display_type(value, puts.get(name))).or_else(|| self.literal_value_type(value)).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)).or_else(|| self.empty_container_type(value, puts.get(name))) {
                     Some(ty) => {
                         let kept = match stmt {
                             Stmt::Assign(assign) => assign.targets.first().and_then(|target| self.kept_binding(target.range(), ty).ok()),
@@ -358,6 +358,9 @@ impl ModuleBuilder<'_> {
     fn display_item_type(&mut self, item: &Expr) -> Option<TypeId> {
         if let Some(literal) = self.literal_value_type(item) {
             return Some(literal);
+        }
+        if item.is_none_literal_expr() {
+            return Some(self.intern_type(Type::UNDEFINED));
         }
         let spelling = self.resolved_types.display_item_type_at(item.start())?.to_owned();
         self.resolved_spelling_to_hir(&with_callables_written(&spelling).unwrap_or(spelling))
@@ -689,6 +692,9 @@ impl ModuleBuilder<'_> {
         }
         if in_place && self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(None);
+        }
+        if let Some(frozen) = self.frozen_set_update(aug.op, current, rhs, span, body)? {
+            return Ok(Some(frozen));
         }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))

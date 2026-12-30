@@ -12,11 +12,13 @@ use smelt_hir::Symbol;
 
 use super::clauses::{Choice, Judged};
 use super::decide::{Decision, Search, decide};
-use super::runs::{Prices, copied_today, estimate};
+use super::facts::Facts;
+use super::runs::{Prices, copied_today, estimate, second_choice};
 use super::search::Method;
 use super::signatures::{Exports, Signatures};
 use super::translate::{Model, Outside, Source, Spot};
-use super::{Body, Name, Site, Step};
+use super::views::{self, Views};
+use super::{Body, Name, Site};
 use crate::written_parameters::Parameter;
 use crate::{BlockId, BodyOwner, LocalId, Mir};
 
@@ -132,42 +134,117 @@ pub struct Table {
     runs: u64,
 }
 
-/// The parameters of functions that `mir` is to take by reference, whose `shared`
-/// classes have handles for instances. A `library` is called from outside.
-///
-/// It is [`Table::of`] without what only a report reads: what is in the way of each
-/// copy, and what shows the answer to be the cheapest.
-///
-/// `None` if no answer is right: then every parameter is taken by value.
-#[must_use]
-pub fn lent_parameters(
-    mir: &Mir,
-    shared: &HashSet<Symbol, impl BuildHasher>,
-    library: bool,
-) -> Option<HashSet<Parameter>> {
-    let (model, _) = model_of(mir, shared, library);
-    let (runs, today) = (estimate(&model), copied_today(&model));
-    let prices = Prices {
-        runs: &runs,
-        today: &today,
-    };
-    let search = Search {
-        method: Method::BranchAndBound,
-        most: MOST,
-        weight: &prices.sites_first(),
-        certify: false,
-    };
-    let answer = decide(&model, search)?.answer;
-    let bodies = mir.functions.iter().zip(&model.names).enumerate();
-    let mut lent = HashSet::new();
-    for (row, (function, names)) in bodies {
-        let params = function.params.iter().filter(|param| {
-            let name = names.get(*param);
-            name.is_some_and(|it| !answer.owns(row, *it))
-        });
-        lent.extend(params.map(|param| (function.id, *param)));
+/// What the generated code refers to where it is.
+#[derive(Clone, Debug, Default)]
+pub struct References {
+    /// The parameters of functions that are taken by reference.
+    pub lent: HashSet<Parameter>,
+    /// The locals that refer to an element of a list.
+    pub views: Views,
+}
+
+impl References {
+    /// The references of `mir`, whose classes `handles` have handles for instances.
+    /// A `library` is called from outside.
+    ///
+    /// It is [`Table::of`] without what only a report reads: what is in the way of
+    /// each copy, and what shows the answer to be the cheapest.
+    ///
+    /// `None` if no answer is right: then every parameter is taken by value, and
+    /// every element is copied.
+    #[must_use]
+    pub fn of(mir: &Mir, handles: &HashSet<Symbol>, library: bool, facts: &Facts) -> Option<Self> {
+        let mut program = Program::of(mir, handles, library, facts);
+        let runs = estimate(&program.model);
+        let (decision, views) = program.decided(mir, &runs, Least::Sites)?;
+        let bodies = mir.functions.iter().zip(&program.model.names).enumerate();
+        let mut lent = HashSet::new();
+        for (row, (function, names)) in bodies {
+            let params = function.params.iter().filter(|param| {
+                let name = names.get(*param);
+                name.is_some_and(|it| !decision.answer.owns(row, *it))
+            });
+            lent.extend(params.map(|param| (function.id, *param)));
+        }
+        Some(Self { lent, views })
     }
-    Some(lent)
+}
+
+/// A program as the model sees it, and what the model does not say of it.
+pub(super) struct Program<'a> {
+    /// The model.
+    pub model: Model,
+    /// How its parameters are taken.
+    pub signatures: Signatures,
+    /// What other analyses say of it.
+    facts: &'a Facts,
+}
+
+impl<'a> Program<'a> {
+    /// The model of `mir`, whose classes `handles` have handles for instances. A
+    /// `library` is called from outside.
+    pub(super) fn of(
+        mir: &Mir,
+        handles: &HashSet<Symbol>,
+        library: bool,
+        facts: &'a Facts,
+    ) -> Self {
+        let exports = if library {
+            Exports::Outside
+        } else {
+            Exports::Inside
+        };
+        let signatures = Signatures::of(mir, handles, exports);
+        let model = Model::of(Source {
+            mir,
+            shared: handles,
+            signatures: &signatures,
+            facts,
+        });
+        Self {
+            model,
+            signatures,
+            facts,
+        }
+    }
+
+    /// The cheapest answer in which every view gives its list back in time, with
+    /// the views. A local whose view cannot is settled to own what it is given.
+    fn decided(&mut self, mir: &Mir, runs: &[u64], least: Least) -> Option<(Decision, Views)> {
+        let second = second_choice(&self.model, &copied_today(&self.model));
+        let prices = Prices {
+            runs,
+            second: &second,
+        };
+        let weight = match least {
+            Least::Sites => prices.sites_first(),
+            Least::Runs => prices.runs_first(),
+        };
+        let search = Search {
+            method: Method::BranchAndBound,
+            most: MOST,
+            weight: &weight,
+            certify: false,
+        };
+        loop {
+            let decision = decide(&self.model, search)?;
+            let decided = views::Decided {
+                mir,
+                model: &self.model,
+                answer: &decision.answer,
+                facts: self.facts,
+            };
+            match decided.views() {
+                Ok(found) => return Some((decision, found)),
+                // Each time some open choice is settled, so this ends.
+                Err(refused) => {
+                    for kind in refused {
+                        *self.model.settled.get_mut(kind)? = Some(true);
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl Table {
@@ -182,26 +259,14 @@ impl Table {
         library: bool,
         least: Least,
     ) -> Option<Self> {
-        let (model, _) = model_of(mir, shared, library);
-        let (runs, today) = (estimate(&model), copied_today(&model));
-        let prices = Prices {
-            runs: &runs,
-            today: &today,
-        };
-        let weight = match least {
-            Least::Sites => prices.sites_first(),
-            Least::Runs => prices.runs_first(),
-        };
-        let search = Search {
-            method: Method::BranchAndBound,
-            most: MOST,
-            weight: &weight,
-            certify: false,
-        };
-        let decision = decide(&model, search)?;
+        let handles = &shared.iter().copied().collect();
+        let facts = Facts::of(mir, handles);
+        let mut program = Program::of(mir, handles, library, &facts);
+        let runs = estimate(&program.model);
+        let (decision, _) = program.decided(mir, &runs, least)?;
         let copies = decision.answer.copies.iter().zip(&runs);
         Some(Self {
-            rows: rows(&model, &decision),
+            rows: rows(&program.model, &decision),
             functions: mir.functions.len(),
             runs: copies
                 .filter(|(is_copy, _)| **is_copy)
@@ -238,27 +303,6 @@ impl Table {
             BodyOwner::Closure(id) => self.functions.saturating_add(id.index()),
         })
     }
-}
-
-/// The model of `mir`, and how its parameters are taken.
-pub(super) fn model_of(
-    mir: &Mir,
-    shared: &HashSet<Symbol, impl BuildHasher>,
-    library: bool,
-) -> (Model, Signatures) {
-    let handles = &shared.iter().copied().collect();
-    let exports = if library {
-        Exports::Outside
-    } else {
-        Exports::Inside
-    };
-    let signatures = Signatures::of(mir, handles, exports);
-    let model = Model::of(Source {
-        mir,
-        shared: handles,
-        signatures: &signatures,
-    });
-    (model, signatures)
 }
 
 /// The rows of the bodies of `model`.
@@ -319,7 +363,7 @@ impl Decided<'_> {
         };
         let mut handed = BTreeMap::new();
         for step in body.blocks.iter().flat_map(|block| &block.steps) {
-            let Step::Site { site, to, .. } = *step else {
+            let Some((site, to, _)) = step.hands() else {
                 continue;
             };
             let Some(spot) = self.model.sites.get(site) else {
@@ -432,8 +476,7 @@ pub(super) fn witness_of(model: &Model, decision: &Decision, site: Site) -> Opti
     (0..model.program.len()).find_map(|function| {
         let body = model.program.get(function)?;
         let mut steps = body.blocks.iter().flat_map(|block| &block.steps);
-        let is_here =
-            steps.any(|step| matches!(step, Step::Site { site: other, .. } if *other == site));
+        let is_here = steps.any(|step| step.hands().is_some_and(|(other, ..)| other == site));
         let decided = Decided {
             model,
             decision,

@@ -56,7 +56,7 @@ fn planned_views(ts: &str) -> (Vec<String>, Vec<String>) {
         }
     }
     pairs.sort();
-    let mut references: Vec<String> = classify::reference_classes(&mir)
+    let mut references: Vec<String> = classify::reference_classes(&mir, &views)
         .into_iter()
         .map(name)
         .collect();
@@ -564,7 +564,7 @@ fn a_view_target_is_an_enum_over_the_source_cell() {
         "fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Named(smelt_viewed) => ",
         "rename(&Named(NamedSmeltView::Point(a.0.clone())))",
         "(*p.0.label_mut()) = ",
-        "JsString::from(\"!\") + &(*p.0.label())",
+        "smelt_text!(\"!\").clone() + &(*p.0.label())",
         "(*p.0.label_mut()).push_str(",
     ] {
         assert!(body.contains(expected), "missing `{expected}`:\n{body}");

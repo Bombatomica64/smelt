@@ -645,6 +645,19 @@ fn smelt_cc_identity_edge(address: usize, edges: &mut SmeltCcEdges) {
 }
 // @smelt:item-end
 
+// @smelt:item impl_SmeltCcTrace_for_SmeltAccessor_T when cycle_collection & accessors
+//~ A property stored with its getter owns the value it holds, or its functions.
+impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltAccessor<T> {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) {
+        match self {
+            Self::Value(value) | Self::Absent(value) => value.smelt_cc_edges(edges),
+            Self::Getter(getter, _) => edges.closure(getter),
+            Self::Property(getter, setter) => { edges.closure(getter); edges.closure(setter); }
+        }
+    }
+}
+// @smelt:item-end
+
 // @smelt:item impl_SmeltCcTrace_for_SmeltErasedFunction when cycle_collection & erased_function
 //~ An erased function owns its callback (followed when it is a registered
 //~ closure) and its property object.

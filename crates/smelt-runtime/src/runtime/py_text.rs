@@ -218,4 +218,11 @@ impl SmeltPyTextFormat {
         found.or_else(|| (is_last && !text.is_empty()).then_some(text.len()))
     }
 }
+// @smelt:if iterator_result
+/// A Python iterator over what a Rust one gives.
+#[allow(dead_code)]
+fn smelt_py_iterator<T: 'static>(mut items: impl Iterator<Item = T> + 'static) -> SmeltGenerator<T, (), ()> {
+    SmeltGenerator::new(move |_| Ok(items.next().map_or(SmeltGeneratorResult::Complete(()), SmeltGeneratorResult::Yielded)))
+}
+// @smelt:end
 // @smelt:item-end

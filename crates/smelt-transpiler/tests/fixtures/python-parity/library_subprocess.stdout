@@ -1,0 +1,28 @@
+0 'hello\n' '' ['echo', 'hello']
+CompletedProcess(args=['echo', 'hello'], returncode=0, stdout='hello\n', stderr='')
+HELLO ['hello']
+a|b c| x|
+'SOME TEXT\n'
+'a\nb\nc'
+'x\n'
+b'\xff\x01' 2 CompletedProcess(args=['printf', '\\377\\001'], returncode=0, stdout=b'\xff\x01', stderr=b'')
+b'raw\n'
+['one', 'two', 'three']
+kept 0
+'to a file\n'
+3
+from the parent
+given
+/
+1 7
+-9
+Command '['sh', '-c', 'echo out; echo bad >&2; exit 3']' returned non-zero exit status 3.
+CalledProcessError(3, ['sh', '-c', 'echo out; echo bad >&2; exit 3']) 3 ['sh', '-c', 'echo out; echo bad >&2; exit 3']
+'out\n' 'bad\n' 'out\n'
+Command 'kill -15 $$' died with <Signals.SIGTERM: 15>.
+Command '['false']' returned non-zero exit status 1. None
+[Errno 2] No such file or directory: 'no-such-program-here'
+[Errno 2] No such file or directory: '/no/such/folder'
+Command '['sleep', '5']' timed out after 0.05 seconds 0.05 ['sleep', '5'] None
+Command '['sh', '-c', 'echo early; sleep 5']' timed out after 1 seconds b'early\n' None
+Command '['cat', PosixPath('/no/such/file')]' returned non-zero exit status 1.

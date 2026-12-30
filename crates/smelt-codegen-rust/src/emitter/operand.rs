@@ -124,7 +124,7 @@ impl FunctionEmitter<'_> {
                 if matches!(
                     self.mir.types.get(self.place_ty(place)?),
                     Some(Type::Function(_))
-                )
+                ) && !self.place_reads_element_view(place)
                     // A reference-class field read already clones the value out of
                     // the borrowed cell, so it is owned; a second `.clone()` would
                     // be redundant.
@@ -178,7 +178,7 @@ impl FunctionEmitter<'_> {
                 let is_function = matches!(
                     self.mir.types.get(self.place_ty(place)?),
                     Some(Type::Function(_))
-                );
+                ) && !self.place_reads_element_view(place);
                 let read = self.place_expr(place)?;
                 Ok(if is_reference && !is_scalar && !is_function {
                     read.cloned_value()
@@ -195,7 +195,7 @@ impl FunctionEmitter<'_> {
     /// Whether a move out of `place` has to copy the value, because its Rust
     /// binding only reaches it through a reference (a shared capture cell, a
     /// possibly-unbound binding, a borrowed parameter, an element view).
-    fn move_reads_through_reference(&self, place: &Place) -> Result<bool, EmitError> {
+    pub(super) fn move_reads_through_reference(&self, place: &Place) -> Result<bool, EmitError> {
         Ok(self.place_reads_through_shared_capture(place)
             || self.place_reads_element_view(place)
             || self.place_reads_named_field(place)
@@ -348,7 +348,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a value of `ty` lowers to a `Copy` Rust type: a number, a boolean,
     /// `null` or `undefined`, and an optional or a tuple of such values.
-    fn is_copy_type(&self, ty: TypeId) -> bool {
+    pub(super) fn is_copy_type(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::None(_)) => true,
             Some(Type::Optional(item, _)) => self.is_copy_type(*item),
@@ -401,10 +401,7 @@ impl FunctionEmitter<'_> {
         if self.operand_renders_as_shared_reference(arg) {
             Ok(borrowed)
         } else {
-            Ok(RustExpr::loose(format!(
-                "&{borrowed}",
-                borrowed = borrowed.tight()
-            )))
+            Ok(borrowed.looked_at())
         }
     }
 
@@ -514,6 +511,12 @@ impl FunctionEmitter<'_> {
         // A field of a shared object is looked at in its cell (`held_borrow`).
         if let Operand::Copy(place) | Operand::Move(place) = operand
             && let Some(field) = self.borrowed_field_expr(place)?
+        {
+            return Ok(field);
+        }
+        // So is a field that each arm of a union stores.
+        if let Operand::Copy(place) | Operand::Move(place) = operand
+            && let Some(field) = self.borrowed_union_field_expr(place)?
         {
             return Ok(field);
         }

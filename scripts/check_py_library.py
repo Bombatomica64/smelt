@@ -23,18 +23,24 @@ import importlib
 import inspect
 import json
 import os
+import re
+import subprocess
 import sys
 import tempfile
 import types
 import urllib.parse
 import zoneinfo
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from inspect import Parameter
 from pathlib import Path
 
 POSITIONAL = (Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD)
 MISSING = object()
+
+# What the functions of `subprocess` pass on as `**kwargs`.
+PROCESS = "args, bufsize=-1, executable=None, stdin=None, stdout=None, stderr=None, preexec_fn=None, close_fds=True, shell=False, cwd=None, env=None, startupinfo=None, creationflags=0, restore_signals=True, start_new_session=False, pass_fds=(), *, user=None, group=None, extra_groups=None, umask=-1, pipesize=-1, process_group=None"
+TEXT = "encoding=None, errors=None, text=None, universal_newlines=None"
 
 # CPython gives these a text signature that leaves out what they take, or none.
 # The parameters are typeshed's (`stdlib/builtins.pyi`, `stdlib/typing.pyi`).
@@ -49,8 +55,17 @@ TYPESHED = {
     "builtins.bytes.startswith": "(self, prefix, start=None, end=None, /)",
     "builtins.bytes.endswith": "(self, suffix, start=None, end=None, /)",
     "builtins.bytes.hex": "(self, sep=None, bytes_per_sep=1)",
+    "re.Match.group": "(self, *groups)",
+    "os.chmod": "(path, mode, *, dir_fd=None, follow_symlinks=...)",
     "io.TextIOWrapper.__exit__": "(self, *args)",
     "io.BufferedIOBase.__exit__": "(self, *args)",
+    "argparse.ArgumentParser.add_argument_group": "(self, title=None, description=None, *, prefix_chars=..., argument_default=..., conflict_handler=...)",
+    "argparse.ArgumentParser.add_mutually_exclusive_group": "(self, *, required=False)",
+    "argparse._SubParsersAction.add_parser": "(self, name, *, deprecated=False, help=None, aliases=[], prog=None, usage=None, description=None, epilog=None, parents=[], formatter_class='HelpFormatter', prefix_chars='-', fromfile_prefix_chars=None, argument_default=None, conflict_handler='error', add_help=True, allow_abbrev=True, exit_on_error=True, suggest_on_error=True, color=True)",
+    "subprocess.run": f"({PROCESS}, input=None, capture_output=False, check=False, {TEXT}, timeout=None)",
+    "subprocess.check_output": f"({PROCESS}, input=None, {TEXT}, timeout=None)",
+    "subprocess.call": f"({PROCESS}, {TEXT}, timeout=None)",
+    "subprocess.check_call": f"({PROCESS}, {TEXT}, timeout=None)",
 }
 
 
@@ -115,9 +130,22 @@ def samples() -> dict[str, object]:
         "io.TextIOWrapper": open(os.devnull),
         "io.BufferedIOBase": open(os.devnull, "rb"),
         "os.stat_result": folder.stat(),
+        "re.Pattern": re.compile("(?P<name>a)"),
+        "re.Match": re.match("(?P<name>a)", "a"),
+        "tempfile.TemporaryDirectory": tempfile.TemporaryDirectory(),
         "builtins.bytes": b"",
         "builtins.str": "",
         "builtins.OSError": failure,
+        "builtins.SystemExit": SystemExit(2),
+        "subprocess.CompletedProcess": subprocess.CompletedProcess(["one"], 0),
+        "subprocess.CompletedProcess[str]": subprocess.CompletedProcess(
+            ["one"], 0, "out", "error"
+        ),
+        "subprocess.CompletedProcess[bytes]": subprocess.CompletedProcess(
+            ["one"], 0, b"out", b"error"
+        ),
+        "subprocess.CalledProcessError": subprocess.CalledProcessError(1, ["one"]),
+        "subprocess.TimeoutExpired": subprocess.TimeoutExpired(["one"], 1.5),
     }
 
 
@@ -171,7 +199,9 @@ def library_parameters(row: Row, value: object) -> list[Parameter] | None:
 
 def is_other_default(own: Parameter, library: Parameter) -> bool:
     """Whether a row gives a parameter a default CPython does not."""
-    return own.default is not Parameter.empty and own.default != library.default
+    # A class of the library is written by its name.
+    default = getattr(library.default, "__name__", library.default)
+    return own.default is not Parameter.empty and own.default != default
 
 
 def compare(own: list[Parameter], library: list[Parameter]) -> list[str]:
@@ -240,7 +270,13 @@ def is_answer(value: object, answer: str) -> bool:
     words = {word.split("[")[0] for word in answer.split(" | ")}
     # What `Path.parents` answers is a sequence of its own, read as a tuple is.
     is_sequence = "tuple" in words and isinstance(value, Sequence)
-    return is_sequence or any(kind.__name__ in words for kind in type(value).__mro__)
+    # `os.environ` is a mapping of its own, read and written as a dictionary is.
+    is_mapping = "dict" in words and isinstance(value, Mapping)
+    return (
+        is_sequence
+        or is_mapping
+        or any(kind.__name__ in words for kind in type(value).__mro__)
+    )
 
 
 def check_property(row: Row, holders: dict[str, object]) -> list[str]:
@@ -248,12 +284,17 @@ def check_property(row: Row, holders: dict[str, object]) -> list[str]:
     owner, _, member = row.name.rpartition(".")
     if row.kind == "ClassAttribute":
         holders = {owner: denoted(owner)}
-    if owner not in holders:
+    taken, answer = parameters(row.signature)
+    # An overload is for the receivers the annotation of `self` says.
+    receiver = str(taken[0].annotation) if taken else ""
+    if "[" in receiver:
+        owner = f"{owner.rpartition('.')[0]}.{receiver}"
+    holder = holders.get(owner, denoted(owner))
+    if owner not in holders and not inspect.ismodule(holder):
         return [f"`{owner}` has no sample to read `{member}` of"]
-    value = getattr(holders[owner], member, MISSING)
+    value = getattr(holder, member, MISSING)
     if value is MISSING or callable(value):
         return ["CPython has no such attribute"]
-    answer = parameters(row.signature)[1]
     spelled = ast.unparse(answer) if answer else ""
     return (
         []
@@ -310,7 +351,8 @@ def unmapped(rows: list[Row]) -> list[str]:
 
 def main() -> int:
     """Check the rows of standard input."""
-    rows = load_rows(sys.stdin.read())
+    # The operations the compiler writes itself are no names of CPython's.
+    rows = [row for row in load_rows(sys.stdin.read()) if "__smelt_" not in row.name]
     if "--unmapped" in sys.argv[1:]:
         print("\n".join(unmapped(rows)))
         return 0

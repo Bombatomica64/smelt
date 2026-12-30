@@ -174,10 +174,13 @@ impl ModuleBuilder<'_> {
                 "container constructors do not support keyword arguments yet",
             ));
         }
+        if constructor == "frozenset" {
+            return self.frozen_set_constructor(call, expected, span, body).map(Some);
+        }
         // `list()` is `[]`: in a slot of no static type its items have none.
         let type_hint = match (expected.and_then(|hint| self.dynamic_slot(hint)), constructor) {
             (Some(slot), "list") => Some(self.intern_type(Type::List(slot))),
-            (Some(slot), "set" | "frozenset") => Some(self.intern_type(Type::Set(slot))),
+            (Some(slot), "set") => Some(self.intern_type(Type::Set(slot))),
             (Some(slot), "dict") => Some(self.intern_type(Type::Dict(slot, slot))),
             (Some(_), _) => None,
             (None, _) => expected.map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0),
@@ -202,7 +205,7 @@ impl ModuleBuilder<'_> {
                     span,
                 })))
             }
-            ("set" | "frozenset", []) => {
+            ("set", []) => {
                 let Some(ty) = type_hint else {
                     return Err(SmeltError::unsupported(
                         span,
@@ -260,7 +263,7 @@ impl ModuleBuilder<'_> {
                 })))
             }
             ("list", [arg]) => self.list_constructor_from_arg(arg, body, span),
-            ("set" | "frozenset", [arg]) => self.set_constructor_from_arg(arg, body, span),
+            ("set", [arg]) => self.set_constructor_from_arg(arg, body, span),
             ("dict", [arg]) => self.dict_constructor_from_arg(arg, body, span),
             ("tuple", [arg]) => self.tuple_constructor_from_arg(arg, body, span, type_hint),
             _ => Err(SmeltError::unsupported(
@@ -326,7 +329,8 @@ impl ModuleBuilder<'_> {
         if let Some(listed) = self.py_collection_iteration_list(given, span, body) {
             return Ok(Some(listed));
         }
-        let source = self.member_text(given, body);
+        let entries = self.one_of_typed_dicts(given, body);
+        let source = self.member_text(entries, body);
         let source_ty = Self::expr_ty(body, source);
         if self.ctx.krate.types.get(source_ty) == Some(&Type::PyStr) {
             return Ok(Some(self.iterable_as_list(source, body)));
@@ -1110,14 +1114,9 @@ impl ModuleBuilder<'_> {
         closure_body.blocks[0].tail = Some(call);
         let body_id = self.ctx.krate.push_body(closure_body);
         let closure_ty = self.intern_type(Type::Function(FunctionType {
-            params: own_tys.to_vec(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: function.may_throw,
-        }));
+may_throw: function.may_throw,
+..FunctionType::new(own_tys.to_vec(), return_ty)
+}));
         let name = declared_name.map(|written| self.intern_name(written_function_name(&written)));
         let closure = body.push_expr(HirExpr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
@@ -1172,8 +1171,8 @@ impl ModuleBuilder<'_> {
                     self.intern_type(Type::Set(item_ty)),
                 )
             }
-            Some(Type::Tuple(items)) if !items.is_empty() && Self::homogeneous_tuple_item_ty(items, span).is_err() => {
-                let every = (0..items.len()).collect();
+            Some(Type::Tuple(members)) if !members.is_empty() && Self::homogeneous_tuple_item_ty(members, span).is_err() => {
+                let every = (0..members.len()).collect();
                 let display = |elts| Expr::Set(ruff_python_ast::ExprSet { node_index: ruff_python_ast::AtomicNodeIndex::NONE, range: arg.range(), elts });
                 return self.tuple_reads(source, every, display, body).map(Some);
             }

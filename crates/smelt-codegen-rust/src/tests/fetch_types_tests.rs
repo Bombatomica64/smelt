@@ -28,7 +28,7 @@ const present = headers.has("content-type");
         "the fetch prelude must be emitted:\n{source}"
     );
     assert!(
-        source.contains(".get(&JsString::from(\"content-type\"))"),
+        source.contains(".get(smelt_text!(\"content-type\"))"),
         "`Headers.get` must be a method call on the value:\n{source}"
     );
     assert!(
@@ -141,7 +141,11 @@ headers.append("accept", "application/json");
 headers.delete("accept");
 "#,
     );
-    for expected in [".set(&", ".append(&", ".delete(&"] {
+    for expected in [
+        ".set(smelt_text!(\"accept\"), smelt_text!(\"text/html\"))",
+        ".append(smelt_text!(\"accept\"), ",
+        ".delete(smelt_text!(\"accept\"))",
+    ] {
         assert!(
             source.contains(expected),
             "expected `{expected}` in the emitted mutations:\n{source}"
@@ -244,7 +248,7 @@ fn url_search_params_runtime_is_pay_for_use_and_declares_its_dependency() {
     assert!(
         runtime_demand::backend_dependencies(&RuntimeDemand::of(
             &mir,
-            &classify::reference_classes(&mir)
+            &classify::reference_classes(&mir, &structural_views::StructuralViews::plan(&mir))
         ))
         .contains(&BackendDependency::Url),
         "a params value serializes through `url::form_urlencoded`, so the crate needs `url`"

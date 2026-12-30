@@ -148,6 +148,7 @@ pub(super) fn accepted_reads(
         records,
         locals: body.locals,
         result,
+        yielded: yielded_type(mir, owner),
         reads,
         kept,
     };
@@ -171,19 +172,50 @@ pub(super) fn accepted_reads(
 }
 
 /// The type a `return` of the body `owner` fills: what its promise settles to,
-/// when it answers one.
+/// when it answers one, and what a generator completes with.
 pub(super) fn result_type(mir: &Mir, owner: BodyOwner) -> Option<TypeId> {
-    let (declared, is_async) = match owner {
-        BodyOwner::Function(id) => mir
-            .function(id)
-            .map(|function| (function.return_ty, function.is_async))?,
-        BodyOwner::Closure(id) => mir
-            .closure(id)
-            .map(|closure| (closure.return_ty, closure.is_async))?,
-    };
-    match mir.types.get(declared) {
-        Some(Type::Future(settled)) if is_async => Some(*settled),
-        _ => Some(declared),
+    let declared = DeclaredResult::of(mir, owner)?;
+    match mir.types.get(declared.ty) {
+        Some(Type::Generator { return_ty, .. }) if declared.is_generator => Some(*return_ty),
+        Some(Type::Future(settled)) if declared.is_async => Some(*settled),
+        _ => Some(declared.ty),
+    }
+}
+
+/// The type a `yield` of the body `owner` fills, when it is a generator's.
+pub(super) fn yielded_type(mir: &Mir, owner: BodyOwner) -> Option<TypeId> {
+    let declared = DeclaredResult::of(mir, owner)?;
+    match mir.types.get(declared.ty) {
+        Some(Type::Generator { yield_ty, .. }) if declared.is_generator => Some(*yield_ty),
+        _ => None,
+    }
+}
+
+/// The result a body is declared with.
+struct DeclaredResult {
+    /// Its type.
+    ty: TypeId,
+    /// Whether the body is `async`.
+    is_async: bool,
+    /// Whether the body is a generator's.
+    is_generator: bool,
+}
+
+impl DeclaredResult {
+    /// The declared result of the body `owner`.
+    fn of(mir: &Mir, owner: BodyOwner) -> Option<Self> {
+        match owner {
+            BodyOwner::Function(id) => mir.function(id).map(|function| Self {
+                ty: function.return_ty,
+                is_async: function.is_async,
+                is_generator: function.is_generator,
+            }),
+            BodyOwner::Closure(id) => mir.closure(id).map(|closure| Self {
+                ty: closure.return_ty,
+                is_async: closure.is_async,
+                is_generator: closure.is_generator,
+            }),
+        }
     }
 }
 
@@ -311,6 +343,7 @@ pub(super) fn conversions(mir: &Mir, records: &Records<'_>, owner: BodyOwner) ->
         records,
         locals: body.locals,
         result,
+        yielded: yielded_type(mir, owner),
         reads: DeclaredTypes::new(),
         kept: &|_, _| false,
     };
@@ -441,8 +474,10 @@ pub(super) struct Uses<'mir> {
     pub(super) records: &'mir Records<'mir>,
     /// The body's locals.
     pub(super) locals: &'mir [LocalDecl],
-    /// The type the body answers.
+    /// The type a `return` of the body fills.
     pub(super) result: TypeId,
+    /// The type a `yield` of it fills, in a generator.
+    pub(super) yielded: Option<TypeId>,
     /// By temporary, the declared type of the place it reads.
     pub(super) reads: DeclaredTypes,
     /// The properties whose object may hold another value than one of their type.
@@ -860,10 +895,11 @@ impl Uses<'_> {
                 .into_iter()
                 .collect(),
             Rvalue::ClosureCall { callee, args } => self.signature_slots(callee, args),
-            Rvalue::GeneratorYield { value, .. } => match self.mir.types.get(self.result) {
-                Some(Type::Generator { yield_ty, .. }) => vec![(value, self.slot(*yield_ty, None))],
-                _ => Vec::new(),
-            },
+            Rvalue::GeneratorYield { value, .. } => self
+                .yielded
+                .map(|ty| (value, self.slot(ty, None)))
+                .into_iter()
+                .collect(),
             Rvalue::TypeofValue { value }
             | Rvalue::UnknownIs { value, .. }
             | Rvalue::UnionArmTest { value, .. } => vec![(value, Slot::Any)],
@@ -881,7 +917,7 @@ impl Uses<'_> {
             | Rvalue::InstanceOf { value, .. }
             | Rvalue::InstanceOfValue { value, .. }
             | Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToJsNumber,
+                op: PrimitiveCastOp::ToJsNumber | PrimitiveCastOp::NumberOfAny,
                 operand: value,
             } if self.is_held(value) => vec![(value, Slot::Any)],
             Rvalue::OptionalCoalesce { optional, fallback } => {

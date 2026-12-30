@@ -371,6 +371,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -744,6 +745,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -825,9 +839,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let second: JsString;
     let _smelt_tmp_3: Router = Router::new();
     router = _smelt_tmp_3;
-    let _smelt_tmp_4: JsString = router.route(JsString::from("a"))?;
+    let _smelt_tmp_4: JsString = router.route(smelt_text!("a").clone())?;
     first = _smelt_tmp_4;
-    let _smelt_tmp_5: JsString = router.route(JsString::from("b"))?;
+    let _smelt_tmp_5: JsString = router.route(smelt_text!("b").clone())?;
     second = _smelt_tmp_5;
     let _ = { smelt_console_log(format_args!("{}", first)); };
     let _ = { smelt_console_log(format_args!("{}", second)); };
@@ -838,17 +852,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl Router {
     fn new() -> Self {
     let mut this: Self = Router(::std::rc::Rc::new(::std::cell::RefCell::new(RouterInner { log: JsString::new(), pick: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })));
-    this.0.borrow_mut().log = JsString::new();
+    this.0.borrow_mut().log = smelt_text!("").clone();
     let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = JsString::from("slow:") + &closure_arg_0;
+    let _smelt_tmp_1: JsString = smelt_text!("slow:").clone() + &closure_arg_0;
     _smelt_tmp_1
     });
     this.0.borrow_mut().pick = _smelt_tmp_1;
     return this;
     }
     fn describe(&self, path: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::from("[") + &path;
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("]");
+    let _smelt_tmp_2: JsString = smelt_text!("[").clone() + &path;
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + smelt_text!("]");
     return _smelt_tmp_3;
     }
     fn route(&self, path: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
@@ -856,7 +870,7 @@ impl Router {
     let _smelt_tmp_11: JsString;
     let before: JsString = ({ let smelt_field = self.0.borrow().pick.clone(); smelt_field })(path.clone());
     let _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = JsString::from("fast:") + &closure_arg_0;
+    let _smelt_tmp_1: JsString = smelt_text!("fast:").clone() + &closure_arg_0;
     _smelt_tmp_1
     });
     self.0.borrow_mut().pick = _smelt_tmp_5;
@@ -865,7 +879,7 @@ impl Router {
     let _smelt_tmp_8: JsString = self.describe(path);
     self.0.borrow_mut().log = _smelt_tmp_7;
     self.0.borrow_mut().log.push_str(&_smelt_tmp_8);
-    _smelt_tmp_10 = before + &JsString::from(",");
+    _smelt_tmp_10 = before + smelt_text!(",");
     _smelt_tmp_11 = _smelt_tmp_10 + &after;
     return Ok(_smelt_tmp_11);
     }

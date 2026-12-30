@@ -168,6 +168,8 @@ impl<T: SmeltPyTyped> SmeltList<T> {
     fn into_wide_list(self) -> SmeltList<SmeltPyValue> {
         let own: ::std::rc::Rc<dyn ::std::any::Any> = self.values.clone();
         if let Ok(same) = own.downcast() { return SmeltList::with_storage(self.id, same); }
+        //~ One that holds a stray is out of date itself.
+        if let Some(wide) = smelt_py_ahead(&self.values) { return SmeltList::with_storage(self.id, wide.values); }
         let typed = ::std::rc::Rc::clone(&self.values);
         let wide = self.linked_view(|item| Ok(item.into_py_value()), |value| smelt_py_list_item(&value), ::std::rc::Rc::new(|_, _, _, _, _| {}), |step| step());
         smelt_py_carry_across(&typed, &wide.values);
@@ -206,7 +208,7 @@ fn smelt_py_list_at<T: SmeltPyTyped>(value: &SmeltPyValue) -> Option<SmeltList<T
 
 /// The conversions of the entries of a typed store.
 #[allow(dead_code)]
-trait SmeltPyStore: Sized { type Crossing: Copy; }
+trait SmeltPyStore: Sized { type Crossing: Copy; /*@if py_typed_dict*/type Key; type Value; /*@end*/}
 
 /// The two ways across of one type.
 struct SmeltPyCrossing<T> { widen: fn(&T) -> SmeltPyValue, narrow: fn(&SmeltPyValue) -> Option<T> }
@@ -236,6 +238,10 @@ struct SmeltPyWide<S: SmeltPyStore> {
     //~ Whether a name of another type works on the wide container too, so the
     //~ content stays there.
     shared: bool,
+    // @smelt:if py_typed_dict
+    //~ How the content goes back, where `value` is a struct (`SmeltPyTypedDict`).
+    row: Option<SmeltPyRow<S>>,
+    // @smelt:end
 }
 
 /// What is asked of a container about its content in a container of dynamic
@@ -304,13 +310,120 @@ impl<S: SmeltPyStore> SmeltPyCell<S> {
         let value = held.unwrap_or_else(make);
         let mut wide = self.wide.borrow_mut();
         let shared = how == SmeltPyWiden::Shared || wide.as_ref().is_some_and(|wide| wide.shared);
-        let stale = wide.replace(SmeltPyWide { value: value.clone(), crossing, narrow, shared });
+        let stale = wide.replace(SmeltPyWide { value: value.clone(), crossing, narrow, shared/*@if py_typed_dict*/, row: None/*@end*/ });
         drop(wide);
         self.is_wide.set(true);
         drop(stale);
         Some(value)
     }
 }
+
+// @smelt:if py_typed_dict
+// A dictionary that is read as a `TypedDict` becomes a struct, and the names it
+// had keep reading and writing it: its content, in a dictionary of dynamic
+// values as above, moves on into the struct. A read of that dictionary copies
+// the entries of the struct to it, and a write gives them back.
+
+/// How a dictionary reaches the struct that has its content.
+struct SmeltPyRow<S: SmeltPyStore> {
+    //~ Stores the entries in the struct, or raises where it has no place for them.
+    give: fn(&S, &SmeltPyValue) -> Result<(), Box<dyn ::std::error::Error>>,
+    //~ The struct's class.
+    class: &'static str,
+    //~ Whether no other name of the struct is left.
+    is_lone: fn(&SmeltPyValue) -> bool,
+    //~ Its entries, each read alone: their number, the key at a position, and
+    //~ the value of a key.
+    count: fn(&SmeltPyValue) -> usize,
+    key_at: fn(&SmeltPyValue, usize) -> Option<S::Key>,
+    item_at: fn(&SmeltPyValue, &S::Key) -> Option<S::Value>,
+}
+
+/// Gives a dictionary's entries to the struct behind it once a write is done.
+struct SmeltPyGiveBack<'cell, S: SmeltPyStore>(&'cell SmeltPyCell<S>);
+impl<S: SmeltPyStore> Drop for SmeltPyGiveBack<'_, S> {
+    fn drop(&mut self) {
+        let Some((give, row)) = self.0.wide.borrow().as_ref().and_then(|wide| Some((wide.row.as_ref()?.give, wide.value.clone()))) else { return };
+        let given = give(&self.0.store.borrow(), &row);
+        if let Err(error) = given && !::std::thread::panicking() { smelt_panic_throw(error); }
+    }
+}
+
+#[allow(dead_code)]
+impl<S: SmeltPyStore> SmeltPyCell<S> {
+    //~ For a write: what a struct behind this store then takes back.
+    #[inline]
+    fn giving_back(&self) -> Option<SmeltPyGiveBack<'_, S>> { self.is_wide.get().then(|| SmeltPyGiveBack(self)) }
+    //~ What `read` reads of the struct behind this store, if there is one.
+    #[inline]
+    fn in_row<R>(&self, read: impl FnOnce(&SmeltPyRow<S>, &SmeltPyValue) -> R) -> Option<R> {
+        if !self.is_wide.get() { return None; }
+        let wide = self.wide.borrow();
+        wide.as_ref().and_then(|wide| Some(read(wide.row.as_ref()?, &wide.value)))
+    }
+    #[allow(clippy::option_option, reason = "whether there is a struct, and what it has there")]
+    fn row_key(&self, position: usize) -> Option<Option<S::Key>> { self.in_row(|row, held| (row.key_at)(held, position)) }
+    #[allow(clippy::option_option, reason = "as `row_key`")]
+    fn row_value(&self, position: usize) -> Option<Option<S::Value>> { self.in_row(|row, held| (row.item_at)(held, &(row.key_at)(held, position)?)) }
+    #[allow(clippy::option_option, reason = "as `row_key`")]
+    fn row_entry(&self, position: usize) -> Option<Option<(S::Key, S::Value)>> { self.in_row(|row, held| { let key = (row.key_at)(held, position)?; let value = (row.item_at)(held, &key)?; Some((key, value)) }) }
+    //~ The position at or after `from`, `usize::MAX` past the last.
+    fn row_position(&self, from: usize) -> Option<usize> { self.in_row(|row, held| if from < (row.count)(held) { from } else { usize::MAX }) }
+}
+
+type SmeltPyDynamicStore = SmeltJsMapStore<SmeltPyValue, SmeltPyValue>;
+
+#[allow(dead_code)]
+impl SmeltPyCell<SmeltPyDynamicStore> {
+    //~ Leave the content to `row`, which has it.
+    fn move_to_row<T: SmeltPyTypedDict>(&self, row: T) {
+        let row = SmeltPyWide {
+            value: row.into_py_value(),
+            crossing: (SmeltPyCrossing::new(), SmeltPyCrossing::new()),
+            narrow: |row| if let SmeltPyParts::Dict(entries) = row.parts()? { Some(SmeltJsMapStore::from_entries(entries)) } else { None },
+            shared: true,
+            row: Some(SmeltPyRow {
+                class: T::py_type_name(),
+                give: |store, row| row.stored_as::<T>().map_or(Ok(()), |row| row.take_changed(smelt_py_text_dict(store).ok_or_else(|| smelt_py_type_error("the keys of a `TypedDict` are texts"))?)),
+                is_lone: |row| row.stored_as::<T>().is_none_or(|row| row.names() == 2),
+                count: |row| smelt_py_row::<T>(row).map_or(0, T::count),
+                key_at: |row, position| smelt_py_row::<T>(row)?.key_at(position).map(SmeltPyValue::Str),
+                item_at: |row, key| if let SmeltPyValue::Str(key) = key { smelt_py_row::<T>(row)?.item_at(key) } else { None },
+            }),
+        };
+        drop(self.wide.replace(Some(row)));
+        self.is_wide.set(true);
+        drop(self.store.replace(SmeltJsMapStore::from_entries(Vec::new())));
+    }
+    //~ The struct that has the content. One that nothing else names gives it
+    //~ back when it is not a `T`.
+    fn row_at<T: SmeltPyTypedDict>(&self) -> Option<Result<T, Box<dyn ::std::error::Error>>> {
+        let held = self.widened()?;
+        if let Some(row) = T::stored_row(&held) { return Some(Ok(row)); }
+        let (class, is_lone) = self.wide.borrow().as_ref()?.row.as_ref().map(|row| (row.class, row.is_lone))?;
+        if !is_lone(&held) { return Some(Err(smelt_py_type_error(&format!("a dictionary that is a `{class}` by another name cannot be a `{}` too", T::py_type_name())))); }
+        self.settle();
+        self.is_wide.set(false);
+        drop(self.wide.take());
+        None
+    }
+}
+
+/// The struct that `value` holds.
+fn smelt_py_row<T: 'static>(value: &SmeltPyValue) -> Option<&T> { if let SmeltPyValue::Object(object) = value { object.stored().downcast_ref() } else { None } }
+
+/// The entries of a dictionary whose keys are all texts.
+fn smelt_py_text_dict(store: &SmeltPyDynamicStore) -> Option<SmeltRecord<String, SmeltPyValue>> {
+    store.entries.iter().map(|(key, value)| if let SmeltPyValue::Str(key) = key { Some((key.clone(), value.clone())) } else { None }).collect()
+}
+
+/// The dictionary of dynamic values whose content is in `row`.
+fn smelt_py_dict_over<T: SmeltPyTypedDict>(row: T, id: usize) -> SmeltPyDynamicDict {
+    let dict = SmeltJsMap { id, ..SmeltJsMap::new() };
+    dict.store.move_to_row(row);
+    dict
+}
+// @smelt:end
 
 /// A container whose content a name of another type can work on.
 trait SmeltPyShare: SmeltPyTyped {
@@ -328,6 +441,11 @@ fn smelt_py_shared_at<C: SmeltPyShare>(value: &SmeltPyValue) -> Option<C> {
     let SmeltPyValue::Object(object) = value else { return None };
     let wide = object.widened(SmeltPyWiden::Moved)?.stored_as::<C::Wide>()?;
     let own = (&wide as &dyn ::std::any::Any).downcast_ref::<C>().cloned();
+    // @smelt:if py_typed_dict
+    //~ A struct as a dictionary of texts and any value: every entry fits, and the
+    //~ struct keeps them.
+    if own.is_none() && ::std::any::TypeId::of::<C>() == ::std::any::TypeId::of::<SmeltRecord<String, SmeltPyValue>>() && (&wide as &dyn ::std::any::Any).downcast_ref::<SmeltPyDynamicDict>().is_some_and(|dict| dict.store.in_row(|_, _| ()).is_some()) { return Some(C::over(wide)); }
+    // @smelt:end
     if own.is_none() && !C::fits(&wide) { return None; }
     drop(object.widened(SmeltPyWiden::Shared));
     Some(own.unwrap_or_else(|| C::over(wide)))
@@ -342,18 +460,28 @@ fn smelt_py_shared_with<C: SmeltPyShare>(value: &SmeltPyValue) -> C {
     })
 }
 
+// @smelt:if py_typed_dict
+/// What acts when it is let go.
+trait SmeltPyLetGo {}
+impl<S: SmeltPyStore> SmeltPyLetGo for SmeltPyGiveBack<'_, S> {}
+// @smelt:end
+
 /// The entry an update in place works on: the store's own slot, or a copy of
 /// the wide container's value that goes back there.
 enum SmeltPyEntry<'a, V> {
     Own(::std::cell::RefMut<'a, V>),
+    // @smelt:if py_typed_dict
+    //~ The same, and what takes the store's entries once the slot is let go.
+    Given(::std::cell::RefMut<'a, V>, #[allow(dead_code)] Box<dyn SmeltPyLetGo + 'a>),
+    // @smelt:end
     Wide { value: V, key: SmeltPyValue, entries: SmeltPyDynamicDict, widen: fn(&V) -> SmeltPyValue },
 }
 impl<V> ::std::ops::Deref for SmeltPyEntry<'_, V> {
     type Target = V;
-    fn deref(&self) -> &V { match self { Self::Own(value) => value, Self::Wide { value, .. } => value } }
+    fn deref(&self) -> &V { match self { Self::Own(value)/*@if py_typed_dict*/ | Self::Given(value, _)/*@end*/ => value, Self::Wide { value, .. } => value } }
 }
 impl<V> ::std::ops::DerefMut for SmeltPyEntry<'_, V> {
-    fn deref_mut(&mut self) -> &mut V { match self { Self::Own(value) => value, Self::Wide { value, .. } => value } }
+    fn deref_mut(&mut self) -> &mut V { match self { Self::Own(value)/*@if py_typed_dict*/ | Self::Given(value, _)/*@end*/ => value, Self::Wide { value, .. } => value } }
 }
 impl<V> Drop for SmeltPyEntry<'_, V> {
     fn drop(&mut self) { if let Self::Wide { value, key, entries, widen } = self { drop(entries.insert(key.clone(), widen(value))); } }
@@ -375,7 +503,7 @@ impl<K, V> SmeltPyWideDict<K, V> {
         if let Some(key) = key.smelt_py_key() { return self.entries.contains_key(&key).then_some(key); }
         self.entries.keys().find(|held| (self.key.narrow)(held).is_some_and(|held| held.borrow() == key))
     }
-    fn get<Q: Eq + SmeltPropertyKey + ?Sized>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q> { self.get_held(&self.held(key)?) }
+    fn get<Q: Eq + SmeltPropertyKey + ?Sized>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q> { let key = if let Some(key) = key.smelt_py_key() { key } else { self.held(key)? }; self.get_held(&key) }
     fn remove<Q: Eq + SmeltPropertyKey + ?Sized>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q> { self.remove_held(&self.held(key)?) }
     //~ Store an entry. What it replaces is given to nobody, so it may be a
     //~ stray.
@@ -408,7 +536,7 @@ fn smelt_py_dynamic_dict(id: usize, entries: SmeltSlots<(SmeltPyValue, SmeltPyVa
 }
 
 // @smelt:if record
-impl<K, V> SmeltPyStore for SmeltFieldStore<K, V> { type Crossing = SmeltPyDictCrossing<K, V>; }
+impl<K, V> SmeltPyStore for SmeltFieldStore<K, V> { type Crossing = SmeltPyDictCrossing<K, V>; /*@if py_typed_dict*/type Key = K; type Value = V; /*@end*/}
 #[allow(dead_code)]
 impl<K, V> SmeltRecord<K, V> {
     // @smelt:if reference_origins
@@ -449,7 +577,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash + SmeltPropertyKey, V: SmeltPyType
     }
 }
 // @smelt:end
-impl<K, V> SmeltPyStore for SmeltJsMapStore<K, V> { type Crossing = SmeltPyDictCrossing<K, V>; }
+impl<K, V> SmeltPyStore for SmeltJsMapStore<K, V> { type Crossing = SmeltPyDictCrossing<K, V>; /*@if py_typed_dict*/type Key = K; type Value = V; /*@end*/}
 #[allow(dead_code)]
 impl<K, V> SmeltJsMap<K, V> {
     fn wide_dict(&self) -> Option<SmeltPyWideDict<K, V>> { SmeltPyWideDict::of(&self.store) }
@@ -505,7 +633,7 @@ fn smelt_py_dynamic_set(id: usize, entries: SmeltSlots<SmeltPyValue>) -> SmeltPr
 
 macro_rules! smelt_py_wide_set {
     ($set:ident, $store:ident, $($bound:tt)+) => {
-        impl<T> SmeltPyStore for $store<T> { type Crossing = SmeltPyCrossing<T>; }
+        impl<T> SmeltPyStore for $store<T> { type Crossing = SmeltPyCrossing<T>; /*@if py_typed_dict*/type Key = T; type Value = (); /*@end*/}
         #[allow(dead_code)]
         impl<T> $set<T> {
             fn wide_set(&self) -> Option<SmeltPyWideSet<T>> { SmeltPyWideSet::of(&self.store) }

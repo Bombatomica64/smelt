@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -748,6 +749,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -788,7 +802,7 @@ fn main() {
     let _smelt_tmp_6: ::std::rc::Rc<dyn Fn() -> JsString>;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: ::std::rc::Rc<dyn Fn() -> JsString>| {
-    let _smelt_tmp_2: JsString = closure_arg_0 + &JsString::from("/");
+    let _smelt_tmp_2: JsString = closure_arg_0 + smelt_text!("/");
     let _smelt_tmp_3: JsString = (closure_arg_1)();
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4
@@ -796,14 +810,14 @@ fn main() {
     let _smelt_tmp_2 = wrap(_smelt_tmp_1);
     wrapped = _smelt_tmp_2;
     _smelt_tmp_3 = ::std::rc::Rc::new(|| {
-    JsString::from("z")
+    smelt_text!("z").clone()
     });
-    _smelt_tmp_4 = (wrapped)(JsString::from("a"), _smelt_tmp_3);
+    _smelt_tmp_4 = (wrapped)(smelt_text!("a").clone(), _smelt_tmp_3);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     _smelt_tmp_6 = ::std::rc::Rc::new(|| {
-    JsString::from("y")
+    smelt_text!("y").clone()
     });
-    _smelt_tmp_7 = (wrapped)(JsString::from("b"), _smelt_tmp_6);
+    _smelt_tmp_7 = (wrapped)(smelt_text!("b").clone(), _smelt_tmp_6);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     return;
 }
@@ -816,13 +830,9 @@ fn main() {
 use super::*;
 
 pub(crate) fn wrap(call: ::std::rc::Rc<dyn Fn(JsString, ::std::rc::Rc<dyn Fn() -> JsString>) -> JsString>) -> ::std::rc::Rc<dyn Fn(JsString, ::std::rc::Rc<dyn Fn() -> JsString>) -> JsString> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let call = call.clone();
-    move |closure_arg_0: JsString, closure_arg_1: ::std::rc::Rc<dyn Fn() -> JsString>| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString, closure_arg_1: ::std::rc::Rc<dyn Fn() -> JsString>| {
     let _smelt_tmp_4 = ::std::rc::Rc::new({
     let call = call.clone();
-    let closure_arg_0 = closure_arg_0.clone();
-    let closure_arg_1 = closure_arg_1.clone();
     move || {
     let _smelt_tmp_3: JsString = (call)(closure_arg_0.clone(), closure_arg_1.clone());
     _smelt_tmp_3
@@ -830,11 +840,10 @@ pub(crate) fn wrap(call: ::std::rc::Rc<dyn Fn(JsString, ::std::rc::Rc<dyn Fn() -
 });
     let again = _smelt_tmp_4;
     let _smelt_tmp_5: JsString = (again)();
-    let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from("|");
+    let _smelt_tmp_6: JsString = _smelt_tmp_5 + smelt_text!("|");
     let _smelt_tmp_7: JsString = (again)();
     let _smelt_tmp_8: JsString = _smelt_tmp_6 + &_smelt_tmp_7;
     _smelt_tmp_8
-    }
-});
+    });
     return _smelt_tmp_1;
 }

@@ -15,7 +15,8 @@ impl ModuleBuilder<'_> {
         let mut rest = display.items.as_slice();
         while let Some(first) = rest.first() {
             if first.key.is_none() {
-                parts.push(self.expression_with_hint(&first.value, body, hint)?);
+                let part = self.expression_with_hint(&first.value, body, hint)?;
+                parts.push(self.plain_dict(part, body)?);
                 rest = rest.get(1..).unwrap_or_default();
                 continue;
             }
@@ -114,9 +115,13 @@ impl ModuleBuilder<'_> {
     }
 
     /// `left | right` of two dictionaries; `None` for any other operands.
-    fn dict_union(&mut self, op: PythonArithmetic, (left, right): (smelt_hir::ExprId, smelt_hir::ExprId), span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+    fn dict_union(&mut self, op: PythonArithmetic, (one, other): (smelt_hir::ExprId, smelt_hir::ExprId), span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if op != PythonArithmetic::Bitwise(BinOp::BitOr) {
+            return Ok(None);
+        }
+        let (left, right) = (self.plain_dict(one, body)?, self.plain_dict(other, body)?);
         let is_dict = |value| matches!(self.ctx.krate.types.get(Self::expr_ty(body, value)), Some(Type::Dict(..)));
-        if op != PythonArithmetic::Bitwise(BinOp::BitOr) || !is_dict(left) || !is_dict(right) {
+        if !is_dict(left) || !is_dict(right) {
             return Ok(None);
         }
         self.joined_dicts(vec![left, right], None, span, body).map(Some)

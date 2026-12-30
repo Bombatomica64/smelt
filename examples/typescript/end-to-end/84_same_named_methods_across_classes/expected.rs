@@ -371,6 +371,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -720,6 +721,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -804,26 +818,26 @@ fn main() {
     let _smelt_tmp_21: JsString;
     let _smelt_tmp_3: Ticker = Ticker::new();
     ticker = _smelt_tmp_3;
-    let _ = ticker.bump(JsString::from("ab"));
+    let _ = ticker.bump(smelt_text!("ab").clone());
     _smelt_tmp_5 = JsString::from(smelt_number_to_string(ticker.0.borrow().count));
-    _smelt_tmp_6 = JsString::from("void method: ") + &_smelt_tmp_5;
+    _smelt_tmp_6 = smelt_text!("void method: ").clone() + &_smelt_tmp_5;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     let _smelt_tmp_8: Labeller = Labeller::new();
     labeller = _smelt_tmp_8;
-    let _smelt_tmp_9: JsString = labeller.bump(JsString::from("!"));
-    _smelt_tmp_10 = JsString::from("value method: ") + &_smelt_tmp_9;
+    let _smelt_tmp_9: JsString = labeller.bump(smelt_text!("!").clone());
+    _smelt_tmp_10 = smelt_text!("value method: ").clone() + &_smelt_tmp_9;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
-    let _smelt_tmp_12: JsString = labeller.bump(JsString::from("?"));
+    let _smelt_tmp_12: JsString = labeller.bump(smelt_text!("?").clone());
     held = _smelt_tmp_12;
-    _smelt_tmp_13 = JsString::from("bound value: ") + &held;
+    _smelt_tmp_13 = smelt_text!("bound value: ").clone() + &held;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     let _smelt_tmp_15: JsString = labeller.describe(3.0);
-    _smelt_tmp_16 = JsString::from("same name, other params: ") + &_smelt_tmp_15;
+    _smelt_tmp_16 = smelt_text!("same name, other params: ").clone() + &_smelt_tmp_15;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     let _smelt_tmp_18: Sizer = Sizer::new();
-    let _smelt_tmp_19: f64 = _smelt_tmp_18.describe(JsString::from("abcd"));
+    let _smelt_tmp_19: f64 = _smelt_tmp_18.describe(smelt_text!("abcd").clone());
     _smelt_tmp_20 = JsString::from(smelt_number_to_string(_smelt_tmp_19));
-    _smelt_tmp_21 = JsString::from("other class: ") + &_smelt_tmp_20;
+    _smelt_tmp_21 = smelt_text!("other class: ").clone() + &_smelt_tmp_20;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     return;
 }
@@ -845,7 +859,7 @@ impl Ticker {
 impl Labeller {
     fn new() -> Self {
     let mut this: Self = Labeller { label: JsString::new() };
-    this.label = JsString::from("labelled");
+    this.label = smelt_text!("labelled").clone();
     return this;
     }
     fn bump(&self, key: JsString) -> JsString {
@@ -853,7 +867,7 @@ impl Labeller {
     return _smelt_tmp_2;
     }
     fn describe(&self, size: f64) -> JsString {
-    let _smelt_tmp_2: JsString = self.label.clone() + &JsString::from("/");
+    let _smelt_tmp_2: JsString = self.label.clone() + smelt_text!("/");
     let _smelt_tmp_3: JsString = JsString::from(smelt_number_to_string(size));
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     return _smelt_tmp_4;

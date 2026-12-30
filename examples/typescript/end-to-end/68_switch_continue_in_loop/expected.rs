@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -786,6 +787,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -822,9 +836,9 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 fn main() {
     let _smelt_tmp_4: SmeltList<f64>;
     let _smelt_tmp_7: SmeltList<f64>;
-    let _smelt_tmp_0: JsString = escape_html(&JsString::from("a\"b&c<d>e"));
+    let _smelt_tmp_0: JsString = escape_html(smelt_text!("a\"b&c<d>e"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_0)); };
-    let _smelt_tmp_2: JsString = escape_html(&JsString::from("nothing to escape"));
+    let _smelt_tmp_2: JsString = escape_html(smelt_text!("nothing to escape"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_2)); };
     _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items });
     let _smelt_tmp_5: f64 = sum_odd(&_smelt_tmp_4);
@@ -856,7 +870,7 @@ pub(crate) fn escape_html(str: &JsString) -> JsString {
     let mut _smelt_tmp_18: f64;
     let mut _smelt_tmp_19: f64;
     let mut _smelt_tmp_20: f64;
-    let mut out: JsString = JsString::new();
+    let mut out: JsString = smelt_text!("").clone();
     let mut last_index: usize = 0;
     let mut i: usize = 0;
     loop {
@@ -865,10 +879,10 @@ pub(crate) fn escape_html(str: &JsString) -> JsString {
     if !(_smelt_tmp_7) { break; }
     _smelt_tmp_17 = i as f64;
     code = (|smelt_text: JsStr<'_>, smelt_index: f64| if smelt_index < 0.0 { f64::NAN } else { let smelt_index = smelt_index as usize; smelt_text.unit_at(smelt_index).map_or(f64::NAN, f64::from) })(SmeltJsText::as_js_str(&str), _smelt_tmp_17 as f64);
-    replacement = JsString::new();
+    replacement = smelt_text!("").clone();
     match code {
         34.0 => {
-    replacement = JsString::from("&quot;");
+    replacement = smelt_text!("&quot;").clone();
     _smelt_tmp_19 = last_index as f64;
     _smelt_tmp_20 = i as f64;
     _smelt_tmp_9 = { let smelt_text = str; let smelt_len = smelt_text.len() as f64; let smelt_from = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).min({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)); let smelt_count = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).max({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)) - smelt_from; { let smelt_start = smelt_from as usize; smelt_text.slice(smelt_start, smelt_start.saturating_add(smelt_count as usize)) } };
@@ -877,7 +891,7 @@ pub(crate) fn escape_html(str: &JsString) -> JsString {
     last_index = i + 1;
         }
         38.0 => {
-    replacement = JsString::from("&amp;");
+    replacement = smelt_text!("&amp;").clone();
     _smelt_tmp_19 = last_index as f64;
     _smelt_tmp_20 = i as f64;
     _smelt_tmp_9 = { let smelt_text = str; let smelt_len = smelt_text.len() as f64; let smelt_from = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).min({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)); let smelt_count = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).max({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)) - smelt_from; { let smelt_start = smelt_from as usize; smelt_text.slice(smelt_start, smelt_start.saturating_add(smelt_count as usize)) } };
@@ -886,7 +900,7 @@ pub(crate) fn escape_html(str: &JsString) -> JsString {
     last_index = i + 1;
         }
         60.0 => {
-    replacement = JsString::from("&lt;");
+    replacement = smelt_text!("&lt;").clone();
     _smelt_tmp_19 = last_index as f64;
     _smelt_tmp_20 = i as f64;
     _smelt_tmp_9 = { let smelt_text = str; let smelt_len = smelt_text.len() as f64; let smelt_from = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).min({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)); let smelt_count = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).max({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)) - smelt_from; { let smelt_start = smelt_from as usize; smelt_text.slice(smelt_start, smelt_start.saturating_add(smelt_count as usize)) } };
@@ -895,7 +909,7 @@ pub(crate) fn escape_html(str: &JsString) -> JsString {
     last_index = i + 1;
         }
         62.0 => {
-    replacement = JsString::from("&gt;");
+    replacement = smelt_text!("&gt;").clone();
     _smelt_tmp_19 = last_index as f64;
     _smelt_tmp_20 = i as f64;
     _smelt_tmp_9 = { let smelt_text = str; let smelt_len = smelt_text.len() as f64; let smelt_from = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).min({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)); let smelt_count = { let smelt_bound = _smelt_tmp_19 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len).max({ let smelt_bound = _smelt_tmp_20 as f64; if smelt_bound.is_nan() { 0.0 } else { smelt_bound.trunc() } }.clamp(0.0, smelt_len)) - smelt_from; { let smelt_start = smelt_from as usize; smelt_text.slice(smelt_start, smelt_start.saturating_add(smelt_count as usize)) } };
@@ -946,7 +960,7 @@ pub(crate) fn classify(values: &SmeltList<f64>) -> JsString {
     let mut value: f64;
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
-    let mut seen: JsString = JsString::new();
+    let mut seen: JsString = smelt_text!("").clone();
     let mut _smelt_tmp_3: usize = 0;
     loop {
     _smelt_tmp_4 = values.len();
@@ -955,14 +969,14 @@ pub(crate) fn classify(values: &SmeltList<f64>) -> JsString {
     value = values.borrow()[_smelt_tmp_3];
     match value {
         1.0 => {
-    seen = seen + &JsString::from("one");
-    seen = seen + &JsString::from(".");
+    seen = seen + smelt_text!("one");
+    seen = seen + smelt_text!(".");
         }
         2.0 => {
         }
         _ => {
-    seen = seen + &JsString::from("?");
-    seen = seen + &JsString::from(".");
+    seen = seen + smelt_text!("?");
+    seen = seen + smelt_text!(".");
         }
     }
     _smelt_tmp_3 = _smelt_tmp_3 + 1;

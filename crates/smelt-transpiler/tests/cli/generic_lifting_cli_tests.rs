@@ -12,15 +12,16 @@ use crate::common;
 use std::fs;
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, ensure_node_agrees, smelt,
+    TempProject, TestResult, ensure, ensure_eq, ensure_node_agrees, ensure_program_prints, smelt,
     utf8_path, workspace_root,
 };
 
-/// Build `source` as `src/main.ts`, run it, and return (generated Rust, stdout).
+/// Build `source` as `src/main.ts`, check that it prints `expected`, and return
+/// the generated Rust.
 ///
 /// The generated Rust is the source module (`source_main.rs`, its functions)
 /// followed by the entry (`main.rs`, its top-level statements).
-fn build_and_run(crate_name: &str, source: &str) -> TestResult<(String, String)> {
+fn build_and_run(crate_name: &str, source: &str, expected: &str) -> TestResult<String> {
     let project = TempProject::new()?;
     let project_path = project.path();
     fs::create_dir_all(project_path.join("src"))?;
@@ -37,7 +38,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "{crate_name}"
-build = true
+build = false
 "#
         ),
     )?;
@@ -46,8 +47,8 @@ build = true
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
     let mut generated = fs::read_to_string(project_path.join("dist/src/source_main.rs"))?;
     generated.push_str(&fs::read_to_string(project_path.join("dist/src/main.rs"))?);
-    let stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    Ok((generated, stdout))
+    ensure_program_prints(project_path, expected, "unexpected stdout")?;
+    Ok(generated)
 }
 
 /// Rule: a type that mentions no type parameter in scope and a whole `T`
@@ -85,12 +86,15 @@ console.log(words.join("-").toUpperCase());
 "#;
     let expected =
         "number 1 other x\nnumber 2 other x\n3\nother a number 3\nother b number 3\nA-B\n";
-    let (generated, stdout) = build_and_run("opaque_type_parameter_beside_erased_values", source)?;
+    let generated = build_and_run(
+        "opaque_type_parameter_beside_erased_values",
+        source,
+        expected,
+    )?;
     ensure(
         generated.contains(r"pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, label: &SmeltUnknown) -> SmeltList<T> {"),
         format!("missing `pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, label: &SmeltUnknown) -> SmeltList<T> {{` in:\n{generated}"),
     )?;
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -129,7 +133,7 @@ function report(tagged: Tagged<number>): unknown {
 console.log(JSON.stringify(report({ tag: "numbers" })));
 "#;
     let expected = "numbers\n[]\n";
-    let (generated, stdout) = build_and_run("elided_argument_is_no_inference_source", source)?;
+    let generated = build_and_run("elided_argument_is_no_inference_source", source, expected)?;
     for needle in [
         "pub(crate) fn empty_of<T: ",
         "(tagged: &Tagged) -> SmeltList<T> {",
@@ -140,7 +144,6 @@ console.log(JSON.stringify(report({ tag: "numbers" })));
             format!("missing `{needle}` in:\n{generated}"),
         )?;
     }
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -183,9 +186,10 @@ function withoutRepeats<T>(data: readonly T[], label: unknown): T[] {
 console.log(withoutRepeats([1, 2, 1, 3, 1], "numbers").join(","));
 "#;
     let expected = "numbers 3\n1,2,3\n";
-    let (generated, stdout) = build_and_run(
+    let generated = build_and_run(
         "erased_throwing_callee_writes_through_to_its_generic_caller",
         source,
+        expected,
     )?;
     ensure(
         generated.contains("pub(crate) fn without_repeats<T: ")
@@ -196,7 +200,6 @@ console.log(withoutRepeats([1, 2, 1, 3, 1], "numbers").join(","));
         generated.contains("fn drop_copies_of_first(mut list: &mut SmeltList<SmeltUnknown>)"),
         format!("`dropCopiesOfFirst` compares its elements erased:\n{generated}"),
     )?;
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -298,8 +301,11 @@ console.log(second([1, 2, 3], { tag: "n" }));
 console.log(second(["a", "b"], { tag: "s" }));
 "#;
     let expected = "1\norigin\n2\norigin\n7 7\ntrue\n2\nb\n";
-    let (generated, stdout) =
-        build_and_run("member_read_off_a_type_parameter_is_an_inspection", source)?;
+    let generated = build_and_run(
+        "member_read_off_a_type_parameter_is_an_inspection",
+        source,
+        expected,
+    )?;
     for signature in [
         r"pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: &SmeltUnknown, key: &K) -> SmeltUnknown {",
         r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecordcb775fd63c8ea67eLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, _label: &K) -> T {",
@@ -309,7 +315,6 @@ console.log(second(["a", "b"], { tag: "s" }));
             format!("missing `{signature}` in:\n{generated}"),
         )?;
     }
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -364,9 +369,10 @@ console.log(depthFirst(nested), depthFirst([1, 2, 3]));
 console.log(countArrays(nested), countArrays([1, 2, 3]));
 ";
     let expected = "3 3\n3 0\n";
-    let (generated, stdout) = build_and_run(
+    let generated = build_and_run(
         "narrowed_type_parameter_read_as_a_container_stays_erased",
         source,
+        expected,
     )?;
     for signature in [
         r"pub(crate) fn depth_first(items: SmeltList<SmeltUnknown>) -> f64 {",
@@ -377,7 +383,6 @@ console.log(countArrays(nested), countArrays([1, 2, 3]));
             format!("missing `{signature}` in:\n{generated}"),
         )?;
     }
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -416,9 +421,10 @@ console.log(describe<number>(), describe(0), describe(1), describe('x'), describ
 console.log(isGiven<string>(), isGiven(0), isGiven(''), isGiven(box));
 ";
     let expected = "unset unset set set set\nfalse true true true\n";
-    let (generated, stdout) = build_and_run(
+    let generated = build_and_run(
         "optional_type_parameter_is_inspected_through_its_erased_copy",
         source,
+        expected,
     )?;
     for signature in [
         r"pub(crate) fn describe<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: Option<T>) -> JsString {",
@@ -429,7 +435,6 @@ console.log(isGiven<string>(), isGiven(0), isGiven(''), isGiven(box));
             format!("missing `{signature}` in:\n{generated}"),
         )?;
     }
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -493,7 +498,7 @@ main();
 fn any_parameter_passed_along_is_an_implicit_generic() -> TestResult {
     let source = ANY_PARAMETERS_SOURCE;
     let expected = "a5\nbs\nfalse\n1\nv5\n2\nagainr7\ntrue false false\n";
-    let (generated, stdout) = build_and_run("any_parameter_passed_along", source)?;
+    let generated = build_and_run("any_parameter_passed_along", source, expected)?;
     let bounds = "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
     for signature in [
         format!("pub(crate) fn forward<Any0: {bounds}>(x: Any0, label: JsString) -> JsString {{"),
@@ -506,7 +511,7 @@ fn any_parameter_passed_along_is_an_implicit_generic() -> TestResult {
         "pub(crate) fn sink(x: SmeltUnknown, label: JsString) -> JsString {".to_owned(),
         "pub(crate) fn rebind(mut x: SmeltUnknown) -> JsString {".to_owned(),
         "pub(crate) fn is_nothing(x: &SmeltUnknown) -> bool {".to_owned(),
-        "forward(n, JsString::from(\"a\"))".to_owned(),
+        "forward(n, smelt_text!(\"a\").clone())".to_owned(),
         "holder(n, &xs)".to_owned(),
     ] {
         ensure(
@@ -514,7 +519,6 @@ fn any_parameter_passed_along_is_an_implicit_generic() -> TestResult {
             format!("missing `{signature}` in:\n{generated}"),
         )?;
     }
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -542,7 +546,7 @@ fn generator_loop_keeps_type_parameter() -> TestResult {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/generic-lifting");
     let source = fs::read_to_string(fixtures.join("generator_loop.ts"))?;
     let expected = fs::read_to_string(fixtures.join("generator_loop.stdout"))?;
-    let (generated, stdout) = build_and_run("generator_loop_keeps_type_parameter", &source)?;
+    let generated = build_and_run("generator_loop_keeps_type_parameter", &source, &expected)?;
     for signature in [
         r"pub(crate) fn first_k<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: &SmeltGenerator<T, (), SmeltUnknown>, k: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>> {",
         r"pub(crate) fn collect_until_throw<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: &SmeltGenerator<T, (), SmeltUnknown>, stop: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>> {",
@@ -553,7 +557,6 @@ fn generator_loop_keeps_type_parameter() -> TestResult {
             format!("missing `{signature}` in:\n{generated}"),
         )?;
     }
-    ensure_eq(&stdout, &expected, "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source.as_str())],
         "main.ts",
@@ -603,8 +606,11 @@ const steps = stepIt(() => nat(), 4);
 console.log(steps.join(","), steps[3] + 0.5);
 "#;
     let expected = "a,b B\n0,1,2,3 3.5\n";
-    let (generated, stdout) =
-        build_and_run("generator_callbacks_bind_at_their_call_sites", source)?;
+    let generated = build_and_run(
+        "generator_callbacks_bind_at_their_call_sites",
+        source,
+        expected,
+    )?;
     let main_body = generated
         .split("fn main()")
         .nth(1)
@@ -628,7 +634,6 @@ console.log(steps.join(","), steps[3] + 0.5);
             format!("a generator callback call round-trips through `SmeltUnknown`:\n{line}"),
         )?;
     }
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -658,8 +663,11 @@ for (const x of wrapped) { if (x > 1) break; sum += x * 10; }
 console.log(sum);
 "#;
     let expected = "done\ndone\n16\n";
-    let (generated, stdout) =
-        build_and_run("symbol_iterator_member_takes_a_generator_function", source)?;
+    let generated = build_and_run(
+        "symbol_iterator_member_takes_a_generator_function",
+        source,
+        expected,
+    )?;
     ensure(
         generated.contains(
             "__smelt_symbol_iterator: ::std::rc::Rc<dyn Fn() -> SmeltGenerator<f64, (), ()>>,",
@@ -673,7 +681,6 @@ console.log(sum);
         &2,
         "both literals build the `Seq` struct",
     )?;
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -708,7 +715,11 @@ fn async_callback_return_binds_type_parameter() -> TestResult {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/generic-lifting");
     let source = fs::read_to_string(fixtures.join("async_callback_return.ts"))?;
     let expected = fs::read_to_string(fixtures.join("async_callback_return.stdout"))?;
-    let (generated, stdout) = build_and_run("async_callback_return_binds_type_parameter", &source)?;
+    let generated = build_and_run(
+        "async_callback_return_binds_type_parameter",
+        &source,
+        &expected,
+    )?;
     for line in [
         r"pub(crate) async fn map_async<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, R: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>, f: ::std::rc::Rc<dyn Fn(&T, f64) -> SmeltFuture<R>>) -> Result<SmeltList<R>, Box<dyn std::error::Error>> {",
         r"pub(crate) async fn retry<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(run: ::std::rc::Rc<dyn Fn() -> SmeltFuture<T>>, attempts: usize) -> Result<T, Box<dyn std::error::Error>> {",
@@ -733,7 +744,6 @@ fn async_callback_return_binds_type_parameter() -> TestResult {
             format!("missing `{line}` in:\n{generated}"),
         )?;
     }
-    ensure_eq(&stdout, &expected, "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source.as_str())],
         "main.ts",
@@ -787,7 +797,11 @@ console.log(steps.join(","), steps[2] + 0.5);
 fn throwing_callbacks_bind_non_throwing_slots() -> TestResult {
     let source = THROWING_CALLBACKS_SOURCE;
     let expected = "outer too big 9\n4.5\ninner too big 9\ninner bad x\n-1 -2 6\nouter RangeError bad x\n2,3\n0,1,2 2.5\n";
-    let (generated, stdout) = build_and_run("throwing_callbacks_bind_non_throwing_slots", source)?;
+    let generated = build_and_run(
+        "throwing_callbacks_bind_non_throwing_slots",
+        source,
+        expected,
+    )?;
     let main_body = generated
         .split("fn main()")
         .nth(1)
@@ -817,7 +831,6 @@ fn throwing_callbacks_bind_non_throwing_slots() -> TestResult {
             format!("missing `{needle}` in:\n{main_body}"),
         )?;
     }
-    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -848,8 +861,11 @@ fn property_key_bound_lifts_with_prop_key_trait() -> TestResult {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/generic-lifting");
     let source = fs::read_to_string(fixtures.join("property_key_bound.ts"))?;
     let expected = fs::read_to_string(fixtures.join("property_key_bound.stdout"))?;
-    let (generated, stdout) =
-        build_and_run("property_key_bound_lifts_with_prop_key_trait", &source)?;
+    let generated = build_and_run(
+        "property_key_bound_lifts_with_prop_key_trait",
+        &source,
+        &expected,
+    )?;
     let bounds = "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
     for line in [
         format!(
@@ -888,7 +904,6 @@ fn property_key_bound_lifts_with_prop_key_trait() -> TestResult {
             format!("missing `{line}` in:\n{generated}"),
         )?;
     }
-    ensure_eq(&stdout, &expected, "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source.as_str())],
         "main.ts",
@@ -916,7 +931,7 @@ fn object_bound_lifts_like_unconstrained() -> TestResult {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/generic-lifting");
     let source = fs::read_to_string(fixtures.join("object_bound.ts"))?;
     let expected = fs::read_to_string(fixtures.join("object_bound.stdout"))?;
-    let (generated, stdout) = build_and_run("object_bound_lifts_like_unconstrained", &source)?;
+    let generated = build_and_run("object_bound_lifts_like_unconstrained", &source, &expected)?;
     let bounds = "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
     for line in [
         format!("pub(crate) fn first_of<T: {bounds}>(xs: &SmeltList<T>) -> Option<T> {{"),
@@ -931,7 +946,6 @@ fn object_bound_lifts_like_unconstrained() -> TestResult {
             format!("missing `{line}` in:\n{generated}"),
         )?;
     }
-    ensure_eq(&stdout, &expected, "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source.as_str())],
         "main.ts",
@@ -952,13 +966,12 @@ fn object_bound_lifts_like_unconstrained() -> TestResult {
 fn key_bound_alone_demands_its_trait() -> TestResult {
     let source = "function pass<K extends string | number>(k: K): K {\n  return k;\n}\nconsole.log(pass(4), pass(\"q\"));\n";
     let expected = "4 q\n";
-    let (generated, stdout) = build_and_run("key_bound_alone_demands_its_trait", source)?;
+    let generated = build_and_run("key_bound_alone_demands_its_trait", source, expected)?;
     let line = "pub(crate) fn pass<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(k: K) -> K {";
     ensure(
         generated.contains(line),
         format!("missing `{line}` in:\n{generated}"),
     )?;
-    ensure_eq(&stdout.as_str(), &expected, "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
@@ -992,9 +1005,10 @@ function describe2<K>(key?: K): string {
 console.log(describe([1, 2]), describe(), describe(undefined), describe2(5), describe2("s"));
 "#;
     let expected = "got 1,2 none got undefined got 5 got s\n";
-    let (generated, stdout) = build_and_run(
+    let generated = build_and_run(
         "optional_chain_member_read_inspects_the_type_parameter",
         source,
+        expected,
     )?;
     for line in [
         "pub(crate) fn describe(args: SmeltList<Option<SmeltUnknown>>) -> JsString {",
@@ -1005,7 +1019,6 @@ console.log(describe([1, 2]), describe(), describe(undefined), describe2(5), des
             format!("missing `{line}` in:\n{generated}"),
         )?;
     }
-    ensure_eq(&stdout.as_str(), &expected, "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",

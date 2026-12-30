@@ -17,7 +17,7 @@ fn keep (FuncId(1)) -> List<String>
     %2 temp: fn(String, Float, List<String>) -> Bool
     %3 temp: List<String>
   bb0:
-    %2 = closure ClosureId(0) [copy %0]
+    %2 = closure ClosureId(0) [move %0]
     %3 = list_filter move %1, move %2
     return move %3
 
@@ -29,7 +29,7 @@ fn label (FuncId(2)) -> List<String>
     %3 temp: fn(String, Float, List<String>) -> String
     %4 temp: List<String>
   bb0:
-    %3 = closure ClosureId(1) [copy %2, copy %0]
+    %3 = closure ClosureId(1) [move %2, move %0]
     %4 = list_map move %1, move %3
     return move %4
 

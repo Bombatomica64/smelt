@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -786,6 +787,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -846,8 +860,8 @@ fn main() {
     let mut _smelt_tmp_32: f64;
     let mut _smelt_tmp_33: JsString;
     let mut _smelt_tmp_35: (JsString, JsString, f64);
-    let _smelt_tmp_12: (JsString, JsString, f64) = (JsString::from("GET"), JsString::from("/a"), 1.0);
-    let _smelt_tmp_13: (JsString, JsString, f64) = (JsString::from("POST"), JsString::from("/b"), 2.0);
+    let _smelt_tmp_12: (JsString, JsString, f64) = (smelt_text!("GET").clone(), smelt_text!("/a").clone(), 1.0);
+    let _smelt_tmp_13: (JsString, JsString, f64) = (smelt_text!("POST").clone(), smelt_text!("/b").clone(), 2.0);
     let routes: Vec<(JsString, JsString, f64)> = vec![_smelt_tmp_12, _smelt_tmp_13];
     let mut i: usize = 0;
     loop {
@@ -859,14 +873,14 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     i = i + 1;
     }
-    tail = (JsString::from("/c"), 7.0);
+    tail = (smelt_text!("/c").clone(), 7.0);
     __smelt_spread_1 = tail;
-    let _smelt_tmp_21: JsString = record(JsString::from("DELETE"), &__smelt_spread_1.0, __smelt_spread_1.1);
+    let _smelt_tmp_21: JsString = record(smelt_text!("DELETE").clone(), &__smelt_spread_1.0, __smelt_spread_1.1);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: f64| {
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_3: JsString = record(closure_arg_0, &closure_arg_1, closure_arg_2);
-    _smelt_tmp_4 = JsString::from("closure ") + &_smelt_tmp_3;
+    _smelt_tmp_4 = smelt_text!("closure ").clone() + &_smelt_tmp_3;
     _smelt_tmp_4
     });
     via_closure = _smelt_tmp_23;
@@ -883,9 +897,9 @@ fn main() {
     let _smelt_tmp_30: JsString = record(__smelt_spread_4.0, &__smelt_spread_4.1, __smelt_spread_4.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     _smelt_tmp_32 = SMELT_GLOBAL_EVALUATIONS_0.with(::std::cell::Cell::get);
-    _smelt_tmp_33 = JsString::from("evaluations: ") + &JsString::from(smelt_number_to_string(_smelt_tmp_32));
+    _smelt_tmp_33 = smelt_text!("evaluations: ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_32));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
-    _smelt_tmp_35 = (JsString::from("PATCH"), JsString::from("/maybe"), 4.0);
+    _smelt_tmp_35 = (smelt_text!("PATCH").clone(), smelt_text!("/maybe").clone(), 4.0);
     one_route = vec![_smelt_tmp_35];
     __smelt_spread_5 = one_route[0].clone();
     let _smelt_tmp_37: JsString = record(__smelt_spread_5.0, &__smelt_spread_5.1, __smelt_spread_5.2);
@@ -901,7 +915,7 @@ impl Sink {
     fn take(&self, method: JsString, path: JsString, weight: f64) -> JsString {
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_4: JsString = record(method, &path, weight);
-    _smelt_tmp_5 = JsString::from("method ") + &_smelt_tmp_4;
+    _smelt_tmp_5 = smelt_text!("method ").clone() + &_smelt_tmp_4;
     return _smelt_tmp_5;
     }
 }
@@ -914,9 +928,9 @@ impl Sink {
 use super::*;
 
 pub(crate) fn record(method: JsString, path: &JsString, weight: f64) -> JsString {
-    let _smelt_tmp_3: JsString = method + &JsString::from(" ");
+    let _smelt_tmp_3: JsString = method + smelt_text!(" ");
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + path;
-    let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from(" @");
+    let _smelt_tmp_5: JsString = _smelt_tmp_4 + smelt_text!(" @");
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from(smelt_number_to_string(weight));
     return _smelt_tmp_6;
 }
@@ -925,6 +939,6 @@ pub(crate) fn make_route() -> (JsString, JsString, f64) {
     let _smelt_tmp_0: f64 = SMELT_GLOBAL_EVALUATIONS_0.with(::std::cell::Cell::get);
     let _smelt_tmp_1: f64 = _smelt_tmp_0 + 1.0;
     let _smelt_tmp_2: f64 = { let smelt_global_value = _smelt_tmp_1; SMELT_GLOBAL_EVALUATIONS_0.set(smelt_global_value); smelt_global_value };
-    let _smelt_tmp_3: (JsString, JsString, f64) = (JsString::from("PUT"), JsString::from("/once"), 3.0);
+    let _smelt_tmp_3: (JsString, JsString, f64) = (smelt_text!("PUT").clone(), smelt_text!("/once").clone(), 3.0);
     return _smelt_tmp_3;
 }

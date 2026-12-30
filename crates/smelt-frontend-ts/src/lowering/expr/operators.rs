@@ -32,15 +32,7 @@ impl ModuleBuilder<'_> {
             let base = self.expression(&binary.left, body)?;
             let exponent = self.expression(&binary.right, body)?;
             let span = self.span(binary.span.start, binary.span.end);
-            if let Some(power) = self.bigint_power(base, exponent, span, body) {
-                return Ok(power);
-            }
-            let ty = self.ctx.krate.types.intern(Type::Float);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::NumericPow { base, exponent },
-                ty,
-                span: self.span(binary.span.start, binary.span.end),
-            }));
+            return Ok(self.power(base, exponent, span, body));
         }
         let op = match binary.operator {
             BinaryOperator::Addition => BinOp::Add,
@@ -605,6 +597,27 @@ impl ModuleBuilder<'_> {
         self.key_in_expression(&binary.left, &binary.right, span, body)
     }
 
+    /// `value` as the untyped value it is, when its type says that such a value may
+    /// also be absent: an untyped value is `undefined` or `null` by itself.
+    pub(in crate::lowering) fn bare_untyped_value(
+        &self,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let types = &self.ctx.krate.types;
+        let ty = Self::expr_ty(body, value);
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(types, ty);
+        if present == ty || types.get(present) != Some(&Type::Unknown) {
+            return value;
+        }
+        let span = self.operand_span(value, body);
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value },
+            ty: present,
+            span,
+        })
+    }
+
     /// The right operand of `in`, read as present when its type is an
     /// optional class, union or record.
     ///
@@ -658,8 +671,12 @@ impl ModuleBuilder<'_> {
         // `global_object_value_expression`), so without this guard the test
         // would silently evaluate against the empty marker record and answer
         // `false` for members the real global actually has. Presence of the
-        // global object as a value does not make its full key set known.
-        if self.expr_is_global_alias(receiver_expr) {
+        // global object as a value does not make its full key set known. A
+        // variable the program itself says it puts there is there only then,
+        // so for its name the shared object has the answer.
+        let names_declared = matches!(key_expr, Expression::StringLiteral(key)
+            if self.names_declared_member(&js_str_text(key.value)));
+        if self.expr_is_global_alias(receiver_expr) && !names_declared {
             return Err(SmeltError::unsupported(
                 span,
                 "`in` on the global object is only lowered for registry-decidable string-literal keys",
@@ -724,7 +741,9 @@ impl ModuleBuilder<'_> {
 
         let receiver = self.expression(receiver_expr, body)?;
         let receiver = self.inspected_value(body, receiver);
-        let mut key = self.expression(key_expr, body)?;
+        let key_value = self.expression(key_expr, body)?;
+        let mut key = self.bare_untyped_value(key_value, body);
+        let receiver = self.bare_untyped_value(receiver, body);
         let receiver = self.present_in_receiver(receiver, span, body);
         let receiver = self.keyed_receiver(receiver, None, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
@@ -1023,7 +1042,7 @@ impl ModuleBuilder<'_> {
         let float = self.ctx.krate.types.intern(Type::Float);
         body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast {
-                op: PrimitiveCastOp::ToJsNumber,
+                op: PrimitiveCastOp::NumberOfAny,
                 operand: key,
             },
             ty: float,

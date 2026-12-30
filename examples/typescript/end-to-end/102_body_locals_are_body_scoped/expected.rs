@@ -371,6 +371,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -783,6 +784,19 @@ fn smelt_string_repeat(text: &JsString, count: f64) -> JsString {
     if text.len() as f64 * times > LONGEST { range_error("Invalid string length".to_owned()) }
     text.repeat(times as usize)
 }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -822,8 +836,8 @@ fn main() {
     let _smelt_tmp_8: ::std::rc::Rc<dyn Fn() -> JsString>;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: ::std::rc::Rc<dyn Fn() -> JsString>| {
-    let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0;
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("=");
+    let _smelt_tmp_2: JsString = smelt_text!("").clone() + &closure_arg_0;
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + smelt_text!("=");
     let _smelt_tmp_4: JsString = (closure_arg_1)();
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4;
     _smelt_tmp_5
@@ -832,7 +846,7 @@ fn main() {
     let _smelt_tmp_2 = ::std::rc::Rc::new(|| {
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: f64| -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let smelt_captured_closure_arg_0 = closure_arg_0.clone();
+    let smelt_captured_closure_arg_0 = closure_arg_0;
     move |closure_arg_0: f64| {
     let _smelt_tmp_2: f64 = closure_arg_0 + smelt_captured_closure_arg_0;
     _smelt_tmp_2
@@ -855,12 +869,12 @@ fn main() {
     let _smelt_tmp_10: JsString = JsString::from(smelt_number_to_string(_smelt_tmp_9));
     _smelt_tmp_10
     });
-    let _smelt_tmp_3: JsString = (run)(JsString::from("first"), _smelt_tmp_2);
+    let _smelt_tmp_3: JsString = (run)(smelt_text!("first").clone(), _smelt_tmp_2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     _smelt_tmp_5 = ::std::rc::Rc::new(|| {
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: f64| -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let smelt_captured_closure_arg_0 = closure_arg_0.clone();
+    let smelt_captured_closure_arg_0 = closure_arg_0;
     move |closure_arg_0: f64| {
     let _smelt_tmp_2: f64 = closure_arg_0 + smelt_captured_closure_arg_0;
     _smelt_tmp_2
@@ -877,7 +891,7 @@ fn main() {
     });
     let twice = _smelt_tmp_6;
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: f64| {
-    let _smelt_tmp_1: JsString = smelt_string_repeat(&JsString::from("x"), closure_arg_0);
+    let _smelt_tmp_1: JsString = smelt_string_repeat(smelt_text!("x"), closure_arg_0);
     _smelt_tmp_1
     });
     let repeat = _smelt_tmp_7;
@@ -888,12 +902,12 @@ fn main() {
     let _smelt_tmp_12: JsString = (repeat)(_smelt_tmp_11);
     _smelt_tmp_12
     });
-    _smelt_tmp_6 = (run)(JsString::from("second"), _smelt_tmp_5);
+    _smelt_tmp_6 = (run)(smelt_text!("second").clone(), _smelt_tmp_5);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     _smelt_tmp_8 = ::std::rc::Rc::new(|| {
-    JsString::from("plain")
+    smelt_text!("plain").clone()
     });
-    _smelt_tmp_9 = (run)(JsString::from("third"), _smelt_tmp_8);
+    _smelt_tmp_9 = (run)(smelt_text!("third").clone(), _smelt_tmp_8);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     return;
 }

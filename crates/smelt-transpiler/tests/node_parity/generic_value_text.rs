@@ -56,7 +56,7 @@ fn the_text_of_a_value_with_two_absences_matches_them() -> TestResult {
     let program = verified_program("text_of_two_absences", &[])?;
     ensure(
         program.contains(
-            "{ None => JsString::from(\"undefined\"), Some(None) => JsString::from(\"null\"), ",
+            "{ None => smelt_text!(\"undefined\").clone(), Some(None) => smelt_text!(\"null\").clone(), ",
         ),
         format!("the text is not one match:\n{program}"),
     )

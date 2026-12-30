@@ -21,7 +21,16 @@ impl FunctionEmitter<'_> {
         let (single, packed) = args.split_at(fixed);
         let mut rendered = Vec::with_capacity(single.len().saturating_add(1));
         for arg in single {
-            rendered.push(self.borrowed_operand(arg)?);
+            let is_kept_function = row.given_functions == smelt_stdlib::PyGivenFunctions::Kept
+                && matches!(
+                    self.mir.types.get(self.operand_ty(arg)?),
+                    Some(Type::Function(_))
+                );
+            rendered.push(if is_kept_function {
+                format!("&{}", self.operand_expr(arg)?.tight())
+            } else {
+                self.borrowed_operand(arg)?
+            });
         }
         if row.fixed_operands().is_some() {
             // The runtime takes these as trait objects, which a `str` is only
@@ -56,6 +65,10 @@ impl FunctionEmitter<'_> {
         if matches!(ty, Some(Type::Bool)) {
             return Ok(self.operand_expr(arg)?.into_string());
         }
+        if matches!(ty, Some(Type::Function(_))) {
+            // The function itself, whether the operand shares or borrows it.
+            return Ok(format!("&*{}", self.operand_borrow_expr(arg)?.tight()));
+        }
         Ok(format!("&{}", self.operand_borrow_expr(arg)?.tight()))
     }
 
@@ -70,6 +83,14 @@ impl FunctionEmitter<'_> {
             .get(*name)
             .and_then(smelt_stdlib::py_library_class_of_symbol)
             .is_some_and(|class| class.is_ordered)
+    }
+
+    /// Whether `name` is a class of the library table.
+    pub(super) fn is_py_library_symbol(&self, name: smelt_hir::Symbol) -> Result<bool, EmitError> {
+        Ok(matches!(
+            self.stdlib_class_of_symbol(name)?,
+            Some(StdlibClass::PyLibrary(_))
+        ))
     }
 
     /// Whether `ty` is a class of the library table.

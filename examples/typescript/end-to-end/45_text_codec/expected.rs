@@ -371,6 +371,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -739,6 +740,19 @@ fn smelt_host_buffer_to_integer(value: f64) -> i64 {
     if remainder < 0.0 { magnitude.wrapping_neg() } else { magnitude }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// The element type of a typed-array view.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[allow(dead_code)]
@@ -1100,29 +1114,29 @@ fn main() {
     let _smelt_tmp_30: SmeltTextDecoder;
     let _smelt_tmp_31: JsString;
     let encoder: SmeltTextEncoder = SmeltTextEncoder::new();
-    let bytes: SmeltTypedArray = encoder.encode(&JsString::from("héllo"));
+    let bytes: SmeltTypedArray = encoder.encode(smelt_text!("héllo"));
     let _smelt_tmp_6: f64 = bytes.length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
     _smelt_tmp_8 = bytes.byte_length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
     _smelt_tmp_10 = JsString::from(encoder.encoding());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
-    decoder = SmeltTextDecoder::from_label(&JsString::from("UTF8"));
+    decoder = SmeltTextDecoder::from_label(&smelt_text!("UTF8").clone());
     _smelt_tmp_13 = JsString::from(decoder.decode(&bytes));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = JsString::from(decoder.encoding());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     _smelt_tmp_17 = SmeltTextEncoder::new();
-    _smelt_tmp_18 = _smelt_tmp_17.encode(&JsString::new());
+    _smelt_tmp_18 = _smelt_tmp_17.encode(smelt_text!(""));
     _smelt_tmp_19 = _smelt_tmp_18.length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_19))); };
     _smelt_tmp_21 = SmeltTextDecoder::new();
     _smelt_tmp_22 = SmeltTextEncoder::new();
-    _smelt_tmp_23 = _smelt_tmp_22.encode(&JsString::from("round trip"));
+    _smelt_tmp_23 = _smelt_tmp_22.encode(smelt_text!("round trip"));
     _smelt_tmp_24 = JsString::from(_smelt_tmp_21.decode(&_smelt_tmp_23));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     _smelt_tmp_26 = SmeltTextEncoder::new();
-    emoji = _smelt_tmp_26.encode(&JsString::from("😀"));
+    emoji = _smelt_tmp_26.encode(smelt_text!("😀"));
     _smelt_tmp_28 = emoji.length();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_28))); };
     _smelt_tmp_30 = SmeltTextDecoder::new();

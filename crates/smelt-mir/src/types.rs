@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use smelt_hir::{BodyId, Language, Span, Symbol, TypeId, Visibility};
+use smelt_hir::{BodyId, Language, Span, Symbol, Type, TypeId, Visibility};
 
 /// Unique identifier for a function in MIR: the function's position in
 /// [`Mir::functions`].
@@ -575,6 +575,13 @@ pub enum MirClassProtocol {
     PyEnum {
         /// What each constant also is, by the value in its field `value`.
         also: Option<smelt_hir::PyEnumData>,
+    },
+    /// A Python `TypedDict` (`smelt_hir::ClassProtocol::PyTypedDict`).
+    PyTypedDict {
+        /// MIR function that makes a plain dictionary with the same entries.
+        as_dict: FuncId,
+        /// MIR functions that code without the type calls.
+        dynamic: Option<smelt_hir::TypedDictMethods<FuncId>>,
     },
     /// A Python exception class (`smelt_hir::ClassProtocol::PyException`).
     PyException {
@@ -1217,6 +1224,24 @@ pub enum Constant {
 }
 
 impl Constant {
+    /// The type of the constant in a body written in `language`, where the program has
+    /// it: a string literal is that language's string type.
+    #[must_use]
+    pub fn type_in(&self, types: &smelt_hir::TypeInterner, language: Language) -> Option<TypeId> {
+        let own = match self {
+            Self::Bool(_) => Type::Bool,
+            Self::Int(_) => Type::Int,
+            Self::Float(_) => Type::Float,
+            Self::BigInt(_) => Type::BigInt,
+            Self::PyInt(_) => Type::PyInt,
+            Self::String(_) if language == Language::Python => Type::PyStr,
+            Self::String(_) | Self::StringUnits(_) => Type::String,
+            Self::None | Self::Undefined => Type::None(self.absence(language)?),
+            Self::Symbol(_) => Type::Symbol,
+        };
+        types.lookup(&own)
+    }
+
     /// The absent value an absent constant holds in a body written in
     /// `language`, or `None` for any other constant: JavaScript's `null`
     /// literal is `null`; `undefined` and Python's `None` (the one absent

@@ -1,0 +1,91 @@
+a/b.txt [] 4 1.0 fast
+False True None
+a ['x', 'y'] 8 1.0 slow
+True True o.json
+.json
+a ['-z'] 4 3.0 fast
+False False None
+usage: tool [-h] [--count COUNT] [--ratio RATIO] [--out FILE]
+            [--mode {fast,slow}] [-v] [--no-color]
+            source [names ...]
+
+A tool with several options, whose description is long enough to be wrapped.
+
+positional arguments:
+  source              where to read
+  names               the names
+
+options:
+  -h, --help          show this help message and exit
+  --count COUNT       how many (default: 3)
+  --ratio RATIO
+  --out FILE
+  --mode {fast,slow}
+  -v, --verbose
+  --no-color
+
+That is all.
+
+usage: tool [-h] [--count COUNT] [--ratio RATIO] [--out FILE]
+            [--mode {fast,slow}] [-v] [--no-color]
+            source [names ...]
+
+here [] 0 1 True
+[0, 0] absent False False
+usage: more [-h] [--root ROOT] [-l LOG] [-q] [--level] [--cache | --no-cache]
+            [--pair PAIR PAIR] [--maybe [MAYBE]] [--json | --text]
+
+options:
+  -h, --help           show this help message and exit
+  --root ROOT
+  -l, --log LOG        one more
+  -q
+  --level
+  --cache, --no-cache
+  --pair PAIR PAIR
+  --maybe [MAYBE]
+
+output:
+  how it is written
+
+  --json               as JSON
+  --text               as text
+
+here ['a', 'b'] 3 9 False
+[0, 0] given False False
+r [] 0 1 True
+[4, 5] x True False
+add 5
+add 0
+hello Ann 4
+greet 4
+5
+tool [] stopped 2
+tool ['a', '--mode', 'other'] stopped 2
+tool ['a', '--count', 'many'] stopped 2
+tool ['a', '--unknown'] stopped 2
+usage: tool [-h] [--count COUNT] [--ratio RATIO] [--out FILE]
+            [--mode {fast,slow}] [-v] [--no-color]
+            source [names ...]
+
+A tool with several options, whose description is long enough to be wrapped.
+
+positional arguments:
+  source              where to read
+  names               the names
+
+options:
+  -h, --help          show this help message and exit
+  --count COUNT       how many (default: 3)
+  --ratio RATIO
+  --out FILE
+  --mode {fast,slow}
+  -v, --verbose
+  --no-color
+
+That is all.
+tool ['--help'] stopped 0
+more ['--json', '--text'] stopped 2
+more ['--pair', '1'] stopped 2
+calc ['greet'] stopped 2
+calc ['other'] stopped 2

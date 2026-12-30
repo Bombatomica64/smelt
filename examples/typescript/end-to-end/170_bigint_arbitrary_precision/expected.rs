@@ -576,6 +576,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -2469,6 +2470,15 @@ fn smelt_live_key<K: SmeltFromUnknown + Clone>(key: &SmeltUnknown, erase: impl F
 /// The operation name and the first two operands of one live-hook call.
 fn smelt_live_args(args: Vec<SmeltUnknown>) -> (String, SmeltUnknown, SmeltUnknown) { let mut args = args.into_iter(); let op = match args.next() { Some(SmeltUnknown::String(op)) => op.to_string(), _ => String::new() }; let first = args.next().unwrap_or(SmeltUnknown::Undefined); let second = args.next().unwrap_or(SmeltUnknown::Undefined); (op, first, second) }
 
+/// The position and the item that a walk of a live container reaches from the position `from`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn smelt_live_step(from: &SmeltUnknown, next: impl Fn(usize) -> usize, item: impl Fn(usize) -> Option<SmeltUnknown>) -> SmeltUnknown {
+    let SmeltUnknown::Number(from) = from else { return SmeltUnknown::Undefined };
+    let at = next(*from as usize);
+    let Some(item) = (at != usize::MAX).then(|| item(at)).flatten() else { return SmeltUnknown::Undefined };
+    SmeltUnknown::Array(vec![SmeltUnknown::Number(f64::from(u32::try_from(at).unwrap_or(u32::MAX))), item].into())
+}
+
 /// Park `handle` for the `smelt_live_container_take` that asked for it.
 fn smelt_live_park<T: 'static>(handle: T) -> SmeltUnknown { SMELT_LIVE_HANDOFF.with(|slot| *slot.borrow_mut() = Some(Box::new(handle))); SmeltUnknown::Undefined }
 
@@ -2514,6 +2524,7 @@ impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown +
                 "clear" => { map.clear(); SmeltUnknown::Undefined }
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(map.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(map.iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>().into()),
+                "next" => smelt_live_step(&first, |from| map.smelt_next_position(from), |at| map.smelt_entry_at(at).map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)])))),
                 "handoff" => smelt_live_park(map),
                 
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(map.id).unwrap_or(u32::MAX))),
@@ -2538,6 +2549,7 @@ impl<T: SmeltJsMember + SmeltFromUnknown + 'static> SmeltJsSet<T> {
                 "clear" => { set.clear(); SmeltUnknown::Undefined }
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(set.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(set.iter().map(&erase).collect::<Vec<_>>().into()),
+                "next" => smelt_live_step(&first, |from| set.smelt_next_position(from), |at| set.smelt_member_at(at).map(&erase)),
                 "handoff" => smelt_live_park(set),
                 
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(set.id).unwrap_or(u32::MAX))),
@@ -3686,6 +3698,37 @@ fn smelt_abort_method(object: SmeltObject, method: &str) -> SmeltUnknown { let m
 /// carries a host marker and has no OWN member of that name.
 fn smelt_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.store.borrow().has_internal_keys() || object.contains_key(name) { return None; }  if (object.contains_key("__smelt_abortcontroller") || object.contains_key("__smelt_abortsignal")) && matches!(name, "abort" | "addEventListener" | "removeEventListener" | "dispatchEvent" | "throwIfAborted") { return Some(smelt_abort_method(object.clone(), name)); } if object.contains_key("__smelt_regexp") && matches!(name, "test" | "exec" | "toString") { return Some(smelt_erased_regexp_method(object.clone(), name)); } None }
 
+/// The walk of the `Map` or `Set` that `value` is: from a position, the next item and the
+/// position it is at. A `Map` gives `[key, value]` pairs.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn smelt_collection_steps(value: &SmeltUnknown) -> Option<impl FnMut(usize) -> Option<(usize, SmeltUnknown)> + 'static + use<>> {
+    let SmeltUnknown::Object(object) = value else { return None };
+    let (map, store) = [("__smelt_map", true), ("__smelt_set", false)].into_iter().find_map(|(marker, map)| match object.get(marker) { Some(SmeltUnknown::Array(store)) => Some((map, store)), _ => None })?;
+    let view = object.clone();
+    let mut given: Vec<SmeltUnknown> = Vec::new();
+    Some(move |from: usize| {
+        if let Some(step) = smelt_live_container_call(&view, "next", vec![SmeltUnknown::Number(f64::from(u32::try_from(from).unwrap_or(u32::MAX)))]) {
+            let SmeltUnknown::Array(step) = step else { return None };
+            return match (step.get(0), step.get(1)) { (Some(SmeltUnknown::Number(at)), Some(item)) => Some((at as usize, item)), _ => None };
+        }
+        let key_of = |item: &SmeltUnknown| match item { SmeltUnknown::Array(entry) if map => entry.get(0).unwrap_or(SmeltUnknown::Undefined), item => item.clone() };
+        let mut at = 0;
+        while let Some(last) = given.last() {
+            if let Some(held) = (0..from.min(store.len())).rev().find(|at| store.get(*at).is_some_and(|item| key_of(&item).same_js_key(last))) { at = held.saturating_add(1); break; }
+            given.pop();
+        }
+        let item = store.get(at)?;
+        given.push(key_of(&item));
+        Some((at, item))
+    })
+}
+/// The iterator of a `Map` or a `Set`, each item as `shown` gives it.
+fn smelt_erased_collection_iterator(value: &SmeltUnknown, shown: impl Fn(SmeltUnknown) -> SmeltUnknown + 'static) -> SmeltUnknown {
+    let mut steps = smelt_collection_steps(value);
+    let mut from = 0_usize;
+    smelt_erased_live_iterator(move || { let (at, item) = steps.as_mut()?(from)?; from = at.saturating_add(1); Some(shown(item)) })
+}
+
 /// A live, single-pass erased iterator over `step`.
 fn smelt_erased_live_iterator(step: impl FnMut() -> Option<SmeltUnknown> + 'static) -> SmeltUnknown {
     let step = ::std::rc::Rc::new(::std::cell::RefCell::new(step));
@@ -3774,6 +3817,8 @@ impl SmeltFromUnknown for ::num_bigint::BigInt { fn smelt_from_unknown(value: Sm
 impl SmeltJsKeyEq for ::num_bigint::BigInt { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsStrictEq for ::num_bigint::BigInt { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 
+/// `Number(value)` of an erased value: a bigint is the number nearest to it.
+fn smelt_number_of_any(value: &SmeltUnknown) -> f64 { if let SmeltUnknown::BigInt(value) = value { smelt_bigint_to_number(value) } else { smelt_unknown_to_number(value) } }
 /// `left <op> right` over two erased values that may be bigints or numbers.
 fn smelt_unknown_arithmetic(op: &str, left: SmeltUnknown, right: SmeltUnknown) -> SmeltUnknown { if op == "+" && (matches!(left, SmeltUnknown::String(_)) || matches!(right, SmeltUnknown::String(_))) { return SmeltUnknown::String(format!("{left}{right}").into()); } match (&left, &right) { (SmeltUnknown::BigInt(left), SmeltUnknown::BigInt(right)) => SmeltUnknown::BigInt(match op { "+" => left + right, "-" => left - right, "*" => left * right, "/" => smelt_bigint_div(left, right).unwrap_or_else(|error| smelt_panic_throw(error)), "%" => smelt_bigint_rem(left, right).unwrap_or_else(|error| smelt_panic_throw(error)), "<<" => smelt_bigint_shl(left, right).unwrap_or_else(|error| smelt_panic_throw(error)), ">>" => smelt_bigint_shr(left, right).unwrap_or_else(|error| smelt_panic_throw(error)), "&" => left & right, "|" => left | right, "^" => left ^ right, _ => smelt_bigint_type_error("BigInts have no unsigned right shift, use >> instead") }), (SmeltUnknown::BigInt(_), _) | (_, SmeltUnknown::BigInt(_)) => smelt_bigint_type_error("Cannot mix BigInt and other types, use explicit conversions"), _ => { let left = smelt_unknown_to_number(&left); let right = smelt_unknown_to_number(&right); let int32 = |value: f64| if value.is_finite() { value.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0 }; SmeltUnknown::Number(match op { "+" => left + right, "-" => left - right, "*" => left * right, "/" => left / right, "%" => left % right, "<<" => f64::from(int32(left).wrapping_shl(int32(right) as u32 & 31)), ">>" => f64::from(int32(left).wrapping_shr(int32(right) as u32 & 31)), ">>>" => f64::from((int32(left) as u32).wrapping_shr(int32(right) as u32 & 31)), "&" => f64::from(int32(left) & int32(right)), "|" => f64::from(int32(left) | int32(right)), _ => f64::from(int32(left) ^ int32(right)) }) } } }
 /// Compare a bigint with a number by mathematical value; `None` against `NaN`.
@@ -3876,6 +3921,7 @@ fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
 /// The `TypeError` message for writing `key` on `target` in strict code, when
 /// `target` is a value that holds no property: an absent one, or a primitive.
 fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<String> {
+    
     
     let key = key.to_string_lossy();
     let name = match smelt_own_symbol_key_value(&key) { Some(SmeltUnknown::Symbol(symbol)) => smelt_symbol_to_string(&symbol), _ => key };
@@ -3995,6 +4041,7 @@ fn smelt_written_accessor(object: &SmeltObject, key: &JsString) -> Option<SmeltO
 #[allow(dead_code)]
 fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: SmeltUnknown) {
     let key: JsString = key.into();
+    
     let installs = matches!(&value, SmeltUnknown::Object(new) if smelt_is_accessor(new));
     let Some(accessor) = (!installs).then(|| smelt_written_accessor(object, &key)).flatten() else {
         object.insert(key, value);
@@ -4096,16 +4143,12 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
         && (!weak_map || matches!(field, "get" | "has" | "set" | "delete"))
     {
         let entry_store = pairs.clone();
-        let pairs = pairs.into_vec();
-        let entry_at = |pair: &SmeltUnknown| -> Option<(SmeltUnknown, SmeltUnknown)> { let SmeltUnknown::Array(entry) = pair else { return None }; let mut entry = entry.clone().into_vec().into_iter(); match (entry.next(), entry.next()) { (Some(key), Some(value)) => Some((key, value)), _ => None } };
-        let entries = pairs.iter().filter_map(entry_at).collect::<Vec<_>>();
         match field {
-            "keys" => { let source = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let pair = store.get(index)?; index = index.saturating_add(1); let SmeltUnknown::Array(entry) = pair else { return Some(SmeltUnknown::Undefined) }; let entry = entry.into_vec(); Some(entry.first().map_or(SmeltUnknown::Undefined, Clone::clone)) })) })); }
-            "values" => { let source = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let pair = store.get(index)?; index = index.saturating_add(1); let SmeltUnknown::Array(entry) = pair else { return Some(SmeltUnknown::Undefined) }; let entry = entry.into_vec(); Some(entry.get(1).map_or(SmeltUnknown::Undefined, Clone::clone)) })) })); }
-            "entries" => { let source = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let pair = store.get(index)?; index = index.saturating_add(1); let SmeltUnknown::Array(entry) = pair else { return Some(SmeltUnknown::Undefined) }; let entry = entry.into_vec(); Some(SmeltUnknown::Array(SmeltArray::new(entry))) })) })); }
+            "keys" | "values" => { let view = SmeltUnknown::Object(map.clone()); let part = usize::from(field == "values"); return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(smelt_erased_collection_iterator(&view, move |item| match item { SmeltUnknown::Array(entry) => entry.get(part).unwrap_or(SmeltUnknown::Undefined), _ => SmeltUnknown::Undefined })))); }
+            "entries" => { let view = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(smelt_erased_collection_iterator(&view, |item| match item { SmeltUnknown::Array(entry) => SmeltUnknown::Array(SmeltArray::new(entry.into_vec())), item => item })))); }
             "get" => { let store = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(store.iter().find(|pair| smelt_map_entry_key_is(pair, &needle)).and_then(|pair| match pair { SmeltUnknown::Array(entry) => entry.get(1), _ => None }).unwrap_or(SmeltUnknown::Undefined)) })); }
             "has" => { let store = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(SmeltUnknown::Bool(store.iter().any(|pair| smelt_map_entry_key_is(&pair, &needle)))) })); }
-            "forEach" => { let entries = entries.clone(); let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() { for (key, value) in entries.clone() { callback(vec![value, key, receiver.clone()])?; } } Ok(SmeltUnknown::Undefined) })); }
+            "forEach" => { let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() && let Some(mut next_item) = smelt_collection_steps(&receiver) { let mut from = 0_usize; while let Some((at, item)) = next_item(from) { from = at.saturating_add(1); if let SmeltUnknown::Array(entry) = item { let part = |at: usize| entry.get(at).unwrap_or(SmeltUnknown::Undefined); callback(vec![part(1), part(0), receiver.clone()])?; } } } Ok(SmeltUnknown::Undefined) })); }
             "set" | "delete" | "clear" if smelt_live_hook(map).is_some() => { let view = map.clone(); let receiver = SmeltUnknown::Object(map.clone()); let op = field.to_owned(); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let answer = smelt_live_container_call(&view, &op, args).unwrap_or(SmeltUnknown::Undefined); smelt_live_container_refresh(&view); Ok(if op == "set" { receiver.clone() } else { answer }) })); }
             "set" => { let store = entry_store.clone(); let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let mut args = args.into_iter(); let key = args.next().unwrap_or(SmeltUnknown::Undefined); let value = args.next().unwrap_or(SmeltUnknown::Undefined); let existing = store.iter().position(|pair| smelt_map_entry_key_is(&pair, &key)); let entry = SmeltUnknown::Array(vec![key, value].into()); match existing { Some(index) => store.set_index(index, entry), None => store.push(entry) } Ok(receiver.clone()) })); }
             "delete" => { let store = entry_store.clone(); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); let kept = store.iter().filter(|pair| !smelt_map_entry_key_is(pair, &needle)).collect::<Vec<_>>(); let removed = kept.len() != store.len(); store.replace_all(kept); Ok(SmeltUnknown::Bool(removed)) })); }
@@ -4118,15 +4161,14 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
         && (!weak_set || matches!(field, "add" | "has" | "delete"))
     {
         let member_store = members.clone();
-        let members = members.into_vec();
         match field {
-            "values" | "keys" | "entries" => { let source = member_store; let pairs = field == "entries"; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let member = store.get(index)?; index = index.saturating_add(1); Some(if pairs { SmeltUnknown::Array(SmeltArray::new(::std::vec![member.clone(), member])) } else { member }) })) })); }
+            "values" | "keys" | "entries" => { let view = SmeltUnknown::Object(map.clone()); let pairs = field == "entries"; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(smelt_erased_collection_iterator(&view, move |member| if pairs { SmeltUnknown::Array(SmeltArray::new(::std::vec![member.clone(), member])) } else { member })))); }
             "has" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(SmeltUnknown::Bool(store.iter().any(|member| member.same_js_key(&needle)))) })); }
             "add" | "delete" | "clear" if smelt_live_hook(map).is_some() => { let view = map.clone(); let receiver = SmeltUnknown::Object(map.clone()); let op = field.to_owned(); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let answer = smelt_live_container_call(&view, &op, args).unwrap_or(SmeltUnknown::Undefined); smelt_live_container_refresh(&view); Ok(if op == "add" { receiver.clone() } else { answer }) })); }
             "add" => { let store = member_store; let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let value = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); if !store.iter().any(|member| member.same_js_key(&value)) { store.push(value); } Ok(receiver.clone()) })); }
             "delete" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); let kept = store.iter().filter(|member| !member.same_js_key(&needle)).collect::<Vec<_>>(); let removed = kept.len() != store.len(); store.replace_all(kept); Ok(SmeltUnknown::Bool(removed)) })); }
             "clear" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { store.replace_all(Vec::new()); Ok(SmeltUnknown::Undefined) })); }
-            "forEach" => { let members = members.clone(); let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() { for member in members.clone() { callback(vec![member.clone(), member, receiver.clone()])?; } } Ok(SmeltUnknown::Undefined) })); }
+            "forEach" => { let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() && let Some(mut next_item) = smelt_collection_steps(&receiver) { let mut from = 0_usize; while let Some((at, member)) = next_item(from) { from = at.saturating_add(1); callback(vec![member.clone(), member, receiver.clone()])?; } } Ok(SmeltUnknown::Undefined) })); }
             _ => {}
         }
     }
@@ -5042,7 +5084,7 @@ fn smelt_erased_operand_text(value: &SmeltUnknown) -> Option<JsString> {
 fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
-        SmeltUnknown::BigInt(value) => smelt_bigint_to_number(value),
+        SmeltUnknown::BigInt(_) => smelt_bigint_type_error("Cannot convert a BigInt value to a number"),
         SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
         SmeltUnknown::String(value) => smelt_js_string_to_number(value),
         SmeltUnknown::Bool(value) => if *value { 1.0 } else { 0.0 },
@@ -5354,6 +5396,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
         SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value, other => JsString::from(match other { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }; (key, value.into_smelt_unknown()) }).collect()))
     }
 }
+
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
 
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
@@ -6283,7 +6338,7 @@ impl SmeltUnion16 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "bigint | number");
         if matches!(value, SmeltUnknown::BigInt(_)) { return Self::M0(match &value { SmeltUnknown::BigInt(smelt_value) => smelt_value.clone(), SmeltUnknown::Number(smelt_value) => smelt_bigint_from_number(*smelt_value).unwrap_or_default(), SmeltUnknown::String(smelt_value) => smelt_bigint_from_string(smelt_value).unwrap_or_default(), SmeltUnknown::Bool(smelt_value) => ::num_bigint::BigInt::from(i64::from(*smelt_value)), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => ::num_bigint::BigInt::default() }); }
-        Self::M1(match &value { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN })
+        Self::M1(match &value { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::BigInt(_) => smelt_bigint_type_error("Cannot convert a BigInt value to a number"), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN })
     }
 }
 impl PartialEq for SmeltUnion16 {
@@ -6389,8 +6444,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_153: bool;
     let _smelt_tmp_155: ::num_bigint::BigInt;
     let mut _smelt_tmp_156: SmeltList<::num_bigint::BigInt>;
-    let _smelt_tmp_157: ::std::rc::Rc<dyn Fn(::num_bigint::BigInt, ::num_bigint::BigInt) -> f64>;
-    let _smelt_tmp_159: ::std::rc::Rc<dyn Fn(::num_bigint::BigInt, ::num_bigint::BigInt, f64, &SmeltList<::num_bigint::BigInt>) -> ::num_bigint::BigInt>;
     let _smelt_tmp_160: ::num_bigint::BigInt;
     let _smelt_tmp_162: bool;
     let _smelt_tmp_163: ::num_bigint::BigInt;
@@ -6404,19 +6457,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let huge: ::num_bigint::BigInt = "9999999999999999999999".parse::<::num_bigint::BigInt>().expect("bigint literal digits");
     let _smelt_tmp_9: ::num_bigint::BigInt = &two_53 - &::num_bigint::BigInt::from(1_i64);
     let _smelt_tmp_10: ::num_bigint::BigInt = &two_53 + &::num_bigint::BigInt::from(1_i64);
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("around 2^53:"), _smelt_tmp_9, two_53, _smelt_tmp_10)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", smelt_text!("around 2^53:"), _smelt_tmp_9, two_53, _smelt_tmp_10)); };
     _smelt_tmp_12 = &two_64 - &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_13 = &two_64 + &::num_bigint::BigInt::from(1_i64);
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("around 2^64:"), _smelt_tmp_12, two_64, _smelt_tmp_13)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", smelt_text!("around 2^64:"), _smelt_tmp_12, two_64, _smelt_tmp_13)); };
     _smelt_tmp_15 = &huge + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_16 = &huge * &huge;
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("2^73 and up:"), huge, _smelt_tmp_15, _smelt_tmp_16)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", smelt_text!("2^73 and up:"), huge, _smelt_tmp_15, _smelt_tmp_16)); };
     _smelt_tmp_18 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![195.0, 17.0, 34.0, 51.0, 68.0, 85.0, 102.0, 119.0]; smelt_list_items });
     let _smelt_tmp_19: ::num_bigint::BigInt = as_big_int(&_smelt_tmp_18)?;
-    let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("bytes:"), _smelt_tmp_19)); };
+    let _ = { smelt_console_log(format_args!("{} {}n", smelt_text!("bytes:"), _smelt_tmp_19)); };
     _smelt_tmp_21 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![33.0, 225.0, 158.0, 12.0, 155.0, 171.0, 35.0, 255.0, 255.0, 240.0]; smelt_list_items });
     let _smelt_tmp_22: ::num_bigint::BigInt = as_big_int(&_smelt_tmp_21)?;
-    let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("ten bytes:"), _smelt_tmp_22)); };
+    let _ = { smelt_console_log(format_args!("{} {}n", smelt_text!("ten bytes:"), _smelt_tmp_22)); };
     _smelt_tmp_24 = -(&::num_bigint::BigInt::from(7_i64));
     let _smelt_tmp_25: ::num_bigint::BigInt = smelt_bigint_div(&_smelt_tmp_24, &::num_bigint::BigInt::from(2_i64))?;
     _smelt_tmp_26 = -(&::num_bigint::BigInt::from(2_i64));
@@ -6425,7 +6478,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_29 = -(&::num_bigint::BigInt::from(2_i64));
     let _smelt_tmp_30: ::num_bigint::BigInt = smelt_bigint_div(&_smelt_tmp_28, &_smelt_tmp_29)?;
     let _smelt_tmp_31: ::num_bigint::BigInt = smelt_bigint_div(&huge, &two_53)?;
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n", JsString::from("division:"), _smelt_tmp_25, _smelt_tmp_27, _smelt_tmp_30, _smelt_tmp_31)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n", smelt_text!("division:"), _smelt_tmp_25, _smelt_tmp_27, _smelt_tmp_30, _smelt_tmp_31)); };
     _smelt_tmp_33 = -(&::num_bigint::BigInt::from(7_i64));
     let _smelt_tmp_34: ::num_bigint::BigInt = smelt_bigint_rem(&_smelt_tmp_33, &::num_bigint::BigInt::from(2_i64))?;
     _smelt_tmp_35 = -(&::num_bigint::BigInt::from(2_i64));
@@ -6434,14 +6487,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_38 = -(&::num_bigint::BigInt::from(2_i64));
     let _smelt_tmp_39: ::num_bigint::BigInt = smelt_bigint_rem(&_smelt_tmp_37, &_smelt_tmp_38)?;
     let _smelt_tmp_40: ::num_bigint::BigInt = smelt_bigint_rem(&huge, &two_53)?;
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n", JsString::from("remainder:"), _smelt_tmp_34, _smelt_tmp_36, _smelt_tmp_39, _smelt_tmp_40)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n", smelt_text!("remainder:"), _smelt_tmp_34, _smelt_tmp_36, _smelt_tmp_39, _smelt_tmp_40)); };
     let _smelt_tmp_42: ::num_bigint::BigInt = smelt_bigint_shl(&::num_bigint::BigInt::from(1_i64), &::num_bigint::BigInt::from(64_i64))?;
     let _smelt_tmp_43: ::num_bigint::BigInt = smelt_bigint_shl(&::num_bigint::BigInt::from(1_i64), &::num_bigint::BigInt::from(73_i64))?;
     _smelt_tmp_44 = -(&::num_bigint::BigInt::from(3_i64));
     let _smelt_tmp_45: ::num_bigint::BigInt = smelt_bigint_shl(&_smelt_tmp_44, &::num_bigint::BigInt::from(2_i64))?;
     _smelt_tmp_46 = -(&::num_bigint::BigInt::from(1_i64));
     let _smelt_tmp_47: ::num_bigint::BigInt = smelt_bigint_shl(&::num_bigint::BigInt::from(5_i64), &_smelt_tmp_46)?;
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n", JsString::from("shift left:"), _smelt_tmp_42, _smelt_tmp_43, _smelt_tmp_45, _smelt_tmp_47)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n", smelt_text!("shift left:"), _smelt_tmp_42, _smelt_tmp_43, _smelt_tmp_45, _smelt_tmp_47)); };
     _smelt_tmp_49 = -(&::num_bigint::BigInt::from(5_i64));
     let _smelt_tmp_50: ::num_bigint::BigInt = smelt_bigint_shr(&_smelt_tmp_49, &::num_bigint::BigInt::from(1_i64))?;
     let _smelt_tmp_51: ::num_bigint::BigInt = smelt_bigint_shr(&::num_bigint::BigInt::from(5_i64), &::num_bigint::BigInt::from(1_i64))?;
@@ -6450,7 +6503,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_54: ::num_bigint::BigInt = smelt_bigint_shr(&huge, &::num_bigint::BigInt::from(13_i64))?;
     _smelt_tmp_55 = -(&huge);
     let _smelt_tmp_56: ::num_bigint::BigInt = smelt_bigint_shr(&_smelt_tmp_55, &::num_bigint::BigInt::from(20_i64))?;
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n {}n", JsString::from("shift right:"), _smelt_tmp_50, _smelt_tmp_51, _smelt_tmp_53, _smelt_tmp_54, _smelt_tmp_56)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n {}n", smelt_text!("shift right:"), _smelt_tmp_50, _smelt_tmp_51, _smelt_tmp_53, _smelt_tmp_54, _smelt_tmp_56)); };
     _smelt_tmp_58 = &huge & &::num_bigint::BigInt::from(65535_i64);
     _smelt_tmp_59 = -(&huge);
     _smelt_tmp_60 = &_smelt_tmp_59 & &::num_bigint::BigInt::from(255_i64);
@@ -6461,23 +6514,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_65 = &::num_bigint::BigInt::from(5_i64) ^ &::num_bigint::BigInt::from(-1_i64);
     _smelt_tmp_66 = -(&huge);
     _smelt_tmp_67 = &_smelt_tmp_66 ^ &::num_bigint::BigInt::from(-1_i64);
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n {}n {}n", JsString::from("bitwise:"), _smelt_tmp_58, _smelt_tmp_60, _smelt_tmp_62, _smelt_tmp_64, _smelt_tmp_65, _smelt_tmp_67)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n {}n {}n", smelt_text!("bitwise:"), _smelt_tmp_58, _smelt_tmp_60, _smelt_tmp_62, _smelt_tmp_64, _smelt_tmp_65, _smelt_tmp_67)); };
     let _smelt_tmp_69: ::num_bigint::BigInt = power(&::num_bigint::BigInt::from(2_i64), &::num_bigint::BigInt::from(100_i64))?;
     _smelt_tmp_70 = -(&::num_bigint::BigInt::from(3_i64));
     let _smelt_tmp_71: ::num_bigint::BigInt = power(&_smelt_tmp_70, &::num_bigint::BigInt::from(3_i64))?;
     let _smelt_tmp_72: ::num_bigint::BigInt = power(&::num_bigint::BigInt::from(7_i64), &::num_bigint::BigInt::from(0_i64))?;
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("power:"), _smelt_tmp_69, _smelt_tmp_71, _smelt_tmp_72)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", smelt_text!("power:"), _smelt_tmp_69, _smelt_tmp_71, _smelt_tmp_72)); };
     _smelt_tmp_74 = &two_64 - &::num_bigint::BigInt::from(1_i64);
     let _smelt_tmp_75: ::num_bigint::BigInt = smelt_bigint_as_int_n(64.0, &_smelt_tmp_74)?;
     let _smelt_tmp_76: ::num_bigint::BigInt = smelt_bigint_as_int_n(8.0, &::num_bigint::BigInt::from(255_i64))?;
     let _smelt_tmp_77: ::num_bigint::BigInt = smelt_bigint_as_int_n(64.0, &huge)?;
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("asIntN:"), _smelt_tmp_75, _smelt_tmp_76, _smelt_tmp_77)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", smelt_text!("asIntN:"), _smelt_tmp_75, _smelt_tmp_76, _smelt_tmp_77)); };
     _smelt_tmp_79 = -(&::num_bigint::BigInt::from(1_i64));
     let _smelt_tmp_80: ::num_bigint::BigInt = smelt_bigint_as_uint_n(64.0, &_smelt_tmp_79)?;
     _smelt_tmp_81 = -(&::num_bigint::BigInt::from(1_i64));
     let _smelt_tmp_82: ::num_bigint::BigInt = smelt_bigint_as_uint_n(8.0, &_smelt_tmp_81)?;
     let _smelt_tmp_83: ::num_bigint::BigInt = smelt_bigint_as_uint_n(80.0, &huge)?;
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("asUintN:"), _smelt_tmp_80, _smelt_tmp_82, _smelt_tmp_83)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", smelt_text!("asUintN:"), _smelt_tmp_80, _smelt_tmp_82, _smelt_tmp_83)); };
     _smelt_tmp_85 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(1_i64), 1.5), Some(::std::cmp::Ordering::Less));
     _smelt_tmp_86 = SmeltUnion16::M1(2.0);
     _smelt_tmp_87 = { let smelt_loose_left = ::num_bigint::BigInt::from(2_i64); let smelt_loose_right = _smelt_tmp_86; match (&smelt_loose_left, &smelt_loose_right) { (smelt_loose_l, SmeltUnion16::M0(smelt_loose_r)) => smelt_loose_l == smelt_loose_r, (smelt_loose_l, SmeltUnion16::M1(smelt_loose_r)) => smelt_bigint_compare_number(smelt_loose_l, *smelt_loose_r) == Some(::std::cmp::Ordering::Equal) } };
@@ -6485,50 +6538,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_89 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(3_i64), 3.0), Some(::std::cmp::Ordering::Less | ::std::cmp::Ordering::Equal));
     _smelt_tmp_90 = matches!(smelt_bigint_compare_number(&huge, 10000000000000000000000.0), Some(::std::cmp::Ordering::Greater));
     _smelt_tmp_91 = matches!(smelt_bigint_compare_number(&huge, 10000000000000000000000.0), Some(::std::cmp::Ordering::Less));
-    let _ = { smelt_console_log(format_args!("{} {} {} {} {} {} {}", JsString::from("compare:"), _smelt_tmp_85, _smelt_tmp_87, _smelt_tmp_88, _smelt_tmp_89, _smelt_tmp_90, _smelt_tmp_91)); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {} {} {}", smelt_text!("compare:"), _smelt_tmp_85, _smelt_tmp_87, _smelt_tmp_88, _smelt_tmp_89, _smelt_tmp_90, _smelt_tmp_91)); };
     _smelt_tmp_93 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(1_i64), f64::NAN), Some(::std::cmp::Ordering::Less));
     _smelt_tmp_94 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(1_i64), f64::NAN), Some(::std::cmp::Ordering::Greater));
     _smelt_tmp_95 = SmeltUnion16::M1(f64::NAN);
     _smelt_tmp_96 = { let smelt_loose_left = ::num_bigint::BigInt::from(1_i64); let smelt_loose_right = _smelt_tmp_95; match (&smelt_loose_left, &smelt_loose_right) { (smelt_loose_l, SmeltUnion16::M0(smelt_loose_r)) => smelt_loose_l == smelt_loose_r, (smelt_loose_l, SmeltUnion16::M1(smelt_loose_r)) => smelt_bigint_compare_number(smelt_loose_l, *smelt_loose_r) == Some(::std::cmp::Ordering::Equal) } };
-    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("compare NaN:"), _smelt_tmp_93, _smelt_tmp_94, _smelt_tmp_96)); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_text!("compare NaN:"), _smelt_tmp_93, _smelt_tmp_94, _smelt_tmp_96)); };
     _smelt_tmp_98 = (&::num_bigint::BigInt::from(2_i64)) == (&::num_bigint::BigInt::from(2_i64));
     _smelt_tmp_99 = &two_53 + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_100 = &two_53 + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_101 = (&_smelt_tmp_99) == (&_smelt_tmp_100);
     _smelt_tmp_102 = &huge + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_103 = (&huge) != (&_smelt_tmp_102);
-    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("strict:"), _smelt_tmp_98, _smelt_tmp_101, _smelt_tmp_103)); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_text!("strict:"), _smelt_tmp_98, _smelt_tmp_101, _smelt_tmp_103)); };
     _smelt_tmp_105 = JsString::from((&huge).to_string());
     let _smelt_tmp_106: JsString = smelt_bigint_to_string_radix(&huge, 16.0).map(JsString::from).map(JsString::from)?;
     let _smelt_tmp_107: JsString = smelt_bigint_to_string_radix(&huge, 2.0).map(JsString::from).map(JsString::from)?;
     _smelt_tmp_108 = _smelt_tmp_107.len() as f64;
     _smelt_tmp_109 = -(&::num_bigint::BigInt::from(255_i64));
     let _smelt_tmp_110: JsString = smelt_bigint_to_string_radix(&_smelt_tmp_109, 16.0).map(JsString::from).map(JsString::from)?;
-    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", JsString::from("toString:"), _smelt_tmp_105, _smelt_tmp_106, smelt_console_number(_smelt_tmp_108), _smelt_tmp_110)); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_text!("toString:"), _smelt_tmp_105, _smelt_tmp_106, smelt_console_number(_smelt_tmp_108), _smelt_tmp_110)); };
     _smelt_tmp_112 = JsString::from((&two_64).to_string());
-    _smelt_tmp_113 = JsString::new() + &JsString::from((&huge).to_string());
-    _smelt_tmp_114 = JsString::from("x") + &JsString::from((&::num_bigint::BigInt::from(10_i64)).to_string());
-    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("String:"), _smelt_tmp_112, _smelt_tmp_113, _smelt_tmp_114)); };
+    _smelt_tmp_113 = smelt_text!("").clone() + &JsString::from((&huge).to_string());
+    _smelt_tmp_114 = smelt_text!("x").clone() + &JsString::from((&::num_bigint::BigInt::from(10_i64)).to_string());
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_text!("String:"), _smelt_tmp_112, _smelt_tmp_113, _smelt_tmp_114)); };
     _smelt_tmp_116 = &two_53 + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_117 = smelt_bigint_to_number(&_smelt_tmp_116);
     _smelt_tmp_118 = smelt_bigint_to_number(&huge);
     _smelt_tmp_119 = -(&two_64);
     _smelt_tmp_120 = smelt_bigint_to_number(&_smelt_tmp_119);
-    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("Number:"), smelt_console_number(_smelt_tmp_117), smelt_console_number(_smelt_tmp_118), smelt_console_number(_smelt_tmp_120))); };
-    let _smelt_tmp_122: ::num_bigint::BigInt = smelt_bigint_from_string(&JsString::from("123456789012345678901234567890"))?;
-    let _smelt_tmp_123: ::num_bigint::BigInt = smelt_bigint_from_string(&JsString::from("  -42  "))?;
-    let _smelt_tmp_124: ::num_bigint::BigInt = smelt_bigint_from_string(&JsString::from("0x1f"))?;
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_text!("Number:"), smelt_console_number(_smelt_tmp_117), smelt_console_number(_smelt_tmp_118), smelt_console_number(_smelt_tmp_120))); };
+    let _smelt_tmp_122: ::num_bigint::BigInt = smelt_bigint_from_string(smelt_text!("123456789012345678901234567890"))?;
+    let _smelt_tmp_123: ::num_bigint::BigInt = smelt_bigint_from_string(smelt_text!("  -42  "))?;
+    let _smelt_tmp_124: ::num_bigint::BigInt = smelt_bigint_from_string(smelt_text!("0x1f"))?;
     _smelt_tmp_125 = (2.0 as f64).powf(60.0 as f64);
     let _smelt_tmp_126: ::num_bigint::BigInt = smelt_bigint_from_number(_smelt_tmp_125)?;
     let _smelt_tmp_127: ::num_bigint::BigInt = (Ok::<::num_bigint::BigInt, Box<dyn ::std::error::Error>>(::num_bigint::BigInt::from(i64::from(true))))?;
-    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n {}n", JsString::from("BigInt():"), _smelt_tmp_122, _smelt_tmp_123, _smelt_tmp_124, _smelt_tmp_126, _smelt_tmp_127)); };
+    let _ = { smelt_console_log(format_args!("{} {}n {}n {}n {}n {}n", smelt_text!("BigInt():"), _smelt_tmp_122, _smelt_tmp_123, _smelt_tmp_124, _smelt_tmp_126, _smelt_tmp_127)); };
     _smelt_tmp_129 = smelt_bigint_to_number(&huge);
-    let _ = { smelt_console_log(format_args!("{} {} {} {}", JsString::from("typeof:"), JsString::from("bigint"), JsString::from("bigint"), JsString::from("number"))); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_text!("typeof:"), smelt_text!("bigint"), smelt_text!("bigint"), smelt_text!("number"))); };
     let _smelt_tmp_131: SmeltList<::num_bigint::BigInt> = both(two_53.clone(), huge.clone());
     _smelt_tmp_132 = -(&::num_bigint::BigInt::from(1_i64));
     let _smelt_tmp_133: Vec<::num_bigint::BigInt> = Into::<Vec<_>>::into(both(::num_bigint::BigInt::from(1_i64), _smelt_tmp_132));
     _smelt_tmp_134 = _smelt_tmp_133.len() as f64;
-    let _ = { smelt_console_log(format_args!("{} {} {}", JsString::from("generic:"), SmeltInspect::smelt_console_text(&_smelt_tmp_131), smelt_console_number(_smelt_tmp_134))); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_text!("generic:"), SmeltInspect::smelt_console_text(&_smelt_tmp_131), smelt_console_number(_smelt_tmp_134))); };
     counter = two_53.clone();
     { let smelt_next_value = &counter + &::num_bigint::BigInt::from(1_i64); counter = smelt_next_value; }
     { let smelt_next_value = &counter * &::num_bigint::BigInt::from(3_i64); counter = smelt_next_value; }
@@ -6537,21 +6590,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     counter = _smelt_tmp_139;
     let _smelt_tmp_140: ::num_bigint::BigInt = smelt_bigint_pow(&counter, &::num_bigint::BigInt::from(2_i64))?;
     counter = _smelt_tmp_140;
-    let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("compound:"), counter)); };
+    let _ = { smelt_console_log(format_args!("{} {}n", smelt_text!("compound:"), counter)); };
     step = two_64.clone();
     { let smelt_next_value = &step + &::num_bigint::BigInt::from(1_i64); step = smelt_next_value; }
     { let smelt_next_value = &step + &::num_bigint::BigInt::from(1_i64); step = smelt_next_value; }
     { let smelt_next_value = &step - &::num_bigint::BigInt::from(1_i64); step = smelt_next_value; }
     _smelt_tmp_145 = &step > &two_64;
-    let _ = { smelt_console_log(format_args!("{} {}n {}", JsString::from("update:"), step, _smelt_tmp_145)); };
-    keyed = SmeltJsMap::from([(two_64.clone(), JsString::from("2^64")), (huge.clone(), JsString::from("huge"))]);
+    let _ = { smelt_console_log(format_args!("{} {}n {}", smelt_text!("update:"), step, _smelt_tmp_145)); };
+    keyed = SmeltJsMap::from([(two_64.clone(), smelt_text!("2^64").clone()), (huge.clone(), smelt_text!("huge").clone())]);
     unique = SmeltJsSet::from([::num_bigint::BigInt::from(1_i64), ::num_bigint::BigInt::from(2_i64), ::num_bigint::BigInt::from(1_i64), two_64.clone(), two_64.clone()]);
     _smelt_tmp_149 = keyed.get(&two_64);
     _smelt_tmp_150 = &huge + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_151 = keyed.contains_key(&_smelt_tmp_150);
     _smelt_tmp_152 = unique.len() as f64;
     _smelt_tmp_153 = unique.contains(&two_64);
-    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", JsString::from("collections:"), match &_smelt_tmp_149 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_151, smelt_console_number(_smelt_tmp_152), _smelt_tmp_153)); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_text!("collections:"), match &_smelt_tmp_149 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_151, smelt_console_number(_smelt_tmp_152), _smelt_tmp_153)); };
     _smelt_tmp_155 = -(&::num_bigint::BigInt::from(1_i64));
     _smelt_tmp_156 = SmeltList::from({ let smelt_list_items: Vec<::num_bigint::BigInt> = vec![huge.clone(), _smelt_tmp_155, two_53, ::num_bigint::BigInt::from(0_i64)]; smelt_list_items });
     ordered = Into::<SmeltList<_>>::into({ let mut smelt_comparator = ::std::rc::Rc::new(|closure_arg_0: ::num_bigint::BigInt, closure_arg_1: ::num_bigint::BigInt| {
@@ -6576,16 +6629,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_2: ::num_bigint::BigInt = &closure_arg_0 + &closure_arg_1;
     _smelt_tmp_2
     }); ordered.borrow().iter().enumerate().fold(::num_bigint::BigInt::from(0_i64), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &ordered; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
-    let _ = { smelt_console_log(format_args!("{} {} {}n", JsString::from("sorted:"), SmeltInspect::smelt_console_text(&ordered), _smelt_tmp_160)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}n", smelt_text!("sorted:"), SmeltInspect::smelt_console_text(&ordered), _smelt_tmp_160)); };
     zero = ::num_bigint::BigInt::from(0_i64);
     _smelt_tmp_162 = !::num_traits::Zero::is_zero(&::num_bigint::BigInt::from(0_i64));
     _smelt_tmp_163 = -(&::num_bigint::BigInt::from(1_i64));
     _smelt_tmp_164 = !::num_traits::Zero::is_zero(&_smelt_tmp_163);
     _smelt_tmp_165 = (&zero) != (&::num_bigint::BigInt::from(0_i64));
-    let _smelt_tmp_166: JsString = if _smelt_tmp_165 { JsString::from("yes") } else { JsString::from("no") };
+    let _smelt_tmp_166: JsString = if _smelt_tmp_165 { smelt_text!("yes").clone() } else { smelt_text!("no").clone() };
     _smelt_tmp_167 = (&huge) != (&::num_bigint::BigInt::from(0_i64));
-    let _smelt_tmp_168: JsString = if _smelt_tmp_167 { JsString::from("yes") } else { JsString::from("no") };
-    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", JsString::from("truthy:"), _smelt_tmp_162, _smelt_tmp_164, _smelt_tmp_166, _smelt_tmp_168)); };
+    let _smelt_tmp_168: JsString = if _smelt_tmp_167 { smelt_text!("yes").clone() } else { smelt_text!("no").clone() };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_text!("truthy:"), _smelt_tmp_162, _smelt_tmp_164, _smelt_tmp_166, _smelt_tmp_168)); };
     return Ok(());
 }
 

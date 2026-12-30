@@ -106,6 +106,8 @@ enum ExprFact {
     /// A binding that holds a `&mut T` where MIR types it `T`, see
     /// [`RustExpr::unique_reference`].
     UniqueReference,
+    /// What a binding that holds a guard refers to, see [`RustExpr::viewed`].
+    Viewed,
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
@@ -153,6 +155,8 @@ enum Copied {
     Referent,
     /// What a [`RustExpr::unique_reference`] binding refers to.
     UniqueReferent,
+    /// What a [`RustExpr::viewed`] binding refers to.
+    Viewed,
     /// The `self` of a method, which is a reference already.
     Receiver(Lending),
     /// What a call or a `RefCell` borrow gives.
@@ -264,6 +268,22 @@ impl RustExpr {
         }
     }
 
+    /// The `T` behind a binding that holds a guard (`Ref<'_, T>`): `(*name)`.
+    /// Nothing writes it while the guard is held, so a use that only looks at
+    /// it reads it where it is, as it does a binding of its own.
+    #[must_use]
+    pub fn viewed(name: impl AsRef<str>) -> Self {
+        Self::viewed_place(format!("(*{})", name.as_ref()))
+    }
+
+    /// [`Self::viewed`] from the text of the place.
+    fn viewed_place(text: String) -> Self {
+        Self {
+            fact: ExprFact::Viewed,
+            ..Self::chain(text)
+        }
+    }
+
     /// A binding that holds a `&mut T` where the program has a `T`: a parameter
     /// the function writes into. [`Self::looked_at`] borrows what it refers to.
     #[must_use]
@@ -365,7 +385,9 @@ impl RustExpr {
         }
     }
 
-    /// A JavaScript string constant: `JsString::from("x")`.
+    /// A JavaScript string constant: `smelt_text!("x").clone()`, a copy of the
+    /// text the runtime builds at the first evaluation and holds from then on. A
+    /// use that only looks at it reads that text, without the copy.
     ///
     /// The literal body is escaped with Rust's debug string formatter. A
     /// Python `str` or a host string (a URL, a header name) is a Rust `String`
@@ -373,19 +395,14 @@ impl RustExpr {
     #[must_use]
     pub fn js_string_literal(value: &str) -> Self {
         let literal = format!("{value:?}");
-        let text = if value.is_empty() {
-            JS_STRING_EMPTY.to_owned()
-        } else {
-            format!("{JS_STRING_FROM}{literal})")
-        };
         Self {
-            fact: ExprFact::JsLiteral(literal.into()),
-            ..Self::chain(text).owned()
+            fact: ExprFact::JsLiteral(literal.as_str().into()),
+            ..js_text(&literal)
         }
     }
 
     /// A JavaScript string held as UTF-16 code units (one with a lone
-    /// surrogate, which Rust text cannot spell): `JsString::from_units(&[..])`.
+    /// surrogate, which Rust text cannot spell): `smelt_text!([0xD83D]).clone()`.
     #[must_use]
     pub fn js_string_units_literal(units: &[u16]) -> Self {
         let listed = units
@@ -393,7 +410,7 @@ impl RustExpr {
             .map(|unit| format!("0x{unit:04X}"))
             .collect::<Vec<_>>()
             .join(", ");
-        Self::chain(format!("JsString::from_units(&[{listed}])"))
+        js_text(&format!("[{listed}]"))
     }
 
     /// The unit value, which is also how an absent constant renders.
@@ -557,7 +574,7 @@ impl RustExpr {
 
     /// The quoted Rust literal token this expression builds a string from,
     /// when it is the emitter's own spelling of a string constant
-    /// (`"x".to_owned()` or `JsString::from("x")`).
+    /// (`"x".to_owned()` or `smelt_text!("x").clone()`).
     #[must_use]
     pub fn string_literal_token(&self) -> Option<&str> {
         match &self.fact {
@@ -567,6 +584,7 @@ impl RustExpr {
             | ExprFact::Receiver(_)
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
+            | ExprFact::Viewed
             | ExprFact::BorrowedCallback
             | ExprFact::Reference
             | ExprFact::UniqueReference
@@ -585,7 +603,8 @@ impl RustExpr {
     /// re-evaluating anything or moving it twice.
     #[must_use]
     pub fn is_trivial_place(&self) -> bool {
-        self.precedence == Precedence::Path || self.fact == ExprFact::IndexedPlace
+        self.precedence == Precedence::Path
+            || matches!(self.fact, ExprFact::IndexedPlace | ExprFact::Viewed)
     }
 
     /// How tightly this expression binds.
@@ -621,6 +640,8 @@ impl RustExpr {
             Copied::Referent
         } else if self.fact == ExprFact::UniqueReference {
             Copied::UniqueReferent
+        } else if self.fact == ExprFact::Viewed {
+            Copied::Viewed
         } else if let ExprFact::Receiver(lent) = self.fact {
             Copied::Receiver(lent)
         } else if self.precedence == Precedence::Path {
@@ -682,6 +703,10 @@ impl RustExpr {
                 of: Copied::UniqueReferent,
             } => Self::unique_reference(self.text[..base].to_owned()),
             Ownership::Copied {
+                base,
+                of: Copied::Viewed,
+            } => Self::viewed_place(self.text[..base].to_owned()),
+            Ownership::Copied {
                 of: Copied::Receiver(lent),
                 ..
             } => Self::receiver(lent),
@@ -706,6 +731,7 @@ impl RustExpr {
             | ExprFact::Unit
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
+            | ExprFact::Viewed
             | ExprFact::BorrowedCallback
             | ExprFact::PlainVec
             | ExprFact::SmeltList => self.clone(),
@@ -727,6 +753,7 @@ impl RustExpr {
             | ExprFact::Unit
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
+            | ExprFact::Viewed
             | ExprFact::BorrowedCallback
             | ExprFact::PlainVec
             | ExprFact::SmeltList => Self::loose(format!("&{}", place.tight())),
@@ -911,26 +938,26 @@ impl AsRef<str> for RustExpr {
 /// The `.to_owned()` that follows the emitter's own spelling of a string constant.
 const TO_OWNED_SUFFIX: &str = ".to_owned()";
 
-/// The prefix of [`RustExpr::js_string_literal`]'s spelling; the literal and a
-/// closing parenthesis follow.
-const JS_STRING_FROM: &str = "JsString::from(";
-
-/// [`RustExpr::js_string_literal`]'s spelling of the empty string.
-const JS_STRING_EMPTY: &str = "JsString::new()";
+/// A copy of the runtime's shared text of `literal`, a quoted Rust string or a
+/// list of code units. `smelt_text!` answers a reference to that text.
+fn js_text(literal: &str) -> RustExpr {
+    RustExpr::reference(format!("smelt_text!({literal})")).cloned_value()
+}
 
 /// Renders the erased-string construction for a rendered `String`-typed expression.
 ///
-/// `SmeltUnknown::String` holds a shared immutable `Rc<str>` because JavaScript
-/// strings are immutable, so an owned `String` is converted at this seam. When
-/// the expression is the emitter's own literal spelling (`"x".to_owned()`), the
-/// intermediate `String` is dropped and the `Rc<str>` is built directly from the
-/// `&'static str`: one allocation instead of two. Every other expression is
-/// converted with `.into()`, which is a no-op for an `Rc<str>` and a single
-/// buffer move-and-copy for a `String`.
+/// `SmeltUnknown::String` holds a `JsString`, so an owned `String` is converted
+/// at this seam. When the expression is the emitter's own spelling of a string
+/// constant, in either language, the erased value shares the constant's text
+/// (`smelt_text!`). Every other expression is converted with `.into()`, which is
+/// a no-op for a `JsString` and a copy into code units for a `String`.
 #[must_use]
 pub fn erased_string(value: &RustExpr) -> RustExpr {
     if let Some(literal) = value.string_literal_token() {
-        return RustExpr::atom(format!("SmeltUnknown::String({literal}.into())"));
+        return RustExpr::atom(format!(
+            "SmeltUnknown::String({})",
+            js_text(literal).delimited()
+        ));
     }
     if value.precedence == Precedence::Path {
         return RustExpr::atom(format!(
@@ -998,32 +1025,39 @@ mod tests {
     use super::{CodeWriter, Precedence, RustExpr, erased_string};
 
     /// The emitter's own literal spelling erases straight from the `&'static str`,
-    /// so a constant JavaScript string costs one allocation, not a `String` that is
-    /// immediately copied into an `Rc<str>` and dropped.
+    /// so an erased constant shares one text instead of building a `String` and
+    /// copying it into code units.
     #[test]
     fn erases_a_string_literal_without_an_intermediate_string() {
         assert_eq!(
             erased_string(&RustExpr::string_literal("hi")).as_str(),
-            r#"SmeltUnknown::String("hi".into())"#
+            r#"SmeltUnknown::String(smelt_text!("hi").clone())"#
         );
     }
 
-    /// A JavaScript string literal is spelled through `JsString` and erases
-    /// from its `&'static str` the same way; the empty string is `new()`.
+    /// A JavaScript string literal is the runtime's shared text, typed and
+    /// erased, the empty one included.
     #[test]
     fn spells_and_erases_a_javascript_string_literal() {
         assert_eq!(
             RustExpr::js_string_literal("a\"b").as_str(),
-            r#"JsString::from("a\"b")"#
+            r#"smelt_text!("a\"b").clone()"#
         );
-        assert_eq!(RustExpr::js_string_literal("").as_str(), "JsString::new()");
+        assert_eq!(
+            RustExpr::js_string_literal("").as_str(),
+            r#"smelt_text!("").clone()"#
+        );
+        assert_eq!(
+            RustExpr::js_string_units_literal(&[0xD83D]).as_str(),
+            "smelt_text!([0xD83D]).clone()"
+        );
         assert_eq!(
             erased_string(&RustExpr::js_string_literal("hi")).as_str(),
-            r#"SmeltUnknown::String("hi".into())"#
+            r#"SmeltUnknown::String(smelt_text!("hi").clone())"#
         );
         assert_eq!(
             erased_string(&RustExpr::js_string_literal("")).as_str(),
-            r#"SmeltUnknown::String("".into())"#
+            r#"SmeltUnknown::String(smelt_text!("").clone())"#
         );
     }
 
@@ -1189,7 +1223,7 @@ mod tests {
         let owned = RustExpr::string_literal("a\"b");
         assert_eq!(
             erased_string(&owned).as_str(),
-            r#"SmeltUnknown::String("a\"b".into())"#
+            r#"SmeltUnknown::String(smelt_text!("a\"b").clone())"#
         );
         // A postfix on the literal is no longer the literal.
         let longer = owned.postfix(".to_uppercase()");

@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -786,6 +787,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -832,7 +846,7 @@ fn main() {
     SMELT_GLOBAL_REM_0.with(|_| ());
     let _smelt_tmp_2 = ::std::rc::Rc::new(|| {
     let mut _smelt_tmp_0: SmeltList<JsString> = SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_1: f64 = { let smelt_push_item = JsString::from("first"); _smelt_tmp_0.borrow_mut().push(smelt_push_item); _smelt_tmp_0.len() as f64 };
+    let _smelt_tmp_1: f64 = { let smelt_push_item = smelt_text!("first").clone(); _smelt_tmp_0.borrow_mut().push(smelt_push_item); _smelt_tmp_0.len() as f64 };
     let _smelt_tmp_2 = __smelt_fn_typed_2_0();
     let _ = take(&*_smelt_tmp_2);
     ()
@@ -840,7 +854,7 @@ fn main() {
     let outer = _smelt_tmp_2;
     let _smelt_tmp_3: () = (outer)();
     let _smelt_tmp_4: SmeltList<JsString> = SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_5: JsString = JsString::join(_smelt_tmp_4.borrow().iter(), &JsString::from(","));
+    let _smelt_tmp_5: JsString = JsString::join(_smelt_tmp_4.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     return;
 }
@@ -868,6 +882,6 @@ pub(crate) fn take(f: &dyn Fn() -> ()) -> () {
 
 pub(crate) fn second__module_main() -> () {
     let mut _smelt_tmp_0: SmeltList<JsString> = SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_1: f64 = { let smelt_push_item = JsString::from("second"); _smelt_tmp_0.borrow_mut().push(smelt_push_item); _smelt_tmp_0.len() as f64 };
+    let _smelt_tmp_1: f64 = { let smelt_push_item = smelt_text!("second").clone(); _smelt_tmp_0.borrow_mut().push(smelt_push_item); _smelt_tmp_0.len() as f64 };
     return;
 }

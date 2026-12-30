@@ -22,30 +22,89 @@
 //! A `Link` that is no `Cell` can be written there. The field cannot hold it and it is
 //! kept beside the object (`crate::stray_storage`), as any other such value is.
 //!
+//! Two more properties are read this way. One that holds an instance and is read as a
+//! class above ([`is_ancestor`]) answers the same instance, whose handle the classes of
+//! a hierarchy already share. One that holds a union of records and is read as another
+//! union of records answers each arm in the arm it enters (`crate::union_arm_fit`):
+//! every pair of arms is a pair of its own ([`held_records`]).
+//!
 //! A list, a map or a tuple of records is not read this way: its elements are, but the
 //! container around them would be a new one at each read. Such a record is converted
 //! as before.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use smelt_hir::record_views::{Slot, nested_records, seen_as, slot_of};
+use smelt_hir::record_views::{RecordPair, Slot, nested_records, property_widens, seen_as};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::Mir;
 
 use super::code::answered_type;
 use super::{
-    Subclasses, ViewedField, lends_as_base, reachable, record_instance, record_type_params,
-    shares_state, static_side_shares,
+    Subclasses, ViewedField, is_viewable_class, is_viewable_shape, lends_as_base, reachable,
+    record_instance, record_type_params, shares_state, static_side_shares, stored_arms,
 };
 use crate::EmitError;
 use crate::emitter::{EmitContext, FunctionEmitter};
 use crate::generic_bindings::{CalleeTypeParamBindings, substituted_type_id_interning};
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
+use crate::union_arm_fit::{RecordFacts, fitting_arms};
+
+/// Whether `pair` is an instance of a class and one of the classes above it: a slot of
+/// the second holds the instance itself.
+pub(super) fn is_ancestor(mir: &Mir, (held, wanted): RecordPair) -> bool {
+    let (Some(Type::Class { name, .. }), Some(Type::Class { name: seen, .. })) =
+        (mir.types.get(held), mir.types.get(wanted))
+    else {
+        return false;
+    };
+    is_viewable_class(mir, *name).is_some()
+        && is_viewable_class(mir, *seen).is_some()
+        && is_viewable_shape(mir, *seen).is_none()
+        && mir.class_derives_from(*name, *seen)
+}
+
+/// The records a property stored at `held` holds, each with the one it is read as at
+/// `wanted`. `None` when `wanted` differs from `held` in more than these.
+pub(super) fn held_records(mir: &Mir, held: TypeId, wanted: TypeId) -> Option<Vec<RecordPair>> {
+    if let Some(pair) = nested_records(&mir.types, held, wanted) {
+        return Some(vec![pair]);
+    }
+    match (mir.types.get(held)?, mir.types.get(wanted)?) {
+        (Type::Optional(stored, own), Type::Optional(seen, asked)) if own == asked => {
+            held_records(mir, *stored, *seen)
+        }
+        (Type::Class { .. } | Type::Union(_), Type::Optional(seen, _)) => {
+            held_records(mir, held, *seen)
+        }
+        (Type::Class { .. } | Type::Union(_), Type::Union(_)) if held != wanted => {
+            let (own, seen) = (stored_arms(mir, &held)?, stored_arms(mir, &wanted)?);
+            let facts = RecordFacts::default();
+            let mut found = Vec::new();
+            for arm in own.iter().filter(|arm| !seen.contains(arm)) {
+                if !matches!(mir.types.get(*arm), Some(Type::Class { .. })) {
+                    return None;
+                }
+                let entered = fitting_arms(mir, &facts, *arm, seen);
+                if entered.is_empty() {
+                    return None;
+                }
+                for fit in entered {
+                    found.push(nested_records(&mir.types, *arm, fit.arm)?);
+                }
+            }
+            Some(found)
+        }
+        _ => None,
+    }
+}
 
 /// How an object of the first type of `pair` answers the properties of the second,
 /// `None` when it is no such record.
-fn slots(mir: &Mir, (held, wanted): (TypeId, TypeId)) -> Option<Vec<Slot>> {
+fn slots(mir: &Mir, (held, wanted): RecordPair) -> Option<Vec<Slot>> {
+    if is_ancestor(mir, (held, wanted)) {
+        return Some(Vec::new());
+    }
     let (
         Some(Type::Class { name, args }),
         Some(Type::Class {
@@ -71,30 +130,38 @@ fn slots(mir: &Mir, (held, wanted): (TypeId, TypeId)) -> Option<Vec<Slot>> {
     if at.collect::<Option<Vec<_>>>()? != *asked {
         return None;
     }
-    instance
-        .fields
-        .iter()
-        .map(|field| {
-            if field.code.is_some() {
-                return Some(Slot::Stored);
-            }
-            // What it has none of is kept beside it, which `super::absent_edges_refused`
-            // has the last word on.
-            let Some(stored) = field.held else {
-                return Some(Slot::Stored);
-            };
-            Some(slot_of(&mir.types, here(stored)?, here(field.wanted)?))
-        })
-        .collect()
+    let mut slots = Vec::new();
+    for field in &instance.fields {
+        // What it has none of is kept beside it, which `super::absent_edges_refused`
+        // has the last word on.
+        let (None, Some(stored)) = (&field.code, field.held) else {
+            slots.push(Slot::Stored);
+            continue;
+        };
+        let (kept, read) = (here(stored)?, here(field.wanted)?);
+        if kept == read || property_widens(&mir.types, kept, read) {
+            slots.push(Slot::Stored);
+            continue;
+        }
+        match held_records(mir, kept, read) {
+            Some(pairs) => slots.extend(pairs.into_iter().map(|(from, to)| Slot::Nested(from, to))),
+            None => slots.push(Slot::Apart),
+        }
+    }
+    Some(slots)
 }
 
 /// The pairs of records a property stored at `held` and seen at `wanted` is answered
-/// through: the record it holds as the one it is read as, and those that a read of one
-/// of its own properties arrives at. `None` when it is not answered so.
-fn pairs(mir: &Mir, held: TypeId, wanted: TypeId) -> Option<Vec<(TypeId, TypeId)>> {
-    seen_as(nested_records(&mir.types, held, wanted)?, |pair| {
-        slots(mir, pair)
-    })
+/// through: each record it holds as the one it is read as, and those that a read of one
+/// of their own properties arrives at. `None` when it is not answered so.
+fn pairs(mir: &Mir, held: TypeId, wanted: TypeId) -> Option<Vec<RecordPair>> {
+    let mut reached = Vec::new();
+    for pair in held_records(mir, held, wanted)? {
+        if !reached.contains(&pair) {
+            reached.extend(seen_as(pair, |next| slots(mir, next))?);
+        }
+    }
+    Some(reached)
 }
 
 /// Whether a property stored at `held` is read at `wanted` as a view of the record it
@@ -106,24 +173,36 @@ pub(super) fn is_answered(mir: &Mir, held: TypeId, wanted: TypeId) -> bool {
 /// The pairs of record names that the properties of an object built as `source` need
 /// when it is seen as `target`.
 pub(super) fn names(mir: &Mir, source: Symbol, target: Symbol) -> HashSet<(Symbol, Symbol)> {
-    names_at(mir, source, target, |field| field.held)
+    names_at(mir, source, target, |field| field.held, false)
+}
+
+/// The classes whose instances the properties of an object built as `source` hold and
+/// answer as ones of a class above, when it is seen as `target`, with these classes.
+pub(super) fn ancestors(mir: &Mir, source: Symbol, target: Symbol) -> HashSet<(Symbol, Symbol)> {
+    names_at(mir, source, target, |field| field.held, true)
 }
 
 /// [`names`] of the records its getters answer. The object is seen as `target`
 /// without them too: such a record is then converted at each read.
 fn computed_names(mir: &Mir, source: Symbol, target: Symbol) -> HashSet<(Symbol, Symbol)> {
-    names_at(mir, source, target, |field| {
-        answered_type(mir, source, field)
-    })
+    names_at(
+        mir,
+        source,
+        target,
+        |field| answered_type(mir, source, field),
+        false,
+    )
 }
 
 /// The pairs the properties of an object built as `source` are read through when it is
-/// seen as `target`, `held` being the type it has one at.
+/// seen as `target`, `held` being the type it has one at: those of an instance and a
+/// class above it, or the others, which are views.
 fn names_at(
     mir: &Mir,
     source: Symbol,
     target: Symbol,
     held: impl Fn(&ViewedField) -> Option<TypeId>,
+    above: bool,
 ) -> HashSet<(Symbol, Symbol)> {
     let name = |ty| match mir.types.get(ty) {
         Some(Type::Class { name, .. }) => Some(*name),
@@ -134,6 +213,7 @@ fn names_at(
         .flat_map(|instance| instance.fields)
         .filter_map(|field| pairs(mir, held(&field)?, field.wanted))
         .flatten()
+        .filter(|pair| is_ancestor(mir, *pair) == above)
         .filter_map(|(own, seen)| Some((name(own)?, name(seen)?)))
         .collect()
 }
@@ -429,15 +509,95 @@ fn own_record_option(
     context: &EmitContext,
     (wanted, held): (TypeId, TypeId),
 ) -> Result<String, EmitError> {
+    item(mir, context, held)?.same_record_text(wanted, held)
+}
+
+/// An emitter for text of a generated item that has the type parameters of `ty`.
+fn item<'text>(
+    mir: &'text Mir,
+    context: &'text EmitContext,
+    ty: TypeId,
+) -> Result<FunctionEmitter<'text>, EmitError> {
     let host = mir
         .functions
         .first()
         .ok_or_else(|| EmitError::new("a program with a view has no function"))?;
-    let item = FunctionEmitter::for_generated_item(mir, context, host, params_of(mir, held))?;
-    item.viewed_records(wanted, held).map_or_else(
-        || Ok("None".to_owned()),
-        |viewed| item.write_viewed_record(&viewed, held),
-    )
+    FunctionEmitter::for_generated_item(mir, context, host, params_of(mir, ty))
+}
+
+/// `value`, an owned value of the type `held` that [`held_records`] reads at `wanted`:
+/// each record is the same object at the other type.
+pub(super) fn converted_text(
+    mir: &Mir,
+    context: &EmitContext,
+    value: &str,
+    (held, wanted): (TypeId, TypeId),
+) -> Result<String, EmitError> {
+    Ok(item(mir, context, held)?
+        .converted_value_text(&RustExpr::opaque(value).owned(), held, wanted)?
+        .into_string())
+}
+
+/// `value`, an owned value of the union `wanted`, as an `Option` of the type `held` it
+/// was read from: the same object in the arm it is stored in, `None` for one that is
+/// none of `held`'s.
+pub(super) fn restored_union_text(
+    mir: &Mir,
+    context: &EmitContext,
+    value: &str,
+    (wanted, held): (TypeId, TypeId),
+) -> Result<String, EmitError> {
+    let (Some(seen_items), Some(own_items)) = (stored_arms(mir, &wanted), stored_arms(mir, &held))
+    else {
+        return Err(EmitError::new(
+            "a view reads a union with no arms of its own",
+        ));
+    };
+    let (seen_arms, own_arms) = (
+        context.arms_as_stored(mir, wanted, seen_items),
+        context.arms_as_stored(mir, held, own_items),
+    );
+    let facts = RecordFacts::default();
+    // The value `smelt_own` of the stored arm `index` at the stored type.
+    let stored = |index: usize| match mir.types.get(held) {
+        Some(Type::Union(_)) => format!("{}::M{index}(smelt_own)", context.union_name(mir, held)),
+        _ => "smelt_own".to_owned(),
+    };
+    let mut arms = String::new();
+    let mut named = 0_usize;
+    for (seen_index, seen) in seen_arms.iter().enumerate() {
+        let mut found: Vec<String> = Vec::new();
+        for (index, own) in own_arms.iter().enumerate() {
+            let same = if own == seen {
+                "Some(smelt_struct_value.clone())".to_owned()
+            } else if fitting_arms(mir, &facts, *own, seen_arms)
+                .iter()
+                .any(|fit| fit.arm == *seen)
+            {
+                own_record_option(mir, context, (*seen, *own))?
+            } else {
+                continue;
+            };
+            found.push(format!("({same}).map(|smelt_own| {})", stored(index)));
+        }
+        let Some((first, others)) = found.split_first() else {
+            continue;
+        };
+        named = named.saturating_add(1);
+        let else_texts: Vec<_> = others
+            .iter()
+            .map(|other| format!(".or_else(|| {other})"))
+            .collect();
+        arms.push_str(&format!(
+            "{}::M{seen_index}(smelt_struct_value) => {first}{}, ",
+            context.union_name(mir, wanted),
+            else_texts.concat()
+        ));
+    }
+    if named < seen_arms.len() {
+        arms.push_str("_ => None, ");
+    }
+    Ok(format!("match {value} {{ {arms}}}"))
 }
 
 #[cfg(test)]

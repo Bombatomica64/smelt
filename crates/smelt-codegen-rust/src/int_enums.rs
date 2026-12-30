@@ -224,6 +224,6 @@ pub(crate) fn json_impl_text(
         return String::new();
     };
     format!(
-        "\nimpl SmeltPyJson for {type_name} {{\n    fn py_json(&self, out: &mut String) {{ {value}.py_json(out); }}\n}}\nimpl SmeltPyJsonKey for {type_name} {{\n    fn py_json_key(&self, out: &mut String) {{ {value}.py_json_key(out); }}\n}}\n"
+        "\nimpl SmeltPyJson for {type_name} {{\n    fn py_json(&self, out: &mut SmeltPyJsonText) {{ {value}.py_json(out); }}\n}}\nimpl SmeltPyJsonKey for {type_name} {{\n    fn py_json_key(&self, out: &mut SmeltPyJsonText) {{ {value}.py_json_key(out); }}\n}}\n"
     )
 }

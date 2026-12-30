@@ -1,0 +1,4 @@
+rex4 true Kennel { dog: Dog { age: 4, name: 'rex' }, spare: Cat { age: 1 } }
+true true bob8
+{"dog":{"age":2},"spare":{"age":1}}
+TypeError

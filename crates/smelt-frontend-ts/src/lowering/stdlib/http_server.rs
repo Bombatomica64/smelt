@@ -571,13 +571,9 @@ impl ModuleBuilder<'_> {
             .krate
             .types
             .intern(Type::Function(smelt_hir::FunctionType {
-                params: vec![message_ty, response_ty],
-                rest: None,
                 required_params: Some(2),
-                mutable_params: Vec::new(),
-                return_ty: none_ty,
-                is_async: false,
                 may_throw: true,
+                ..smelt_hir::FunctionType::new(vec![message_ty, response_ty], none_ty)
             }))
     }
 
@@ -591,13 +587,9 @@ impl ModuleBuilder<'_> {
             .krate
             .types
             .intern(Type::Function(smelt_hir::FunctionType {
-                params: Vec::new(),
-                rest: None,
                 required_params: Some(0),
-                mutable_params: Vec::new(),
-                return_ty: none_ty,
-                is_async: false,
                 may_throw: true,
+                ..smelt_hir::FunctionType::new(Vec::new(), none_ty)
             }))
     }
 

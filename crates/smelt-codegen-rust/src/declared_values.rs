@@ -155,13 +155,14 @@ fn erased_wrapper(types: &mut TypeInterner, declared: DeclaredWrapper) -> (MirCl
         }
     }
     let ty = types.intern(Type::Function(FunctionType {
-        params: param_types(&wrapper.locals, &wrapper.params).unwrap_or_default(),
         rest: wrapper.rest,
         required_params: wrapper.required_params,
-        mutable_params: Vec::new(),
-        return_ty: wrapper.return_ty,
         is_async: wrapper.is_async,
         may_throw: wrapper.can_throw,
+        ..FunctionType::new(
+            param_types(&wrapper.locals, &wrapper.params).unwrap_or_default(),
+            wrapper.return_ty,
+        )
     }));
     (wrapper, ty)
 }

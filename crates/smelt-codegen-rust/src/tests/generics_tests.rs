@@ -126,7 +126,7 @@ _smelt_phantom: ::std::marker::PhantomData<(A, B)>,
 
 fn use_pair() -> JsString {
 let p: Pair<f64, JsString>;
-let _smelt_tmp_1: Pair<f64, JsString> = Pair::new(1.0, JsString::from("x"));
+let _smelt_tmp_1: Pair<f64, JsString> = Pair::new(1.0, smelt_text!("x").clone());
 p = _smelt_tmp_1;
 let _smelt_tmp_2: JsString = p.get_second();
 return _smelt_tmp_2;
@@ -1333,8 +1333,9 @@ export function run(xs: unknown[], cb: unknown): unknown[] {
 
 #[test]
 fn defaulted_callback_inside_a_generic_body_renders_in_scope() {
-    // A callback closure inside a generic body must render in that scope: an `Rc<dyn Fn(T, ..)>`
-    // handle initialised with `move |arg0: SmeltUnknown, ..|` does not type-check.
+    // A callback closure inside a generic body must render in that scope: `xs.some` over a
+    // `SmeltList<T>` calling a `move |arg0: SmeltUnknown, ..|` does not type-check. The list
+    // operation writes the closure itself, so no variable is declared for it.
     let source = source_for(
         r"
 export function uniqWith<T>(xs: T[], same: (a: T, b: T) => boolean): T[] {
@@ -1355,9 +1356,10 @@ export function uniqWith<T>(xs: T[], same: (a: T, b: T) => boolean): T[] {
     );
     let body = rust_fn(&source, "uniq_with");
     assert!(
-        body.contains("_smelt_tmp_8 = ::std::rc::Rc::new({")
+        body.contains("let smelt_callback = ::std::rc::Rc::new({")
+            && !body.contains("_smelt_tmp_8")
             && body.contains("move |closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {"),
-        "the handle and its closure agree in the body's scope:\n{body}"
+        "the closure is written in the body's scope:\n{body}"
     );
 }
 
@@ -1730,7 +1732,7 @@ export function fill(store: Store<[string, number]>): number {
 
     let body = rust_fn(&source, "fill");
     assert!(
-        body.contains("(store.add)(JsString::from(\"first\"), &{"),
+        body.contains("(store.add)(smelt_text!(\"first\").clone(), &{"),
         "the declared `&T` slot is called by reference:\n{body}"
     );
     assert!(
@@ -1856,7 +1858,7 @@ _smelt_phantom: ::std::marker::PhantomData<(T)>,
 }
 
 fn use_cell() -> JsString {
-let _smelt_tmp_0: Cell<JsString> = Cell::new(JsString::from("hi"));
+let _smelt_tmp_0: Cell<JsString> = Cell::new(smelt_text!("hi").clone());
 let _smelt_tmp_1: JsString = _smelt_tmp_0.get();
 return _smelt_tmp_1;
 }"#

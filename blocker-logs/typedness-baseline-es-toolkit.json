@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14706,
+      "concrete": 14708,
       "generic": 645,
-      "erased": 5984
+      "erased": 5987
     },
     "reads": {
       "concrete": 400,
@@ -5462,7 +5462,7 @@
       "values": {
         "concrete": 13,
         "generic": 0,
-        "erased": 20
+        "erased": 21
       },
       "reads": {
         "concrete": 0,
@@ -6344,9 +6344,9 @@
     },
     "src/compat/object/forIn.ts": {
       "values": {
-        "concrete": 7,
+        "concrete": 8,
         "generic": 0,
-        "erased": 13
+        "erased": 14
       },
       "reads": {
         "concrete": 1,
@@ -6361,9 +6361,9 @@
     },
     "src/compat/object/forInRight.ts": {
       "values": {
-        "concrete": 13,
+        "concrete": 14,
         "generic": 0,
-        "erased": 13
+        "erased": 14
       },
       "reads": {
         "concrete": 2,

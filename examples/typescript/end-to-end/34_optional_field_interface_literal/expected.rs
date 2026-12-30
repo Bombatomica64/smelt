@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -725,6 +726,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -771,7 +785,7 @@ struct Outer {
 }
 fn main() {
     let empty: Config = Config { label: None::<JsString>, count: None::<f64> };
-    let partial: Config = Config { label: Some(JsString::from("x")), count: None::<f64> };
+    let partial: Config = Config { label: Some(smelt_text!("x").clone()), count: None::<f64> };
     let counted: Config = Config { label: None::<JsString>, count: Some(41.0) };
     let _smelt_tmp_7: Config = Config { label: None::<JsString>, count: Some(7.0) };
     let nested: Outer = Outer { inner: Some(_smelt_tmp_7) };
@@ -799,7 +813,7 @@ pub(crate) fn label_of(config: &Config) -> JsString {
     let mut _smelt_tmp_3: JsString;
     let label: Option<JsString> = config.label.clone();
     let _smelt_tmp_2: bool = label.is_none();
-    let _smelt_tmp_3: JsString = if _smelt_tmp_2 { JsString::from("none") } else { label.expect("optional value was absent after narrowing") };
+    let _smelt_tmp_3: JsString = if _smelt_tmp_2 { smelt_text!("none").clone() } else { label.expect("optional value was absent after narrowing") };
     return _smelt_tmp_3;
 }
 

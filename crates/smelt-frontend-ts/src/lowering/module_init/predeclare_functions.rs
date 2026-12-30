@@ -336,13 +336,10 @@ impl ModuleBuilder<'_> {
             });
         let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
         let ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
             rest: rest.map(|rest| rest.index),
-            required_params: None,
             mutable_params,
-            return_ty,
             is_async: function.r#async,
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         }));
         Ok((name, ty, rest))
     }

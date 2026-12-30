@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -725,6 +726,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -792,17 +806,17 @@ fn main() {
     let counter: Counter;
     let _smelt_tmp_2: Body = Body::new();
     body = _smelt_tmp_2;
-    let _smelt_tmp_3: JsString = read(&body, &JsString::from("json"));
+    let _smelt_tmp_3: JsString = read(&body, smelt_text!("json"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
-    let _smelt_tmp_5: JsString = read(&body, &JsString::from("text"));
+    let _smelt_tmp_5: JsString = read(&body, smelt_text!("text"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    let _smelt_tmp_7: JsString = read(&body, &JsString::from("raw"));
+    let _smelt_tmp_7: JsString = read(&body, smelt_text!("raw"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     let _smelt_tmp_9: Counter = Counter::new();
     counter = _smelt_tmp_9;
-    let _smelt_tmp_10: f64 = count(&counter, &JsString::from("head"));
+    let _smelt_tmp_10: f64 = count(&counter, smelt_text!("head"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_10))); };
-    let _smelt_tmp_12: f64 = count(&counter, &JsString::from("tail"));
+    let _smelt_tmp_12: f64 = count(&counter, smelt_text!("tail"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_12))); };
     return;
 }
@@ -813,13 +827,13 @@ impl Body {
     return this;
     }
     fn json(&self) -> JsString {
-    return JsString::from("json-body");
+    return smelt_text!("json-body").clone();
     }
     fn text(&self) -> JsString {
-    return JsString::from("text-body");
+    return smelt_text!("text-body").clone();
     }
     fn raw(&self) -> JsString {
-    return JsString::from("raw-body");
+    return smelt_text!("raw-body").clone();
     }
 }
 

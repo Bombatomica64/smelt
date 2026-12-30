@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -748,6 +749,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -809,7 +823,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_7))); };
     let _smelt_tmp_9: JsString = machine.loop_();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
-    _smelt_tmp_11 = Fields { gen_: 9.0, dyn_: JsString::from("d"), priv_: true };
+    _smelt_tmp_11 = Fields { gen_: 9.0, dyn_: smelt_text!("d").clone(), priv_: true };
     let _smelt_tmp_12: JsString = read_fields(&_smelt_tmp_11);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     let _smelt_tmp_14: f64 = shadowed();
@@ -821,7 +835,7 @@ impl Machine {
     fn new(gen__1: f64) -> Self {
     let mut this: Self = Machine { gen_: 0.0, type_: JsString::new() };
     this.gen_ = gen__1;
-    this.type_ = JsString::from("unit");
+    this.type_ = smelt_text!("unit").clone();
     return this;
     }
     fn match_(&self, override_: f64) -> f64 {
@@ -829,7 +843,7 @@ impl Machine {
     return _smelt_tmp_2;
     }
     fn loop_(&self) -> JsString {
-    let _smelt_tmp_1: JsString = self.type_.clone() + &JsString::from(":");
+    let _smelt_tmp_1: JsString = self.type_.clone() + smelt_text!(":");
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(smelt_number_to_string(self.gen_));
     return _smelt_tmp_2;
     }
@@ -858,7 +872,7 @@ pub(crate) fn read_fields(fields: &Fields) -> JsString {
     let mut _smelt_tmp_2: JsString;
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_1: JsString = fields.dyn_.clone() + &JsString::from(smelt_number_to_string(fields.gen_));
-    let _smelt_tmp_2: JsString = if fields.priv_ { JsString::from("!") } else { JsString::from("?") };
+    let _smelt_tmp_2: JsString = if fields.priv_ { smelt_text!("!").clone() } else { smelt_text!("?").clone() };
     _smelt_tmp_3 = _smelt_tmp_1 + &_smelt_tmp_2;
     return _smelt_tmp_3;
 }
@@ -866,15 +880,11 @@ pub(crate) fn read_fields(fields: &Fields) -> JsString {
 pub(crate) fn shadowed() -> f64 {
     let self_: f64 = 2.0;
     let unsized_: f64 = 3.0;
-    let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let self_ = self_.clone();
-    let unsized_ = unsized_.clone();
-    move |closure_arg_0: f64| {
+    let _smelt_tmp_3 = ::std::rc::Rc::new(move |closure_arg_0: f64| {
     let _smelt_tmp_3: f64 = closure_arg_0 * self_;
     let _smelt_tmp_4: f64 = _smelt_tmp_3 * unsized_;
     _smelt_tmp_4
-    }
-});
+    });
     let macro_ = _smelt_tmp_3;
     let _smelt_tmp_4: f64 = (macro_)(4.0);
     return _smelt_tmp_4;

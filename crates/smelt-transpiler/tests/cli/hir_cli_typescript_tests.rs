@@ -5,8 +5,8 @@ use crate::common;
 use std::{fs, path::Path};
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, cargo_run_manifest_with_env, cargo_test_manifest,
-    ensure, ensure_eq, ensure_node_agrees, smelt, smelt_in, smelt_with_env, tool_missing,
+    TempProject, TestResult, cargo_run_manifest_with_env, cargo_test_manifest, ensure, ensure_eq,
+    ensure_node_agrees, ensure_program_prints, smelt, smelt_in, smelt_with_env, tool_missing,
     utf8_path,
 };
 
@@ -123,12 +123,7 @@ console.log(strNeg === undefined);\n",
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"3\n1\ntrue\ntrue\n".to_owned(),
-        "unexpected stdout",
-    )?;
+    ensure_program_prints(project_path, "3\n1\ntrue\ntrue\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -156,7 +151,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_class_index_store"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -188,16 +183,15 @@ console.log(counters.total);
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
     // 1. computed keyed write round-trips (last write wins): bag["a"] === "world"
     // 2. missing string key reads undefined
     // 3. dotted write/read of an undeclared member round-trips through the store
     // 4. number-value keyed write round-trips: counters["x"] === 5
     // 5. missing number key reads undefined
     // 6. declared named field stays concrete: counters.total === 0
-    ensure_eq(
-        &actual_stdout,
-        &"true\ntrue\ntrue\ntrue\ntrue\n0\n".to_owned(),
+    ensure_program_prints(
+        project_path,
+        "true\ntrue\ntrue\ntrue\ntrue\n0\n",
         "class index-signature keyed store did not round-trip at runtime",
     )?;
 
@@ -227,7 +221,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_optional_class_field"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -256,14 +250,13 @@ console.log(absent.readY());
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
     // 1. required field stays concrete: present.x === 1
     // 2. present optional field round-trips: present.y ?? -1 === 2
     // 3. required field on the field-omitting instance: absent.x === 3
     // 4. absent optional field reads as the `??` fallback: absent.y ?? -1 === -1
-    ensure_eq(
-        &actual_stdout,
-        &"1\n2\n3\n-1\n".to_owned(),
+    ensure_program_prints(
+        project_path,
+        "1\n2\n3\n-1\n",
         "optional class field did not round-trip at runtime",
     )?;
 
@@ -287,7 +280,7 @@ entries = ["src/main.ts", "src/lib/index.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_index_import"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -302,8 +295,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"10\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "10\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -330,7 +322,7 @@ entries = [
 [output]
 target = "./dist"
 crate-name = "date_fns_style_import"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -351,8 +343,7 @@ const result = quartersToMonths(2);\nconsole.log(result);\n",
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"6\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "6\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -402,10 +393,9 @@ console.log(allocated.byteLength);
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &actual_stdout,
-        &"true\nfalse\nfalse\ntrue\ntrue\ntrue\n3\n4\n".to_owned(),
+    ensure_program_prints(
+        project_path,
+        "true\nfalse\nfalse\ntrue\ntrue\ntrue\n3\n4\n",
         "unexpected Buffer program stdout",
     )?;
 
@@ -671,7 +661,7 @@ entries = ["src/main.ts", "src/constants.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_folded_const_import"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -686,8 +676,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"-500\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "-500\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -709,7 +698,7 @@ entries = ["src/main.ts", "src/index.ts", "src/math.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_reexport_import"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -728,8 +717,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"9\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "9\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -752,7 +740,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_reexport_object_alias"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -772,8 +760,7 @@ console.log(defaultLocale.code);\n",
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"en-US\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "en-US\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -795,7 +782,7 @@ entries = ["src/main.ts", "src/number.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_namespace_import"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -810,8 +797,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"12\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "12\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -833,7 +819,7 @@ entries = ["src/main.ts", "src/number.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_exported_arrow_const"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -848,8 +834,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"12\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "12\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -871,7 +856,7 @@ entries = ["src/main.ts", "src/stub.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_exported_fn_expr_const"
-build = true
+build = false
 "#,
     )?;
     // `export const stub = function () { ... }` binds an anonymous function
@@ -888,8 +873,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"3\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "3\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -911,7 +895,7 @@ entries = ["src/main.ts", "src/tags.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_switch_const_labels"
-build = true
+build = false
 "#,
     )?;
     // lodash/es-toolkit compat code labels switch cases with references to
@@ -929,8 +913,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"2\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "2\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -952,7 +935,7 @@ entries = ["src/main.ts", "src/number.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_object_namespace"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -967,8 +950,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"12\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "12\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -990,7 +972,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_dependency_closure"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -1005,8 +987,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"5\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "5\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1030,7 +1011,7 @@ entries = ["src/fp/_lib/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_parent_index_barrel"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -1053,8 +1034,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"5\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "5\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1077,7 +1057,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_workspace_package_import"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -1104,8 +1084,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"5\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "5\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1201,7 +1180,7 @@ exclude = ["src/client.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_declared_package"
-build = true
+build = false
 "#
         ),
     )?;
@@ -1224,8 +1203,7 @@ fn build_resolves_a_declared_package_from_a_local_path() -> TestResult {
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"10\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "10\n", "unexpected stdout")?;
     Ok(())
 }
 
@@ -1285,8 +1263,7 @@ fn build_resolves_a_declared_package_from_a_pinned_git_revision() -> TestResult 
             &["--manifest-path", &manifest_arg, "build"],
             &[("SMELT_PACKAGE_CACHE", &cache)],
         )?;
-        let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-        ensure_eq(&actual_stdout, &"10\n".to_owned(), "unexpected stdout")?;
+        ensure_program_prints(project_path, "10\n", "unexpected stdout")?;
     }
     // The checkout is keyed by the commit `v1` resolves to (and the URL), not
     // by the spelling `v1`, so a moved tag or branch is a new checkout.
@@ -1376,7 +1353,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_type_only_closure"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -1398,8 +1375,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"7\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "7\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1452,8 +1428,7 @@ console.log(read({ value: 3 }), read());
         "3 0\n",
         "multiline_type_import",
     )?;
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"3 0\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "3 0\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1610,11 +1585,7 @@ console.log(read({ locale: { options: { locale: { options: { weekStartsOn: 0 } }
         expected,
         "build_resolves_cyclic_type_import_inherited_option_fields",
     )?;
-    let stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure(
-        stdout == expected,
-        format!("generated program output:\n{stdout}--- expected\n{expected}"),
-    )
+    ensure_program_prints(project_path, expected, "generated program output")
 }
 
 /// One source file is one module whatever directory `smelt` runs in: an entry
@@ -1696,7 +1667,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_import_cycle"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -1712,8 +1683,7 @@ build = true
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"4\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "4\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1790,15 +1760,14 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_barrel_cycle_generator_types"
-build = true
+build = false
 "#,
     )?;
     write_barrel_cycle_sources(project_path)?;
 
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"true 5\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "true 5\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1825,7 +1794,7 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "construct_slot"
-build = true
+build = false
 "#,
     )?;
     fs::write(
@@ -1850,8 +1819,7 @@ console.log(counter.value);
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
-    let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"7\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project_path, "7\n", "unexpected stdout")?;
 
     Ok(())
 }
@@ -1915,7 +1883,7 @@ type ManifestProject = Result<(TempProject, String), Box<dyn std::error::Error>>
 
 /// Write a manifest-built project whose files are `files` (path, source),
 /// entered from `src/main.ts`, and return it with its manifest path.
-fn multi_module_project(name: &str, build: bool, files: &[(&str, &str)]) -> ManifestProject {
+fn multi_module_project(name: &str, files: &[(&str, &str)]) -> ManifestProject {
     let project = TempProject::new()?;
     let project_path = project.path();
     fs::create_dir_all(project_path.join("src"))?;
@@ -1924,7 +1892,7 @@ fn multi_module_project(name: &str, build: bool, files: &[(&str, &str)]) -> Mani
         project_path.join("Smelt.toml"),
         format!(
             "[project]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n\
-[output]\ntarget = \"./dist\"\ncrate-name = \"{crate_name}\"\nbuild = {build}\n"
+[output]\ntarget = \"./dist\"\ncrate-name = \"{crate_name}\"\nbuild = false\n"
         ),
     )?;
     for (path, source) in files {
@@ -2022,7 +1990,7 @@ fn build_types_cycle_early_reads_of_a_pending_class() -> TestResult {
     // IMPORTED unique symbol (`Response | undefined`), and a getter returning a
     // callable interface, called through the getter read rather than as a
     // method the class does not have.
-    let (project, manifest) = multi_module_project("cycle-early-reads", false, CYCLE_EARLY_FILES)?;
+    let (project, manifest) = multi_module_project("cycle-early-reads", CYCLE_EARLY_FILES)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = fs::read_to_string(project.path().join("dist/src/main.rs"))?;
     for typed in [
@@ -2041,10 +2009,9 @@ fn build_types_cycle_early_reads_of_a_pending_class() -> TestResult {
         ) && generated.contains("= c.__smelt_get_text();"),
         "the callable-interface getter must be read, then called",
     )?;
-    let (project, manifest) = multi_module_project("cycle-early-reads", true, CYCLE_EARLY_FILES)?;
+    let (project, manifest) = multi_module_project("cycle-early-reads", CYCLE_EARLY_FILES)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &"205 417\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project.path(), "205 417\n", "unexpected stdout")?;
     Ok(())
 }
 
@@ -2099,15 +2066,14 @@ console.log(value, setters.map((setter) => setter.priority + setter.subPriority)
 ",
         ),
     ];
-    let (project, manifest) = multi_module_project("imported-abstract-dispatch", true, files)?;
+    let (project, manifest) = multi_module_project("imported-abstract-dispatch", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = fs::read_to_string(project.path().join("dist/src/main.rs"))?;
     ensure(
         generated.contains("SmeltList<Setter>"),
         "the base-typed list must stay a list of the base class",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &"10 1,1,1\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project.path(), "10 1,1,1\n", "unexpected stdout")?;
     Ok(())
 }
 
@@ -2213,7 +2179,7 @@ console.log(dog.age, puppy.age, tag(new Puppy(2, 0), 'p'), tag(new Animal(3, 9),
 ",
         ),
     ];
-    let (project, manifest) = multi_module_project("class-bound-trait", true, files)?;
+    let (project, manifest) = multi_module_project("class-bound-trait", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure_emitted_signature(
@@ -2232,10 +2198,9 @@ console.log(dog.age, puppy.age, tag(new Puppy(2, 0), 'p'), tag(new Animal(3, 9),
             format!("`{implementor}` must implement the bound trait"),
         )?;
     }
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"woof 4\nyip 3\n... 2\n3 1 p:yip/2 a:.../3\n".to_owned(),
+    ensure_program_prints(
+        project.path(),
+        "woof 4\nyip 3\n... 2\n3 1 p:yip/2 a:.../3\n",
         "unexpected stdout",
     )?;
     Ok(())
@@ -2275,7 +2240,7 @@ console.log(picked.len, picked.label(), labelOf({ len: 5, label: () => 'lit' }),
 console.log(longest(new Rope(3), new Rope(9)).label())
 ",
     )];
-    let (project, manifest) = multi_module_project("interface-bound-trait", true, files)?;
+    let (project, manifest) = multi_module_project("interface-bound-trait", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure_emitted_signature(
@@ -2293,10 +2258,9 @@ console.log(longest(new Rope(3), new Rope(9)).label())
             && generated.contains("impl HasLenLike for Rope {"),
         "the interface struct and the implementing class must implement the trait",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"2 two lit#5 rope7#7\nrope9\n".to_owned(),
+    ensure_program_prints(
+        project.path(),
+        "2 two lit#5 rope7#7\nrope9\n",
         "unexpected stdout",
     )?;
     Ok(())
@@ -2330,7 +2294,7 @@ const winner = older(new Dog(4, 5), new Dog(3, 7))
 console.log(winner.legs, winner.speak(), older(new Animal(1, 2), new Animal(2, 1)).legs)
 ",
     )];
-    let (project, manifest) = multi_module_project("bound-returns-param", true, files)?;
+    let (project, manifest) = multi_module_project("bound-returns-param", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure_emitted_signature(
@@ -2338,8 +2302,7 @@ console.log(winner.legs, winner.speak(), older(new Animal(1, 2), new Animal(2, 1
         "older",
         "pub(crate) fn older<A: AnimalLike + Clone + Default + 'static>(a: A, b: A) -> A {",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &"3 woof 1\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project.path(), "3 woof 1\n", "unexpected stdout")?;
     Ok(())
 }
 
@@ -2375,7 +2338,7 @@ function twice<A extends Animal>(a: A): string {
 console.log(twice(new Puppy(4)), twice(new Animal(2)))
 ",
     )];
-    let (project, manifest) = multi_module_project("bound-forwarding", true, files)?;
+    let (project, manifest) = multi_module_project("bound-forwarding", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure_emitted_signature(
@@ -2388,10 +2351,9 @@ console.log(twice(new Puppy(4)), twice(new Animal(2)))
         "twice",
         "pub(crate) fn twice<A: AnimalLike + Clone + Default + 'static>(a: A) -> JsString {",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"yip 4\nyip 4\n... 2\n... 2\nyip+yip ...+...\n".to_owned(),
+    ensure_program_prints(
+        project.path(),
+        "yip 4\nyip 4\n... 2\n... 2\nyip+yip ...+...\n",
         "unexpected stdout",
     )?;
     Ok(())
@@ -2424,7 +2386,7 @@ const animal = new Animal(4)
 console.log(grow(animal), animal.legs)
 ",
     )];
-    let (project, manifest) = multi_module_project("bound-write-fallback", true, files)?;
+    let (project, manifest) = multi_module_project("bound-write-fallback", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure_emitted_signature(
@@ -2432,8 +2394,7 @@ console.log(grow(animal), animal.legs)
         "grow",
         "pub(crate) fn grow(mut a: SmeltUnknown) -> f64 {",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &"5 5\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project.path(), "5 5\n", "unexpected stdout")?;
     Ok(())
 }
 
@@ -2475,7 +2436,7 @@ bad.setDate(3)
 console.log(isNaN(bad.getTime()), String(bad), bad === bad)
 ",
     )];
-    let (project, manifest) = multi_module_project("date-shared-handle", true, files)?;
+    let (project, manifest) = multi_module_project("date-shared-handle", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure_emitted_signature(
@@ -2483,11 +2444,9 @@ console.log(isNaN(bad.getTime()), String(bad), bad === bad)
         "bump",
         "pub(crate) fn bump(d: &SmeltDate) -> () {",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"86400000 86400000 true true false false 86400000\n104400000 true 1970-01-02T00:00:00.000Z\ntrue Invalid Date true\n"
-            .to_owned(),
+    ensure_program_prints(
+        project.path(),
+        "86400000 86400000 true true false false 86400000\n104400000 true 1970-01-02T00:00:00.000Z\ntrue Invalid Date true\n",
         "unexpected stdout",
     )?;
     Ok(())
@@ -2524,7 +2483,7 @@ const invalid = new Date(NaN)
 console.log(isValid(start), isValid(invalid), isValid(addDays(invalid, 1)))
 ",
     )];
-    let (project, manifest) = multi_module_project("date-bound-trait", true, files)?;
+    let (project, manifest) = multi_module_project("date-bound-trait", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure_emitted_signature(
@@ -2541,10 +2500,9 @@ console.log(isValid(start), isValid(invalid), isValid(addDays(invalid, 1)))
         generated.contains(".smelt_date().get_time()"),
         "a `D: DateLike` value is read through its date handle",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"172800000 172800000 true 1970-01-03T00:00:00.000Z\ntrue false false\n".to_owned(),
+    ensure_program_prints(
+        project.path(),
+        "172800000 172800000 true 1970-01-03T00:00:00.000Z\ntrue false false\n",
         "unexpected stdout",
     )?;
     Ok(())
@@ -2615,7 +2573,7 @@ console.log(words.value, words.ok(), held === null ? "none" : held.value + 1, he
 console.log(negative === null ? "none" : negative.ok(), parser.run("x") === null);
 "#,
     )];
-    let (project, manifest) = multi_module_project("type-param-identity", true, files)?;
+    let (project, manifest) = multi_module_project("type-param-identity", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     // Old requirement: the subclass kept a flattened layout with its own
@@ -2628,10 +2586,9 @@ console.log(negative === null ? "none" : negative.ok(), parser.run("x") === null
             && generated.contains("__smelt_base: ParserInner<f64>"),
         format!("the one slot is the base's, nested at `f64`, got {slots:?}"),
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"hi true 43 true\nfalse true\n".to_owned(),
+    ensure_program_prints(
+        project.path(),
+        "hi true 43 true\nfalse true\n",
         "unexpected stdout",
     )?;
     Ok(())
@@ -2669,7 +2626,7 @@ console.log(lib.iterate(5, (acc, idx) => acc + idx, 0));
 "#,
         ),
     ];
-    let (project, manifest) = multi_module_project("namespace-generic-callback", true, files)?;
+    let (project, manifest) = multi_module_project("namespace-generic-callback", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure(
@@ -2680,8 +2637,7 @@ console.log(lib.iterate(5, (acc, idx) => acc + idx, 0));
         generated.contains("}, 0.0);"),
         "the initial value is passed as a plain f64",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &"15\n".to_owned(), "unexpected stdout")
+    ensure_program_prints(project.path(), "15\n", "unexpected stdout")
 }
 
 #[test]
@@ -2704,15 +2660,14 @@ const handler: (acc: unknown, i: number) => unknown = (acc, i) => (i > 1 ? "word
 console.log(iterate(2, handler, 0));
 "#,
     )];
-    let (project, manifest) = multi_module_project("callback-widens-type-param", true, files)?;
+    let (project, manifest) = multi_module_project("callback-widens-type-param", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure(
         generated.contains("iterate(2, &*handler, SmeltUnknown::Number(0.0"),
         "the site instantiates at the unknown TypeScript infers",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &"word\n".to_owned(), "unexpected stdout")
+    ensure_program_prints(project.path(), "word\n", "unexpected stdout")
 }
 
 #[test]
@@ -2744,7 +2699,7 @@ console.log(xs.join(","), alias.join(","));
 console.log(reversed(["a", "b"]).join(","), reversed([1, 2]).join(","));
 "#,
     )];
-    let (project, manifest) = multi_module_project("erased-list-alias", true, files)?;
+    let (project, manifest) = multi_module_project("erased-list-alias", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure(
@@ -2756,10 +2711,9 @@ console.log(reversed(["a", "b"]).join(","), reversed([1, 2]).join(","));
             || generated.contains("let mut xs: SmeltList<f64>"),
         "the concrete local keeps its element type",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"3,2,1 3,2,1\nb,a 2,1\n".to_owned(),
+    ensure_program_prints(
+        project.path(),
+        "3,2,1 3,2,1\nb,a 2,1\n",
         "unexpected stdout",
     )
 }
@@ -2811,7 +2765,7 @@ fixed.add(7, "z");
 console.log(make()[0][0], renamed.exported()[0][0], fixed.exported());
 "#,
     )];
-    let (project, manifest) = multi_module_project("inherited-closure-scope", true, files)?;
+    let (project, manifest) = multi_module_project("inherited-closure-scope", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     let heads = generated_lines_with(&generated, "fn build(&self)");
@@ -2824,8 +2778,7 @@ console.log(make()[0][0], renamed.exported()[0][0], fixed.exported());
                 .any(|head| head.contains("SmeltList<(f64, f64)>")),
         format!("each copy of `build` is typed in its receiving class, got {heads:?}"),
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &"a 7 8\n".to_owned(), "unexpected stdout")
+    ensure_program_prints(project.path(), "a 7 8\n", "unexpected stdout")
 }
 
 #[test]
@@ -2884,7 +2837,7 @@ console.log(runAll(numbers, "4").join(","), runAll(numbers, "x").join(","), numb
 console.log(words.check("  hi "), words.check("   "), words.validate("x"));
 "#,
     )];
-    let (project, manifest) = multi_module_project("generic-abstract-base", true, files)?;
+    let (project, manifest) = multi_module_project("generic-abstract-base", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     // Old requirement: each subclass kept a flattened layout with its own
@@ -2914,10 +2867,9 @@ console.log(words.check("  hi "), words.check("   "), words.validate("x"));
             .all(|line| !line.contains("SmeltUnknown")),
         "an override's parameter is its concrete type",
     )?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"ok,rejected rejected,rejected true 5\nok rejected true\n".to_owned(),
+    ensure_program_prints(
+        project.path(),
+        "ok,rejected rejected,rejected true 5\nok rejected true\n",
         "unexpected stdout",
     )?;
     Ok(())
@@ -2980,7 +2932,7 @@ const bad = new Date(NaN);
 console.log(applyAll([new DaySetter(3)], bad) === bad, isNaN(bad.getTime()));
 ",
     )];
-    let (project, manifest) = multi_module_project("bounded-method-slot", true, files)?;
+    let (project, manifest) = multi_module_project("bounded-method-slot", files)?;
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     let set_slots = generated_lines_with(&generated, "set: ::std::rc::Rc<dyn Fn(");
@@ -3017,12 +2969,7 @@ console.log(applyAll([new DaySetter(3)], bad) === bad, isNaN(bad.getTime()));
             format!("`{method}` takes the concrete date handle, got {heads:?}"),
         )?;
     }
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"9 9 true\ntrue true\n".to_owned(),
-        "unexpected stdout",
-    )?;
+    ensure_program_prints(project.path(), "9 9 true\ntrue true\n", "unexpected stdout")?;
     Ok(())
 }
 
@@ -3054,13 +3001,12 @@ console.log(p[KEY_A], p[KEY_B], (KEY_A as symbol) === KEY_B)
 ",
         ),
     ];
-    let (project, manifest) = multi_module_project("symbol-site-identity", true, files)?;
+    let (project, manifest) = multi_module_project("symbol-site-identity", files)?;
     // `KEY_A === KEY_B` alone compares two distinct unique symbols, which tsc
     // rejects (TS2367); widening one side to `symbol` keeps the runtime
     // question and makes the program valid.
     smelt(&["--manifest-path", &manifest, "build"])?;
-    let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &"1 2 false\n".to_owned(), "unexpected stdout")?;
+    ensure_program_prints(project.path(), "1 2 false\n", "unexpected stdout")?;
     Ok(())
 }
 

@@ -59,7 +59,7 @@ const result = format("ok");
         rust_items(&source, &["fn main"]),
         r#"fn main() {
 let result: JsString;
-let _smelt_tmp_1: JsString = format(JsString::from("ok"));
+let _smelt_tmp_1: JsString = format(smelt_text!("ok").clone());
 result = _smelt_tmp_1;
 return;
 }"#
@@ -163,13 +163,10 @@ let _smelt_tmp_10: ::std::rc::Rc<dyn Fn() -> ::std::rc::Rc<dyn Fn(JsString) -> f
 let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
 let _smelt_tmp_4 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 10.0;
-let _smelt_tmp_1 = ::std::rc::Rc::new({
-let offset = offset.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
-}
 });
 _smelt_tmp_1
 });
@@ -181,13 +178,10 @@ let _smelt_tmp_7: bool = !(_smelt_tmp_6);
 if _smelt_tmp_7 {
 _smelt_tmp_8 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 20.0;
-let _smelt_tmp_1 = ::std::rc::Rc::new({
-let offset = offset.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
-}
 });
 _smelt_tmp_1
 });
@@ -197,13 +191,10 @@ via_or_assign = Some(__smelt_logical_value_2);
 }
 _smelt_tmp_10 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 30.0;
-let _smelt_tmp_1 = ::std::rc::Rc::new({
-let offset = offset.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
-}
 });
 _smelt_tmp_1
 });
@@ -677,7 +668,7 @@ let _smelt_tmp_0: f64 = 1.0;
 let _smelt_tmp_1: SmeltUnknown = { smelt_co.yield_(_smelt_tmp_0).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => smelt_value.unwrap_or_default(), SmeltGeneratorCommand::Return(smelt_value) => { let smelt_value = smelt_value.unwrap_or_default(); return smelt_value }, SmeltGeneratorCommand::Throw(smelt_error) => smelt_panic_throw(smelt_error) } };
 let _smelt_tmp_2: f64 = 2.0;
 let _smelt_tmp_3: SmeltUnknown = { smelt_co.yield_(_smelt_tmp_2).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => smelt_value.unwrap_or_default(), SmeltGeneratorCommand::Return(smelt_value) => { let smelt_value = smelt_value.unwrap_or_default(); return smelt_value }, SmeltGeneratorCommand::Throw(smelt_error) => smelt_panic_throw(smelt_error) } };
-return JsString::from("done");
+return smelt_text!("done").clone();
 } });
 let mut smelt_generator = smelt_generator;
 SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = Some(smelt_value); match smelt_generator.resume() { genawaiter::GeneratorState::Yielded(smelt_value) => Ok(SmeltGeneratorResult::Yielded(smelt_value)), genawaiter::GeneratorState::Complete(smelt_value) => Ok(SmeltGeneratorResult::Complete(smelt_value)) } })
@@ -805,7 +796,7 @@ function choose(flag: boolean): unknown[] {
         rust_items(&source, &["fn choose"]),
         r#"fn choose(flag: bool) -> SmeltList<SmeltUnknown> {
 let mut values: SmeltList<SmeltUnknown>;
-let values: SmeltList<SmeltUnknown> = if flag { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltUnknown::String("ready".into())]; smelt_list_items }) } else { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items }) };
+let values: SmeltList<SmeltUnknown> = if flag { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltUnknown::String(smelt_text!("ready").clone())]; smelt_list_items }) } else { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items }) };
 return values;
 }"#
     );
@@ -1222,7 +1213,7 @@ export function label(): string {
 }
 
 fn __smelt_static_name() -> JsString {
-JsString::from("smelt")
+smelt_text!("smelt").clone()
 }
 
 fn limit() -> f64 {
@@ -1230,7 +1221,7 @@ return 42.0;
 }
 
 fn label() -> JsString {
-return JsString::from("smelt");
+return smelt_text!("smelt").clone();
 }"#
     );
 }
@@ -1258,7 +1249,7 @@ let _smelt_tmp_2: JsString = { let smelt_callback = ::std::rc::Rc::new(|closure_
 let _smelt_tmp_3: JsString = closure_arg_0 + &closure_arg_1;
 let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2));
 _smelt_tmp_4
-}); values.borrow().iter().enumerate().rev().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &values; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
+}); values.borrow().iter().enumerate().rev().fold(smelt_text!("").clone(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &values; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
 return _smelt_tmp_2;
 }
 
@@ -1332,25 +1323,16 @@ export function joinTruthy(parts: (string | undefined)[]): string {
     assert_eq!(
         rust_items(&source, &["fn join_truthy"]),
         r#"fn join_truthy(parts: SmeltList<Option<JsString>>) -> JsString {
-let mut part: Option<JsString>;
-let mut _smelt_tmp_4: usize;
-let mut _smelt_tmp_5: bool;
 let mut _smelt_tmp_6: bool;
 let mut _smelt_tmp_7: JsString;
-let mut out: JsString = JsString::new();
-let mut _smelt_tmp_3: usize = 0;
-loop {
-_smelt_tmp_4 = parts.len();
-_smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-if !(_smelt_tmp_5) { break; }
-part = parts.borrow()[_smelt_tmp_3].clone();
-_smelt_tmp_6 = part.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
+let mut out: JsString = smelt_text!("").clone();
+for (_smelt_tmp_3, part) in parts.borrow().iter().enumerate() {
+_smelt_tmp_6 = (*part).as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
 if _smelt_tmp_6 {
-_smelt_tmp_7 = part.expect("optional value was absent after narrowing");
+_smelt_tmp_7 = (*part).clone().expect("optional value was absent after narrowing");
 out = out + &_smelt_tmp_7;
 } else {
 }
-_smelt_tmp_3 = _smelt_tmp_3 + 1;
 continue;
 }
 return out;

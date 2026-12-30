@@ -1156,13 +1156,8 @@ impl ModuleBuilder<'_> {
                     args: Vec::new(),
                 });
                 let hint = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                    params: params.types,
                     rest: params.rest,
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty: instance_ty,
-                    is_async: false,
-                    may_throw: false,
+                    ..FunctionType::new(params.types, instance_ty)
                 }));
                 let span = oxc::span::Span::new(start, end);
                 self.class_constructor_value_expression(name, Some(hint), span, body)?

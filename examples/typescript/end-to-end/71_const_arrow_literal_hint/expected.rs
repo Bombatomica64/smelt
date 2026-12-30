@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -786,6 +787,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -842,39 +856,39 @@ fn main() {
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: Option<Opts>| {
     let _smelt_tmp_1: Option<f64> = closure_arg_0.as_ref().and_then(|_smelt_value| _smelt_value.status.clone());
     let _smelt_tmp_2: f64 = _smelt_tmp_1.unwrap_or(0.0);
-    let _smelt_tmp_3: JsString = JsString::from("optional ") + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(" ");
+    let _smelt_tmp_3: JsString = smelt_text!("optional ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + smelt_text!(" ");
     let _smelt_tmp_5: Option<JsString> = closure_arg_0.as_ref().and_then(|_smelt_value| _smelt_value.label.clone());
-    let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(JsString::from("-"));
+    let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(smelt_text!("-").clone());
     let _smelt_tmp_7: JsString = _smelt_tmp_4 + &_smelt_tmp_6;
     _smelt_tmp_7
     });
     let show_optional = _smelt_tmp_3;
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: Opts| {
     let _smelt_tmp_1: f64 = closure_arg_0.status.unwrap_or(0.0);
-    let _smelt_tmp_2: JsString = JsString::from("required ") + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(" ");
-    let _smelt_tmp_4: JsString = closure_arg_0.label.unwrap_or(JsString::from("-"));
+    let _smelt_tmp_2: JsString = smelt_text!("required ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + smelt_text!(" ");
+    let _smelt_tmp_4: JsString = closure_arg_0.label.unwrap_or(smelt_text!("-").clone());
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4;
     _smelt_tmp_5
     });
     let show_required = _smelt_tmp_4;
-    let _smelt_tmp_5: Opts = Opts { status: Some(8.0), label: Some(JsString::from("fn")) };
+    let _smelt_tmp_5: Opts = Opts { status: Some(8.0), label: Some(smelt_text!("fn").clone()) };
     let _smelt_tmp_6: JsString = show_fn(&_smelt_tmp_5);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
-    _smelt_tmp_8 = Opts { status: Some(7.0), label: Some(JsString::from("opt")) };
+    _smelt_tmp_8 = Opts { status: Some(7.0), label: Some(smelt_text!("opt").clone()) };
     _smelt_tmp_9 = (show_optional)(Some(_smelt_tmp_8));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
-    _smelt_tmp_11 = Opts { status: Some(9.0), label: Some(JsString::from("req")) };
+    _smelt_tmp_11 = Opts { status: Some(9.0), label: Some(smelt_text!("req").clone()) };
     _smelt_tmp_12 = (show_required)(_smelt_tmp_11);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
-    _smelt_tmp_14 = Opts { status: None::<f64>, label: Some(JsString::from("partial")) };
+    _smelt_tmp_14 = Opts { status: None::<f64>, label: Some(smelt_text!("partial").clone()) };
     _smelt_tmp_15 = (show_required)(_smelt_tmp_14);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     _smelt_tmp_17 = (show_optional)(None);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     _smelt_tmp_19 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<Opts>| {
-    let mut item: SmeltElementRef<'_, Opts>;
+    let mut item: ::std::cell::Ref<'_, Opts>;
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: f64;
@@ -884,7 +898,7 @@ fn main() {
     _smelt_tmp_4 = closure_arg_0.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
-    item = closure_arg_0.element_ref(_smelt_tmp_3, || Default::default());
+    item = ::std::cell::Ref::map(closure_arg_0.borrow(), |smelt_list| &smelt_list[_smelt_tmp_3]);
     _smelt_tmp_6 = (*item).status.unwrap_or(0.0);
     sum = sum + _smelt_tmp_6;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
@@ -893,7 +907,7 @@ fn main() {
     });
     total = _smelt_tmp_19;
     _smelt_tmp_20 = Opts { status: Some(1.0), label: None::<JsString> };
-    _smelt_tmp_21 = Opts { status: Some(2.0), label: Some(JsString::from("two")) };
+    _smelt_tmp_21 = Opts { status: Some(2.0), label: Some(smelt_text!("two").clone()) };
     _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<Opts> = vec![_smelt_tmp_20, _smelt_tmp_21]; smelt_list_items });
     _smelt_tmp_23 = (total)(&_smelt_tmp_22);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_23))); };
@@ -909,9 +923,9 @@ use super::*;
 
 pub(crate) fn show_fn(opts: &Opts) -> JsString {
     let _smelt_tmp_1: f64 = opts.status.unwrap_or(0.0);
-    let _smelt_tmp_2: JsString = JsString::from("fn ") + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(" ");
-    let _smelt_tmp_4: JsString = opts.label.clone().unwrap_or(JsString::from("-"));
+    let _smelt_tmp_2: JsString = smelt_text!("fn ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + smelt_text!(" ");
+    let _smelt_tmp_4: JsString = opts.label.clone().unwrap_or(smelt_text!("-").clone());
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4;
     return _smelt_tmp_5;
 }

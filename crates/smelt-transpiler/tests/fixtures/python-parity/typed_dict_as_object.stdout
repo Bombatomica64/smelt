@@ -1,0 +1,19 @@
+ tags
+     'a'
+ id
+   1
+ inner
+   n
+     2
+['a'] {'id': 1, 'inner': {'n': 2}} 2 True True
+{'id': 1, 'inner': {'n': 2}, 'tags': ['q'], 'none': None} None True
+9 ['u'] 1 [('id', 9), ('inner', {'n': 2}), ('tags', ['u']), ('none', None)]
+{'id': 9, 'inner': {'n': 2}, 'none': None} True True True
+{'id': 9, 'inner': {'n': 2}, 'none': None, 'other': 4} 4 ['id', 'inner', 'none', 'other']
+9 {'id': 10, 'inner': {'n': 2}, 'none': None, 'other': 4} dict dict
+11 {'id': 11, 'inner': {'n': 2}, 'none': None, 'other': 4} {'id': 11, 'inner': {'n': 2}, 'none': None, 'other': 4} ['id', 'inner', 'none', 'other']
+99
+KeyError 'missing'
+[{'id': 11, 'inner': {'n': 99}, 'none': None, 'other': 4}, 1, 'x'] [True, False, False]
+{'inner': {'n': 3}, 'id': 7, 'extra': [1, 2]} 3 3 {"inner": {"n": 3}, "id": 7, "extra": [1, 2]} {"id": 11, "inner": {"n": 99}, "none": null, "other": 4}
+77

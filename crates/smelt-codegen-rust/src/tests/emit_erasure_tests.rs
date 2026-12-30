@@ -17,7 +17,8 @@ const entries = value as Entry<string>[];
 
     assert!(
         source.contains(
-            "let entries: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_src = "
+            "entries = Into::<SmeltList<_>>::into({ let smelt_src = "
+        ) && source.contains("let entries: SmeltList<SmeltUnknown>;"
         ) && source.contains(
             "SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id(), smelt_values.storage())"
         ),
@@ -128,7 +129,9 @@ function isNotOne(value: unknown): boolean {
     // reference identity for objects, value for primitives, NaN-unequal — NOT
     // SmeltUnknown's structural `==` (which `==`/`!=` and `isDeepEqual` use).
     assert!(
-        source.contains("value.js_strict_eq(&SmeltUnknown::String(\"trailing\".into()))"),
+        source.contains(
+            "value.js_strict_eq(&SmeltUnknown::String(smelt_text!(\"trailing\").clone()))"
+        ),
         "{source}"
     );
     assert!(

@@ -277,14 +277,7 @@ impl ModuleBuilder<'_> {
                     Some(ann) => this.annotation_to_hir(ann)?,
                     None => this.resolved_param_ty(p).or_else(|| {
                         this.omitted_argument_type(param_with_default.default.as_deref()?)
-                    }).ok_or_else(|| {
-                        SmeltError::type_constraint(
-                            this.span(p.range),
-                            format!(
-                                "parameter '{param_name_str}' must have an explicit type annotation"
-                            ),
-                        )
-                    })?,
+                    }).unwrap_or_else(|| this.unannotated_param_ty(p)),
                 };
 
                 // A parameter with a default takes `None` when the caller
@@ -326,6 +319,7 @@ impl ModuleBuilder<'_> {
             // the module (`lowering/deferred_bodies.rs`).
             let param_names = func.parameters.iter().map(|param| param.name().as_str()).collect::<Vec<_>>();
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
+            this.scope.named_values = Self::named_values(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
             let deferred = this.lower_or_defer_statements(func, &mut fn_body)?;

@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -786,6 +787,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -839,41 +853,37 @@ fn main() {
     let _smelt_tmp_24: f64;
     let _smelt_tmp_25: JsString;
     let _smelt_tmp_27: SmeltList<JsString>;
-    let _smelt_tmp_29: ::std::rc::Rc<dyn Fn(f64, f64, f64, &SmeltList<f64>) -> f64>;
     let _smelt_tmp_30: f64;
     let _smelt_tmp_32: SmeltList<JsString>;
-    let _smelt_tmp_33: ::std::rc::Rc<dyn Fn(JsString, f64, &SmeltList<JsString>) -> JsString>;
     let _smelt_tmp_35: f64;
     let _smelt_tmp_36: JsString;
     let _smelt_tmp_38: SmeltList<f64>;
-    let _smelt_tmp_39: ::std::rc::Rc<dyn Fn(f64, f64, &SmeltList<f64>) -> f64>;
-    let _smelt_tmp_41: ::std::rc::Rc<dyn Fn(f64, f64, f64, &SmeltList<f64>) -> f64>;
     let _smelt_tmp_42: f64;
-    let _smelt_tmp_7: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("ab"), JsString::from("c")]; smelt_list_items });
+    let _smelt_tmp_7: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("ab").clone(), smelt_text!("c").clone()]; smelt_list_items });
     let _smelt_tmp_8: SmeltList<JsString> = joined(&_smelt_tmp_7);
     first = _smelt_tmp_8;
-    _smelt_tmp_9 = { let smelt_unshift_item = JsString::from("start"); first.borrow_mut().insert(0, smelt_unshift_item); first.len() as f64 };
-    _smelt_tmp_10 = JsString::join(first.borrow().iter(), &JsString::from("|"));
+    _smelt_tmp_9 = { let smelt_unshift_item = smelt_text!("start").clone(); first.borrow_mut().insert(0, smelt_unshift_item); first.len() as f64 };
+    _smelt_tmp_10 = JsString::join(first.borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
-    _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
+    _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("b").clone()]; smelt_list_items });
     let _smelt_tmp_13: SmeltList<JsString> = shouted(&_smelt_tmp_12);
     second = _smelt_tmp_13;
-    _smelt_tmp_14 = { let smelt_unshift_item = JsString::from("start"); second.borrow_mut().insert(0, smelt_unshift_item); second.len() as f64 };
-    _smelt_tmp_15 = JsString::join(second.borrow().iter(), &JsString::from("|"));
+    _smelt_tmp_14 = { let smelt_unshift_item = smelt_text!("start").clone(); second.borrow_mut().insert(0, smelt_unshift_item); second.len() as f64 };
+    _smelt_tmp_15 = JsString::join(second.borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
-    _smelt_tmp_17 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("bc")]; smelt_list_items });
+    _smelt_tmp_17 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("bc").clone()]; smelt_list_items });
     let _smelt_tmp_18: SmeltList<JsString> = upper(&_smelt_tmp_17);
     third = _smelt_tmp_18;
-    _smelt_tmp_19 = { let smelt_unshift_item = JsString::from("start"); third.borrow_mut().insert(0, smelt_unshift_item); third.len() as f64 };
-    _smelt_tmp_20 = JsString::join(third.borrow().iter(), &JsString::from("|"));
+    _smelt_tmp_19 = { let smelt_unshift_item = smelt_text!("start").clone(); third.borrow_mut().insert(0, smelt_unshift_item); third.len() as f64 };
+    _smelt_tmp_20 = JsString::join(third.borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
-    _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("z")]; smelt_list_items });
+    _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("z").clone()]; smelt_list_items });
     let _smelt_tmp_23: SmeltList<JsString> = classified(&_smelt_tmp_22);
     fourth = _smelt_tmp_23;
-    _smelt_tmp_24 = { let smelt_unshift_item = JsString::from("start"); fourth.borrow_mut().insert(0, smelt_unshift_item); fourth.len() as f64 };
-    _smelt_tmp_25 = JsString::join(fourth.borrow().iter(), &JsString::from("|"));
+    _smelt_tmp_24 = { let smelt_unshift_item = smelt_text!("start").clone(); fourth.borrow_mut().insert(0, smelt_unshift_item); fourth.len() as f64 };
+    _smelt_tmp_25 = JsString::join(fourth.borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
-    _smelt_tmp_27 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("ab"), JsString::from("cde")]; smelt_list_items });
+    _smelt_tmp_27 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("ab").clone(), smelt_text!("cde").clone()]; smelt_list_items });
     let _smelt_tmp_28: SmeltList<f64> = widths(&_smelt_tmp_27);
     fifth = _smelt_tmp_28;
     _smelt_tmp_30 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
@@ -881,23 +891,15 @@ fn main() {
     _smelt_tmp_2
     }); fifth.borrow().iter().enumerate().fold(0.0, |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &fifth; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_30))); };
-    _smelt_tmp_32 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
-    _smelt_tmp_33 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: JsString = closure_arg_0 + &JsString::from("-");
-    _smelt_tmp_1
-    });
+    _smelt_tmp_32 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("b").clone()]; smelt_list_items });
     sixth = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: JsString = closure_arg_0 + &JsString::from("-");
+    let _smelt_tmp_1: JsString = closure_arg_0 + smelt_text!("-");
     _smelt_tmp_1
     }); let smelt_array = &_smelt_tmp_32; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_35 = { let smelt_unshift_item = JsString::from("start"); sixth.borrow_mut().insert(0, smelt_unshift_item); sixth.len() as f64 };
-    _smelt_tmp_36 = JsString::join(sixth.borrow().iter(), &JsString::from("|"));
+    _smelt_tmp_35 = { let smelt_unshift_item = smelt_text!("start").clone(); sixth.borrow_mut().insert(0, smelt_unshift_item); sixth.len() as f64 };
+    _smelt_tmp_36 = JsString::join(sixth.borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_36)); };
     _smelt_tmp_38 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
-    _smelt_tmp_39 = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
-    let step: f64 = closure_arg_0 * 2.0;
-    step
-    });
     seventh = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
     let step: f64 = closure_arg_0 * 2.0;
     step
@@ -918,30 +920,12 @@ fn main() {
 use super::*;
 
 pub(crate) fn joined(keys: &SmeltList<JsString>) -> SmeltList<JsString> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let mut ch: JsString;
-    let mut _smelt_tmp_4: usize;
-    let mut _smelt_tmp_5: bool;
-    let mut _smelt_tmp_7: f64;
-    let mut out: JsString = JsString::new();
-    let mut _smelt_tmp_3: usize = 0;
-    loop {
-    _smelt_tmp_4 = closure_arg_0.len();
-    _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-    if !(_smelt_tmp_5) { break; }
-    _smelt_tmp_7 = _smelt_tmp_3 as f64;
-    ch = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_7; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
-    out = out + &ch;
-    _smelt_tmp_3 = _smelt_tmp_3 + 1;
-    }
-    out
-    });
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let mut ch: JsString;
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_7: f64;
-    let mut out: JsString = JsString::new();
+    let mut out: JsString = smelt_text!("").clone();
     let mut _smelt_tmp_3: usize = 0;
     loop {
     _smelt_tmp_4 = closure_arg_0.len();
@@ -958,48 +942,28 @@ pub(crate) fn joined(keys: &SmeltList<JsString>) -> SmeltList<JsString> {
 }
 
 pub(crate) fn shouted(keys: &SmeltList<JsString>) -> SmeltList<JsString> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let mut out: JsString = closure_arg_0;
-    out = out + &JsString::from("!");
-    out
-    });
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let mut out: JsString = closure_arg_0;
-    out = out + &JsString::from("!");
+    out = out + smelt_text!("!");
     out
     }); let smelt_array = keys; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_2;
 }
 
 pub(crate) fn upper(keys: &SmeltList<JsString>) -> SmeltList<JsString> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: JsString;
-    _smelt_tmp_1 = closure_arg_0 + &JsString::from("?");
-    _smelt_tmp_1
-    });
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString;
-    _smelt_tmp_1 = closure_arg_0 + &JsString::from("?");
+    _smelt_tmp_1 = closure_arg_0 + smelt_text!("?");
     _smelt_tmp_1
     }); let smelt_array = keys; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_2;
 }
 
 pub(crate) fn classified(keys: &SmeltList<JsString>) -> SmeltList<JsString> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    match closure_arg_0.to_string_lossy().as_str() {
-        "a" => {
-    return JsString::from("A");
-        }
-        _ => {
-    return closure_arg_0;
-        }
-    }
-    });
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     match closure_arg_0.to_string_lossy().as_str() {
         "a" => {
-    return JsString::from("A");
+    return smelt_text!("A").clone();
         }
         _ => {
     return closure_arg_0;
@@ -1010,26 +974,6 @@ pub(crate) fn classified(keys: &SmeltList<JsString>) -> SmeltList<JsString> {
 }
 
 pub(crate) fn widths(keys: &SmeltList<JsString>) -> SmeltList<f64> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let mut ch: JsString;
-    let mut _smelt_tmp_4: usize;
-    let mut _smelt_tmp_5: bool;
-    let mut _smelt_tmp_6: f64;
-    let mut _smelt_tmp_8: f64;
-    let mut total: f64 = 0.0;
-    let mut _smelt_tmp_3: usize = 0;
-    loop {
-    _smelt_tmp_4 = closure_arg_0.len();
-    _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-    if !(_smelt_tmp_5) { break; }
-    _smelt_tmp_8 = _smelt_tmp_3 as f64;
-    ch = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_8; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
-    _smelt_tmp_6 = ch.len() as f64;
-    total = total + _smelt_tmp_6;
-    _smelt_tmp_3 = _smelt_tmp_3 + 1;
-    }
-    total
-    });
     let _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let mut ch: JsString;
     let mut _smelt_tmp_4: usize;

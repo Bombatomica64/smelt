@@ -22,10 +22,9 @@
     "packages/cli/src/index.ts": {
       "checker": {},
       "lowering": {
-        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 95,
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 96,
         "missing-stdlib: `X` is not modeled": 10,
         "unsupported-lowering: `X` of a specifier that is not a literal": 2,
-        "unsupported-lowering: array forEach statement receiver must be an array": 1,
         "unsupported-lowering: array push argument must match the array element type": 1,
         "unsupported-lowering: dynamic computed and this-parameter interface methods are not lowered yet": 1,
         "missing-stdlib: modeled host module `X` does not model the export `X`": 1,
@@ -36,9 +35,8 @@
     "packages/cli/src/commands/status/index.ts": {
       "checker": {},
       "lowering": {
-        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 40,
+        "missing-stdlib: unresolved package `X`: not a source file and not a modeled host module": 41,
         "missing-stdlib: `X` is not modeled": 2,
-        "unsupported-lowering: array forEach statement receiver must be an array": 1,
         "unsupported-lowering: the module binding `X` is read where Smelt has neither a slot nor an item for its value": 1
       }
     },
@@ -83,10 +81,11 @@
         "import-not-found": 1
       },
       "lowering": {
-        "type-constraint: function 'X' must have an explicit return type annotation": 3,
-        "type-constraint: parameter 'X' must have an explicit type annotation": 7,
-        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 3,
-        "type-constraint: parameter 'X' in 'X' must have a type annotation": 4,
+        "type-constraint: method 'X' must have an explicit return type annotation": 6,
+        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 5,
+        "type-constraint: function 'X' must have an explicit return type annotation": 4,
+        "unsupported-lowering: parameter 'X' admits None and defaults to something else; Smelt cannot tell an omitted argument from None there": 3,
+        "unsupported-lowering: unknown class field `X`": 3,
         "unsupported-lowering: class 'X': multiple inheritance needs every base to be a class of this module; 'X' is not": 1
       }
     },
@@ -94,23 +93,26 @@
       "checker": {},
       "lowering": {
         "type-constraint: function 'X' must have an explicit return type annotation": 4,
-        "type-constraint: parameter 'X' must have an explicit type annotation": 2,
+        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 1,
         "unsupported-lowering: generator function 'X' needs an `X` or `X` return annotation": 1
       }
     },
     "dashboard/accesso.py": {
       "checker": {},
       "lowering": {
-        "type-constraint: parameter 'X' must have an explicit type annotation": 4,
-        "type-constraint: function 'X' must have an explicit return type annotation": 2
+        "type-constraint: function 'X' must have an explicit return type annotation": 2,
+        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 1,
+        "unsupported-lowering: a value of type `X` has no known method `X`: annotate it": 1,
+        "unsupported-lowering: parameter 'X' admits None and defaults to something else; Smelt cannot tell an omitted argument from None there": 1,
+        "unsupported-lowering: unresolved name 'X'": 1
       }
     },
     "dashboard/api.py": {
       "checker": {},
       "lowering": {
-        "type-constraint: parameter 'X' must have an explicit type annotation": 3,
         "type-constraint: function 'X' must have an explicit return type annotation": 2,
-        "type-constraint: parameter 'X' in 'X' must have a type annotation": 1
+        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 1,
+        "unsupported-lowering: parameter 'X' admits None and defaults to something else; Smelt cannot tell an omitted argument from None there": 1
       }
     }
   }

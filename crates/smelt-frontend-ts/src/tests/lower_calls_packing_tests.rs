@@ -1478,10 +1478,10 @@ const checkFinite = take(isFinite);
         }
     }
     for expected in [
-        PrimitiveCastOp::ToJsNumber, // Number
-        PrimitiveCastOp::ToString,   // String
-        PrimitiveCastOp::ToBool,     // Boolean
-        PrimitiveCastOp::ParseFloat, // parseFloat
+        PrimitiveCastOp::NumberOfAny, // Number
+        PrimitiveCastOp::ToString,    // String
+        PrimitiveCastOp::ToBool,      // Boolean
+        PrimitiveCastOp::ParseFloat,  // parseFloat
     ] {
         ensure!(cast_ops.contains(&expected), "missing cast op {expected:?}");
     }
@@ -1517,7 +1517,7 @@ const finite = [1, 2, 3].filter(isFinite);
 
     // Every array callback method must have lowered (no unresolved blockers),
     // and the synthesized callbacks must carry the concrete coercion ops.
-    let has_to_js_number = body
+    let has_number_of_any = body
         .exprs
         .iter()
         .filter_map(|expr| match &expr.kind {
@@ -1529,15 +1529,15 @@ const finite = [1, 2, 3].filter(isFinite);
                 matches!(
                     inner.kind,
                     ExprKind::PrimitiveCast {
-                        op: PrimitiveCastOp::ToJsNumber,
+                        op: PrimitiveCastOp::NumberOfAny,
                         ..
                     }
                 )
             })
         });
     ensure!(
-        has_to_js_number,
-        "map(Number) callback did not lower to a ToJsNumber cast"
+        has_number_of_any,
+        "map(Number) callback did not lower to a NumberOfAny cast"
     );
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     Ok(())
@@ -6589,15 +6589,7 @@ const objectPatternMatches = patterns.delimiter.test(text);
     let stateless = body
         .exprs
         .iter()
-        .filter(|expr| {
-            matches!(
-                expr.kind,
-                ExprKind::RegexIsMatch {
-                    op: smelt_hir::RegexMatchOp::Search,
-                    ..
-                }
-            )
-        })
+        .filter(|expr| matches!(expr.kind, ExprKind::RegexIsMatch { .. }))
         .count();
     let stateful = body
         .exprs

@@ -506,14 +506,9 @@ impl ModuleBuilder<'_> {
         let Some(method) = NumericFormatMethod::from_js_name(&member.property.name) else {
             return Ok(None);
         };
-        let operand = self.expression(&member.object, body)?;
-        let operand = self.narrowed_receiver(operand, body);
-        if !matches!(
-            self.ctx.krate.types.get(Self::expr_ty(body, operand)),
-            Some(Type::Int | Type::Float)
-        ) {
+        let Some((operand, asked)) = self.numeric_receiver(member, body)? else {
             return Ok(None);
-        }
+        };
         if call.arguments.len() > 1 {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -537,9 +532,54 @@ impl ModuleBuilder<'_> {
             None => None,
         };
         let span = self.span(call.span.start, call.span.end);
-        Ok(Some(
-            self.numeric_format_expr(method, operand, digits, span, body),
-        ))
+        let text = self.numeric_format_expr(method, operand, digits, span, body);
+        Ok(Some(self.where_asked(asked, text, call.span, body)))
+    }
+
+    /// The number a method called as `member` runs on, and for `x?.method()` over an
+    /// `x` that may be absent, that `x`; `None` for any other receiver.
+    fn numeric_receiver(
+        &mut self,
+        member: &oxc::ast::ast::StaticMemberExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<(smelt_hir::ExprId, Option<smelt_hir::ExprId>)>, SmeltError> {
+        let receiver = self.expression(&member.object, body)?;
+        let receiver = self.narrowed_receiver(receiver, body);
+        let ty = Self::expr_ty(body, receiver);
+        let present = if member.optional {
+            self.optional_receiver_inner_type(ty)
+        } else {
+            ty
+        };
+        if !matches!(
+            self.ctx.krate.types.get(present),
+            Some(Type::Int | Type::Float)
+        ) {
+            return Ok(None);
+        }
+        if present == ty {
+            return Ok(Some((receiver, None)));
+        }
+        let span = member.object.span();
+        let operand = body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: receiver },
+            ty: present,
+            span: self.span(span.start, span.end),
+        });
+        Ok(Some((operand, Some(receiver))))
+    }
+
+    /// `answer`, or `undefined` where the `asked` receiver of a `?.` is absent.
+    fn where_asked(
+        &mut self,
+        asked: Option<smelt_hir::ExprId>,
+        answer: smelt_hir::ExprId,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        asked.map_or(answer, |receiver| {
+            self.wrap_optional_receiver_method(receiver, answer, span, body)
+        })
     }
 
     /// Lower `x.toLocaleString(locale?)` on a numeric receiver to
@@ -552,14 +592,9 @@ impl ModuleBuilder<'_> {
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let operand = self.expression(&member.object, body)?;
-        let operand = self.narrowed_receiver(operand, body);
-        if !matches!(
-            self.ctx.krate.types.get(Self::expr_ty(body, operand)),
-            Some(Type::Int | Type::Float)
-        ) {
+        let Some((operand, asked)) = self.numeric_receiver(member, body)? else {
             return Ok(None);
-        }
+        };
         if call.arguments.len() > 1 {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -583,11 +618,12 @@ impl ModuleBuilder<'_> {
             None => None,
         };
         let string_ty = self.ctx.krate.types.intern(Type::String);
-        Ok(Some(body.push_expr(Expr {
+        let text = body.push_expr(Expr {
             kind: ExprKind::NumberToLocaleString { operand, locale },
             ty: string_ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        });
+        Ok(Some(self.where_asked(asked, text, call.span, body)))
     }
 
     /// Push a [`ExprKind::NumericFormat`] over a numeric `operand`.

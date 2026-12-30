@@ -435,6 +435,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -892,6 +893,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -1651,27 +1665,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     smart = _smelt_tmp_7;
     _smelt_tmp_9 = ({ let smelt_field = smart.0.borrow().greet.clone(); smelt_field })();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
-    smart.0.borrow_mut().name = JsString::from("later");
+    smart.0.borrow_mut().name = smelt_text!("later").clone();
     _smelt_tmp_12 = ({ let smelt_field = smart.0.borrow().greet.clone(); smelt_field })();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
-    let _smelt_tmp_14: App = App::new(JsString::from("/api"));
+    let _smelt_tmp_14: App = App::new(smelt_text!("/api").clone());
     app = _smelt_tmp_14;
-    _smelt_tmp_16 = ({ let smelt_field = app.0.borrow().add.clone(); smelt_field })(JsString::from("/users"));
-    _smelt_tmp_18 = ({ let smelt_field = app.0.borrow().add.clone(); smelt_field })(JsString::from("/posts"));
+    _smelt_tmp_16 = ({ let smelt_field = app.0.borrow().add.clone(); smelt_field })(smelt_text!("/users").clone());
+    _smelt_tmp_18 = ({ let smelt_field = app.0.borrow().add.clone(); smelt_field })(smelt_text!("/posts").clone());
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_16), smelt_console_number(_smelt_tmp_18))); };
-    _smelt_tmp_21 = ({ let smelt_field = app.0.borrow().handle.clone(); smelt_field })(JsString::from("/users"));
-    _smelt_tmp_23 = ({ let smelt_field = app.0.borrow().handle.clone(); smelt_field })(JsString::from("/nope"));
+    _smelt_tmp_21 = ({ let smelt_field = app.0.borrow().handle.clone(); smelt_field })(smelt_text!("/users").clone());
+    _smelt_tmp_23 = ({ let smelt_field = app.0.borrow().handle.clone(); smelt_field })(smelt_text!("/nope").clone());
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_21), SmeltFormatArg::Text(&_smelt_tmp_23)]); };
     let _smelt_tmp_25: PlainApp = PlainApp::new();
     plain = _smelt_tmp_25;
-    _smelt_tmp_27 = ({ let smelt_field = plain.0.borrow().add.clone(); smelt_field })(JsString::from("a"));
-    _smelt_tmp_29 = ({ let smelt_field = plain.0.borrow().handle.clone(); smelt_field })(JsString::from("a"));
+    _smelt_tmp_27 = ({ let smelt_field = plain.0.borrow().add.clone(); smelt_field })(smelt_text!("a").clone());
+    _smelt_tmp_29 = ({ let smelt_field = plain.0.borrow().handle.clone(); smelt_field })(smelt_text!("a").clone());
     _smelt_tmp_30 = plain.0.borrow().routes.len() as f64;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_29), SmeltFormatArg::Number(_smelt_tmp_30)]); };
     let _smelt_tmp_32: DoubleTally = DoubleTally::new();
     tally = _smelt_tmp_32;
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(tally.0.borrow().total), tally.0.borrow().history.clone(), tally.0.borrow().doubled)); };
-    let _smelt_tmp_34: Point4 = Point4::new(JsString::from("p"));
+    let _smelt_tmp_34: Point4 = Point4::new(smelt_text!("p").clone());
     p4 = _smelt_tmp_34;
     let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_console_number(p4.x), smelt_console_number(p4.y), smelt_console_number(p4.z), smelt_console_number(p4.w), p4.tag)); };
     let _smelt_tmp_36: FromThree = FromThree::new();
@@ -1679,14 +1693,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_37: f64 = counter.next();
     let _smelt_tmp_38: f64 = counter.next();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_37), smelt_console_number(_smelt_tmp_38))); };
-    let _smelt_tmp_40: Named = Named::new(JsString::from("forwarded"));
+    let _smelt_tmp_40: Named = Named::new(smelt_text!("forwarded").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_40.label)); };
     let _smelt_tmp_42: RoutedApp = RoutedApp::new();
     routed = _smelt_tmp_42;
-    let _smelt_tmp_43: RoutedApp = routed.on_error(JsString::from("custom"));
+    let _smelt_tmp_43: RoutedApp = routed.on_error(smelt_text!("custom").clone());
     let _smelt_tmp_44: JsString = routed.describe();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_44)); };
-    let _smelt_tmp_46: RoutedApp = routed.on_error(JsString::from("again"));
+    let _smelt_tmp_46: RoutedApp = routed.on_error(smelt_text!("again").clone());
     let _smelt_tmp_47: JsString = _smelt_tmp_46.describe();
     let _smelt_tmp_48: JsString = routed.describe();
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_47), SmeltFormatArg::Text(&_smelt_tmp_48)]); };
@@ -1696,13 +1710,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl Greeter {
     fn new() -> Self {
     let mut this: Self = Greeter(::std::rc::Rc::new(::std::cell::RefCell::new(GreeterInner { name: JsString::new(), msg: JsString::new(), greet: { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> JsString> = ::std::rc::Rc::new(move || -> JsString { JsString::new() }); smelt_default_callback } })));
-    this.0.borrow_mut().name = JsString::new();
-    this.0.borrow_mut().msg = JsString::from("x");
+    this.0.borrow_mut().name = smelt_text!("").clone();
+    this.0.borrow_mut().msg = smelt_text!("x").clone();
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move || {
-    let _smelt_tmp_1: JsString = JsString::from("base:") + &(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().name).clone());
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(":");
+    let _smelt_tmp_1: JsString = smelt_text!("base:").clone() + &(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().name).clone());
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!(":");
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().msg).clone());
     _smelt_tmp_3
     }
@@ -1717,19 +1731,19 @@ impl SmartGreeter {
     let mut this: Self = SmartGreeter(::std::rc::Rc::new(::std::cell::RefCell::new(SmartGreeterInner { __smelt_base: GreeterInner { name: JsString::new(), msg: JsString::new(), greet: { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> JsString> = ::std::rc::Rc::new(move || -> JsString { JsString::new() }); smelt_default_callback } } })));
     let _smelt_tmp_1: Self = Self::__smelt_init_Greeter(this);
     this = _smelt_tmp_1;
-    this.0.borrow_mut().msg = JsString::from("hi");
-    this.0.borrow_mut().name = JsString::from("smart");
+    this.0.borrow_mut().msg = smelt_text!("hi").clone();
+    this.0.borrow_mut().name = smelt_text!("smart").clone();
     return this;
     }
     fn __smelt_init_Greeter(smelt_receiver: Self) -> Self {
     let mut this: Self = smelt_receiver;
-    this.0.borrow_mut().name = JsString::new();
-    this.0.borrow_mut().msg = JsString::from("x");
+    this.0.borrow_mut().name = smelt_text!("").clone();
+    this.0.borrow_mut().msg = smelt_text!("x").clone();
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move || {
-    let _smelt_tmp_1: JsString = JsString::from("base:") + &(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().name).clone());
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(":");
+    let _smelt_tmp_1: JsString = smelt_text!("base:").clone() + &(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().name).clone());
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!(":");
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().msg).clone());
     _smelt_tmp_3
     }
@@ -1746,8 +1760,8 @@ impl AppBase {
     let mut this: Self = AppBase(::std::rc::Rc::new(::std::cell::RefCell::new(AppBaseInner { routes: SmeltList::new(Vec::<JsString>::new()), prefix: JsString::new(), add: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, handle: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })));
     let _smelt_tmp_2: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     this.0.borrow_mut().routes = _smelt_tmp_2;
-    this.0.borrow_mut().prefix = JsString::new();
-    let _smelt_tmp_3: JsString = JsString::from("base constructor for ") + &label;
+    this.0.borrow_mut().prefix = smelt_text!("").clone();
+    let _smelt_tmp_3: JsString = smelt_text!("base constructor for ").clone() + &label;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     _smelt_tmp_5 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
@@ -1766,7 +1780,7 @@ impl AppBase {
     let mut _smelt_tmp_5: JsString;
     let full: JsString = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone() + &closure_arg_0;
     let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full);
-    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { JsString::from("hit ") + &full } else { JsString::from("miss ") + &full };
+    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { smelt_text!("hit ").clone() + &full } else { smelt_text!("miss ").clone() + &full };
     _smelt_tmp_5
     }
 });
@@ -1778,7 +1792,7 @@ impl AppBase {
 impl App {
     fn new(prefix: JsString) -> Self {
     let mut this: Self = App(::std::rc::Rc::new(::std::cell::RefCell::new(AppInner { __smelt_base: AppBaseInner { routes: SmeltList::new(Vec::<JsString>::new()), prefix: JsString::new(), add: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, handle: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } } })));
-    let _smelt_tmp_2: Self = Self::__smelt_init_AppBase(this, JsString::from("app"));
+    let _smelt_tmp_2: Self = Self::__smelt_init_AppBase(this, smelt_text!("app").clone());
     this = _smelt_tmp_2;
     this.0.borrow_mut().prefix = prefix;
     return this;
@@ -1789,8 +1803,8 @@ impl App {
     let mut this: Self = smelt_receiver;
     let _smelt_tmp_2: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     this.0.borrow_mut().routes = _smelt_tmp_2;
-    this.0.borrow_mut().prefix = JsString::new();
-    let _smelt_tmp_3: JsString = JsString::from("base constructor for ") + &label;
+    this.0.borrow_mut().prefix = smelt_text!("").clone();
+    let _smelt_tmp_3: JsString = smelt_text!("base constructor for ").clone() + &label;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     _smelt_tmp_5 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
@@ -1809,7 +1823,7 @@ impl App {
     let mut _smelt_tmp_5: JsString;
     let full: JsString = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone() + &closure_arg_0;
     let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full);
-    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { JsString::from("hit ") + &full } else { JsString::from("miss ") + &full };
+    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { smelt_text!("hit ").clone() + &full } else { smelt_text!("miss ").clone() + &full };
     _smelt_tmp_5
     }
 });
@@ -1821,9 +1835,9 @@ impl App {
 impl PlainApp {
     fn new() -> Self {
     let mut this: Self = PlainApp(::std::rc::Rc::new(::std::cell::RefCell::new(PlainAppInner { __smelt_base: AppBaseInner { routes: SmeltList::new(Vec::<JsString>::new()), prefix: JsString::new(), add: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, handle: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } } })));
-    let _smelt_tmp_1: Self = Self::__smelt_init_AppBase(this, JsString::from("plain"));
+    let _smelt_tmp_1: Self = Self::__smelt_init_AppBase(this, smelt_text!("plain").clone());
     this = _smelt_tmp_1;
-    this.0.borrow_mut().prefix = JsString::from("#");
+    this.0.borrow_mut().prefix = smelt_text!("#").clone();
     return this;
     }
     fn __smelt_init_AppBase(smelt_receiver: Self, label: JsString) -> Self {
@@ -1832,8 +1846,8 @@ impl PlainApp {
     let mut this: Self = smelt_receiver;
     let _smelt_tmp_2: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     this.0.borrow_mut().routes = _smelt_tmp_2;
-    this.0.borrow_mut().prefix = JsString::new();
-    let _smelt_tmp_3: JsString = JsString::from("base constructor for ") + &label;
+    this.0.borrow_mut().prefix = smelt_text!("").clone();
+    let _smelt_tmp_3: JsString = smelt_text!("base constructor for ").clone() + &label;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     _smelt_tmp_5 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
@@ -1852,7 +1866,7 @@ impl PlainApp {
     let mut _smelt_tmp_5: JsString;
     let full: JsString = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone() + &closure_arg_0;
     let _smelt_tmp_4: bool = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes.borrow().contains(&full);
-    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { JsString::from("hit ") + &full } else { JsString::from("miss ") + &full };
+    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { smelt_text!("hit ").clone() + &full } else { smelt_text!("miss ").clone() + &full };
     _smelt_tmp_5
     }
 });
@@ -1867,7 +1881,7 @@ impl Tally {
     let mut this: Self = Tally(::std::rc::Rc::new(::std::cell::RefCell::new(TallyInner { total: 0.0, history: JsString::new() })));
     this.0.borrow_mut().total = 0.0;
     let _ = this.bump(seed);
-    _smelt_tmp_3 = JsString::from("seeded ") + &JsString::from(smelt_number_to_string(this.0.borrow().total));
+    _smelt_tmp_3 = smelt_text!("seeded ").clone() + &JsString::from(smelt_number_to_string(this.0.borrow().total));
     this.0.borrow_mut().history = _smelt_tmp_3;
     return this;
     }
@@ -1892,7 +1906,7 @@ impl DoubleTally {
     let mut this: Self = smelt_receiver;
     this.0.borrow_mut().total = 0.0;
     let _ = this.bump(seed);
-    _smelt_tmp_3 = JsString::from("seeded ") + &JsString::from(smelt_number_to_string(this.0.borrow().total));
+    _smelt_tmp_3 = smelt_text!("seeded ").clone() + &JsString::from(smelt_number_to_string(this.0.borrow().total));
     this.0.borrow_mut().history = _smelt_tmp_3;
     return this;
     }
@@ -2014,8 +2028,8 @@ impl Named {
 impl Router {
     fn new() -> Self {
     let mut this: Self = Router(::std::rc::Rc::new(::std::cell::RefCell::new(RouterInner { label: JsString::new(), handler: JsString::new() })));
-    this.0.borrow_mut().label = JsString::from("r");
-    this.0.borrow_mut().handler = JsString::from("default");
+    this.0.borrow_mut().label = smelt_text!("r").clone();
+    this.0.borrow_mut().handler = smelt_text!("default").clone();
     return this;
     }
     fn on_error(&self, handler: JsString) -> Router {
@@ -2023,7 +2037,7 @@ impl Router {
     return self.clone();
     }
     fn describe(&self) -> JsString {
-    let _smelt_tmp_1: JsString = self.0.borrow().label.clone() + &JsString::from(":");
+    let _smelt_tmp_1: JsString = self.0.borrow().label.clone() + smelt_text!(":");
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &self.0.borrow().handler;
     return _smelt_tmp_2;
     }
@@ -2034,13 +2048,13 @@ impl RoutedApp {
     let mut this: Self = RoutedApp(::std::rc::Rc::new(::std::cell::RefCell::new(RoutedAppInner { __smelt_base: RouterInner { label: JsString::new(), handler: JsString::new() } })));
     let _smelt_tmp_1: Self = Self::__smelt_init_Router(this);
     this = _smelt_tmp_1;
-    this.0.borrow_mut().label = JsString::from("app");
+    this.0.borrow_mut().label = smelt_text!("app").clone();
     return this;
     }
     fn __smelt_init_Router(smelt_receiver: Self) -> Self {
     let mut this: Self = smelt_receiver;
-    this.0.borrow_mut().label = JsString::from("r");
-    this.0.borrow_mut().handler = JsString::from("default");
+    this.0.borrow_mut().label = smelt_text!("r").clone();
+    this.0.borrow_mut().handler = smelt_text!("default").clone();
     return this;
     }
     fn on_error(&self, handler: JsString) -> RoutedApp {
@@ -2048,7 +2062,7 @@ impl RoutedApp {
     return self.clone();
     }
     fn describe(&self) -> JsString {
-    let _smelt_tmp_1: JsString = self.0.borrow().label.clone() + &JsString::from(":");
+    let _smelt_tmp_1: JsString = self.0.borrow().label.clone() + smelt_text!(":");
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &self.0.borrow().handler;
     return _smelt_tmp_2;
     }

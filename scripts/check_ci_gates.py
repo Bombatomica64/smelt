@@ -11,6 +11,7 @@ import os
 import pathlib
 import re
 import sys
+import tomllib
 
 import ci_affected_packages
 import readme_results
@@ -59,6 +60,13 @@ ERASURE_BASELINE = re.compile(r"blocker-logs/(?:smelt-unknown|typedness)-baselin
 ERASURE_BASELINES = sorted({row[1] for row in (*readme_results.TYPEDNESS_BASELINES,
                                                *readme_results.UNKNOWN_BASELINES)}
                            | {"blocker-logs/typedness-baseline-python.json"})
+
+# The parity manifest (tests/common/parity_cache.rs) lets a run skip checks that
+# main's FULL run passed. It may only be read by an unlabelled pull request, and
+# only be saved from main after every shard passed.
+MANIFEST_READ_IF = "if: ${{ github.event_name == 'pull_request' && needs.build.outputs.full == 'false' }}"
+MANIFEST_SAVE_IF = "if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
+MANIFEST_JOB = "parity-manifest"
 
 # The selector of the one test binary that holds every runtime tier.
 TIER_FILTER = "binary_id(smelt-codegen-rust::runtime_tiers)"
@@ -173,9 +181,35 @@ def compile_violations(jobs):
     return found
 
 
+def parity_manifest_violations(name, text):
+    """Where a workflow could skip parity checks, or list ones main never passed."""
+    found = []
+    if re.search(r"\bSMELT_PARITY_CACHE\b", text):
+        found.append(f"{name}: sets SMELT_PARITY_CACHE; the mutable parity cache stays off in CI")
+    head, *_ = text.split("\njobs:\n", 1)
+    if "SMELT_PARITY_MANIFEST_READ" in head:
+        found.append(f"{name}: reads the parity manifest in every job")
+    for job, block in job_blocks(text).items():
+        settings, *steps = re.split(r"(?m)^      - ", block)
+        if "SMELT_PARITY_MANIFEST_READ" in settings:
+            found.append(f"{name}: job `{job}` reads the parity manifest in every run")
+        for step in steps:
+            if "SMELT_PARITY_MANIFEST_READ" in step and MANIFEST_READ_IF not in step:
+                found.append(f"{name}: job `{job}` reads the parity manifest outside an unlabelled "
+                             f"pull request (`{MANIFEST_READ_IF}`)")
+            if re.search(r"uses: actions/cache(?:/save)?@", step) and "target/parity" in step \
+                    and (name, job) != ("ci.yml", MANIFEST_JOB):
+                found.append(f"{name}: job `{job}` saves a parity manifest; only `{MANIFEST_JOB}` may")
+        if (name, job) == ("ci.yml", MANIFEST_JOB) \
+                and ("\n    needs: test\n" not in settings or f"\n    {MANIFEST_SAVE_IF}\n" not in settings):
+            found.append(f"ci.yml: job `{MANIFEST_JOB}` saves a manifest that main's test shards did not all "
+                         f"pass (`needs: test`, `{MANIFEST_SAVE_IF}`)")
+    return found
+
+
 def workflow_violations(name, text):
     """Rules on one workflow's text."""
-    found = pin_violations(name, text)
+    found = pin_violations(name, text) + parity_manifest_violations(name, text)
     for match in re.finditer(r"^\s+continue-on-error:", text, re.MULTILINE):
         step = step_id_of(text, match.start())
         if (name, step) not in ALLOWED_CONTINUE_ON_ERROR:
@@ -197,8 +231,12 @@ def workflow_violations(name, text):
     if "cargo test --doc" not in build:
         found.append("ci.yml: job `build` no longer runs the doctests nextest skips")
     test = jobs.get("test", "")
-    if "ci_test_shard.py serial" not in test or "ci_test_shard.py filter" not in test:
-        found.append("ci.yml: job `test` no longer runs the process-shared binaries it excludes")
+    shards = re.search(r"shard: \[([\d, ]+)\]", test)
+    total = len(shards.group(1).split(",")) if shards else 0
+    run = re.search(r"cargo nextest run (?:.*\\\n)*.*", test)
+    if run is None or f"--partition slice:${{{{ matrix.shard }}}}/{total} " not in run.group() + " " \
+            or re.search(r" -E | --filter", run.group()):
+        found.append("ci.yml: job `test` no longer runs every archived test on one of its shards")
     if "cargo fmt --all -- --check" not in jobs.get("ci-gates", ""):
         found.append("ci.yml: job `ci-gates` no longer checks formatting")
     if "scripts/publish-crates.sh" not in jobs.get("package", ""):
@@ -335,6 +373,52 @@ def uncovered_reads(root: pathlib.Path) -> list[str]:
     ]
 
 
+def workspace_metadata(root: pathlib.Path) -> dict:
+    """What `cargo metadata --no-deps` says of the members and what they depend on.
+
+    Read from the manifests, since the gates run before Rust is set up.
+    """
+    packages = []
+    for member in tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["members"]:
+        path = root / member / "Cargo.toml"
+        manifest = tomllib.loads(path.read_text(encoding="utf-8"))
+        tables = [manifest, *manifest.get("target", {}).values()]
+        packages.append({
+            "id": member, "name": manifest["package"]["name"], "manifest_path": str(path),
+            "dependencies": [
+                {"name": name} for table in tables
+                for kind in ("dependencies", "dev-dependencies", "build-dependencies")
+                for name in table.get(kind, {})
+            ],
+        })
+    return {"workspace_root": str(root), "workspace_members": [p["id"] for p in packages],
+            "packages": packages}
+
+
+def uncovered_sibling_reads(root: pathlib.Path) -> list[str]:
+    """Reads of another crate's file that a change of the file would not test.
+
+    Scans the members' Rust sources (test fixtures aside) for a string literal
+    naming a path in another crate: `"../../smelt-mir/x"` or `"crates/smelt-mir/x"`.
+    The reader must be among the packages a change of that path selects, by a
+    dependency or by a `PATH_RULES` entry.
+    """
+    directories, dependents = ci_affected_packages.workspace_graph(workspace_metadata(root))
+    crates = "|".join(sorted(re.escape(entry.name) for entry in (root / "crates").iterdir()))
+    literal = re.compile(rf'"(?:/?(?:\.\./)+(?:crates/)?|crates/)((?:{crates})/[^"]*)"')
+    found = set()
+    for reader, directory in directories.items():
+        for path in (root / directory).glob("**/*.rs"):
+            if "fixtures" in path.relative_to(root).parts:
+                continue
+            for match in literal.finditer(path.read_text(encoding="utf-8", errors="replace")):
+                read = f"crates/{match.group(1)}"
+                if reader not in ci_affected_packages.select([read], directories, dependents)[1]:
+                    found.add(f"{reader} reads `{read}`, but a change there does not select it: add "
+                              "it to PATH_RULES (scripts/ci_affected_packages.py)")
+    return sorted(found)
+
+
 def main():
     """Check the repository the script lives in; return the exit status."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -371,6 +455,7 @@ def main():
               encoding="utf-8") as handle:
         violations += examples_erasure_violations(json.load(handle))
     violations += uncovered_reads(pathlib.Path(root))
+    violations += uncovered_sibling_reads(pathlib.Path(root))
     for name in readme_results.stale_tables(root):
         violations.append(f"README.md: the `{name}` results table differs from its pins and "
                           "baselines; run `python3 scripts/readme_results.py --write`")

@@ -50,9 +50,15 @@ pub(super) enum TagReading {
     Text,
     /// Its JavaScript number.
     Number,
+    /// The number it is as the key of an element.
+    Key,
     /// The whole part of its JavaScript number.
     Integer,
 }
+
+/// What a `bigint` gives where a number is needed: the `TypeError` of a value of
+/// the wrong type.
+const NO_NUMBER: &str = "smelt_bigint_type_error(\"Cannot convert a BigInt value to a number\")";
 
 impl FunctionEmitter<'_> {
     /// Whether `ty` is the JavaScript `bigint` type.
@@ -95,14 +101,13 @@ impl FunctionEmitter<'_> {
                 "value.truthy()",
             ),
             TagReading::Text => ("value.to_string()", "value.to_string()"),
-            TagReading::Number => ("smelt_bigint_to_number(&value)", "value.to_js_number()"),
-            TagReading::Integer => (
-                "smelt_bigint_to_number(&value) as i64",
-                "value.to_js_number() as i64",
-            ),
+            TagReading::Number => (NO_NUMBER, "value.to_js_number()"),
+            TagReading::Key => ("smelt_bigint_to_number(&value)", "value.to_js_number()"),
+            TagReading::Integer => (NO_NUMBER, "value.to_js_number() as i64"),
         };
         let mut arms = self.bigint_unknown_arm(&format!(
-            "{open}SmeltUnknown::BigInt(value){close} => {bigint},"
+            "{open}SmeltUnknown::BigInt({}){close} => {bigint},",
+            if bigint == NO_NUMBER { "_" } else { "value" }
         ));
         if self.context.demand().has(Need::PyValue) {
             arms.push_str(&format!(
@@ -119,7 +124,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn boxed_primitive_arm(&self, reading: TagReading) -> String {
         let read = match reading {
             TagReading::Text => "smelt_erased_to_js_string(&smelt_primitive).to_string()",
-            TagReading::Number => "smelt_unknown_to_number(&smelt_primitive)",
+            TagReading::Number | TagReading::Key => "smelt_unknown_to_number(&smelt_primitive)",
             TagReading::Integer => "smelt_unknown_to_number(&smelt_primitive) as i64",
             TagReading::Truth => return String::new(),
         };
@@ -501,8 +506,8 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(operand)?.as_cast_operand()
             )),
             Some(Type::String | Type::PyStr) => RustExpr::chain(format!(
-                "smelt_bigint_from_string(&{})",
-                self.operand_expr(operand)?.tight()
+                "smelt_bigint_from_string({})",
+                self.operand_expr(operand)?.looked_at().delimited()
             )),
             // `BigInt(true)` is `1n`; a boolean never throws.
             Some(Type::Bool) => RustExpr::loose(format!(

@@ -35,18 +35,13 @@ impl FunctionEmitter<'_> {
         default: Option<smelt_mir::BlockId>,
         out: &mut String,
     ) -> Result<(), EmitError> {
-        let scrutinee_text = self.match_scrutinee_expr(scrutinee)?;
-        let scrutinee_ty = self.operand_ty(scrutinee)?;
         let join = match self.match_join(arms, default)? {
             Some(join) => Some(MatchJoin::Hoisted(join)),
             None => match_block
                 .and_then(|block| self.branch_region_join(block, &match_targets(arms, default)))
                 .map(MatchJoin::Region),
         };
-        out.push_str(&format!(
-            "    match {scrutinee_text} {{\n",
-            scrutinee_text = scrutinee_text.delimited()
-        ));
+        let labels = self.open_match(scrutinee, arms, out)?;
         let match_declared = self.declared_scope();
         // Without a join each arm renders its own tail, so the match diverges
         // only when every arm *and* the catch-all diverge. Track it across
@@ -58,7 +53,7 @@ impl FunctionEmitter<'_> {
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, scrutinee_ty)
+                self.match_label_text_for_scrutinee(&arm.label, labels)
             ));
             let arm_flow = self.emit_match_arm(self.block(arm.target)?, join, out)?;
             arms_diverge = arms_diverge && arm_flow.diverges();
@@ -221,17 +216,12 @@ impl FunctionEmitter<'_> {
         out: &mut String,
         visited: &BlockIdSet,
     ) -> Result<(), EmitError> {
-        let scrutinee_text = self.match_scrutinee_expr(scrutinee)?;
-        let scrutinee_ty = self.operand_ty(scrutinee)?;
-        out.push_str(&format!(
-            "    match {scrutinee_text} {{\n",
-            scrutinee_text = scrutinee_text.delimited()
-        ));
+        let labels = self.open_match(scrutinee, arms, out)?;
         let match_declared = self.declared_scope();
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, scrutinee_ty)
+                self.match_label_text_for_scrutinee(&arm.label, labels)
             ));
             self.emit_loop_branch_inner(
                 self.block(arm.target)?,
@@ -343,9 +333,90 @@ impl FunctionEmitter<'_> {
         Ok(join)
     }
 
-    /// Converts a match scrutinee operand to its Rust text representation.
-    pub(super) fn match_scrutinee_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+    /// Whether a match over a JavaScript string compares code units: a label
+    /// has a lone surrogate, which Rust text cannot spell, or a U+FFFD, which is
+    /// also how the text of a lone surrogate reads.
+    fn match_reads_units(
+        &self,
+        scrutinee: &Operand,
+        arms: &[smelt_mir::MatchArm],
+    ) -> Result<bool, EmitError> {
+        if let Some(Place::Local(local)) = scrutinee.place()
+            && self.local_is_static_typeof_str(*local)
+        {
+            return Ok(false);
+        }
+        let types = &self.mir.types;
+        let text_ty = match types.get(self.operand_ty(scrutinee)?) {
+            Some(Type::Optional(inner, _)) => types.get(*inner),
+            whole => whole,
+        };
+        Ok(text_ty == Some(&Type::String)
+            && arms.iter().any(|arm| {
+                matches!(&arm.label, Constant::StringUnits(_))
+                    || matches!(&arm.label, Constant::String(text) if text.contains(char::REPLACEMENT_CHARACTER))
+            }))
+    }
+
+    /// Writes the head of a match over `scrutinee`, up to its first arm.
+    ///
+    /// Rust keeps what the head borrows until the last arm ends, and an arm may
+    /// write the very field the head read (`switch (box.text) { case "a":
+    /// box.text = "b" }`), or the list or dictionary (`switch (rows[0])`). A value
+    /// read through a cell is therefore bound in a statement of its own, which
+    /// ends that borrow. So is an element, whose read builds an owned value.
+    pub(super) fn open_match(
+        &self,
+        scrutinee: &Operand,
+        arms: &[smelt_mir::MatchArm],
+        out: &mut String,
+    ) -> Result<MatchLabels, EmitError> {
+        let labels = MatchLabels {
+            scrutinee_ty: self.operand_ty(scrutinee)?,
+            by_units: self.match_reads_units(scrutinee, arms)?,
+        };
+        let reads_element = scrutinee
+            .place()
+            .is_some_and(|place| self.index_place_read_is_owned(place));
+        let held = if reads_element || self.operand_reads_through_ref_cell(scrutinee) {
+            out.push_str(&format!(
+                "    let smelt_matched = {};\n",
+                self.operand_expr(scrutinee)?.delimited()
+            ));
+            Some(RustExpr::path("smelt_matched"))
+        } else {
+            None
+        };
+        let matched = self.match_scrutinee_expr(scrutinee, held.as_ref(), labels.by_units)?;
+        out.push_str(&format!("    match {} {{\n", matched.delimited()));
+        Ok(labels)
+    }
+
+    /// Converts a match scrutinee operand to its Rust text representation, or to
+    /// its code units where the match [reads them](Self::match_reads_units).
+    /// `held` is the binding that holds its value, where one does.
+    fn match_scrutinee_expr(
+        &self,
+        operand: &Operand,
+        held: Option<&RustExpr>,
+        by_units: bool,
+    ) -> Result<RustExpr, EmitError> {
         let operand_ty = self.operand_ty(operand)?;
+        let owned = || held.cloned().map_or_else(|| self.operand_expr(operand), Ok);
+        let borrowed = || {
+            held.cloned()
+                .map_or_else(|| self.operand_borrow_expr(operand), Ok)
+        };
+        let read = |place: &Place| held.cloned().map_or_else(|| self.place_expr(place), Ok);
+        if by_units {
+            return Ok(borrowed()?.postfix(
+                if matches!(self.mir.types.get(operand_ty), Some(Type::Optional(..))) {
+                    ".as_ref().map(|smelt_text| smelt_text.units())"
+                } else {
+                    ".units()"
+                },
+            ));
+        }
         // Compare the resolved type directly rather than interning `Type::String | Type::PyStr`
         // and comparing ids: a program that never uses a string (e.g. a switch
         // over a purely numeric enum) may not have `Type::String | Type::PyStr` in the type
@@ -365,12 +436,10 @@ impl FunctionEmitter<'_> {
                 Operand::Copy(place) | Operand::Move(place)
                     if self.mir.types.get(operand_ty) == Some(&Type::String) =>
                 {
-                    Ok(self
-                        .place_expr(place)?
-                        .postfix(".to_string_lossy().as_str()"))
+                    Ok(read(place)?.postfix(".to_string_lossy().as_str()"))
                 }
                 Operand::Copy(place) | Operand::Move(place) => {
-                    Ok(self.place_expr(place)?.postfix(".as_str()"))
+                    Ok(read(place)?.postfix(".as_str()"))
                 }
                 Operand::Const(Constant::String(value)) => {
                     Ok(RustExpr::chain(format!("{value:?}")))
@@ -381,7 +450,7 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(operand_ty),
             Some(Type::Optional(inner, _)) if self.mir.types.get(*inner).is_some_and(Type::is_text)
         ) {
-            let receiver = self.operand_expr(operand)?;
+            let receiver = owned()?;
             if matches!(self.mir.types.get(operand_ty), Some(Type::Optional(inner, _)) if self.mir.types.get(*inner) == Some(&Type::String))
             {
                 return Ok(
@@ -391,14 +460,14 @@ impl FunctionEmitter<'_> {
             Ok(receiver.postfix(".as_deref()"))
         } else if self.mir.types.get(operand_ty) == Some(&Type::PyInt) {
             // By its number, which a `bool` and a member of an `Enum` have too.
-            Ok(self.operand_borrow_expr(operand)?.postfix(".as_small()"))
+            Ok(borrowed()?.postfix(".as_small()"))
         } else {
-            self.operand_expr(operand)
+            owned()
         }
     }
 
     /// Converts a constant to its match label text.
-    pub(super) fn match_label_expr(&self, constant: &Constant) -> RustExpr {
+    fn match_label_expr(&self, constant: &Constant) -> RustExpr {
         if let Constant::String(value) = constant {
             RustExpr::chain(format!("{value:?}"))
         } else {
@@ -410,8 +479,28 @@ impl FunctionEmitter<'_> {
     pub(super) fn match_label_text_for_scrutinee(
         &self,
         constant: &Constant,
-        scrutinee_ty: TypeId,
+        MatchLabels {
+            scrutinee_ty,
+            by_units,
+        }: MatchLabels,
     ) -> String {
+        if by_units {
+            let spelled = if let Constant::String(text) = constant {
+                Some(text.encode_utf16().collect::<Vec<_>>())
+            } else if let Constant::StringUnits(units) = constant {
+                Some(units.clone())
+            } else {
+                None
+            };
+            if let Some(label_units) = spelled {
+                let label = format!("{label_units:?}");
+                return if matches!(self.mir.types.get(scrutinee_ty), Some(Type::Optional(..))) {
+                    format!("Some({label})")
+                } else {
+                    label
+                };
+            }
+        }
         if matches!(
             self.mir.types.get(scrutinee_ty),
             Some(Type::Optional(inner, _)) if self.mir.types.get(*inner).is_some_and(Type::is_text)
@@ -426,6 +515,16 @@ impl FunctionEmitter<'_> {
         }
         self.match_label_expr(constant).into_string()
     }
+}
+
+/// How the labels of a `match` are written, for the scrutinee its head reads
+/// (see [`FunctionEmitter::open_match`]).
+#[derive(Clone, Copy)]
+pub(super) struct MatchLabels {
+    /// The scrutinee's type.
+    scrutinee_ty: TypeId,
+    /// Whether the head answers the code units of a string.
+    by_units: bool,
 }
 
 /// Where the arms of a function-level `match` rejoin (see
