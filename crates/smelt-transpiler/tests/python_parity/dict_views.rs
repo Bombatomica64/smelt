@@ -52,3 +52,10 @@ fn views_of_other_keys() -> TestResult {
 fn views_combined_with_other_iterables() -> TestResult {
     verified_program("dict_views_combined").map(drop)
 }
+
+/// Behaviour, against `CPython`: `[*items]` and `{*items}` are a new list and a new
+/// set, whatever collection the items come from.
+#[test]
+fn spread_views_and_tuples() -> TestResult {
+    verified_program("dict_views_spread").map(drop)
+}

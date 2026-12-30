@@ -672,6 +672,7 @@ impl ModuleBuilder<'_> {
                 })
             }
 
+            Expr::Set(s) if s.elts.iter().any(Expr::is_starred_expr) => self.starred_set(s, type_hint, body),
             Expr::Set(s) => {
                 let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Set(_)));
                 let slot = self.display_slot(slot_hint, 0);
