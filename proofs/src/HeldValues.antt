@@ -148,6 +148,19 @@ held_sound Has D n p x h σ r v e =
     let q = split (left n p x) (closed (left n p) p) h in
     subst (λ o. Fine Has (D x) o) e (invariant Has D (left n p) p q.1 σ r x q.0)
 
+-- The same asked in two halves, as `Search::reached` in missing_elements.rs does. A missing value is left by this
+-- program or by a function its caller gave it. `p` has the definitions with what such a function leaves taken for
+-- given, and `q` those with what the program leaves taken for given. `A` holds of a value that is not missing by the
+-- program and `B` of one that is not missing by the caller's function, so a value both hold of is one of the type.
+-- The halves may differ in a definition: what a caller hands to a function made here is `given` in `q`, though the
+-- list it comes from was lent to its own function before (`MissingFlow::lent`). That is the assumption about `given`
+-- above, which the caller answers for: it counts what it hands on as its own.
+pub halves_sound : (A B Has : ℕ → Value → Type 0) → ((ty : ℕ) (v : Value) → A ty v → B ty v → Has ty v)
+    → (D : ℕ → ℕ) (n : ℕ) (p q : Program) (x : ℕ) → holds_typed n p x ≡ true → holds_typed n q x ≡ true
+    → (σ : State) → Runs A D p σ → Runs B D q σ → (v : Value) → σ x ≡ some v → Has (D x) v
+halves_sound A B Has both D n p q x h k σ r w v e =
+    both (D x) v (held_sound A D n p x h σ r v e) (held_sound B D n q x k σ w v e)
+
 -- so a decided test of a variable gives that answer for whatever the variable holds, a missing element included
 pub decide_held_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
     → (t : Test) (D : ℕ → ℕ) (n : ℕ) (p : Program) (x : ℕ) (b : Bool) → decide_held f t n p D x ≡ some b

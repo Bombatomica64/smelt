@@ -132,7 +132,7 @@ impl FunctionEmitter<'_> {
         conversion_return_ty: TypeId,
         substitution: &TypeSubstitution<'_>,
     ) {
-        let decl_ty = self.substituted_param_ty(declared_return_ty, substitution.bindings());
+        let decl_ty = self.substituted_answer_ty(declared_return_ty, substitution.bindings());
         debug_assert_eq!(
             decl_ty,
             conversion_return_ty,

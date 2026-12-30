@@ -268,7 +268,7 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The function type `target` of a parameter as its function takes it: each
+    /// The type `target` of a parameter, or a part of it, as its function takes it: each
     /// type parameter at what `callee_bindings` fills it with, and untyped where
     /// they, or without them this body, declare none of that name. A parameter
     /// this body declares stays, as [`callee_substitution`] writes it.
@@ -461,7 +461,7 @@ impl FunctionEmitter<'_> {
             result: if answered_union.is_some() {
                 to.return_ty
             } else {
-                self.substituted_param_ty(to.return_ty, callee_bindings)
+                self.substituted_answer_ty(to.return_ty, callee_bindings)
             },
             answered_union,
             lasts_one_call: lent,
@@ -1257,6 +1257,21 @@ impl FunctionEmitter<'_> {
                 )
             })
             .unwrap_or(declared)
+    }
+
+    /// [`Self::substituted_param_ty`] for what a callback answers. A type parameter
+    /// this call fills with nothing and that has no name here is erased in the slot
+    /// the answer goes to: no answer binds it.
+    pub(in crate::emitter) fn substituted_answer_ty(
+        &self,
+        declared: TypeId,
+        callee_bindings: Option<&CalleeTypeParamBindings>,
+    ) -> TypeId {
+        if callee_bindings.is_some() {
+            self.substituted_param_ty(declared, callee_bindings)
+        } else {
+            self.as_taken(declared, None)
+        }
     }
 
     /// The explicit `-> R` return annotation a call-site adapter closure needs,

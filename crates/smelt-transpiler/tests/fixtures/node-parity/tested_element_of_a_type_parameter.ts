@@ -105,3 +105,7 @@ function findIn<T>(obj: T | null | undefined, ask?: (value: unknown) => boolean)
   return holds(obj, ask ?? (() => true)) ? "found" : "empty";
 }
 console.log(findIn({ a: 1 }), findIn<{ a: number }>(undefined), findIn({}));
+
+// A property that may be missing, handed on to a function that gives it back.
+function handed<T>(items: Record<string, T>, key: string): string { return String(same(items[key])); }
+console.log(handed({ k: "a" }, "k"), handed({ k: "a" }, "z"), handed({ k: 1 }, "z"));

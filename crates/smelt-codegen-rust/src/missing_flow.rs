@@ -66,6 +66,22 @@ pub(crate) struct MissingFlow {
     received: HashSet<Variable>,
     /// Those that may hold a function made here or in a function called.
     own_functions: HashSet<Variable>,
+    /// Those an operation reads that does more than hand them on.
+    operated: HashSet<Variable>,
+    /// Each container a function made here is given, with the variable that function
+    /// is made in, when only a caller of this one calls it.
+    lent: HashSet<(Variable, Variable)>,
+}
+
+/// Who left a missing value in a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LeftBy {
+    /// This function, or one it calls.
+    Program,
+    /// A function given to this one. In a container that a function made here is given,
+    /// both the value and the container are the caller's, who asks for itself what comes
+    /// back out of it.
+    Given,
 }
 
 /// Which variables a walk goes through.
@@ -99,7 +115,14 @@ impl MissingFlow {
     /// reaches the function.
     pub(crate) fn settle(&mut self) {
         self.close_ways();
-        for made in std::mem::take(&mut self.made) {
+        let made_here = std::mem::take(&mut self.made);
+        for made in made_here {
+            let mut held_by =
+                self.walk([made], LeftBy::Program, |held| self.calling.contains(held));
+            held_by.retain(|variable| self.operated.contains(variable));
+            if !held_by.is_empty() {
+                self.lent.retain(|(_, held)| *held != made);
+            }
             self.hold_function(made);
         }
         // The caller has the very container a function answers, and no function by it.
@@ -126,7 +149,9 @@ impl MissingFlow {
 
     /// Record that a function is in `first`, and so in all that one passes it to.
     fn hold_function(&mut self, first: Variable) {
-        let held_by = self.walk([first], |variable| self.calling.contains(variable));
+        let held_by = self.walk([first], LeftBy::Program, |variable| {
+            self.calling.contains(variable)
+        });
         for variable in held_by {
             self.pass(variable, first);
             self.own_functions.insert(variable);
@@ -137,11 +162,14 @@ impl MissingFlow {
     /// with the list it took bare values of `T` from: nothing is put in a `T`. One that
     /// may become another type, by a bound (`T extends U[]`) or a cast, is an object
     /// something can be put in, and both lists have it.
-    fn passed_to(&self, variable: &Variable) -> impl Iterator<Item = Variable> {
+    fn passed_to(&self, variable: &Variable, by: LeftBy) -> impl Iterator<Item = Variable> {
         let taken = self.taken.get(variable).into_iter().flatten();
         let shared = taken.filter(|(_, param)| self.is_seen_as_another(*param));
         let passes = self.passes.get(variable).into_iter().flatten().copied();
-        passes.chain(shared.map(|(from, _)| *from))
+        let from_here = *variable;
+        passes
+            .filter(move |to| by == LeftBy::Program || !self.lent.contains(&(from_here, *to)))
+            .chain(shared.map(|(from, _)| *from))
     }
 
     /// Whether a value of the parameter `param` may be seen as one of another type that
@@ -160,17 +188,22 @@ impl MissingFlow {
     pub(crate) fn reached_from(
         &self,
         sources: impl IntoIterator<Item = Variable>,
+        by: LeftBy,
         through: Through,
     ) -> HashSet<Variable> {
         match through {
-            Through::All => self.walk(sources, |_| true),
-            Through::Holding => self.holding(sources),
+            Through::All => self.walk(sources, by, |_| true),
+            Through::Holding => self.holding(sources, by),
         }
     }
 
     /// The variables that may hold a missing value `sources` do. Each is followed
     /// as one of its own type parameter, and of those it can become.
-    fn holding(&self, sources: impl IntoIterator<Item = Variable>) -> HashSet<Variable> {
+    fn holding(
+        &self,
+        sources: impl IntoIterator<Item = Variable>,
+        by: LeftBy,
+    ) -> HashSet<Variable> {
         let every: HashSet<Kind> = self.storing.values().flatten().copied().collect();
         let mut used_up = HashSet::new();
         let mut pending: Vec<(Variable, Kind)> = Vec::new();
@@ -195,7 +228,7 @@ impl MissingFlow {
             if !holds || !reached.insert((variable, kind)) {
                 continue;
             }
-            for to in self.passed_to(&variable) {
+            for to in self.passed_to(&variable, by) {
                 pending.push((to, kind));
                 let becomes = self.ways.get(&kind).into_iter().flatten();
                 pending.extend(becomes.map(|other| (to, *other)));
@@ -292,13 +325,14 @@ impl MissingFlow {
     fn walk(
         &self,
         sources: impl IntoIterator<Item = Variable>,
+        by: LeftBy,
         keep: impl Fn(&Variable) -> bool,
     ) -> HashSet<Variable> {
         let mut pending: Vec<Variable> = sources.into_iter().collect();
         let mut reached = HashSet::new();
         while let Some(variable) = pending.pop() {
             if keep(&variable) && reached.insert(variable) {
-                pending.extend(self.passed_to(&variable));
+                pending.extend(self.passed_to(&variable, by));
             }
         }
         reached
@@ -419,7 +453,16 @@ impl<'mir> Walk<'mir> {
             Read::Operand(operand) => read_locals(operand, &mut read),
             Read::Base(local) => read.push(local),
         });
+        if !matches!(statement.value(), Some(Rvalue::Use(_))) || statement.defs().is_none() {
+            self.operates(flow, &read);
+        }
         self.join(flow, &read, statement.defs(), statement.value());
+    }
+
+    /// Record that an operation does more with the locals `read` than hand them on.
+    fn operates(&self, flow: &mut MissingFlow, read: &[LocalId]) {
+        flow.operated
+            .extend(read.iter().filter_map(|local| self.variable(*local)));
     }
 
     /// Record what `terminator` passes.
@@ -427,6 +470,9 @@ impl<'mir> Walk<'mir> {
         let made = called_operation(terminator);
         let mut read = Vec::new();
         terminator.reads(|operand| read_locals(operand, &mut read));
+        if !matches!(terminator, Terminator::Return(_)) {
+            self.operates(flow, &read);
+        }
         self.join(flow, &read, terminator.defs(), made);
     }
 
@@ -512,6 +558,7 @@ impl<'mir> Walk<'mir> {
                 // The caller has the very container it puts one in.
                 if inner.is_holder(*param) {
                     flow.pass(given, held);
+                    flow.lent.insert((given, held));
                 }
             }
         }

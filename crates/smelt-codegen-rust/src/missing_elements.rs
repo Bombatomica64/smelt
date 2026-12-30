@@ -48,7 +48,7 @@ use crate::{
     classify::SlotOwner,
     generic_bindings::visit_type_params,
     id_index,
-    missing_flow::{MissingFlow, Through, Variable, handed_out},
+    missing_flow::{LeftBy, MissingFlow, Through, Variable, handed_out},
     stored_params::StoredKinds,
     type_param_uses::UseReason,
 };
@@ -422,6 +422,10 @@ struct Search<'mir> {
     seen: HashSet<u32>,
     /// The variables an operation leaves a missing value in.
     left_in: Vec<Variable>,
+    /// The variables a function not known here leaves a missing value in. One made in a
+    /// function called may be among those functions: what it leaves of its own is in the
+    /// variable it is called through as well, and is followed from there.
+    left_by_given: Vec<Variable>,
     /// The lists a write may have filled slots of.
     filled: Vec<Variable>,
     /// The variables a call of each function leaves a missing value in, when
@@ -458,6 +462,7 @@ impl<'mir> Search<'mir> {
             unfound: HashSet::new(),
             seen: HashSet::new(),
             left_in: Vec::new(),
+            left_by_given: Vec::new(),
             filled: Vec::new(),
             left_by: Vec::new(),
             converting: Vec::new(),
@@ -508,7 +513,10 @@ impl<'mir> Search<'mir> {
             .filter(|(callee, part, variable)| leaves(*callee, *part, variable))
             .map(|(_, _, variable)| *variable);
         let sources = self.left_in.iter().chain(filled).copied().chain(given);
-        self.flow.reached_from(sources, through)
+        let mut found = self.flow.reached_from(sources, LeftBy::Program, through);
+        let outside = self.left_by_given.iter().copied();
+        found.extend(self.flow.reached_from(outside, LeftBy::Given, through));
+        found
     }
 
     /// Whether a function made here may be in `part` of a call of this one.
@@ -866,17 +874,16 @@ impl<'mir> Search<'mir> {
             }
         }
         let called = smelt_mir::list_escape::rvalue_called_operands(value);
-        let runs_unknown_code = matches!(
+        let runs_a_method = matches!(
             value,
             Rvalue::UnionMethod { .. }
                 | Rvalue::BoundMethod { .. }
                 | Rvalue::BoundField { .. }
                 | Rvalue::ExternalClassInstance { .. }
                 | Rvalue::GeneratorYield { .. }
-        ) || called
-            .iter()
-            .any(|operand| self.unknown_function(body, operand, own));
-        if runs_unknown_code {
+        );
+        let is_unknown = |operand: &&Operand| self.unknown_function(body, operand, own);
+        if runs_a_method || called.iter().any(is_unknown) {
             // The function called is not given to itself.
             let mut given = Vec::new();
             value.reads(|operand| {
@@ -884,7 +891,12 @@ impl<'mir> Search<'mir> {
                     given.extend(self.container(body, operand));
                 }
             });
-            self.unknown_code(body, given, dest);
+            let by = if runs_a_method {
+                LeftBy::Program
+            } else {
+                LeftBy::Given
+            };
+            self.unknown_code(body, by, given, dest);
         }
         let mut calls_with_element = false;
         value.reads(|operand| calls_with_element |= self.reads_element(body, operand));
@@ -949,17 +961,20 @@ impl<'mir> Search<'mir> {
                 .any(|operand| matches!(operand.place(), Some(Place::Index { .. })))
     }
 
-    /// Record a call of code not known here, given the containers `given` and
-    /// answering `dest`: it may leave a missing value in any of them. An answer
+    /// Record a call of code not known here, `by` whom it is, given the containers
+    /// `given` and answering `dest`: it may leave a missing value in any of them. An answer
     /// of type `T | undefined` says itself whether the value is there.
-    fn unknown_code(&mut self, body: MirBody<'_>, given: Vec<LocalId>, dest: LocalId) {
-        self.left_in
-            .extend(given.into_iter().map(|local| (body.owner, local)));
+    fn unknown_code(&mut self, body: MirBody<'_>, by: LeftBy, given: Vec<LocalId>, dest: LocalId) {
         let says = body
             .local_decl(dest)
             .is_some_and(|decl| matches!(self.mir.types.get(decl.ty), Some(Type::Optional(..))));
         let answers = !says && self.local_mentions(body, dest);
-        self.leave(body, dest, answers);
+        let left_in = given.into_iter().chain(answers.then_some(dest));
+        let left_in = left_in.map(|local| (body.owner, local));
+        match by {
+            LeftBy::Program => self.left_in.extend(left_in),
+            LeftBy::Given => self.left_by_given.extend(left_in),
+        }
     }
 
     /// The calls among the terminators.
@@ -1014,7 +1029,7 @@ impl<'mir> Search<'mir> {
                         .iter()
                         .filter_map(|operand| self.container(body, operand))
                         .collect();
-                    self.unknown_code(body, given, *dest);
+                    self.unknown_code(body, LeftBy::Given, given, *dest);
                 }
             }
             Callee::Builtin(_) => {}

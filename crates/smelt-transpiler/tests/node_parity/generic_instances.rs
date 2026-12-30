@@ -856,13 +856,39 @@ fn a_tested_element_of_a_type_parameter_is_an_option() -> TestResult {
     for expected in [
         "let found: Option<T>",
         "fn count<T: ",
-        "fn pick<T: ",
         "fn asked_again<T: ",
         "fn find_in<T: ",
+        "fn handed<T: ",
     ] {
         ensure(
             program.contains(expected),
             format!("`{expected}` is not in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a closure hands the list it is given to a function that fills
+/// it, and says whether its item is there, for each way the filler and the closure may be
+/// made and called. A callback that answers a record is called at an erased parameter.
+///
+/// Types: `watched` keeps its parameter. Only its caller calls the closure it answers, and
+/// the filler is the caller's too, so what comes back out of the list is as well.
+#[test]
+fn a_list_lent_through_a_closure_costs_no_parameter() -> TestResult {
+    let program = verified_program("a_list_lent_through_a_closure", &[])?;
+    for (name, is_generic) in [
+        ("watched", true),
+        ("watched_here", false),
+        ("each_here", false),
+        ("left_here", false),
+        ("watched_own", false),
+        ("watched_made", false),
+        ("watched_by", false),
+    ] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")) == is_generic,
+            format!("`{name}` is generic, or is not, where it was the other way:\n{program}"),
         )?;
     }
     Ok(())
