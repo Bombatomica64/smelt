@@ -7,6 +7,9 @@ use super::adapter_plan::{
 };
 use super::*;
 use crate::emitter::absent_value::PRESENT_AFTER_NARROWING;
+use crate::generic_bindings::{
+    TypeParamBinding, collect_type_param_occurrences, substituted_type_id_interning,
+};
 
 /// The binding of an adapter that holds the function it calls.
 const HELD_FUNCTION: &str = "_smelt_adapted_callback";
@@ -240,9 +243,10 @@ impl FunctionEmitter<'_> {
         lent: bool,
         callee_bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if let Some(declared) = self.declared_item_value(operand, target)? {
+        let taken = self.as_taken(target, callee_bindings);
+        if let Some(declared) = self.declared_item_value(operand, taken)? {
             return if lent {
-                self.lent_function(&declared, target, &self.render_scope())
+                self.lent_function(&declared, taken, &self.render_scope())
                     .map(Some)
             } else {
                 Ok(Some(declared))
@@ -262,6 +266,36 @@ impl FunctionEmitter<'_> {
             let adapter = self.write_adapter(asked.plan, asked.wrapped, asked.wanted, &site)?;
             Ok(lent_handle(adapter, is_stored))
         })
+    }
+
+    /// The function type `target` of a parameter as its function takes it: each
+    /// type parameter at what `callee_bindings` fills it with, and untyped where
+    /// they, or without them this body, declare none of that name. A parameter
+    /// this body declares stays, as [`callee_substitution`] writes it.
+    fn as_taken(
+        &self,
+        target: TypeId,
+        callee_bindings: Option<&CalleeTypeParamBindings>,
+    ) -> TypeId {
+        let Some(erased) = self.mir.types.lookup(&Type::Unknown) else {
+            return target;
+        };
+        let own = self.current_function_type_params();
+        let mut named = HashSet::new();
+        collect_type_param_occurrences(self.mir, target, &mut named);
+        let filled = named.into_iter().filter_map(|name| {
+            let bound = match callee_bindings {
+                Some(bindings) => match bindings.get(name) {
+                    Some(TypeParamBinding::Concrete(ty)) => ty,
+                    _ => erased,
+                },
+                None if own.contains(&name) => return None,
+                None => erased,
+            };
+            Some((name, bound))
+        });
+        substituted_type_id_interning(self.mir, target, &CalleeTypeParamBindings::stated(filled))
+            .unwrap_or(target)
     }
 
     /// The declared value ([`crate::declared_values`]) of the generic function

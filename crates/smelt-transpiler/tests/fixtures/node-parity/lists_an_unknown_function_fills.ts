@@ -90,3 +90,28 @@ function added<T>(items: T[], at: number): string {
   return "empty";
 }
 console.log("grown", grown(rows), "added", added(rows, 0), added(rows, 5));
+
+// A generic function given at a known type to one that keeps its own type parameter untyped hands on what it reads.
+type Putting<T> = (into: T[], from: T[], at: number) => void;
+type Filling<T> = (into: T[], from: T[], at: number) => T;
+const putting = <T,>(into: T[], from: T[], at: number): void => {
+  into.push(from[at]);
+};
+const filling = <T,>(into: T[], from: T[], at: number): T => {
+  into.push(from[at]);
+  return from[0];
+};
+function putBy<T>(items: T[], at: number, fills: Putting<T>): string {
+  const found: T[] = [];
+  fills(found, items, at);
+  for (const row of found) return row === undefined ? "none" : "there";
+  return "empty";
+}
+function filledBy<T>(items: T[], at: number, fills: Filling<T>): string {
+  const found: T[] = [];
+  fills(found, items, at);
+  for (const row of found) return row === undefined ? "none" : "there";
+  return "empty";
+}
+console.log("known", putBy(["a"], 0, putting), putBy(["a"], 5, putting), putBy([[1]], 5, putting));
+console.log("known", filledBy(["a"], 0, filling), filledBy(["a"], 5, filling), filledBy([{ name: "n" }], 5, filling));
