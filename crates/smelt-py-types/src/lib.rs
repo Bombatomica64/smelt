@@ -250,7 +250,7 @@ fn program_types(db: &SmeltTyDb, paths: &[SystemPathBuf]) -> Result<Vec<Resolved
         .iter()
         .map(|path| file_types(db, path, &mut constructors))
         .collect::<Result<Vec<_>>>()?;
-    constructors.finish(&mut modules);
+    constructors.finish(db, &mut modules);
     Ok(modules)
 }
 

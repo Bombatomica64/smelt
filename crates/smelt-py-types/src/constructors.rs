@@ -80,10 +80,20 @@ impl<'db> Constructors<'db> {
     }
 
     /// The binding type and a written annotation always take precedence.
-    pub(super) fn finish(self, modules: &mut [ResolvedModuleTypes]) {
+    pub(super) fn finish(self, db: &'db super::SmeltTyDb, modules: &mut [ResolvedModuleTypes]) {
+        let environment = super::ProgramEnvironment::from_program(db.program());
         for constructor in self.0.into_values() {
             if let Some(module) = modules.get_mut(constructor.file) {
-                for param in constructor.parameters {
+                for mut param in constructor.parameters {
+                    // With no visible callers the default is the only evidence.
+                    // An unknown argument blocks this fallback.
+                    if param.supplied.is_empty()
+                        && let Some(default) = param.default
+                    {
+                        param
+                            .supplied
+                            .insert(super::displayable_type(db, &environment, default));
+                    }
                     if param.supplied.len() == 1
                         && let Some(Some(ty)) = param.supplied.into_iter().next()
                     {

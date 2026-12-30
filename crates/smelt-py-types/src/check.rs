@@ -272,6 +272,32 @@ mod tests {
         Ok(())
     }
 
+    /// Defaults supply evidence only in the absence of calls or at an omitted slot.
+    #[test]
+    fn constructor_default_evidence() -> Result<()> {
+        for (calls, expected) in [
+            ("", Some("int")),
+            ("C()", Some("int")),
+            ("C(None)", Some("None")),
+            ("C()\nC(None)", None),
+            ("def use(x):\n    C(x)", None),
+        ] {
+            let source = format!(
+                "LIMIT = 5\nclass C:\n    def __init__(self, value=LIMIT):\n        self.value = value\n{calls}\n"
+            );
+            let resolved = crate::resolve_module_types(&source, "model")?;
+            let offset = source
+                .find("value")
+                .context("missing constructor parameter")?;
+            assert_eq!(
+                resolved.param_type_at(u32::try_from(offset)?),
+                expected,
+                "{calls}"
+            );
+        }
+        Ok(())
+    }
+
     /// One incompatible or unknown argument prevents choosing a layout.
     #[test]
     fn conflicting_constructor_calls() -> Result<()> {
