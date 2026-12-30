@@ -388,16 +388,28 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Reads `answer`, what a call answers, outside the signature called.
+    /// Reads `answer`, what a call answers, outside the signature called: a parameter the
+    /// signature lists is one no scope declares there, an open position.
     pub(in crate::lowering) fn open_answer(
         &mut self,
         answer: smelt_hir::ExprId,
         body: &mut smelt_hir::Body,
     ) {
         let index = usize::try_from(answer.0).ok();
-        if let Some(answer) = index.and_then(|index| body.exprs.get_mut(index)) {
-            answer.ty = self.ctx.krate.types.outside_its_signature(answer.ty);
+        let Some(answer) = index.and_then(|index| body.exprs.get_mut(index)) else {
+            return;
+        };
+        let listed = self.ctx.krate.types.unlisted_own_params(answer.ty);
+        if listed.is_empty() {
+            return;
         }
+        let open = listed.into_iter().map(|own| {
+            let key = format!("T\u{1f}answered:{}", own.0);
+            let name = self.ctx.krate.symbols.intern_rendered(&key, "T");
+            (own, self.ctx.krate.types.intern(Type::TypeParam { name }))
+        });
+        let open = open.collect();
+        answer.ty = self.substitute_type_params(answer.ty, &open);
     }
 
     /// Gives `closure`, lowered in the scope of the type parameters `declared`, the type a
