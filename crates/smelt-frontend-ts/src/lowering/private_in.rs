@@ -476,8 +476,34 @@ impl ModuleBuilder<'_> {
         if let Some(entry) = body.block_at_mut(block) {
             entry.tail = Some(instance);
         }
-        body.push_expr(Expr {
+        let converted = body.push_expr(Expr {
             kind: ExprKind::Block(block),
+            ty: class_ty,
+            span,
+        });
+        let is_this = matches!(
+            body.expr_at(receiver).map(|expr| &expr.kind),
+            Some(ExprKind::ThisRead)
+        );
+        if !is_this {
+            return converted;
+        }
+        // The call may have installed an instance of the class itself.
+        let maybe_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Optional(class_ty, Absence::Undefined));
+        let optional = body.push_expr(Expr {
+            kind: ExprKind::ThisRead,
+            ty: maybe_ty,
+            span,
+        });
+        body.push_expr(Expr {
+            kind: ExprKind::OptionalCoalesce {
+                optional,
+                fallback: converted,
+            },
             ty: class_ty,
             span,
         })

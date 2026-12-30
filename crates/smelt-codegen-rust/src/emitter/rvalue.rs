@@ -208,7 +208,14 @@ impl FunctionEmitter<'_> {
             // `this` is dynamically scoped: the receiver is whatever the
             // innermost active call installed, so the read is a runtime channel
             // read rather than a local. See `Rvalue::BindThis` for the install.
-            Rvalue::ThisRead => Ok(RustExpr::chain(self.this_read_text())),
+            // The instance a call installed, when it is one of the class asked for.
+            Rvalue::ThisRead => Ok(RustExpr::chain(match self.asked_instance(dest_ty) {
+                Some(class_ty) => format!(
+                    "smelt_frame_this.instance::<{}>()",
+                    self.rendered_type(class_ty)?
+                ),
+                None => self.this_read_text().to_owned(),
+            })),
             // Overwritten by the literal's method right after the record is
             // built; the field type's default is never observed.
             Rvalue::MethodPlaceholder => self.default_value(dest_ty),

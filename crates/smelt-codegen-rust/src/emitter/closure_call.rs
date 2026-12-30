@@ -179,7 +179,7 @@ impl FunctionEmitter<'_> {
                         self.operand_expr(typed_operand)?.cloned_value().delimited()
                     ),
                     format!(
-                        "smelt_push_this_lazy({{ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || {lazy_erase}) }})",
+                        "smelt_push_this_lazy(smelt_bound_receiver.clone(), |smelt_bound_receiver| {lazy_erase})",
                         lazy_erase = erased_receiver.delimited()
                     ),
                 )
