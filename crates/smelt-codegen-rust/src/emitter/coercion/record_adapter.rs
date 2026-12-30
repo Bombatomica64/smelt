@@ -224,7 +224,7 @@ impl FunctionEmitter<'_> {
         let field = &property.field;
         let stored = match &property.from {
             PropertySource::WithPresence(from) => {
-                self.copied_presence(from, (record, source), field, scope)?
+                self.copied_presence(from, record, (source, target), field, scope)?
             }
             PropertySource::Getter => self.class_getter_slot_expr(source, field, scope)?,
             PropertySource::SameAccessor(own) => {
@@ -363,18 +363,21 @@ impl FunctionEmitter<'_> {
     }
 
     /// The presence storage of the property `field` taken `from` `record`, the
-    /// binding `smelt_struct_value` of type `source`.
+    /// binding `smelt_struct_value` of type `source`, for a record of type `target`.
     fn copied_presence(
         &self,
         from: &PresenceSource,
-        (record, source): (&RustExpr, TypeId),
+        record: &RustExpr,
+        (source, target): (TypeId, TypeId),
         field: &MirField,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         let storage =
             |own: &MirField| self.presence_storage_place(record, None, source, own.name, false);
-        let converted = |own: &MirField, value: &RustExpr| {
-            self.rendered_at_type(value, own.ty, field.ty, scope)
+        let converted = |own: &MirField, value: &RustExpr| -> Result<RustExpr, EmitError> {
+            let read = self.slot_read_at_substituted_abi(value.clone(), source, own.name)?;
+            let typed = self.rendered_at_type(&read, own.ty, field.ty, scope)?;
+            self.record_field_value_at_slot_abi(typed.into_string(), target, field)
         };
         Ok(match from {
             PresenceSource::NoKey => RustExpr::path(crate::presence_storage::ABSENT),
@@ -757,19 +760,19 @@ impl FunctionEmitter<'_> {
             source_name.to_owned()
         };
         let value = self.entry_value_text(property, entries, target, scope)?;
+        // A callable slot keeps the ABI its DECLARATION gave it, whatever
+        // the record was instantiated at (`emitter::record_slot_abi`).
+        let at_abi = self.record_field_value_at_slot_abi(value.into_string(), target, field)?;
         // A field stored with its presence is present exactly when the
         // source carries the key as an own property, even holding
         // `undefined` (which the member read answers as missing).
         if crate::presence_storage::is_presence_field(self.mir, *name, field.name) {
             return Ok(format!(
                 "{field_name}: if smelt_record_map.get_text({key:?}).is_some() {{ {} }} else {{ {} }}",
-                crate::presence_storage::present_expr(&value).delimited(),
+                crate::presence_storage::present_expr(&at_abi).delimited(),
                 crate::presence_storage::ABSENT
             ));
         }
-        // A callable slot keeps the ABI its DECLARATION gave it, whatever
-        // the record was instantiated at (`emitter::record_slot_abi`).
-        let at_abi = self.record_field_value_at_slot_abi(value.into_string(), target, field)?;
         // A field a subclass redeclares is stored at its declaring level's
         // type (`emitter::redeclared_field`).
         let at_storage = self.field_value_at_storage(at_abi, target, field)?;
