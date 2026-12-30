@@ -80,3 +80,19 @@ function askedInside<T>(items: T[], at: number): string {
 }
 console.log(askedAgain(["a"], 0), askedAgain(["a"], 5), askedAgain([[1]], 5));
 console.log(askedInside(["a"], 0), askedInside(["a"], 5), askedInside([[1]], 5));
+
+// Of a known type, handed on to a function whose parameter it alone decides: that is `string | undefined` there.
+function same<T>(given: T): T { return given; }
+function known(items: string[], at: number): string {
+  const got = items[at];
+  const said = got === undefined ? "none" : "some";
+  return `${said} ${asked(got)} ${String(same(got))}`;
+}
+function knownRecord(items: Named[], at: number): string {
+  const got = items[at];
+  const said = got === undefined ? "none" : "some";
+  const kept = same(got);
+  return `${said} ${asked(got)} ${kept === undefined ? "lost" : kept.name}`;
+}
+console.log(known(["a"], 0), known(["a"], 5));
+console.log(knownRecord([{ name: "n" }], 0), knownRecord([{ name: "n" }], 5));

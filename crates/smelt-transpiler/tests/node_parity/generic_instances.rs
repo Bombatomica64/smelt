@@ -853,7 +853,12 @@ fn a_function_given_as_a_value_fills_the_lists_it_is_called_with() -> TestResult
 #[test]
 fn a_tested_element_of_a_type_parameter_is_an_option() -> TestResult {
     let program = verified_program("tested_element_of_a_type_parameter", &[])?;
-    for expected in ["let found: Option<T>", "fn count<T: ", "fn pick<T: "] {
+    for expected in [
+        "let found: Option<T>",
+        "fn count<T: ",
+        "fn pick<T: ",
+        "fn asked_again<T: ",
+    ] {
         ensure(
             program.contains(expected),
             format!("`{expected}` is not in:\n{program}"),

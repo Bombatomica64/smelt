@@ -11,8 +11,9 @@ mod checker_parts;
 
 use std::collections::HashMap;
 
+use smelt_hir::type_normalize::{admit_undefined, peel_optional};
 use smelt_hir::{
-    Item, ItemId, ParameterList, Span, Symbol, Type, TypeArgument, TypeArgumentValue,
+    Body, ExprId, Item, ItemId, ParameterList, Span, Symbol, Type, TypeArgument, TypeArgumentValue,
     TypeArguments, TypeId, UnresolvedTypeArgument,
 };
 use smelt_ts_model::{TsTypeId, TsTypeKind};
@@ -53,14 +54,18 @@ impl ModuleBuilder<'_> {
 
     /// The type arguments of `call`, which enters the function `item`: one that a
     /// source parameter names and no lowered one does is not stated
-    /// ([`UnresolvedTypeArgument::DroppedByLowering`]).
+    /// ([`UnresolvedTypeArgument::DroppedByLowering`]). One that only takes an
+    /// argument of `args` that may be absent admits that
+    /// ([`Self::admit_absent_arguments`]).
     pub(in crate::lowering) fn call_type_args(
         &mut self,
         item: ItemId,
         call: &oxc::ast::ast::CallExpression<'_>,
         own_body: bool,
+        (args, body): (&[ExprId], &Body),
     ) -> TypeArguments {
         let mut stated = self.type_args_at(call.span, own_body);
+        self.admit_absent_arguments(&mut stated, item, args, body);
         let (TypeArguments::Each(arguments), Item::Function(function)) =
             (&mut stated, self.item_ref(item))
         else {
@@ -76,18 +81,15 @@ impl ModuleBuilder<'_> {
             return stated;
         };
         for argument in arguments {
-            // The caller may have a parameter of the same name in scope, so the
-            // two are one by what the source calls them.
             let Some(name) = support::source_spelling(&self.ctx.krate, argument.param) else {
                 continue;
             };
-            let is_dropped = declared
-                .iter()
-                .find(|own| support::source_spelling(&self.ctx.krate, **own) == Some(name))
+            let is_dropped = self
+                .declared_as(&declared, argument.param)
                 .is_some_and(|own| {
                     !lowered
                         .iter()
-                        .any(|param| self.mentions_type_param_named(*param, *own))
+                        .any(|param| self.mentions_type_param_named(*param, own))
                 });
             if is_dropped && names(name) {
                 argument.value =
@@ -95,6 +97,61 @@ impl ModuleBuilder<'_> {
             }
         }
         stated
+    }
+
+    /// The one of `declared`, a function's type parameters, that the checker calls
+    /// `param`. The caller may have a parameter of the same name in scope, so the
+    /// two are one by what the source calls them.
+    fn declared_as(&self, declared: &[Symbol], param: Symbol) -> Option<Symbol> {
+        let name = support::source_spelling(&self.ctx.krate, param)?;
+        declared
+            .iter()
+            .copied()
+            .find(|own| support::source_spelling(&self.ctx.krate, *own) == Some(name))
+    }
+
+    /// Let each type parameter of `item` that takes one of `args` as it is be
+    /// absent where that argument may be: the checker types `const last = xs[9]` as
+    /// a `string`, and `same(last)` is `same<string | undefined>` where the program
+    /// tests `last`. A parameter that is a part of another type (`xs: T[]`) stays:
+    /// the list given has no room for an absent one.
+    fn admit_absent_arguments(
+        &mut self,
+        stated: &mut TypeArguments,
+        item: ItemId,
+        args: &[ExprId],
+        body: &Body,
+    ) {
+        let (TypeArguments::Each(arguments), Item::Function(function)) =
+            (stated, self.item_ref(item))
+        else {
+            return;
+        };
+        let lowered: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
+        let declared: Vec<Symbol> = function.type_params.iter().map(|own| own.name).collect();
+        for argument in arguments {
+            let TypeArgumentValue::Resolved(ty) = argument.value else {
+                continue;
+            };
+            let Some(own) = self.declared_as(&declared, argument.param) else {
+                continue;
+            };
+            let takes = |param: TypeId| {
+                matches!(self.ctx.krate.types.get(param), Some(Type::TypeParam { name })
+                    if *name == own)
+            };
+            let is_part = lowered
+                .iter()
+                .any(|param| !takes(*param) && self.mentions_type_param_named(*param, own));
+            let may_be_absent = lowered.iter().zip(args).any(|(param, arg)| {
+                let given = Self::expr_ty(body, *arg);
+                takes(*param) && matches!(peel_optional(&self.ctx.krate.types, given), (_, true, _))
+            });
+            if may_be_absent && !is_part {
+                let types = &mut self.ctx.krate.types;
+                argument.value = TypeArgumentValue::Resolved(admit_undefined(types, ty));
+            }
+        }
     }
 
     /// The checker's type argument `id`, in this scope's terms. It names a
