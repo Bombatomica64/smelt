@@ -416,8 +416,8 @@ impl LoweringCtx<'_> {
                 )?
             }
             ExprKind::TypeAssert { value } => {
-                let source_ty = self.hir_expr(*value)?.ty;
-                let lowered_value = self.lower_expr(*value)?;
+                let mut source_ty = self.hir_expr(*value)?.ty;
+                let mut lowered_value = self.lower_expr(*value)?;
                 // An assertion that drops a union arm throws on it; inside a
                 // `try` that throw needs the handler's unwind edge.
                 // So does one of an erased value to a list, which runs its
@@ -432,12 +432,11 @@ impl LoweringCtx<'_> {
                 let claimed = self.krate.types.get(answered) == Some(&Type::Unknown)
                     && self.body.flow_narrowed(expr_id).is_some()
                     && is_checked_at_once(&self.krate.types, expr.ty);
-                let (lowered_value, source_ty) = if claimed && answered != source_ty {
-                    let held = self.assign_temp(answered, expr.span, Rvalue::Use(lowered_value))?;
-                    (held, answered)
-                } else {
-                    (lowered_value, source_ty)
-                };
+                if claimed && answered != source_ty {
+                    lowered_value =
+                        self.assign_temp(answered, expr.span, Rvalue::Use(lowered_value))?;
+                    source_ty = answered;
+                }
                 let read = if claimed {
                     Rvalue::ClaimedRead {
                         value: lowered_value,
@@ -1123,7 +1122,7 @@ impl LoweringCtx<'_> {
     fn drops_absence(&self, stored_ty: TypeId, read_ty: TypeId) -> bool {
         matches!(self.krate.types.get(stored_ty), Some(Type::Optional(..)))
             && !matches!(self.krate.types.get(read_ty), Some(Type::Optional(..)))
-            && smelt_hir::type_normalize::peel_optional(&self.krate.types, stored_ty).0 == read_ty
+            && peel_optional(&self.krate.types, stored_ty).0 == read_ty
     }
 
     /// The arguments of a call to the source function `function`.
@@ -1683,8 +1682,7 @@ impl LoweringCtx<'_> {
             narrowed = (element_ty != ty && !erases).then_some(element_ty);
         } else if let Some(Type::Optional(inner, _)) = optional_shape {
             if !(*inner == ty || optional_ty == ty || erases) {
-                let base =
-                    smelt_hir::type_normalize::peel_optional(&self.krate.types, optional_ty).0;
+                let base = peel_optional(&self.krate.types, optional_ty).0;
                 if self.krate.types.get(base) == Some(&Type::Unknown) {
                     return Ok(None);
                 }
@@ -2305,7 +2303,7 @@ impl LoweringCtx<'_> {
         let Some(decl) = self.function.locals.get(base.index()) else {
             return ReadConversion::Never;
         };
-        let base_ty = smelt_hir::type_normalize::peel_optional(types, decl.ty).0;
+        let base_ty = peel_optional(types, decl.ty).0;
         if self
             .volatile_locals
             .erased_receivers()
@@ -2436,7 +2434,7 @@ impl LoweringCtx<'_> {
         // Asserted at another type than the present value of the place's own, the
         // temporary is a converted copy, whatever its representation.
         let is_converted = asserted_from.is_some_and(|place_ty| {
-            let present = smelt_hir::type_normalize::peel_optional(&self.krate.types, place_ty).0;
+            let present = peel_optional(&self.krate.types, place_ty).0;
             self.function
                 .locals
                 .get(local.index())

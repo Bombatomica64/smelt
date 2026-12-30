@@ -564,7 +564,10 @@ fn record_names(krate: &smelt_hir::Crate) -> BTreeSet<String> {
         .filter_map(|item| match item {
             smelt_hir::Item::Class(class) => krate.symbols.get(class.name),
             smelt_hir::Item::Interface(interface) => krate.symbols.get(interface.name),
-            _ => None,
+            smelt_hir::Item::Function(_)
+            | smelt_hir::Item::TypeAlias(_)
+            | smelt_hir::Item::Const(_)
+            | smelt_hir::Item::MutableGlobal(_) => None,
         })
         .map(str::to_owned)
         .collect()

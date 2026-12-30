@@ -539,16 +539,20 @@ impl Carriers {
 
     /// The literal of these that `statement` writes an entry of, or counts the entries of.
     fn no_use_of(&self, statement: &Statement) -> Option<LocalId> {
-        let literal = match statement {
-            Statement::AssignPlace {
-                place: Place::Field { base, .. } | Place::Index { base, .. },
-                ..
-            } => *base,
-            Statement::Assign {
-                value: Rvalue::Len { operand },
-                ..
-            } => operand.local()?,
-            _ => return None,
+        let literal = if let Statement::AssignPlace {
+            place: Place::Field { base, .. } | Place::Index { base, .. },
+            ..
+        } = statement
+        {
+            *base
+        } else if let Statement::Assign {
+            value: Rvalue::Len { operand },
+            ..
+        } = statement
+        {
+            operand.local()?
+        } else {
+            return None;
         };
         self.literals.contains(&literal).then_some(literal)
     }
