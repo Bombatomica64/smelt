@@ -1414,8 +1414,7 @@ impl ModuleBuilder<'_> {
     /// declaration: a list element, an object literal's property, a closure's
     /// result, a parameter property.
     ///
-    /// An absent value throws there ([`Self::present_at_slot`]), or converts, as an
-    /// argument does ([`Self::missing_at_slot`]).
+    /// An absent value throws there ([`Self::present_at_slot`]).
     pub(in crate::lowering) fn expression_at_slot(
         &mut self,
         expression: &Expression<'_>,
@@ -1426,7 +1425,19 @@ impl ModuleBuilder<'_> {
         let value = self
             .iterated_list_at_slot(value, slot, body)?
             .unwrap_or(value);
-        let value = self.present_at_slot(value, slot, body);
+        Ok(self.present_at_slot(value, slot, body))
+    }
+
+    /// `expression` lowered for a property of an object literal, of type `slot`: a missing
+    /// entry converts there as an argument does ([`Self::missing_at_slot`]). What a closure
+    /// answers stays missing, for its caller to test.
+    pub(in crate::lowering) fn property_at_slot(
+        &mut self,
+        expression: &Expression<'_>,
+        body: &mut Body,
+        slot: Option<smelt_hir::TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression_at_slot(expression, body, slot)?;
         self.missing_at_slot(value, slot, body)
     }
 

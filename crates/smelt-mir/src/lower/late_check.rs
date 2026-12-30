@@ -59,7 +59,13 @@ impl LoweringCtx<'_> {
         target: ExprId,
         value: ExprId,
     ) -> Result<bool, LowerError> {
-        let target_expr = self.hir_expr(target)?.clone();
+        let mut target_expr = self.hir_expr(target)?.clone();
+        // What a place is said to hold does not move it (`lower_place`).
+        while let ExprKind::TypeAssert { value: place }
+        | ExprKind::UnknownCast { value: place, .. } = target_expr.kind
+        {
+            target_expr = self.hir_expr(place)?.clone();
+        }
         let (receiver, key) = if let ExprKind::Field { receiver, .. } = target_expr.kind {
             (receiver, None)
         } else if let ExprKind::Index { receiver, index } = target_expr.kind {

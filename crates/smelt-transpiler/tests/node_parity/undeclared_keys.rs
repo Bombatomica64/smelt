@@ -16,7 +16,7 @@ use crate::{generated_fn, verified_program};
 fn an_undeclared_key_answers_what_the_object_holds() -> TestResult {
     let program = verified_program("undeclared_keys_of_an_open_record", &[])?;
     ensure(
-        program.contains("pub x: f64"),
+        program.contains("    x: f64,"),
         format!("a declared property lost its type in:\n{program}"),
     )?;
     verified_program("undeclared_keys_in_a_generic_function", &[]).map(drop)
