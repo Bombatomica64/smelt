@@ -305,7 +305,7 @@ impl<'mir> Definitions<'mir> {
 
     /// The method `signature` of `record`, which has no body, is the property of the
     /// same name that holds it.
-    fn sign(&mut self, mir: &'mir Mir, record: Symbol, signature: &'mir smelt_hir::MethodSig) {
+    fn sign(&mut self, mir: &'mir Mir, record: Symbol, signature: &'mir MethodSig) {
         let property = self
             .places
             .declared(record, signature.name)

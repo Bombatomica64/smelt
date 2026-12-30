@@ -37,32 +37,28 @@ fn spelled(mir: &Mir, ty: TypeId) -> String {
     let Some(kind) = mir.types.get(ty) else {
         return "?".to_owned();
     };
-    match kind {
-        Type::Optional(inner, _) => spelled(mir, *inner),
-        Type::Variants(union) => {
-            let index = usize::try_from(*union).unwrap_or(usize::MAX);
-            mir.variants
-                .get(index)
-                .map_or_default(|own| own.texts().join("|"))
-        }
-        Type::String => "string".to_owned(),
-        Type::Function(function) => {
-            let takes: Vec<_> = function
-                .params
-                .iter()
-                .map(|own| spelled(mir, *own))
-                .collect();
-            format!(
-                "({}) => {}",
-                takes.join(", "),
-                spelled(mir, function.return_ty)
-            )
-        }
-        _ => {
-            let parts: Vec<_> = kind.children().map(|part| spelled(mir, part)).collect();
-            format!("[{}]", parts.join(", "))
-        }
+    if let Type::Optional(inner, _) = kind {
+        return spelled(mir, *inner);
     }
+    if let Type::Variants(union) = kind {
+        let index = usize::try_from(*union).unwrap_or(usize::MAX);
+        return mir
+            .variants
+            .get(index)
+            .map_or_default(|own| own.texts().join("|"));
+    }
+    if *kind == Type::String {
+        return "string".to_owned();
+    }
+    let listed = |parts: &mut dyn Iterator<Item = TypeId>| {
+        let names: Vec<_> = parts.map(|part| spelled(mir, part)).collect();
+        names.join(", ")
+    };
+    if let Type::Function(function) = kind {
+        let takes = listed(&mut function.params.iter().copied());
+        return format!("({takes}) => {}", spelled(mir, function.return_ty));
+    }
+    format!("[{}]", listed(&mut kind.children()))
 }
 
 /// `mir` with its literal unions as enums.
