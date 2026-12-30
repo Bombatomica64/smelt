@@ -34,6 +34,7 @@ use smelt_hir::{
     StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, TypedDictMethods, UnaryOp,
     Visibility,
 };
+use smelt_hir::literal_texts::{LiteralTexts, TextUnion};
 use smelt_stdlib::RuleId;
 
 use crate::helpers::{
@@ -81,6 +82,15 @@ pub(crate) struct TypeAliasDef {
     /// subscripted use (`Result[int, str]`) supplies them: as declared
     /// (PEP 695), else by first appearance.
     params: Vec<Symbol>,
+    /// The string literals it is a union of, if it is one.
+    texts: Option<TextUnion>,
+}
+
+impl TypeAliasDef {
+    /// A name for `ty`, which has no parameters.
+    const fn of(ty: TypeId) -> Self {
+        Self { ty, params: Vec::new(), texts: None }
+    }
 }
 
 /// What the builder knows about a module's source before lowering it.
@@ -873,6 +883,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             *slot = self.declare_module_stmt(stmt, module, &mut hir_module, &mut errors);
         }
         self.defer_bodies = BodyLowering::Eager;
+        self.note_literal_texts(module);
         self.register_module_namespace(&hir_module);
         self.queue_waiting_bodies(parsed);
         self.lower_deferred_bodies(&mut errors);
@@ -1116,6 +1127,8 @@ include!("lowering/empty_containers.rs");
 include!("lowering/pytest.rs");
 // Type annotation lowering helpers.
 include!("lowering/types.rs");
+
+include!("lowering/literal_texts.rs");
 // Instantiating a generic declaration at one use of it.
 include!("lowering/type_bindings.rs");
 // What a value of a type parameter with a bound can do.

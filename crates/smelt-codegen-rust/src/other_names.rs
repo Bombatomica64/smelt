@@ -94,6 +94,8 @@ fn meet(
         // `untyped_records` says which of these leave the record reached.
         (Type::Unknown | Type::TypeParam { .. }, _)
         | (_, Type::Unknown | Type::TypeParam { .. }) => {}
+        // Nobody reaches an object there: `__init__` says it returns `None`.
+        (_, Type::None(_)) => {}
         // A parameter gets what the caller gives it.
         (Type::Function(_), Type::Function(_)) if arity(held) == arity(wanted) => {
             for (own, other) in held.children().zip(wanted.children()) {

@@ -13,7 +13,7 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    Base64Op, CryptoOp, HashOp, HostModuleOp, Language, PathOp, PrimitiveCastOp, StaticMember,
+    Base64Op, CryptoOp, HashOp, HostModuleOp, PathOp, PrimitiveCastOp, StaticMember,
     StringNormalizeForm, Symbol, Type, TypeId,
 };
 
@@ -123,7 +123,6 @@ pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow<'mir>) -> Definitions<
         .filter(|function| {
             calls_are_direct(function)
                 || follows_constructors
-                    && function.language == Language::TypeScript
                     && matches!(function.origin, HirOrigin::ClassConstructor { .. })
         })
         .map(|function| function.id)
@@ -176,10 +175,7 @@ pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow<'mir>) -> Definitions<
 /// Whether every call of `function` in the program is a direct one. A method can be
 /// called through an interface or a subclass (`integer_range::parameters`).
 pub(crate) fn calls_are_direct(function: &MirFunction) -> bool {
-    matches!(function.origin, HirOrigin::Body(_))
-        && function.language == Language::TypeScript
-        && !function.is_generator
-        && !function.is_test
+    matches!(function.origin, HirOrigin::Body(_)) && !function.is_generator && !function.is_test
 }
 
 /// Whether the program constructs a class it does not name: `new this(..)` in a static

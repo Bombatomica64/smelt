@@ -471,7 +471,11 @@ impl ModuleBuilder<'_> {
         let aliased = self.annotation_to_hir(value);
         self.function_type_params = enclosing;
         if let Ok(ty) = aliased {
-            self.type_aliases.insert(name, TypeAliasDef { ty, params });
+            let mut texts = self.stated_texts(value);
+            if let Some(union) = &mut texts {
+                union.name.get_or_insert_with(|| name.clone());
+            }
+            self.type_aliases.insert(name, TypeAliasDef { ty, params, texts });
         }
         true
     }

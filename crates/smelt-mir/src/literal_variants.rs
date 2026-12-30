@@ -199,8 +199,9 @@ fn slot_type(mir: &Mir, slot: Slot) -> Option<TypeId> {
             .globals
             .get(usize::try_from(index).ok()?)
             .map(|global| global.ty),
-        // A property that is no text is not followed.
-        Slot::Field(..) => mir.types.lookup(&smelt_hir::Type::String),
+        Slot::Field(record, field) => {
+            crate::int_bools::declared_field(mir, record, field).map(|own| own.ty)
+        }
     }
 }
 

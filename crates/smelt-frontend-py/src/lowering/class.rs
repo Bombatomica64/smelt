@@ -686,7 +686,7 @@ impl ModuleBuilder<'_> {
             own_methods: Vec::new(),
         })));
         self.items.insert(class_name_str.to_owned(), class_item_id);
-        self.type_aliases.insert("Self".to_owned(), TypeAliasDef { params: Vec::new(), ty: class_ty });
+        self.type_aliases.insert("Self".to_owned(), TypeAliasDef::of(class_ty));
         let built = if enum_base == Some(EnumBase::IntEnum) { self.with_member_constructor(written)? } else { None };
         let constructed = built.as_ref().unwrap_or(written);
         let copied = self.with_class_method_copies(constructed, class_name_str, class_ty);
