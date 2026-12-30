@@ -140,10 +140,7 @@ impl FunctionEmitter<'_> {
         let HirOrigin::ClassMethod { method, .. } = self.function.origin else {
             return Ok(String::new());
         };
-        let Some(spelling) = self.mir.symbols.get(method) else {
-            return Ok(String::new());
-        };
-        let key = proto_method_key(spelling);
+        let key = proto_method_key(self.symbol_source_name(method)?);
         let args = self.erased_arguments()?;
         // The erased adapter answers `Result<SmeltUnknown, Box<dyn Error>>`:
         // a throwing method passes the error on, a non-throwing one never

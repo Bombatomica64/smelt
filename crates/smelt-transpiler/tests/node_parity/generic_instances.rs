@@ -861,3 +861,10 @@ fn a_tested_element_of_a_type_parameter_is_an_option() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: an instance seen at `unknown` answers a method by the name the
+/// source gives it, `itemCount`, on the object it is and not on the view's empty cell.
+#[test]
+fn a_widened_instance_answers_a_camel_case_method() -> TestResult {
+    verified_program("camel_case_method_of_a_widened_class", &[]).map(|_| ())
+}
