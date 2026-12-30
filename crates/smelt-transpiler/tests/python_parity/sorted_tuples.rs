@@ -89,3 +89,19 @@ fn ordered_dataclasses() -> TestResult {
 fn ordered_dataclasses_in_tuples() -> TestResult {
     verified_program("ordered_dataclasses_in_tuples").map(drop)
 }
+
+/// Behaviour, against `CPython`: a starred name takes a new list of what is
+/// left of a tuple whose length is known, at any depth of the target of a loop,
+/// a comprehension, a generator or an assignment.
+#[test]
+fn starred_names() -> TestResult {
+    verified_program("starred_names_of_known_tuples").map(drop)
+}
+
+/// Behaviour, against `CPython`: the orders of two tuples of other lengths or
+/// item types are those of the first items that differ, an `int` beside a
+/// `float` by its exact value.
+#[test]
+fn tuples_of_other_items() -> TestResult {
+    verified_program("tuples_of_other_items_ordered").map(drop)
+}

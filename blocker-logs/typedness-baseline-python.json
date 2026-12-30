@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 114733,
+      "concrete": 115734,
       "generic": 2964,
-      "erased": 7640
+      "erased": 7646
     },
     "reads": {
-      "concrete": 10148,
+      "concrete": 10414,
       "generic": 484,
       "erased": 539
     },
     "calls": {
-      "concrete": 26657,
+      "concrete": 26724,
       "generic": 446,
       "erased": 1734
     }
@@ -11150,6 +11150,40 @@
       },
       "calls": {
         "concrete": 72,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/starred_names_of_known_tuples.py": {
+      "values": {
+        "concrete": 260,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 83,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 13,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/tuples_of_other_items_ordered.py": {
+      "values": {
+        "concrete": 741,
+        "generic": 0,
+        "erased": 6
+      },
+      "reads": {
+        "concrete": 183,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 54,
         "generic": 0,
         "erased": 0
       }
