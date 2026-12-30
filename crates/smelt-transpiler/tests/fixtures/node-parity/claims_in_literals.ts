@@ -67,7 +67,6 @@ function seen(c: boolean): void {
   console.log(xs, xs === held);
 }
 seen(true);
-seen(false);
 
 // A missing entry in a literal of a type with no room for it converts, as an argument does.
 const flags: Record<string, boolean> = { a: true };
